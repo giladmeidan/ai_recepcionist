@@ -1,12 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import createMiddleware from "next-intl/middleware";
 import { routing } from "./i18n/routing";
-import { localeFromPathname } from "./i18n/locale";
 import {
   isGoogleCallbackPath,
   isRecoveryCallbackPath,
   isStaticFilePath,
   LOCALE_HEADER,
+  localeFromRawPath,
   malformedPathRewrite,
 } from "./proxy-paths";
 import { AUTH_DOWN_HEADER } from "./auth/auth-timeout";
@@ -67,7 +67,7 @@ export default async function proxy(request: NextRequest) {
     // Always set the header, Hebrew too: it overwrites one the client sent, so the URL alone picks
     // the language of the not-found page.
     return NextResponse.next({
-      request: { headers: withLocaleHeader(request, localeFromPathname(pathname)) },
+      request: { headers: withLocaleHeader(request, localeFromRawPath(pathname)) },
     });
   }
 

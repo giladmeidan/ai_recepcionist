@@ -1,0 +1,386 @@
+
+ RUN  v5.1.2 /home/user/ai_recepcionist/apps/web
+
+ ❯ src/proxy-paths.test.ts (248 tests | 18 failed) 45ms
+   ❯ malformedPathRewrite (185)
+     × picks the language of /%65n/sign-in%20 the way next-intl does: en, at /en/%2565n/sign-in%2520 7ms
+     × picks the language of /EN/sign-in%20 the way next-intl does: en, at /en/EN/sign-in%2520 1ms
+     × picks the language of /En/%ZZ the way next-intl does: en, at /en/En/%25ZZ 1ms
+     × picks the language of /%65N/%00 the way next-intl does: en, at /en/%2565N/%2500 1ms
+     × picks the language of /EN/%E2%80%A8 the way next-intl does: en, at /en/EN/%25E2%2580%25A8 1ms
+   ❯ localeFromRawPath (13)
+     × /en is en 0ms
+     × /en/x.json is en 0ms
+     × /EN/x.json is en 0ms
+     × /%65n/x.json is en 0ms
+     × /%65N/x.json is en 0ms
+     × /he/x.json is he 0ms
+     × /HE/x.json is he 0ms
+     × /x.json is he 0ms
+     × / is he 0ms
+     × /en%2Fx.json is he 0ms
+     × /%2565n/x.json is he 0ms
+     × /eng/x.json is he 0ms
+     × /%ZZ/x.json is he 0ms
+ ❯ src/i18n/switch-href.test.ts (20 tests | 9 failed) 14ms
+   ❯ switchHref (20)
+     × (/sign-in, next=%2F%2Fevil.example, en) is /en/sign-in 5ms
+     × (/sign-in, next=https%3A%2F%2Fevil.example, en) is /en/sign-in 1ms
+     × (/sign-in, next=%2F.%2F%2Fevil.example, en) is /en/sign-in 0ms
+     × (/sign-in, next=%2F%5Cevil, en) is /en/sign-in 1ms
+     × (/sign-up, next=%2F%2Fevil.example, he) is /sign-up 1ms
+     × (/sign-in, next=, en) is /en/sign-in 0ms
+     × (/sign-in, next=%2Faccount&next=%2Fbusinesses, en) is /en/sign-in 0ms
+     × (/sign-in, error=link&next=%2F%2Fevil.example, en) is /en/sign-in?error=link 0ms
+     × (/sign-in, next=%2F%2Fevil.example&error=link&keepDraft=1, he) is /sign-in?error=link&keepDraft=1 1ms
+ ❯ src/proxy.test.ts (68 tests | 3 failed) 61ms
+   ❯ proxy function (34)
+     × answers the static-file path /EN/x.json in en 7ms
+     × answers the static-file path /%65n/x.json in en 4ms
+     × answers the static-file path /%65N/x.json in en 4ms
+ ❯ src/next-config.test.ts (19 tests | 1 failed) 10ms
+   ❯ the framing headers (1)
+     × is one rule on every path: frame-ancestors 'none' and X-Frame-Options DENY 5ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 31 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/next-config.test.ts > the framing headers > is one rule on every path: frame-ancestors 'none' and X-Frame-Options DENY
+AssertionError: expected undefined to deeply equal [ { source: '/:path*', …(1) } ]
+
+- Expected:
+[
+  {
+    "headers": [
+      {
+        "key": "Content-Security-Policy",
+        "value": "frame-ancestors 'none'",
+      },
+      {
+        "key": "X-Frame-Options",
+        "value": "DENY",
+      },
+    ],
+    "source": "/:path*",
+  },
+]
+
++ Received:
+undefined
+
+ ❯ src/next-config.test.ts:47:38
+     45| describe("the framing headers", () => {
+     46|   it("is one rule on every path: frame-ancestors 'none' and X-Frame-Op…
+     47|     expect(await config.headers?.()).toEqual([
+       |                                      ^
+     48|       {
+     49|         source: "/:path*",
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/17]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > picks the language of /%65n/sign-in%20 the way next-intl does: en, at /en/%2565n/sign-in%2520
+AssertionError: expected { locale: 'he', …(1) } to deeply equal { locale: 'en', …(1) }
+
+- Expected
++ Received
+
+  {
+-   "locale": "en",
+-   "pathname": "/en/%2565n/sign-in%2520",
++   "locale": "he",
++   "pathname": "/he/%2565n/sign-in%2520",
+  }
+
+ ❯ src/proxy-paths.test.ts:139:46
+    137|     "picks the language of %s the way next-intl does: %s, at %s",
+    138|     (pathname, locale, rewritten) => {
+    139|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+    140|     },
+    141|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/17]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > picks the language of /EN/sign-in%20 the way next-intl does: en, at /en/EN/sign-in%2520
+AssertionError: expected { locale: 'he', …(1) } to deeply equal { locale: 'en', …(1) }
+
+- Expected
++ Received
+
+  {
+-   "locale": "en",
+-   "pathname": "/en/EN/sign-in%2520",
++   "locale": "he",
++   "pathname": "/he/EN/sign-in%2520",
+  }
+
+ ❯ src/proxy-paths.test.ts:139:46
+    137|     "picks the language of %s the way next-intl does: %s, at %s",
+    138|     (pathname, locale, rewritten) => {
+    139|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+    140|     },
+    141|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/17]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > picks the language of /En/%ZZ the way next-intl does: en, at /en/En/%25ZZ
+AssertionError: expected { locale: 'he', …(1) } to deeply equal { locale: 'en', …(1) }
+
+- Expected
++ Received
+
+  {
+-   "locale": "en",
+-   "pathname": "/en/En/%25ZZ",
++   "locale": "he",
++   "pathname": "/he/En/%25ZZ",
+  }
+
+ ❯ src/proxy-paths.test.ts:139:46
+    137|     "picks the language of %s the way next-intl does: %s, at %s",
+    138|     (pathname, locale, rewritten) => {
+    139|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+    140|     },
+    141|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/17]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > picks the language of /%65N/%00 the way next-intl does: en, at /en/%2565N/%2500
+AssertionError: expected { locale: 'he', …(1) } to deeply equal { locale: 'en', …(1) }
+
+- Expected
++ Received
+
+  {
+-   "locale": "en",
+-   "pathname": "/en/%2565N/%2500",
++   "locale": "he",
++   "pathname": "/he/%2565N/%2500",
+  }
+
+ ❯ src/proxy-paths.test.ts:139:46
+    137|     "picks the language of %s the way next-intl does: %s, at %s",
+    138|     (pathname, locale, rewritten) => {
+    139|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+    140|     },
+    141|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/17]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > picks the language of /EN/%E2%80%A8 the way next-intl does: en, at /en/EN/%25E2%2580%25A8
+AssertionError: expected { locale: 'he', …(1) } to deeply equal { locale: 'en', …(1) }
+
+- Expected
++ Received
+
+  {
+-   "locale": "en",
+-   "pathname": "/en/EN/%25E2%2580%25A8",
++   "locale": "he",
++   "pathname": "/he/EN/%25E2%2580%25A8",
+  }
+
+ ❯ src/proxy-paths.test.ts:139:46
+    137|     "picks the language of %s the way next-intl does: %s, at %s",
+    138|     (pathname, locale, rewritten) => {
+    139|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+    140|     },
+    141|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/17]⎯
+
+ FAIL  src/proxy-paths.test.ts > localeFromRawPath > /en is en
+ FAIL  src/proxy-paths.test.ts > localeFromRawPath > /en/x.json is en
+ FAIL  src/proxy-paths.test.ts > localeFromRawPath > /EN/x.json is en
+ FAIL  src/proxy-paths.test.ts > localeFromRawPath > /%65n/x.json is en
+ FAIL  src/proxy-paths.test.ts > localeFromRawPath > /%65N/x.json is en
+ FAIL  src/proxy-paths.test.ts > localeFromRawPath > /he/x.json is he
+ FAIL  src/proxy-paths.test.ts > localeFromRawPath > /HE/x.json is he
+ FAIL  src/proxy-paths.test.ts > localeFromRawPath > /x.json is he
+ FAIL  src/proxy-paths.test.ts > localeFromRawPath > / is he
+ FAIL  src/proxy-paths.test.ts > localeFromRawPath > /en%2Fx.json is he
+ FAIL  src/proxy-paths.test.ts > localeFromRawPath > /%2565n/x.json is he
+ FAIL  src/proxy-paths.test.ts > localeFromRawPath > /eng/x.json is he
+ FAIL  src/proxy-paths.test.ts > localeFromRawPath > /%ZZ/x.json is he
+TypeError: localeFromRawPath is not a function
+ ❯ src/proxy-paths.test.ts:303:12
+    301|     ["/%ZZ/x.json", "he"],
+    302|   ] as const)("%s is %s", (pathname, locale) => {
+    303|     expect(localeFromRawPath(pathname)).toBe(locale);
+       |            ^
+    304|   });
+    305| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/17]⎯
+
+ FAIL  src/proxy.test.ts > proxy function > answers the static-file path /EN/x.json in en
+ FAIL  src/proxy.test.ts > proxy function > answers the static-file path /%65n/x.json in en
+ FAIL  src/proxy.test.ts > proxy function > answers the static-file path /%65N/x.json in en
+AssertionError: expected 'he' to be 'en' // Object.is equality
+
+Expected: "en"
+Received: "he"
+
+ ❯ src/proxy.test.ts:160:77
+    158|     const response = await proxy(request(path));
+    159|     expect(response.headers.get("x-middleware-next")).toBe("1");
+    160|     expect(response.headers.get("x-middleware-request-x-next-intl-loca…
+       |                                                                             ^
+    161|     expect(intl).not.toHaveBeenCalled();
+    162|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/17]⎯
+
+ FAIL  src/i18n/switch-href.test.ts > switchHref > (/sign-in, next=%2F%2Fevil.example, en) is /en/sign-in
+AssertionError: expected '/en/sign-in?next=%2F%2Fevil.example' to be '/en/sign-in' // Object.is equality
+
+Expected: "/en/sign-in"
+Received: "/en/sign-in?next=%2F%2Fevil.example"
+
+ ❯ src/i18n/switch-href.test.ts:45:50
+     43|     ],
+     44|   ] as const)("(%s, %s, %s) is %s", (pathname, search, target, href) =…
+     45|     expect(switchHref(pathname, search, target)).toBe(href);
+       |                                                  ^
+     46|   });
+     47| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/17]⎯
+
+ FAIL  src/i18n/switch-href.test.ts > switchHref > (/sign-in, next=https%3A%2F%2Fevil.example, en) is /en/sign-in
+AssertionError: expected '/en/sign-in?next=https%3A%2F%2Fevil.e…' to be '/en/sign-in' // Object.is equality
+
+Expected: "/en/sign-in"
+Received: "/en/sign-in?next=https%3A%2F%2Fevil.example"
+
+ ❯ src/i18n/switch-href.test.ts:45:50
+     43|     ],
+     44|   ] as const)("(%s, %s, %s) is %s", (pathname, search, target, href) =…
+     45|     expect(switchHref(pathname, search, target)).toBe(href);
+       |                                                  ^
+     46|   });
+     47| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/17]⎯
+
+ FAIL  src/i18n/switch-href.test.ts > switchHref > (/sign-in, next=%2F.%2F%2Fevil.example, en) is /en/sign-in
+AssertionError: expected '/en/sign-in?next=%2F.%2F%2Fevil.examp…' to be '/en/sign-in' // Object.is equality
+
+Expected: "/en/sign-in"
+Received: "/en/sign-in?next=%2F.%2F%2Fevil.example"
+
+ ❯ src/i18n/switch-href.test.ts:45:50
+     43|     ],
+     44|   ] as const)("(%s, %s, %s) is %s", (pathname, search, target, href) =…
+     45|     expect(switchHref(pathname, search, target)).toBe(href);
+       |                                                  ^
+     46|   });
+     47| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/17]⎯
+
+ FAIL  src/i18n/switch-href.test.ts > switchHref > (/sign-in, next=%2F%5Cevil, en) is /en/sign-in
+AssertionError: expected '/en/sign-in?next=%2F%5Cevil' to be '/en/sign-in' // Object.is equality
+
+Expected: "/en/sign-in"
+Received: "/en/sign-in?next=%2F%5Cevil"
+
+ ❯ src/i18n/switch-href.test.ts:45:50
+     43|     ],
+     44|   ] as const)("(%s, %s, %s) is %s", (pathname, search, target, href) =…
+     45|     expect(switchHref(pathname, search, target)).toBe(href);
+       |                                                  ^
+     46|   });
+     47| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/17]⎯
+
+ FAIL  src/i18n/switch-href.test.ts > switchHref > (/sign-up, next=%2F%2Fevil.example, he) is /sign-up
+AssertionError: expected '/sign-up?next=%2F%2Fevil.example' to be '/sign-up' // Object.is equality
+
+Expected: "/sign-up"
+Received: "/sign-up?next=%2F%2Fevil.example"
+
+ ❯ src/i18n/switch-href.test.ts:45:50
+     43|     ],
+     44|   ] as const)("(%s, %s, %s) is %s", (pathname, search, target, href) =…
+     45|     expect(switchHref(pathname, search, target)).toBe(href);
+       |                                                  ^
+     46|   });
+     47| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/17]⎯
+
+ FAIL  src/i18n/switch-href.test.ts > switchHref > (/sign-in, next=, en) is /en/sign-in
+AssertionError: expected '/en/sign-in?next=' to be '/en/sign-in' // Object.is equality
+
+Expected: "/en/sign-in"
+Received: "/en/sign-in?next="
+
+ ❯ src/i18n/switch-href.test.ts:45:50
+     43|     ],
+     44|   ] as const)("(%s, %s, %s) is %s", (pathname, search, target, href) =…
+     45|     expect(switchHref(pathname, search, target)).toBe(href);
+       |                                                  ^
+     46|   });
+     47| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/17]⎯
+
+ FAIL  src/i18n/switch-href.test.ts > switchHref > (/sign-in, next=%2Faccount&next=%2Fbusinesses, en) is /en/sign-in
+AssertionError: expected '/en/sign-in?next=%2Faccount&next=%2Fb…' to be '/en/sign-in' // Object.is equality
+
+Expected: "/en/sign-in"
+Received: "/en/sign-in?next=%2Faccount&next=%2Fbusinesses"
+
+ ❯ src/i18n/switch-href.test.ts:45:50
+     43|     ],
+     44|   ] as const)("(%s, %s, %s) is %s", (pathname, search, target, href) =…
+     45|     expect(switchHref(pathname, search, target)).toBe(href);
+       |                                                  ^
+     46|   });
+     47| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/17]⎯
+
+ FAIL  src/i18n/switch-href.test.ts > switchHref > (/sign-in, error=link&next=%2F%2Fevil.example, en) is /en/sign-in?error=link
+AssertionError: expected '/en/sign-in?error=link&next=%2F%2Fevi…' to be '/en/sign-in?error=link' // Object.is equality
+
+Expected: "/en/sign-in?error=link"
+Received: "/en/sign-in?error=link&next=%2F%2Fevil.example"
+
+ ❯ src/i18n/switch-href.test.ts:45:50
+     43|     ],
+     44|   ] as const)("(%s, %s, %s) is %s", (pathname, search, target, href) =…
+     45|     expect(switchHref(pathname, search, target)).toBe(href);
+       |                                                  ^
+     46|   });
+     47| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/17]⎯
+
+ FAIL  src/i18n/switch-href.test.ts > switchHref > (/sign-in, next=%2F%2Fevil.example&error=link&keepDraft=1, he) is /sign-in?error=link&keepDraft=1
+AssertionError: expected '/sign-in?next=%2F%2Fevil.example&erro…' to be '/sign-in?error=link&keepDraft=1' // Object.is equality
+
+Expected: "/sign-in?error=link&keepDraft=1"
+Received: "/sign-in?next=%2F%2Fevil.example&error=link&keepDraft=1"
+
+ ❯ src/i18n/switch-href.test.ts:45:50
+     43|     ],
+     44|   ] as const)("(%s, %s, %s) is %s", (pathname, search, target, href) =…
+     45|     expect(switchHref(pathname, search, target)).toBe(href);
+       |                                                  ^
+     46|   });
+     47| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[17/17]⎯
+
+
+ Test Files  4 failed (4)
+      Tests  31 failed | 324 passed (355)
+   Start at  14:38:05
+   Duration  583ms (transform 54%, import 30%, tests 14%, worker 2%)
+
