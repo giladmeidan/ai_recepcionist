@@ -235,6 +235,27 @@ brief's owner Questions 1–2, defaults stand.
 
 ## Verification — written by `verifier`
 
+Commit 93f8efd0, local stack up (`make status`: STACK: up). No real model call made.
+
+| # | Result | Evidence |
+|---|---|---|
+| 1 | pass | `pytest tests/integration/test_google_booking.py tests/integration/test_booking_tools.py` (100 passed, 18s). Includes `test_a_retry_after_a_timeout_or_a_409_is_read_back_one_event_one_row` and `test_the_event_carries_the_customers_phone_in_local_form_and_the_title_stays` (insert body description, summary, `sendUpdates`, no attendees, `problems == []`). |
+| 2 | pass | Same test: contact `+972521112233`, model passed `052-9999999`; event `052-111-2233`, `bookings.phone` the contact's. PASSED. |
+| 3 | pass | `test_a_refused_booking_makes_no_insert_in_google[phone_missing / phone_invalid / phone_unverified / not_confirmed]` four PASSED (`inserts == []`). |
+| 4 | pass | `test_no_description_is_no_key_never_an_empty_string`, `test_a_description_over_the_bound_is_refused_before_any_request`, `test_a_description_at_the_bound_is_sent`, `test_fake_keeps_the_description_and_refuses_one_over_the_bound`: `pytest apps/api/tests/test_tools_validation.py test_google_calendar.py test_calendar.py` = 128 passed. |
+| 5 | pass | `test_fake_a_timeout_after_the_effect_leaves_the_event_to_read_back` and `test_a_retry_after_a_timeout_or_a_409_is_read_back_one_event_one_row` (owner-edited description on found event) PASSED. The step-1 retry path with an edited description is untested (QA minor 2, known). |
+| 6 | pass | `test_a_phone_is_shown_as_the_owner_dials_it`: `+972501234567`->`050-123-4567`, `+97231234567`->`03-123-4567`, `+14155550123` unchanged, all PASSED. By hand: `event_description('+972501234567')` = `'טלפון: 050-123-4567'`, `event_description('')` = `None`. |
+| 7 | pass | `test_no_name_phone_or_note_is_in_the_audit_the_invocations_or_the_logs` PASSED. `make llm-replay`: 35 passed, 1 skipped (the opt-in `LLM_RECORD=1` recording test, not a stage SKIP); no cassette changed. |
+| 8 | pass | `test_a_simulation_chat_handed_google_is_refused_and_google_sees_nothing` PASSED. |
+| 9 | pass | `make test` exit 0; `make integration INTEGRATION_GROUP=receptionist`: 607 passed, 3 skipped; `make lint` (eslint, prettier clean), `make typecheck`, `make imports` (Contracts: 26 kept, 0 broken), `make contract-check` (in sync) all green. |
+| 10 | owner's, partly shown | Card text (not a live Google run). Ports 3000 and 8010 are held by another checkout's `make start` (left alone), so the page was not rendered from this worktree. Instead: `apps/web/messages/he.json:2038` `"events": "כל תור נרשם ביומן עם שם השירות ושם הלקוח, ובתיאור האירוע מספר הטלפון של הלקוח."` (en.json:2038 "...and the customer's phone number in the description."), rendered by `integrations-calendar-card.tsx:296` `{t("events")}`; `vitest run src/components/integrations-calendar-card.test.tsx` 88 passed (the connected-state test asserts the events line). A playground booking with the demo calendar was not done: no `ANTHROPIC_API_KEY` in this worktree's `.env` and the ports are taken; the stored description is proven by the tests of 1 and 2 on the fake Google and fake calendar. Unverified: the real Google event, the card on screen. |
+
+Unlisted things tried: `display_phone` on odd stored values (`+9725012345`, `+972`, empty) returns them unchanged and never raises; `event_description('')` gives no description (booking would carry none).
+
+Definition of done: met for tests, lint, typecheck, imports, contracts, no secrets/logging of the phone, docs (ADR-030 note, runbook, card text). Not met as written: line 19 (limits are settings) for `MAX_DESCRIPTION_CHARS = 500`, a port constant by the brief's decision (review R1, owner to accept or amend the DoD). UI states/RTL screenshots not taken (task is not tagged `ui`; one message value).
+
+Totals: 9 passed, 0 failed, 1 owner-only (partly shown, real Google unverified).
+
 ---
 
 ## Outcome — written by the orchestrator
