@@ -2,15 +2,22 @@
 rate limits and the business cap's refusals."""
 
 import json
-from collections.abc import Callable, MutableMapping
+from collections.abc import Callable, Iterator, MutableMapping
+from contextlib import ExitStack
+from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from aibos_api.app import create_app
 from aibos_api.core.body_limit import EXEMPT, BodyLimitMiddleware, is_exempt
-from aibos_api.core.errors import ErrorCode
+from aibos_api.core.errors import AppError, ErrorCode
+from aibos_api.core.rate_limit import SlidingWindow
 from aibos_api.core.settings import ENV_FILE, Settings
-from fastapi import FastAPI
+from aibos_api.modules.identity.limits import brain_write_limit, publish_limit
+from aibos_api.modules.identity.service import UserContext, get_current_user
+from fastapi import FastAPI, Request
+from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -280,3 +287,221 @@ def test_settings_each_request_limit_has_its_default_and_its_bounds(
             with pytest.raises(ValidationError, match=name):
                 make_settings(**{name: bad})
         assert f"# {name.upper()}=" in example, name
+
+
+# --- the rate limits (step 2) ---------------------------------------------------------
+
+BRAIN = f"/v1/businesses/{BUSINESS}/brain"
+PUBLISH = f"/v1/businesses/{BUSINESS}/snapshots"
+ROLLBACK = f"{PUBLISH}/rollback"
+USER_A = str(uuid4())
+USER_B = str(uuid4())
+
+
+class Clock:
+    """A clock a test moves."""
+
+    def __init__(self) -> None:
+        self.now = datetime(2026, 12, 17, 9, 0, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def move(self, seconds: float) -> None:
+        self.now += timedelta(seconds=seconds)
+
+
+def test_limiter_counts_a_window_and_says_when_a_slot_frees() -> None:
+    now = [100.0]
+    window = SlidingWindow(limit=3, window_seconds=60, clock=lambda: now[0])
+    for second in (100.0, 101.0, 102.0):
+        now[0] = second
+        assert window.take("a") is None
+    now[0] = 110.0
+    assert window.take("a") == 50  # the first hit leaves at 160
+    now[0] = 159.5
+    assert window.take("a") == 1  # at least one second, rounded up
+    now[0] = 160.0
+    assert window.take("a") is None  # the first left; the refusals did not count
+    assert window.take("a") == 1  # the second leaves at 161
+
+
+def test_limiter_keys_do_not_share_a_window() -> None:
+    window = SlidingWindow(limit=1, window_seconds=60, clock=lambda: 0.0)
+    assert window.take("a") is None
+    assert window.take("a") == 60
+    assert window.take("b") is None
+
+
+def test_limiter_drops_the_key_of_an_empty_window() -> None:
+    now = [0.0]
+    window = SlidingWindow(limit=2, window_seconds=10, clock=lambda: now[0])
+    for key in ("a", "b", "c"):
+        window.take(key)
+    assert window.keys() == 3
+    now[0] = 25.0
+    window.take("d")  # a hit after a whole window sweeps the keys nobody used
+    assert window.keys() == 1
+
+
+@pytest.fixture
+def limited(
+    make_settings: Callable[..., Settings],
+) -> Iterator[Callable[..., TestClient]]:
+    """A client of an app whose sign-in is the `x-user` header (no header: the real
+    401), the database unreachable, and a clock the test moves: a request that gets
+    past a limit reaches the database and is 503, one the limit refuses is 429."""
+    with ExitStack() as stack:
+
+        def build(clock: Clock | None = None, **values: object) -> TestClient:
+            app = create_app(make_settings(**values), clock=clock)
+
+            async def header_user(request: Request) -> UserContext:
+                if "x-user" not in request.headers:
+                    raise AppError(
+                        ErrorCode.UNAUTHENTICATED, 401, "Authentication is required."
+                    )
+                return UserContext(user_id=UUID(request.headers["x-user"]))
+
+            app.dependency_overrides[get_current_user] = header_user
+            return stack.enter_context(TestClient(app))  # runs the lifespan
+
+        yield build
+
+
+def _write(client: TestClient, user: str, business: UUID = BUSINESS) -> int:
+    return client.put(
+        f"/v1/businesses/{business}/brain/policies",
+        json={},
+        headers={"x-user": user},
+    ).status_code
+
+
+def test_rate_after_the_limit_is_429_with_retry_after_and_no_database_use(
+    limited: Callable[..., TestClient],
+) -> None:
+    clock = Clock()
+    client = limited(clock, brain_write_rate_limit=3)
+    assert [_write(client, USER_A) for _ in range(3)] == [503, 503, 503]
+    clock.move(10)
+    response = client.put(f"{BRAIN}/policies", json={}, headers={"x-user": USER_A})
+    assert response.status_code == 429
+    assert response.headers["retry-after"] == "50"
+    error = response.json()["error"]
+    assert error["code"] == "rate_limited"
+    assert error["request_id"] == response.headers["x-request-id"]
+    clock.move(50)  # the first three are out of the window
+    assert _write(client, USER_A) == 503
+
+
+def test_rate_one_account_at_its_limit_does_not_limit_another(
+    limited: Callable[..., TestClient],
+) -> None:
+    client = limited(Clock(), brain_write_rate_limit=1)
+    other_business = uuid4()
+    assert _write(client, USER_B) == 503
+    assert _write(client, USER_B) == 429
+    # A, on the same business and on another, has its own count.
+    assert _write(client, USER_A) == 503
+    assert _write(client, USER_A, other_business) == 429
+    assert _write(client, str(uuid4()), other_business) == 503
+
+
+def test_rate_no_token_is_401_and_never_429(limited: Callable[..., TestClient]) -> None:
+    client = limited(Clock(), brain_write_rate_limit=1, publish_rate_limit=1)
+    for _ in range(4):
+        for method, path in (
+            ("PUT", f"{BRAIN}/policies"),
+            ("POST", PUBLISH),
+            ("POST", ROLLBACK),
+        ):
+            assert client.request(method, path, json={}).status_code == 401
+
+
+def test_rate_publish_and_rollback_share_one_counter_and_brain_writes_another(
+    limited: Callable[..., TestClient],
+) -> None:
+    clock = Clock()
+    client = limited(clock, publish_rate_limit=2, publish_rate_window_seconds=600)
+    headers = {"x-user": USER_A}
+    assert (
+        client.post(
+            PUBLISH, json={"approved_hash": "x" * 64}, headers=headers
+        ).status_code
+        != 429
+    )
+    assert (
+        client.post(ROLLBACK, json={"version": 1}, headers=headers).status_code != 429
+    )
+    third = client.post(PUBLISH, json={"approved_hash": "x" * 64}, headers=headers)
+    assert third.status_code == 429 and third.headers["retry-after"] == "600"
+    assert (
+        client.post(ROLLBACK, json={"version": 1}, headers=headers).status_code == 429
+    )
+    assert _write(client, USER_A) == 503  # Brain writes count apart
+    clock.move(600)
+    assert (
+        client.post(ROLLBACK, json={"version": 1}, headers=headers).status_code != 429
+    )
+
+
+def test_rate_the_limits_are_settings(limited: Callable[..., TestClient]) -> None:
+    clock = Clock()
+    client = limited(clock, brain_write_rate_limit=2, brain_write_rate_window_seconds=5)
+    assert [_write(client, USER_A) for _ in range(3)] == [503, 503, 429]
+    clock.move(5)
+    assert _write(client, USER_A) == 503
+
+
+def _calls_of(route: Any) -> set[object]:
+    def walk(dependant: Dependant) -> set[object]:
+        found: set[object] = {dependant.call}
+        for sub in dependant.dependencies:
+            found |= walk(sub)
+        return found
+
+    return walk(route.dependant)
+
+
+def test_rate_route_table_limits_every_write_of_the_brain_and_no_read(
+    app: FastAPI,
+) -> None:
+    """Brain writes: every route of the Brain's write router and every decision on a
+    suggestion (approve, in each of its forms, reject, link, bulk). Publish: the two
+    POSTs. Nothing else, and no GET."""
+    brain_writes: set[tuple[str, str]] = set()
+    publishes: set[tuple[str, str]] = set()
+    for route in iter_route_contexts(app.routes):
+        assert route.path is not None
+        calls = _calls_of(route)
+        for method in route.methods or ():
+            if brain_write_limit in calls:
+                assert method != "GET", route.path
+                brain_writes.add((method, route.path))
+            if publish_limit in calls:
+                assert method != "GET", route.path
+                publishes.add((method, route.path))
+    assert publishes == {
+        ("POST", "/v1/businesses/{business_id}/snapshots"),
+        ("POST", "/v1/businesses/{business_id}/snapshots/rollback"),
+    }
+    prefix = "/v1/businesses/{business_id}"
+    assert {p for _, p in brain_writes if p.startswith(f"{prefix}/brain/")} >= {
+        f"{prefix}/brain/policies",
+        f"{prefix}/brain/location",
+        f"{prefix}/brain/services",
+        f"{prefix}/brain/services/{{entry_id}}",
+        f"{prefix}/brain/changes/{{change_id}}/undo",
+        f"{prefix}/brain/nones/{{none_id}}/undo",
+    }
+    decisions = {p for _, p in brain_writes if "/proposals/" in p}
+    assert {
+        f"{prefix}/proposals/bulk-approve",
+        f"{prefix}/proposals/{{proposal_id}}/approve",
+        f"{prefix}/proposals/{{proposal_id}}/reject",
+        f"{prefix}/proposals/{{proposal_id}}/link",
+    } <= decisions
+    assert all(
+        p.startswith((f"{prefix}/brain/", f"{prefix}/proposals/"))
+        for _, p in brain_writes
+    )
