@@ -20,7 +20,7 @@ import { customerWrites } from "./support/whatsapp";
 
 test.setTimeout(300_000);
 
-const c = (key: string) => he(`Conversations.${key}`);
+const c = (key: string, values?: Record<string, string>) => he(`Conversations.${key}`, values);
 
 const noSidewaysScroll = async (page: Page, where: string) => {
   const overflow = await page.evaluate(
@@ -238,7 +238,7 @@ test("חסימת איש קשר: the question, the block with a reason, held mess
   await expect(periods.first()).toContainText(c("block.you"));
   await expect(periods.first()).toContainText(c("block.reasons.spam"));
   await expect(periods.first()).toContainText(
-    c("block.historyUnblocked").split("{date}")[0]!.trim(),
+    c("block.historyUnblocked", { date: "\u0000", who: "\u0000" }).split("\u0000")[0]!.trim(),
   );
   await expect(page.locator('[data-block-control="open"]')).toBeVisible();
   await shot(page, "conversations-history-he-1440");
