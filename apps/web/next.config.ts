@@ -38,6 +38,23 @@ const nextConfig: NextConfig = {
   },
   // Lets src/app/global-not-found.tsx render the 404 for URLs no route matches, on the server.
   experimental: { globalNotFound: true },
+  // T038: no page can be framed by another site (clickjacking on the sign-in form first). Both headers
+  // say the same thing, for browsers that read only one. Set here and not in `src/proxy.ts`: Next puts
+  // these headers on every response, the proxy's rewrite, `next` and redirect, Next's own redirects,
+  // `public/` files, `/_next/` assets and 404s, while the proxy does not run for `/_next/` and `/api/`.
+  // The one gap: Next's repeated-slash redirect (`/en//sign-in`) returns before the headers; the page
+  // it points to has them. A future page that must be embedded needs its own rule here.
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
+    ];
+  },
 };
 
 export default createNextIntlPlugin()(nextConfig);

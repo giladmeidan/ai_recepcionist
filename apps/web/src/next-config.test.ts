@@ -39,3 +39,19 @@ describe("the dev request log", () => {
     expect(config.logging).toMatchObject({ serverFunctions: false });
   });
 });
+
+// T038: no page can be framed by another site. One rule on every path, set here and not in `proxy.ts`
+// (the proxy does not run for `/_next/` and `/api/`, and Next's own redirects return before it).
+describe("the framing headers", () => {
+  it("is one rule on every path: frame-ancestors 'none' and X-Frame-Options DENY", async () => {
+    expect(await config.headers?.()).toEqual([
+      {
+        source: "/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
+    ]);
+  });
+});
