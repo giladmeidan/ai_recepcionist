@@ -85,6 +85,24 @@ describe.each(["he", "en"] as const)("the WhatsApp card in %s", (locale) => {
   const buttons = (out: string) =>
     [...out.matchAll(/<button\b[^>]*>(.*?)<\/button>/gs)].map((b) => b[1]!.replace(/<[^>]+>/g, ""));
 
+  it("every state and the load error show the official WhatsApp logo once, decorative, before the heading", () => {
+    const states = [
+      draw({ card: NUMBER }),
+      draw({ card: REFUSED }),
+      draw(),
+      draw({ configured: false }),
+      html(locale, <WhatsappLoadError />),
+    ];
+    for (const out of states) {
+      const card = out.slice(out.indexOf("data-whatsapp-state"));
+      const logo =
+        '<img src="/whatsapp-glyph.svg" alt="" width="32" height="32" aria-hidden="true"';
+      expect(card.split(logo)).toHaveLength(2);
+      expect(card.indexOf(logo)).toBeLessThan(card.indexOf("<h2"));
+      expect(card).not.toContain(">WA<");
+    }
+  });
+
   it("connected: the number written for reading, the name, what she does and does not, the check", () => {
     const out = draw({ card: NUMBER });
     expect(out).toContain('data-whatsapp-state="connected"');
