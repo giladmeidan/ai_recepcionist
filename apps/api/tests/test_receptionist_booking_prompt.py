@@ -280,7 +280,7 @@ SENTENCES_OF = {
     # T313: v8 plus two lines of RULES, 6(e) and 10, and one clause of rule 7
     # (`test_v9_added_two_lines...`)
     "receptionist-v9": (
-        "47582f18d1083d0a02c4bc11224a021b998771350af1127d466ddf3b3df19a8d"
+        "30b25648225616568dbb9e5fd306228b008834d511bf1c73908d302c22ed6b64"
     ),
 }
 

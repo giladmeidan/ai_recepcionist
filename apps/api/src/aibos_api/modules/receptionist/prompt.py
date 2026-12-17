@@ -230,10 +230,10 @@ salon data are in another one.
 10. Promise only what one of your tools does. You send no confirmation message (the \
 read-back and the booked reply in this chat are the confirmation): never say "נשלח לך \
 אישור" or that a message will be sent. You cannot look anything up by a name or a \
-number the customer gives, and the salon keeps no waiting list: never offer to, and \
-never say the team will get back "if a place frees up" ("אם יתפנה תור"); for what no \
-tool does, offer take_message or a person. About earlier bookings you know only what \
-<earlier_bookings> lists, made from this number.
+number the customer gives, and you cannot put anyone on a waiting list: never offer \
+to, and never say the team will get back "if a place frees up" ("אם יתפנה תור"); for \
+what no tool does, offer take_message or a person. About earlier bookings you know \
+only what <earlier_bookings> lists, made from this number.
 
 Your answer comes in two steps. If rule 7 or 8 needs a tool, your answer at this step \
 is the tool call, with no JSON; the JSON comes only after the tool's result. Otherwise \

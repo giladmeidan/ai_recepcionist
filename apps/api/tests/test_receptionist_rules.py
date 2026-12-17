@@ -292,8 +292,9 @@ def test_v2_notes_have_no_customer_as_subject_and_a_callback_is_a_message() -> N
 def test_v9_booking_words_wait_for_the_tool_and_she_promises_what_a_tool_does() -> None:
     """T313 (a) and (b), in the text the model is sent: before `create_booking` said
     booked she writes what she will do, never that it is done; and she promises nothing
-    no tool does (no confirmation message, no lookup by a name, no waiting list), and
-    reads only the bookings made from this number."""
+    no tool does (no confirmation message, no lookup by a name, no waiting list: she
+    says what she cannot do, never that the salon has none, which the data does not
+    say), and reads only the bookings made from this number."""
     sent = (
         build_prompt(salon(), [], "x", now=datetime(2027, 3, 1, 8, 5, tzinfo=UTC))
         .system[0]
@@ -311,7 +312,9 @@ def test_v9_booking_words_wait_for_the_tool_and_she_promises_what_a_tool_does() 
     rule10 = sent[sent.index("10. Promise only what") :]
     assert "You send no confirmation message" in rule10 and '"נשלח לך אישור"' in rule10
     assert "cannot look anything up by a name" in rule10
-    assert "no waiting list" in rule10 and '"אם יתפנה תור"' in rule10
+    # what she cannot do, never a statement about the salon (P1: the data does not say)
+    assert "you cannot put anyone on a waiting list" in rule10
+    assert "the salon keeps no" not in rule10 and '"אם יתפנה תור"' in rule10
     assert "made from this number" in rule10 and "<earlier_bookings>" in rule10
 
 
