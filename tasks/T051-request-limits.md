@@ -245,6 +245,54 @@ Verdict: **changes needed** (1 blocker, 0 major, 3 minor). Fix Q1; Q2 and Q3 are
 
 ## Verification — written by `verifier`
 
+Head 1c1185c, CI run 50087120693 (every leg and `verify` success). No Docker here: nothing below ran on the local stack. Evidence is CI job logs
+(`gh api repos/giladmeidan/ai_recepcionist/actions/jobs/<id>/logs`), unit tests run here, and the tests read. CI logs are non-verbose (dots per file), so
+a file's line proves its tests passed, not by name; names are from the source. Skips in those legs are unrelated (`test_identity.py` 1, two cassette files,
+`test_llm_replay.py:407` LLM_RECORD opt-in); none in a T051 file.
+
+Run here (uv 0.12.16 in a scratch venv outside the repo):
+$ uv run --all-packages pytest apps/api/tests/test_request_limits.py apps/api/tests/test_errors.py -q
+40 passed in 7.18s
+
+CI lines: checks (job 154423448108) `5402 passed, 2 skipped`, `All checks passed!`; integration-rest (154423447266) `1659 passed, 1 skipped`, with
+`tests/integration/test_business_cap.py ...` (3 tests) and `tests/integration/test_request_limits.py ....` (4 tests), no F or s;
+integration-sources (154423447417) `424 passed, 2 skipped`, `tests/integration/test_sources_routes.py ...............................` (31, no s);
+e2e (154423447337) `✓ 1 [chromium] › tests/e2e/business-limit.spec.ts:10:1 › business limit: the 11th is refused on the form, in Hebrew and in English, and nothing is made (3.5s)`, `107 passed (3.3m)`.
+
+AC1 PASS [checks]: `test_body_a_body_one_byte_over_the_cap_is_413_with_no_token_and_no_database` (PUT policies and POST /v1/businesses, 262145 bytes, 413
+  `request_too_large`, `request_id == x-request-id`, unreachable DB, no token); `test_body_a_declared_length_over_the_cap_pulls_no_byte`;
+  `test_body_a_chunked_body_stops_being_pulled_past_the_cap`; `test_body_exactly_the_cap_passes_the_middleware` / `..._chunked_body_of_exactly_the_cap_passes`.
+  The 30 MB figure is tested at the ASGI level with a counting stream (not a real server), as the brief says. Reviewer's scratch probe of a 6.5 MB chunked PUT is theirs, not rerun.
+AC2 PASS with the recorded deviation [checks; sources]: `test_body_every_route_is_capped_but_the_two_exempt` and `test_body_the_two_exempt_routes_are_not_capped` (3x cap
+  reaches the app on upload and webhook); webhook signed 1 MB: added test in `test_channels_webhook.py` (body 1,000,000+ bytes, under 3 MB); details:
+  `test_error_details_of_five_thousand_bad_items_are_fifty_and_a_marker`, `..._a_long_key_from_the_body_is_cut`, `..._of_three_errors_are_unchanged`.
+  Upload (sources leg): `test_an_upload_of_1_mb_is_not_cut_by_the_256_kb_body_limit` (padded DOCX, 201) and `test_a_1_mb_text_is_read_and_refused_for_its_length_not_for_the_body_limit`
+  (TXT 422 `file_too_long`). The brief's literal "1 MB TXT is 201" is NOT what is tested (cannot hold: text over 60,000 chars is refused); accepted by reviewers.
+AC3 PASS [checks; rest]: unit `test_rate_after_the_limit_is_429_with_retry_after_and_no_database_use`, `test_rate_publish_and_rollback_share_one_counter_and_brain_writes_another`,
+  `test_limiter_counts_a_window_and_says_when_a_slot_frees`, `test_limiter_drops_the_key_of_an_empty_window`; integration
+  `test_the_121st_brain_write_of_an_account_is_429_and_writes_nothing` (counts proposals/audit unchanged, window moved on a clock) and
+  `test_the_21st_publish_or_rollback_in_ten_minutes_is_429_and_writes_nothing` (rest leg: 4 dots). Note: the publish test's "writes nothing" cannot fail by itself
+  (wrong-hash publish writes nothing either way); 429 vs 409 is what proves the order (QA Q3, accepted). Six `approve/{kind}` routes are Brain-write limited (recorded deviation, route-table test `test_rate_route_table_limits_every_write_of_the_brain_and_no_read`).
+AC4 PASS: `test_rate_one_account_at_its_limit_does_not_limit_another`, `test_rate_no_token_is_401_and_never_429`, route table above (no GET limited);
+  integration `test_an_account_at_its_limit_does_not_limit_another_and_a_stranger_is_404` (body fixed to `{"city":"b"}` after QA Q1) and `test_no_token_is_401_and_never_429`; rest leg green.
+AC5 PASS [rest]: `test_the_eleventh_business_is_409_and_writes_nothing`, `test_membership_of_others_and_other_accounts_businesses_do_not_count`,
+  `test_two_creates_at_once_with_one_place_left_give_one_201_and_one_409` (3 dots in the rest leg); unit `test_cap_the_route_reads_the_setting`, `test_cap_takes_the_users_lock_then_counts_what_they_created`.
+AC6 PASS [checks]: `test_settings_each_request_limit_has_its_default_and_its_bounds`, `test_body_the_cap_is_a_setting`, `test_error_details_limits_are_the_settings`,
+  `test_rate_the_limits_are_settings`, `test_rate_the_publish_window_is_a_setting`, `test_cap_the_route_reads_the_setting`; all seven names present in `.env.example` lines 174-181 (grep).
+AC7 PASS [checks vitest; e2e]: vitest green in checks (web 169 files passed); `he.json:165` and `en.json:165` `CreateBusiness.errorLimit` carry the approved Q4 words; e2e
+  `business-limit.spec.ts` passed (log above): Hebrew alert, stays on /businesses/new, name, zone and category kept, 10 businesses unchanged; then `/en` the English line.
+  Screenshot: the run uploaded no artifacts and I could not run the app, so I did NOT see the line rendered; `ui` look (RTL, phone width) is not verified by me, only asserted by the spec.
+AC8 PASS [sources]: new tests `test_at_the_daily_cap_the_same_bytes_of_a_failed_or_stalled_source_are_429`, `test_under_the_daily_cap_a_failed_or_stalled_source_is_queued_again`,
+  `test_at_the_daily_cap_a_queued_duplicate_is_still_200_with_no_job`, and the changed Storage-refusal test (now asserts 403 `forbidden`); `test_sources_routes.py` 31 passed, none skipped. I read the test body of the 403 case only through the reviewers' notes and the diff stat, not line by line.
+AC9 NOT VERIFIED: owner's local run only (`MAX_BUSINESSES_PER_ACCOUNT=2 BRAIN_WRITE_RATE_LIMIT=3 make start`); I did not run it and do not claim it.
+
+Unlisted tries (reasoned from tests, not run live): (1) a request at exactly 262144 bytes on a limited route passes (AC1 test); (2) a client-supplied `X-Request-ID` is kept on a 413 (`test_body_a_client_request_id_is_kept_on_a_413`). No live HTTP probe was possible here.
+
+Definition of done: CI green on 1c1185c (met); settings in `.env.example` (met); contracts in sync (`make contract-check` is part of the green checks, met); docs `docs/security/README.md`, `.claude/rules/api.md`, `gotchas.md` touched per build log (not re-read in full by me).
+Not met or open: BEFORE_PILOT entries for Q2 (counters in memory) and Q3 (per-account spend) are not written (orchestrator's file; `docs/security/README.md` points to them); UI screenshot of the create form not seen (no artifact, no stack).
+
+Totals: 8 PASS (AC2 with the recorded deviation), 0 FAIL, 1 NOT VERIFIED (AC9, owner's).
+
 ---
 
 ## Outcome — written by the orchestrator
