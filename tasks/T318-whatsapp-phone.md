@@ -207,6 +207,76 @@ Verdict (QA): ready. The minors are for the builder's judgment; U1 (UX) is the o
 
 ## Verification — written by `verifier`
 
+Commit 239baac5 (+ e3a74c8b, task-file only). Every database run was on a throwaway database; the shared database got no migration and no reset. No `cloudflared` run, no Graph or model call, no `.env` value read or printed. Not run by me: `make verify`, whole stages, the CI legs.
+
+**Result: AC1-8 pass (7 verified directly, with the caveats below). AC9-13 owner, after merge (rehearsed to the Meta dashboard). 0 failed, 0 unverified among 1-8. Findings: V1 (below), no blocker.**
+
+AC1-AC6, AC8 (API, worker, database), on throwaway databases with `REQUIRE_T318=1` (so no skip can pass):
+```
+$ uv run python tests/e2e/support/throwaway_run.py --cmd "uv run pytest tests/integration/test_whatsapp_connect.py test_whatsapp_graph.py test_whatsapp_sim.py test_whatsapp_staff_delivery.py test_whatsapp_turn_faults.py test_channel_tables.py test_job_role.py test_publish_view.py test_billing_shadow.py" REQUIRE_T318=1
+236 passed, 2 failed
+FAILED test_job_role.py::test_the_seam_schema_keeps_the_bracketed_prefix_check_after_switch_names
+FAILED test_job_role.py::test_the_adapter_turns_a_library_task_name_into_job_rejected_and_no_row   (InvalidSchemaName: the throwaway has no queue schema)
+$ uv run pytest tests/integration/test_job_role.py -k "bracketed_prefix or library_task_name"   (shared database)
+2 passed
+$ REQUIRE_T318=1 uv run pytest tests/tenant-isolation -k "not real"      (the suite's throwaway target, every migration)
+1017 passed, 917 deselected
+$ uv run pytest apps/api/tests/{test_channels_graph,test_webhook_only,test_whatsapp_live,test_publish_gates,test_settings}.py apps/workers/tests/test_whatsapp_turn_job.py
+832 passed
+```
+The two failures are an artefact of the throwaway database (the job queue's schema is not built there), not T318: neither test is in T318's diff and both pass on the shared database. The `[real]` target of the isolation suite fails under `REQUIRE_T318=1` with "the T318 migration is not applied to this database (a skip is not a pass)" (18 cases): this is the declared merge window, and it is the proof that the suite cannot pass by skipping; it turns green only once the migration is applied after merge.
+- AC1 pass: `test_whatsapp_connect.py` (connection plus one sealed row; no token in answer, OpenAPI, log, audit row or payload; ciphertext does not open bound to another business or connection) all pass.
+- AC2 pass: the six refusal codes answer and write nothing; operator, viewer and a stranger refused by the service; matrix role test refuses their INSERT/UPDATE and shows no sealed row (throwaway target).
+- AC3 pass: each check code stored, `unavailable` stores nothing, reconnect re-seals, disconnect leaves `disabled` with no sealed row, a signed webhook for it answers 200 and stores nothing, the same number connects again.
+- AC4 pass: `test_whatsapp_graph.py` and `test_whatsapp_turn_job.py` (bearer and recipient seen by the fake; 4xx `failed`, timeout/5xx `unknown`, never resent; simulator connection makes no Graph call; webhook path reads no token).
+- AC5 pass: new table and columns in the matrix, job reads only its business's sealed row (1017 passed above).
+- AC6 pass: gate unit and integration cases pass; the publish page, real browser, throwaway database, a temporary spec (deleted, not committed):
+```
+VERIFY none       "מספר הוואטסאפ לא דורש חיבור מחדש\nעבר"
+VERIFY connected  "מספר הוואטסאפ לא דורש חיבור מחדש\nעבר"
+VERIFY he  "...\nלא עבר\n\nהמזכירה לא תוכל לענות ללקוחות בוואטסאפ:\n\nMeta לא מקבלת את האסימון או את המספר של וואטסאפ. צריך לחבר אותו מחדש.\nלחיבורים"
+VERIFY en  "The WhatsApp number does not need reconnecting\nNot passed ... Meta no longer accepts the WhatsApp token or number. It needs to be reconnected.\nTo connections"
+```
+  Rollback is never gated: `test_publish_view.py` passes.
+- AC7 pass: vitest `integrations-whatsapp-card`, `whatsapp-actions`, `api/whatsapp`, publish page: 4 files, 178 passed. e2e on the fake Graph, on one throwaway database, `make e2e` twice in a row (R1 fixed):
+```
+$ throwaway_run.py --cmd 'sh -c "make e2e E2E_ARGS=\"-g WhatsApp\" && make e2e E2E_ARGS=\"-g WhatsApp\""'
+run 1: ✓ connect the WhatsApp number, each refusal, check, reconnect, disconnect (3.5s)  ✓ an operator reads ... (1.4s)  2 passed
+run 2: ✓ ... (3.4s)  ✓ ... (1.4s)  2 passed   exit 0
+```
+  Screenshots seen by me: the answer to a refused connect is under the form's button (U1 fixed) at 390 px; connected card he/en; operator has no button.
+- AC8 pass: refusals (see AC9-13 rehearsal; same script): simulator flag on, fake Graph on, each missing value, the two local test values each print a "not starting, because" line naming only the variable, rc=1; synthetic good values print "fit for the real number", rc=0; `make start-live` with the simulator flag on printed the refusals, "Nothing was started", `make: Error 1`. The listener answers 404 on any other path (below). Plain `make start` and `make whatsapp-sim` after a real connection: `test_whatsapp_sim.py` passes (simulator and real number side by side).
+
+Real screenshots (replace the builder's throwaway-page `whatsapp-card-*.png`, which are removed): `tasks/evidence/T318/integrations-whatsapp-{not-connected,refused,connected,replace-token,needs-reconnect,operator}-he-{390,1280}.png`, `integrations-whatsapp-disconnect-dialog-he-{390,1280}.png`, `integrations-whatsapp-connected-en-1280.png`, and the publish gate `publish-whatsapp-gate-{he,en}-1280.png`. 17 files, more than the six the process asks for: the brief names both widths and both languages. Not captured as a real screenshot: the "not set up on this machine" state (vitest only), English at 390 px.
+
+AC9-13, owner after merge, rehearsed with nothing real:
+- `scripts/whatsapp_live.py check` and `make start-live`: see AC8; the repo's own `.env` has the local test values, so a plain `make start-live` today refuses (also `ANTHROPIC_API_KEY` missing in that worktree's `.env`): correct.
+- `make whatsapp-tunnel WA_TUNNEL_ARGS=--dry-run`: `whatsapp-tunnel (dry run, nothing started): /opt/homebrew/bin/cloudflared tunnel --url http://127.0.0.1:8011` and `https://<random>.trycloudflare.com/v1/webhooks/whatsapp`. Without the app running: "nothing listens on 127.0.0.1:8011 ... make start-live", rc 1.
+- The listener (`create_webhook_listener`, the key blanked as `start.sh` does, synthetic secret and verify token, throwaway database, port 8097):
+```
+GET handshake right token: (200, b'12345')      wrong token: (403 forbidden)
+POST good signature (Hebrew body), unknown number: (200, {"status":"ok"})
+POST bad signature: 403    POST no signature: 403
+GET /health /v1/businesses /v1/webhooks/whatsapp/ /V1/webhooks/whatsapp //v1/webhooks/whatsapp /v1/webhooks/whatsapp/x /docs /openapi.json -> 404 each
+PUT and DELETE on the webhook path -> 404
+```
+- Runbook `docs/runbooks/whatsapp-phone.md` read against the code: ports (8010, 8011, 3000), `make` targets (`start-live`, `whatsapp-tunnel`, `demo-salon`), `WA_TUNNEL_ARGS`, variable names, the log lines `whatsapp webhook` (`unknown_numbers`) and `graph send not accepted` (`http_status`, `meta_code`), the migration command (`pnpm exec supabase --agent no migration up`, as `local-stack.md`), the curl check (403 and 404) and the refusal list all match. Wording nits, no action needed: "the API terminal's line" is the `make start-live` terminal (all processes share it); the runbook says the card shows "לא מוגדר" before the migration while the page may fail to load instead (it says both).
+- Still only the phone can show (AC9-13): Meta accepting the callback through the tunnel, the real Graph answer shapes, a `recipient` for the test number, `subscribed_apps` permission, UTF-16 titles, the real booking in Google Calendar.
+
+Findings:
+- V1 (note, harness): `--repeat-each` on the e2e fails every test on its second round at sign-up (the email is built from one `E2E_RUN` tag per run, so the second sign-up hits an existing account). Not T318: it is true for any spec. "Twice on the same stack" was proved with two `make e2e` runs on one throwaway database instead.
+
+Definition of done (full track, `ui`, `security`, `schema`, `owner`):
+- Criteria met: AC1-8 yes; AC9-13 owner's, open on the board by the owner's choice.
+- CI green on the latest push: not checked by me (the orchestrator's).
+- Tests for new behaviour: yes. Review ran with every finding fixed or placed (S3 in `BEFORE_PILOT.md`): the status column says so; not re-reviewed by me.
+- Scope, no secrets, no hard-coded limits (the Graph version and timeouts are settings): nothing seen against; not audited line by line.
+- Docs, bookkeeping (board row, Outcome, HANDOFF): not mine, Outcome is empty until the orchestrator.
+- `schema`: migration applies on a fresh database (every throwaway above); on the current shared database it is not applied by design. Isolation tests: yes.
+- `security`: wrong user and wrong business cases tested (AC2, matrix); abuse by an inbound body: signature before parse, shown on the listener.
+- `ui`: ux-reviewer's U1 verified fixed on screen; Hebrew RTL and English seen; 390 and 1280 seen; empty, loading and error states exist in code and vitest; `make e2e` for the WhatsApp journey passes (twice); the Hebrew is still the owner's to approve (list in the build log).
+- Not met yet: the owner's Hebrew approval and criteria 9-13.
+
 ---
 
 ## Outcome — written by the orchestrator
