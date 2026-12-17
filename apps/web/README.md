@@ -607,11 +607,12 @@ No design draws these entries; they are built from the tokens.
 - **No page can be framed (T038).** `next.config.ts` `headers()` puts `Content-Security-Policy:
   frame-ancestors 'none'` and `X-Frame-Options: DENY` on `/:path*`. Next sets them on every response
   it serves, including the proxy's rewrite, `next` and redirect, `public/` files, `/_next/` assets,
-  `/api/` and the 404s; the proxy cannot do that (it does not run for `/_next/` and `/api/`). Two
-  redirects return before the header routes and carry neither header: the repeated-slash 308
-  (`/en//sign-in`) and the trailing-slash 308 (`/en/sign-in/`); they have no body, and the page they
-  point to has both (measured on Next 16.4.6, `next start`). A page that must be embedded later
-  needs its own rule there. Chromium shows an error page inside a frame (`ERR_BLOCKED_BY_RESPONSE`).
+  `/api/` and the 404s; the proxy cannot do that (it does not run for `/_next/` and `/api/`). Next's
+  own internal 308s return before the header routes and carry neither header: the repeated-slash one
+  (`/en//sign-in`) and the trailing-slash ones (`/en/sign-in/`, `/en/sign-in/.`, `/api/x/`). They
+  have a short text body (the target path) and `Refresh: 0;url=<target>`; the target has both
+  headers and a framed navigation follows the redirect to it, so the page is never shown in a frame
+  (measured on Next 16.4.6, `next start`). A page that must be embedded later needs its own rule there. Chromium shows an error page inside a frame (`ERR_BLOCKED_BY_RESPONSE`).
 - **The language switch drops an unsafe `next` (T038).** `switchHref` (`src/i18n/switch-href.ts`)
   keeps a `next` only when there is exactly one and `safeNextPath(value) === value`; otherwise every
   `next` is dropped and the page uses its default (`/businesses`). Other parameters are kept, in order.

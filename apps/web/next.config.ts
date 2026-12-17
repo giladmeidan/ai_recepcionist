@@ -40,10 +40,12 @@ const nextConfig: NextConfig = {
   experimental: { globalNotFound: true },
   // T038: no page can be framed by another site (clickjacking on the sign-in form first). Both headers
   // say the same thing, for browsers that read only one. Set here and not in `src/proxy.ts`: Next puts
-  // these headers on every response, the proxy's rewrite, `next` and redirect, Next's own redirects,
-  // `public/` files, `/_next/` assets and 404s, while the proxy does not run for `/_next/` and `/api/`.
-  // The one gap: Next's repeated-slash redirect (`/en//sign-in`) returns before the headers; the page
-  // it points to has them. A future page that must be embedded needs its own rule here.
+  // these headers on the proxy's rewrite, `next` and redirect, `public/` files, `/_next/` assets, `/api/`
+  // and 404s, while the proxy does not run for `/_next/` and `/api/`.
+  // The gap: Next's own internal 308s (repeated slash `/en//sign-in`, trailing slash `/en/sign-in/`,
+  // `/en/sign-in/.`, `/api/x/`) return before the header routes and carry neither header. Their target has
+  // both, and a framed navigation follows the redirect to it, so the page is never shown in a frame.
+  // A future page that must be embedded needs its own rule here.
   async headers() {
     return [
       {

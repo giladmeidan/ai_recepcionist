@@ -53,7 +53,9 @@ function withLocaleHeader(request: NextRequest, locale: string): Headers {
 // the resolved path. No branch here has to handle them; `proxy.test.ts` pins it (T038).
 // The framing headers (`frame-ancestors 'none'`, `X-Frame-Options: DENY`) are not set here: this function
 // does not run for `/_next/` and `/api/`. They are in `next.config.ts` `headers()` and reach every
-// response, this function's rewrites, `next` and redirects included (T038).
+// response of this function (rewrites, `next` and redirects) and of Next's pages, assets and 404s. The
+// exception is Next's own internal 308s (repeated or trailing slash), which carry neither; their
+// target has both (T038).
 export default async function proxy(request: NextRequest) {
   // Only the refresh below may set this header: a value from the client is never passed on.
   request.headers.delete(AUTH_DOWN_HEADER);
