@@ -24,7 +24,7 @@ setup at Meta and Google the first time (it is in the guides below, not repeated
 switch and is not part of this demo (T236's partial hours are still open).
 
 **Status of this guide.** It was written from the code, the screens' labels in `apps/web/messages/he.json` and the existing runbooks.
-Its rehearsal is T313's step 7 (screenshots in `tasks/evidence/T313/rehearsal/`); a line the rehearsal did not confirm is not yet
+Its rehearsal is T313's step 8 (screenshots in `tasks/evidence/T313/rehearsal/`); a line the rehearsal did not confirm is not yet
 proven. The model's own words differ from run to run, so "for example" and "about" mean that.
 
 Read these for the detail instead of repeating them here: `demo-phase-2.md` (the setup, steps 1 to 6 there), `whatsapp-simulator.md`,
@@ -148,9 +148,11 @@ belongs to one draft and one prompt version: a run from before shows as stale, a
 1. Open "פרסום" first, on purpose. Under "תנאים לפרסום" each gate shows "עבר" or "לא עבר" with a link to where to fix it. Missing critical
    facts, an open conflict, a handoff rule off, a calendar that needs reconnecting, and the simulation each have a line. The last one reads
    "המזכירה עוד לא נבדקה על הטיוטה הזאת: לא הורצה סימולציה." Publishing is refused ("אי אפשר לפרסם עד שכל התנאים עוברים.").
-2. Open "סימולציה". Choose **"וואטסאפ"** and press "הרצת כל התרחישים". A few minutes; the counters ("עברו", "נכשלו", "סף לפרסום") update by
-   themselves. Open a failed scenario for "למה זה נכשל". "הרצה חוזרת" runs everything again; the gate reads the newest run, so one unlucky
-   sample is answered by running again. (A run in "טקסט" is also fine, but end with the mode you care about: the newest run counts.)
+2. Open "סימולציה". Run it twice, **as text and as WhatsApp**, each at least 90% (the exit criterion): choose **"טקסט"**, press
+   "הרצת כל התרחישים", wait for the counters ("עברו", "נכשלו", "סף לפרסום") to settle (a few minutes) and write down how many passed;
+   then choose **"וואטסאפ"**, press it again and write down that figure. Open a failed scenario for "למה זה נכשל". "הרצה חוזרת" runs
+   everything again; the gate reads the newest run, so end with the mode that counts for the demo (WhatsApp), and one unlucky sample is
+   answered by running again.
 3. Back on "פרסום": every gate "עבר" (the simulation's reads "תרחישי החובה עברו (לפחות 90%)"). Tick "קראתי את הטיוטה ואני מאשר/ת שהמזכירה
    תענה לפיה" and press "פרסום גרסה N" (N is 1 for a new business).
 
