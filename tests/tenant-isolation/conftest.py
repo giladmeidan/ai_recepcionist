@@ -168,6 +168,16 @@ class IsolationEntry:
     - `key_updatable`: False where UPDATE is granted on some columns only and the key is
       not one (T303's claims): moving a row to another business is refused by the
       privilege, before any policy.
+    - `bump`: the SET clause of the granted branch's update, for a table whose UPDATE
+      policy refuses the plain `touch = touch + 1 day` (T321's blocks: an update must be
+      an unblock, by the caller, between the transaction's start and the clock). None:
+      the plain bump.
+    - `own_split` and `own_prepare`: for a table whose insert needs a row a user cannot
+      make (T321: a block names a contact, which only the webhook writes). The first
+      `own_split` statements of `own_insert` (the business and its membership) run in a
+      transaction of their own, which commits; then `own_prepare(target, business)`
+      runs as `postgres`; the rest run in a second transaction. The default 0 changes
+      nothing.
     """
 
     table: str
@@ -180,6 +190,9 @@ class IsolationEntry:
     grants: frozenset[str] = frozenset({"SELECT", "INSERT"})
     id_insert: Callable[[uuid.UUID, uuid.UUID, int], SqlAndParams] | None = None
     key_updatable: bool = True
+    bump: str | None = None
+    own_split: int = 0
+    own_prepare: Callable[[Target, uuid.UUID], None] | None = None
 
 
 def forge_business(
@@ -468,8 +481,6 @@ RESUME_INSERT = (
     "insert into public.conversation_resumes (business_id, conversation_id) "
     "values (:business, :conv)"
 )
-
-
 BOOKING_INSERT = booking_sql("cast(:business as uuid)", "cast(:conv as uuid)")
 LEAD_INSERT = (
     "insert into public.leads (business_id, conversation_id, customer_name, phone, "
@@ -496,6 +507,20 @@ CHANNEL_MESSAGE_INSERT = (
     "insert into public.channel_messages (business_id, connection_id, contact_id, "
     "direction, provider_message_id, kind, provider_timestamp) values (:business, "
     "gen_random_uuid(), gen_random_uuid(), 'inbound', 'wamid.forged', 'text', now())"
+)
+
+# T321 (ADR-043): a block of a contact. An owner or an administrator inserts one, naming
+# three columns (the id, the time and the author are the server's) and lifts it by
+# filling the two unblock columns of the open row. The contact is the business's own id
+# in these cases (`SEED_CONTACT`), so no lookup is needed.
+BLOCK_INSERT = (
+    "insert into public.contact_blocks (business_id, contact_id, reason) "
+    "values (:business, :business, 'spam')"
+)
+SEED_BLOCK = (
+    SEED_CONTACT
+    + "insert into public.contact_blocks (business_id, contact_id, reason, blocked_by) "
+    "values ('{business}', '{business}', 'spam', '{owner}'); "
 )
 
 
@@ -687,6 +712,19 @@ def no_user_insert(user: uuid.UUID) -> list[SqlAndParams]:
     """`own_insert` of a table `authenticated` cannot insert into (the webhook and the
     worker write it as the job role): there is no row a user makes."""
     return []
+
+
+def own_block(user: uuid.UUID) -> list[SqlAndParams]:
+    """T321: the user's business and membership (the first two statements, run and
+    committed apart: `own_split`), then a block of the contact `prepare_contact`
+    made."""
+    return [*own_member(user), (BLOCK_INSERT, {})]
+
+
+def prepare_contact(target: Target, business: uuid.UUID) -> None:
+    """T321 `own_prepare`: a contact of the user's new business, as `postgres`: only the
+    webhook and the worker make one."""
+    target.sql(SEED_CONTACT.replace("{business}", str(business)))
 
 
 def own_conversation_rows(sql: str) -> Callable[[uuid.UUID], list[SqlAndParams]]:
@@ -1116,6 +1154,26 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "insert into public.conversation_resumes (business_id, conversation_id, "
             "resumed_by) values (:business, :conv, gen_random_uuid())"
         ),
+        absent_on=frozenset({"real"}),
+    ),
+    # T321 (ADR-043): a contact's block periods. Every member reads; an owner or an
+    # administrator inserts three named columns and lifts an OPEN block by filling the
+    # two unblock columns (pinned in the self-check); no DELETE, no trigger. The job
+    # role only reads. A user cannot make the contact a block names, so the insert's
+    # positive control prepares it (`own_split`). Absent from `real` until the merge
+    # window.
+    IsolationEntry(
+        "public.contact_blocks",
+        "business_id",
+        forging(BLOCK_INSERT),
+        own_block,
+        seed_row=seeded(SEED_BLOCK),
+        touch="unblocked_at",
+        grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
+        key_updatable=False,
+        bump="unblocked_at = now(), unblocked_by = auth.uid()",
+        own_split=2,
+        own_prepare=prepare_contact,
         absent_on=frozenset({"real"}),
     ),
     # T301: what the booking and lead tools write. Append-only, like the tool tables.

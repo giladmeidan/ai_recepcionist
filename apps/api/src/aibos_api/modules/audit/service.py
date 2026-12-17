@@ -120,6 +120,11 @@ class AuditAction(StrEnum):
     # chat's id only: never the text) and gave a paused chat back to the receptionist.
     STAFF_REPLY_CREATED = "staff_reply.created"
     CONVERSATION_RESUMED = "conversation.resumed"
+    # T321 (ADR-043): an owner or administrator blocked or unblocked a contact (the
+    # block's id as the target; the contact's id, the chat's id and the reason's code in
+    # the payload: never a phone, a name or a word she wrote).
+    CONTACT_BLOCKED = "contact.blocked"
+    CONTACT_UNBLOCKED = "contact.unblocked"
     ONBOARDING_STARTED = "onboarding.started"
     ONBOARDING_STATE_MOVED = "onboarding.state_moved"
     ONBOARDING_SOURCES_SAID = "onboarding.sources_said"
@@ -165,6 +170,7 @@ class AuditTarget(StrEnum):
     BILLING_CHARGE = "billing_charge"  # a row of `billing_charges`
     STAFF_REPLY = "staff_reply"  # a row of `staff_replies` (T309)
     CONVERSATION = "conversation"  # a row of `conversations` (T309)
+    CONTACT_BLOCK = "contact_block"  # a row of `contact_blocks` (T321)
 
 
 AuditValue = str | int | bool | None

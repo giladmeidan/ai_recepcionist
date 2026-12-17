@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-17 (T038, T051 and T326 merged; T321 building).
+`docs/process/gotchas.md`. Last updated: 2026-12-17 (T038, T051, T321 and T326 merged).
 
 ## Where we are
 
@@ -28,8 +28,8 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 
 ## In flight
 
-- Pre-pilot lane (owner, 2026-12-17): T038 (#168, framing headers) and T051 (#170: 413 over 256 KB, per-account rate limits in
-  memory, 10 businesses an account) merged; T321 (block a contact; the migration slot) building. T459's review fixes (32b81682) sit
+- Pre-pilot lane (owner, 2026-12-17), all merged: T038 (#168, framing headers), T051 (#170, 413 over 256 KB, rate limits in
+  memory, 10 businesses an account), T321 (#169, block a contact). Apply `20261217140000_contact_blocks` locally first. T459's review fixes (32b81682) sit
   unmerged on `task/T459-billing-page-redesign`, no PR: ask the owner whether that session still owns it.
 - The local database has every migration on `main`, T318's included (applied in T318's merge window, 2026-12-17). A `make start`
   was running from the main checkout on an older `main`: pull `main` and restart it before trying T318 or T309.
@@ -42,12 +42,12 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 1. The owner's T318 phone run (criteria 9–13, board; with it T326's "מקליד/ה…", #173), then T313 (judge and demo, full track; `--set all` within one budget).
    A `recipient` refusal or a webhook without `from_user_id` on the real number is a fix task (BEFORE_PILOT, T318).
 2. Setup Agent v2: T236 (partial hours, checks 11–12, full track), then V5/V6 as the owner decides.
-3. Before the first real salon: T321 (block) and T322 (WhatsApp cost), then T232 (a salon's own number, 360dialog: the owner's yes).
+3. Before the first real salon: T322 (WhatsApp cost), then T232 (a salon's own number, 360dialog: the owner's yes).
 4. Billing, only on the owner's word: `enforce` (its own row and yes), a real gateway (paid account: the owner's yes).
 
 ## Waiting on the owner (the board's table is the list)
 
-- Criteria: T318 9–13 and T326 6 (your phone) and its Hebrew drafts; T309 20; T323 12; T320 19; T051 9 (low limits, `make start`).
+- Criteria: T318 9–13 and T326 6 (your phone) and its Hebrew drafts; T309 20; T323 12; T320 19; T051 9; T321 19.
 - T232's 360dialog fee and business question; GitGuardian false positives; the account page's raw time zone.
 - The WhatsApp token expires about 2027-02-09; the owner plans a no-expiry system-user token for later testing (runbook).
 

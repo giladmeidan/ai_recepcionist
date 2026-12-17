@@ -188,6 +188,14 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
         ("created_at", "currency", "updated_at"),
         ("address", "billing_email", "legal_name", "tax_number", "updated_at"),
     ),
+    # T321 (ADR-043): a block names its business, its contact and a reason; the id, the
+    # time, the author and the source are the server's, and lifting a block fills the
+    # two unblock columns of an open row, once. Nothing else of it ever changes.
+    "public.contact_blocks": ColumnGrant(
+        ("business_id", "contact_id", "reason"),
+        ("id", "blocked_at", "blocked_by", "source"),
+        ("unblocked_at", "unblocked_by"),
+    ),
     # T318 (ADR-033): a user updates a connection's `status`, the card's four columns
     # and `updated_at`, never its provider, its account id or its business. Its INSERT
     # stays table-level (T315; the key is `(business_id, id)`, ADR-022).
@@ -266,6 +274,25 @@ ADMIN_STARTED_BY = (
 ADMIN_AUTHOR = f"((author_id = ( SELECT auth.uid() AS uid)) AND {ADMIN_MEMBERSHIP})"
 ADMIN_RESUMED_BY = (
     f"((resumed_by = ( SELECT auth.uid() AS uid)) AND {ADMIN_MEMBERSHIP})"
+)
+# T321: a block an owner or an administrator inserts names them as its author; lifting
+# one is allowed on an open row only, by the caller, between the transaction's start and
+# the clock.
+ADMIN_BLOCKED_BY = (
+    f"((blocked_by = ( SELECT auth.uid() AS uid)) AND {ADMIN_MEMBERSHIP})"
+)
+ADMIN_OPEN = f"((unblocked_at IS NULL) AND {ADMIN_MEMBERSHIP})"
+ADMIN_UNBLOCK = (
+    "((unblocked_by = ( SELECT auth.uid() AS uid)) AND (unblocked_at >= now()) AND "
+    "(unblocked_at <= clock_timestamp()) AND "
+    f"{ADMIN_MEMBERSHIP})"
+)
+# T321 (S3, the owner's Q1): a handoff on a WhatsApp chat pauses it, so a member inserts
+# one there only as an owner or an administrator; on any other chat any member does.
+HANDOFF_INSERT_CHECK = (
+    f"({MEMBERSHIP} AND ((NOT (EXISTS ( SELECT 1 FROM conversations c WHERE "
+    "((c.business_id = handoffs.business_id) AND (c.id = handoffs.conversation_id) AND "
+    f"(c.channel = 'whatsapp'::text))))) OR {ADMIN_MEMBERSHIP}))"
 )
 # The policies that are not that shape, each as (command, qual, check) exactly. The
 # command is `pg_policy.polcmd`: r select, a insert, w update, d delete, * all, so a
@@ -362,6 +389,22 @@ PINNED_POLICIES: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
             (
                 "public.conversation_resumes",
                 {"insert": ("a", None, ADMIN_RESUMED_BY)},
+            ),
+            # T321 (ADR-043): every member reads a block (membership shape); an owner or
+            # an administrator inserts one, naming themselves, and lifts an OPEN one as
+            # themselves between the transaction's start and the clock. No DELETE
+            # policy.
+            (
+                "public.contact_blocks",
+                {
+                    "insert": ("a", None, ADMIN_BLOCKED_BY),
+                    "update": ("w", ADMIN_OPEN, ADMIN_UNBLOCK),
+                },
+            ),
+            # T321 (S3): the handoff insert of a user, narrowed for WhatsApp chats.
+            (
+                "public.handoffs",
+                {"insert": ("a", None, HANDOFF_INSERT_CHECK)},
             ),
             # T452 (ADR-038): the buyer's details are an owner's or an administrator's
             # alone, to read and to write; no DELETE. The subscription and its items
@@ -490,6 +533,12 @@ PINNED_POLICY_SETS: dict[str, frozenset[str]] = {
     "public.conversation_resumes": frozenset(
         {"conversation_resumes_select", "conversation_resumes_insert"}
     ),
+    # T321: a member's select, an owner's or an administrator's insert and unblock; no
+    # DELETE. And the handoffs: a member's select and the narrowed insert, no more.
+    "public.contact_blocks": frozenset(
+        {"contact_blocks_select", "contact_blocks_insert", "contact_blocks_update"}
+    ),
+    "public.handoffs": frozenset({"handoffs_select", "handoffs_insert"}),
     # T453: the usage ledger has a member's select and nothing else (no user writes it).
     "public.usage_events": frozenset({"usage_events_select"}),
     # T455: the select of an owner or an administrator and nothing else.
@@ -698,6 +747,12 @@ JOB_GRANTS_T309: dict[str, tuple[str, ...]] = {
 JOB_GRANTS_T318: dict[str, tuple[str, ...]] = {
     "public.channel_credentials": ("SELECT",),
 }
+# T321 (ADR-043): the webhook and the worker read whether a contact is blocked, and
+# since when; a block is the owner's act, so they write nothing. Required only where
+# `job["blocks"]`.
+JOB_GRANTS_T321: dict[str, tuple[str, ...]] = {
+    "public.contact_blocks": ("SELECT",),
+}
 _JOB_GRANT_SETS = (
     JOB_GRANTS_T206,
     JOB_GRANTS_T315,
@@ -708,6 +763,7 @@ _JOB_GRANT_SETS = (
     JOB_GRANTS_T457,
     JOB_GRANTS_T309,
     JOB_GRANTS_T318,
+    JOB_GRANTS_T321,
 )
 JOB_GRANTS: dict[str, tuple[str, ...]] = {
     table: tuple(
@@ -1141,6 +1197,7 @@ select jsonb_build_object(
     'payments', to_regclass('public.billing_charges') is not null,
     'inbox', to_regclass('public.staff_replies') is not null,
     'channel_token', to_regclass('public.channel_credentials') is not null,
+    'blocks', to_regclass('public.contact_blocks') is not null,
     'websites', exists (
       select from pg_attribute where attrelid = to_regclass('public.knowledge_sources')
         and attname = 'address' and not attisdropped)
@@ -1357,6 +1414,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "payments": False,
         "inbox": False,
         "channel_token": False,
+        "blocks": False,
     }
 
 
@@ -1743,6 +1801,7 @@ def tenant_findings(
                 | set(JOB_GRANTS_T457.get(name, ()) if job.get("payments") else ())
                 | set(JOB_GRANTS_T309.get(name, ()) if job.get("inbox") else ())
                 | set(JOB_GRANTS_T318.get(name, ()) if job.get("channel_token") else ())
+                | set(JOB_GRANTS_T321.get(name, ()) if job.get("blocks") else ())
             )
             if privilege not in held
         ]

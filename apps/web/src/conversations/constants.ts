@@ -1,9 +1,15 @@
 // What the browser and the server share about "שיחות": the filters of the list and the reply's limit. Kept apart from
 // `api/conversations.ts`, which is server-only.
 
-// The filters of the list: the two the owner reads ("ממתינות לך", "שאלה ללא מענה") and everything.
-export const FILTERS = ["all", "paused", "unanswered"] as const;
+// The filters of the list: the two the owner reads ("ממתינות לך", "שאלה ללא מענה"), everything, and (T321) the contacts
+// she blocked ("חסומים"), who are in none of the other three.
+export const FILTERS = ["all", "paused", "unanswered", "blocked"] as const;
 export type InboxFilter = (typeof FILTERS)[number];
+
+// The reasons an owner may give for a block (T321): a fixed list, never free text; none is allowed. The API's own four
+// codes (`BlockRequest`); the screen words them under `Conversations.block.reasons`.
+export const BLOCK_REASONS = ["spam", "abuse", "not_a_customer", "other"] as const;
+export type BlockReason = (typeof BLOCK_REASONS)[number];
 
 // The reply's limit, the provider's (`MessagingCapabilities().text_chars`): the box stops there, the API decides again.
 export const REPLY_MAX_CHARS = 4096;

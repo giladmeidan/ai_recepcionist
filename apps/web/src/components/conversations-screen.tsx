@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { Alert, Button, cn, Dialog, EmptyState, InfoIcon, StrokeIcon } from "@aibos/ui";
+import { Alert, Badge, Button, cn, Dialog, EmptyState, InfoIcon, StrokeIcon } from "@aibos/ui";
 import type { InboxDetail, InboxFilter, InboxPage } from "../api/conversations";
 import { CHAT_PARAM } from "../conversations/params";
 import { controlsOf, headerControl, lastActivity, timeline } from "../conversations/view";
 import { stillOnItsWay, watchDelivery } from "../conversations/watch";
 import { revealOnPhone } from "../simulation/reveal";
 import {
+  BlockedNotice,
   ReplyBox,
   ResumeButton,
   TakeOverButton,
@@ -62,7 +63,15 @@ function Banner({
           minute: "2-digit",
           timeZone,
         });
-  const state = detail.paused ? "paused" : detail.resumed ? "resumed" : "none";
+  // A blocked contact's chat says one thing: that she is blocked (the notice under the chat). Neither the pause she was in
+  // nor a give-back is said until the block is lifted (T321).
+  const state = detail.blocked
+    ? "none"
+    : detail.paused
+      ? "paused"
+      : detail.resumed
+        ? "resumed"
+        : "none";
 
   // The banner is the answer to "give it back" and "take over": the button the person pressed goes with the change (its
   // form is no longer drawn), and the focus would fall to the top of the page and nothing would be said. So the region is
@@ -161,12 +170,19 @@ function Chat({
             <Contact last4={detail.phone_last4} />
           </h2>
           <p className="flex flex-wrap items-center gap-x-3 text-small text-muted-foreground">
-            <span
-              data-chat-status={detail.paused ? "paused" : detail.outcome}
-              className={detail.paused ? "font-medium text-warning" : undefined}
-            >
-              {detail.paused ? t("list.waitingBadge") : t(`outcome.${detail.outcome}`)}
-            </span>
+            {detail.blocked && (
+              <Badge tone="danger" data-chat-blocked>
+                {t("block.badge")}
+              </Badge>
+            )}
+            {!detail.blocked && (
+              <span
+                data-chat-status={detail.paused ? "paused" : detail.outcome}
+                className={detail.paused ? "font-medium text-warning" : undefined}
+              >
+                {detail.paused ? t("list.waitingBadge") : t(`outcome.${detail.outcome}`)}
+              </span>
+            )}
             <span>
               {t("chatHeader.lastActivity", {
                 time: when(lastActivity(detail), timeZone),
@@ -210,6 +226,13 @@ function Chat({
         <ReplyBox businessId={businessId} conversationId={detail.conversation_id} />
       )}
       {controls.windowClosedNotice && <WindowClosedNotice />}
+      {manage && (
+        <BlockedNotice
+          businessId={businessId}
+          conversationId={detail.conversation_id}
+          blocked={controls.blockedNotice}
+        />
+      )}
       {control === "takeOver" && <TakeOverFirstNotice />}
       <Dialog
         open={details}

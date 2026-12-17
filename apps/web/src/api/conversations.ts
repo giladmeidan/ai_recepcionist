@@ -1,7 +1,7 @@
 import "server-only";
 import type { components } from "@aibos/api-contracts";
 import { UUID_PATTERN } from "../business/id";
-import type { InboxFilter } from "../conversations/constants";
+import type { BlockReason, InboxFilter } from "../conversations/constants";
 import { isRecord, read, type ReadFailure } from "./call";
 import { apiRequest, logFailure, type Options } from "./request";
 
@@ -11,6 +11,8 @@ import { apiRequest, logFailure, type Options } from "./request";
 // the owner and the customer wrote, and a log line holds a method, a route with its ids replaced, a status and a code.
 type Schemas = components["schemas"];
 
+export type BlockView = Schemas["BlockView"];
+export type HeldMessage = Schemas["HeldMessageView"];
 export type InboxPage = Schemas["InboxPage"];
 export type InboxRow = Schemas["InboxRow"];
 export type InboxDetail = Schemas["InboxDetail"];
@@ -43,6 +45,7 @@ function toPage(body: unknown): InboxPage | null {
 function toDetail(body: unknown): InboxDetail | null {
   if (!isRecord(body) || typeof body.conversation_id !== "string") return null;
   if (typeof body.paused !== "boolean" || typeof body.window_open !== "boolean") return null;
+  if (typeof body.blocked !== "boolean") return null;
   for (const list of [
     body.turns,
     body.staff_replies,
@@ -51,6 +54,8 @@ function toDetail(body: unknown): InboxDetail | null {
     body.leads,
     body.bookings,
     body.other_chats,
+    body.block_history,
+    body.held_messages,
   ]) {
     if (!Array.isArray(list)) return null;
   }
@@ -91,13 +96,15 @@ export async function readChat(
 }
 
 // What a write to a chat ends as. `refused` is a 409 whose code the screen words: nothing was stored (the chat is not
-// paused, the window is closed, it is paused already, it is over).
-export type RefusalCode = "not_paused" | "window_closed" | "already_paused" | "chat_over";
+// paused, the window is closed, it is paused already, it is over, the customer is blocked).
+export type RefusalCode =
+  "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked";
 const REFUSALS: readonly string[] = [
   "not_paused",
   "window_closed",
   "already_paused",
   "chat_over",
+  "contact_blocked",
 ] satisfies RefusalCode[];
 
 type Failure =
@@ -216,4 +223,58 @@ export async function takeOverChat(
     [201],
   );
   return result.status === "ok" ? { status: "ok" } : result;
+}
+
+export type BlockOutcome = { status: "ok"; repeat: boolean } | Failure;
+
+async function blockCall(
+  action: "block" | "unblock",
+  accessToken: string,
+  businessId: string,
+  conversationId: string,
+  body: unknown,
+  options: Options,
+): Promise<BlockOutcome> {
+  if (!UUID_PATTERN.test(businessId) || !UUID_PATTERN.test(conversationId)) {
+    return { status: "error" };
+  }
+  const result = await post(
+    `${base(businessId)}/${conversationId}/${action}`,
+    accessToken,
+    options,
+    [200],
+    body,
+  );
+  if (result.status !== "ok") return result;
+  const view = result.body;
+  return isRecord(view) ? { status: "ok", repeat: view.repeat === true } : { status: "error" };
+}
+
+// Blocks the customer of this chat (T321; owner and administrator). The reason is one of four codes or none. A second
+// block of a blocked contact is a 200 with `repeat` and changes nothing.
+export function blockContact(
+  accessToken: string,
+  businessId: string,
+  conversationId: string,
+  reason: BlockReason | null,
+  options: Options = {},
+): Promise<BlockOutcome> {
+  return blockCall(
+    "block",
+    accessToken,
+    businessId,
+    conversationId,
+    reason === null ? {} : { reason },
+    options,
+  );
+}
+
+// Lifts the block. No reason, no confirmation; a contact that was not blocked is a 200 with `repeat`.
+export function unblockContact(
+  accessToken: string,
+  businessId: string,
+  conversationId: string,
+  options: Options = {},
+): Promise<BlockOutcome> {
+  return blockCall("unblock", accessToken, businessId, conversationId, undefined, options);
 }
