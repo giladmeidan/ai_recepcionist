@@ -574,6 +574,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Polish and tooling, when someone is in the area anyway
 
+- **T326** `ai` · *when a turn often runs past 25 seconds*
+
+  Meta's typing indicator ends after 25 s; a longer turn shows nothing until the reply. Refresh it once (a second
+  call) or accept the gap.
+
 - **T233** `tests` · *when someone is in the setup agent's code anyway*
 
   `Catalog.group_of_kind` has no production caller (R3); no test fails the reply call after a sentence was already heard

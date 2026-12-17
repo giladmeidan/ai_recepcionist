@@ -132,3 +132,11 @@ Checked and sound:
 Verdict: changes needed (R1, R2: CI will be red on 17 existing integration cases).
 
 ## Outcome
+
+- Pull request #173, merged on CI green at efcdf37 (all ten legs, `e2e` and `verify`); `test_whatsapp_typing.py` (11)
+  and `test_whatsapp_graph.py` (26) ran and passed in the integration legs. Criteria 1–5 pass in CI.
+- Review: R1, R2 (blockers) and R3–R5 fixed in efcdf37, each checked against its finding by the orchestrator.
+- Criterion 6 (the owner's phone) is open on the board's "Waiting on the owner"; whether the typing call has an error
+  code of its own on the real number is not verified.
+- Built on `claude/nifty-darwin-4r7bgs` (the cloud session's branch), not `task/T326-whatsapp-typing`.
+- BEFORE_PILOT: "Typing indicator past 25 seconds" (polish).
