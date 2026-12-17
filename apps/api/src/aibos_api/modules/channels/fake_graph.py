@@ -25,6 +25,15 @@ WHAT IT RECORDS. Each accepted send in `sent`: the number id, the bearer it saw,
 recipient as `to` or as `recipient`, and the body. The bearer is there on purpose, so a
 test can say which connection's token reached Meta; a fake holds no secret.
 
+PERMISSIVE (`permissive=True`: the API's fake in the e2e test, `WHATSAPP_GRAPH_FAKE=1`,
+which `Settings` refuses outside an explicit `APP_ENV=local`). Every number id of digits
+is a number and the TOKEN picks the answer, so a browser test reaches each outcome with
+the form alone and the fake holds no state to share. `fake-token` proves any number
+(shown as `1555` and its last seven digits, "Fake Salon"); `fake-token-permission` is
+code 10, `fake-token-down` a 500, `fake-token-garbage` a 200 that cannot be read; any
+other token (`fake-token-refused` is the one to type) is code 190. A number id that
+starts `999` is not found (code 100, subcode 33).
+
 SCRIPTED FAILURES (`fail`): per operation (`send`, `read`), the next `times` calls
 answer `token` (190), `permission` (10), `parameter` (100), `recipient_not_allowed`
 (131030), `window` (131047), `rate_limit` (130429), `unknown_4xx` (code 1 on a 400, Meta
@@ -93,6 +102,7 @@ class FakeGraph:
     problems: list[str] = field(default_factory=list)
     # None accepts every phone; a set plays the test number's allowed list.
     allowed_recipients: set[str] | None = None
+    permissive: bool = False
     before: Hook | None = None
     _failures: dict[str, list[_Failure]] = field(default_factory=dict)
 
@@ -164,9 +174,15 @@ class FakeGraph:
             scripted = _scripted(failure.kind)
             if scripted is not None:
                 return scripted
+            if failure.kind == "unreadable_200":
+                return httpx.Response(200, content=b"<html>ok</html>")
+            if failure.kind == "no_id_200":
+                return httpx.Response(200, json={"verified_name": "No id"})
         if (wrong := self._version_problem(version)) is not None:
             return wrong
         bearer = self._bearer(request)
+        if self.permissive:
+            return _permissive_read(bearer, number_id)
         known = {n.token for n in self.numbers.values()}
         if bearer is None or bearer not in known:
             return _error(401, 190, "Invalid OAuth access token")
@@ -256,6 +272,33 @@ def _error(
     if subcode is not None:
         error["error_subcode"] = subcode
     return httpx.Response(status, json={"error": error})
+
+
+def _permissive_read(bearer: str | None, number_id: str) -> httpx.Response:
+    """The answer of a permissive fake's read (see the module's note)."""
+    match bearer:
+        case "fake-token":
+            pass
+        case "fake-token-permission":
+            return _error(403, 10, "Permission denied")
+        case "fake-token-down":
+            return httpx.Response(500)
+        case "fake-token-garbage":
+            return httpx.Response(200, content=b"<html>ok</html>")
+        case _:
+            return _error(401, 190, "Invalid OAuth access token")
+    if number_id.startswith("999"):
+        return _error(400, 100, "Unsupported get request", subcode=33)
+    return httpx.Response(
+        200,
+        json={
+            "verified_name": "Fake Salon",
+            "code_verification_status": "VERIFIED",
+            "display_phone_number": "1555" + number_id[-7:],
+            "quality_rating": "GREEN",
+            "id": number_id,
+        },
+    )
 
 
 def _scripted(kind: str) -> httpx.Response | None:

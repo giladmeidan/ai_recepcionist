@@ -23,11 +23,16 @@ from aibos_api.modules.channels import (
 from aibos_api.modules.channels.fake_graph import FakeGraph
 from aibos_api.modules.channels.graph import (
     GRAPH_HOST,
+    NUMBER_NOT_FOUND_CODES,
     REFUSED_CODES,
+    TOKEN_REFUSED_CODES,
     UNKNOWN_CODES,
     GraphMessaging,
+    NumberError,
+    NumberRefused,
     TokenSource,
     outcome_of,
+    read_number,
 )
 from pydantic import SecretStr
 
@@ -498,3 +503,191 @@ def test_the_body_builder_is_the_only_place_the_recipient_is_chosen() -> None:
     assert "recipient" not in body(TextMessage("x"), to=BSUID, phone=PHONE)
     assert "to" not in body(TextMessage("x"), to=BSUID, phone=None)
     assert json.dumps(body(TextMessage("שלום"), to=BSUID, phone=None))
+
+
+# --- the read of a number: the proof of a connect and of a check ----------------------
+
+
+async def read(graph: FakeGraph, token: str = TOKEN, number: str = NUMBER) -> Any:
+    return await read_number(
+        graph.client(),
+        version=graph.version,
+        number_id=number,
+        token=SecretStr(token),
+        deadline_seconds=1.0,
+        connect_seconds=0.5,
+    )
+
+
+async def refusal(graph: FakeGraph, token: str = TOKEN, number: str = NUMBER) -> str:
+    with pytest.raises(NumberError) as caught:
+        await read(graph, token, number)
+    return caught.value.code.value
+
+
+async def test_a_read_that_answers_for_the_number_is_the_proof_with_its_names() -> None:
+    graph, _ = world()
+    proof = await read(graph)
+    assert (proof.number_id, proof.display_phone_number, proof.verified_name) == (
+        NUMBER,
+        "15550001234",
+        "Test Number",
+    )
+    assert graph.calls == ["read"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "code"),
+    [
+        ("token", "token_refused"),  # 190
+        ("permission", "token_refused"),  # 10
+        ("parameter", "number_not_found"),  # 100
+        ("timeout", "unavailable"),
+        ("connect_error", "unavailable"),
+        ("server_error", "unavailable"),
+        ("bad_gateway", "unavailable"),
+        ("unknown_4xx", "unavailable"),  # a code nobody listed
+        ("unknown_5xx", "unavailable"),
+        ("rate_limit", "unavailable"),
+        ("unreadable_200", "unavailable"),
+        ("no_id_200", "unavailable"),
+    ],
+)
+async def test_each_answer_of_a_read_is_one_code(kind: str, code: str) -> None:
+    graph, _ = world()
+    graph.fail("read", kind)
+    assert await refusal(graph) == code
+
+
+async def test_a_token_meta_does_not_know_and_a_number_the_token_cannot_use() -> None:
+    graph, _ = world()
+    assert await refusal(graph, "EAAB-unknown-token") == "token_refused"
+    graph.add_number("104000000000002", "EAAB-token-of-another-number")
+    assert await refusal(graph, TOKEN, "104000000000002") == "number_not_found"
+
+
+async def test_a_200_for_another_number_is_not_the_proof() -> None:
+    graph = FakeGraph()
+    graph.add_number(NUMBER, TOKEN)
+
+    def other(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"id": "999", "display_phone_number": "1"})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(other), trust_env=False)
+    with pytest.raises(NumberError) as caught:
+        await read_number(
+            client,
+            version="v25.0",
+            number_id=NUMBER,
+            token=SecretStr(TOKEN),
+            deadline_seconds=1.0,
+            connect_seconds=0.5,
+        )
+    assert caught.value.code is NumberRefused.NUMBER_NOT_FOUND
+
+
+async def test_a_read_goes_to_the_fixed_host_with_the_token_in_the_header() -> None:
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"id": NUMBER})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(answer), trust_env=False)
+    proof = await read_number(
+        client,
+        version="v25.0",
+        number_id=NUMBER,
+        token=SecretStr(TOKEN),
+        deadline_seconds=1.0,
+        connect_seconds=0.5,
+    )
+    (request,) = seen
+    assert str(request.url) == f"{GRAPH_HOST}/v25.0/{NUMBER}"
+    assert request.method == "GET"
+    assert request.headers["authorization"] == f"Bearer {TOKEN}"
+    assert TOKEN not in str(request.url) and not request.content
+    assert (proof.display_phone_number, proof.verified_name) == (None, None)
+
+
+@pytest.mark.parametrize("number", ["", "12ab", "1" * 33, "../x", "1/messages"])
+async def test_a_number_id_that_is_not_digits_is_refused_before_any_call(
+    number: str,
+) -> None:
+    graph, _ = world()
+    assert await refusal(graph, TOKEN, number) == "number_not_found"
+    assert graph.calls == []
+
+
+@pytest.mark.parametrize("token", ["", "has a space", "line\nbreak", "é" * 3])
+async def test_a_token_that_cannot_be_a_header_is_refused_before_any_call(
+    token: str,
+) -> None:
+    graph, _ = world()
+    assert await refusal(graph, token) == "token_refused"
+    assert graph.calls == []
+
+
+async def test_a_read_that_never_answers_is_unavailable_within_its_deadline() -> None:
+    async def never(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(30)
+        raise AssertionError("unreachable")
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(never), trust_env=False)
+    with pytest.raises(NumberError) as caught:
+        await asyncio.wait_for(
+            read_number(
+                client,
+                version="v25.0",
+                number_id=NUMBER,
+                token=SecretStr(TOKEN),
+                deadline_seconds=0.1,
+                connect_seconds=0.05,
+            ),
+            timeout=2,
+        )
+    assert caught.value.code is NumberRefused.UNAVAILABLE
+
+
+async def test_a_failed_read_says_no_token_in_its_error_or_log(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    graph, _ = world()
+    for kind in ("token", "timeout", "server_error"):
+        graph.fail("read", kind)
+        with pytest.raises(NumberError) as caught:
+            await read(graph)
+        assert TOKEN not in repr(caught.value) and TOKEN not in str(caught.value)
+        assert caught.value.__cause__ is None
+        assert caught.value.__context__ is None or caught.value.__suppress_context__
+    assert TOKEN not in caplog.text
+
+
+def test_the_two_read_code_tables_do_not_overlap() -> None:
+    assert not TOKEN_REFUSED_CODES & NUMBER_NOT_FOUND_CODES
+    assert {190, 10, 200, 299} <= TOKEN_REFUSED_CODES
+    assert 100 in NUMBER_NOT_FOUND_CODES and 300 not in TOKEN_REFUSED_CODES
+
+
+@pytest.mark.parametrize(
+    ("token", "code"),
+    [
+        ("fake-token", None),
+        ("fake-token-refused", "token_refused"),
+        ("fake-token-permission", "token_refused"),
+        ("fake-token-down", "unavailable"),
+        ("fake-token-garbage", "unavailable"),
+    ],
+)
+async def test_the_permissive_fake_lets_the_token_pick_the_answer(
+    token: str, code: str | None
+) -> None:
+    graph = FakeGraph(permissive=True)
+    if code is None:
+        proof = await read(graph, token, "104000012345678")
+        assert proof.display_phone_number == "15552345678"
+        assert proof.verified_name == "Fake Salon"
+    else:
+        assert await refusal(graph, token, "104000012345678") == code
+    assert await refusal(graph, "fake-token", "999000000000001") == "number_not_found"

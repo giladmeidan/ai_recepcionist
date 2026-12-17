@@ -28,10 +28,13 @@ from aibos_api.core.storage import StoragePort, SupabaseStorage
 from aibos_api.core.turns import TurnRunner
 from aibos_api.modules.billing.router import router as billing_router
 from aibos_api.modules.brain.router import router as brain_router
+from aibos_api.modules.channels.connect_routes import router as whatsapp_router
 from aibos_api.modules.channels.door import DatabaseDoor, WebhookDoor
+from aibos_api.modules.channels.fake_graph import FakeGraph
 from aibos_api.modules.channels.inbox_routes import router as inbox_router
 from aibos_api.modules.channels.jobs import CHANNEL_JOBS
 from aibos_api.modules.channels.router import router as channels_router
+from aibos_api.modules.channels.whatsapp_connect import WhatsappConnections
 from aibos_api.modules.identity.router import router as identity_router
 from aibos_api.modules.identity.service import create_token_verifier
 from aibos_api.modules.integrations.calendar_port import CalendarPort
@@ -85,6 +88,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         await engine.dispose()
         if app.state.owns_google_http:
             await app.state.google_http.aclose()
+        if app.state.owns_graph_http:
+            await app.state.graph_http.aclose()
 
 
 def create_app(
@@ -98,6 +103,7 @@ def create_app(
     calendars: CalendarDirectory | None = None,
     webhook_door: WebhookDoor | None = None,
     google_http: httpx.AsyncClient | None = None,
+    graph_http: httpx.AsyncClient | None = None,
 ) -> FastAPI:
     # Only the real process, `create_app()` with nothing given, builds the Claude port
     # (one client, bounded by the platform cap read from the database); an app given
@@ -168,6 +174,20 @@ def create_app(
     app.state.google = GoogleCalendars.from_settings(
         settings, google_http, app.state.clock
     )
+    # T318: the owner's own WhatsApp number, proved with Meta through one HTTP client
+    # for the process (`trust_env=False`: no proxy variable can carry a token elsewhere;
+    # closed at shutdown when it is ours). `WHATSAPP_GRAPH_FAKE` makes it a permissive
+    # fake Graph, so the e2e test reaches each outcome by the token it types (`Settings`
+    # already refused it outside an explicit `APP_ENV=local`).
+    app.state.owns_graph_http = graph_http is None
+    if graph_http is None:
+        graph_http = (
+            FakeGraph(version=settings.whatsapp_graph_version, permissive=True).client()
+            if settings.whatsapp_graph_fake
+            else httpx.AsyncClient(trust_env=False)
+        )
+    app.state.graph_http = graph_http
+    app.state.whatsapp = WhatsappConnections.from_settings(settings, graph_http)
     # The calendar behind booking (T301), one for each business (review S1): what the
     # caller handed over for every business (a test), else per turn the business's
     # Google connection (T303), else the local demo calendar, a separate one per
@@ -198,6 +218,7 @@ def create_app(
     app.include_router(sources_router)
     app.include_router(channels_router)
     app.include_router(inbox_router)
+    app.include_router(whatsapp_router)
     app.include_router(integrations_router)
     app.include_router(billing_router)
     install_event_streams(app)

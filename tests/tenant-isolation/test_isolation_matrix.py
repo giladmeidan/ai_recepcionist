@@ -1471,6 +1471,8 @@ NOT_PER_TABLE = {
     # The live pointer has no `id`: one case, for the one table that has a foreign key
     # to another table's `id`.
     "test_b_pointing_at_an_id_held_in_a_s_business_is_answered_as_a_random_id",
+    # T318: Meta's number id is the one thing a business can name that is another's.
+    "test_b_connecting_a_number_a_holds_is_refused_and_writes_nothing_of_a_s",
 }
 
 
@@ -1534,6 +1536,10 @@ class RouteCase(NamedTuple):
     interview: bool = False
     upload: bool = False
     google: bool = False
+    # T318: the WhatsApp number's routes run on the same app (a permissive fake Graph
+    # beside the fake Google) and A has a real connection with no sealed token, so the
+    # check answers `unreadable` for A without asking Meta.
+    whatsapp: bool = False
     simulation: bool = False
     # T309: "שיחות". A real WhatsApp chat of A's (paused, or live for the take-over), a
     # job queue and the two tables of the inbox: its own test below the walk.
@@ -1768,6 +1774,29 @@ ROUTE_CASES: dict[str, RouteCase] = {
             ("DELETE", "/google-calendar", None),
         )
     },
+    # T318: the business's own WhatsApp number. A has a connection and no sealed
+    # token: the connect (the same number, proved by the fake Graph) re-seals it, the
+    # check says `unreadable` and asks Meta nothing, the disconnect removes it.
+    **{
+        f"{verb} {BUSINESS}/channels/whatsapp{tail}": RouteCase(
+            ok,
+            body,
+            google=True,
+            whatsapp=True,
+            tables=("public.channel_credentials",),
+        )
+        for verb, tail, body, ok in (
+            ("GET", "", None, 200),
+            (
+                "POST",
+                "/connect",
+                {"phone_number_id": "104000000000001", "access_token": "fake-token"},
+                200,
+            ),
+            ("POST", "/check", None, 200),
+            ("DELETE", "", None, 204),
+        )
+    },
     # T452: the subscription (any member) and the billing details (owner and
     # administrator). A has neither row: the answer is the empty one, never B's.
     # T453: it also reads the period's usage.
@@ -1844,6 +1873,15 @@ OTHER_CASES: dict[str, str] = {
     ),
     f"POST {BUSINESS}/onboarding/messages body:body.message_key": (
         "test_b_sending_a_s_interview_key_is_answered_as_a_random_key"
+    ),
+    # T318: Meta's number id and the token are not a business's ids; the number is the
+    # one a business can name that is another's.
+    **dict.fromkeys(
+        (
+            f"POST {BUSINESS}/channels/whatsapp/connect body:body.{name}"
+            for name in ("phone_number_id", "access_token")
+        ),
+        "test_b_connecting_a_number_a_holds_is_refused_and_writes_nothing_of_a_s",
     ),
 }
 
@@ -2119,6 +2157,7 @@ async def http_with_google(target: Target) -> AsyncIterator[httpx.AsyncClient]:
         update={
             "app_env": "local",
             "google_calendar_fake": True,
+            "whatsapp_graph_fake": True,  # T318: the permissive fake Graph
             "connection_credentials_key": SecretStr(key),
         }
     )
@@ -2133,6 +2172,7 @@ async def http_with_google(target: Target) -> AsyncIterator[httpx.AsyncClient]:
             yield client
     finally:
         await app.state.google_http.aclose()
+        await app.state.graph_http.aclose()
         await engine.dispose()
 
 
@@ -2231,6 +2271,12 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
             "insert into public.integrations (business_id, provider, scopes, "
             f"connected_by) values ('{business_a}', 'google_calendar', "
             f"array['openid'], '{user_a.id}')"
+        )
+    if case.whatsapp:
+        target.sql(
+            "insert into public.channel_connections (business_id, channel, provider, "
+            f"provider_account_id) values ('{business_a}', 'whatsapp', "
+            "'whatsapp_cloud', '104000000000001')"
         )
     if case.simulation:
         target.sql(SEED_A_RUN.format(business=business_a, owner=user_a.id))
@@ -3441,3 +3487,47 @@ async def test_a_viewers_yes_is_a_403_and_approves_nothing(
     assert len(scripted.requests) == calls
     assert everything_of(target, registry_names, business_a) == before
     assert approved_anywhere(target, business_a) == []
+
+
+async def test_b_connecting_a_number_a_holds_is_refused_and_writes_nothing_of_a_s(
+    target: Target,
+    http_with_google: httpx.AsyncClient,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """T318. B, on B's own business, connects the number A holds (Meta, here the fake,
+    accepts the token): `number_taken`, nothing is written for B, and nothing of A's
+    (the connection, its sealed token, its card) changes or is read back to B."""
+    tables_or_skip(target, registry_names, ("public.channel_credentials",))
+    http = http_with_google
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    business_b = seed_salon(target, user_b.id, "mine")
+    body = {"phone_number_id": "104000000000001", "access_token": "fake-token"}
+    mine = await http.post(
+        f"/v1/businesses/{business_a}/channels/whatsapp/connect",
+        json=body,
+        headers=bearer(user_a),
+    )
+    assert mine.json()["outcome"] == "connected"
+    before = (
+        everything_of(target, registry_names, business_a),
+        everything_of(target, registry_names, business_b),
+    )
+
+    taken = await http.post(
+        f"/v1/businesses/{business_b}/channels/whatsapp/connect",
+        json=body,
+        headers=bearer(user_b),
+    )
+
+    assert taken.status_code == 200
+    assert taken.json() == {"outcome": "number_taken", "whatsapp": None}
+    assert (
+        everything_of(target, registry_names, business_a),
+        everything_of(target, registry_names, business_b),
+    ) == before
+    card = await http.get(
+        f"/v1/businesses/{business_b}/channels/whatsapp", headers=bearer(user_b)
+    )
+    assert card.json()["whatsapp"] is None

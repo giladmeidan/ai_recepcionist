@@ -8834,6 +8834,32 @@
         "title": "WeeklyHoursData",
         "type": "object"
       },
+      "WhatsappCheckResult": {
+        "additionalProperties": false,
+        "description": "After \"בדיקת חיבור\": what the check found and the card as it now stands.\n`unavailable`: Meta did not answer, nothing was stored.",
+        "properties": {
+          "code": {
+            "enum": [
+              "ok",
+              "token_refused",
+              "number_not_found",
+              "unreadable",
+              "unavailable"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "whatsapp": {
+            "$ref": "#/components/schemas/WhatsappNumberCard"
+          }
+        },
+        "required": [
+          "code",
+          "whatsapp"
+        ],
+        "title": "WhatsappCheckResult",
+        "type": "object"
+      },
       "WhatsappChoice": {
         "additionalProperties": false,
         "description": "A button or a list row: the id its tap returns and its title.",
@@ -8852,6 +8878,68 @@
           "title"
         ],
         "title": "WhatsappChoice",
+        "type": "object"
+      },
+      "WhatsappConnectRequest": {
+        "additionalProperties": false,
+        "description": "Meta's number id (digits) and the access token the owner made for it. The token\nis read once, proved with Meta and kept sealed; it is never shown again.",
+        "properties": {
+          "access_token": {
+            "format": "password",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Access Token",
+            "type": "string",
+            "writeOnly": true
+          },
+          "phone_number_id": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Phone Number Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone_number_id",
+          "access_token"
+        ],
+        "title": "WhatsappConnectRequest",
+        "type": "object"
+      },
+      "WhatsappConnectResult": {
+        "additionalProperties": false,
+        "description": "`outcome`: `connected`, `reconnected`, or why it was refused (nothing stored).\n`whatsapp` is the card after a connect, null after a refusal.",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "connected",
+              "reconnected",
+              "not_set_up",
+              "token_refused",
+              "number_not_found",
+              "unavailable",
+              "number_taken",
+              "second_number"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "whatsapp": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WhatsappNumberCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "whatsapp"
+        ],
+        "title": "WhatsappConnectResult",
         "type": "object"
       },
       "WhatsappMessage": {
@@ -8901,6 +8989,123 @@
           "choices"
         ],
         "title": "WhatsappMessage",
+        "type": "object"
+      },
+      "WhatsappNumberCard": {
+        "additionalProperties": false,
+        "description": "The number as the card shows it. `status`: `connected`, or `needs_reconnect` when\nthe last check found the token or the number refused. The names are as Meta shows\nthem (null if Meta sent none we can show).",
+        "properties": {
+          "display_phone_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Phone Number"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_check_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ok",
+                  "token_refused",
+                  "number_not_found",
+                  "unreadable",
+                  "unavailable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Check Code"
+          },
+          "last_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Checked At"
+          },
+          "phone_number_id": {
+            "title": "Phone Number Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "connected",
+              "needs_reconnect"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "verified_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified Name"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "phone_number_id",
+          "display_phone_number",
+          "verified_name",
+          "last_checked_at",
+          "last_check_code"
+        ],
+        "title": "WhatsappNumberCard",
+        "type": "object"
+      },
+      "WhatsappView": {
+        "additionalProperties": false,
+        "description": "`configured`: a credentials key is set on this machine, so a token can be kept.\n`whatsapp`: the business's real number, or null. `simulator`: the simulator's\nconnection exists and is active (local; the business's real number is separate).",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "simulator": {
+            "title": "Simulator",
+            "type": "boolean"
+          },
+          "whatsapp": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WhatsappNumberCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "configured",
+          "whatsapp",
+          "simulator"
+        ],
+        "title": "WhatsappView",
         "type": "object"
       }
     },
@@ -12026,6 +12231,393 @@
         "summary": "Save Weekly Hours",
         "tags": [
           "brain"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/channels/whatsapp": {
+      "delete": {
+        "description": "\"ניתוק\": the sealed token is deleted and the number stops receiving; a signed\nmessage for it is answered and stored nowhere. The token is not revoked at Meta (the\nowner removes it there). 404 when there is no connection. Owner and administrator\nonly.",
+        "operationId": "disconnect_whatsapp_number",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Disconnect Whatsapp Number",
+        "tags": [
+          "channels"
+        ]
+      },
+      "get": {
+        "description": "The business's WhatsApp number as the card shows it. Any member.",
+        "operationId": "get_whatsapp_connection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsappView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Whatsapp Connection",
+        "tags": [
+          "channels"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/channels/whatsapp/check": {
+      "post": {
+        "description": "\"בדיקת חיבור\": read the number again with the stored token. The code is stored\nwith the time; a token or number Meta refuses makes the card say it needs\nreconnecting; Meta not answering stores nothing (`unavailable`). 404 when there is\nno connection. Owner and administrator only.",
+        "operationId": "check_whatsapp_number",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsappCheckResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "unavailable: not set up on this machine (no credentials key); also auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Check Whatsapp Number",
+        "tags": [
+          "channels"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/channels/whatsapp/connect": {
+      "post": {
+        "description": "Prove the number and the token with Meta, then keep the number and the sealed\ntoken. The same number again replaces the token (a reconnect). A refusal stores\nnothing and is the outcome's code, not an error. Owner and administrator only.",
+        "operationId": "connect_whatsapp_number",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatsappConnectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsappConnectResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Connect Whatsapp Number",
+        "tags": [
+          "channels"
         ]
       }
     },

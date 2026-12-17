@@ -52,6 +52,8 @@ unknown ones (a 5xx stays `UNKNOWN`)."""
 import asyncio
 import re
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any, Final
 
 import httpx
@@ -73,11 +75,17 @@ from aibos_api.modules.channels.signature import verify_signature
 
 __all__ = [
     "GRAPH_HOST",
+    "NUMBER_NOT_FOUND_CODES",
     "REFUSED_CODES",
+    "TOKEN_REFUSED_CODES",
     "UNKNOWN_CODES",
     "GraphMessaging",
+    "NumberError",
+    "NumberProof",
+    "NumberRefused",
     "TokenSource",
     "outcome_of",
+    "read_number",
     "send_body",
 ]
 
@@ -325,3 +333,102 @@ class GraphMessaging:
         except (httpx.HTTPError, TimeoutError, OSError):
             raise MessagingError(MessagingCode.UNKNOWN) from None
         return outcome_of(response)
+
+
+# --- the read of a number: the proof at connect, and "בדיקת חיבור" ------------------
+
+# What Meta's read of `<number id>` answers for a token it does not accept (190; 10 and
+# 200-299 the permission) and for a number the token cannot reach (100, subcode 33: one
+# code cannot tell "no such number" from "no permission": forum threads only, see the
+# reference).
+TOKEN_REFUSED_CODES: Final = frozenset({190, 10, *range(200, 300)})
+NUMBER_NOT_FOUND_CODES: Final = frozenset({100})
+_DISPLAY_MAX: Final = 32  # the columns' own bounds (`channel_connections` checks)
+_NAME_MAX: Final = 256
+
+
+class NumberRefused(StrEnum):
+    """Why a read of a number proved nothing. `UNAVAILABLE` says nothing about the
+    token or the number: Meta did not answer, answered 5xx, or answered what we cannot
+    read."""
+
+    TOKEN_REFUSED = "token_refused"
+    NUMBER_NOT_FOUND = "number_not_found"
+    UNAVAILABLE = "unavailable"
+
+
+class NumberError(Exception):
+    """The read proved nothing; the code only, never a body, an address or a header."""
+
+    def __init__(self, code: NumberRefused) -> None:
+        super().__init__(code.value)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class NumberProof:
+    """What Meta says of the number the token reached: how the card shows it."""
+
+    number_id: str
+    display_phone_number: str | None
+    verified_name: str | None
+
+
+def _shown(value: object, limit: int) -> str | None:
+    return value if isinstance(value, str) and 1 <= len(value) <= limit else None
+
+
+async def read_number(
+    http: httpx.AsyncClient,
+    *,
+    version: str,
+    number_id: str,
+    token: SecretStr,
+    deadline_seconds: float,
+    connect_seconds: float,
+) -> NumberProof:
+    """`GET https://graph.facebook.com/<version>/<number id>` with the token. A 200
+    whose `id` is the number asked for is the proof; its `display_phone_number` and
+    `verified_name` are what the card shows. Anything else raises `NumberError`: Meta's
+    `error.code` decides (190, 10 and 200-299: `token_refused`; 100:
+    `number_not_found`), a 200 for another id is `number_not_found`, and everything
+    else (a timeout, a reset, a 5xx, a body we cannot read, a code nobody listed) is
+    `unavailable`. The token only ever goes into the one header of this one request;
+    nothing here logs or keeps it."""
+    if not _NUMBER_ID.fullmatch(number_id):
+        raise NumberError(NumberRefused.NUMBER_NOT_FOUND)
+    secret = token.get_secret_value()
+    if not _TOKEN.fullmatch(secret):
+        raise NumberError(NumberRefused.TOKEN_REFUSED)
+    url = f"{GRAPH_HOST}/{version}/{number_id}"
+    try:
+        async with asyncio.timeout(deadline_seconds):
+            response = await http.get(
+                url,
+                headers={"Authorization": f"Bearer {secret}"},
+                timeout=httpx.Timeout(deadline_seconds, connect=connect_seconds),
+                follow_redirects=False,
+            )
+    except (httpx.HTTPError, TimeoutError, OSError):
+        raise NumberError(NumberRefused.UNAVAILABLE) from None
+    if response.status_code == 200:
+        try:
+            body = response.json()
+            answered = body["id"]
+        except (ValueError, KeyError, TypeError):
+            raise NumberError(NumberRefused.UNAVAILABLE) from None
+        if not isinstance(answered, str):
+            raise NumberError(NumberRefused.UNAVAILABLE)
+        if answered != number_id:
+            raise NumberError(NumberRefused.NUMBER_NOT_FOUND)
+        return NumberProof(
+            number_id,
+            _shown(body.get("display_phone_number"), _DISPLAY_MAX),
+            _shown(body.get("verified_name"), _NAME_MAX),
+        )
+    code = _error_code(response)
+    if code in TOKEN_REFUSED_CODES:
+        raise NumberError(NumberRefused.TOKEN_REFUSED)
+    if code in NUMBER_NOT_FOUND_CODES:
+        raise NumberError(NumberRefused.NUMBER_NOT_FOUND)
+    raise NumberError(NumberRefused.UNAVAILABLE)

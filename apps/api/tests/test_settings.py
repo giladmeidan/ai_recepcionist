@@ -778,6 +778,24 @@ def test_the_fake_graph_loads_only_on_a_stack_that_says_it_is_local(
         make_settings(whatsapp_graph_fake=True)  # app_env was not given: not "says so"
 
 
+@pytest.mark.anyio
+async def test_the_apps_graph_client_is_the_permissive_fake_only_when_the_flag_is_on(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """T318 step 4: `WHATSAPP_GRAPH_FAKE` is what e2e reaches each outcome through; off,
+    the app holds a real client that never reads the proxy variables."""
+    from aibos_api.app import create_app
+
+    on = create_app(make_settings(app_env="local", whatsapp_graph_fake=True))
+    answer = await on.state.graph_http.get(
+        "https://graph.facebook.com/v25.0/104000012345678",
+        headers={"Authorization": "Bearer fake-token"},
+    )
+    assert answer.status_code == 200 and answer.json()["verified_name"] == "Fake Salon"
+    off = create_app(make_settings())
+    assert off.state.graph_http.trust_env is False
+
+
 def test_env_example_lists_the_graph_settings() -> None:
     example = (ENV_FILE.parent / ".env.example").read_text(encoding="utf-8")
     for name in (

@@ -515,6 +515,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/channels/whatsapp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Whatsapp Connection
+         * @description The business's WhatsApp number as the card shows it. Any member.
+         */
+        get: operations["get_whatsapp_connection"];
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect Whatsapp Number
+         * @description "ניתוק": the sealed token is deleted and the number stops receiving; a signed
+         *     message for it is answered and stored nowhere. The token is not revoked at Meta (the
+         *     owner removes it there). 404 when there is no connection. Owner and administrator
+         *     only.
+         */
+        delete: operations["disconnect_whatsapp_number"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/channels/whatsapp/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Whatsapp Number
+         * @description "בדיקת חיבור": read the number again with the stored token. The code is stored
+         *     with the time; a token or number Meta refuses makes the card say it needs
+         *     reconnecting; Meta not answering stores nothing (`unavailable`). 404 when there is
+         *     no connection. Owner and administrator only.
+         */
+        post: operations["check_whatsapp_number"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/channels/whatsapp/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect Whatsapp Number
+         * @description Prove the number and the token with Meta, then keep the number and the sealed
+         *     token. The same number again replaces the token (a reconnect). A refusal stores
+         *     nothing and is the outcome's code, not an error. Owner and administrator only.
+         */
+        post: operations["connect_whatsapp_number"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/conversations": {
         parameters: {
             query?: never;
@@ -4808,6 +4880,19 @@ export interface components {
             days: components["schemas"]["HoursData"][];
         };
         /**
+         * WhatsappCheckResult
+         * @description After "בדיקת חיבור": what the check found and the card as it now stands.
+         *     `unavailable`: Meta did not answer, nothing was stored.
+         */
+        WhatsappCheckResult: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "ok" | "token_refused" | "number_not_found" | "unreadable" | "unavailable";
+            whatsapp: components["schemas"]["WhatsappNumberCard"];
+        };
+        /**
          * WhatsappChoice
          * @description A button or a list row: the id its tap returns and its title.
          */
@@ -4816,6 +4901,33 @@ export interface components {
             id: string;
             /** Title */
             title: string;
+        };
+        /**
+         * WhatsappConnectRequest
+         * @description Meta's number id (digits) and the access token the owner made for it. The token
+         *     is read once, proved with Meta and kept sealed; it is never shown again.
+         */
+        WhatsappConnectRequest: {
+            /**
+             * Access Token
+             * Format: password
+             */
+            access_token: string;
+            /** Phone Number Id */
+            phone_number_id: string;
+        };
+        /**
+         * WhatsappConnectResult
+         * @description `outcome`: `connected`, `reconnected`, or why it was refused (nothing stored).
+         *     `whatsapp` is the card after a connect, null after a refusal.
+         */
+        WhatsappConnectResult: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "connected" | "reconnected" | "not_set_up" | "token_refused" | "number_not_found" | "unavailable" | "number_taken" | "second_number";
+            whatsapp: components["schemas"]["WhatsappNumberCard"] | null;
         };
         /**
          * WhatsappMessage
@@ -4836,6 +4948,47 @@ export interface components {
             kind: "text" | "buttons" | "list";
             /** Turn */
             turn: number;
+        };
+        /**
+         * WhatsappNumberCard
+         * @description The number as the card shows it. `status`: `connected`, or `needs_reconnect` when
+         *     the last check found the token or the number refused. The names are as Meta shows
+         *     them (null if Meta sent none we can show).
+         */
+        WhatsappNumberCard: {
+            /** Display Phone Number */
+            display_phone_number: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Check Code */
+            last_check_code: ("ok" | "token_refused" | "number_not_found" | "unreadable" | "unavailable") | null;
+            /** Last Checked At */
+            last_checked_at: string | null;
+            /** Phone Number Id */
+            phone_number_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "connected" | "needs_reconnect";
+            /** Verified Name */
+            verified_name: string | null;
+        };
+        /**
+         * WhatsappView
+         * @description `configured`: a credentials key is set on this machine, so a token can be kept.
+         *     `whatsapp`: the business's real number, or null. `simulator`: the simulator's
+         *     connection exists and is active (local; the business's real number is separate).
+         */
+        WhatsappView: {
+            /** Configured */
+            configured: boolean;
+            /** Simulator */
+            simulator: boolean;
+            whatsapp: components["schemas"]["WhatsappNumberCard"] | null;
         };
     };
     responses: never;
@@ -7133,6 +7286,303 @@ export interface operations {
             };
             /** @description entry_limit_reached (the list is full) or duplicate_entry (the detail's loc names the field that is taken). */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_whatsapp_connection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WhatsappView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    disconnect_whatsapp_number: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    check_whatsapp_number: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WhatsappCheckResult"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description unavailable: not set up on this machine (no credentials key); also auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    connect_whatsapp_number: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WhatsappConnectRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WhatsappConnectResult"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
