@@ -2834,6 +2834,10 @@
             "title": "Messages Taken",
             "type": "array"
           },
+          "newest_chat": {
+            "title": "Newest Chat",
+            "type": "boolean"
+          },
           "other_chats": {
             "items": {
               "$ref": "#/components/schemas/ChatSummary"
@@ -2933,6 +2937,7 @@
           "block",
           "block_history",
           "held_messages",
+          "newest_chat",
           "resumed",
           "live",
           "window_open",

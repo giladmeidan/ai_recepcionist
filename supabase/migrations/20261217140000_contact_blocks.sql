@@ -15,8 +15,12 @@
 --        the reason, the source and the block's own time and author can never change;
 --      - the UPDATE policy sees only an OPEN row (`unblocked_at is null`), so a lifted block is
 --        final: an UPDATE of it matches no row;
---      - its `with check` makes the unblock the caller's own and at the transaction's time:
---        `unblocked_by = auth.uid()` and `unblocked_at = now()`;
+--      - its `with check` makes the unblock the caller's own and at the time it is written:
+--        `unblocked_by = auth.uid()` and `unblocked_at` between the transaction's start
+--        (`now()`) and the clock (`clock_timestamp()`). The service stamps it with
+--        `clock_timestamp()` AFTER it holds the contact's lock, so a message the webhook
+--        stored while the unblock waited for that lock (its `received_at` is its own
+--        transaction's start, later than this one's) is before the unblock, as it was held;
 --      - two checks keep the pair whole (both null or both set) and in order (not before the
 --        block);
 --      - no DELETE grant and no DELETE policy for any role: rows go only with the business, by
@@ -118,7 +122,8 @@ create policy contact_blocks_insert on public.contact_blocks
         and m.role in ('owner', 'administrator')
     )
   );
--- Decision 1: only an open row, only the caller's own unblock, at the transaction's time.
+-- Decision 1: only an open row, only the caller's own unblock, stamped between the
+-- transaction's start and the clock (see the comment above).
 create policy contact_blocks_update on public.contact_blocks
   for update to authenticated
   using (
@@ -131,7 +136,8 @@ create policy contact_blocks_update on public.contact_blocks
   )
   with check (
     unblocked_by = (select auth.uid())
-    and unblocked_at = now()
+    and unblocked_at >= now()
+    and unblocked_at <= clock_timestamp()
     and business_id in (
       select m.business_id from public.business_members m
       where m.user_id = (select auth.uid())

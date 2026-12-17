@@ -252,9 +252,12 @@ class InboxDetail(_Model):
     blocked: bool  # the contact has an open block (T321); `block` is it
     block: BlockView | None
     block_history: list[BlockView]  # every period, newest first, the open one included
-    held_messages: list[
-        HeldMessageView
-    ]  # oldest sent first; the newest `limit` of them
+    # Oldest sent first, the newest `limit` of them. They are the CONTACT's, not this
+    # chat's (an inbound message has no chat: `store.py`), so a screen shows them in a
+    # chat's timeline only when `newest_chat` is true (T321 review R2); the fold in the
+    # details stays contact-wide.
+    held_messages: list[HeldMessageView]
+    newest_chat: bool  # this is the contact's newest chat
     resumed: bool
     live: bool  # the contact's newest chat, not given back, not gone quiet for a day
     window_open: bool
@@ -655,6 +658,7 @@ async def read_detail(
         block=open_block,
         block_history=history,
         held_messages=held,
+        newest_chat=state.is_newest,
         resumed=state.resumed,
         live=state.live,
         window_open=state.window_open,

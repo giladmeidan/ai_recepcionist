@@ -76,8 +76,15 @@ _INSERT = text(
     "insert into public.contact_blocks (business_id, contact_id, reason) "
     "values (:b, :c, :reason) returning id"
 )
+# The unblock is stamped by the CLOCK, in the statement that runs AFTER the contact's
+# lock is held, not by the transaction's start (R1/S1 of T321's review): the webhook
+# stamps a message with the start of its own transaction, which can come after this
+# request began and before it got the lock, and a message it held then must count as
+# before the unblock. It is also never before the block's own time (that block committed
+# before this lock was taken), so the order check cannot fail.
 _LIFT = text(
-    "update public.contact_blocks set unblocked_at = now(), unblocked_by = auth.uid() "
+    "update public.contact_blocks set unblocked_at = clock_timestamp(), "
+    "unblocked_by = auth.uid() "
     "where business_id = :b and id = :id and unblocked_at is null returning id"
 )
 

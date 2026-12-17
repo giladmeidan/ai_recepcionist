@@ -1385,8 +1385,8 @@ async def test_only_an_owner_or_an_administrator_blocks_or_unblocks_a_contact(
         assert "permission denied" in (moved.message or ""), column
     deleted = await trial(factory, user_a.id, "delete from public.contact_blocks")
     assert deleted.sqlstate == "42501"
-    # An unblock is the caller's own and at the transaction's time, both columns
-    # together.
+    # An unblock is the caller's own and between the transaction's start and the clock,
+    # both columns together.
     for label, sets in (
         ("another user", f"unblocked_at = now(), unblocked_by = '{user_b.id}'"),
         (

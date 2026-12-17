@@ -276,13 +276,15 @@ ADMIN_RESUMED_BY = (
     f"((resumed_by = ( SELECT auth.uid() AS uid)) AND {ADMIN_MEMBERSHIP})"
 )
 # T321: a block an owner or an administrator inserts names them as its author; lifting
-# one is allowed on an open row only, by the caller, at the transaction's time.
+# one is allowed on an open row only, by the caller, between the transaction's start and
+# the clock.
 ADMIN_BLOCKED_BY = (
     f"((blocked_by = ( SELECT auth.uid() AS uid)) AND {ADMIN_MEMBERSHIP})"
 )
 ADMIN_OPEN = f"((unblocked_at IS NULL) AND {ADMIN_MEMBERSHIP})"
 ADMIN_UNBLOCK = (
-    "((unblocked_by = ( SELECT auth.uid() AS uid)) AND (unblocked_at = now()) AND "
+    "((unblocked_by = ( SELECT auth.uid() AS uid)) AND (unblocked_at >= now()) AND "
+    "(unblocked_at <= clock_timestamp()) AND "
     f"{ADMIN_MEMBERSHIP})"
 )
 # T321 (S3, the owner's Q1): a handoff on a WhatsApp chat pauses it, so a member inserts
@@ -390,7 +392,8 @@ PINNED_POLICIES: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
             ),
             # T321 (ADR-043): every member reads a block (membership shape); an owner or
             # an administrator inserts one, naming themselves, and lifts an OPEN one as
-            # themselves at the transaction's time. No DELETE policy.
+            # themselves between the transaction's start and the clock. No DELETE
+            # policy.
             (
                 "public.contact_blocks",
                 {

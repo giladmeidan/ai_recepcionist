@@ -170,7 +170,8 @@ class IsolationEntry:
       privilege, before any policy.
     - `bump`: the SET clause of the granted branch's update, for a table whose UPDATE
       policy refuses the plain `touch = touch + 1 day` (T321's blocks: an update must be
-      an unblock, by the caller and at the transaction's time). None: the plain bump.
+      an unblock, by the caller, between the transaction's start and the clock). None:
+      the plain bump.
     - `own_split` and `own_prepare`: for a table whose insert needs a row a user cannot
       make (T321: a block names a contact, which only the webhook writes). The first
       `own_split` statements of `own_insert` (the business and its membership) run in a

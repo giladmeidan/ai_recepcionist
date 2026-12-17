@@ -1,6 +1,7 @@
 """The table of a contact's block periods (T321 step 1, ADR-043): what the database
 itself holds and refuses. The role cases (an operator or a viewer is refused, an unblock
-is the caller's own and at the transaction's time) and the isolation cases are in
+is the caller's own, between the transaction's start and the clock) and the isolation
+cases are in
 `tests/tenant-isolation` (the matrix entry, its own role test and the self-check's
 pins); the webhook's and the claim's hold rule is in the later steps' tests.
 

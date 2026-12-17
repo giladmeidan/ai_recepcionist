@@ -136,7 +136,50 @@ def taken(world: Chat) -> list[str]:
     return [pid for sources in sources_of_turns(world) for pid in sources]
 
 
-# --- criteria 6 and 7: a job that runs for a blocked contact -------------------------
+def second_contact(world: Chat) -> uuid.UUID:
+    """Another customer of the same business (no phone), with her own user id."""
+    (made,) = world.table(
+        f"insert into public.contacts (business_id) values ('{world.business}') "
+        "returning id"
+    )
+    world.table(
+        "insert into public.contact_identities (business_id, channel, "
+        f"provider_user_id, contact_id) values ('{world.business}', 'whatsapp', "
+        f"'IL.2222', '{made}')"
+    )
+    return uuid.UUID(made)
+
+
+async def test_one_contacts_block_and_unblock_leave_another_of_the_business_answered(
+    chat: Chat,
+) -> None:
+    """Q1 of T321's review: the block and the unblock key on the contact. Dropping that
+    predicate would silence the whole business, or hide a neighbour's waiting
+    messages."""
+    other = second_contact(chat)
+    chat.inbound("שלום, כמה עולה תספורת?")
+    chat.inbound("ומה השעות שלכם?", contact=other)
+    block(chat)  # contact X
+
+    chat.model.queue.append(said("אנחנו פתוחים", outcome="answered"))
+    answered = await chat.run(contact=other, quiet_gap_seconds=0.0)
+    held = await chat.run(quiet_gap_seconds=0.0)  # X: nothing
+
+    assert (answered.turns, held.turns) == (1, 0)
+    assert chat.bodies() == ["אנחנו פתוחים"] and chat.asked() == 1
+
+    # Y writes again and waits; X is unblocked at once: Y's waiting message is still
+    # answered, not hidden by X's `unblocked_at`.
+    waiting = chat.inbound("ועוד שאלה", contact=other, age=5)
+    unblock(chat)
+    chat.model.queue.append(said("בשמחה", outcome="answered"))
+    again = await chat.run(contact=other, quiet_gap_seconds=0.0)
+
+    assert again.turns == 1 and chat.bodies()[-1] == "בשמחה"
+    assert waiting in taken(chat)
+
+
+# --- criteria 6 and 7: a job that runs for a blocked contact ---------------------
 
 
 async def test_a_job_that_runs_for_a_blocked_contact_asks_nothing_and_sends_nothing(
@@ -433,7 +476,7 @@ async def test_a_contact_a_limit_stopped_gets_no_new_record_from_a_flood_after_a
 
 
 async def test_a_blocked_contacts_messages_are_stored_and_wake_no_job_and_b_is_answered(
-    rig: Rig,
+    rig: Rig, caplog: pytest.LogCaptureFixture
 ) -> None:
     world = rig.world
     sender = rig.sender(customer=Customer("IL.1111", "972501234567"))
@@ -455,6 +498,7 @@ async def test_a_blocked_contacts_messages_are_stored_and_wake_no_job_and_b_is_a
         sender.audio(),
         sender.image("caption"),
     )
+    caplog.set_level(logging.DEBUG)
     assert (await rig.post(delivery)).status_code == 200
 
     # All four are stored and readable, and no job was queued for them.
@@ -464,6 +508,9 @@ async def test_a_blocked_contacts_messages_are_stored_and_wake_no_job_and_b_is_a
         rig.count("public.llm_calls", world.a),
         rig.count("public.conversation_events", world.a),
     ) == (0, 0)
+    # Criterion 15 on the held path: nothing she wrote, no phone, no user id in a log.
+    for private in (HEBREW, "מחר 10:00", "caption", "972501234567", "IL.1111"):
+        assert private not in caplog.text
     # The same person writing to business B is another contact there, and is answered.
     sender_b = rig.sender("acc-b", customer=Customer("IL.1111", "972501234567"))
     assert (await rig.post(sender_b.deliver(sender_b.text(HEBREW)))).status_code == 200
@@ -478,6 +525,37 @@ async def test_a_blocked_contacts_messages_are_stored_and_wake_no_job_and_b_is_a
     world.target.sql("delete from procrastinate.procrastinate_jobs")
     assert (await rig.post(sender.deliver(sender.text("אחרי")))).status_code == 200
     assert [j["business_id"] for j in rig.jobs()] == [str(world.a)]
+
+
+async def test_blocking_one_contact_wakes_a_job_for_the_next_customer_of_the_business(
+    rig: Rig,
+) -> None:
+    """Q1 of T321's review: the block is on the contact, not on the business."""
+    world = rig.world
+    x = rig.sender(customer=Customer("IL.3333", None), id_prefix="wamid.x")
+    y = rig.sender(customer=Customer("IL.4444", None), id_prefix="wamid.y")
+    for sender in (x, y):
+        assert (
+            await rig.post(sender.deliver(sender.text("ראשונה")))
+        ).status_code == 200
+    ids = {
+        name: world.target.sql(
+            "select contact_id from public.contact_identities "
+            f"where business_id = '{world.a}' and provider_user_id = '{name}'"
+        )[0]
+        for name in ("IL.3333", "IL.4444")
+    }
+    world.target.sql(
+        "insert into public.contact_blocks (business_id, contact_id, blocked_by) "
+        f"values ('{world.a}', '{ids['IL.3333']}', '{AUTHOR}')"
+    )
+    world.target.sql("delete from procrastinate.procrastinate_jobs")
+
+    assert (await rig.post(x.deliver(x.text("שנייה")))).status_code == 200
+    assert rig.jobs() == []  # she is held
+    assert (await rig.post(y.deliver(y.text("שנייה")))).status_code == 200
+    (job,) = rig.jobs()  # the next customer of the same business is woken
+    assert job["payload"]["contact_id"] == ids["IL.4444"]
 
 
 async def test_the_outcome_counts_held_messages_and_nothing_else_of_them(

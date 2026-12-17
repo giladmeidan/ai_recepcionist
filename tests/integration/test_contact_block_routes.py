@@ -22,6 +22,16 @@ from typing import Any
 
 import httpx
 import pytest
+from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
+from aibos_api.modules.channels import (
+    CHANNEL_JOBS,
+    Customer,
+    PayloadBuilder,
+    block_actions,
+    chat_state,
+)
+from aibos_api.modules.channels.door import DatabaseDoor
+from aibos_api.modules.channels.webhook import handle_body
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.integration.test_businesses import AuthUser, AuthUsers, Target
@@ -30,19 +40,23 @@ from tests.integration.test_conversations_inbox import (
     PHONE,
     Api,
     ContactLock,
+    Seeder,
     api,  # noqa: F401 - the fixture
     paused_chat,
     settle,
 )
 from tests.integration.test_receptionist_tables import make_snapshot
 from tests.integration.test_whatsapp_turn import (  # noqa: F401 - fixtures
+    ACCOUNT,
     PRIVATE_TEXT,
+    USER_ID,
     VERIFIED_PHONE,
     Chat,
     chat,
     engine,
     said,
 )
+from tests.integration.test_whatsapp_webhook import SECRET
 
 pytestmark = pytest.mark.anyio
 
@@ -400,14 +414,14 @@ async def test_a_turn_running_when_the_route_blocks_sends_its_one_reply(
     await asyncio.wait_for(world.model.entered.wait(), 30)  # claimed, asking the model
 
     assert (await block(api, chat_id)).status_code == 200  # the claim's lock is free
-    later = world.inbound("ועוד אחת", age=0)
+    world.inbound("ועוד אחת", age=0)  # arrives while she works, and is blocked
     world.model.release.set()
     await asyncio.wait_for(job, 30)
 
     assert len(world.port.sent) == sent + 1 and world.bodies()[-1] == "בשמחה"
     seen = (await api.call("GET", f"/conversations/{chat_id}/inbox")).json()
+    # Only the one that came after the block is held; the one she answered is not.
     assert [m["text"] for m in seen["held_messages"]] == ["ועוד אחת"]
-    assert later  # only the one that came after the block is held
 
 
 # --- criterion 13: the list, the filter, the totals and the detail ------------------
@@ -482,7 +496,16 @@ async def test_the_detail_holds_the_block_the_history_and_her_held_messages(
         ("text", "שלום 1"),
         ("audio", None),
     ]  # in the order she sent them; the earlier, answered message is not here
-    assert all(m["at"] and m["id"] for m in held) and waiting
+    assert all(m["at"] for m in held)
+    # The first of them is the very message that was waiting when the block was placed.
+    assert (
+        held[0]["id"]
+        == world.table(
+            "select id from public.channel_messages "
+            f"where business_id = '{api.business}' "
+            f"and provider_message_id = '{waiting}'"
+        )[0]
+    )
     # Any member reads them.
     api.role("viewer")
     again = (await api.call("GET", f"/conversations/{chat_id}/inbox")).json()
@@ -547,3 +570,123 @@ async def test_another_businesss_blocks_are_not_read(api: Api) -> None:
         await api.call("GET", f"/conversations/{chat_id}/inbox", user=api.b)
     ).status_code == 404
     assert (await api.call("GET", "/conversations", user=api.b)).status_code == 404
+
+
+# --- T321's review: Q1 (two contacts), Q2 (at once), R1 (unblock time), R2 ---
+
+
+async def test_blocking_one_contact_leaves_another_in_the_list_and_unblocked(
+    api: Api,
+) -> None:
+    """Q1: the list's `blocked` column and its filters key on the contact."""
+    chat_x = await answered_chat(api)
+    other = Seeder(api)
+    chat_y = other.chat(other.contact("+972502223333"))
+
+    await block(api, chat_x, "spam")
+
+    shown = (await api.call("GET", "/conversations?filter=all")).json()
+    assert [r["conversation_id"] for r in shown["rows"]] == [chat_y]
+    assert shown["rows"][0]["blocked"] is False
+    assert (shown["totals"]["contacts"], shown["totals"]["blocked"]) == (1, 1)
+    held = (await api.call("GET", "/conversations?filter=blocked")).json()
+    assert [r["conversation_id"] for r in held["rows"]] == [chat_x]
+    other_detail = (await api.call("GET", f"/conversations/{chat_y}/inbox")).json()
+    assert (other_detail["blocked"], other_detail["block"]) == (False, None)
+
+    await unblock(api, chat_x)
+    both = (await api.call("GET", "/conversations?filter=all")).json()
+    assert {r["conversation_id"] for r in both["rows"]} == {chat_x, chat_y}
+
+
+async def test_two_blocks_at_once_are_one_period_and_no_error_and_so_are_two_unblocks(
+    api: Api,
+) -> None:
+    """Q2: the contact's lock and the one-open-block index make the loser a repeat."""
+    chat_id = await answered_chat(api)
+
+    first, second = await asyncio.gather(
+        block(api, chat_id, "spam"), block(api, chat_id, "abuse")
+    )
+
+    assert (first.status_code, second.status_code) == (200, 200)
+    assert sorted([first.json()["repeat"], second.json()["repeat"]]) == [False, True]
+    assert first.json()["block_id"] == second.json()["block_id"]
+    assert (api.count("contact_blocks"), len(audits_of_blocks(api))) == (1, 1)
+
+    first, second = await asyncio.gather(unblock(api, chat_id), unblock(api, chat_id))
+
+    assert (first.status_code, second.status_code) == (200, 200)
+    assert sorted([first.json()["repeat"], second.json()["repeat"]]) == [False, True]
+    assert (api.count("contact_blocks"), len(audits_of_blocks(api))) == (1, 2)
+    assert api.rows(
+        "select (unblocked_at is not null)::text from public.contact_blocks "
+        f"where business_id = '{api.business}'"
+    ) == ["true"]
+
+
+async def test_a_message_held_while_an_unblock_waits_is_never_answered_late(
+    api: Api, built: tuple[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R1/S1: the unblock request has begun (its transaction's `now()` is taken) and is
+    waiting for the contact's lock when the real webhook stores and HOLDS a message of
+    hers (its own transaction starts later). The unblock then lifts the block. The
+    message was held, so it is listed as held and her next message is answered alone;
+    with the unblock stamped at the transaction's start it would count as received after
+    the unblock and be answered with the next one, late."""
+    world = api.world
+    chat_id = await answered_chat(api)
+    assert (await block(api, chat_id)).status_code == 200
+    at_the_lock, go = asyncio.Event(), asyncio.Event()
+    real = chat_state.lock_contact
+
+    async def gated(*args: Any, **kwargs: Any) -> bool:
+        at_the_lock.set()
+        await go.wait()
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(block_actions, "lock_contact", gated)
+    lifting = asyncio.create_task(unblock(api, chat_id))
+    await asyncio.wait_for(at_the_lock.wait(), 30)
+
+    sender = PayloadBuilder(
+        SECRET, ACCOUNT, customer=Customer(USER_ID, None), id_prefix="wamid.race"
+    )
+    delivery = sender.deliver(sender.text("נכתבה בזמן שהביטול מחכה"))
+    door = DatabaseDoor(world.engine, job_role=built[1].role)
+    queue = ProcrastinateJobQueue(api.target.settings, CHANNEL_JOBS)
+    outcome = await handle_body(door, queue, json.loads(delivery.body))
+    assert (outcome.stored, outcome.held, outcome.turns_queued) == (1, 1, 0)
+    go.set()
+    lifted = await asyncio.wait_for(lifting, 30)
+    assert lifted.status_code == 200 and lifted.json()["repeat"] is False
+
+    seen = (await api.call("GET", f"/conversations/{chat_id}/inbox")).json()
+    assert [m["text"] for m in seen["held_messages"]] == ["נכתבה בזמן שהביטול מחכה"]
+    asked = world.asked()
+    mine = world.inbound("שאלה חדשה אחרי הביטול", age=0)
+    world.model.queue.append(said("בשמחה", outcome="answered"))
+    await world.run(quiet_gap_seconds=0.0)
+    assert world.asked() == asked + 1 and world.bodies()[-1] == "בשמחה"
+    (sources,) = world.table(
+        "select (select string_agg(s, ',' order by s) from "
+        "jsonb_array_elements_text(payload -> 'sources') s) "
+        "from public.conversation_events where kind = 'customer_message' "
+        "and payload -> 'sources' ? '" + mine + "'"
+    )
+    assert sources == mine  # her new message alone: nothing held rode along
+
+
+async def test_the_detail_says_whether_it_is_the_contacts_newest_chat(api: Api) -> None:
+    """R2: held messages are the contact's, so a screen shows them in a chat's timeline
+    only for her newest chat; an older one says so."""
+    newest = await answered_chat(api)
+    older = Seeder(api).chat(api.world.contact, hours_ago=48.0)
+    await block(api, newest)
+    api.world.inbound("בזמן החסימה", age=0)
+
+    for chat_id, is_newest in ((newest, True), (older, False)):
+        seen = (await api.call("GET", f"/conversations/{chat_id}/inbox")).json()
+        assert seen["newest_chat"] is is_newest, chat_id
+        # The fold is the contact's: the older chat lists her held message too.
+        assert [m["text"] for m in seen["held_messages"]] == ["בזמן החסימה"]

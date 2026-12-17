@@ -2782,6 +2782,8 @@ export interface components {
             live: boolean;
             /** Messages Taken */
             messages_taken: components["schemas"]["MessageTakenView"][];
+            /** Newest Chat */
+            newest_chat: boolean;
             /** Other Chats */
             other_chats: components["schemas"]["ChatSummary"][];
             /**
