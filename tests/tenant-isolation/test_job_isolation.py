@@ -135,6 +135,9 @@ JOB_HOLDS: dict[str, set[str]] = {
     # T318 (the owner's Q1, 2026-12-17; ADR-033): the worker opens the WhatsApp token to
     # send; it never writes or deletes one.
     "public.channel_credentials": {"SELECT"},
+    # T321 (ADR-043): the webhook and the worker read whether a contact is blocked; a
+    # block is the owner's act, so the job role writes none.
+    "public.contact_blocks": {"SELECT"},
 }
 # What T457's migration added, by table.
 T457_ADDS: dict[str, set[str]] = {
