@@ -210,12 +210,16 @@ export function CalendarCard({
     <Card className="flex flex-col gap-4" data-calendar-state={state}>
       {/* The pill stays at the end of the title row, as in the design; the name and the address wrap instead. */}
       <div className="flex items-start gap-3">
-        <span
+        {/* The brand's own file, unchanged and undecorated (docs/references/connector-logos.md): a plain image, as in google-button.tsx. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/google-calendar.png"
+          alt=""
+          width={32}
+          height={32}
           aria-hidden="true"
-          className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-muted text-sm font-semibold text-foreground"
-        >
-          {t("mark")}
-        </span>
+          className="shrink-0"
+        />
         <div className="flex min-w-0 flex-1 flex-col">
           <h2 ref={heading} tabIndex={-1} className="text-h3 text-foreground">
             {t("name")}

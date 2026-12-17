@@ -2013,7 +2013,6 @@
     "lead": "המזכירה משתמשת רק ביכולות שהספק מאשר. סודות נשמרים מוצפנים ולא מוצגים כאן.",
     "loadError": "לא הצלחנו לטעון את החיבורים.",
     "calendar": {
-      "mark": "G",
       "name": "Google Calendar",
       "primary": "יומן ראשי",
       "status": {
@@ -2132,7 +2131,6 @@
       }
     },
     "whatsapp": {
-      "mark": "WA",
       "name": "WhatsApp",
       "status": {
         "connected": "מחובר",

@@ -65,3 +65,14 @@ Not needed (fast, `ui`); the download of the two official files was approved on 
 ---
 
 ## Build log — written by `builder`
+
+Built: the heading row of the calendar and WhatsApp cards (and `WhatsappLoadError`'s heading, now in the same
+`flex items-center gap-3` row) starts with `<img src=… alt="" aria-hidden="true" width={32} height={32} className="shrink-0">`
+(plain img, same eslint comment as `google-button.tsx`); the grey "G"/"WA" box and the two `mark` keys are gone.
+Logo files untouched. Calendar card body untouched.
+Tests: one test per card, in he and en, for every state (connected, needs reconnect, not connected, not set up; the
+WhatsApp load error too): the exact `<img>` once, before `<h2`, no placeholder text. Seen red, then green.
+Decision: the load error row uses `items-center` (single-line heading); the cards keep `items-start`.
+e2e: `tests/e2e/integrations*.ts` does not mention the placeholder text; unchanged.
+Commands: `pnpm vitest run` of the two files: 157 passed; `make lint`: clean; `make typecheck`: clean.
+Not run: `make test` whole stage, screenshots (criterion 5, the orchestrator's).
