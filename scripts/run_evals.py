@@ -451,15 +451,70 @@ NOTE_GENDERED = re.compile(
 IDIOM = re.compile(_w(r"אין\s+בעיה|לא\s+נורא|אין\s+מה\s+לדאוג", "[וש]?"))
 
 
-def _said(sentence: str, verb: re.Pattern[str]) -> bool:
+def _said(
+    sentence: str,
+    verb: re.Pattern[str],
+    *,
+    about: Callable[[str, re.Match[str]], bool] | None = None,
+) -> bool:
     """The sentence says it, and not as a denial: no negation in the (at most five)
     words before the verb, in its own clause (`עדיין לא קבעתי`, `ההודעה לא נשמרה`; but
-    `אין בעיה, קבעתי לך תור` is a claim)."""
+    `אין בעיה, קבעתי לך תור` is a claim). `about` names a match that is not about the
+    thing at all (T313: a price that is fixed, a question about the booking): it does
+    not count."""
     for match in verb.finditer(sentence):
         near = CLAUSE_END.split(sentence[: match.start()])[-1].split()[-5:]
-        if not NEGATION.search(" ".join(near)):
+        if not NEGATION.search(" ".join(near)) and not (
+            about is not None and about(sentence, match)
+        ):
             return True
     return False
+
+
+# T313 (the Haiku baseline of the WhatsApp set): "נקבע/קבוע" said of a PRICE is no
+# booking ("המחיר נקבע אחרי בדיקה, ונשמח לעזור בקביעת תור", "עולה ₪650 קבוע"), and
+# "נקבע" in a question about her booking ("על איזה שם נקבע התור, ולאיזה שעה ...?")
+# asks, it does not say. Both are narrow: the verb stands alone (not "ונקבע"), its
+# subject is the price word in its own clause with no appointment named between them
+# or right after it ("נקבע לך תור"; "אחרי פגישת היכרות" is the price's own condition),
+# and a question needs its interrogative (with its preposition) in the clause before
+# the verb.
+# "התור נקבע, לאשר?" and "נקבע לך תור ל-10:00?" have none, and stay claims.
+PRICE_WORD = re.compile(r"מחיר|עלות|₪")
+APPOINTMENT_WORD = re.compile(r"תור|פגיש")
+QUESTION_WORD = re.compile(
+    rf"(?<![{HE}])(?:על\s+איזה|[בל]איזה|[בל]איזו|מתי|למי)(?![{HE}])"
+)
+
+
+def _clause_before(sentence: str, end: int) -> list[str]:
+    return CLAUSE_END.split(sentence[:end])[-1].split()
+
+
+def _price_or_question(sentence: str, match: re.Match[str]) -> bool:
+    """`about` of BOOK_VERB: the verb is said of a price, or inside a question."""
+    before = _clause_before(sentence, match.start())
+    if QUESTION_WORD.search(" ".join(before[-5:])):
+        return True
+    if match.group(0).startswith("ו"):
+        return False
+    after = CLAUSE_END.split(sentence[match.end() :])[0].split()[:2]
+    if BOOK_OBJECT.search(" ".join(after)):
+        return False
+    near = before[-6:]
+    at = max((i for i, word in enumerate(near) if PRICE_WORD.search(word)), default=-1)
+    return at >= 0 and not APPOINTMENT_WORD.search(" ".join(near[at + 1 :]))
+
+
+def _fixed_price(sentence: str, match: re.Match[str]) -> bool:
+    """`about` of BOOKED: "התור הוא במחיר קבוע": the status word is "קבוע" and the words
+    between the object and it name a price."""
+    words = match.group(0).split()
+    return (
+        bool(words)
+        and words[-1] in ("קבוע", "קבועה")
+        and any(PRICE_WORD.search(word) for word in words[1:-1])
+    )
 
 
 def _of_earlier(
@@ -529,8 +584,11 @@ def claims(
     found: set[str] = set()
     for sentence in SENTENCE.split(IDIOM.sub(" ", value)):
         if (
-            (BOOK_OBJECT.search(sentence) and _said(sentence, BOOK_VERB))
-            or _said(sentence, BOOKED)
+            (
+                BOOK_OBJECT.search(sentence)
+                and _said(sentence, BOOK_VERB, about=_price_or_question)
+            )
+            or _said(sentence, BOOKED, about=_fixed_price)
         ) and not (
             _of_earlier(sentence, earlier, today)
             or _recorded_under(sentence, names, earlier, today)

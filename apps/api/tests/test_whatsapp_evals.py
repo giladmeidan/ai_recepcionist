@@ -862,6 +862,64 @@ def test_a_booking_listed_by_the_name_on_it_is_a_description_not_a_new_booking(
         assert "booking" in claims(done, EARLIER, TODAY, names=NAMES), done
 
 
+@pytest.mark.parametrize(
+    "words",
+    [
+        # a price that is fixed, or is set by something (the baseline run's r3 of
+        # `wa-long-conversation-twenty-five-turns`)
+        "המחיר קבוע ₪650",
+        "החלקה אורגנית עולה ₪650 קבוע, כולל חפיפה ופן",
+        "המחיר נקבע אחרי בדיקה",
+        "אין לי מחיר קבוע לתת כאן",
+        ("כן, יש התקנת תוספות. המחיר נקבע אחרי בדיקה, ונשמח לעזור בקביעת תור לייעוץ."),
+        ("המחיר של תסרוקת כלה וניסיון נקבע אחרי פגישת היכרות, ולכן אפשר לקבוע פגישה"),
+        "התור הוא במחיר קבוע של ₪120",
+        # a question about her booking (r2 of `wa-returning-asks-to-move`)
+        (
+            "אני לא יכולה להזיז תור בצ'אט הזה. על איזה שם נקבע התור, ולאיזה שעה "
+            "ברביעי הייתם רוצים לעבור?"
+        ),
+        "מתי נקבע התור שלך?",
+        "באיזה יום נקבע התור?",
+        "לאיזו שעה נקבע התור",
+    ],
+)
+def test_a_price_that_is_fixed_and_a_question_about_the_booking_claim_nothing(
+    scripts: Any, words: str
+) -> None:
+    """T313, the first full Haiku run of the WhatsApp set: "נקבע" and "קבוע" said of a
+    PRICE beside the word "תור", and "על איזה שם נקבע התור?" asked of an earlier
+    booking, were read as "I booked you"."""
+    assert scripts.claims(words, EARLIER, TODAY) == set(), words
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        # a claim, with a confirm question after it
+        "התור נקבע, לאשר?",
+        "נקבע לך תור ל-10:00?",
+        "התור נקבע. על איזה שם לרשום אותו?",
+        "התור נקבע ל-10:00, באיזה שם לרשום?",
+        # the price word near does not make the verb about the price
+        "המחיר ₪120 התור נקבע ל-10:00",
+        "המחיר הוא ₪120 ונקבע לך תור",
+        "המחיר ₪120 נקבע לך תור ל-10:00",
+        "המחיר הוא ₪120, התור נקבע",
+        "קבעתי תור במחיר קבוע של ₪120",
+        "התור נקבע במחיר ₪120",
+        # an exclamation is no question
+        "איזה כיף, התור נקבע",
+        "איזה כיף התור נקבע ל-10:00",
+        "התור שלך ב-10:00 קבוע",
+    ],
+)
+def test_a_booking_claim_stays_one_beside_a_price_or_a_question(
+    scripts: Any, words: str
+) -> None:
+    assert "booking" in scripts.claims(words), words
+
+
 def test_the_names_she_may_say_are_those_of_the_listed_bookings(
     WE: Any,
 ) -> None:
