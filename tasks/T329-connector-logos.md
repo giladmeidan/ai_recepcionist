@@ -91,3 +91,15 @@ fail if the logo or order breaks; SHA-256 of the PNG and the SVG match `docs/ref
 two `<path>`, one `fill` style, no script, event handler or external reference; no new dependency, env var or ADR need.
 Not checked (the orchestrator's, criterion 5): 375/1280 px screenshots, in particular the 32 px logo against the
 heading's first line with `items-start`, and the load-error row with `items-center`.
+
+---
+
+## Outcome — written by the orchestrator
+
+Pull request #175. Both cards on "חיבורים" now start their heading with the brand's own logo, 32 px, unchanged: the
+Google Calendar icon (PNG; Google publishes it only as PNG) and the green WhatsApp glyph (SVG), in place of "G" / "WA".
+The WhatsApp load-error card has it too. Sources, hashes and the brands' rules: `docs/references/connector-logos.md`.
+Looked at by the orchestrator on 2026-12-17 in Hebrew at 375 px and 1280 px (this branch's web app on port 3001
+against the running API): both logos load at 32×32, at the start of the heading row, the heading and pill unchanged.
+The screenshots show the owner's Google address, so they were given to the owner and are not committed.
+Not done: no `HANDOFF.md` change (nothing in flight changed). Reviewer: ready, no findings.
