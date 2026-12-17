@@ -1,0 +1,8 @@
+=========================== short test summary info ============================
+SKIPPED [9] tests/tenant-isolation/test_isolation_matrix.py:142: public.staff_replies is not on the real (declared absent in the registry)
+SKIPPED [9] tests/tenant-isolation/test_isolation_matrix.py:142: public.conversation_resumes is not on the real (declared absent in the registry)
+SKIPPED [3] tests/tenant-isolation/test_isolation_matrix.py:1010: T309's tables are not on the real (declared absent in the registry)
+SKIPPED [6] tests/tenant-isolation/test_isolation_matrix.py:2308: public.staff_replies is not on the real (declared absent in the registry)
+SKIPPED [6] tests/tenant-isolation/test_job_isolation.py:234: public.staff_replies is not on the real (declared absent in the registry)
+SKIPPED [6] tests/tenant-isolation/test_job_isolation.py:234: public.conversation_resumes is not on the real (declared absent in the registry)
+================= 1843 passed, 39 skipped in 105.58s (0:01:45) =================

@@ -1,0 +1,2 @@
+uv run --locked --all-packages python packages/api-contracts/scripts/contracts.py check
+contract-check: in sync (openapi.json, src/schema.ts)

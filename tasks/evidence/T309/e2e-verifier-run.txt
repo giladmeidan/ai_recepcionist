@@ -1,0 +1,131 @@
+cluster snapshot: 288 row(s) left out (roles matching ^t[0-9]{3})
+e2e on the throwaway database t206e_1797467768_19223775
+/Applications/Xcode.app/Contents/Developer/usr/bin/make build
+pnpm --config.verify-deps-before-run=error --filter @aibos/web --fail-if-no-match run build
+$ NEXT_TELEMETRY_DISABLED=1 next build
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 21ms
+- Experiments (use with caution):
+  ✓ globalNotFound
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 425ms
+  Running TypeScript ...
+  Finished TypeScript in 5.7s ...
+  Collecting page data using 7 workers ...
+  Generating static pages using 7 workers (0/19) ...
+  Generating static pages using 7 workers (4/19) 
+  Generating static pages using 7 workers (9/19) 
+  Generating static pages using 7 workers (14/19) 
+✓ Generating static pages using 7 workers (19/19) in 198ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /_not-found
+├   /[locale]
+│ ├ ● /he
+│ └ ● /en
+├ ƒ /[locale]/account
+├ ƒ /[locale]/auth/google
+├ ƒ /[locale]/auth/google-calendar
+├ ƒ /[locale]/auth/recovery
+├ ƒ /[locale]/businesses
+├ ƒ /[locale]/businesses/[id]
+├ ƒ /[locale]/businesses/[id]/billing
+├ ƒ /[locale]/businesses/[id]/conversations
+├ ƒ /[locale]/businesses/[id]/details
+├ ƒ /[locale]/businesses/[id]/details/[section]
+├ ƒ /[locale]/businesses/[id]/details/[section]/[entry]
+├ ƒ /[locale]/businesses/[id]/details/[section]/new
+├ ƒ /[locale]/businesses/[id]/details/suggestions/[proposal]
+├ ƒ /[locale]/businesses/[id]/integrations
+├ ƒ /[locale]/businesses/[id]/playground
+├ ƒ /[locale]/businesses/[id]/playground/conversations/[conversationId]/messages
+├ ƒ /[locale]/businesses/[id]/publish
+├ ƒ /[locale]/businesses/[id]/receptionist
+├ ƒ /[locale]/businesses/[id]/setup
+├ ƒ /[locale]/businesses/[id]/setup/messages
+├ ƒ /[locale]/businesses/[id]/simulation
+├ ƒ /[locale]/businesses/[id]/sources/files
+├ ƒ /[locale]/businesses/new
+├ ƒ /[locale]/forgot-password
+├ ƒ /[locale]/reset-password
+├ ƒ /[locale]/sign-in
+├ ƒ /[locale]/sign-up
+└ ○ /icon.svg
+
+
+ƒ Proxy (Middleware)
+
+○  (Static)   prerendered as static content
+●  (SSG)      prerendered as static HTML (uses generateStaticParams)
+ƒ  (Dynamic)  server-rendered on demand
+
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 54278
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 54280
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 54282
+
+Running 1 test using 1 worker
+
+OVERLONG send disabled: false maxlength 4096
+SQL [ '1' ]
+BODY Conversations
+
+The customers who wrote on WhatsApp, and what happened in each chat. When the receptionist hands a chat to the team she stops answering it, and you answer the customer.
+
+Customers
+All
+1
+Waiting for you
+1
+Unanswered question
+0
+•••-4567
+Dec 17, 02:36 AM
+אני רוצה נציג
+Waiting for you
+1 handoff to the team
+0.00 USD
+Conversation with •••-4567
+Started Dec 17, 02:36 AM
+The receptionist is paused in this conversation
+She doesn't answer the customer until you give the conversation back. What the customer writes is kept here.
+Customer:
+
+אני רוצה נציג
+
+The receptionist handed the chat to a person
+Handed off
+Technical details
+Receptionist
+
+העברתי את השיחה לנציג.
+
+The team
+
+Hello from the team.
+
+Sent
+Dec 17, 02:36 AM
+
+You can't write to the customer now
+WhatsApp allows replies only within 24 hours of the customer's last message, and that window has closed. You can give the conversation back to the receptionist, and she answers when the customer writes again.
+Give the conversation back to the receptionist
+
+The customer's next message starts a new conversation with the receptionist, and she won't see what was written during the pause.
+
+What happened
+Waiting for you
+Handoff to the team
+The customer asked for a person
+
+פנייה של לקוח שביקש נציג או התלונן
+
+Version
+Version 1
+Model cost of the conversation
+0.00 USD
+  ✓  1 [chromium] › tests/e2e/verifyt309.spec.ts:16:1 › verifier T309 screens (22.2s)
+e2e cleanup: run be6152a3: removed 2 users and 0 businesses and 0 mail messages, 0 left
+
+  1 passed (30.2s)

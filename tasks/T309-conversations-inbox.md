@@ -230,6 +230,61 @@ outside tap could close it. Fixed in 097f0b7e (the panel scrolls inside the scre
 
 Per acceptance criterion: the command or steps, and the output lines that prove it.
 
+Verified on `7c64326f`, local stack up, the migration NOT applied to the shared database (every run below builds its own throwaway
+database). No model call, no money. Evidence in `tasks/evidence/T309/`; test names behind each line in `test-names.txt`.
+
+Commands run (output files in the evidence folder):
+- `uv run pytest tests/integration/test_whatsapp_pause.py tests/integration/test_conversations_inbox.py tests/integration/test_whatsapp_staff_delivery.py tests/integration/test_channel_tables.py -q`: **88 passed** (`pytest-integration.txt`)
+- `uv run pytest apps/api/tests/test_channels_inbox.py apps/api/tests/test_channels_turn.py -q`: **65 passed** (`pytest-unit.txt`)
+- `make tenant-isolation`: **1843 passed, 39 skipped** (the skips are the new tables on `real`, declared absent) (`tenant-isolation.txt`)
+- regression: `test_whatsapp_turn`, `test_whatsapp_protection`, `test_receptionist_cassettes`, `test_simulation_cassettes`, `test_whatsapp_cassettes`: **79 passed, 3 skipped** (`pytest-regression.txt`)
+- `uv run python tests/e2e/support/throwaway_run.py "-g שיחות"`: **1 passed** (`e2e-conversations-run.txt`); my own screen run (`verifyt309.spec.ts.txt`, English and the window-closed state, a viewer): 1 passed (`e2e-verifier-run.txt`)
+- `vitest run` (conversations components, view, failure): **79 passed** (`vitest-web.txt`); `make contract-check`: in sync (`contract-check.txt`)
+
+| # | Result | How |
+|---|---|---|
+| 1 | pass | `test_the_handoff_reply_goes_out_once_and_later_batches_are_silent_records` (pause file, 88 passed) |
+| 2 | pass | `test_a_voice_note_a_repeat_a_late_message_and_a_flood_send_nothing`, `test_sixty_batches_stay_in_the_paused_chat` |
+| 3 | pass | `test_after_a_resume_her_next_message_starts_a_new_chat_and_is_answered` |
+| 4 | pass | `test_a_paused_chat_idle_for_a_day_ends_and_the_handoff_stays` (+ the no-end-while-active case) |
+| 5 | pass | `test_the_contact_limit_line_writes_a_handoff_and_pauses_her` (three contact codes), silent stop and business cap write none |
+| 6 | pass | `test_a_handoff_in_the_playground_or_a_simulation_pauses_nothing`; the three cassette replays pass, no new recording (regression run, 79 passed) |
+| 7 | pass | `test_a_reply_is_stored_once_audited_...`, `test_a_staff_reply_is_sent_once_as_text_...statuses`, `test_a_retry_a_recovery_...`, `test_replies_go_in_the_order_...`, `test_a_reply_is_never_sent_between_the_parts_...` |
+| 8 | pass | 409 `not_paused` / `window_closed`, 422 (empty, blank, over 4,096, tab, CR, NUL, ESC, lone surrogate), 403 operator and viewer, 404 other business / stranger / non-WhatsApp chat; `test_a_window_that_closes_before_the_send_sends_nothing_and_says_so`; window edge 23h59 / 24h01 |
+| 9 | pass | `test_a_sent_reply_is_one_usage_row_and_no_count_of_the_limits`, `test_a_staff_reply_is_no_part_...` |
+| 10 | pass | `test_a_resume_writes_one_row_and_one_event_and_again_changes_nothing`, not-paused 409, `test_a_message_racing_a_resume_is_in_exactly_one_turn[job|resume]`; role/404 via the matrix routes |
+| 11 | pass | `test_a_take_over_writes_a_handoff_and_the_next_batch_is_silent`, `test_a_turn_already_running_when_the_owner_takes_over_finishes_and_is_sent` |
+| 12 | pass | `test_the_list_is_one_row_per_customer_...`, `test_the_filters_and_the_cursor_pages`, page-size bounds in `test_channels_inbox.py` (65 passed) |
+| 13 | pass | `test_the_detail_holds_everything_the_owner_reads`, `test_a_chat_older_than_the_newest_listed_is_read_...` |
+| 14 | pass | `test_simulated_and_playground_rows_change_no_list_count_or_cost` |
+| 15 | pass | `make tenant-isolation` 1843 passed: matrix for both tables, job matrix (SELECT only), five routes, the BSUID case. On the shared (`real`) target the new tables are skipped by design until the merge window |
+| 16 | pass | tenant-isolation self-check (`APPEND_ONLY`, no UPDATE/DELETE/anon/service_role), operator and viewer refused by the database insert policies (`test_only_an_owner_or_an_administrator_writes_a_staff_reply_or_a_resume`), in the 1843 |
+| 17 | pass | `test_no_text_phone_or_provider_id_reaches_a_log_or_an_audit_payload`, `test_the_delivery_logs_and_audits_no_text_phone_or_id_of_the_customer` |
+| 18 | pass | vitest 79 passed (no hard-coded string, viewer without controls, markup) and the screens below: he RTL and en, 375 and 1440, owner and viewer |
+| 19 | pass | throwaway e2e `-g שיחות`: 1 passed (list first and marked, open, two replies each `sent`, resume, banner gone and focused, viewer has no controls) |
+| 20 | waits for the owner | not run. The runbook steps (`docs/runbooks/whatsapp-simulator.md` "A handoff") read correctly against the code: the sim phrase, `/newchat`, "שיחות" labels and the worker-sent reply match. Not checked: that the reply shows in the sim window and that Meta statuses reach `delivered` there (the e2e used a fake port) |
+| 21 | partly: `make contract-check` pass (in sync); CI on PR 165: all legs pass except `integration-rest`, still pending when I finished (`pr-checks.txt`: checks, e2e, isolation-matrix, isolation-rest, integration-receptionist/setup/sources/timeouts/worker pass). `make verify` and `make e2e` on the shared stack: not run by order, e2e passed in CI | |
+
+Screens (throwaway database, Playwright, viewed by me; six kept): `conversations-paused-he-1440.png` (paused first, banner, box, side by side),
+`v-paused-he-375-owner.png` (he RTL, one column, no sideways scroll), `v-paused-en-1440-owner.png`, `v-viewer-paused-en-375.png` (viewer: note
+"only owners and administrators can answer", no box or buttons, reply from the team shown as Sent), `conversations-resumed-he-1440.png` (banner after
+resume), `v-window-closed-he-1440-owner.png` (notice in place of the box, give-back button kept, reply already sent shown "נשלחה"). Empty state
+(he, 375) viewed: "עוד לא כתבו בוואטסאפ..." and "אין שיחה לפתוח עדיין", all counts 0. A forced error state was not exercised on screen (its words are in the web test).
+The window-closed state was made by ageing the customer's inbound rows 25 h in the throwaway database (a real paused chat cannot be both
+under 24 h idle and past the window by any other route I found).
+
+Two things the brief did not list:
+1. A 4,100-character text put into the box with Playwright's `fill` (which ignores `maxlength`): the box has `maxlength=4096` and the counter, but the send button stayed enabled; a real keyboard is stopped by `maxlength`, and the API refuses it 422 (`..._is_422[too_long]`). Not a defect for a person typing; a paste is clipped by the browser too. Observation only.
+2. The English screen with a Hebrew customer: the handoff's fixed summary ("פנייה של לקוח שביקש נציג או התלונן") shows in Hebrew inside the English card (it is written by code, not translated). Cosmetic; for the owner's wording pass.
+
+Findings (all minor, none blocks):
+- F1 English filter tab "Unanswered questions" is clipped to "Unanswered ques" at 1440 and 375 (`v-paused-en-1440-owner.png`); it scrolls sideways inside the tab row, but the cut word has no ellipsis or fade. Reproduce: `/en/businesses/<id>/conversations` with one chat.
+- F2 as above (Hebrew summary in the English card).
+- Not verifiable here: a real WhatsApp send, and `make e2e` on the shared stack (the migration is off until the merge window).
+
+Definition of done (`docs/process/definition_of_done.md`) lines not met by me: none failed. Not yet met: criterion 20 (owner's try), the pending
+`integration-rest` CI leg, and the merge-window steps (apply the migration, remove `absent_on={"real"}` from the registry entries, `make e2e` on the shared stack).
+
 ---
 
 ## Outcome — written by the orchestrator

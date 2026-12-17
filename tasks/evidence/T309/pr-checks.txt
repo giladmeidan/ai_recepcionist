@@ -1,0 +1,11 @@
+gate (checks)	pass	5m27s	https://github.com/giladmeidan/ai_recepcionist/actions/runs/49942050325/job/153932552049	
+gate (integration-receptionist)	pass	5m39s	https://github.com/giladmeidan/ai_recepcionist/actions/runs/49942050325/job/153932552142	
+gate (integration-setup)	pass	5m1s	https://github.com/giladmeidan/ai_recepcionist/actions/runs/49942050325/job/153932552067	
+gate (integration-sources)	pass	4m5s	https://github.com/giladmeidan/ai_recepcionist/actions/runs/49942050325/job/153932552197	
+gate (integration-timeouts)	pass	3m37s	https://github.com/giladmeidan/ai_recepcionist/actions/runs/49942050325/job/153932551984	
+gate (integration-worker)	pass	4m23s	https://github.com/giladmeidan/ai_recepcionist/actions/runs/49942050325/job/153932552273	
+gate (integration-rest)	pending	0	https://github.com/giladmeidan/ai_recepcionist/actions/runs/49942050325/job/153932552173	
+GitGuardian Security Checks	pass	10s	https://dashboard.gitguardian.com	
+gate (e2e)	pass	5m12s	https://github.com/giladmeidan/ai_recepcionist/actions/runs/49942050325/job/153932551591	
+gate (isolation-matrix)	pass	4m5s	https://github.com/giladmeidan/ai_recepcionist/actions/runs/49942050325/job/153932552070	
+gate (isolation-rest)	pass	2m33s	https://github.com/giladmeidan/ai_recepcionist/actions/runs/49942050325/job/153932552175	
