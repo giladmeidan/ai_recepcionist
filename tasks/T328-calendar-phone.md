@@ -260,6 +260,11 @@ Totals: 9 passed, 0 failed, 1 owner-only (partly shown, real Google unverified).
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #176 (squash-merged once `verify` is green on the last push).
+- What works: a booking's Google event (and the fake/demo calendars') carries `טלפון: 050-123-4567` in its description;
+  title unchanged; no phone, no description; the retry read-back compares times only. Criteria 1–9 verified; 10 is the
+  owner's phone/Google run (board, "Waiting on the owner").
+- Added to `BEFORE_PILOT.md`: under "Deleted details in old versions", the phone in the business's calendar is beyond our
+  deletion; privacy policy wording and event visibility to decide then.
+- Docs, rules or skills changed because of what we learned: ADR-030 note, runbook, card text and comment. R1 (DoD line 19
+  has no exception for a port-input bound) left for the owner to accept or amend.
