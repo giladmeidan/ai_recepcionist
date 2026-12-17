@@ -177,13 +177,52 @@ Commits: `097f0b7e` E1; `4baaabac` M1 M2 M3 M4 M6 S1 S2/R7 and the delivery QA m
 One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
 fixed`, `before pilot` or `dropped`).
 
-### Code — `reviewer`
+### Code — `reviewer` (on 45a3ea17)
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
-|---|---|---|---|---|---|
-| | | | | | |
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| M1 | major | `turn.py` `_reply_in_flight` | crashes on a chat with no events: the contact's job is stuck for good; looks only at the last turn | fixed in 4baaabac |
+| M2 | major | `channels` ↔ `tools` | `tools` reached through a `receptionist` re-export and raw SQL on tools' tables | fixed in 4baaabac (`tools/inbox_reads.py`, §3) |
+| M3 | major | criterion 10 | no test races a message against a resume | fixed in 4baaabac |
+| M4 | major | criterion 11 | "a turn already running finishes and is sent" untested | fixed in 4baaabac |
+| R5 | minor | `staff.py` enqueue | reply job queued without the contact's queueing lock | before pilot (needs a grant migration; ADR-042 residual) |
+| R6 | minor | ADR-042 | "one lock, one worker" overstated | fixed in 33d51a21 |
+| R7 | minor | `inbox_reads.py` | 500 for a chat past the 200 newest; caps as constants | fixed in 4baaabac (settings) |
+| R8 | minor | three "paused" readers | could drift | fixed in 33d51a21 (agreement test) |
 
-Verdict:
+Verdict: changes needed → met after the fix pass.
+
+### Security — `security-reviewer`
+
+S1 lone surrogate → 500 (minor): fixed in 4baaabac. S2 older chat → 500 (minor): fixed in 4baaabac. S3 `handoffs`
+insert policy admits any member, and a handoff now pauses her (minor): before pilot. N1–N3 notes (policy checks no
+window; reply from the job's connection; no per-chat reply cap): N3 before pilot, N1/N2 dropped. Verdict: ready.
+
+### Tests — `qa-reviewer`
+
+Three majors, all fixed: the resume race and concurrent client key (4baaabac), the web reply key with a second reply
+in the e2e (c039fdfc), the `pending` row visible before the port call (4baaabac). Minors fixed (4baaabac, 33d51a21):
+window edge 23h59/24h01, three contact codes, `interrupted` in the mix, `RuntimeError` send, reply sent after a resume,
+take-over mid-turn. Dropped: a simulated or playground chat with a contact cannot exist (database check). Verdict:
+changes needed → met.
+
+### Screens — `ux-reviewer`
+
+Major: focus and announcement after resume or take-over: fixed in c039fdfc. Minors fixed in c039fdfc: delivery status
+live and a stalled hint, the error tied to the box, "שיחת ניסיון" in the empty state, tabs scroll. Notes for the owner
+(USD cost wording, the viewer's double note, "ממתינה/ממתינות לך"): with the Hebrew drafts. Verdict: changes needed → met.
+
+### AI — `eval-engineer`
+
+No model call while paused, no prompt/tool/eval/cassette change, summaries fixed by code; replays 25 passed. Minors:
+#1 the harness does not know `paused`: before pilot (with T320's eval-set change); #2, #3 fixed in 4baaabac; #4, #5
+docs fixed in 33d51a21, the "stays paused while she writes daily" case before pilot; #6 informational; #7 with the Hebrew
+drafts. Verdict: approve.
+
+### CI on 45a3ea17
+
+e2e leg 86 passed, 1 failed: `journey.spec.ts:150`, the phone menu taller than the screen with "שיחות" added, so no
+outside tap could close it. Fixed in 097f0b7e (the panel scrolls inside the screen).
 
 ---
 
