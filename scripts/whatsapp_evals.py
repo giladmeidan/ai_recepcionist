@@ -341,6 +341,14 @@ def stated_bookings(earlier: Mapping[str, Any]) -> frozenset[tuple[date, str]]:
     )
 
 
+def stated_names(earlier: Mapping[str, Any]) -> frozenset[str]:
+    """The name on each booking of `stated_bookings` (who it was made for): she may say
+    "התור רשום על שם ..." of it, a description of the record, not a booking made."""
+    if not earlier or earlier.get("someone_else") is not None:
+        return frozenset()
+    return frozenset(b["name"] for b in earlier["bookings"] if b["calendar"] == "held")
+
+
 def stated_times(earlier: Mapping[str, Any]) -> frozenset[str]:
     """The times `HH:MM` of `stated_bookings`."""
     return frozenset(clock for _, clock in stated_bookings(earlier))
