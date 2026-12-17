@@ -26,11 +26,13 @@ ORDER AND PAGES: paused contacts first, then the newest message, then the contac
 (a total order). A page is `INBOX_PAGE_SIZE` rows; the cursor is the last row's sort
 key,
 opaque to the caller, so a contact that moves between two requests is seen at most once
-more or once less, never twice in a page. The two filters are `paused` ("ממתינות לך")
-and
-`unanswered` ("שאלה ללא מענה", any chat of the contact). `totals` counts the unfiltered
-list. The phone is never sent whole in the list: its last four digits only. Nothing here
-is logged."""
+more or once less, never twice in a page. The filters are `paused` ("ממתינות לך"),
+`unanswered` ("שאלה ללא מענה", any chat of the contact) and `blocked` ("חסומים", T321).
+A BLOCKED contact (an open `contact_blocks` row, ADR-043, the owner's Q2) is listed
+ONLY under `blocked`: she is out of `all`, `paused` and `unanswered` and of their
+totals, so a spammer never climbs the list; `totals.blocked` counts her. `totals`
+counts the unfiltered list of the others. The phone is never sent whole in the list: its
+last four digits only. Nothing here is logged."""
 
 import base64
 import binascii
@@ -45,11 +47,13 @@ from sqlalchemy import Row, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
+from aibos_api.modules.channels.blocks import held_sql, open_block_sql
 from aibos_api.modules.channels.chat_state import (
     WINDOW_HOURS,
     ChatState,
     read_chat_state,
 )
+from aibos_api.modules.channels.inbox import NOT_TAKEN_SQL
 from aibos_api.modules.channels.turn import IDLE_SECONDS
 from aibos_api.modules.identity.businesses import Role, require_role
 from aibos_api.modules.receptionist import read_events, turn_views
@@ -87,7 +91,7 @@ Outcome = Literal[
     "failed",
     "answered",
 ]
-InboxFilter = Literal["all", "paused", "unanswered"]
+InboxFilter = Literal["all", "paused", "unanswered", "blocked"]
 DeliveryState = Literal[
     "queued", "pending", "sent", "unknown", "failed", "delivered", "read"
 ]
@@ -124,14 +128,19 @@ class InboxRow(_Model):
     last_message_preview: str | None  # None for a message with no text
     outcome: Outcome
     paused: bool
+    blocked: bool  # an open block (T321): listed under the filter `blocked` only
     counts: InboxCounts
     cost_usd: float
 
 
 class InboxTotals(_Model):
+    """The three counts are of the contacts that are not blocked; `blocked` counts the
+    blocked ones."""
+
     contacts: int
     waiting: int  # paused
     unanswered: int  # contacts with a question she could not answer
+    blocked: int
 
 
 class InboxPage(_Model):
@@ -201,6 +210,30 @@ class BookingView(_Model):
     created_at: datetime
 
 
+class BlockView(_Model):
+    """One block period of the contact (T321). `unblocked_at` is None while it is open.
+    `*_by_you`: the caller did it; no member's name exists, so the screen says "you" or
+    "another user of the business". `reason` is one of four codes or None."""
+
+    id: uuid.UUID
+    reason: str | None
+    blocked_at: datetime
+    blocked_by_you: bool
+    unblocked_at: datetime | None
+    unblocked_by_you: bool | None
+
+
+class HeldMessageView(_Model):
+    """A message she sent that no turn took because she was blocked (or it was waiting
+    when she was): never answered, readable here. `text` is None for a voice note or a
+    picture."""
+
+    id: uuid.UUID
+    at: datetime  # when she sent it
+    kind: str
+    text: str | None
+
+
 class ChatSummary(_Model):
     conversation_id: uuid.UUID
     started_at: datetime
@@ -216,6 +249,12 @@ class InboxDetail(_Model):
     version: int | None  # the version this chat is pinned to
     outcome: Outcome
     paused: bool
+    blocked: bool  # the contact has an open block (T321); `block` is it
+    block: BlockView | None
+    block_history: list[BlockView]  # every period, newest first, the open one included
+    held_messages: list[
+        HeldMessageView
+    ]  # oldest sent first; the newest `limit` of them
     resumed: bool
     live: bool  # the contact's newest chat, not given back, not gone quiet for a day
     window_open: bool
@@ -361,6 +400,7 @@ _CONTACT_ROWS = (
     "n.failed_turns + n.refused_tools as n_failures, "
     "t.chats, t.handoffs, t.bookings, t.messages, t.leads, t.unanswered, "
     "t.failed_turns, t.refused_tools, t.cost, k.phone, "
+    f"{open_block_sql(':b', 'n.contact_id')} as blocked, "
     "l.kind as last_kind, l.body as last_body, "
     "coalesce(l.received_at, n.started_at) as last_at "
     "from stats n join total t on t.contact_id = n.contact_id "
@@ -374,16 +414,18 @@ _CONTACT_ROWS = (
 )
 _PAGE = text(
     _CONTACT_ROWS + "select * from rows "
-    "where (:filter = 'all' or (:filter = 'paused' and paused) "
-    "or (:filter = 'unanswered' and unanswered > 0)) "
+    "where ((:filter = 'blocked' and blocked) or (not blocked and "
+    "(:filter = 'all' or (:filter = 'paused' and paused) "
+    "or (:filter = 'unanswered' and unanswered > 0)))) "
     "and (cast(:cp as integer) is null or (paused::int, last_at, contact_id) "
     "< (cast(:cp as integer), cast(:ct as timestamptz), cast(:cid as uuid))) "
     "order by paused desc, last_at desc, contact_id desc limit :n"
 )
 _TOTALS = text(
-    _CONTACT_ROWS + "select count(*)::int as contacts, "
-    "(count(*) filter (where paused))::int as waiting, "
-    "(count(*) filter (where unanswered > 0))::int as unanswered from rows"
+    _CONTACT_ROWS + "select (count(*) filter (where not blocked))::int as contacts, "
+    "(count(*) filter (where paused and not blocked))::int as waiting, "
+    "(count(*) filter (where unanswered > 0 and not blocked))::int as unanswered, "
+    "(count(*) filter (where blocked))::int as blocked from rows"
 )
 
 
@@ -442,6 +484,7 @@ async def read_page(
             contacts=totals.contacts,
             waiting=totals.waiting,
             unanswered=totals.unanswered,
+            blocked=totals.blocked,
         ),
     )
 
@@ -465,6 +508,7 @@ def _row(r: Row[Any]) -> InboxRow:
             failures=r.n_failures,
         ),
         paused=r.paused,
+        blocked=r.blocked,
         counts=InboxCounts(
             chats=r.chats,
             handoffs=r.handoffs,
@@ -492,6 +536,26 @@ _HEAD = text(
     "and s.id = c.snapshot_id "
     "join public.contacts k on k.business_id = c.business_id and k.id = c.contact_id "
     "where c.business_id = :b and c.id = :c"
+)
+_BLOCKS = text(
+    "select k.id, k.reason, k.blocked_at, "
+    "(k.blocked_by = (select auth.uid())) as by_you, k.unblocked_at, "
+    "(k.unblocked_by = (select auth.uid())) as lifted_by_you "
+    "from public.contact_blocks k where k.business_id = :b and k.contact_id = :contact "
+    "order by k.blocked_at desc, k.id desc limit :n"
+)
+# Her messages no turn took that were written while she was blocked or were waiting when
+# the block was placed (`blocks.held_sql`): the newest `n`, listed oldest sent first.
+_HELD = text(
+    "select h.* from (select m.id, m.provider_timestamp as at, m.kind, m.body, "
+    "m.received_at, m.provider_message_id from public.channel_messages m "
+    "where m.business_id = :b and m.contact_id = :contact "
+    "and m.direction = 'inbound' and m.handled_as in ('turn', 'fixed_reply') "
+    f"and {NOT_TAKEN_SQL} "
+    f"and {held_sql('m.received_at', 'm.business_id', 'm.contact_id')} "
+    "order by m.provider_timestamp desc, m.received_at desc, "
+    "m.provider_message_id desc limit :n) h "
+    "order by h.at, h.received_at, h.provider_message_id"
 )
 _TURN_TIMES = text(
     "select turn, min(created_at) as at from public.conversation_events "
@@ -557,6 +621,26 @@ async def read_detail(
         )
         for c in chats
     ]
+    history = [
+        BlockView(
+            id=r.id,
+            reason=r.reason,
+            blocked_at=r.blocked_at,
+            blocked_by_you=bool(r.by_you),
+            unblocked_at=r.unblocked_at,
+            unblocked_by_you=r.lifted_by_you,
+        )
+        for r in await session.execute(
+            _BLOCKS, {"b": business_id, "contact": state.contact_id, "n": list_limit}
+        )
+    ]
+    open_block = next((b for b in history if b.unblocked_at is None), None)
+    held = [
+        HeldMessageView(id=r.id, at=r.at, kind=r.kind, text=r.body)
+        for r in await session.execute(
+            _HELD, {"b": business_id, "contact": state.contact_id, "n": list_limit}
+        )
+    ]
     rows = await read_events(session, business_id, conversation_id)
     times = {r.turn: r.at for r in await session.execute(_TURN_TIMES, where)}
     return InboxDetail(
@@ -567,6 +651,10 @@ async def read_detail(
         version=head.version,
         outcome=_chat_outcome(mine, state),
         paused=state.paused,
+        blocked=open_block is not None,
+        block=open_block,
+        block_history=history,
+        held_messages=held,
         resumed=state.resumed,
         live=state.live,
         window_open=state.window_open,

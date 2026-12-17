@@ -40,6 +40,7 @@ from aibos_api.modules.receptionist import sanitize_customer_text
 from aibos_api.modules.receptionist.models import MAX_TEXT_CHARS, ChoicesPart
 
 __all__ = [
+    "NOT_TAKEN_SQL",
     "Folded",
     "Pending",
     "PreviousOptions",
@@ -57,6 +58,25 @@ _BARE_NUMBER: Final = re.compile(r"^\s*([1-9][0-9]?)\s*[.)]?\s*$")
 HANDLED_FIXED_REPLY: Final = "fixed_reply"
 _AFTER_UNBLOCK: Final = received_after_unblock_sql(
     "m.received_at", "m.business_id", "m.contact_id"
+)
+
+
+# A message (alias `m`, a row of `channel_messages`) that no turn has taken: the one
+# definition of "unanswered" (the read below), shared with the owner's list of held
+# messages (`inbox_reads`, T321).
+NOT_TAKEN_SQL: Final = (
+    "not exists ("
+    "select 1 from public.conversation_events e "
+    "join public.conversations v "
+    "on v.business_id = e.business_id and v.id = e.conversation_id "
+    "where e.business_id = m.business_id and v.contact_id = m.contact_id "
+    "and e.kind = 'customer_message' "
+    "and (e.payload -> 'sources') @> to_jsonb(m.provider_message_id) "
+    "and not exists (select 1 from public.conversation_events x "
+    "where x.business_id = e.business_id "
+    "and x.conversation_id = e.conversation_id and x.turn = e.turn "
+    "and x.kind = 'turn_failed' and x.payload ->> 'code' = 'interrupted' "
+    "and x.payload ->> 'skipped' is null))"
 )
 
 
@@ -103,18 +123,7 @@ async def read_unanswered(
             "and m.received_at > now() - make_interval(days => :days) "
             # T321: what she wrote before her latest unblock was held, never answered.
             f"and {_AFTER_UNBLOCK} "
-            "and not exists ("
-            "select 1 from public.conversation_events e "
-            "join public.conversations v "
-            "on v.business_id = e.business_id and v.id = e.conversation_id "
-            "where e.business_id = m.business_id and v.contact_id = m.contact_id "
-            "and e.kind = 'customer_message' "
-            "and (e.payload -> 'sources') @> to_jsonb(m.provider_message_id) "
-            "and not exists (select 1 from public.conversation_events x "
-            "where x.business_id = e.business_id "
-            "and x.conversation_id = e.conversation_id and x.turn = e.turn "
-            "and x.kind = 'turn_failed' and x.payload ->> 'code' = 'interrupted' "
-            "and x.payload ->> 'skipped' is null)) "
+            f"and {NOT_TAKEN_SQL} "
             "order by m.provider_timestamp, m.received_at, m.provider_message_id"
         ),
         {"b": business_id, "c": contact_id, "days": LOOK_BACK_DAYS},

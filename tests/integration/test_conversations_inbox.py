@@ -885,7 +885,12 @@ async def test_the_list_is_one_row_per_customer_with_the_right_counts_and_cost(
     assert sum(r["cost_usd"] for r in rows.values()) == pytest.approx(0.03)
     # The paused one is first, the rest by their newest message, newest first.
     assert page["rows"][0]["phone_last4"] == "1007"
-    assert page["totals"] == {"contacts": 8, "waiting": 1, "unanswered": 1}
+    assert page["totals"] == {
+        "contacts": 8,
+        "waiting": 1,
+        "unanswered": 1,
+        "blocked": 0,
+    }
     # A preview of what she wrote last, a phone never whole.
     assert rows["1008"]["last_message_preview"] == "שאלה של 1008"
     assert PHONE not in json.dumps(page) and "+97250123" not in json.dumps(page)
@@ -994,7 +999,12 @@ async def test_the_filters_and_the_cursor_pages(api: Api) -> None:
     assert last4[:2] == ["0003", "0011"]
     rest = [int(x) for x in last4[2:]]
     assert rest == sorted(rest)
-    assert first["totals"] == {"contacts": 23, "waiting": 2, "unanswered": 5}
+    assert first["totals"] == {
+        "contacts": 23,
+        "waiting": 2,
+        "unanswered": 5,
+        "blocked": 0,
+    }
 
     waiting = await rows_of(api, "?filter=paused")
     assert [r["phone_last4"] for r in waiting["rows"]] == ["0003", "0011"]

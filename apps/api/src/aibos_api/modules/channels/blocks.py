@@ -3,7 +3,8 @@ staff round read to hold a contact's messages without answering them.
 
 A block is a row of `contact_blocks` (one row per block period, never deleted): OPEN
 while `unblocked_at` is null. The owner places and lifts it from "שיחות" (the service is
-added to this file in a later step of T321); the webhook and the worker are the job role
+in `block_actions.py`: it needs `chat_state`, which imports the claim's readers, so it
+cannot live here); the webhook and the worker are the job role
 and only READ it.
 
 THE HOLD RULE, one place per reader, all through this file's reads:
@@ -30,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 __all__ = [
     "CONTACT_BLOCKED",
     "CONTACT_BLOCKED_AT_SEND",
+    "held_sql",
     "is_blocked",
     "open_block_sql",
     "received_after_unblock_sql",
@@ -60,6 +62,16 @@ def received_after_unblock_sql(received: str, business: str, contact: str) -> st
         "from public.contact_blocks k "
         f"where k.business_id = {business} and k.contact_id = {contact}), "
         "'-infinity'::timestamptz)"
+    )
+
+
+def held_sql(received: str, business: str, contact: str) -> str:
+    """A boolean expression: a message received at `received` that no turn took is HELD
+    (the owner's detail lists it): the contact is blocked now, or it arrived before her
+    latest unblock. The same two facts as the claim's rule, read the other way round."""
+    return (
+        f"({open_block_sql(business, contact)} "
+        f"or not {received_after_unblock_sql(received, business, contact)})"
     )
 
 

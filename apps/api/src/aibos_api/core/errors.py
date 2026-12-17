@@ -107,6 +107,9 @@ class ErrorCode(StrEnum):
     WINDOW_CLOSED = "window_closed"
     ALREADY_PAUSED = "already_paused"
     CHAT_OVER = "chat_over"
+    # T321 (ADR-043): the customer is blocked, so nobody writes to her from "שיחות"
+    # (reply and take-over; 409, nothing written). Giving the chat back still works.
+    CONTACT_BLOCKED = "contact_blocked"
 
 
 class ErrorDetail(BaseModel):

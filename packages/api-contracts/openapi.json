@@ -261,6 +261,135 @@
         "title": "BillingView",
         "type": "object"
       },
+      "BlockRequest": {
+        "additionalProperties": false,
+        "description": "The reason is optional and one of four codes (the screen words them).",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "spam",
+                  "abuse",
+                  "not_a_customer",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "BlockRequest",
+        "type": "object"
+      },
+      "BlockResult": {
+        "additionalProperties": false,
+        "description": "`repeat`: nothing changed. `block_id` is the block placed or lifted, or, for a\nrepeat of a block, the one already open; None for an unblock of a contact that was\nnot blocked.",
+        "properties": {
+          "block_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Id"
+          },
+          "contact_id": {
+            "format": "uuid",
+            "title": "Contact Id",
+            "type": "string"
+          },
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "repeat": {
+            "title": "Repeat",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "contact_id",
+          "block_id",
+          "repeat"
+        ],
+        "title": "BlockResult",
+        "type": "object"
+      },
+      "BlockView": {
+        "additionalProperties": false,
+        "description": "One block period of the contact (T321). `unblocked_at` is None while it is open.\n`*_by_you`: the caller did it; no member's name exists, so the screen says \"you\" or\n\"another user of the business\". `reason` is one of four codes or None.",
+        "properties": {
+          "blocked_at": {
+            "format": "date-time",
+            "title": "Blocked At",
+            "type": "string"
+          },
+          "blocked_by_you": {
+            "title": "Blocked By You",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "unblocked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unblocked At"
+          },
+          "unblocked_by_you": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unblocked By You"
+          }
+        },
+        "required": [
+          "id",
+          "reason",
+          "blocked_at",
+          "blocked_by_you",
+          "unblocked_at",
+          "unblocked_by_you"
+        ],
+        "title": "BlockView",
+        "type": "object"
+      },
       "BookingView": {
         "additionalProperties": false,
         "properties": {
@@ -1752,7 +1881,8 @@
           "not_paused",
           "window_closed",
           "already_paused",
-          "chat_over"
+          "chat_over",
+          "contact_blocked"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -2214,6 +2344,45 @@
         "title": "HealthResponse",
         "type": "object"
       },
+      "HeldMessageView": {
+        "additionalProperties": false,
+        "description": "A message she sent that no turn took because she was blocked (or it was waiting\nwhen she was): never answered, readable here. `text` is None for a voice note or a\npicture.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "kind",
+          "text"
+        ],
+        "title": "HeldMessageView",
+        "type": "object"
+      },
       "HistoryEntry": {
         "additionalProperties": false,
         "properties": {
@@ -2591,6 +2760,27 @@
       "InboxDetail": {
         "additionalProperties": false,
         "properties": {
+          "block": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BlockView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "block_history": {
+            "items": {
+              "$ref": "#/components/schemas/BlockView"
+            },
+            "title": "Block History",
+            "type": "array"
+          },
+          "blocked": {
+            "title": "Blocked",
+            "type": "boolean"
+          },
           "bookings": {
             "items": {
               "$ref": "#/components/schemas/BookingView"
@@ -2617,6 +2807,13 @@
               "$ref": "#/components/schemas/HandoffView"
             },
             "title": "Handoffs",
+            "type": "array"
+          },
+          "held_messages": {
+            "items": {
+              "$ref": "#/components/schemas/HeldMessageView"
+            },
+            "title": "Held Messages",
             "type": "array"
           },
           "leads": {
@@ -2732,6 +2929,10 @@
           "version",
           "outcome",
           "paused",
+          "blocked",
+          "block",
+          "block_history",
+          "held_messages",
           "resumed",
           "live",
           "window_open",
@@ -2785,6 +2986,10 @@
         "additionalProperties": false,
         "description": "One customer. `conversation_id` is her newest chat (the detail's key).",
         "properties": {
+          "blocked": {
+            "title": "Blocked",
+            "type": "boolean"
+          },
           "contact_id": {
             "format": "uuid",
             "title": "Contact Id",
@@ -2874,6 +3079,7 @@
           "last_message_preview",
           "outcome",
           "paused",
+          "blocked",
           "counts",
           "cost_usd"
         ],
@@ -2882,7 +3088,12 @@
       },
       "InboxTotals": {
         "additionalProperties": false,
+        "description": "The three counts are of the contacts that are not blocked; `blocked` counts the\nblocked ones.",
         "properties": {
+          "blocked": {
+            "title": "Blocked",
+            "type": "integer"
+          },
           "contacts": {
             "title": "Contacts",
             "type": "integer"
@@ -2899,7 +3110,8 @@
         "required": [
           "contacts",
           "waiting",
-          "unanswered"
+          "unanswered",
+          "blocked"
         ],
         "title": "InboxTotals",
         "type": "object"
@@ -12638,17 +12850,18 @@
             }
           },
           {
-            "description": "`paused`, `unanswered` or `all`.",
+            "description": "`paused`, `unanswered`, `blocked` or `all`. A blocked contact is listed under `blocked` only.",
             "in": "query",
             "name": "filter",
             "required": false,
             "schema": {
               "default": "all",
-              "description": "`paused`, `unanswered` or `all`.",
+              "description": "`paused`, `unanswered`, `blocked` or `all`. A blocked contact is listed under `blocked` only.",
               "enum": [
                 "all",
                 "paused",
-                "unanswered"
+                "unanswered",
+                "blocked"
               ],
               "title": "Filter",
               "type": "string"
@@ -12955,6 +13168,132 @@
         "summary": "Read Chat",
         "tags": [
           "receptionist"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/conversations/{conversation_id}/block": {
+      "post": {
+        "description": "Block the customer of this WhatsApp chat: her messages are still stored and\nreadable, but nothing answers her and nothing is sent to her until the block is\nlifted. The optional `reason` is one of `spam`, `abuse`, `not_a_customer`, `other`.\nBlocked already: 200 with `repeat` true and nothing changed. Owner or administrator\nonly.",
+        "operationId": "block_contact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/BlockRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Block Contact",
+        "tags": [
+          "conversations"
         ]
       }
     },
@@ -13281,7 +13620,7 @@
                 }
               }
             },
-            "description": "not_paused: the chat is not paused; window_closed: the customer's last message is over 24 hours old."
+            "description": "not_paused: the chat is not paused; window_closed: the customer's last message is over 24 hours old; contact_blocked: the customer is blocked (a reply only)."
           },
           "422": {
             "content": {
@@ -13400,7 +13739,7 @@
                 }
               }
             },
-            "description": "not_paused: the chat is not paused; window_closed: the customer's last message is over 24 hours old."
+            "description": "not_paused: the chat is not paused; window_closed: the customer's last message is over 24 hours old; contact_blocked: the customer is blocked (a reply only)."
           },
           "422": {
             "content": {
@@ -13519,7 +13858,7 @@
                 }
               }
             },
-            "description": "already_paused, chat_over (not her live chat) or window_closed."
+            "description": "already_paused, chat_over (not her live chat), window_closed or contact_blocked (the customer is blocked)."
           },
           "422": {
             "content": {
@@ -13558,6 +13897,115 @@
           }
         ],
         "summary": "Take Over Conversation",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/conversations/{conversation_id}/unblock": {
+      "post": {
+        "description": "Lift the block of this chat's customer. What she wrote while blocked is never\nanswered; her next message is. Not blocked: 200 with `repeat` true and nothing\nchanged. Owner or administrator only.",
+        "operationId": "unblock_contact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Unblock Contact",
         "tags": [
           "conversations"
         ]
