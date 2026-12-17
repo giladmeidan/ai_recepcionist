@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aibos_api.modules.channels.inbox import newest_answerable_sql
 from aibos_api.modules.channels.port import MessagingCapabilities
 from aibos_api.modules.channels.turn import IDLE_SECONDS
+from aibos_api.modules.tools import handed_off_sql
 
 __all__ = ["ChatState", "lock_contact", "read_chat_state"]
 
@@ -48,8 +49,7 @@ _STATE = text(
     "extract(epoch from (now() - coalesce((select max(e.created_at) "
     "from public.conversation_events e where e.business_id = c.business_id "
     "and e.conversation_id = c.id), c.created_at)))::float8 as idle, "
-    "exists (select 1 from public.handoffs h where h.business_id = c.business_id "
-    "and h.conversation_id = c.id) as handed, "
+    f"{handed_off_sql('c.business_id', 'c.id')} as handed, "
     "exists (select 1 from public.conversation_resumes r "
     "where r.business_id = c.business_id and r.conversation_id = c.id) as resumed, "
     "l.sent_at, l.connection_id, "

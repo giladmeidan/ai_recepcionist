@@ -156,7 +156,6 @@ from aibos_api.modules.receptionist import (
     finish_turn,
     latest_contact_chat,
     read_events,
-    record_code_handoff,
     settle_open_turn,
     start_contact_conversation,
     turn_views,
@@ -171,6 +170,7 @@ from aibos_api.modules.receptionist.conversations import (
     message_of,
 )
 from aibos_api.modules.receptionist.models import MAX_LOGGED_TURNS, MAX_TURNS, TextPart
+from aibos_api.modules.tools import handed_off_sql, record_code_handoff
 
 __all__ = [
     "CONTACT_LIMIT_SUMMARY",
@@ -348,34 +348,43 @@ async def _reply_in_flight(
     conversation_id: uuid.UUID,
     rows: list[EventRow],
 ) -> bool:
-    """Whether the chat's last turn ended a moment ago with parts still to go out (or
-    one being sent): another process of this contact is between its parts, and an
-    owner's text must not land between them. Older than `RECOVER_AFTER_SECONDS` it is
-    `recover`'s (already tried at the start of the job), and a part that failed or may
-    have gone out ends the reply: nothing more of it is sent."""
-    turn = rows[-1].turn
-    ending = ending_of(rows, turn)
-    if ending is None or ending.age_seconds >= RECOVER_AFTER_SECONDS:
+    """Whether a turn of the chat ended a moment ago with parts still to go out (or one
+    being sent): another process of this contact is between its parts, and an owner's
+    text must not land between them. Every recent turn is looked at, newest first, not
+    only the last: a silent `paused` record (nothing to send) can follow a handoff turn
+    that is still sending. A turn older than `RECOVER_AFTER_SECONDS` is `recover`'s
+    (already tried at the start of the job), and so is every turn before it; a part that
+    failed or may have gone out ends that reply: nothing more of it is sent. A chat with
+    no event (the claim made it and stopped) has nothing in flight."""
+    if not rows:
         return False
-    outgoing, _ = _outgoing(
-        ending,
-        turn,
-        deps.messaging.capabilities,
-        _chat_texts(rows),
-        deps.limits.reply_max_parts,
-        cap_told=await cap_line_told(
-            session, business_id, conversation_id, deps.limits.day_seconds, turn
-        ),
-    )
-    states = [
-        r.delivery_status
-        for r in await session.execute(
-            _PARTS_OUT, {"b": business_id, "c": conversation_id, "turn": turn}
+    for turn in sorted({r.turn for r in rows}, reverse=True):
+        ending = ending_of(rows, turn)
+        if ending is None:
+            continue  # still running: `settle_open_turn` decides that, not this
+        if ending.age_seconds >= RECOVER_AFTER_SECONDS:
+            return False  # and every earlier turn ended even longer ago
+        outgoing, _ = _outgoing(
+            ending,
+            turn,
+            deps.messaging.capabilities,
+            _chat_texts(rows),
+            deps.limits.reply_max_parts,
+            cap_told=await cap_line_told(
+                session, business_id, conversation_id, deps.limits.day_seconds, turn
+            ),
         )
-    ]
-    if any(s in ("failed", "unknown") for s in states):
-        return False
-    return len(states) < len(outgoing) or "pending" in states
+        states = [
+            r.delivery_status
+            for r in await session.execute(
+                _PARTS_OUT, {"b": business_id, "c": conversation_id, "turn": turn}
+            )
+        ]
+        if any(s in ("failed", "unknown") for s in states):
+            continue
+        if len(states) < len(outgoing) or "pending" in states:
+            return True
+    return False
 
 
 async def _staff_round(
@@ -578,8 +587,7 @@ _CAP_TOLD = text(
 
 # Whether the chat has a handoff, and whether the owner gave it back (T309, ADR-042).
 _PAUSE = text(
-    "select exists (select 1 from public.handoffs h where h.business_id = :b "
-    "and h.conversation_id = :c) as handed, "
+    f"select {handed_off_sql(':b', ':c')} as handed, "
     "exists (select 1 from public.conversation_resumes r where r.business_id = :b "
     "and r.conversation_id = :c) as resumed"
 )

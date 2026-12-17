@@ -54,6 +54,13 @@ from aibos_api.modules.channels.turn import IDLE_SECONDS
 from aibos_api.modules.identity.businesses import Role, require_role
 from aibos_api.modules.receptionist import read_events, turn_views
 from aibos_api.modules.receptionist.models import ActionRecord, FailureCode, StoredReply
+from aibos_api.modules.tools import (
+    chat_tool_counts_sql,
+    read_chat_handoffs,
+    read_chat_leads,
+    read_chat_messages_taken,
+    read_contact_bookings,
+)
 
 __all__ = [
     "Cursor",
@@ -88,7 +95,6 @@ DeliveryState = Literal[
 # again, a turn handed back to be answered by the next one.
 _QUIET_CODES: Final = ("paused", "duplicate", "interrupted")
 PREVIEW_CHARS: Final = 120
-_LIST_LIMIT: Final = 200  # the longest list inside one detail
 
 
 class _Model(BaseModel):
@@ -325,17 +331,13 @@ _STATS = (
     "select c.id as chat_id, c.contact_id, c.created_at as started_at, "
     "row_number() over (partition by c.contact_id order by c.created_at desc, c.id "
     "desc) as rn, "
-    f"{_count('handoffs')} as handoffs, "
+    f"{chat_tool_counts_sql('c')}, "
     "exists (select 1 from public.conversation_resumes r "
     "where r.business_id = c.business_id and r.conversation_id = c.id) as resumed, "
-    f"{_count('bookings', ' and not x.simulated')} as bookings, "
-    f"{_count('messages_taken')} as messages, "
-    f"{_count('leads')} as leads, "
     f"{_count('conversation_events', _UNKNOWN)}"
     " as unanswered, "
     f"{_count('conversation_events', _FAILED)}"
     " as failed_turns, "
-    f"{_count('tool_invocations', " and x.status = 'refused'")} as refused_tools, "
     "(select coalesce(sum(x.cost_usd), 0) from public.llm_calls x "
     "where x.business_id = c.business_id and x.conversation_id = c.id) as cost, "
     "extract(epoch from (now() - coalesce((select max(e.created_at) "
@@ -482,6 +484,8 @@ def _row(r: Row[Any]) -> InboxRow:
 _CHATS_OF = text(
     f"select * from ({_STATS} and c.contact_id = :contact) s order by rn limit :n"
 )
+# The chat being read, by its id (not by its place among the contact's newest chats).
+_CHAT_BY_ID = text(f"select * from ({_STATS} and c.id = :chat) s")
 _HEAD = text(
     "select s.version, k.phone from public.conversations c "
     "left join public.snapshots s on s.business_id = c.business_id "
@@ -501,38 +505,27 @@ _REPLIES = text(
     "where r.business_id = :b and r.conversation_id = :c "
     "order by r.created_at, r.id limit :n"
 )
-_HANDOFFS = text(
-    "select id, reason, summary, created_at from public.handoffs "
-    "where business_id = :b and conversation_id = :c order by created_at, id limit :n"
-)
-_TAKEN = text(
-    "select id, customer_name, phone, message, created_at from public.messages_taken "
-    "where business_id = :b and conversation_id = :c order by created_at, id limit :n"
-)
-_LEADS = text(
-    "select id, customer_name, phone, service_name, note, created_at "
-    "from public.leads where business_id = :b and conversation_id = :c "
-    "order by created_at, id limit :n"
-)
-# The contact's own bookings, in any of its chats (T324): from the rows, never the
-# calendar; a simulated one has no contact and is also left out by its flag.
-_BOOKINGS = text(
-    "select id, conversation_id, service_name, starts_at, ends_at, customer_name, "
-    "created_at from public.bookings where business_id = :b and contact_id = :contact "
-    "and not simulated order by starts_at desc, id limit :n"
-)
 
 
 async def read_detail(
-    session: AsyncSession, business_id: uuid.UUID, conversation_id: uuid.UUID
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    *,
+    list_limit: int,
+    bookings_limit: int,
 ) -> InboxDetail:
     """One WhatsApp chat as the owner reads it. 404 for another business's chat, a
-    playground's or a simulation's, a chat that is nowhere, and a non-member."""
+    playground's or a simulation's, a chat that is nowhere, and a non-member.
+    `list_limit` bounds every list inside it (`INBOX_DETAIL_LIMIT`), `bookings_limit`
+    the bookings (`INBOX_BOOKINGS_LIMIT`). The chat itself is read by its id: a chat
+    older than the contact's newest `list_limit` is still read, and listed beside
+    them."""
     await require_role(session, business_id, READERS)
     state = await read_chat_state(session, business_id, conversation_id)
     if state is None:
         raise AppError(ErrorCode.NOT_FOUND, 404, "Not found.")
-    where = {"b": business_id, "c": conversation_id, "n": _LIST_LIMIT}
+    where = {"b": business_id, "c": conversation_id, "n": list_limit}
     head = (
         await session.execute(_HEAD, {"b": business_id, "c": conversation_id})
     ).one()
@@ -543,11 +536,18 @@ async def read_detail(
                 "b": business_id,
                 "contact": state.contact_id,
                 "quiet": list(_QUIET_CODES),
-                "n": _LIST_LIMIT,
+                "n": list_limit,
             },
         )
     )
-    mine = next(c for c in chats if c.chat_id == conversation_id)
+    mine = (
+        await session.execute(
+            _CHAT_BY_ID,
+            {"b": business_id, "chat": conversation_id, "quiet": list(_QUIET_CODES)},
+        )
+    ).one()
+    if all(c.chat_id != conversation_id for c in chats):
+        chats.append(mine)  # older than the newest `list_limit`: still listed, last
     outcomes = [
         ChatSummary(
             conversation_id=c.chat_id,
@@ -600,7 +600,9 @@ async def read_detail(
             HandoffView(
                 id=r.id, reason=r.reason, summary=r.summary, created_at=r.created_at
             )
-            for r in await session.execute(_HANDOFFS, where)
+            for r in await read_chat_handoffs(
+                session, business_id, conversation_id, list_limit
+            )
         ],
         messages_taken=[
             MessageTakenView(
@@ -610,7 +612,9 @@ async def read_detail(
                 message=r.message,
                 created_at=r.created_at,
             )
-            for r in await session.execute(_TAKEN, where)
+            for r in await read_chat_messages_taken(
+                session, business_id, conversation_id, list_limit
+            )
         ],
         leads=[
             LeadView(
@@ -621,7 +625,9 @@ async def read_detail(
                 note=r.note,
                 created_at=r.created_at,
             )
-            for r in await session.execute(_LEADS, where)
+            for r in await read_chat_leads(
+                session, business_id, conversation_id, list_limit
+            )
         ],
         bookings=[
             BookingView(
@@ -633,8 +639,8 @@ async def read_detail(
                 customer_name=r.customer_name,
                 created_at=r.created_at,
             )
-            for r in await session.execute(
-                _BOOKINGS, {"b": business_id, "contact": state.contact_id, "n": 50}
+            for r in await read_contact_bookings(
+                session, business_id, state.contact_id, bookings_limit
             )
         ],
         other_chats=outcomes,

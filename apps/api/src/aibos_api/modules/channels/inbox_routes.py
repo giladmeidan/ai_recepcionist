@@ -63,14 +63,24 @@ async def list_conversations(
 
 @router.get("/conversations/{conversation_id}/inbox", responses=BUSINESS_RESPONSES)
 async def get_conversation_inbox(
-    business_id: uuid.UUID, conversation_id: uuid.UUID, session: UserSessionDep
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    request: Request,
+    session: UserSessionDep,
 ) -> InboxDetail:
     """One WhatsApp chat as the owner reads it: its turns (a `paused` ending is a silent
     record), what staff wrote and how far its delivery is, the handoff, the messages
     taken, the leads, the customer's bookings, her other chats and the chat's model
     cost.
     Any member."""
-    return await inbox_reads.read_detail(session, business_id, conversation_id)
+    settings = request.app.state.settings
+    return await inbox_reads.read_detail(
+        session,
+        business_id,
+        conversation_id,
+        list_limit=settings.inbox_detail_limit,
+        bookings_limit=settings.inbox_bookings_limit,
+    )
 
 
 @router.post(

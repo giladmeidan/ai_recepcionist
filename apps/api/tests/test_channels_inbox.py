@@ -105,11 +105,33 @@ def test_the_page_size_defaults_to_25_and_is_bounded_from_10_to_100(
             make_settings(inbox_page_size=bad)
 
 
-def test_env_example_lists_the_page_size() -> None:
+def test_the_detail_limits_are_bounded_settings_with_the_old_values_as_defaults(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """The longest list inside one chat's detail (200) and the bookings listed (50) were
+    code constants; each is a setting with bounds now."""
+    assert make_settings().inbox_detail_limit == 200
+    assert make_settings().inbox_bookings_limit == 50
+    for good in (20, 1000, 300):
+        assert make_settings(inbox_detail_limit=good).inbox_detail_limit == good
+    for bad in (19, 1001, 0, -1):
+        with pytest.raises(ValidationError, match="inbox_detail_limit"):
+            make_settings(inbox_detail_limit=bad)
+    for good in (5, 200, 80):
+        assert make_settings(inbox_bookings_limit=good).inbox_bookings_limit == good
+    for bad in (4, 201, 0, -1):
+        with pytest.raises(ValidationError, match="inbox_bookings_limit"):
+            make_settings(inbox_bookings_limit=bad)
+
+
+def test_env_example_lists_the_inbox_settings() -> None:
     from pathlib import Path
 
-    example = Path(__file__).resolve().parents[3] / ".env.example"
-    assert "# INBOX_PAGE_SIZE=" in example.read_text(encoding="utf-8")
+    example = (Path(__file__).resolve().parents[3] / ".env.example").read_text(
+        encoding="utf-8"
+    )
+    for name in ("INBOX_PAGE_SIZE", "INBOX_DETAIL_LIMIT", "INBOX_BOOKINGS_LIMIT"):
+        assert f"# {name}=" in example
 
 
 # --- what an owner's reply may hold -------------------------------------------------
@@ -141,6 +163,16 @@ def test_the_limit_is_4096_characters_after_the_fold() -> None:
 def test_any_other_control_character_is_refused(bad: str) -> None:
     with pytest.raises(ValueError, match="control"):
         clean_reply_text(bad)
+
+
+@pytest.mark.parametrize("bad", ["a\ud800b", "\udfff", "x\udc00"])
+def test_a_lone_surrogate_is_refused_not_stored(bad: str) -> None:
+    """It cannot be written as UTF-8 (the database or the provider would fail on it)."""
+    with pytest.raises(ValueError, match="valid text"):
+        clean_reply_text(bad)
+    with pytest.raises(ValidationError) as caught:
+        ReplyRequest(text=bad, client_key="k")
+    assert bad not in str(caught.value)
 
 
 def test_the_request_checks_the_text_and_the_key() -> None:

@@ -17,11 +17,12 @@ paused first, counts and cost for a seeded mix, filters, cursor pages), 13 the d
 in a log or an audit payload. The worker's delivery of a reply is
 `test_whatsapp_staff_delivery.py`."""
 
+import asyncio
 import json
 import re
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Self
 
 import httpx
 import pytest
@@ -29,6 +30,7 @@ from aibos_api.app import create_app
 from aibos_api.core.db import create_session_factory
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.modules.channels import CHANNEL_JOBS
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.integration.test_businesses import (
@@ -274,6 +276,18 @@ async def test_a_reply_that_is_empty_too_long_or_has_a_control_character_is_422(
     assert api.count("staff_replies") == 0
 
 
+async def test_a_lone_surrogate_in_a_reply_is_422_and_stores_nothing(api: Api) -> None:
+    chat_id = await paused_chat(api)
+    # Written as JSON's own escape: a client library cannot encode it as UTF-8.
+    refused = await api.client.post(
+        f"/v1/businesses/{api.business}/conversations/{chat_id}/replies",
+        content=b'{"text": "a\\ud800b", "client_key": "k"}',
+        headers={**bearer(api.a), "content-type": "application/json"},
+    )
+    assert refused.status_code == 422, refused.text
+    assert api.count("staff_replies") == 0
+
+
 async def test_a_windows_line_break_is_folded_and_the_limit_is_4096(api: Api) -> None:
     chat_id = await paused_chat(api)
     made = await api.reply(chat_id, text="שורה אחת\r\nשורה שתיים")
@@ -437,6 +451,108 @@ async def test_after_a_resume_her_next_message_starts_a_new_chat_and_is_answered
     assert row["conversation_id"] != chat_id
 
 
+# --- criterion 10, I-part: a message racing a resume; two replies with one key ---
+
+
+class ContactLock:
+    """Holds the contact's advisory lock in a transaction of its own, so a test starts
+    two writers that must queue for it and sets them going in the order it chooses."""
+
+    def __init__(self, engine: AsyncEngine, contact: uuid.UUID) -> None:
+        self.engine, self.contact = engine, contact
+
+    async def __aenter__(self) -> Self:
+        self.conn = await self.engine.connect()
+        await self.conn.execute(
+            text(
+                "select pg_advisory_xact_lock(hashtext('channels.contact'), "
+                "hashtext(:c))"
+            ),
+            {"c": str(self.contact)},
+        )
+        return self
+
+    async def release(self) -> None:
+        await self.conn.rollback()
+        await self.conn.close()
+
+    async def __aexit__(self, *_: object) -> None:
+        if not self.conn.closed:
+            await self.release()
+
+
+async def settle() -> None:
+    await asyncio.sleep(0.4)  # the writers have reached the lock and are waiting
+
+
+@pytest.mark.parametrize("first", ["job", "resume"])
+async def test_a_message_racing_a_resume_is_in_exactly_one_turn(
+    api: Api, engine: AsyncEngine, first: str
+) -> None:
+    """Both writers wait for the contact's lock (a writer that ignored it would finish
+    while it is held); whichever goes first, the customer's message is taken ONCE:
+    silently before the resume, or answered in the new chat after it, never both and
+    never neither."""
+    world = api.world
+    chat_id = await paused_chat(api)
+    mine = world.inbound("עוד שאלה אחת")
+    world.model.queue.append(said("בשמחה", outcome="answered"))
+    asked = world.asked()
+
+    async def the_job() -> Any:
+        return await world.run(quiet_gap_seconds=0.0)
+
+    async def the_resume() -> httpx.Response:
+        return await api.call("POST", f"/conversations/{chat_id}/resume")
+
+    async with ContactLock(engine, world.contact) as held:
+        order = [the_job, the_resume] if first == "job" else [the_resume, the_job]
+        tasks = []
+        for step in order:
+            tasks.append(asyncio.create_task(step()))
+            await settle()
+        assert not any(t.done() for t in tasks), "a writer ignored the contact's lock"
+        await held.release()
+    await asyncio.wait_for(asyncio.gather(*tasks), 30)
+
+    homes = world.table(
+        "select e.conversation_id || ':' || coalesce(f.payload ->> 'code', 'answered') "
+        "from public.conversation_events e left join public.conversation_events f "
+        "on f.business_id = e.business_id and f.conversation_id = e.conversation_id "
+        "and f.turn = e.turn and f.kind in ('turn_failed', 'reply') "
+        "where e.kind = 'customer_message' and e.payload -> 'sources' ? "
+        f"'{mine}'"
+    )
+    assert len(homes) == 1  # taken once, in one turn
+    # Which comes first is the database's to say (the job takes the lock twice: its
+    # staff round, then its claim); either way the message has ONE home.
+    if homes[0].endswith(":paused"):  # before the resume: silent, in the paused chat
+        assert homes == [f"{chat_id}:paused"] and world.asked() == asked
+        assert len(world.chats()) == 1
+    else:  # after it: a new chat, answered by her
+        assert homes[0].endswith(":answered") and not homes[0].startswith(chat_id)
+        assert world.asked() == asked + 1 and world.bodies()[-1] == "בשמחה"
+        assert len(world.chats()) == 2
+    assert api.count("conversation_resumes") == 1
+
+
+async def test_two_replies_with_one_client_key_at_once_are_one_row_and_no_error(
+    api: Api,
+) -> None:
+    chat_id = await paused_chat(api)
+
+    first, second = await asyncio.gather(
+        api.reply(chat_id, key="same"), api.reply(chat_id, key="same")
+    )
+
+    assert sorted([first.status_code, second.status_code]) == [200, 201]
+    assert first.json()["id"] == second.json()["id"]
+    assert (
+        api.count("staff_replies") == 1 and len(api.audits("staff_reply.created")) == 1
+    )
+    assert api.jobs() >= 1
+
+
 # --- criterion 11: take-over --------------------------------------------------
 
 
@@ -468,6 +584,36 @@ async def test_a_take_over_writes_a_handoff_and_the_next_batch_is_silent(
     assert paused_turns(world) == ["2"]
     # The owner may now write.
     assert (await api.reply(chat_id)).status_code == 201
+
+
+async def test_a_turn_already_running_when_the_owner_takes_over_finishes_and_is_sent(
+    api: Api,
+) -> None:
+    """Criterion 11, second half: the turn the job has claimed is not cut off by the
+    take-over. Her answer goes out once; only the NEXT batch is silent."""
+    world = api.world
+    world.inbound("מה המחיר של תספורת")
+    world.model.hold = True
+    world.model.queue.append(said("120 שקלים", outcome="answered"))
+    running = asyncio.create_task(world.run())
+    await asyncio.wait_for(world.model.entered.wait(), 10)
+    (chat_id,) = world.chats()
+    assert world.table(  # claimed, not ended: turn 1 has no ending yet
+        "select kind from public.conversation_events order by seq"
+    ) == ["customer_message"]
+
+    made = await api.call("POST", f"/conversations/{chat_id}/take-over")
+    assert made.status_code == 201, made.text
+    world.model.hold = False
+    world.model.release.set()
+    report = await asyncio.wait_for(running, 30)
+
+    assert report.sent.sent == 1 and world.bodies() == ["120 שקלים"]
+    asked = world.asked()
+    world.inbound("אפשר להקדים את התור?")
+    await world.run(quiet_gap_seconds=0.0)
+    assert world.asked() == asked and world.bodies() == ["120 שקלים"]
+    assert paused_turns(world) == ["2"]
 
 
 async def test_a_take_over_is_refused_when_paused_over_or_the_window_is_closed(
@@ -939,6 +1085,34 @@ async def test_the_detail_holds_everything_the_owner_reads(api: Api) -> None:
     assert seen["cost_usd"] >= 0.125
     assert [c["current"] for c in seen["other_chats"]] == [True]
     assert spent_rows(world) >= 1
+
+
+async def test_a_chat_older_than_the_newest_listed_is_read_and_the_limits_are_settings(
+    api: Api,
+) -> None:
+    """The detail used to take the chat from the contact's newest 200 and raised
+    (500) for the 201st; the limit is `INBOX_DETAIL_LIMIT` now (its lowest, 20, here)
+    and the chat is read by its id."""
+    api.app.state.settings = api.app.state.settings.model_copy(
+        update={"inbox_detail_limit": 20, "inbox_bookings_limit": 5}
+    )
+    s = Seeder(api)
+    contact = s.contact(PHONE)
+    made = [s.chat(contact, hours_ago=float(n) * 0.01) for n in range(21, 0, -1)]
+    oldest = made[0]  # created longest ago
+    for _ in range(7):
+        s.booking(oldest)
+    s.message_in(contact, "שלום")
+
+    seen = await api.call("GET", f"/conversations/{oldest}/inbox")
+
+    assert seen.status_code == 200, seen.text
+    body = seen.json()
+    assert body["conversation_id"] == oldest
+    chats = [c["conversation_id"] for c in body["other_chats"]]
+    assert len(chats) == 21 and chats[-1] == oldest  # the newest 20, then this one
+    assert [c["current"] for c in body["other_chats"]].count(True) == 1
+    assert len(body["bookings"]) == 5  # the bookings' own limit
 
 
 # --- criterion 17: nothing private in a log or an audit payload ---------------

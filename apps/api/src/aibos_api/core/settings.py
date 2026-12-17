@@ -165,6 +165,11 @@ class Settings(BaseSettings):
     # customer;
     # the next page is a cursor). 10 to 100; read by the API at each request.
     inbox_page_size: int = Field(default=25, ge=10, le=100)
+    # T309 review S2/R7: the longest list inside one chat's detail (her chats, the
+    # owner's replies, handoffs, messages taken, leads): 20 to 1,000; and how many of
+    # the customer's bookings it lists: 5 to 200. Read by the API at each request.
+    inbox_detail_limit: int = Field(default=200, ge=20, le=1000)
+    inbox_bookings_limit: int = Field(default=50, ge=5, le=200)
     # T306 (D9, ADR-036): what one business's simulations may cost in the spend window
     # (`llm_spend_window_seconds`, 24 hours by default), summed from
     # `simulation_results`. At the cap a new run is refused (429

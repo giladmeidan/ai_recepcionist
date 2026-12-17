@@ -48,7 +48,7 @@ from aibos_api.modules.channels.inbox_reads import DeliveryState, StaffReplyView
 from aibos_api.modules.channels.jobs import WHATSAPP_TURN, WhatsappTurnPayload
 from aibos_api.modules.channels.port import MessagingCapabilities
 from aibos_api.modules.identity.businesses import Role, require_role
-from aibos_api.modules.receptionist import record_code_handoff
+from aibos_api.modules.tools import record_code_handoff
 
 __all__ = [
     "OWNER_TOOK_OVER_SUMMARY",
@@ -72,9 +72,16 @@ OWNER_TOOK_OVER_SUMMARY: Final = (
 
 def clean_reply_text(raw: str) -> str:
     """What the owner wrote, ready to store: Windows line breaks folded into `\\n`, the
-    edges trimmed. `ValueError` for an empty text, one over the provider's limit, or one
-    with a control character other than the line break (a tab or a lone carriage
-    return included). The message never holds the text."""
+    edges trimmed. `ValueError` for an empty text, one over the provider's limit, one
+    with a lone surrogate (not valid text), or one with a control character other than
+    the line break (a tab or a lone carriage return included). The message never holds
+    the text."""
+    try:
+        raw.encode("utf-8")
+    except (
+        UnicodeEncodeError
+    ):  # a lone surrogate: not text a database or a provider holds
+        raise ValueError("the reply is not valid text") from None
     folded = raw.replace("\r\n", "\n").strip()
     if not folded:
         raise ValueError("the reply is empty")

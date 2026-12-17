@@ -32,6 +32,7 @@ from tests.integration.test_conversations_inbox import (  # noqa: F401 - fixture
     OWNER_TEXT,
     PHONE,
     Api,
+    Seeder,
     api,
     close_window,
     paused_chat,
@@ -154,9 +155,11 @@ class HookedPort(FakeMessaging):
     """A port that runs `hook` once, when the first message is being sent: what another
     process does while this one is between two parts of a reply."""
 
-    def __init__(self) -> None:
+    def __init__(self, after: FakeMessaging | None = None) -> None:
         super().__init__()
         self.hook: Callable[[], Awaitable[None]] | None = None
+        if after is not None:  # goes on from the ids the earlier port handed out
+            self.sent = list(after.sent)
 
     async def send_text(
         self, account_id: str, to: str, message: TextMessage
@@ -382,3 +385,182 @@ async def test_the_delivery_logs_and_audits_no_text_phone_or_id_of_the_customer(
         for secret in private:
             assert secret not in payload
         assert re.fullmatch(r"[\x20-\x7e]+", payload)
+
+
+# --- review M1: what the in-flight check looks at ------------------------------------
+
+
+async def test_a_reply_waits_for_a_handoff_turns_parts_even_after_a_silent_record(
+    api: Api,
+) -> None:
+    """The chat's LAST turn can be a silent `paused` record (nothing to send) while the
+    turn before it, her handoff reply, is still between two parts: the reply must wait
+    for those parts, not look only at the last turn."""
+    world = api.world
+    hooked = HookedPort()
+    world.port = hooked
+    seen: list[TurnReport] = []
+
+    async def customer_writes_then_owner_replies() -> None:
+        (chat_id,) = world.chats()
+        world.inbound("יש מישהו?")
+        await world.run(quiet_gap_seconds=0.0)  # taken in silence: turn 2, `paused`
+        assert world.table(
+            "select count(*) from public.conversation_events "
+            "where kind = 'turn_failed' and payload ->> 'code' = 'paused'"
+        ) == ["1"]
+        assert (await api.reply(chat_id)).status_code == 201
+        seen.append(await world.run(quiet_gap_seconds=0.0))
+
+    hooked.hook = customer_writes_then_owner_replies
+    world.inbound(WANT_A_PERSON)
+    world.inbound(None, kind="audio", handled="fixed_reply")  # a second part follows
+    world.model.queue += [asking(HANDOFF), said("העברתי לצוות", outcome="handed_off")]
+    await world.run(quiet_gap_seconds=0.0)
+
+    (other,) = seen
+    assert other.sent.sent == 0 and other.deferred_seconds is not None
+    assert len(world.port.sent) == 3
+    assert world.bodies()[0] == "העברתי לצוות" and world.bodies()[2] == OWNER_TEXT
+
+
+async def test_a_chat_with_no_events_does_not_stick_the_contacts_job(api: Api) -> None:
+    """A chat the claim made and committed, then a throttle (or a crash) left with no
+    event at all; the owner takes it over and writes: the job sends the reply and goes
+    on (it used to raise on `rows[-1]` for every later job of the contact)."""
+    world = api.world
+    empty = Seeder(api).chat(world.contact)
+    world.inbound("שלום, יש לי שאלה")
+    assert world.table("select count(*) from public.conversation_events") == ["0"]
+    assert (
+        await api.call("POST", f"/conversations/{empty}/take-over")
+    ).status_code == 201
+    assert (await api.reply(empty)).status_code == 201
+
+    report = await world.run(quiet_gap_seconds=0.0)
+
+    assert report.sent.sent == 1 and world.bodies() == [OWNER_TEXT]
+    # and her message was taken in silence by the paused chat, as for any other
+    assert world.table(
+        "select payload ->> 'code' from public.conversation_events "
+        "where kind = 'turn_failed'"
+    ) == ["paused"]
+    await world.run(quiet_gap_seconds=0.0)  # the next job is no different
+
+
+# --- review M6: the row is there BEFORE the port is called ---------------------------
+
+
+async def test_the_pending_row_is_committed_and_visible_before_the_port_is_called(
+    api: Api,
+) -> None:
+    world = api.world
+    chat_id = await paused_chat(api)
+    reply = (await api.reply(chat_id)).json()["id"]
+    hooked = HookedPort(world.port)
+    world.port = hooked
+    seen: list[list[str]] = []
+
+    async def look_from_another_connection() -> None:
+        seen.append(
+            world.table(
+                "select delivery_status || '|' || coalesce(provider_message_id, '') "
+                "from public.channel_messages where staff_reply_id = "
+                f"'{reply}' and business_id = '{world.business}'"
+            )
+        )
+
+    hooked.hook = look_from_another_connection
+    await world.run()
+
+    assert seen == [["pending|"]]  # one committed row, `pending`, no id yet
+    assert staff_rows(world)[0].startswith("sent||")
+
+
+# --- review QA: a port that raises, a reply written while paused ---------------------
+
+
+async def test_a_port_that_raises_is_unknown_adapter_error_and_never_sent_again(
+    api: Api,
+) -> None:
+    world = api.world
+    chat_id = await paused_chat(api)
+    await api.reply(chat_id)
+    hooked = HookedPort(world.port)
+    world.port = hooked
+
+    async def break_down() -> None:
+        raise RuntimeError("the adapter has a bug")
+
+    hooked.hook = break_down
+    await world.run()
+    sent = len(world.port.sent)
+    assert staff_rows(world) == ["unknown|adapter_error|"]
+    assert usage_of_staff(world) == 0
+
+    await world.run()
+    age_all(world, RECOVER_AFTER_SECONDS + 5)
+    await world.run()
+    assert len(world.port.sent) == sent
+    assert staff_rows(world) == ["unknown|adapter_error|"]
+
+
+async def test_a_reply_written_while_paused_is_still_sent_after_a_resume(
+    api: Api,
+) -> None:
+    world = api.world
+    chat_id = await paused_chat(api)
+    await api.reply(chat_id)
+    assert (
+        await api.call("POST", f"/conversations/{chat_id}/resume")
+    ).status_code == 200
+
+    report = await world.run()
+
+    assert report.sent.sent == 1 and world.bodies()[-1] == OWNER_TEXT
+    assert staff_rows(world)[0].startswith("sent||")
+
+
+# --- review QA: the window's edge, by the database's clock ---------------------------
+
+
+def window_age(world: Chat, interval: str) -> None:
+    """The customer's message was sent `interval` ago (every inbound row)."""
+    world.table(
+        "update public.channel_messages set provider_timestamp = now() - "
+        f"interval '{interval}' where business_id = '{world.business}' "
+        "and direction = 'inbound'"
+    )
+
+
+async def test_at_23h59_a_reply_is_taken_and_sent_at_24h01_it_is_refused(
+    api: Api,
+) -> None:
+    world = api.world
+    chat_id = await paused_chat(api)
+    window_age(world, "24 hours 1 minute")
+    refused = await api.reply(chat_id, key="late")
+    assert (refused.status_code, refused.json()["error"]["code"]) == (
+        409,
+        "window_closed",
+    )
+
+    window_age(world, "23 hours 59 minutes")
+    assert (await api.reply(chat_id, key="ontime")).status_code == 201
+    report = await world.run()
+    assert report.sent.sent == 1 and world.bodies()[-1] == OWNER_TEXT
+
+
+async def test_a_reply_written_at_23h59_and_sent_after_the_edge_is_not_sent(
+    api: Api,
+) -> None:
+    world = api.world
+    chat_id = await paused_chat(api)
+    window_age(world, "23 hours 59 minutes")
+    assert (await api.reply(chat_id)).status_code == 201
+    window_age(world, "24 hours 1 minute")  # two minutes pass before the worker looks
+
+    report = await world.run()
+
+    assert report.sent.sent == 0 and report.sent.skipped == 1
+    assert staff_rows(world) == ["failed|window_closed_at_send|"]
