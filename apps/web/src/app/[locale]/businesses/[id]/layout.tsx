@@ -23,7 +23,8 @@ import { routing } from "../../../../i18n/routing";
 // error state has no business and gets the header instead (T073 D5, D3), with the account link and
 // sign-out (T075 D2: the sidebar has them, so the header must, or the owner cannot leave). The page's column is beside
 // the sidebar from `md` and below it on a phone; it is fluid up to 1200 px (T216, centred in what the
-// sidebar leaves), and `min-w-0` lets a wide child shrink it rather than scroll the page sideways.
+// sidebar leaves), and `min-w-0` lets a wide child shrink it rather than scroll the page sideways. A workspace page
+// ("שיחות", `data-workspace`) takes the whole width with a narrower margin, so the open chat spreads as far as it can (T327).
 export default async function BusinessLayout({
   children,
   params,
@@ -54,7 +55,7 @@ export default async function BusinessLayout({
   return (
     <div className="flex flex-1 flex-col md:flex-row">
       <AppSidebar business={result.business} city={city} waiting={waiting ?? 0} />
-      <div className="mx-auto w-full max-w-300 min-w-0 flex-1 px-4 py-8 sm:px-6 md:px-10">
+      <div className="mx-auto w-full max-w-300 min-w-0 flex-1 px-4 py-8 sm:px-6 md:px-10 has-[[data-workspace]]:max-w-none md:has-[[data-workspace]]:px-6">
         {children}
       </div>
     </div>

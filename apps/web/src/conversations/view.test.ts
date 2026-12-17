@@ -21,7 +21,7 @@ import {
   whatSaid,
   WINDOW_CLOSED_MARKER,
 } from "./view";
-import { chosenChat, conversationsPath, parseQuery } from "./params";
+import { conversationsPath, parseQuery } from "./params";
 
 describe("who sees which control", () => {
   const chat = (over = {}) => ({
@@ -219,12 +219,6 @@ describe("the address", () => {
     expect(conversationsPath(business, { filter: "unanswered", cursor: "c", chat: CHAT })).toBe(
       `/businesses/${business}/conversations?filter=unanswered&cursor=c&chat=${CHAT}`,
     );
-  });
-
-  it("opens the chat the address names, else the first row", () => {
-    expect(chosenChat([{ conversation_id: "a" }, { conversation_id: "b" }], null)).toBe("a");
-    expect(chosenChat([{ conversation_id: "a" }], "z")).toBe("z");
-    expect(chosenChat([], null)).toBeNull();
   });
 });
 

@@ -74,8 +74,8 @@ test("חסימת איש קשר: the question, the block with a reason, held mess
   await page.goto(url);
   await expect(rowsOf(page)).toHaveCount(1);
   await expect(rowsOf(page).first()).not.toHaveAttribute("data-blocked", "true");
-  // The chat is written into the address on the first draw; the later pages name it, since a list with two customers
-  // would open the other one first.
+  // No chat opens by itself (T327); the owner opens hers, and the later pages name it in the address.
+  await rowsOf(page).first().click();
   await expect(page).toHaveURL(/[?&]chat=/);
   const chatId = new URL(page.url()).searchParams.get("chat")!;
   const chatAt = (filter?: string) =>
@@ -188,6 +188,7 @@ test("חסימת איש קשר: the question, the block with a reason, held mess
   await viewer.setViewportSize({ width: 1440, height: 900 });
   await viewer.goto(`${url}?filter=blocked`);
   await expect(rowsOf(viewer)).toHaveCount(1);
+  await rowsOf(viewer).first().click();
   const viewerChat = viewer.getByRole("region", { name: c("detail.label") });
   await expect(viewerChat.locator("[data-chat-blocked]")).toBeVisible();
   await expect(viewerChat.locator('[data-entry="held"]')).toHaveCount(2);

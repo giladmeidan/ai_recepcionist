@@ -2680,6 +2680,7 @@
       "gone": "This conversation wasn't found. You can choose another from the list.",
       "error": "We couldn't load the conversation. You can reload the page and try again.",
       "none": "There is no conversation to open yet.",
+      "choose": "Choose a conversation from the list to open it.",
       "stalled": "The message status no longer updates by itself. Reload the page to check it."
     },
     "banner": {
@@ -2775,7 +2776,6 @@
     "details": {
       "title": "Conversation details",
       "close": "Close",
-      "none": "Choose a conversation from the list to see its details.",
       "status": "Conversation status",
       "interventionTitle": "Needs you",
       "interventionText": "The receptionist handed this conversation to the team and is waiting for your answer.",

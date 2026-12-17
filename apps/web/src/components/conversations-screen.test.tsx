@@ -188,7 +188,6 @@ const props = (over: Partial<ConversationsScreenProps> = {}): ConversationsScree
   manage: true,
   page: page([row()]),
   query: { filter: "all", cursor: null },
-  explicit: false,
   chosen: CHAT,
   detail: detail(),
   detailProblem: null,
@@ -475,6 +474,14 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
     const none = draw(locale, props({ page: page([]), chosen: null, detail: null }));
     expect(none).toContain(esc(t.list.emptyTitle));
     expect(none).toContain(esc(t.detail.none));
+    // T327: customers in the list and none chosen: no chat opens by itself, the panel asks to choose one.
+    const unchosen = draw(locale, props({ chosen: null, detail: null }));
+    expect(unchosen).toContain(esc(t.detail.choose));
+    expect(unchosen).not.toContain(esc(t.detail.none));
+    // ...and nothing else beside the list: no details panel, and the chat's place is no card.
+    expect(unchosen).not.toContain('data-panel="details"');
+    expect(unchosen).toMatch(/data-panel="chat" data-empty="true" class="[^"]*hidden[^"]*"/);
+    expect(unchosen).not.toMatch(/data-panel="chat" data-empty="true" class="[^"]*bg-card/);
     const filtered = draw(
       locale,
       props({
