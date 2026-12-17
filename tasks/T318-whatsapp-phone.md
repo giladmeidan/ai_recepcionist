@@ -92,6 +92,13 @@ Needed: yes (`security`, `owner`, and the migration: `schema`) · Given on: 2026
 
 ## Build log — written by `builder`
 
+**Step 1 (references), 2026-12-17.** Meta's pages opened (fetch tool, which summarises); answers, sources and dates are in
+`docs/references/whatsapp-cloud-api.md`, section "Connecting the test number". Only the reference changed; no code, no network call to Graph.
+- Verified: send answer and error body; code 190 (token) and 10/200-299 (permission); phone-number read and its fields; a list's section `title` is **required** even for one section; dashboard steps; BSUID send rules.
+- Surprises for later steps: (1) Meta says to handle errors by `error.code`, not HTTP status, and documents no status for send errors, so the adapter keys on the code (4xx/5xx is a class only). (2) A one-section list needs a section title: the renderer must always set one (at most 24). (3) The read of a number ID the token cannot use is code 100 (subcode 33) per forum threads only; it cannot tell "no such number" from "no permission", so `number_not_found` covers both and 190/10/200-299 are `token_refused`. (4) The card's fields: `display_phone_number` (digits, unformatted) and `verified_name`; the proof must also check the returned `id` equals the one asked for. (5) The Graph version "v27.0" in the old reference could not be reproduced (v27.0 changelog 404; versions page lists v26.0 newest, v25.0 expires 2028-07-29): the setting defaults to v25.0.
+- Not on any page (left for the owner's phone run, no blocker): whether the test number accepts `recipient`; the permission `subscribed_apps` needs. Real webhooks' `from_user_id` is documented as always present (T315 note, rechecked on the BSUID page).
+- No blocker named in the brief was hit.
+
 ---
 
 ## Review — one round
