@@ -30,6 +30,9 @@ from aibos_api.app import create_app
 from aibos_api.core.db import create_session_factory
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.modules.channels import CHANNEL_JOBS
+from aibos_api.modules.channels.chat_state import read_chat_state
+from aibos_api.modules.channels.turn import _pause_state, chat_reusable
+from aibos_api.modules.receptionist import latest_contact_chat
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -844,6 +847,8 @@ async def seeded_mix(api: Api) -> Seeder:
             s.handoff(chat)
         else:
             s.turn(chat, 1, "answered")
+            # A turn handed back to the next one is a record, not a failure.
+            s.turn(chat, 2, "code:interrupted")
     return s
 
 
@@ -876,6 +881,7 @@ async def test_the_list_is_one_row_per_customer_with_the_right_counts_and_cost(
     assert (counts["1005"]["refused_tools"], counts["1005"]["failed_turns"]) == (1, 0)
     assert (counts["1006"]["failed_turns"], counts["1006"]["refused_tools"]) == (1, 0)
     assert counts["1007"]["handoffs"] == 1 and rows["1007"]["paused"] is True
+    assert counts["1008"]["failed_turns"] == 0  # `interrupted` is no failure
     assert sum(r["cost_usd"] for r in rows.values()) == pytest.approx(0.03)
     # The paused one is first, the rest by their newest message, newest first.
     assert page["rows"][0]["phone_last4"] == "1007"
@@ -1006,22 +1012,110 @@ async def test_the_filters_and_the_cursor_pages(api: Api) -> None:
         assert (await api.call("GET", f"/conversations{bad}")).status_code == 422
 
 
+async def test_the_job_the_routes_and_the_list_agree_on_what_a_paused_chat_is(
+    api: Api,
+) -> None:
+    """The rule is written in three places (the claim in `turn.py`, `chat_state.py`
+    for the routes, the list's SQL in `inbox_reads.py`); on the same seeded chats all
+    three say the same: a handoff, no resume, her newest chat, quiet under 24 hours,
+    and the chat's 40 turns never end it."""
+    world = api.world
+    s = Seeder(api)
+
+    def aged(chat: str, hours: float) -> None:
+        s.sql(
+            "update public.conversation_events set created_at = created_at - "
+            f"interval '{hours} hours' where conversation_id = '{chat}'; "
+            "update public.conversations set created_at = created_at - "
+            f"interval '{hours} hours' where id = '{chat}'"
+        )
+
+    def many_turns(chat: str, count: int = 41) -> None:
+        s.sql(
+            "insert into public.conversation_events (business_id, conversation_id, "
+            "seq, turn, kind, payload, message_key) select "
+            f"'{api.business}', '{chat}', g + 100, g, 'customer_message', "
+            '\'{"text": "x", "sources": []}\'::jsonb, gen_random_uuid() '
+            f"from generate_series(2, {count}) g"
+        )
+
+    cases: dict[str, tuple[str, bool]] = {}  # last four digits -> (chat, paused?)
+
+    def make(last4: str, expected: bool) -> tuple[uuid.UUID, str]:
+        contact = s.contact(f"+97250123{last4}")
+        chat = s.chat(contact)
+        s.turn(chat, 1, "handed_off")
+        s.message_in(contact, "שלום")
+        cases[last4] = (chat, expected)
+        return contact, chat
+
+    _, c = make("2301", True)
+    s.handoff(c)
+    aged(c, 23)  # quiet 23 hours: still paused
+    _, c = make("2501", False)
+    s.handoff(c)
+    aged(c, 25)  # quiet 25 hours: over
+    _, c = make("2502", False)
+    s.handoff(c)
+    s.resume(c)  # given back
+    _, c = make("4001", True)
+    s.handoff(c)
+    many_turns(c)  # 41 turns, and still her chat
+    _, c = make("4002", False)
+    s.handoff(c)
+    many_turns(c)
+    aged(c, 25)
+    _, c = make("0000", False)  # no handoff at all
+    contact, old = make("0001", False)
+    s.handoff(old)
+    s.chat(contact)  # a newer chat exists: the old handoff is no pause
+
+    by_job: dict[str, bool] = {}
+    by_route: dict[str, bool] = {}
+    async with world.scope.side(world.business) as session:
+        for last4, (chat_id, _) in cases.items():
+            who = uuid.UUID(
+                s.sql(
+                    "select contact_id from public.conversations where id = "
+                    f"'{chat_id}'"
+                )[0]
+            )
+            newest = await latest_contact_chat(session, world.business, who, "whatsapp")
+            assert newest is not None
+            handed, resumed = await _pause_state(
+                session, world.business, newest.conversation_id
+            )
+            by_job[last4] = (
+                handed
+                and not resumed
+                and chat_reusable(newest, paused=True, resumed=False)
+            )
+            state = await read_chat_state(session, world.business, uuid.UUID(chat_id))
+            assert state is not None
+            by_route[last4] = state.paused
+    page = await rows_of(api)
+    by_list = {r["phone_last4"]: r["paused"] for r in page["rows"]}
+
+    expected = {k: want for k, (_, want) in cases.items()}
+    assert by_job == expected
+    assert by_route == expected
+    assert by_list == expected
+
+
 async def test_simulated_and_playground_rows_change_no_list_count_or_cost(
     api: Api,
 ) -> None:
     s = await seeded_mix(api)
-    contact = uuid.UUID(
-        s.sql(
-            "select contact_id from public.conversations where contact_id is not null "
-            "limit 1"
-        )[0]
-    )
     before = await rows_of(api)
     detail_chat = before["rows"][0]["conversation_id"]
     detail_before = (
         await api.call("GET", f"/conversations/{detail_chat}/inbox")
     ).json()
 
+    # The database itself refuses a contact on a playground or a simulation chat
+    # (`conversations_contact_channel_check`) and a simulated booking in a chat that is
+    # not simulated (the bookings' foreign key): a row of a real contact cannot be made
+    # to look like one. So only the channel is what keeps these out, and it is enough.
     simulation = s.chat(None, channel="simulation")
     s.turn(simulation, 1, "handed_off")
     s.handoff(simulation)
@@ -1038,7 +1132,6 @@ async def test_simulated_and_playground_rows_change_no_list_count_or_cost(
     assert (
         await api.call("GET", f"/conversations/{detail_chat}/inbox")
     ).json() == detail_before
-    del contact
     for hidden in (simulation, playground):
         assert (
             await api.call("GET", f"/conversations/{hidden}/inbox")

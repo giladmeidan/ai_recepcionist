@@ -38,17 +38,22 @@ fixed line, no cap or contact line, no apology, no audit), whatever it holds. Th
 handoff turn's own reply still goes out: that is the one time she tells the customer.
 A paused chat is never left for a new one because of its 40 turns (silent records do
 not end it, up to the log's own bound); it ends only when she has written nothing for
-24 hours (the chat choice below), or when the owner resumes it, after which her next
-message starts a new chat on the live version. Nothing written during the pause is ever
-read by her.
+24 hours (the chat choice below), or when the owner resumes it. The 24 hours are
+measured from the customer's last message: her silent `paused` records are events of
+the chat and each restarts them. After a resume the chat is over: a message the job has
+not claimed yet (it reads the pause under the contact's lock, after the resume) is
+answered by her in a NEW chat on the live version, and one claimed before it is already
+a silent record of the old chat. Nothing written during the pause is ever read by
+her.
 
 THE OWNER'S REPLIES (T309, ADR-042 decision 4): before each claim the job sends the
 contact's staff replies that have no outbound row yet (`_staff_round`), oldest first,
 each as one text, at most once (`outbox.send_staff_replies`). They are not hers: no
 protection count, no turn, no model. Nothing goes ahead of a reply in flight, so the
-job waits (like for a running turn) while the chat's last turn is still being answered
-and its parts are not all out (a reply goes between no two parts of hers), while an
-earlier staff reply may still be sending, and while the last turn runs.
+job waits (like for a running turn) while any recent turn of the chat (not only the
+last: a silent `paused` record can follow a handoff turn that is still sending) has
+parts not all out (a reply goes between no two parts of hers), while an earlier staff
+reply may still be sending, and while the last turn runs.
 
 THE GUARDS, in the order they apply, each leaving a record:
 - the 24-hour window: a message older than the window (a 7-day retry) is not answered

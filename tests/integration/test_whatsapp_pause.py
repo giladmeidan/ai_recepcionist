@@ -19,6 +19,7 @@ import json
 import uuid
 from dataclasses import replace
 from datetime import timedelta
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -295,10 +296,20 @@ async def test_a_chat_that_is_not_idle_stays_paused_however_many_days_the_pause_
 # --- criterion 5 --------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("code", "changes"),
+    [
+        ("contact_cap", {"replies_per_day": 1}),
+        ("contact_parts", {"parts_per_day": 4}),
+        ("contact_budget", {"contact_spend_share": Decimal("0.000001")}),
+    ],
+)
 async def test_the_contact_limit_line_writes_a_handoff_and_pauses_her(
-    chat: Chat,
+    chat: Chat, code: str, changes: dict[str, Any]
 ) -> None:
-    one = replace(LIMITS, replies_per_day=1)
+    """Each of the three limits of one contact (T320) that tells her once writes the
+    same handoff and pauses her."""
+    one = replace(LIMITS, **changes)
     chat.inbound("שלום")
     chat.model.queue.append(said("שלום, במה אפשר לעזור?"))
     await chat.run(limits=one)
@@ -306,6 +317,10 @@ async def test_the_contact_limit_line_writes_a_handoff_and_pauses_her(
     chat.inbound(f"שאלה נוספת {PRIVATE_TEXT}")
     await chat.run(limits=one)  # the limit: one polite line, and now a person is asked
 
+    assert chat.table(
+        "select payload ->> 'code' from public.conversation_events "
+        "where kind = 'turn_failed'"
+    ) == [code]
     assert chat.bodies() == ["שלום, במה אפשר לעזור?", texts.CONTACT_LIMIT["he"]]
     (row,) = chat.table(
         "select reason || '|' || summary from public.handoffs "
