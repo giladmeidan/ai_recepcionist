@@ -76,3 +76,18 @@ Decision: the load error row uses `items-center` (single-line heading); the card
 e2e: `tests/e2e/integrations*.ts` does not mention the placeholder text; unchanged.
 Commands: `pnpm vitest run` of the two files: 157 passed; `make lint`: clean; `make typecheck`: clean.
 Not run: `make test` whole stage, screenshots (criterion 5, the orchestrator's).
+
+---
+
+## Review — written by `reviewer`
+
+Verdict: ready. 0 blockers, 0 majors, 0 minors.
+
+Checked: both card diffs touch only the heading row (calendar body untouched); the `<img>` is first in the row, `alt=""`,
+`aria-hidden`, 32×32, `shrink-0`, no colour/filter/background class; `WhatsappLoadError` has it in the same row shape;
+both `mark` keys gone from he and en and no `t("mark")` left in the two cards; the two card test files pass (157);
+the tests assert the exact `<img>` once, before `<h2`, and no placeholder, in each state and both locales, so they
+fail if the logo or order breaks; SHA-256 of the PNG and the SVG match `docs/references/connector-logos.md`; the SVG has
+two `<path>`, one `fill` style, no script, event handler or external reference; no new dependency, env var or ADR need.
+Not checked (the orchestrator's, criterion 5): 375/1280 px screenshots, in particular the 32 px logo against the
+heading's first line with `items-start`, and the load-error row with `items-center`.
