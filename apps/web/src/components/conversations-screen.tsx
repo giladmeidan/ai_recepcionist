@@ -3,25 +3,29 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { Alert, Card, EmptyState, PageHeader } from "@aibos/ui";
+import { Alert, Button, cn, Dialog, EmptyState, InfoIcon, StrokeIcon } from "@aibos/ui";
 import type { InboxDetail, InboxFilter, InboxPage } from "../api/conversations";
 import { CHAT_PARAM } from "../conversations/params";
-import { controlsOf } from "../conversations/view";
+import { controlsOf, headerControl, lastActivity, timeline } from "../conversations/view";
 import { stillOnItsWay, watchDelivery } from "../conversations/watch";
 import { revealOnPhone } from "../simulation/reveal";
-import { ChatBar } from "./chat-parts";
 import {
   ReplyBox,
   ResumeButton,
   TakeOverButton,
+  TakeOverFirstNotice,
   WindowClosedNotice,
 } from "./conversations-controls";
-import { Contact, ConversationList, OutcomeCard, Transcript } from "./conversations-parts";
+import { ConversationDetails } from "./conversations-details";
+import { Contact, ConversationList, Transcript, useWhen } from "./conversations-parts";
 
-// "שיחות" (T309, the design's Calls): the customers who wrote on WhatsApp, one row each with paused ones first, the
-// chat opened (the transcript, with what the team wrote and how far it got), and what happened in it. Anyone in the
-// business reads; only an owner or an administrator writes to a customer, gives a chat back or takes one over
-// (`manage`; the API decides again). The page reads everything on the server; an action draws the page again.
+// "שיחות" (T309, the design's Calls; laid out as a workspace by T325): three panels side by side from 1360 px, in reading
+// order the customers (one row each, paused ones first), "פרטי שיחה" (the chat's context, `conversations-details.tsx`)
+// and the chat itself, which takes the rest of the width: its header with the ONE control of the chat (give it back or
+// take it over), the timeline, and the box to write in across its whole width. From 1024 px the details leave the row for
+// a dialog opened from the chat's header; on a phone the list, then the chat, as T309 built it. Anyone in the business
+// reads; only an owner or an administrator writes to a customer, gives a chat back or takes one over (`manage`; the API
+// decides again). The page reads everything on the server; an action draws the page again.
 
 export type ConversationsScreenProps = {
   businessId: string;
@@ -83,12 +87,11 @@ function Banner({
       role="status"
       tabIndex={-1}
       data-slot="chat-banner"
-      className="rounded-xl outline-offset-4 empty:hidden"
+      className="mx-4 my-3 rounded-xl outline-offset-4 empty:hidden"
     >
       {state === "paused" && (
         <Alert tone="warning" title={t("pausedTitle")} data-banner="paused">
-          {t("pausedText")}
-          {detail.window_open && until !== null && <> {t("windowOpen", { time: until })}</>}
+          {detail.window_open && until !== null ? t("windowOpen", { time: until }) : null}
           {!manage && <p className="mt-1.5 text-muted-foreground">{t("viewerNote")}</p>}
         </Alert>
       )}
@@ -101,12 +104,29 @@ function Banner({
   );
 }
 
-function Detail({
+// The decorative avatar of the chat's header: no photo or name exists, so a neutral figure.
+const AVATAR = (
+  <span
+    aria-hidden="true"
+    className="flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground"
+  >
+    <StrokeIcon className="size-5">
+      <circle cx="8" cy="5.5" r="2.75" />
+      <path d="M2.75 14c.6-2.9 2.7-4.5 5.25-4.5s4.65 1.6 5.25 4.5" />
+    </StrokeIcon>
+  </span>
+);
+
+// The details are beside the chat from 1360 px (`min-[85rem]:`, in rem so it sorts after `lg:`; written out in full where used so Tailwind sees it);
+// below it they open in a dialog from the chat's header.
+
+function Chat({
   stalled,
   businessId,
   timeZone,
   manage,
   detail,
+  rows,
   filter,
 }: {
   stalled: boolean;
@@ -114,59 +134,110 @@ function Detail({
   timeZone: string;
   manage: boolean;
   detail: InboxDetail;
+  rows: InboxPage["rows"];
   filter: InboxFilter;
 }) {
-  const t = useTranslations("Conversations.detail");
-  const format = useFormatter();
+  const t = useTranslations("Conversations");
+  const when = useWhen();
   const controls = controlsOf(detail, manage);
+  const control = headerControl(controls);
+  const [details, setDetails] = useState(false);
+
+  // The newest line is at the bottom: the timeline opens there, and stays there when a line is added.
+  const scroller = useRef<HTMLDivElement>(null);
+  const lines = timeline(detail).length;
+  useEffect(() => {
+    const element = scroller.current;
+    if (element !== null) element.scrollTop = element.scrollHeight;
+  }, [detail.conversation_id, lines]);
+
   return (
-    <div className="flex flex-col gap-4">
-      <Card className="flex flex-col gap-4 p-0">
-        <ChatBar>
-          <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
-            <h2 className="text-h3">
-              {t("title")} <Contact last4={detail.phone_last4} />
-            </h2>
-            <span className="text-small text-muted-foreground">
-              {t("started", {
-                time: format.dateTime(new Date(detail.started_at), {
-                  day: "numeric",
-                  month: "short",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  timeZone,
-                }),
+    <>
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3">
+        {AVATAR}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <h2 className="text-h3">
+            <span className="sr-only">{t("detail.title")} </span>
+            <Contact last4={detail.phone_last4} />
+          </h2>
+          <p className="flex flex-wrap items-center gap-x-3 text-small text-muted-foreground">
+            <span
+              data-chat-status={detail.paused ? "paused" : detail.outcome}
+              className={detail.paused ? "font-medium text-warning" : undefined}
+            >
+              {detail.paused ? t("list.waitingBadge") : t(`outcome.${detail.outcome}`)}
+            </span>
+            <span>
+              {t("chatHeader.lastActivity", {
+                time: when(lastActivity(detail), timeZone),
               })}
             </span>
-          </div>
-        </ChatBar>
-        <div className="flex flex-col gap-4 px-4.5 pb-4.5">
-          <Banner
-            key={detail.conversation_id}
-            detail={detail}
-            timeZone={timeZone}
-            manage={manage}
-          />
-          <Transcript detail={detail} timeZone={timeZone} />
-          <p role="status" className="text-small text-muted-foreground empty:hidden">
-            {stalled ? t("stalled") : null}
           </p>
-          {controls.reply && (
-            <ReplyBox businessId={businessId} conversationId={detail.conversation_id} />
-          )}
-          {controls.windowClosedNotice && <WindowClosedNotice />}
-          {controls.resume && (
+        </div>
+        <div className="flex flex-wrap items-start gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-11 gap-1.5 min-[85rem]:hidden"
+            aria-haspopup="dialog"
+            onClick={() => setDetails(true)}
+          >
+            <InfoIcon className="size-4" />
+            {t("details.title")}
+          </Button>
+          {control === "resume" && (
             <ResumeButton businessId={businessId} conversationId={detail.conversation_id} />
           )}
-          {controls.takeOver && (
+          {control === "takeOver" && (
             <TakeOverButton businessId={businessId} conversationId={detail.conversation_id} />
           )}
         </div>
-      </Card>
-      <OutcomeCard businessId={businessId} detail={detail} timeZone={timeZone} filter={filter} />
-    </div>
+      </header>
+      <div
+        ref={scroller}
+        tabIndex={0}
+        role="group"
+        aria-label={t("detail.transcript")}
+        className="flex flex-1 flex-col gap-3 bg-background px-4 py-4 outline-offset-[-2px] lg:min-h-0 lg:overflow-y-auto"
+      >
+        <Transcript detail={detail} timeZone={timeZone} />
+        <p role="status" className="text-small text-muted-foreground empty:hidden">
+          {stalled ? t("detail.stalled") : null}
+        </p>
+      </div>
+      <Banner key={detail.conversation_id} detail={detail} timeZone={timeZone} manage={manage} />
+      {controls.reply && (
+        <ReplyBox businessId={businessId} conversationId={detail.conversation_id} />
+      )}
+      {controls.windowClosedNotice && <WindowClosedNotice />}
+      {control === "takeOver" && <TakeOverFirstNotice />}
+      <Dialog
+        open={details}
+        onClose={() => setDetails(false)}
+        title={t("details.title")}
+        actions={
+          <Button type="button" variant="secondary" onClick={() => setDetails(false)}>
+            {t("details.close")}
+          </Button>
+        }
+      >
+        {details && (
+          <ConversationDetails
+            businessId={businessId}
+            detail={detail}
+            rows={rows}
+            timeZone={timeZone}
+            manage={manage}
+            filter={filter}
+          />
+        )}
+      </Dialog>
+    </>
   );
 }
+
+const PANEL =
+  "flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs lg:min-h-0";
 
 export function ConversationsScreen(props: ConversationsScreenProps) {
   const { businessId, timeZone, manage, page, query, chosen, detail, detailProblem } = props;
@@ -214,10 +285,12 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
   }, [chosen, props.explicit]);
 
   return (
-    <main className="flex flex-col gap-6">
-      <PageHeader title={t("title")} description={t("lead")} />
+    <main className="flex flex-col gap-3">
       {!manage && <p className="text-sm text-muted-foreground">{t("viewerOnly")}</p>}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:items-start">
+      <div
+        data-workspace
+        className="grid gap-4 lg:h-[calc(100dvh-4rem)] lg:min-h-[36rem] lg:grid-cols-[minmax(16rem,20rem)_minmax(0,1fr)] min-[85rem]:grid-cols-[minmax(16rem,20rem)_minmax(16rem,18rem)_minmax(0,1fr)]"
+      >
         <ConversationList
           businessId={businessId}
           page={page}
@@ -226,28 +299,54 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
           timeZone={timeZone}
         />
         <section
-          ref={panelRef}
-          tabIndex={0}
-          aria-label={t("detail.label")}
-          className="min-w-0 outline-offset-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto"
+          aria-labelledby="conversation-details"
+          data-panel="details"
+          className={cn(PANEL, "hidden p-4 min-[85rem]:flex min-[85rem]:overflow-y-auto")}
         >
           {detail !== null ? (
-            <Detail
+            <ConversationDetails
+              businessId={businessId}
+              detail={detail}
+              rows={page.rows}
+              timeZone={timeZone}
+              manage={manage}
+              filter={query.filter}
+              headingId="conversation-details"
+            />
+          ) : (
+            <>
+              <h2 id="conversation-details" className="text-h3">
+                {t("details.title")}
+              </h2>
+              <p className="mt-3 text-sm text-muted-foreground">{t("details.none")}</p>
+            </>
+          )}
+        </section>
+        <section
+          ref={panelRef}
+          tabIndex={-1}
+          aria-label={t("detail.label")}
+          data-panel="chat"
+          className={cn(PANEL, "outline-offset-4")}
+        >
+          {detail !== null ? (
+            <Chat
               stalled={stalled && waiting}
               businessId={businessId}
               timeZone={timeZone}
               manage={manage}
               detail={detail}
+              rows={page.rows}
               filter={query.filter}
             />
           ) : detailProblem !== null ? (
-            <Alert tone={detailProblem === "gone" ? "warning" : "danger"} role="alert">
-              {t(`detail.${detailProblem}`)}
-            </Alert>
+            <div className="p-4">
+              <Alert tone={detailProblem === "gone" ? "warning" : "danger"} role="alert">
+                {t(`detail.${detailProblem}`)}
+              </Alert>
+            </div>
           ) : (
-            <Card>
-              <EmptyState titleAs="p" title={t("detail.none")} />
-            </Card>
+            <EmptyState titleAs="p" title={t("detail.none")} />
           )}
         </section>
       </div>

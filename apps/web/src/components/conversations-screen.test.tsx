@@ -23,6 +23,7 @@ vi.mock("../conversations/actions", () => ({
 import { CHAT_REFUSAL_OF } from "../chat/failure";
 import type { InboxDetail, InboxPage, InboxRow } from "../api/conversations";
 import { NON_TEXT_MARKER, WINDOW_CLOSED_MARKER } from "../conversations/view";
+import { rowMatches } from "./conversations-parts";
 import { ConversationsScreen, type ConversationsScreenProps } from "./conversations-screen";
 
 const CHAT = "55555555-5555-4555-8555-555555555555";
@@ -185,7 +186,7 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
     expect(out).toContain(`${esc(t.list.waitingBadge)}</span>`);
     expect(out).toContain("•••-2231");
     expect(out).toContain(
-      `${esc(t.detail.title)} <bdi dir="ltr" class="tabular-nums">•••-2231</bdi>`,
+      `<span class="sr-only">${esc(t.detail.title)} </span><bdi dir="ltr" class="tabular-nums">•••-2231</bdi>`,
     );
     expect(out).toContain(esc(t.cost.replace("{cost}", "0.0123")));
     expect(out).toContain("יש מישהו שיכול לענות לי?");
@@ -442,7 +443,7 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
     expect(filtered).toContain(esc(t.list.emptyFilteredTitle));
     const gone = draw(locale, props({ chosen: OLD, detail: null, detailProblem: "gone" }));
     expect(gone).toContain(esc(t.detail.gone));
-    expect(gone).toContain(esc(t.list.title));
+    expect(gone).toContain(`>${esc(t.title)}</h1>`);
     const broken = draw(locale, props({ detail: null, detailProblem: "error" }));
     expect(broken).toContain(esc(t.detail.error));
     expect(broken).toMatch(/role="alert"/);
@@ -504,20 +505,193 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
     expect(refused).toContain(`id="${errorId}"`);
   });
 
-  it("is laid out for a phone and for a wide screen: one column that turns into two from lg, sticky chat, no physical sides", () => {
+  it("is laid out as three panels from 1360 px, list and chat from lg, one column on a phone, with no physical sides (T325)", () => {
     const out = draw(locale, props());
-    const grid = /<div class="([^"]*grid[^"]*)"><section/.exec(out);
+    const grid = /<div data-workspace="true" class="([^"]*)"/.exec(out);
     expect(grid).not.toBeNull();
-    expect(grid![1]).toContain("lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]");
-    expect(grid![1]!.split(" ")).not.toContain("grid-cols-2");
-    const region = /<section tabindex="0" aria-label="([^"]*)" class="([^"]*)"/.exec(out);
-    expect(region![1]).toBe(esc(t.detail.label));
-    expect(region![2]).toContain("lg:sticky");
-    expect(region![2]).toContain("min-w-0");
+    const classes = grid![1]!.split(" ");
+    expect(classes).toContain("grid");
+    expect(classes).toContain("lg:grid-cols-[minmax(16rem,20rem)_minmax(0,1fr)]");
+    expect(classes).toContain(
+      "min-[85rem]:grid-cols-[minmax(16rem,20rem)_minmax(16rem,18rem)_minmax(0,1fr)]",
+    );
+    expect(classes).not.toContain("grid-cols-2");
+    // In reading order (the start side first): the list, the details, the chat. The chat takes the rest (1fr).
+    const order = [...out.matchAll(/data-panel="(\w+)"/g)].map((m) => m[1]);
+    expect(order).toEqual(["list", "details", "chat"]);
+    // The details panel stands in the row only from 1360 px; below, the chat's header opens it in a dialog.
+    const details =
+      /<section aria-labelledby="conversation-details" data-panel="details" class="([^"]*)"/.exec(
+        out,
+      );
+    expect(details![1]!.split(" ")).toEqual(expect.arrayContaining(["hidden", "min-[85rem]:flex"]));
+    expect(out).toContain(`aria-haspopup="dialog"`);
+    expect(out).toMatch(/class="[^"]*min-\[85rem\]:hidden[^"]*"[^>]*>.*?/);
+    const chat =
+      /<section tabindex="-1" aria-label="([^"]*)" data-panel="chat" class="([^"]*)"/.exec(out);
+    expect(chat![1]).toBe(esc(t.detail.label));
+    expect(chat![2]).toContain("min-w-0");
     expect(out).not.toMatch(/class="[^"]*\b(?:ml|mr|pl|pr|left|right|text-left|text-right)-/);
     // A customer's words and numbers are isolated, so they read right in a right-to-left line.
     expect(out).toContain('dir="auto"');
     expect(out).toContain('<bdi dir="ltr"');
+  });
+
+  it("the composer is one box across the chat with its send button, and nothing else: no attachment, no pause or resume under it (T325)", () => {
+    const out = draw(locale, props());
+    const reply = /<form [^>]*data-conversation-reply[^>]*>([\s\S]*?)<\/form>/.exec(out);
+    expect(reply).not.toBeNull();
+    const box = reply![1]!;
+    expect(box).toMatch(/<textarea[^>]*class="[^"]*flex-1[^"]*"/);
+    expect(box.match(/<button/g)).toHaveLength(1);
+    expect(box).toContain(esc(t.reply.send));
+    expect(box).not.toContain(esc(t.resume.button));
+    expect(box).not.toContain(esc(t.takeOver.button));
+    expect(out).not.toContain('type="file"');
+    // The 4,096 limit and the placeholder.
+    expect(box).toContain(`maxLength="4096"`);
+    expect(box).toContain(`placeholder="${esc(t.reply.placeholder)}"`);
+  });
+
+  it("exactly one control in the chat's header: give it back when paused, take over when it may be, none for a viewer or an ended chat (T325)", () => {
+    const header = (out: string) => /<header[^>]*>([\s\S]*?)<\/header>/.exec(out)![1]!;
+    const forms = (out: string) => (out.match(/<form /g) ?? []).length;
+
+    const paused = draw(locale, props());
+    expect(header(paused)).toContain("data-conversation-resume");
+    expect(header(paused)).not.toContain("data-conversation-takeover");
+    expect(paused.match(/data-conversation-resume/g)).toHaveLength(1);
+    expect(forms(paused)).toBe(2); // the header's control and the composer
+
+    const closed = draw(
+      locale,
+      props({ detail: detail({ window_open: false, window_closes_at: null }) }),
+    );
+    expect(header(closed)).toContain("data-conversation-resume");
+    expect(forms(closed)).toBe(1);
+
+    const active = draw(
+      locale,
+      props({ detail: detail({ paused: false, outcome: "answered", handoffs: [] }) }),
+    );
+    expect(header(active)).toContain("data-conversation-takeover");
+    expect(active.match(/data-conversation-takeover/g)).toHaveLength(1);
+    expect(forms(active)).toBe(1);
+    expect(active).toContain(esc(t.reply.takeOverFirst));
+
+    const viewer = draw(locale, props({ manage: false }));
+    expect(forms(viewer)).toBe(0);
+    expect(viewer).not.toContain(esc(t.reply.takeOverFirst));
+
+    const over = draw(
+      locale,
+      props({ detail: detail({ paused: false, live: false, outcome: "answered", handoffs: [] }) }),
+    );
+    expect(forms(over)).toBe(0);
+  });
+
+  it("the details panel: what needs you and why, the next step, and the folds from the chat's own data (T325)", () => {
+    const out = draw(
+      locale,
+      props({
+        page: page([row({ counts: { ...COUNTS, chats: 2, bookings: 1 } })]),
+        detail: detail({
+          bookings: [
+            {
+              id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+              conversation_id: CHAT,
+              customer_name: "דנה לוי",
+              service_name: "צבע",
+              starts_at: "2026-12-20T08:00:00Z",
+              ends_at: "2026-12-20T09:00:00Z",
+              created_at: "2026-12-17T10:02:00Z",
+            },
+          ],
+          leads: [
+            {
+              id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+              customer_name: "דנה לוי",
+              phone: "050-0000000",
+              service_name: "תספורת",
+              note: "רוצה לשמוע מחיר",
+              created_at: "2026-12-17T10:02:30Z",
+            },
+          ],
+        }),
+      }),
+    );
+    const panel =
+      /<section aria-labelledby="conversation-details"[\s\S]*?<\/section><section tabindex/.exec(
+        out,
+      )![0];
+    expect(panel).toContain(
+      `<h2 id="conversation-details" class="text-h3">${esc(t.details.title)}</h2>`,
+    );
+    // Paused: what needs you, the reason and her summary, and the next step for an owner.
+    expect(panel).toContain("data-details-intervention");
+    expect(panel).toContain(esc(t.details.interventionTitle));
+    expect(panel).toContain(esc(t.outcomeCard.reason.customer_requested));
+    expect(panel).toContain("בקשה לדבר עם אדם");
+    expect(panel).toContain(`data-next-step="answerThenResume"`);
+    expect(panel).toContain(esc(t.details.next.answerThenResume));
+    // The folds, each a native details with a heading in its summary; the handoffs open while she is paused.
+    for (const name of ["customer", "activity", "bookings", "context", "handoffs", "cost"]) {
+      expect(panel).toContain(`data-details-section="${name}"`);
+    }
+    expect(panel).toMatch(/<details[^>]*data-details-section="handoffs" open=""/);
+    expect(panel).not.toMatch(/<details[^>]*data-details-section="bookings" open=""/);
+    // Only what the data holds: the name she gave once, the services named, the row's counts, the version, the cost.
+    expect(panel.match(/דנה לוי/g)!.length).toBeGreaterThanOrEqual(1);
+    expect(panel).toContain("צבע, תספורת");
+    expect(panel).toContain(locale === "he" ? "2 שיחות" : "2 chats");
+    expect(panel).toContain(esc(t.outcomeCard.versionValue.replace("{version}", "12")));
+    expect(panel).toContain(esc(t.cost.replace("{cost}", "0.0123")));
+    // A chat the owner took over is not "handed over by her": T309's words for a paused chat.
+    const taken = draw(
+      locale,
+      props({
+        detail: detail({
+          handoffs: [
+            {
+              id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+              reason: "owner_took_over",
+              summary: "השתלטות",
+              created_at: "2026-12-17T10:01:00Z",
+            },
+          ],
+        }),
+      }),
+    );
+    expect(taken).toContain(esc(t.banner.pausedText));
+    expect(taken).not.toContain(esc(t.details.interventionText));
+    // A viewer is told the chat waits for the team, not what to press.
+    const viewer = draw(locale, props({ manage: false }));
+    expect(viewer).toContain(`data-next-step="waitingForTeam"`);
+    // Not paused: no intervention, the outcome and that she answers.
+    const active = draw(
+      locale,
+      props({ detail: detail({ paused: false, outcome: "answered", handoffs: [] }) }),
+    );
+    expect(active).not.toContain("data-details-intervention");
+    expect(active).toContain(esc(t.details.receptionistActive));
+    expect(active).toContain(`data-next-step="canTakeOver"`);
+  });
+
+  it("the list has a search over its page, its heading is the page's, and no green anywhere (T325)", () => {
+    const out = draw(locale, props());
+    expect(out).toContain(`<h1 id="conversations-list" class="text-h2">${esc(t.title)}</h1>`);
+    expect(out).toContain('role="search"');
+    expect(out).toContain(`placeholder="${esc(t.list.searchPlaceholder)}"`);
+    expect(out).toContain(`>${esc(t.list.search)}</label>`);
+    expect(out).not.toMatch(/\b(?:bg|text|border)-success\b/);
+    const booked = draw(
+      locale,
+      props({
+        page: page([row({ paused: false, outcome: "booked" })]),
+        detail: detail({ paused: false, outcome: "booked" }),
+      }),
+    );
+    expect(booked).not.toMatch(/data-tone="success"|\bsuccess\b/);
   });
 
   it("holds no string of its own: every word is the catalogue's or the data's", () => {
@@ -537,5 +711,24 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
         (words.match(/[A-Za-z]{2,}/g) ?? []).filter((word) => !["USD"].includes(word)),
       ).toEqual([]);
     }
+  });
+});
+
+describe("the list's search over its page (T325)", () => {
+  const one = (over: Record<string, unknown>) =>
+    ({
+      phone_last4: "4567",
+      last_message_preview: "היי, רציתי לשאול לגבי המחירים",
+      ...over,
+    }) as InboxRow;
+  it("matches the digits of her number, the words of her last message, and everything when empty", () => {
+    expect(rowMatches(one({}), "")).toBe(true);
+    expect(rowMatches(one({}), "  ")).toBe(true);
+    expect(rowMatches(one({}), "4567")).toBe(true);
+    expect(rowMatches(one({}), "•••-45")).toBe(true);
+    expect(rowMatches(one({}), "1234")).toBe(false);
+    expect(rowMatches(one({}), "המחירים")).toBe(true);
+    expect(rowMatches(one({ last_message_preview: "Hello THERE" }), "there")).toBe(true);
+    expect(rowMatches(one({ phone_last4: null, last_message_preview: null }), "4")).toBe(false);
   });
 });

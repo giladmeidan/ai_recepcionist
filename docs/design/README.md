@@ -336,29 +336,48 @@ WhatsApp only, and the owner's place to answer a customer after a handoff (ADR-0
 the transcript export, "הוספה לסימולציות", "סימון כבעייתית", "פתיחה ביומן", voice, durations and the cost in shekels (the
 cost is the model's, in USD). Test chats from "שיחת ניסיון" and simulations are never listed.
 
-- **Layout:** the list of customers (a third) and the chat (two thirds) side by side from 1024 px; on a phone the list, then
-  the chat below it (no sideways scroll at 375 px). The list is one row per customer, not per chat: the masked number
-  (`•••-1234`) or "ללא מספר", the time and a preview of her last message, the outcome in words, the counts (chats, bookings,
-  messages taken, leads, handoffs, questions without an answer, failures) and the model's cost. Paused customers come first
-  and are marked "ממתינה לך"; the filters "הכול", "ממתינות לך" and "שאלה ללא מענה" show their counts; "עוד לקוחות" is a
-  cursor link.
+- **Layout (T325, the owner's plan and picture of 2026-12-17):** a workspace of three white panels from 1360 px, in reading
+  order the customers (320 px at most; its title "שיחות" is the page's heading, there is no page header), "פרטי שיחה" (the
+  same) and the chat, which takes the rest and is the widest; each panel scrolls on its own and the row fills the window's
+  height. From 1024 to 1359 px the list and the chat; the details open in a dialog from the chat's header ("פרטי שיחה").
+  On a phone the list, then the chat (no sideways scroll at 375 px), the details in the same dialog. The list is one row
+  per customer, not per chat: the masked number (`•••-1234`) or "ללא מספר", the time and a preview of her last message,
+  the outcome in words, the counts (chats, bookings, messages taken, leads, handoffs, questions without an answer,
+  failures) and the model's cost; the chosen row on the soft cobalt fill. Paused customers come first, marked "ממתינה לך"
+  with an amber edge; the filters "הכול", "ממתינות לך" and "שאלה ללא מענה" show their counts; "עוד לקוחות" is a cursor
+  link. The search above the filters looks only through the rows of the page shown (the API has no search); it says so to
+  a screen reader. "נקבע תור" is cobalt, not green.
+- **פרטי שיחה (T325):** read only from the chat the API returns and the customer's list row: the status first (when paused,
+  "נדרשת התערבות" on the amber soft fill, the latest handoff's reason and summary; then "הפעולה הבאה" in words for the
+  chat's state and the reader's role), then six folds (native `details`, each with a one-line digest): customer (masked
+  number, the names she gave in a booking, message or lead, her other chats), activity (counts, last activity, messages
+  taken, leads), appointments, business context (services named in bookings and leads, the pinned version), handoff
+  history (open while paused), cost. Not built: a name or photo the data lacks, unread state, the Brain's hours or prices.
 - **The chat:** one timeline of the customer's texts, her replies and actions, the owner's replies (each with its delivery
   word: "ממתינה לשליחה / בשליחה / נשלחה / נמסרה / נקראה / לא נשלחה", and "לא נשלחה: חלון ה-24 שעות נסגר" when the window
-  closed at the send), the silent turns while she was paused, and a voice note or a picture as a marker. The outcome card
-  holds the handoff (reason and summary), messages taken, leads, the customer's bookings, the pinned version, the chat's
-  model cost and her other chats.
+  closed at the send), the silent turns while she was paused, and a voice note or a picture as a marker. What T309's outcome
+  card held (the handoff, messages taken, leads, bookings, the pinned version, the cost, her other chats) is now in "פרטי
+  שיחה" (T325, below).
 - **A paused chat** shows the banner "המזכירה מושהית בשיחה הזאת", the reply box (4,096 characters, "אפשר לכתוב ללקוח עד ...")
   and "החזרת השיחה למזכירה". When the 24-hour window has closed, a notice takes the box's place; the owner can still give the
   chat back. After a resume the banner says the customer's next message starts a new chat and she will not see what was
   written during the pause. "השתלטות" (on a chat that is not paused and whose window is open) pauses her on any WhatsApp
   chat.
-- **Roles:** an owner and an administrator have the box and both buttons; every member, a viewer included, reads the
+- **Roles:** an owner and an administrator have the box and the header's one control; every member, a viewer included, reads the
   conversations (a line says who may answer). The service and the database both refuse an operator or a viewer.
 - **States:** a reply that is waiting makes the page draw again every 3 seconds, at most 20 times; empty, filtered-empty,
   error and "the chat is gone" states; the four refusals (`not_paused`, `window_closed`, `already_paused`, `chat_over`) have
   their own words. `he` (RTL) and `en`.
-- Screenshots: `tasks/evidence/T309/conversations-*.png` (he at 1440 and 375 px: paused, reply sent, resumed). The Hebrew is
+- Screenshots: `tasks/evidence/T309/conversations-*.png` (T309's two panels) and `tasks/evidence/T325/conversations-*.png`
+  (the workspace: he at 1440, 1024 and 375 px with the details dialog, en at 1440 and 375 px). The Hebrew is
   the builder's draft, for the owner to approve (the whole `Conversations` namespace in `apps/web/messages/he.json`).
+- **The chat's frame (T325):** a header with a neutral avatar, the number, the status ("ממתינה לך" in amber, else the
+  outcome) and "פעילות אחרונה", and exactly ONE control at its end: "החזרת השיחה למזכירה" on a paused chat, "השתלטות" on
+  one that may be taken over, none for a viewer or a chat that is over. The timeline sits on the page's cool background
+  and opens at its newest line: the customer's message white on the end side with its time under it, the receptionist's
+  on the soft cobalt fill, the team's white with a cobalt hairline and its delivery word. The paused banner sits above
+  the composer: one box across the chat's width and "שליחה ללקוח" beside it, the hint and the count under it; no
+  attachment and no button under it. On a chat she is answering, the composer's place says to press "השתלטות" first.
 
 ## Recurring patterns
 

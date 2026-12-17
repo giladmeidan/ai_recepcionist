@@ -95,16 +95,60 @@ test("שיחות: a paused chat first and marked, a reply and its status, giving
   await expect(detail.getByRole("button", { name: c("resume.button") })).toBeVisible();
   await shot(page, "conversations-paused-he-1440");
 
-  // 1440: the list and the chat stand side by side; 375: one column, nothing scrolls sideways.
+  // T325: one control, in the chat's header; the composer is the box and its send button, and nothing to attach.
+  await expect(page.getByRole("button", { name: c("resume.button") })).toHaveCount(1);
+  await expect(
+    detail.locator("header").getByRole("button", { name: c("resume.button") }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: c("takeOver.button") })).toHaveCount(0);
+  await expect(page.locator('input[type="file"]')).toHaveCount(0);
+
+  // 1440: three panels in one row; in Hebrew the list on the right, the details in the middle, the chat on the left and the
+  // widest; the box spans the chat. 375: one column, nothing scrolls sideways, the details open in a dialog.
   await page.setViewportSize({ width: 1440, height: 900 });
-  const listBox = await page.getByRole("list", { name: c("list.label") }).boundingBox();
-  const chatBox = await detail.boundingBox();
-  expect(listBox && chatBox && Math.abs(listBox.y - chatBox.y) < 300).toBe(true);
-  expect(listBox && chatBox && listBox.x !== chatBox.x).toBe(true);
+  const listPanel = page.locator('[data-panel="list"]');
+  const detailsPanel = page.getByRole("region", { name: c("details.title") });
+  await expect(detailsPanel).toBeVisible();
+  const [listBox, detailsBox, chatBox] = await Promise.all([
+    listPanel.boundingBox(),
+    detailsPanel.boundingBox(),
+    detail.boundingBox(),
+  ]);
+  expect(listBox && detailsBox && chatBox).toBeTruthy();
+  expect(Math.abs(listBox!.y - chatBox!.y)).toBeLessThan(2);
+  expect(Math.abs(detailsBox!.y - chatBox!.y)).toBeLessThan(2);
+  expect(listBox!.x).toBeGreaterThan(detailsBox!.x);
+  expect(detailsBox!.x).toBeGreaterThan(chatBox!.x);
+  expect(chatBox!.width).toBeGreaterThan(listBox!.width);
+  expect(chatBox!.width).toBeGreaterThan(detailsBox!.width);
+  const composer = await page.locator("[data-conversation-reply]").boundingBox();
+  expect(Math.abs(composer!.width - chatBox!.width)).toBeLessThan(4);
+  await expect(detailsPanel).toContainText(c("details.interventionTitle"));
+  await expect(detailsPanel).toContainText(c("outcomeCard.reason.customer_requested"));
+  await expect(page.getByRole("button", { name: c("details.title") })).toBeHidden();
   await noSidewaysScroll(page, "the paused chat at 1440");
+  await shot(page, "conversations-workspace-he-1440");
+
+  // A tablet: the list and the chat; the details come from the chat's header.
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(detailsPanel).toBeHidden();
+  await expect(page.getByRole("button", { name: c("details.title") })).toBeVisible();
+  await noSidewaysScroll(page, "the paused chat at 1024");
+  await shot(page, "conversations-workspace-he-1024");
+
   await page.setViewportSize({ width: 375, height: 800 });
   await noSidewaysScroll(page, "the paused chat at 375");
   await shot(page, "conversations-paused-he-375");
+  await page.getByRole("button", { name: c("details.title") }).click();
+  const dialog = page.getByRole("dialog", { name: c("details.title") });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(c("details.interventionTitle"));
+  await dialog.getByText(c("details.bookings"), { exact: true }).click();
+  await expect(dialog.locator('[data-details-section="bookings"]')).toHaveAttribute("open", "");
+  await noSidewaysScroll(page, "the details dialog at 375");
+  await shot(page, "conversations-details-dialog-he-375");
+  await dialog.getByRole("button", { name: c("details.close") }).click();
+  await expect(dialog).toBeHidden();
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // The owner writes the customer: the reply is kept, goes out through the worker, and its status is in words.
@@ -150,6 +194,19 @@ test("שיחות: a paused chat first and marked, a reply and its status, giving
   await expect(rowsOf(page).first()).not.toHaveAttribute("data-paused", "true");
   await shot(page, "conversations-resumed-he-1440");
 
+  // English, left to right: the same three panels mirrored (the list on the left, the chat on the right).
+  await page.goto(`${webUrl}/en/businesses/${id}/conversations`);
+  const enList = await page.locator('[data-panel="list"]').boundingBox();
+  const enChat = await page.locator('[data-panel="chat"]').boundingBox();
+  expect(enList!.x).toBeLessThan(enChat!.x);
+  await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+  await noSidewaysScroll(page, "English at 1440");
+  await shot(page, "conversations-workspace-en-1440");
+  await page.setViewportSize({ width: 375, height: 800 });
+  await noSidewaysScroll(page, "English at 375");
+  await shot(page, "conversations-workspace-en-375");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   // A viewer: the same chats, no box and no button.
   const other = await browser.newContext({ baseURL: webUrl });
   const viewer = await other.newPage();
@@ -162,8 +219,12 @@ test("שיחות: a paused chat first and marked, a reply and its status, giving
   await expect(viewer.locator("main")).toContainText(c("viewerOnly"));
   await expect(viewer.getByLabel(c("reply.label"))).toHaveCount(0);
   await expect(viewer.locator("main form")).toHaveCount(0);
-  await expect(
-    viewer.getByRole("region", { name: c("detail.label") }).getByRole("button"),
-  ).toHaveCount(0);
+  // No button that acts on the chat: the only one is the read-only "פרטי שיחה" opener (T325), shown below 1360 px.
+  const viewerChat = viewer.getByRole("region", { name: c("detail.label") });
+  await expect(viewerChat.getByRole("button")).toHaveCount(1);
+  await expect(viewerChat.getByRole("button", { name: c("details.title") })).toHaveCount(1);
+  for (const label of [c("resume.button"), c("takeOver.button"), c("reply.send")]) {
+    await expect(viewer.getByRole("button", { name: label })).toHaveCount(0);
+  }
   await other.close();
 });
