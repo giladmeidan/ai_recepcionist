@@ -251,6 +251,7 @@ class GraphMessaging:
         version: str,
         send_seconds: float,
         connect_seconds: float,
+        typing_seconds: float,
         app_secret: str,
         token_source: TokenSource,
         capabilities: MessagingCapabilities | None = None,
@@ -261,6 +262,10 @@ class GraphMessaging:
         self._version = version
         self._send_seconds = send_seconds
         self._timeout = httpx.Timeout(send_seconds, connect=connect_seconds)
+        self._typing_seconds = typing_seconds
+        self._typing_timeout = httpx.Timeout(
+            typing_seconds, connect=min(connect_seconds, typing_seconds)
+        )
         self._app_secret = app_secret
         self._token_source = token_source
         self._capabilities = capabilities or MessagingCapabilities()
@@ -304,6 +309,60 @@ class GraphMessaging:
     ) -> SendResult:
         check_list(self._capabilities, message)
         return await self._post(account_id, to, phone, message)
+
+    async def show_typing(self, account_id: str, message_id: str) -> None:
+        """`POST /<number id>/messages` with `status: read` and a `typing_indicator`
+        (T326, the reference's "Typing indicator"): marks the inbound message read and
+        shows "typing…" until her next message or 25 seconds. It sends nothing, so
+        there is no at-most-once question: every failure is `REFUSED` or `UNKNOWN`
+        by the same rules as a send, and the caller only logs it."""
+        if not _NUMBER_ID.fullmatch(account_id):
+            raise MessagingError(MessagingCode.REFUSED)
+        secret = await self._token_source()
+        token = None if secret is None else secret.get_secret_value()
+        if token is None or not _TOKEN.fullmatch(token):
+            raise MessagingError(MessagingCode.REFUSED)
+        body = {
+            "messaging_product": "whatsapp",
+            "status": "read",
+            "message_id": message_id,
+            "typing_indicator": {"type": "text"},
+        }
+        url = f"{GRAPH_HOST}/{self._version}/{account_id}/messages"
+        try:
+            async with asyncio.timeout(self._typing_seconds):
+                response = await self._http.post(
+                    url,
+                    json=body,
+                    headers={"Authorization": f"Bearer {token}"},
+                    timeout=self._typing_timeout,
+                    follow_redirects=False,
+                )
+        except httpx.ConnectError:
+            raise MessagingError(MessagingCode.REFUSED) from None
+        except (httpx.HTTPError, TimeoutError, OSError):
+            raise MessagingError(MessagingCode.UNKNOWN) from None
+        if 200 <= response.status_code < 300:
+            try:
+                accepted = response.json()["success"] is True
+            except (ValueError, KeyError, TypeError):
+                accepted = False
+            if accepted:
+                return
+        # Codes only, as for a send: never the body, the token, the id or an address.
+        _log.warning(
+            "graph typing not accepted",
+            extra={
+                "fields": {
+                    "http_status": response.status_code,
+                    "meta_code": _error_code(response),
+                }
+            },
+        )
+        code = _error_code(response)
+        if code in UNKNOWN_CODES or response.status_code >= 500:
+            raise MessagingError(MessagingCode.UNKNOWN)
+        raise MessagingError(MessagingCode.REFUSED)
 
     async def _post(
         self,

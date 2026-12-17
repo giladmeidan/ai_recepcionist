@@ -159,6 +159,9 @@ class SimulatorMessaging:
         check_list(self._capabilities, message)
         return await self._post(account_id, to, message)
 
+    async def show_typing(self, account_id: str, message_id: str) -> None:
+        """T326: the simulator's window shows no indicator: nothing to do or keep."""
+
     async def _post(
         self,
         account_id: str,

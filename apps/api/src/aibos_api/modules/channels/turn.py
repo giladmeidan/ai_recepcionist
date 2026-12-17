@@ -141,7 +141,11 @@ from aibos_api.modules.channels.outbox import (
     settle_staff_rows,
     unsent_staff_replies,
 )
-from aibos_api.modules.channels.port import MessagingCapabilities, MessagingPort
+from aibos_api.modules.channels.port import (
+    MessagingCapabilities,
+    MessagingError,
+    MessagingPort,
+)
 from aibos_api.modules.channels.protect import (
     BUDGET_EXHAUSTED,
     CONTACT_CODES,
@@ -1115,6 +1119,56 @@ def _with_turn(destination: Destination, turn: int) -> Destination:
 # --- the model ---------------------------------------------------------------------
 
 
+# The provider id of the newest message (by when the customer SENT it) among those a
+# turn took: its `sources`, read from the turn's own first event. One narrow row, not
+# the chat's whole log (T326).
+_NEWEST_SOURCE = text(
+    "select m.provider_message_id from public.channel_messages m "
+    "where m.business_id = :b and m.direction = 'inbound' "
+    "and m.provider_message_id in (select jsonb_array_elements_text(e.payload -> "
+    "'sources') from public.conversation_events e where e.business_id = :b "
+    "and e.conversation_id = :c and e.turn = :t and e.kind = 'customer_message') "
+    "order by m.provider_timestamp desc, m.received_at desc, "
+    "m.provider_message_id desc limit 1"
+)
+
+
+async def _show_typing(deps: TurnDeps, claim: _Claim) -> None:
+    """T326: before the model runs, show "typing…" on the customer's phone (and mark
+    their newest message read) so the screen is not empty while she works. ONE call per
+    turn that asks the model, for the newest message the turn took (a folded burst gets
+    it on its last one). Best effort: any failure, including a failed read of the id,
+    is logged as a code and the turn goes on exactly as without it. Never the phone, the
+    text, the message id or the token. Cost before the model: one narrow read and, on a
+    real connection, the sealed token's open; neither has a deadline of its own beyond
+    the database's, as in the rest of the turn, and only the HTTP call has
+    `WHATSAPP_GRAPH_TYPING_SECONDS`."""
+    begun = claim.begun
+    assert begun is not None
+    try:
+        async with deps.side() as session:
+            newest = (
+                await session.execute(
+                    _NEWEST_SOURCE,
+                    {
+                        "b": begun.business_id,
+                        "c": begun.conversation_id,
+                        "t": begun.turn,
+                    },
+                )
+            ).scalar()
+        if newest is None:
+            return
+        await deps.messaging.show_typing(claim.destination.account_id, newest)
+    except Exception as error:  # noqa: BLE001 - best effort: the reply never depends on it
+        _gives_up_if_cancelled()
+        code = error.code.value if isinstance(error, MessagingError) else None
+        _log.warning(
+            "typing indicator not shown",
+            extra={"fields": {"error": type(error).__name__, "code": code}},
+        )
+
+
 async def _ask(deps: TurnDeps, claim: _Claim) -> None:
     begun = claim.begun
     assert begun is not None
@@ -1124,6 +1178,7 @@ async def _ask(deps: TurnDeps, claim: _Claim) -> None:
             deps.side, begun, "turn_failed", {"code": "model_unavailable"}
         )
         return
+    await _show_typing(deps, claim)
     try:
         calendar = await deps.calendar()
     except Exception as error:  # noqa: BLE001 - a turn goes on without a calendar

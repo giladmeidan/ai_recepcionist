@@ -61,6 +61,7 @@ def world(
         version=version,
         send_seconds=send_seconds,
         connect_seconds=1.0,
+        typing_seconds=2,
         app_secret="app-secret",
         token_source=source(token),
     )
@@ -181,6 +182,7 @@ async def test_the_address_is_the_fixed_host_the_version_setting_and_the_number(
         version="v26.0",
         send_seconds=5,
         connect_seconds=1,
+        typing_seconds=2,
         app_secret="s",
         token_source=source(),
     )
@@ -219,6 +221,7 @@ async def test_the_adapter_refuses_a_client_that_trusts_the_environment() -> Non
             version="v25.0",
             send_seconds=5,
             connect_seconds=1,
+            typing_seconds=2,
             app_secret="s",
             token_source=source(),
         )
@@ -237,6 +240,7 @@ async def test_a_redirect_is_not_followed_and_is_unknown() -> None:
         version="v25.0",
         send_seconds=5,
         connect_seconds=1,
+        typing_seconds=2,
         app_secret="s",
         token_source=source(),
     )
@@ -274,6 +278,7 @@ async def test_the_token_is_asked_for_at_each_send_and_never_kept() -> None:
         version="v25.0",
         send_seconds=5,
         connect_seconds=1,
+        typing_seconds=2,
         app_secret="s",
         token_source=open_,
     )
@@ -294,6 +299,7 @@ async def test_a_token_the_provider_refuses_is_a_refusal_with_no_secret_in_it(
         version="v25.0",
         send_seconds=5,
         connect_seconds=1,
+        typing_seconds=2,
         app_secret="s",
         token_source=source(),
     )
@@ -468,6 +474,7 @@ async def test_a_send_that_never_answers_is_unknown_within_the_deadline() -> Non
         version="v25.0",
         send_seconds=0.2,
         connect_seconds=0.1,
+        typing_seconds=2,
         app_secret="s",
         token_source=source(),
     )
@@ -501,6 +508,7 @@ async def test_an_unexpected_failure_of_the_token_source_is_not_swallowed() -> N
         version="v25.0",
         send_seconds=5,
         connect_seconds=1,
+        typing_seconds=2,
         app_secret="s",
         token_source=broken,
     )
@@ -705,3 +713,85 @@ async def test_the_permissive_fake_lets_the_token_pick_the_answer(
     else:
         assert await refusal(graph, token, "104000012345678") == code
     assert await refusal(graph, "fake-token", "999000000000001") == "number_not_found"
+
+
+# --- the typing indicator (T326) ---------------------------------------------------
+
+WAMID = "wamid.HBgLinbound0123"
+
+
+async def test_the_typing_call_is_the_documented_body_to_the_numbers_messages() -> None:
+    graph, port = world()
+    await port.show_typing(NUMBER, WAMID)
+    (one,) = graph.typing
+    assert (one.number_id, one.bearer, one.message_id) == (NUMBER, TOKEN, WAMID)
+    assert one.body == {
+        "messaging_product": "whatsapp",
+        "status": "read",
+        "message_id": WAMID,
+        "typing_indicator": {"type": "text"},
+    }
+    assert graph.sent == [] and graph.problems == []  # no message was sent
+
+
+@pytest.mark.parametrize(
+    "kind", ["token", "permission", "rate_limit", "server_error", "bad_gateway"]
+)
+async def test_a_typing_call_meta_does_not_accept_is_a_refusal_and_a_log_of_codes(
+    kind: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    graph, port = world()
+    graph.fail("typing", kind)
+    with pytest.raises(MessagingError):
+        await port.show_typing(NUMBER, WAMID)
+    (line,) = [r for r in caplog.records if r.message == "graph typing not accepted"]
+    assert set(line.fields) == {"http_status", "meta_code"}  # type: ignore[attr-defined]
+    for shown in (caplog.text, repr(line.__dict__)):
+        assert TOKEN not in shown and WAMID not in shown and "Bearer" not in shown
+
+
+async def test_a_typing_answer_that_is_not_success_true_is_an_error() -> None:
+    graph, port = world()
+    graph.fail("typing", "unreadable_200")
+    with pytest.raises(MessagingError):
+        await port.show_typing(NUMBER, WAMID)
+
+
+async def test_a_typing_call_with_no_token_or_a_bad_number_sends_nothing() -> None:
+    graph, port = world(token=None)
+    with pytest.raises(MessagingError) as caught:
+        await port.show_typing(NUMBER, WAMID)
+    assert caught.value.code is MessagingCode.REFUSED
+    graph, port = world()
+    with pytest.raises(MessagingError):
+        await port.show_typing("../x", WAMID)
+    assert graph.calls == []
+
+
+async def test_a_typing_call_has_its_own_timeout() -> None:
+    gate = asyncio.Event()
+
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        await gate.wait()  # never set
+        return httpx.Response(200)
+
+    port = GraphMessaging(
+        httpx.AsyncClient(transport=httpx.MockTransport(handler), trust_env=False),
+        version="v25.0",
+        send_seconds=5,  # the send's own deadline is long; typing must not use it
+        connect_seconds=1,
+        typing_seconds=0.2,
+        app_secret="s",
+        token_source=source(),
+    )
+    started = asyncio.get_running_loop().time()
+    with pytest.raises(MessagingError):
+        await port.show_typing(NUMBER, WAMID)
+    assert asyncio.get_running_loop().time() - started < 2.0
+
+
+async def test_a_text_that_mentions_status_is_still_a_send_not_a_typing_call() -> None:
+    graph, port = world()
+    await port.send_text(NUMBER, BSUID, TextMessage('מה ה"status"'), phone=PHONE)
+    assert len(graph.sent) == 1 and graph.typing == [] and graph.problems == []

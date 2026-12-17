@@ -80,6 +80,7 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "whatsapp_graph_version",
         "whatsapp_graph_send_seconds",
         "whatsapp_graph_connect_seconds",
+        "whatsapp_graph_typing_seconds",
         "whatsapp_graph_fake",
         "whatsapp_daily_cap_usd",
         "whatsapp_quiet_gap_seconds",
@@ -720,6 +721,8 @@ def test_settings_payments_demo_needs_an_explicit_local_app_env(
 _GRAPH_LIMITS = [
     ("whatsapp_graph_send_seconds", 10.0, 1, 15, 0.99, 15.01),
     ("whatsapp_graph_connect_seconds", 3.0, 0.5, 10, 0.49, 10.01),
+    # T326: the typing indicator's own short deadline (best effort).
+    ("whatsapp_graph_typing_seconds", 3.0, 0.5, 10, 0.49, 10.01),
 ]
 
 
@@ -810,6 +813,7 @@ def test_env_example_lists_the_graph_settings() -> None:
         "WHATSAPP_GRAPH_VERSION",
         "WHATSAPP_GRAPH_SEND_SECONDS",
         "WHATSAPP_GRAPH_CONNECT_SECONDS",
+        "WHATSAPP_GRAPH_TYPING_SECONDS",
         "WHATSAPP_GRAPH_FAKE",
     ):
         assert f"# {name}=" in example, name

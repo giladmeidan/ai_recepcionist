@@ -48,7 +48,12 @@ class FakeMessaging:
         self._id_prefix = id_prefix
         self._capabilities = capabilities or MessagingCapabilities()
         self.sent: list[Sent] = []
+        # T326: the typing calls, (account id, inbound message id); `events` is every
+        # call in order ("typing:<id>", "send:<provider id>") for a test of the order.
+        self.typing: list[tuple[str, str]] = []
+        self.events: list[str] = []
         self._failures: list[MessagingCode] = []
+        self._typing_failures: list[MessagingCode] = []
 
     @property
     def capabilities(self) -> MessagingCapabilities:
@@ -57,6 +62,11 @@ class FakeMessaging:
     def fail_next(self, code: MessagingCode) -> None:
         """The next call raises `code` (see the module's note on `UNKNOWN`)."""
         self._failures.append(code)
+
+    def fail_typing_next(self, code: MessagingCode) -> None:
+        """The next typing call raises `code` (T326). Apart from `fail_next`, which is
+        for the next SEND and which a typing call never consumes."""
+        self._typing_failures.append(code)
 
     def verify_signature(self, body: bytes, header: str | None) -> bool:
         return verify_signature(self._app_secret, body, header)
@@ -94,6 +104,16 @@ class FakeMessaging:
         check_list(self._capabilities, message)
         return self._record(account_id, to, message, phone)
 
+    async def show_typing(self, account_id: str, message_id: str) -> None:
+        """Recorded in `typing` (and in `events`, with the sends, for the order). A
+        failure scripted with `fail_typing_next` raises BEFORE it is recorded; the
+        sends' `fail_next` queue is never touched by it."""
+        failure = self._typing_failures.pop(0) if self._typing_failures else None
+        if failure is not None:
+            raise MessagingError(failure)
+        self.typing.append((account_id, message_id))
+        self.events.append(f"typing:{message_id}")
+
     def _record(
         self,
         account_id: str,
@@ -106,6 +126,7 @@ class FakeMessaging:
             raise MessagingError(failure)
         provider_id = f"{self._id_prefix}.{len(self.sent) + 1}"
         self.sent.append(Sent(account_id, to, message, provider_id, phone))
+        self.events.append(f"send:{provider_id}")
         if failure is MessagingCode.UNKNOWN:
             raise MessagingError(failure)
         return SendResult(provider_id)

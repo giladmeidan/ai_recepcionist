@@ -153,6 +153,10 @@ class Settings(BaseSettings):
     )
     whatsapp_graph_send_seconds: float = Field(default=10.0, ge=1, le=15)
     whatsapp_graph_connect_seconds: float = Field(default=3.0, ge=0.5, le=10)
+    # T326: the typing indicator ("מקליד/ה…" on the customer's phone, shown while the
+    # model works) is one best-effort call with a deadline of its own, short because the
+    # turn never waits for it longer than this.
+    whatsapp_graph_typing_seconds: float = Field(default=3.0, ge=0.5, le=10)
     # T318: a fake Graph API in the process, for the e2e test (no byte leaves the
     # machine). On with anything but an explicit `APP_ENV=local` and the settings do
     # not load, as `GOOGLE_CALENDAR_FAKE`.

@@ -34,7 +34,13 @@ code 10, `fake-token-down` a 500, `fake-token-garbage` a 200 that cannot be read
 other token (`fake-token-refused` is the one to type) is code 190. A number id that
 starts `999` is not found (code 100, subcode 33).
 
-SCRIPTED FAILURES (`fail`): per operation (`send`, `read`), the next `times` calls
+THE TYPING INDICATOR (T326). A POST to the same address whose body has `status` is
+Meta's typing call: it must be `status: read`, a `message_id` and `typing_indicator`
+`{"type": "text"}`, and is recorded in `typing` (never in `sent`), answering
+`{"success": true}`; the operation name for `calls`, `fail` and `before` is `typing`.
+
+SCRIPTED FAILURES (`fail`): per operation (`send`, `read`, `typing`), the next
+`times` calls
 answer `token` (190), `permission` (10), `parameter` (100), `recipient_not_allowed`
 (131030), `window` (131047), `rate_limit` (130429), `unknown_4xx` (code 1 on a 400, Meta
 may have accepted it), `unknown_5xx` (131000 on a 500), `server_error` (an empty 500),
@@ -52,7 +58,7 @@ from typing import Any
 
 import httpx
 
-__all__ = ["FakeGraph", "GraphNumber", "GraphSend"]
+__all__ = ["FakeGraph", "GraphNumber", "GraphSend", "GraphTyping"]
 
 HOST = "graph.facebook.com"
 _BSUID = re.compile(r"[A-Z]{2}\.[A-Za-z0-9]{1,128}")
@@ -85,6 +91,16 @@ class GraphSend:
     message_id: str
 
 
+@dataclass(frozen=True)
+class GraphTyping:
+    """One typing call the fake accepted."""
+
+    number_id: str
+    bearer: str = field(repr=False)
+    message_id: str
+    body: dict[str, Any]
+
+
 @dataclass
 class _Failure:
     kind: str
@@ -96,6 +112,7 @@ class FakeGraph:
     version: str = "v25.0"
     numbers: dict[str, GraphNumber] = field(default_factory=dict)
     sent: list[GraphSend] = field(default_factory=list)
+    typing: list[GraphTyping] = field(default_factory=list)
     # Every call, by operation name, in order (no bodies, no tokens).
     calls: list[str] = field(default_factory=list)
     # What it refused as malformed (a 400, code 100), by reason.
@@ -138,6 +155,8 @@ class FakeGraph:
             raise httpx.ConnectError("fake: only https://graph.facebook.com")
         path = request.url.path
         if request.method == "POST" and (found := _SEND.fullmatch(path)):
+            if _is_typing(request):
+                return await self._typing(request, found.group(1), found.group(2))
             return await self._send(request, found.group(1), found.group(2))
         if request.method == "GET" and (found := _READ.fullmatch(path)):
             return await self._read(request, found.group(1), found.group(2))
@@ -200,6 +219,46 @@ class FakeGraph:
             },
         )
 
+    async def _typing(
+        self, request: httpx.Request, version: str, number_id: str
+    ) -> httpx.Response:
+        failure = await self._begin("typing")
+        kind = None if failure is None else failure.kind
+        if kind is not None and kind not in _AFTER:
+            scripted = _scripted(kind)
+            if scripted is not None:
+                return scripted
+        if (wrong := self._version_problem(version)) is not None:
+            return wrong
+        bearer = self._bearer(request)
+        known = {n.token for n in self.numbers.values()}
+        if bearer is None or bearer not in known:
+            return _error(401, 190, "Invalid OAuth access token")
+        number = self.numbers.get(number_id)
+        if number is None or number.token != bearer:
+            return _error(403, 10, "Permission denied")
+        try:
+            body = json.loads(request.content)
+        except ValueError:
+            body = None
+        if not (
+            isinstance(body, dict)
+            and body.get("messaging_product") == "whatsapp"
+            and body.get("status") == "read"
+            and _within(body.get("message_id"), 1, 256)
+            and body.get("typing_indicator") == {"type": "text"}
+        ):
+            self.problems.append("typing")
+            return _error(400, 100, "Invalid parameter: typing")
+        self.typing.append(GraphTyping(number_id, bearer, body["message_id"], body))
+        if kind == "timeout_after":
+            raise httpx.ReadTimeout("fake timeout after the effect")
+        if kind == "reset":
+            raise httpx.ReadError("fake connection reset after the effect")
+        if kind in ("unreadable_200", "no_id_200"):
+            return httpx.Response(200, content=b"<html>ok</html>")
+        return httpx.Response(200, json={"success": True})
+
     async def _send(
         self, request: httpx.Request, version: str, number_id: str
     ) -> httpx.Response:
@@ -258,6 +317,15 @@ class FakeGraph:
 
 # These kinds record the send first and fail after it; the others fail before it.
 _AFTER = frozenset({"timeout_after", "reset", "unreadable_200", "no_id_200"})
+
+
+def _is_typing(request: httpx.Request) -> bool:
+    """A body with a `status` is Meta's typing call, whatever a message's text says."""
+    try:
+        body = json.loads(request.content)
+    except ValueError:
+        return False
+    return isinstance(body, dict) and "status" in body
 
 
 def _error(
