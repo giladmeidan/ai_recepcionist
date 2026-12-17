@@ -221,6 +221,9 @@ test("שיחות: a paused chat first and marked, a reply and its status, giving
   addMember(id, emailOf("conversationsview"), "viewer");
   await viewer.goto(url);
   await expect(rowsOf(viewer)).toHaveCount(2);
+  // No chat opens by itself (T327): the viewer opens one.
+  await rowsOf(viewer).first().click();
+  await expect(viewer).toHaveURL(/[?&]chat=[0-9a-f-]{36}$/);
   await expect(viewer.locator("main")).toContainText(c("viewerOnly"));
   await expect(viewer.getByLabel(c("reply.label"))).toHaveCount(0);
   await expect(viewer.locator("main form")).toHaveCount(0);
