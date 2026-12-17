@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { expect, test } from "@playwright/test";
+import { expect, test, type APIResponse } from "@playwright/test";
 import { en, he } from "./support/messages";
 import { webUrl } from "./support/ports";
 
@@ -99,16 +99,44 @@ test("urls: a page that checks the session is rendered per request, so the check
 // from `next.config.ts`, so they are on the proxy's rewrite, `next` and redirect and on its 404s.
 const NO_FRAMING = ["frame-ancestors 'none'", "DENY"] as const;
 
-for (const path of ["/sign-in", "/en/sign-in", "/he/sign-in", "/en/sign-in%20", "/en/x.json"]) {
+// Next's own 308s (`/en//sign-in`, `/en/sign-in/`, `/api/x/`) return before the header routes and carry
+// neither header; their targets do, and a framed navigation follows them, so they are not listed here.
+// The paths cover each way out of the proxy and of Next: rewrite (`/sign-in`), `next`, redirect (`/he/...`),
+// the malformed rewrite, the static-file early return, the callback branch, an unknown page and an API path.
+const FRAMING_PATHS = [
+  "/sign-in",
+  "/en/sign-in",
+  "/he/sign-in",
+  "/en/sign-in%20",
+  "/en/x.json",
+  "/nothing",
+  "/auth/recovery",
+  "/api/x",
+];
+
+async function expectNoFraming(response: APIResponse) {
+  const headers = response.headersArray();
+  const values = (name: string) =>
+    headers.filter((h) => h.name.toLowerCase() === name).map((h) => h.value);
+  expect(values("content-security-policy")).toEqual([NO_FRAMING[0]]);
+  expect(values("x-frame-options")).toEqual([NO_FRAMING[1]]);
+}
+
+for (const path of FRAMING_PATHS) {
   test(`urls: ${path} cannot be framed by another site`, async ({ request }) => {
-    const response = await request.get(`${webUrl}${path}`, { maxRedirects: 0 });
-    const headers = response.headersArray();
-    const values = (name: string) =>
-      headers.filter((h) => h.name.toLowerCase() === name).map((h) => h.value);
-    expect(values("content-security-policy")).toEqual([NO_FRAMING[0]]);
-    expect(values("x-frame-options")).toEqual([NO_FRAMING[1]]);
+    await expectNoFraming(await request.get(`${webUrl}${path}`, { maxRedirects: 0 }));
   });
 }
+
+// A real build asset, outside the proxy: the script `src` is read from the sign-in page.
+test("urls: a /_next/static file cannot be framed by another site", async ({ request }) => {
+  const html = await (await request.get(`${webUrl}/sign-in`, { maxRedirects: 0 })).text();
+  const src = /<script[^>]+src="(\/_next\/static\/[^"]+\.js)"/.exec(html)?.[1];
+  expect(src).toBeDefined();
+  const response = await request.get(`${webUrl}${src}`, { maxRedirects: 0 });
+  expect(response.status()).toBe(200);
+  await expectNoFraming(response);
+});
 
 // A page on another origin that frames ours. It is served by a small server of its own on a free loopback
 // port (another origin, though not another host): `page.route` would do too, but Chromium's local network
