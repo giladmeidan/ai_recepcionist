@@ -88,6 +88,7 @@ migration slot from a phase task without the owner's word.
 |---|---|---|---|---|---|---|
 | T228 | "הגדרות המזכירה" is the screen's name in the sidebar, links and page title; a signed-in owner on `/` lands on the businesses list | full (the redirect reads the session) | `ui` `security` | — | `apps/web`, `tests` | todo: not started, the owner said not now (2026-12-11) |
 | T236 | Setup Agent v2: a partial hours change completes from the Brain ("בחמישי סוגרים ב-17:00" moves only the closing time; "שישי בדיוק כמו חמישי" copies Thursday), and a value the Brain already holds is not dropped as window-only (T229 checks 11–12; owner's Q1, 2026-12-13) | full | `ai` `security` | T235 | `apps/api` (onboarding, proposals: `suggest.stated_fields`), `packages/eval-datasets`, `tests`, docs | todo |
+| T329 | Each card on "חיבורים" shows its connector's official logo (Google Calendar, WhatsApp) at the start of its heading, from the official brand packs, unchanged | fast | `ui` | — | `apps/web` (integrations cards, `public/`), `docs/references`, `tasks` | building |
 
 Setup Agent v2 (owner, 2026-12-12): Phase 0 audit `docs/plan/setup-agent-v2-audit.md` (lands with T229). T229 (benchmark, baseline `docs/plan/setup-agent-v2-baseline.md`), T230 (spend cap) and T231 (design `docs/plan/setup-agent-v2-design.md`, ADR-035 Proposed) done; its build rows V1–V7 (design §16) replace the audit's T4–T9; the owner approved them on 2026-12-12. V1 is T233 (done, #140); V2 is T234 (done, #142); V3 is T235 (done, #143); V4 is T237 (done, #144); T236 is V3's follow-up (owner's Q1).
 
