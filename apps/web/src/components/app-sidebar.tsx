@@ -156,6 +156,10 @@ export function AppSidebar({
           className={cn(
             "flex flex-col gap-5 px-3 py-4 md:flex-1 md:px-3.5 md:py-5",
             "max-md:absolute max-md:inset-x-0 max-md:top-full max-md:z-dropdown max-md:border-y max-md:bg-card max-md:shadow-md",
+            // T309 review E1: with ten pages the panel is taller than a phone. It scrolls on its own and
+            // leaves a strip of the scrim below it (the bar is at most 150 px, so 12rem is enough), so a press
+            // outside it can always close the menu and every item stays reachable.
+            "max-md:max-h-[calc(100dvh-12rem)] max-md:overflow-y-auto max-md:overscroll-contain",
             !open && "max-md:hidden",
           )}
         >
