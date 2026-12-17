@@ -210,6 +210,63 @@ Verdict: changes needed (U1; U2 and U3 are the ones worth the builder's time amo
 
 ## Verification — written by `verifier`
 
+Head 72c448e, PR #169, CI run 50102091898. No Docker here: nothing was run locally; every result below is read from CI's job logs (`gh api .../actions/jobs/<id>/logs`) and from reading the tests. **Result: 17 passed, 1 failed (17, and with it 18), 1 unverified (19).** CI's `verify` check is red because the `e2e` leg is red; the other nine legs and GitGuardian are green.
+
+| Leg | Result | Line |
+|---|---|---|
+| checks | pass | `contract-check: in sync (openapi.json, src/schema.ts)`; `apps/web test: Test Files 169 passed, Tests 4958 passed`; `packages/ui ... 279 passed`; ruff, eslint, prettier, mypy, tsc steps ran, no error |
+| integration-receptionist | pass | `Applying migration 20261217140000_contact_blocks.sql...`; `test_whatsapp_blocks.py ..................` (18); `test_whatsapp_staff_delivery.py` 17, `test_whatsapp_webhook.py` 26; `591 passed, 3 skipped` |
+| integration-rest | pass | `test_contact_block_routes.py .......................` (23); `test_contact_blocks.py .....` (5); `test_conversations_inbox.py` 26 dots; `1687 passed, 1 skipped` |
+| isolation-matrix | pass | `1144 passed in 72.90s` |
+| isolation-rest | pass | `830 passed in 43.37s` |
+| integration-sources, -setup, -worker, -timeouts | pass | success (`test_job_role.py` runs in a worker/timeouts leg) |
+| e2e | **FAIL** | `1 failed, 5 skipped, 107 passed`; `conversations-block.spec.ts:47` |
+
+### Per criterion
+
+| # | Result | Proof (test, then the leg line) |
+|---|---|---|
+| 1 table, grants, policies, no trigger, self-check | pass | `test_contact_blocks.py` (catalog read) in integration-rest; `test_schema_self_check.py` pins in isolation-rest `830 passed` |
+| 2 block/unblock twice, two rows, four audits, detail | pass | `test_block_unblock_block_unblock_keeps_two_periods_four_events_and_the_detail` (integration-rest 23 dots) |
+| 3 database refusals (closed row, columns, delete, wrong user/time, second open, job and api roles) | pass | matrix `test_only_an_owner_or_an_administrator_blocks_or_unblocks_a_contact` and `test_job_isolation.py`; isolation-matrix `1144 passed` |
+| 4 repeat is 200 `repeat: true`, no row, no audit | pass | `test_a_repeat_of_either_is_200_repeat_and_writes_nothing`; also `test_two_blocks_at_once_...` |
+| 5 roles 403, other business/non-member/non-WhatsApp 404, unknown reason 422 | pass | `test_an_operator_and_a_viewer_may_neither_...`, `test_another_business_a_stranger_and_a_chat_that_is_not_whatsapp_are_404`, `test_an_unknown_reason_or_a_stray_field_is_422_...`, matrix for the database half |
+| 6 text, tap, voice, picture stored, no job, no model/tool/event/outbound | pass | `test_a_blocked_contacts_messages_are_stored_and_wake_no_job_and_b_is_answered`, `test_a_job_that_runs_for_a_blocked_contact_asks_nothing_and_sends_nothing` (integration-receptionist, 18 dots) |
+| 7 queued then blocked, T320 wait, staff reply failed `contact_blocked_at_send` | pass | `test_a_throttle_wait_is_no_wait_...`, `test_a_staff_reply_written_before_the_block_is_not_sent_and_says_so`, `test_recover_sends_...` |
+| 8 after unblock answered once, sources exclude held; retry and recover | pass | `test_after_an_unblock_only_her_next_message_is_answered_and_once`, `test_a_second_block_and_unblock_hold_what_came_between_too`, `test_a_message_held_while_an_unblock_waits_is_never_answered_late` |
+| 9 race both orders, running turn sends its one reply | pass | `test_a_message_racing_a_block_is_held_in_either_order_never_answered`, `test_a_message_racing_the_block_route_...`, `test_a_turn_running_when_the_route_blocks_sends_its_one_reply` |
+| 10 paused chat plus 60 messages; limit-stopped flood | pass | `test_sixty_messages_to_a_paused_chat_after_a_block_add_no_turn_or_event`, `test_a_contact_a_limit_stopped_gets_no_new_record_from_a_flood_after_a_block` |
+| 11 cross-tenant: same BSUID in B answered; B reads/changes none of A's; REGISTRY and job matrix | pass | `test_a_blocked_contacts_messages_..._and_b_is_answered`, `test_another_businesss_blocks_are_not_read`, matrix and job isolation (isolation-matrix 1144, isolation-rest 830) |
+| 12 reply and take-over 409 `contact_blocked`, resume works | pass | `test_reply_and_take_over_on_a_blocked_chat_are_409_and_resume_still_works`, `test_a_reply_key_already_stored_is_still_that_reply_when_blocked` |
+| 13 filter `blocked`, Q2 exclusions, detail block/history/held, bounded | pass | `test_the_blocked_filter_and_what_q2_leaves_out_of_the_others`, `test_the_detail_holds_...`, `test_the_lists_in_the_detail_are_bounded_by_the_detail_limit`, `test_blocking_one_contact_leaves_another_...` |
+| 14 S3: operator/viewer WhatsApp handoff refused, owner/admin/job allowed, playground kept, T309 handoffs pass | pass | the matrix test above (WhatsApp and playground chats), `test_whatsapp_pause.py` / `test_whatsapp_protection.py` (receptionist leg, green) |
+| 15 no text, phone or BSUID in audit or logs | pass | `test_the_outcome_counts_held_messages_and_nothing_else_of_them`, the `caplog` cases in `test_whatsapp_blocks.py`, audit assertions in the route file |
+| 16 web vitest (dialog, badge, filter, history, held, he/en, viewer sees no control) | pass | checks leg: `apps/web test: 169 files, 4958 passed` (screen test markup assertions at `conversations-screen.test.tsx` 801, 841, 879, 984 read) |
+| 17 e2e spec, 1440 and 375 | **FAIL** | see below |
+| 18 contract-check, all ten legs and e2e green | **FAIL** | `contract-check: in sync` passes, nine legs pass, e2e red, `verify` conclusion `failure` (`The gate matrix finished as 'failure'`) |
+| 19 owner local run | **unverified** | the owner's own `make start` / `make whatsapp-sim` run; no evidence in `tasks/evidence/T321/`; not run here |
+
+### The failure (criterion 17 and 18)
+
+`tests/e2e/conversations-block.spec.ts:243`, after the unblock and the reload at 1440 px and the history fold click:
+
+```
+Locator:  locator('[data-block-control="open"]')
+Expected: visible
+Received: hidden
+14 x locator resolved to <div data-block-control="open" class="flex flex-col gap-2">...</div>
+```
+
+Cause read from the code, not run: `conversations-details.tsx:260-264` gives the "customer" fold `open={detail.blocked}`, so once she is unblocked and the page is reloaded the fold is collapsed and the block button inside it is hidden. The spec opens the history fold but never the customer fold before asserting the control is visible. Everything the spec checked before line 243 passed (the question, the block with a reason, the badge and "חסומים", held messages, nothing sent, the viewer, the 375 px dialogs and the focus returns, the unblock, the empty "חסומים" tab, the history period). The lines after 243 (her next message answered once, the held two not answered late, the second customer) did not run in CI, so the e2e half of criteria 8 and 17 is unseen. It looks like a spec bug (the assertion needs to open the customer fold first, or assert after expanding it); if the product wants the control visible when the chat is not blocked, it is a screen bug instead. The builder decides; I did not fix it.
+
+### Not verified, and notes
+
+- Criterion 19: not run, owner's local run. No `tasks/evidence/T321/`.
+- E2E screenshots at 1440 and 375: the run uploaded no artifacts (`gh api .../runs/50102091898/artifacts` is empty), so I saw none and could not check the no-sideways-scroll result by eye; the spec's own `noSidewaysScroll` assertions at 375 passed before the failing line.
+- Local checks (`make imports`, lint, typecheck) were not repeated here; CI's `checks` leg ran them green.
+- Extras a user would do, covered by tests I read rather than watched: a double-click (`test_two_blocks_at_once_...`) and a reply retried with a stored key while blocked (`test_a_reply_key_already_stored_...`): both pass in CI.
+- Definition of done: tests green except e2e; contract in sync; no-PII in audit and logs shown (15); screen evidence (screenshots) and the owner's run (19) are not met; CI `verify` is not green.
+
 ---
 
 ## Outcome — written by the orchestrator
