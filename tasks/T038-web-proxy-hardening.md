@@ -256,6 +256,11 @@ Result: 9 pass, AC10 partly (local stages pass, CI pending), 0 failed. Definitio
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #168. No page can be framed (CSP `frame-ancestors 'none'` + `X-Frame-Options: DENY` from `next.config.ts`);
+  the proxy's own 404s take next-intl's language for `/%65n/`, `/EN/` spellings; dot segments pinned (owner Q1 A); the
+  language switch drops an unsafe `next` (Q2). Review: 0 blockers/majors, 5 minors fixed. Verifier: AC1-9 pass.
+- Proposed board Done row: `| T038 | No page can be framed; odd URL spellings get the 404 in the right language; the language switch drops an unsafe next | 2026-12-17, pull request #168 |`
+- Proposed `BEFORE_PILOT.md`: remove the T038 entry (all three parts done); nothing added.
+- Proposed `HANDOFF.md` line: "T038 merged: framing headers on every web response from `next.config.ts` (Next's own 308s excepted; their targets have them)."
+- Proposed `docs/process/gotchas.md` line: "Framing headers live in `next.config.ts` `headers()`; Next's own internal 308s (repeated or trailing slash, `/api/x/`) carry none, their targets do."
+- Not verified here (no Docker): `make verify`, `make e2e`, `make imports`; CI's legs prove them.
