@@ -5,7 +5,7 @@
 // Escape (its `cancel` is prevented; the handler is not reachable without a DOM).
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ConfirmDialog, Dialog } from "./dialog";
+import { ConfirmDialog, Dialog, ownEvent } from "./dialog";
 
 const noop = () => {};
 const classes = (tag: string) => /class="([^"]*)"/.exec(tag)![1]!.split(" ");
@@ -115,5 +115,16 @@ describe("ConfirmDialog", () => {
   it("while the action runs the dialog can hold the focus its disabled buttons lose, and not otherwise", () => {
     expect(/^<dialog [^>]*>/.exec(render("destructive", true))![0]).toContain('tabindex="-1"');
     expect(/^<dialog [^>]*>/.exec(render("destructive"))![0]).not.toContain("tabindex");
+  });
+});
+
+// T321: a dialog opened from inside another (the block question inside "פרטי שיחה") closed the one under it: React hands the
+// `close` of the inner dialog to the `onClose` of the outer one too. Only an event of the dialog's own element counts.
+describe("a dialog inside a dialog", () => {
+  const outer = {};
+  const inner = {};
+  it("hears its own close and cancel, and not the one of a dialog in its tree", () => {
+    expect(ownEvent({ target: outer, currentTarget: outer })).toBe(true);
+    expect(ownEvent({ target: inner, currentTarget: outer })).toBe(false);
   });
 });
