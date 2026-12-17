@@ -210,7 +210,7 @@ Verdict: changes needed (U1; U2 and U3 are the ones worth the builder's time amo
 
 ## Verification — written by `verifier`
 
-Head 72c448e, PR #169, CI run 50102091898. No Docker here: nothing was run locally; every result below is read from CI's job logs (`gh api .../actions/jobs/<id>/logs`) and from reading the tests. **Result: 17 passed, 1 failed (17, and with it 18), 1 unverified (19).** CI's `verify` check is red because the `e2e` leg is red; the other nine legs and GitGuardian are green.
+Head 513b380 (re-check; first pass was on 72c448e, run 50102091898, where `e2e` failed at `conversations-block.spec.ts:243`), PR #169, CI run 50104103378. No Docker here: nothing was run locally; every result below is read from CI's job logs (`gh api .../actions/jobs/<id>/logs`) and from reading the tests. **Result on 513b380: 18 passed, 0 failed, 1 unverified (19).** `verify` and all ten gate legs are green (`verify` success, `e2e` success: `108 passed, 5 skipped`, the block spec among them). The tables below keep the first pass's leg numbers; the e2e and verify rows are superseded by the re-check section.
 
 | Leg | Result | Line |
 |---|---|---|
@@ -242,11 +242,11 @@ Head 72c448e, PR #169, CI run 50102091898. No Docker here: nothing was run local
 | 14 S3: operator/viewer WhatsApp handoff refused, owner/admin/job allowed, playground kept, T309 handoffs pass | pass | the matrix test above (WhatsApp and playground chats), `test_whatsapp_pause.py` / `test_whatsapp_protection.py` (receptionist leg, green) |
 | 15 no text, phone or BSUID in audit or logs | pass | `test_the_outcome_counts_held_messages_and_nothing_else_of_them`, the `caplog` cases in `test_whatsapp_blocks.py`, audit assertions in the route file |
 | 16 web vitest (dialog, badge, filter, history, held, he/en, viewer sees no control) | pass | checks leg: `apps/web test: 169 files, 4958 passed` (screen test markup assertions at `conversations-screen.test.tsx` 801, 841, 879, 984 read) |
-| 17 e2e spec, 1440 and 375 | **FAIL** | see below |
-| 18 contract-check, all ten legs and e2e green | **FAIL** | `contract-check: in sync` passes, nine legs pass, e2e red, `verify` conclusion `failure` (`The gate matrix finished as 'failure'`) |
+| 17 e2e spec, 1440 and 375 | pass (513b380) | `conversations-block.spec.ts` ran to its end: the spec fix (513b380) opens the customer fold before asserting the control; the rest (next message answered once, held not answered late, English at 375 with `noSidewaysScroll`) ran; e2e leg `108 passed, 5 skipped`, no failure |
+| 18 contract-check, all ten legs and e2e green | pass (513b380) | `verify` success, every gate leg success; first-pass evidence: | `contract-check: in sync` passes, nine legs pass, e2e red, `verify` conclusion `failure` (`The gate matrix finished as 'failure'`) |
 | 19 owner local run | **unverified** | the owner's own `make start` / `make whatsapp-sim` run; no evidence in `tasks/evidence/T321/`; not run here |
 
-### The failure (criterion 17 and 18)
+### The first-pass failure (fixed in 513b380)
 
 `tests/e2e/conversations-block.spec.ts:243`, after the unblock and the reload at 1440 px and the history fold click:
 
@@ -262,10 +262,11 @@ Cause read from the code, not run: `conversations-details.tsx:260-264` gives the
 ### Not verified, and notes
 
 - Criterion 19: not run, owner's local run. No `tasks/evidence/T321/`.
-- E2E screenshots at 1440 and 375: the run uploaded no artifacts (`gh api .../runs/50102091898/artifacts` is empty), so I saw none and could not check the no-sideways-scroll result by eye; the spec's own `noSidewaysScroll` assertions at 375 passed before the failing line.
+- Re-check on 513b380: the run again uploaded no artifacts (listing empty), so still no screenshots seen. The e2e half of criterion 8 (answered once, held two not answered late: `outbound` equals `beforeNext + perAnswer`, two `held` entries remain) is asserted in the spec lines after 243 and passed in the green leg. The only change between 72c448e and 513b380 is that spec edit (`git diff --stat`: 1 file, `tests/e2e/conversations-block.spec.ts`).
+- First pass, E2E screenshots at 1440 and 375: the run uploaded no artifacts (`gh api .../runs/50102091898/artifacts` is empty), so I saw none and could not check the no-sideways-scroll result by eye; the spec's own `noSidewaysScroll` assertions at 375 passed before the failing line.
 - Local checks (`make imports`, lint, typecheck) were not repeated here; CI's `checks` leg ran them green.
 - Extras a user would do, covered by tests I read rather than watched: a double-click (`test_two_blocks_at_once_...`) and a reply retried with a stored key while blocked (`test_a_reply_key_already_stored_...`): both pass in CI.
-- Definition of done: tests green except e2e; contract in sync; no-PII in audit and logs shown (15); screen evidence (screenshots) and the owner's run (19) are not met; CI `verify` is not green.
+- Definition of done: tests and `verify` green on 513b380; contract in sync; no-PII shown (15); not met: screenshots (CI uploaded none) and the owner's run (19).
 
 ---
 
