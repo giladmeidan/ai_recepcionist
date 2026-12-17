@@ -111,6 +111,18 @@ def normalize_phone(written: str) -> str | None:
     return _to_e164(digits, plus)
 
 
+def display_phone(e164: str) -> str:
+    """A stored E.164 number as the owner dials it (T328): an Israeli 9-digit national
+    number as `0NN-NNN-NNNN`, an 8-digit one as `0N-NNN-NNNN`, any other as stored."""
+    if e164.startswith("+" + _ISRAEL):
+        national = e164[len(_ISRAEL) + 1 :]
+        if _ISRAELI_NATIONAL.fullmatch(national):
+            if len(national) == 9:
+                return f"0{national[:2]}-{national[2:5]}-{national[5:]}"
+            return f"0{national[0]}-{national[1:4]}-{national[4:]}"
+    return e164
+
+
 def _to_e164(digits: str, plus: bool) -> str | None:
     if plus:
         international = digits

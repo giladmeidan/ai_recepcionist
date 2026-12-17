@@ -42,6 +42,7 @@ import httpx
 from pydantic import SecretStr
 
 from aibos_api.modules.integrations.calendar_port import (
+    MAX_DESCRIPTION_CHARS,
     MAX_SUMMARY_CHARS,
     BusyInterval,
     CalendarCapabilities,
@@ -211,24 +212,34 @@ class GoogleCalendar:
         return sorted(found, key=lambda item: (item.start, item.end))
 
     async def create_event(
-        self, *, event_id: str, start: datetime, end: datetime, summary: str
+        self,
+        *,
+        event_id: str,
+        start: datetime,
+        end: datetime,
+        summary: str,
+        description: str | None = None,
     ) -> CalendarEvent:
-        if not valid_event_id(event_id) or len(summary) > MAX_SUMMARY_CHARS:
+        if (
+            not valid_event_id(event_id)
+            or len(summary) > MAX_SUMMARY_CHARS
+            or len(description or "") > MAX_DESCRIPTION_CHARS
+        ):
             raise CalendarError(CalendarCode.BAD_REQUEST)
         _require_range(start, end)
+        body: dict[str, Any] = {
+            "id": event_id,
+            "summary": summary,
+            "start": {"dateTime": self._rfc3339(start), "timeZone": self._zone_name},
+            "end": {"dateTime": self._rfc3339(end), "timeZone": self._zone_name},
+        }
+        if description:  # absent, never "": an empty field would blank an edit
+            body["description"] = description
         answer = await self._send(
             "POST",
             f"{CALENDAR_API}/calendars/{CALENDAR_ID}/events",
             params={"sendUpdates": "none"},
-            json={
-                "id": event_id,
-                "summary": summary,
-                "start": {
-                    "dateTime": self._rfc3339(start),
-                    "timeZone": self._zone_name,
-                },
-                "end": {"dateTime": self._rfc3339(end), "timeZone": self._zone_name},
-            },
+            json=body,
         )
         if answer.status_code == 409:
             raise CalendarError(CalendarCode.DUPLICATE_ID)
@@ -375,8 +386,13 @@ def _event(body: Any) -> CalendarEvent | None:
     event_id = _get(body, "id")
     start, end = _moment(_get(body, "start")), _moment(_get(body, "end"))
     summary = _get(body, "summary")
+    description = _get(body, "description")
     if not isinstance(event_id, str) or start is None or end is None:
         return None
     return CalendarEvent(
-        event_id, start, end, summary if isinstance(summary, str) else ""
+        event_id,
+        start,
+        end,
+        summary if isinstance(summary, str) else "",
+        description if isinstance(description, str) else "",
     )
