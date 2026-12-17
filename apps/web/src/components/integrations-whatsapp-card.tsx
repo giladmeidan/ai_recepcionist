@@ -83,6 +83,12 @@ function Hidden({ businessId }: { businessId: string }) {
   );
 }
 
+// An answer takes the focus, so a keyboard or screen-reader user lands on it and a phone user's view follows it (the
+// button that was pressed is disabled while the action runs, and on a success its form is gone). A disconnect has its
+// own place for it, the card's heading: its button is gone too.
+export const takesFocus = (said: WhatsappActionState) =>
+  said.status !== "idle" && said.status !== "disconnected";
+
 // What the last connect, check or disconnect came to: a success is a status (polite), a failure an alert (read at
 // once). Both regions are always in the page, empty until filled, so a screen reader announces the message.
 export function WhatsappResult({ said }: { said: WhatsappActionState }) {
@@ -104,6 +110,7 @@ export function WhatsappResult({ said }: { said: WhatsappActionState }) {
   const region = (role: "status" | "alert", shown: boolean) => (
     <p
       role={role}
+      tabIndex={shown ? -1 : undefined}
       className={shown ? (bad ? "text-sm text-destructive" : "text-sm") : "sr-only"}
       data-result={shown ? (said.status === "connect" ? said.outcome : said.status) : undefined}
     >
@@ -139,8 +146,11 @@ export function WhatsappCard({
   const [checked, checkAction, checking] = useActionState(check, START);
   const [gone, disconnectAction, disconnecting] = useActionState(disconnect, START);
   const [asking, setAsking] = useState(false);
+  // "החלפת אסימון": a connected number can be given a new token without being disconnected first.
+  const [replacing, setReplacing] = useState(false);
   const [numberId, setNumberId] = useState(card?.phone_number_id ?? "");
   const heading = useRef<HTMLHeadingElement>(null);
+  const result = useRef<HTMLDivElement>(null);
 
   // An answer of the disconnect closes the dialog; the result is said under the buttons.
   const [answered, setAnswered] = useState(gone);
@@ -156,10 +166,19 @@ export function WhatsappCard({
     setSaid(connected !== seen.connected ? connected : checked !== seen.checked ? checked : gone);
   }
 
-  // After a disconnect the button that had the focus is gone: the focus goes to the card's heading.
+  // A token that was replaced closes its form.
+  const [replaced, setReplaced] = useState(connected);
+  if (replaced !== connected) {
+    setReplaced(connected);
+    if (connected.status === "connect" && connected.outcome === "reconnected") setReplacing(false);
+  }
+
+  // After a disconnect the button that had the focus is gone: the focus goes to the card's heading. Any other answer
+  // takes the focus itself.
   useEffect(() => {
-    if (gone.status === "disconnected") heading.current?.focus();
-  }, [gone]);
+    if (said.status === "disconnected") heading.current?.focus();
+    else if (takesFocus(said)) result.current?.querySelector<HTMLElement>("[data-result]")?.focus();
+  }, [said]);
 
   const state: State = card === null ? (configured ? "not_connected" : "not_set_up") : card.status;
   const when = (iso: string) =>
@@ -169,13 +188,22 @@ export function WhatsappCard({
   const available = state === "connected" && configured;
   const stateText = !configured
     ? t("stateText.not_set_up")
-    : state === "connected"
-      ? null
-      : state === "not_connected" && !manage
-        ? t("stateText.not_connected_read")
-        : t(`stateText.${state}`);
-  // The form: a number not connected yet, or one that needs a new token. Not where connecting cannot work.
-  const form = manage && configured && (state === "not_connected" || state === "needs_reconnect");
+    : state === "not_connected" && !manage
+      ? t("stateText.not_connected_read")
+      : t(`stateText.${state}`);
+  // The form: a number not connected yet, or one that needs a new token, or a connected one whose token the owner
+  // chose to replace. Not where connecting cannot work. On a number that exists its id is fixed.
+  const form =
+    manage &&
+    configured &&
+    (state === "not_connected" ||
+      state === "needs_reconnect" ||
+      (state === "connected" && replacing));
+  const fixed = card !== null;
+  // The actions under the form: only what there is to press.
+  const canCheck = manage && available;
+  const canReplace = manage && available;
+  const canDisconnect = manage && card !== null;
 
   const pill = {
     connected: (
@@ -205,11 +233,11 @@ export function WhatsappCard({
           </h2>
           {card !== null && (
             // The name Meta shows for the number, then the number; the number reads left to right inside the page.
-            <p className="flex flex-wrap gap-x-1 text-small text-muted-foreground" data-number>
+            // On two lines (no separator to be left dangling when they do not fit one).
+            <p className="flex flex-col text-small text-muted-foreground" data-number>
               {card.verified_name ? (
                 <span className="min-w-0 break-words">{card.verified_name}</span>
               ) : null}
-              {card.verified_name && shown ? <span aria-hidden="true">·</span> : null}
               {shown ? (
                 <bdi dir="ltr" className="whitespace-nowrap">
                   {shown}
@@ -268,10 +296,14 @@ export function WhatsappCard({
 
       {card !== null && (
         <dl className="grid gap-1 text-small text-muted-foreground sm:grid-cols-[auto_1fr] sm:gap-x-3">
-          <dt>{t("numberId")}</dt>
-          <dd className="text-foreground">
-            <bdi dir="ltr">{card.phone_number_id}</bdi>
-          </dd>
+          {!form && (
+            <>
+              <dt>{t("numberId")}</dt>
+              <dd className="text-foreground">
+                <bdi dir="ltr">{card.phone_number_id}</bdi>
+              </dd>
+            </>
+          )}
           <dt>{t("lastCheck")}</dt>
           <dd className="text-foreground" data-last-check>
             {card.last_checked_at
@@ -285,7 +317,7 @@ export function WhatsappCard({
       )}
 
       {form && (
-        <form action={connectAction} className="flex flex-col gap-3" autoComplete="off">
+        <form action={connectAction} className="flex flex-col gap-3" autoComplete="off" noValidate>
           <Hidden businessId={businessId} />
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="whatsapp-number-id">{t("form.numberId")}</Label>
@@ -298,12 +330,16 @@ export function WhatsappCard({
               required
               maxLength={32}
               pattern="[0-9]{1,32}"
-              value={numberId}
+              value={card !== null ? card.phone_number_id : numberId}
               onChange={(event) => setNumberId(event.target.value)}
+              // A number that exists is reconnected as it is: another number is a disconnect and a new connect.
+              readOnly={fixed}
               disabled={busy}
               aria-describedby="whatsapp-number-id-hint"
             />
-            <FieldHint id="whatsapp-number-id-hint">{t("form.numberIdHint")}</FieldHint>
+            <FieldHint id="whatsapp-number-id-hint">
+              {t(fixed ? "form.numberIdFixed" : "form.numberIdHint")}
+            </FieldHint>
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="whatsapp-token">{t("form.token")}</Label>
@@ -322,38 +358,69 @@ export function WhatsappCard({
             />
             <FieldHint id="whatsapp-token-hint">{t("form.tokenHint")}</FieldHint>
           </div>
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" variant="primary" loading={connecting} disabled={busy}>
-              {t(state === "needs_reconnect" ? "reconnect" : "connect")}
+              {t(state === "not_connected" ? "connect" : "reconnect")}
             </Button>
+            {state === "connected" && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setReplacing(false)}
+              >
+                {t("dialog.cancel")}
+              </Button>
+            )}
           </div>
         </form>
       )}
 
+      {/* The answer, right under the form's button (or the buttons' row when there is no form), where the owner is looking. */}
+      <div ref={result} className="flex flex-col gap-1">
+        <WhatsappResult said={said} />
+      </div>
+
       {manage ? (
-        <div className="flex flex-wrap items-center gap-2">
-          {available && (
-            <form action={checkAction}>
-              <Hidden businessId={businessId} />
-              <Button type="submit" variant="secondary" loading={checking} disabled={busy}>
-                <RefreshIcon />
-                {t("check")}
+        (canCheck || canReplace || canDisconnect) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {canCheck && (
+              <form action={checkAction}>
+                <Hidden businessId={businessId} />
+                <Button type="submit" variant="secondary" loading={checking} disabled={busy}>
+                  <RefreshIcon />
+                  {t("check")}
+                </Button>
+              </form>
+            )}
+            {canReplace && !replacing && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                aria-expanded={false}
+                onClick={() => setReplacing(true)}
+              >
+                {t("replaceToken")}
               </Button>
-            </form>
-          )}
-          {card !== null && (
-            <Button type="button" variant="outline" disabled={busy} onClick={() => setAsking(true)}>
-              {t("disconnect")}
-            </Button>
-          )}
-        </div>
+            )}
+            {canDisconnect && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setAsking(true)}
+              >
+                {t("disconnect")}
+              </Button>
+            )}
+          </div>
+        )
       ) : (
         <p className="text-small text-muted-foreground" data-read-only>
           {t("readOnly")}
         </p>
       )}
-
-      <WhatsappResult said={said} />
 
       <ConfirmDialog
         open={asking}

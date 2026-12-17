@@ -22,11 +22,12 @@ CONNECT (`connect`) refuses with a code and writes nothing (`ConnectRefused`):
 `number_not_found` (100, or another id), `unavailable` (Meta did not answer or answered
 what cannot be read), `second_number` (this business already has another active real
 number: checked before Meta is asked, and by the database's partial unique index when
-two connects race) and `number_taken` (another business holds this account id: the
-database's unique index on the provider and the account id, which also keeps a number
-another business disconnected). The same number again, with a new token, is a RECONNECT:
-the sealed row is replaced and the card columns refreshed. The same number after
-"ניתוק" (a `disabled` row of this business) is made `active` again; no second row.
+two connects race) and `number_taken` (another business has this account id ACTIVE: the
+database's partial unique index on the provider and the account id; a number another
+business disconnected is free, and Meta's proof is still needed). The same number
+again, with a new token, is a RECONNECT: the sealed row is replaced and the card
+columns refreshed. The same number after "ניתוק" (a `disabled` row of this business) is
+made `active` again; no second row.
 
 CHECK (`check`) reads the number again with the stored token and stores what it found,
 with the time: `ok` (the card columns are refreshed), `token_refused`,

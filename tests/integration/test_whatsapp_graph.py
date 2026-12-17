@@ -39,8 +39,11 @@ from aibos_api.modules.channels import (
     PayloadBuilder,
     open_whatsapp_token,
 )
+from aibos_api.modules.channels import turn as turn_module
 from aibos_api.modules.channels.door import DatabaseDoor
 from aibos_api.modules.channels.fake_graph import FakeGraph
+from aibos_api.modules.channels.jobs import RECOVER_AFTER_SECONDS
+from aibos_api.modules.channels.outbox import SendReport
 from aibos_workers import whatsapp
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -53,7 +56,7 @@ from tests.integration.test_conversations_inbox import (  # noqa: F401 - fixture
     api,
     close_window,
 )
-from tests.integration.test_whatsapp_pause import handed_off
+from tests.integration.test_whatsapp_pause import age_all, handed_off
 from tests.integration.test_whatsapp_turn import (  # noqa: F401 - fixtures
     USER_ID,
     VERIFIED_PHONE,
@@ -208,6 +211,33 @@ async def test_the_reply_goes_through_graph_with_that_connections_token_and_phon
     assert delivery_of(chat) == [f"1.1:sent::{one.message_id}"]
     assert worker.opened == 1  # opened for the one send, under the job principal
     assert TOKEN not in caplog.text
+
+
+async def test_a_recovered_reply_goes_to_the_verified_phone_too(
+    chat: Chat, worker: Worker, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Q2: `recover` is the third place the destination is built: the process died
+    after the ending was stored and before it was sent; the next job sends it to the
+    phone."""
+    chat.inbound("שלום")
+    chat.model.queue.append(said("שלום! איך אפשר לעזור?", outcome="answered"))
+    real = turn_module.deliver_turn
+
+    async def lost(*args: Any, **kwargs: Any) -> SendReport:
+        return SendReport()  # the process died here
+
+    monkeypatch.setattr(turn_module, "deliver_turn", lost)
+    await worker.run()
+    assert graph.sent == [] and delivery_of(chat) == []
+
+    monkeypatch.setattr(turn_module, "deliver_turn", real)
+    age_all(chat, RECOVER_AFTER_SECONDS + 5)
+    await worker.run()
+
+    (one,) = graph.sent
+    assert (one.to, one.recipient) == (VERIFIED_PHONE, None)
+    assert one.body["text"] == {"body": "שלום! איך אפשר לעזור?"}
+    assert delivery_of(chat) == [f"1.1:sent::{one.message_id}"]
 
 
 async def test_a_contact_with_no_verified_phone_is_sent_to_as_its_business_scoped_id(

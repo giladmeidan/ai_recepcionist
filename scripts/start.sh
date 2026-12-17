@@ -131,8 +131,14 @@ worker_pid=$!
 
 # T318 step 6: the listener the tunnel reaches. The same application, wrapped so that it answers only the WhatsApp webhook
 # (the handshake and the messages) and 404 to every other path; it is the only thing `make whatsapp-tunnel` points at.
+# It is the one process the internet can reach and the webhook needs none of these three, so they are blanked on its
+# command line (the environment wins over `.env`): a flaw there cannot give up the key that opens every sealed token,
+# the model's key or Google's client secret.
 if [ -n "$LIVE" ]; then
   env APP_ENV=local WHATSAPP_WEBHOOK_ENABLED=1 WHATSAPP_SIM=0 WHATSAPP_GRAPH_FAKE=0 CALENDAR_DEMO=0 \
+    CONNECTION_CREDENTIALS_KEY= \
+    ANTHROPIC_API_KEY= \
+    GOOGLE_OAUTH_CLIENT_SECRET= \
     uv run --locked --all-packages uvicorn --factory aibos_api.app:create_webhook_listener \
     --host 127.0.0.1 --port "$LISTENER_PORT" --timeout-graceful-shutdown 2 &
   listener_pid=$!

@@ -67,9 +67,10 @@ Meta's rule: a business can write to a customer only within 24 hours of the cust
 The token you generated lasts about 60 days: **about 2027-02-09**. After that "בדיקת חיבור" says "האסימון לא התקבל", the
 card says "צריך חיבור מחדש", the publish page's whatsapp gate fails, and her replies fail to send (the customer gets
 nothing). Replace it: make a new token (Business Settings > System users > the system user > Generate token, for the app,
-with the three permissions Meta's Get Started page lists: `business_management`, `whatsapp_business_messaging`, `whatsapp_business_management`) and use "חיבור מחדש" with the same number ID. A
-**system-user token with no expiry** can replace it and avoids this date; you plan to use one for the later tests. Either
-way the old token is not revoked by "ניתוק" (nothing calls Meta): delete it in Meta's dashboard yourself.
+with the three permissions Meta's Get Started page lists: `business_management`, `whatsapp_business_messaging`, `whatsapp_business_management`) and give it to the card: on a connected number press "החלפת אסימון" (before the old one fails; the number is fixed, the same
+proof is made, and she keeps answering), or "חיבור מחדש" when the card already says it is needed. A **system-user token with
+no expiry** can replace it this way and avoids this date; you plan to use one for the later tests. Either way the old token is
+not revoked by "ניתוק" or by replacing it (nothing calls Meta): delete it in Meta's dashboard yourself.
 
 ## When it fails
 

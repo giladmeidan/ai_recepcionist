@@ -204,17 +204,24 @@ def test_live_mode_gives_the_api_and_worker_no_simulator_demo_calendar_or_webhoo
 def test_the_listener_gets_the_webhook_on_and_no_secret_on_a_command_line() -> None:
     script = start_sh()
     line = re.search(
-        r"^  env (APP_ENV=local WHATSAPP_WEBHOOK_ENABLED=1 .*?) \\\n    uv run [^\n]*"
-        r"create_webhook_listener[^\n]*\\\n"
+        r"^  env (APP_ENV=local WHATSAPP_WEBHOOK_ENABLED=1 [^\n]*?) \\\n"
+        r"((?:    [A-Z_]+= \\\n)+)"
+        r"    uv run [^\n]*create_webhook_listener[^\n]*\\\n"
         r'    --host 127\.0\.0\.1 --port "\$LISTENER_PORT"',
         script,
         re.MULTILINE,
     )
     assert line is not None
-    assert "WHATSAPP_SIM=0" in line.group(1) and "WHATSAPP_GRAPH_FAKE=0" in line.group(
-        1
-    )
-    assert "SECRET" not in line.group(1) and "TOKEN" not in line.group(1)
+    first = line.group(1)
+    assert "WHATSAPP_SIM=0" in first and "WHATSAPP_GRAPH_FAKE=0" in first
+    assert "SECRET" not in first and "TOKEN" not in first
+    # S2: the one process the internet reaches holds none of the three secrets it
+    # never uses.
+    assert dict(p.split("=", 1) for p in line.group(2).replace("\\", " ").split()) == {
+        "CONNECTION_CREDENTIALS_KEY": "",
+        "ANTHROPIC_API_KEY": "",
+        "GOOGLE_OAUTH_CLIENT_SECRET": "",
+    }
 
 
 def test_the_check_runs_before_the_stack_starts() -> None:

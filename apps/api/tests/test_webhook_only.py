@@ -12,12 +12,15 @@ import pytest
 from aibos_api import app as app_module
 from aibos_api.app import create_app
 from aibos_api.core.jobs.fake import InMemoryJobQueue
-from aibos_api.core.settings import Settings
+from aibos_api.core.settings import (
+    LOCAL_TEST_APP_SECRET,
+    LOCAL_TEST_VERIFY_TOKEN,
+    Settings,
+)
 from aibos_api.core.webhook_only import WHATSAPP_WEBHOOK_PATH, WebhookOnly
 from aibos_api.modules.channels import WHATSAPP_TURN, PayloadBuilder
-from aibos_api.modules.channels.router import router as channels_router
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 from starlette.websockets import WebSocketDisconnect
 
 SECRET = "unit-test-app-secret"
@@ -55,10 +58,16 @@ def client(make_settings: Callable[..., Settings], door: NoNumbers) -> TestClien
     return TestClient(WebhookOnly(inner), raise_server_exceptions=False)
 
 
-def test_the_constant_is_the_route_the_application_serves() -> None:
-    paths = {route.path for route in channels_router.routes}  # type: ignore[attr-defined]
-    assert WHATSAPP_WEBHOOK_PATH == PATH
-    assert PATH in paths
+def test_the_constant_is_the_one_route_the_application_serves_for_the_webhook(
+    make_settings: Callable[..., Settings],
+) -> None:
+    app = create_app(make_settings(), jobs=InMemoryJobQueue([WHATSAPP_TURN]))
+    served = {
+        path: set(methods)
+        for path, methods in app.openapi()["paths"].items()
+        if "webhooks" in path
+    }
+    assert served == {WHATSAPP_WEBHOOK_PATH: {"get", "post"}}
 
 
 def test_the_handshake_with_the_verify_token_reaches_the_webhook(
@@ -180,3 +189,160 @@ def test_the_listener_refuses_to_start_with_the_webhook_off(
     monkeypatch.setattr(app_module, "load_settings", lambda: make_settings())
     with pytest.raises(RuntimeError, match="WHATSAPP_WEBHOOK_ENABLED=1"):
         app_module.create_webhook_listener()
+
+
+class Spy:
+    """The application behind the wrapper: it records the path of what reached it."""
+
+    def __init__(self) -> None:
+        self.paths: list[str] = []
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        self.paths.append(scope["path"])
+        await send({"type": "http.response.start", "status": 204, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+
+async def hit(app: Any, path: str, method: str = "GET") -> int:
+    status: list[int] = []
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(event: dict[str, Any]) -> None:
+        if event["type"] == "http.response.start":
+            status.append(event["status"])
+
+    scope = {
+        "type": "http",
+        "method": method,
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "headers": [],
+    }
+    await app(scope, receive, send)
+    return status[0]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "path",
+    [
+        "//v1/webhooks/whatsapp",
+        "/v1/webhooks/whatsapp%2F",
+        "/v1/webhooks/whatsapp/",
+        "/v1/webhooks/whatsapp ",
+        "/v1/webhooks/whatsapp\x00",
+        "/v1/webhooks/whatsapp;x=1",
+        "/v1/webhooks/whatsapp/..",
+        "/v1/webhooks/./whatsapp",
+        "/v1/webhooks/%77hatsapp",
+        "/v1/webhooks/whatsapp.json",
+        "v1/webhooks/whatsapp",
+        "",
+        "/",
+    ],
+)
+async def test_a_path_that_is_not_exactly_the_webhooks_never_reaches_the_application(
+    path: str,
+) -> None:
+    spy = Spy()
+    assert await hit(WebhookOnly(spy), path) == 404
+    assert spy.paths == []
+
+
+@pytest.mark.anyio
+async def test_the_exact_path_with_get_or_post_does_reach_it() -> None:
+    spy = Spy()
+    app = WebhookOnly(spy)
+    assert [await hit(app, PATH, m) for m in ("GET", "POST")] == [204, 204]
+    assert spy.paths == [PATH, PATH]
+
+
+# --- the listener refuses to start on anything the internet could forge (S1) ---
+
+
+def listener_with(
+    monkeypatch: pytest.MonkeyPatch,
+    make_settings: Callable[..., Settings],
+    **values: Any,
+) -> Any:
+    values.setdefault("whatsapp_webhook_enabled", True)
+    monkeypatch.setattr(app_module, "load_settings", lambda: make_settings(**values))
+    return app_module.create_webhook_listener()
+
+
+@pytest.mark.parametrize(
+    ("app_env", "secret", "token"),
+    [
+        ("local", LOCAL_TEST_APP_SECRET, TOKEN),
+        ("local", SECRET, LOCAL_TEST_VERIFY_TOKEN),
+        ("local", LOCAL_TEST_APP_SECRET, LOCAL_TEST_VERIFY_TOKEN),
+        ("staging", LOCAL_TEST_APP_SECRET, LOCAL_TEST_VERIFY_TOKEN),
+    ],
+)
+def test_the_listener_refuses_the_public_test_values_whatever_app_env_says(
+    monkeypatch: pytest.MonkeyPatch,
+    make_settings: Callable[..., Settings],
+    app_env: str,
+    secret: str,
+    token: str,
+) -> None:
+    values: dict[str, Any] = {
+        "app_env": app_env,
+        "whatsapp_app_secret": SecretStr(secret),
+        "whatsapp_verify_token": SecretStr(token),
+    }
+    # APP_ENV=local is what turns off Settings' own refusal, which is the point.
+    if app_env == "staging":
+        with pytest.raises(ValidationError):
+            make_settings(whatsapp_webhook_enabled=True, **values)
+        return
+    with pytest.raises(RuntimeError, match="public test"):
+        listener_with(monkeypatch, make_settings, **values)
+
+
+def test_the_listener_refuses_an_empty_secret_or_token_when_settings_allow_it(
+    monkeypatch: pytest.MonkeyPatch, make_settings: Callable[..., Settings]
+) -> None:
+    # Settings refuse an empty value with the webhook on; the factory does not lean
+    # on that.
+    class Blank:
+        whatsapp_webhook_enabled = True
+        whatsapp_app_secret = SecretStr("   ")
+        whatsapp_verify_token = SecretStr(TOKEN)
+
+    monkeypatch.setattr(app_module, "load_settings", lambda: Blank())
+    with pytest.raises(RuntimeError, match="WHATSAPP_APP_SECRET"):
+        app_module.create_webhook_listener()
+
+
+def test_the_listener_starts_on_real_values_and_with_the_three_secrets_blank(
+    monkeypatch: pytest.MonkeyPatch, make_settings: Callable[..., Settings]
+) -> None:
+    """S2: `make start-live` blanks them on the command line; Settings still load, and
+    nothing of the listener needs them (the model is none, no token can be opened)."""
+    from aibos_api.modules.llm.settings import load_llm_settings
+
+    for name in (
+        "CONNECTION_CREDENTIALS_KEY",
+        "ANTHROPIC_API_KEY",
+        "GOOGLE_OAUTH_CLIENT_SECRET",
+    ):
+        monkeypatch.setenv(name, "")
+    monkeypatch.setenv("APP_ENV", "local")
+    monkeypatch.setenv("WHATSAPP_WEBHOOK_ENABLED", "1")
+    monkeypatch.setenv("WHATSAPP_APP_SECRET", SECRET)
+    monkeypatch.setenv("WHATSAPP_VERIFY_TOKEN", TOKEN)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:pw@127.0.0.1:1/db")
+    monkeypatch.setenv("SUPABASE_URL", "http://127.0.0.1:54321")
+    settings = Settings(_env_file=None)
+    assert settings.connection_credentials_key.get_secret_value() == ""
+    assert settings.google_oauth_client_secret.get_secret_value() == ""
+    assert load_llm_settings(None).anthropic_api_key is None
+    monkeypatch.setattr(app_module, "load_settings", lambda: settings)
+    listener = app_module.create_webhook_listener()
+    inner: Any = listener.inner
+    assert inner.state.whatsapp.configured is False
+    assert inner.state.llm is None

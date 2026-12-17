@@ -112,3 +112,10 @@ route is reachable from the internet. The signature and the verify token are sti
 address is random each run and lives only while the owner runs the tunnel; no rate limit stands in front (BEFORE_PILOT N4
 stays: Cloudflare's quick tunnels cap 200 requests in flight). Live mode refuses to start with the simulator or the fake Graph
 on, a missing value, or the committed test values for the app secret or verify token.
+
+The listener itself refuses to start (whatever `APP_ENV` says) with the webhook off, an empty app secret or verify token, or either
+committed test value, and `make start-live` blanks the credentials key, the model key and Google's client secret on its command
+line: the one process the internet reaches holds none of what opens a sealed token. Decision 1's unique index of a provider's
+account id now holds among `active` connections only (T318's migration): a number its owner disconnected can be connected by
+another business (Meta's proof is still needed), while the lookup, which already answered `active` rows only, still finds at most
+one business for an account id.

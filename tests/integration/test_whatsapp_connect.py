@@ -409,7 +409,11 @@ async def test_a_number_another_business_holds_is_taken(rig: Rig) -> None:
     assert rig.connections() == 0
 
 
-async def test_a_number_another_business_disconnected_stays_theirs(rig: Rig) -> None:
+async def test_a_number_another_business_disconnected_can_be_connected_by_this_one(
+    rig: Rig,
+) -> None:
+    """R3: a `disabled` row holds the number from nobody. The connect still needs
+    Meta's proof for that number, and the webhook's lookup still finds one business."""
     assert (await rig.connect(user=rig.b, business=rig.other)).json()[
         "outcome"
     ] == "connected"
@@ -417,8 +421,36 @@ async def test_a_number_another_business_disconnected_stays_theirs(rig: Rig) -> 
 
     answer = await rig.connect()
 
-    assert answer.json()["outcome"] == "number_taken"
-    assert rig.connections() == 0
+    assert answer.json()["outcome"] == "connected"
+    assert rig.connections() == 1
+    assert rig.rows(
+        "select business_id from private.channel_connection_for_webhook("
+        f"'whatsapp_cloud', '{NUMBER}')"
+    ) == [str(rig.business)]
+    # The first business's old row is still its own, disabled; taking it back while the
+    # other holds the number is refused, and nothing changes.
+    before = rig.everything()
+    back = await rig.connect(user=rig.b, business=rig.other)
+    assert back.json() == {"outcome": "number_taken", "whatsapp": None}
+    assert rig.everything() == before
+    assert rig.rows(
+        "select status from public.channel_connections where business_id = "
+        f"'{rig.other}'"
+    ) == ["disabled"]
+
+
+async def test_a_number_still_active_in_another_business_is_taken_not_free(
+    rig: Rig,
+) -> None:
+    assert (await rig.connect(user=rig.b, business=rig.other)).json()[
+        "outcome"
+    ] == "connected"
+    before = rig.everything()
+
+    answer = await rig.connect()
+
+    assert answer.json() == {"outcome": "number_taken", "whatsapp": None}
+    assert rig.everything() == before
 
 
 async def test_two_connects_at_once_leave_one_number(rig: Rig) -> None:
@@ -472,6 +504,95 @@ async def test_an_operator_and_a_viewer_read_the_card_and_change_nothing(
     assert card.status_code == 200
     assert card.json()["whatsapp"]["phone_number_id"] == NUMBER
     holds_no_token(card.text)
+
+
+async def test_an_administrator_may_connect_check_replace_and_disconnect(
+    rig: Rig,
+) -> None:
+    """Q1: the brief says owner AND administrator act; the service's `WRITERS` is the
+    only place that says so for the routes."""
+    rig.member(rig.b, "administrator")
+    first = await rig.connect(user=rig.b)
+    assert first.json()["outcome"] == "connected", first.text
+    assert (await rig.call("POST", "/check", user=rig.b)).json()["code"] == "ok"
+    rig.graph.numbers[NUMBER].token = NEW_TOKEN
+    again = await rig.connect(NUMBER, NEW_TOKEN, user=rig.b)
+    assert again.json()["outcome"] == "reconnected"
+    assert (await rig.call("DELETE", user=rig.b)).status_code == 204
+    assert rig.row()[0].startswith("disabled")
+    assert rig.sealed() == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"phone_number_id": "1" * 33, "access_token": TOKEN},
+        {"phone_number_id": NUMBER, "access_token": "A" * 4097},
+    ],
+)
+async def test_an_oversized_number_id_or_token_is_a_422_that_asks_nobody(
+    rig: Rig, body: Json
+) -> None:
+    asked = len(rig.graph.calls)
+    before = rig.everything()
+
+    answer = await rig.call("POST", "/connect", body)
+
+    assert answer.status_code == 422
+    assert "A" * 100 not in answer.text and TOKEN not in answer.text
+    assert len(rig.graph.calls) == asked and rig.everything() == before
+
+
+async def test_the_longest_allowed_token_and_number_id_are_taken_to_meta(
+    rig: Rig,
+) -> None:
+    """The bounds are the edge: 4096 characters and 32 digits reach Meta (which, here,
+    does not know them) instead of stopping at the door."""
+    answer = await rig.call(
+        "POST",
+        "/connect",
+        {"phone_number_id": "1" * 32, "access_token": "A" * 4096},
+    )
+    assert answer.status_code == 200
+    assert answer.json()["outcome"] in {"number_not_found", "token_refused"}
+    assert rig.connections() == 0
+
+
+async def test_a_check_whose_sealed_row_is_gone_is_unreadable_and_asks_nobody(
+    rig: Rig,
+) -> None:
+    await rig.connect()
+    rig.rows("delete from public.channel_credentials")
+    asked = len(rig.graph.calls)
+
+    answer = await rig.call("POST", "/check")
+
+    assert answer.json()["code"] == "unreadable"
+    assert answer.json()["whatsapp"]["status"] == "needs_reconnect"
+    assert len(rig.graph.calls) == asked
+
+
+async def test_a_check_that_finds_the_number_disconnected_meanwhile_stores_nothing(
+    rig: Rig,
+) -> None:
+    await rig.connect()
+
+    async def disconnect_meanwhile(operation: str) -> None:
+        await asyncio.to_thread(
+            lambda: rig.rows(
+                "update public.channel_connections set status = 'disabled'; "
+                "delete from public.channel_credentials"
+            )
+        )
+
+    rig.graph.before = disconnect_meanwhile
+    before = rig.everything()
+
+    answer = await rig.call("POST", "/check")
+
+    assert answer.status_code == 404 and answer.json()["error"]["code"] == "not_found"
+    assert rig.everything()[2] == before[2]  # no audit event
+    assert rig.rows("select last_check_code from public.channel_connections") == ["ok"]
 
 
 async def test_a_stranger_gets_404_on_every_route_and_changes_nothing(rig: Rig) -> None:

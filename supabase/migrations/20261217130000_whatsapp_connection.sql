@@ -97,6 +97,16 @@ create unique index channel_connections_one_active_real_key
   on public.channel_connections (business_id)
   where status = 'active' and not simulated;
 
+-- A disconnected number is nobody's: the global unique index of T315 (a provider's account id
+-- resolves to one business) now holds only among ACTIVE connections, so another business can
+-- connect a number its owner disconnected (the connect needs Meta's proof for that number
+-- anyway). The webhook's lookup (private.channel_connection_for_webhook) already answers only
+-- `active` rows, so it still finds at most one business for an account id and is not changed.
+drop index public.channel_connections_provider_account_key;
+create unique index channel_connections_provider_account_key
+  on public.channel_connections (provider, provider_account_id)
+  where status = 'active';
+
 alter table public.channel_credentials enable row level security;
 alter table public.channel_credentials force row level security;
 

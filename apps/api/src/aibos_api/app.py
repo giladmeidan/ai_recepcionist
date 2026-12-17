@@ -23,7 +23,12 @@ from aibos_api.core.openapi import (
     install_event_streams,
     operation_id,
 )
-from aibos_api.core.settings import Settings, load_settings
+from aibos_api.core.settings import (
+    LOCAL_TEST_APP_SECRET,
+    LOCAL_TEST_VERIFY_TOKEN,
+    Settings,
+    load_settings,
+)
 from aibos_api.core.storage import StoragePort, SupabaseStorage
 from aibos_api.core.turns import TurnRunner
 from aibos_api.core.webhook_only import WebhookOnly
@@ -234,12 +239,30 @@ def create_app(
 def create_webhook_listener() -> WebhookOnly:
     """The process the tunnel reaches (T318 step 6): the real application, wrapped so it
     answers only the WhatsApp webhook (`core/webhook_only.py`). It refuses to start with
-    the webhook off, since a listener that answers 404 to everything is a mistake, not a
-    mode. `uvicorn --factory aibos_api.app:create_webhook_listener`; `make start-live`
-    runs it on its own port beside the normal API."""
-    if not load_settings().whatsapp_webhook_enabled:
+    the webhook off (a listener that answers 404 to everything is a mistake),
+    with an empty app secret or verify token, and with either of the repository's
+    public test values WHATEVER `APP_ENV` says: this is the one process the internet
+    can reach, and anyone can forge a signed POST with a value that is in the
+    repository. `uvicorn --factory aibos_api.app:create_webhook_listener`; `make
+    start-live` runs it on its own port beside the normal API, with the model key, the
+    credentials key and the Google client secret blanked on its command line (it needs
+    none of them)."""
+    settings = load_settings()
+    if not settings.whatsapp_webhook_enabled:
         raise RuntimeError(
             "The webhook listener needs WHATSAPP_WEBHOOK_ENABLED=1 (with the app "
             "secret and the verify token); `make start-live` sets it."
+        )
+    secret = settings.whatsapp_app_secret.get_secret_value()
+    token = settings.whatsapp_verify_token.get_secret_value()
+    if not secret.strip() or not token.strip():
+        raise RuntimeError(
+            "The webhook listener needs WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN."
+        )
+    if secret == LOCAL_TEST_APP_SECRET or token == LOCAL_TEST_VERIFY_TOKEN:
+        raise RuntimeError(
+            "The webhook listener is reachable from the internet and will not run on "
+            "the repository's public test app secret or verify token, whatever "
+            "APP_ENV is: put Meta's real values in .env."
         )
     return WebhookOnly(create_app())

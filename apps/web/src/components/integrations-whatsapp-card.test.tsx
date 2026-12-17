@@ -37,7 +37,12 @@ vi.mock("@aibos/ui", async (original) => {
   };
 });
 
-import { WhatsappCard, WhatsappLoadError, WhatsappResult } from "./integrations-whatsapp-card";
+import {
+  takesFocus,
+  WhatsappCard,
+  WhatsappLoadError,
+  WhatsappResult,
+} from "./integrations-whatsapp-card";
 
 const NUMBER: WhatsappNumber = {
   id: "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
@@ -106,8 +111,9 @@ describe.each(["he", "en"] as const)("the WhatsApp card in %s", (locale) => {
     ]) {
       expect(out).toContain(esc(text));
     }
-    expect(buttons(out)).toEqual([m.check, m.disconnect]);
-    // No form, so no field for a token to sit in.
+    expect(buttons(out)).toEqual([m.check, m.replaceToken, m.disconnect]);
+    // What a connected number still needs, said once; the token's field is not there until "replace" is pressed.
+    expect(out).toContain(esc(m.stateText.connected));
     expect(out).not.toContain('type="password"');
     expect(dialog.props).toMatchObject({
       open: false,
@@ -126,7 +132,62 @@ describe.each(["he", "en"] as const)("the WhatsApp card in %s", (locale) => {
     expect(out).toContain(esc(m.checkResult.token_refused));
     expect(out).toContain('data-capabilities="later"');
     expect(buttons(out)).toEqual([m.reconnect, m.disconnect]);
-    expect(out).toContain('value="104000000000001"');
+    // The number is fixed (read only, said once, with the reason); only the token is typed.
+    const field = /<input\b[^>]*name="phone_number_id"[^>]*>/.exec(out)![0];
+    expect(field).toContain('value="104000000000001"');
+    expect(field).toContain('readOnly=""');
+    expect(out.split("104000000000001")).toHaveLength(2);
+    expect(out).toContain(esc(m.form.numberIdFixed));
+    expect(out).not.toContain(esc(m.numberId));
+  });
+
+  it("not connected: the number is typed (not read only) and the browser's own validation is off", () => {
+    const out = draw();
+    const field = /<input\b[^>]*name="phone_number_id"[^>]*>/.exec(out)![0];
+    expect(field).not.toContain("readOnly");
+    expect(/<form\b[^>]*>/.exec(out)![0]).toContain('noValidate=""');
+    expect(out).toContain(esc(m.form.numberIdHint));
+  });
+
+  // U1: the answer is right under the form's button, before the buttons' row, and an empty row is not drawn.
+  it("puts the answer under the form and before the buttons, and draws no empty row", () => {
+    const reconnect = draw({ card: REFUSED });
+    const form = reconnect.indexOf("</form>");
+    const said = reconnect.indexOf('role="status"');
+    expect(form).toBeGreaterThan(-1);
+    expect(said).toBeGreaterThan(form);
+    expect(said).toBeLessThan(reconnect.indexOf(esc(m.disconnect)));
+    const bare = draw();
+    expect(bare.indexOf('role="status"')).toBeGreaterThan(bare.indexOf("</form>"));
+    expect(bare).not.toMatch(/<div class="flex flex-wrap items-center gap-2"><\/div>/);
+    expect(draw({ configured: false })).not.toMatch(
+      /<div class="flex flex-wrap items-center gap-2"><\/div>/,
+    );
+  });
+
+  it("an answer takes the focus, except the disconnect's, which has the heading", () => {
+    expect(takesFocus({ status: "idle" })).toBe(false);
+    expect(takesFocus({ status: "disconnected" })).toBe(false);
+    for (const said of [
+      { status: "connect", outcome: "token_refused" },
+      { status: "connect", outcome: "connected" },
+      { status: "checked", code: "ok" },
+      { status: "invalid" },
+      { status: "error" },
+    ] as WhatsappActionState[]) {
+      expect(takesFocus(said)).toBe(true);
+    }
+    // A shown answer can be focused (it is not in the tab order).
+    const shown = html(
+      locale,
+      <WhatsappResult said={{ status: "connect", outcome: "token_refused" }} />,
+    );
+    expect(shown).toMatch(/<p role="alert" tabindex="-1"/);
+  });
+
+  it("writes the name and the number on separate lines: no separator to leave dangling", () => {
+    const out = draw({ card: NUMBER });
+    expect(/data-number[^>]*>.*?<\/p>/s.exec(out)![0]).not.toContain("·");
   });
 
   it("not connected: the form with an empty password field, and it posts the locale and the business", () => {
@@ -201,7 +262,7 @@ describe.each(["he", "en"] as const)("the WhatsApp card in %s", (locale) => {
     const out = draw({ card: NUMBER });
     expect(dialog.props).toMatchObject({ loading: true });
     const tags = [...out.matchAll(/<button\b[^>]*>/g)].map((b) => b[0]);
-    expect(tags).toHaveLength(2);
+    expect(tags).toHaveLength(3);
     for (const tag of tags) expect(tag).toContain('disabled=""');
   });
 

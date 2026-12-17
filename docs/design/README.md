@@ -335,13 +335,16 @@ Under the calendar card, after its pattern (no WhatsApp card is drawn in the can
 this card). It is the business's own Meta number, connected with the phone number ID and an access token; the simulator's
 connection never shows here.
 
-- **Four states:** "מחובר" (the number as Meta shows it, "מזהה המספר", "בדיקה אחרונה" with its result, what she does on WhatsApp: text,
+- **Four states:** "מחובר" (the number as Meta shows it on two lines, the name then the number, "מזהה המספר", "בדיקה אחרונה" with its
+  result, one line that a published version and Meta's callback with `messages` are also needed, what she does on WhatsApp: text,
   reply buttons, lists, booking when Google is connected; and what she does not yet: understand voice notes and pictures, write
-  after 24 hours, see replies written in the WhatsApp app; "בדיקת חיבור", "ניתוק"); "צריך חיבור מחדש" (Meta refuses the token or
-  the number, so she does not answer; "חיבור מחדש" with a new token, same number); "לא מחובר" (the form: "מזהה מספר הטלפון", digits
+  after 24 hours, see replies written in the WhatsApp app; "בדיקת חיבור", "החלפת אסימון" (opens the token form for the same number,
+  read only, with "ביטול"), "ניתוק"); "צריך חיבור מחדש" (Meta refuses the token or
+  the number, so she does not answer; "חיבור מחדש" with a new token, the number shown once, read only: another number is a
+  disconnect and a new connect); "לא מחובר" (the form: "מזהה מספר הטלפון", digits
   only, and "אסימון גישה", a password field that is kept sealed, never shown again and never sent back); "לא מוגדר" (no
   credentials key on this machine: no button).
-- **Connecting** asks Meta about that number with that token; a refusal is a plain sentence per cause (token not accepted, number
+- **Connecting** (the form has no browser validation bubble: the app's own sentence says what is wrong) asks Meta about that number with that token; the answer sits right under the form's button and takes the focus; a refusal is a plain sentence per cause (token not accepted, number
   unknown, Meta not answering, the number is another business's, the business has another number) and stores nothing.
   "ניתוק" asks first, deletes the token here and says to delete it in Meta's dashboard too.
 - **Roles:** owner and administrator act; an operator and a viewer read ("רק בעלי העסק ומנהלים ...").

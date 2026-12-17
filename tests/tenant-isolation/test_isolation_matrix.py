@@ -93,6 +93,7 @@ from tests.integration.test_businesses import (
 from tests.support.migration_window import (
     T318_ABSENT,
     t207_applied,
+    t318_applied,
     t318_required,
 )
 from tests.support.publishable import complete_critical_facts, run_on_draft_of
@@ -2254,6 +2255,12 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
         tables_or_skip(target, registry_names, ("public.proposals",))
     if case.tables:
         tables_or_skip(target, registry_names, case.tables)
+    if path.endswith("/snapshots/publish") and not t318_applied(target.database):
+        # The publish view reads T318's `last_check_code` (the `whatsapp` gate).
+        pytest.skip(
+            f"T318's migration is not on {target.name} ({DECLARED_ABSENT}: "
+            "publishing reads it)"
+        )
     user_a, user_b = auth_users
     business_a = seed_salon(target, user_a.id, "private")
     business_b = seed_salon(target, user_b.id, "mine")
@@ -2520,7 +2527,15 @@ class Chat(NamedTuple):
 
 
 async def simulate(target: Target, business: uuid.UUID) -> None:
-    """A finished run of the draft that passed: what the publish gate asks (T306 D7)."""
+    """A finished run of the draft that passed: what the publish gate asks (T306 D7).
+    The gate also reads T318's `last_check_code`, so a database without that migration
+    (`real`, until the merge window) cannot publish: the case skips there, and FAILS
+    where `t318_required()` (CI, `REQUIRE_T318=1`)."""
+    if not t318_applied(target.database):
+        pytest.skip(
+            f"T318's migration is not on {target.name} ({DECLARED_ABSENT}: "
+            "publishing reads it)"
+        )
     await run_on_draft_of(target.settings, target.database, business)
 
 

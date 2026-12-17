@@ -3155,6 +3155,64 @@ def test_a_column_level_update_grant_on_an_append_only_table_is_found_by_t4a(
     assert_exactly(found, expected)
 
 
+# T318: the rules the migration added each find what they are for: a column a user
+# may not write, a grant by column on INSERT, a sealed token another role can read or
+# the job role can write.
+T318_PLANTS: dict[str, tuple[str, str | tuple[str, ...]]] = {
+    "a column of channel_connections a user may not write": (
+        (
+            "grant update (provider_account_id) on public.channel_connections "
+            "to authenticated;"
+        ),
+        (
+            (
+                "public.channel_connections: authenticated holds UPDATE on column "
+                "provider_account_id [T4r]"
+            ),
+            (
+                "public.channel_connections: authenticated's column-level UPDATE set "
+                "drifted"
+            ),
+        ),
+    ),
+    "an insert grant by column on channel_connections": (
+        "grant insert (id) on public.channel_connections to authenticated;",
+        (
+            "public.channel_connections: authenticated's column-level INSERT set "
+            "drifted: ['id'], expected [] [T4r]"
+        ),
+    ),
+    "the sealed token readable by anon": (
+        "grant select on public.channel_credentials to anon;",
+        "public.channel_credentials: anon holds SELECT [T4]",
+    ),
+    "the job role may write a sealed token": (
+        "grant insert on public.channel_credentials to {job};",
+        "public.channel_credentials: {job} holds INSERT [T4]",
+    ),
+}
+
+
+@pytest.mark.parametrize("plant", sorted(T318_PLANTS))
+def test_each_t318_rule_finds_its_own_plant(
+    plant: str,
+    throwaway_db: str,
+    throwaway_principal: JobPrincipal,
+    baseline_facts: Facts,
+    registry_names: dict[str, frozenset[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("CI", raising=False)
+    sql, expected = T318_PLANTS[plant]
+    sql = sql.replace("{job}", throwaway_principal.role)
+    facts = load_facts(throwaway_db, sql, throwaway_principal.role)
+    found = inventory_from("throwaway", facts).findings(registry_names)
+    wanted = (expected,) if isinstance(expected, str) else expected
+    assert_exactly(
+        found, tuple(w.replace("{job}", throwaway_principal.role) for w in wanted)
+    )
+
+
 # Plants that are the allowed shape, so the plants above are found for what they are and
 # not because anything extra is. Each gives no finding.
 CONTROL_PLANTS: dict[str, str] = {

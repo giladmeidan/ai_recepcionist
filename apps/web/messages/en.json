@@ -2138,6 +2138,7 @@
         "not_set_up": "Not set up"
       },
       "stateText": {
+        "connected": "For the receptionist to actually answer, a published version is also needed, and the callback URL and the messages field set up in Meta's dashboard.",
         "needs_reconnect": "Meta no longer accepts the token or the number. Until you reconnect, the receptionist will not answer customers on WhatsApp.",
         "not_connected": "Connect the business's WhatsApp number and the receptionist will answer customers on it. The number's ID and the token are in Meta's dashboard.",
         "not_connected_read": "A WhatsApp number is not connected to this business yet.",
@@ -2172,11 +2173,13 @@
       "form": {
         "numberId": "Phone number ID",
         "numberIdHint": "Digits only. Shown in Meta's dashboard, in WhatsApp's API setup.",
+        "numberIdFixed": "Reconnecting is for the same number. To connect another number, disconnect this one first.",
         "token": "Access token",
         "tokenHint": "Kept encrypted, never shown again and never sent back to the page."
       },
       "connect": "Connect the number",
       "reconnect": "Reconnect",
+      "replaceToken": "Replace token",
       "check": "Check connection",
       "disconnect": "Disconnect",
       "readOnly": "Only the owner and administrators can connect, check or disconnect the number.",
@@ -2188,7 +2191,7 @@
       },
       "result": {
         "connect": {
-          "connected": "The number is connected. The receptionist answers on it from now on.",
+          "connected": "The number is connected.",
           "reconnected": "The number is reconnected with the new token.",
           "not_set_up": "Connecting is not set up on this machine. Nothing was saved.",
           "token_refused": "Meta did not accept the token. Check that it is complete, not expired, and has access to this number. Nothing was saved.",
@@ -2200,7 +2203,7 @@
         "checked": {
           "ok": "The connection is fine.",
           "token_refused": "Meta no longer accepts the token. Reconnect with a new token.",
-          "number_not_found": "Meta cannot find the number. Check the number ID and reconnect.",
+          "number_not_found": "Meta cannot find the number. To try another number, disconnect this one and connect the right one.",
           "unreadable": "The stored token cannot be read on this machine. Reconnect.",
           "unavailable": "Meta did not answer just now. The connection did not change; try again in a few minutes."
         },
@@ -2213,7 +2216,7 @@
       },
       "loadError": {
         "title": "We could not load the WhatsApp connection",
-        "text": "The calendar above is not affected. Refresh the page and try again."
+        "text": "The calendar card is not affected. Refresh the page and try again."
       }
     }
   },
