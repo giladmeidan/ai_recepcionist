@@ -157,6 +157,7 @@ def graph_factory(
             version=settings.whatsapp_graph_version,
             send_seconds=settings.whatsapp_graph_send_seconds,
             connect_seconds=settings.whatsapp_graph_connect_seconds,
+            typing_seconds=settings.whatsapp_graph_typing_seconds,
             app_secret=settings.whatsapp_app_secret.get_secret_value(),
             token_source=token_source,
         )

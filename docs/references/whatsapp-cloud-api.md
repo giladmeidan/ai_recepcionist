@@ -180,6 +180,14 @@ for. For the card: `display_phone_number` (digits in the example, not formatted)
 equal the one asked for: the connect check compares them. A test number's `verified_name` and `display_phone_number` shape is not
 shown on any page. (`M/business-phone-numbers/phone-numbers.md`)
 
+**Typing indicator (T326, page read by the orchestrator 2026-12-17, not re-read by the builder).** `POST https://graph.facebook.com/<version>/<PHONE_NUMBER_ID>/messages` with the
+Bearer token and the body `{"messaging_product":"whatsapp","status":"read","message_id":"<inbound wamid>","typing_indicator":
+{"type":"text"}}`; the answer is `{"success": true}`. It marks that inbound message read (blue ticks) in the same call and shows
+"typing…" on the customer's phone until we send a message or 25 seconds pass. It sends nothing and takes no `to`. **Not verified:**
+an error code of its own for this call; the adapter treats any non-2xx or any answer that is not `success: true` as not accepted and
+logs only Meta's numeric code and the HTTP status. Adapter: `GraphMessaging.show_typing`, with its own deadline
+`WHATSAPP_GRAPH_TYPING_SECONDS`. (https://developers.facebook.com/docs/whatsapp/cloud-api/typing-indicators)
+
 **List with one section.** The parameter table marks the section `title` **Required** (up to 24 characters), with no
 exception for a single section, and Meta's one-section example has a title. The adapter always sends a title. Other
 limits unchanged (10 rows in all, row title 24, description 72, button 20, body 4,096). (`M/messages/interactive-list-messages`)

@@ -73,6 +73,30 @@ Not needed (fast, no tag). 2026-12-17: the owner asked for it on the board; a fi
 
 ## Build log — written by `builder`
 
+Built: `MessagingPort.show_typing(account_id, message_id)`; `GraphMessaging.show_typing` posts Meta's documented body
+(`status: read`, `typing_indicator: text`) with the connection's token, its own deadline `WHATSAPP_GRAPH_TYPING_SECONDS`
+(default 3, 0.5 to 10, in `.env.example`), answers only `{"success": true}` as accepted, logs codes only. `FakeGraph` serves and
+records it (operation `typing`); `FakeMessaging` records `typing` and an ordered `events`; the simulator adapter only keeps it.
+`turn.py` `_show_typing`, called in `_ask` after the no-model check and before the calendar and the model: reads the turn's
+`sources`, takes the newest SENT message (`taken_ids` is oldest first), one call; every failure (also of the read) is logged
+(error class and code) and the turn goes on.
+
+Decisions: no `_claim` change (T321's file part): `_Claim` does not carry the ids, so `_show_typing` reads them from the turn's
+first event, one short extra transaction per model turn. `typing_seconds` is a required constructor argument (no limit in
+code), so the 8 existing adapter calls in `test_channels_graph.py` gained it. The simulator prints nothing (the brief allowed it).
+The turn itself adds no timeout: the adapter's deadline bounds it (a worst case of 3 s before the model on a dead network).
+
+Deviations: none. Docs: reference section, one runbook line. Not changed: `outbox.py`, `_claim`.
+
+Commands (uv 0.12.16 from pip in a scratch dir; the machine had 0.11.32): `pytest apps/api/tests/test_channels_graph.py
+apps/api/tests/test_settings.py` 703 passed; `pytest apps packages` 5373 passed, 6 failed and 27 errors, none about this
+change (a test that needs `example.invalid`, a worker DB handshake test, and `packages/api-contracts` needing Node 24 and pnpm
+install); `make lint` ruff part, `ruff format --check`, `make typecheck` mypy part, `mypy tests/integration`, `make imports`
+(26 kept) clean; the pnpm halves of lint and typecheck could not run (Node 22, no `pnpm install`).
+NOT RUN: `make integration` (criteria 1 to 3 in `tests/integration/test_whatsapp_typing.py`): no Supabase CLI or Node 24 here,
+`make setup` fails; these tests pass `mypy` and `ruff` and are for CI. `make contracts`: no route changed. Not done: criterion 6
+(the owner's phone run).
+
 ## Review — written by `reviewer`
 
 ## Outcome

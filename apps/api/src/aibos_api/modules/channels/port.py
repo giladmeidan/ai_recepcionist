@@ -181,3 +181,10 @@ class MessagingPort(Protocol):
         *,
         phone: str | None = None,
     ) -> SendResult: ...
+
+    async def show_typing(self, account_id: str, message_id: str) -> None:
+        """T326: show "typing…" on the customer's phone and mark the inbound message
+        `message_id` (the provider's id) read. Best effort and no send: the indicator
+        ends on her next message or after 25 seconds. Raises `MessagingError` when
+        the provider does not accept it; the caller logs the code and goes on."""
+        ...

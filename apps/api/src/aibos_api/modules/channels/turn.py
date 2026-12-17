@@ -130,7 +130,11 @@ from aibos_api.modules.channels.outbox import (
     settle_staff_rows,
     unsent_staff_replies,
 )
-from aibos_api.modules.channels.port import MessagingCapabilities, MessagingPort
+from aibos_api.modules.channels.port import (
+    MessagingCapabilities,
+    MessagingError,
+    MessagingPort,
+)
 from aibos_api.modules.channels.protect import (
     BUDGET_EXHAUSTED,
     CONTACT_CODES,
@@ -1078,6 +1082,34 @@ def _with_turn(destination: Destination, turn: int) -> Destination:
 # --- the model ---------------------------------------------------------------------
 
 
+async def _show_typing(deps: TurnDeps, claim: _Claim) -> None:
+    """T326: before the model runs, show "typing…" on the customer's phone (and mark
+    their newest message read) so the screen is not empty while she works. ONE call per
+    turn that asks the model, for the newest message the turn took (a folded burst gets
+    it on its last one). Best effort: any failure, including a failed read of the ids,
+    is logged as a code and the turn goes on exactly as without it. Never the phone, the
+    text, the message id or the token."""
+    begun = claim.begun
+    assert begun is not None
+    try:
+        async with deps.side() as session:
+            rows = await read_events(session, begun.business_id, begun.conversation_id)
+            first = message_of(rows, begun.turn)
+            sources = () if first is None else tuple(first.payload.get("sources", ()))
+            taken = await taken_ids(session, begun.business_id, sources)
+        if not taken:
+            return
+        # Oldest first: the last is the newest the customer SENT.
+        await deps.messaging.show_typing(claim.destination.account_id, taken[-1][0])
+    except Exception as error:  # noqa: BLE001 - best effort: the reply never depends on it
+        _gives_up_if_cancelled()
+        code = error.code.value if isinstance(error, MessagingError) else None
+        _log.warning(
+            "typing indicator not shown",
+            extra={"fields": {"error": type(error).__name__, "code": code}},
+        )
+
+
 async def _ask(deps: TurnDeps, claim: _Claim) -> None:
     begun = claim.begun
     assert begun is not None
@@ -1087,6 +1119,7 @@ async def _ask(deps: TurnDeps, claim: _Claim) -> None:
             deps.side, begun, "turn_failed", {"code": "model_unavailable"}
         )
         return
+    await _show_typing(deps, claim)
     try:
         calendar = await deps.calendar()
     except Exception as error:  # noqa: BLE001 - a turn goes on without a calendar

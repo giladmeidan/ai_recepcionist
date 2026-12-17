@@ -108,7 +108,7 @@ builds on it.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T326 | She shows "מקליד/ה…" on WhatsApp while she writes: the turn marks the customer's last message read with Meta's typing indicator before the model runs (best effort; never on a paused or blocked chat) | fast | — | T318 | `channels/turn.py` `_ask`, `channels/port.py`, `graph.py`, fakes | todo |
+| T326 | She shows "מקליד/ה…" on WhatsApp while she writes: the turn marks the customer's last message read with Meta's typing indicator before the model runs (best effort; never on a paused or blocked chat) | fast | — | T318 | `channels/turn.py` `_ask`, `channels/port.py`, `graph.py`, fakes | building |
 | T313 | Judge it and run the MVP demo: `--set all` against the marks (booking ≥ 98%), the screen and security reviews, `docs/runbooks/demo-phase-3.md`, a booking from your phone (was T311 marks, T312, T313) | full | `ai` `security` `owner` | all | `packages/eval-datasets`, `scripts`, `Makefile`, `docs/runbooks`, `apps/web`, `tasks/evidence` | todo |
 
 Order: T301 beside T307 → T315 → T303 → T306 → T309, one migration at a time; T318 beside any of them once T303 and

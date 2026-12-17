@@ -118,6 +118,7 @@ class SimulatorMessaging:
         self._base = f"http://{SIM_HOST}:{port}"
         self._transport = transport
         self._capabilities = capabilities or MessagingCapabilities()
+        self.typing: list[tuple[str, str]] = []
 
     @property
     def capabilities(self) -> MessagingCapabilities:
@@ -158,6 +159,11 @@ class SimulatorMessaging:
     ) -> SendResult:
         check_list(self._capabilities, message)
         return await self._post(account_id, to, message)
+
+    async def show_typing(self, account_id: str, message_id: str) -> None:
+        """T326: the simulator's window shows no indicator; the call is only kept, so a
+        test can see it was made."""
+        self.typing.append((account_id, message_id))
 
     async def _post(
         self,
