@@ -87,20 +87,38 @@ export function ReplyBox({
     formAction(formData);
   };
   return (
-    <form action={send} className="flex flex-col gap-2" data-conversation-reply>
+    <form
+      action={send}
+      className="flex flex-col gap-1.5 border-t bg-card px-4 pt-3 pb-3"
+      data-conversation-reply
+    >
       <Hidden businessId={businessId} conversationId={conversationId} />
-      <Label htmlFor={`${id}-text`}>{t("reply.label")}</Label>
-      <Textarea
-        id={`${id}-text`}
-        name="text"
-        dir="auto"
-        value={text}
-        maxLength={REPLY_MAX_CHARS}
-        onChange={(event) => setText(event.target.value)}
-        aria-describedby={`${id}-hint ${id}-error`}
-        aria-invalid={problem === null ? undefined : true}
-        required
-      />
+      <Label htmlFor={`${id}-text`} className="sr-only">
+        {t("reply.label")}
+      </Label>
+      <div className="flex items-end gap-2">
+        <Textarea
+          id={`${id}-text`}
+          name="text"
+          dir="auto"
+          rows={1}
+          value={text}
+          maxLength={REPLY_MAX_CHARS}
+          placeholder={t("reply.placeholder")}
+          onChange={(event) => setText(event.target.value)}
+          aria-describedby={`${id}-hint ${id}-error`}
+          aria-invalid={problem === null ? undefined : true}
+          className="max-h-48 min-h-11 min-w-0 flex-1 resize-none"
+          required
+        />
+        <SubmitButton
+          variant="primary"
+          label={t("reply.send")}
+          pendingLabel={t("reply.sending")}
+          disabled={text.trim() === ""}
+          className="min-h-11 shrink-0"
+        />
+      </div>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <FieldHint id={`${id}-hint`} className="min-w-0 flex-1">
           {t("reply.hint")}
@@ -115,14 +133,53 @@ export function ReplyBox({
       <p role="status" className="text-small text-muted-foreground empty:hidden">
         {state.status === "sent" ? t("reply.sent") : null}
       </p>
-      <div>
-        <SubmitButton
-          variant="primary"
-          label={t("reply.send")}
-          pendingLabel={t("reply.sending")}
-          disabled={text.trim() === ""}
-        />
-      </div>
+    </form>
+  );
+}
+
+// The one control of the chat's header (T325): "החזרת השיחה למזכירה" on a paused chat, "השתלטות" on one that may be taken
+// over. Its hint is its description (the details panel says the same in "הפעולה הבאה"); a refusal shows under it.
+function HeaderControl({
+  businessId,
+  conversationId,
+  action,
+  kind,
+  done,
+}: {
+  businessId: string;
+  conversationId: string;
+  action: typeof resume;
+  kind: "resume" | "takeOver";
+  done: ChatActionState["status"];
+}) {
+  const t = useTranslations("Conversations");
+  const [state, formAction] = useActionState(action, IDLE);
+  const problem = problemWords(state, "unavailable");
+  const name = kind === "resume" ? "conversation-resume" : "conversation-takeover";
+  return (
+    <form
+      action={formAction}
+      className="flex max-w-full flex-col items-stretch gap-1 sm:max-w-80 sm:items-end"
+      data-conversation-resume={kind === "resume" ? "" : undefined}
+      data-conversation-takeover={kind === "takeOver" ? "" : undefined}
+    >
+      <Hidden businessId={businessId} conversationId={conversationId} />
+      <SubmitButton
+        variant="secondary"
+        label={t(`${kind}.button`)}
+        pendingLabel={t(`${kind}.pending`)}
+        describedBy={`${name}-hint`}
+        className="min-h-11"
+      />
+      <FieldHint id={`${name}-hint`} className="sr-only">
+        {t(`${kind}.hint`)}
+      </FieldHint>
+      <FieldError id={`${name}-error`} role="alert" className="text-end">
+        {problem === null ? null : t(problem.key, problem.values)}
+      </FieldError>
+      <p role="status" className="sr-only">
+        {state.status === done ? t(`${kind}.done`) : null}
+      </p>
     </form>
   );
 }
@@ -134,25 +191,14 @@ export function ResumeButton({
   businessId: string;
   conversationId: string;
 }) {
-  const t = useTranslations("Conversations");
-  const [state, formAction] = useActionState(resume, IDLE);
-  const problem = problemWords(state, "unavailable");
   return (
-    <form action={formAction} className="flex flex-col items-start gap-2" data-conversation-resume>
-      <Hidden businessId={businessId} conversationId={conversationId} />
-      <SubmitButton
-        variant="secondary"
-        label={t("resume.button")}
-        pendingLabel={t("resume.pending")}
-      />
-      <FieldHint id="conversation-resume-hint">{t("resume.hint")}</FieldHint>
-      <FieldError id="conversation-resume-error" role="alert">
-        {problem === null ? null : t(problem.key, problem.values)}
-      </FieldError>
-      <p role="status" className="text-small text-muted-foreground empty:hidden">
-        {state.status === "resumed" ? t("resume.done") : null}
-      </p>
-    </form>
+    <HeaderControl
+      businessId={businessId}
+      conversationId={conversationId}
+      action={resume}
+      kind="resume"
+      done="resumed"
+    />
   );
 }
 
@@ -163,29 +209,14 @@ export function TakeOverButton({
   businessId: string;
   conversationId: string;
 }) {
-  const t = useTranslations("Conversations");
-  const [state, formAction] = useActionState(takeOver, IDLE);
-  const problem = problemWords(state, "unavailable");
   return (
-    <form
-      action={formAction}
-      className="flex flex-col items-start gap-2"
-      data-conversation-takeover
-    >
-      <Hidden businessId={businessId} conversationId={conversationId} />
-      <SubmitButton
-        variant="secondary"
-        label={t("takeOver.button")}
-        pendingLabel={t("takeOver.pending")}
-      />
-      <FieldHint id="conversation-takeover-hint">{t("takeOver.hint")}</FieldHint>
-      <FieldError id="conversation-takeover-error" role="alert">
-        {problem === null ? null : t(problem.key, problem.values)}
-      </FieldError>
-      <p role="status" className="text-small text-muted-foreground empty:hidden">
-        {state.status === "took_over" ? t("takeOver.done") : null}
-      </p>
-    </form>
+    <HeaderControl
+      businessId={businessId}
+      conversationId={conversationId}
+      action={takeOver}
+      kind="takeOver"
+      done="took_over"
+    />
   );
 }
 
@@ -193,8 +224,21 @@ export function TakeOverButton({
 export function WindowClosedNotice() {
   const t = useTranslations("Conversations.banner");
   return (
-    <Alert tone="warning" title={t("windowClosedTitle")}>
-      {t("windowClosedText")}
-    </Alert>
+    <div className="border-t bg-card px-4 py-3">
+      <Alert tone="warning" title={t("windowClosedTitle")}>
+        {t("windowClosedText")}
+      </Alert>
+    </div>
+  );
+}
+
+// What stands in the place of the box for an owner on a chat the receptionist is answering: the way to write is the
+// header's "השתלטות".
+export function TakeOverFirstNotice() {
+  const t = useTranslations("Conversations.reply");
+  return (
+    <p className="border-t bg-card px-4 py-3 text-small text-muted-foreground">
+      {t("takeOverFirst")}
+    </p>
   );
 }
