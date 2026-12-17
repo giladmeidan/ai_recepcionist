@@ -2036,7 +2036,7 @@
       },
       "cannot": "Cancel and move appointments",
       "notSupported": "Not supported yet",
-      "events": "Each appointment is written to the calendar with the service and the customer's name.",
+      "events": "Each appointment is written to the calendar with the service and the customer's name, and the customer's phone number in the description.",
       "connectedAt": "Connected since",
       "lastCheck": "Last check",
       "lastCheckAt": "{date} · {result}",

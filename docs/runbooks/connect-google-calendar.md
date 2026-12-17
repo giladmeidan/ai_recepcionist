@@ -44,7 +44,8 @@ a session cookie made on `localhost` is not sent to `127.0.0.1`: you would come 
    time, give a name and phone, say yes ("book-in-playground.md" has the steps). The free times come from your calendar:
    an event already there blocks that time.
 6. In Google Calendar (the same account, calendar "primary") the event is there at the right time, titled with the
-   service and the customer's name; no invitation was sent.
+   service and the customer's name, and its description reads `טלפון: 05X-XXX-XXXX` (the phone you gave); no invitation
+   was sent.
 7. "בדיקת חיבור" asks Google for a token and a one-day free/busy, and updates "בדיקה אחרונה": "תקין".
 8. "ניתוק" (confirm): the card goes back to "לא מחובר", the secret is deleted, and Google is asked to revoke the access.
    The next chat has no Google calendar (the demo calendar when `CALENDAR_DEMO` is on, else none). Events already made
@@ -90,8 +91,8 @@ you capture). Name the files by step.
    dropped. Screenshot: the card "מחובר" with the capabilities (address masked).
 3. "שיחת ניסיון": book a time (a service, a time from the offered ones, a name and phone, "כן"). Screenshot: the
    playground with the line "המזכירה קבעה תור ביומן" and her reply.
-4. Google Calendar, the same account: the event at the right time, with the service and the customer's name.
-   Screenshot (masked).
+4. Google Calendar, the same account: the event at the right time, with the service and the customer's name, and `טלפון: 05X-XXX-XXXX` in its
+   description. Screenshot (masked).
 5. Remove the app's access at <https://myaccount.google.com/permissions> (the app named in Google Auth Platform
    Branding).
 6. Back in the playground, a new chat: ask for a time and book again. She takes a message and does not say "booked"

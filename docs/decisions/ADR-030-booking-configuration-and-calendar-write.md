@@ -111,6 +111,12 @@ Bad:
   book only into a demo or fake calendar, or require the owner or an administrator: otherwise a viewer writes to the
   business's real calendar. (Review S3; trigger T303.)
 - The event summary holds the service and the customer's name, in the business's own calendar; T303 must tell the owner.
+  *Note, 17 December 2026 (T328):* the event's description now also holds the customer's phone, as the owner dials it
+  (`טלפון: 050-123-4567`), so the owner can call her from the calendar. The title is unchanged. Only code-built text goes
+  in (a fixed label and digits; Google renders HTML). `MAX_DESCRIPTION_CHARS = 500` is a bound on the port's input, like
+  the summary's, not a setting. The read-back compares times only, not the description, so an owner's edit never turns a
+  retry into `calendar_unavailable`. Accepted: after a crash between the event and the row, a retry with another phone
+  leaves the first phone on the event and the second in the row. The "חיבורים" card tells the owner.
 - A second snapshot schema version to read forever (the reader reads 1 and 2).
 - The prompt grew (the rules and a permissions block) and every cassette and eval baseline of the receptionist is of
   `receptionist-v7` (v4 plus: availability is checked again for a time, a message is "noted", not "passed on", the

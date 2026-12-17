@@ -1013,9 +1013,42 @@ async def test_a_booking_is_one_row_and_one_event_under_the_keys_id(
     assert insert["query"] == {"sendUpdates": "none"}
     assert insert["body"]["start"]["timeZone"] == "Asia/Jerusalem"
     assert "attendees" not in insert["body"]
+    # T328: the customer's phone, as the owner dials it, and the title unchanged.
+    assert insert["body"]["description"] == "טלפון: 050-123-4567"
+    assert insert["body"]["summary"] == f"תספורת אישה · {NAME}"
+    assert event.description == "טלפון: 050-123-4567"
     # The claim is kept: its lease runs out by itself.
     assert google.target.sql("select outcome from public.booking_claims") == ["kept"]
     assert google.fake.problems == []
+
+
+@pytest.mark.parametrize(
+    ("code", "given", "previous_reply"),
+    [
+        ("phone_missing", {"phone": None}, ...),
+        ("phone_invalid", {"phone": "not a number"}, ...),
+        ("phone_unverified", {"phone": "052-9999999"}, ...),
+        ("not_confirmed", {}, "שלום, מה שלומך?"),
+    ],
+)
+async def test_a_refused_booking_makes_no_insert_in_google(
+    google: Google, code: str, given: dict[str, Any], previous_reply: Any
+) -> None:
+    """T328 criterion 3: a booking the code refuses sends nothing to Google, so no
+    phone can reach the calendar."""
+    await google.connect()
+    calendar = await google.calendar()
+    assert isinstance(calendar, GoogleCalendar)
+    conversation = await google.world.conversation()
+    more = {} if previous_reply is ... else {"previous_reply": previous_reply}
+    refused = await google.world.book(
+        conversation,
+        context=google.world.context(conversation, calendar=calendar, **more),
+        **given,
+    )
+    assert refused.error_code == code
+    assert google.fake.inserts == [] and events(google) == []
+    assert google.world.count("bookings") == 0
 
 
 async def test_a_simulation_chat_handed_google_is_refused_and_google_sees_nothing(
@@ -1066,6 +1099,8 @@ async def test_a_retry_after_a_timeout_or_a_409_is_read_back_one_event_one_row(
     first = await booking(google)
     assert first.outcome == "booked", first.content
     assert len(google.fake.events) == 1 and google.world.count("bookings") == 1
+    (made_once,) = google.fake.events.values()
+    assert made_once.description == "טלפון: 050-123-4567"  # read back, still the same
     # A timeout before it: nothing booked; the customer's retry (the same key) books.
     conversation = await google.world.conversation()
     google.fake.fail("insert", "timeout")
@@ -1089,6 +1124,7 @@ async def test_a_retry_after_a_timeout_or_a_409_is_read_back_one_event_one_row(
                 at(TUESDAY, 15).astimezone(UTC),
                 "x",
                 "Asia/Jerusalem",
+                "הערה שהבעלים כתבו ביומן",  # an edit: the description is not compared
             )
 
     google.fake.before = appears
@@ -1312,6 +1348,7 @@ async def test_no_token_code_or_secret_reaches_a_log_line_or_an_audit_row(
     token = google.refresh_token()
     google.google.tokens.drop(connection_id(google))
     assert (await booking(google)).outcome == "booked"
+    assert google.fake.events  # a phone went to Google; no log or audit row has it
     google.fake.fail("refresh", "invalid_grant")
     await google.google.check(google.scope(), google.business)
     await google.google.disconnect(google.scope(), google.business)
@@ -1321,6 +1358,9 @@ async def test_no_token_code_or_secret_reaches_a_log_line_or_an_audit_row(
         state,
         token,
         *google.fake._access,
+        "050-123-4567",
+        "+972501234567",
+        PHONE_WRITTEN,
     ]
     shown = caplog.text + " ".join(
         google.target.sql("select payload::text from public.audit_events")

@@ -113,6 +113,28 @@ Needed: yes (`security`) · Given on: —
 
 ## Build log — written by `builder`
 
+Built: `CalendarPort.create_event(..., description=None)`, `CalendarEvent.description = ""`, `MAX_DESCRIPTION_CHARS = 500`
+(a port constant, as the brief says). Passed on by `google_calendar.py` (key sent only when non-empty, read back in
+`_event`), `fake_calendar.py`, `fake_google.py` (stores it, returns it in its JSON) and `FollowingCalendar`. Phone shown
+by `display_phone` (`tools/validation.py`); the label is `EVENT_PHONE_LINE_HE` in the new `tools/texts.py`; the builder
+`event_description(phone)` is in `tools/booking.py` and `_confirm` passes it. `_same_event` is untouched (times only).
+Docs: ADR-030 dated note, runbook steps 6 and check 4, the card's disclosure in `he.json` and `en.json` (values only).
+
+Decisions: the builder sits in `booking.py` (next to its only caller), not in `texts.py`, which holds sentences only.
+`booked_events` (demo restart seeding) gives no description, as out of scope. No new test file: the cases extend
+`test_calendar.py`, `test_google_calendar.py`, `test_tools_validation.py`, `test_booking_tools.py`, `test_google_booking.py`.
+Criterion 3 is proven for all four refusals in `test_google_booking.py` (fake Google `inserts == []`) and in the fake
+calendar's refused list (`phone_invalid` and `not_confirmed` added there). Criterion 5: the existing 409 test now has an
+owner-edited description on the found event and still books one row; the `timeout_after` test asserts the description.
+Criterion 7: the phone in both forms is added to the secrets of the audit/log tests; `make llm-replay` unchanged.
+
+Deviations: none from the brief. `make setup` and `make up` were run in this worktree (it had no `.env` or modules).
+
+Follow-up (not done, by the brief): the header comment of `apps/web/src/components/integrations-calendar-card.tsx`
+(~line 20) still says each event carries only the service and the customer's name. Update it after the logos change merges.
+
+Commands: see the report to the orchestrator; results are in the PR's CI run.
+
 ---
 
 ## Review — one round
