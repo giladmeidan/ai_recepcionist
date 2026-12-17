@@ -1,0 +1,60 @@
+$ NEXT_TELEMETRY_DISABLED=1 next build
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 38ms
+- Experiments (use with caution):
+  ✓ globalNotFound
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 276ms
+  Running TypeScript ...
+  Finished TypeScript in 12.4s ...
+  Collecting page data using 3 workers ...
+  Generating static pages using 3 workers (0/19) ...
+  Generating static pages using 3 workers (4/19) 
+  Generating static pages using 3 workers (9/19) 
+  Generating static pages using 3 workers (14/19) 
+✓ Generating static pages using 3 workers (19/19) in 532ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /_not-found
+├   /[locale]
+│ ├ ● /he
+│ └ ● /en
+├ ƒ /[locale]/account
+├ ƒ /[locale]/auth/google
+├ ƒ /[locale]/auth/google-calendar
+├ ƒ /[locale]/auth/recovery
+├ ƒ /[locale]/businesses
+├ ƒ /[locale]/businesses/[id]
+├ ƒ /[locale]/businesses/[id]/billing
+├ ƒ /[locale]/businesses/[id]/conversations
+├ ƒ /[locale]/businesses/[id]/details
+├ ƒ /[locale]/businesses/[id]/details/[section]
+├ ƒ /[locale]/businesses/[id]/details/[section]/[entry]
+├ ƒ /[locale]/businesses/[id]/details/[section]/new
+├ ƒ /[locale]/businesses/[id]/details/suggestions/[proposal]
+├ ƒ /[locale]/businesses/[id]/integrations
+├ ƒ /[locale]/businesses/[id]/playground
+├ ƒ /[locale]/businesses/[id]/playground/conversations/[conversationId]/messages
+├ ƒ /[locale]/businesses/[id]/publish
+├ ƒ /[locale]/businesses/[id]/receptionist
+├ ƒ /[locale]/businesses/[id]/setup
+├ ƒ /[locale]/businesses/[id]/setup/messages
+├ ƒ /[locale]/businesses/[id]/simulation
+├ ƒ /[locale]/businesses/[id]/sources/files
+├ ƒ /[locale]/businesses/new
+├ ƒ /[locale]/forgot-password
+├ ƒ /[locale]/reset-password
+├ ƒ /[locale]/sign-in
+├ ƒ /[locale]/sign-up
+└ ○ /icon.svg
+
+
+ƒ Proxy (Middleware)
+
+○  (Static)   prerendered as static content
+●  (SSG)      prerendered as static HTML (uses generateStaticParams)
+ƒ  (Dynamic)  server-rendered on demand
+
+exit=0

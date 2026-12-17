@@ -1,0 +1,50 @@
+  ✘   1 tests/e2e/urls.spec.ts:126:3 › urls: /sign-in cannot be framed by another site (64ms)
+  ✘   2 tests/e2e/urls.spec.ts:126:3 › urls: /en/sign-in cannot be framed by another site (68ms)
+  ✘   3 tests/e2e/urls.spec.ts:126:3 › urls: /he/sign-in cannot be framed by another site (52ms)
+  ✘   4 tests/e2e/urls.spec.ts:126:3 › urls: /en/sign-in%20 cannot be framed by another site (57ms)
+  ✘   5 tests/e2e/urls.spec.ts:126:3 › urls: /en/x.json cannot be framed by another site (132ms)
+  ✘   6 tests/e2e/urls.spec.ts:126:3 › urls: /nothing cannot be framed by another site (45ms)
+  ✘   7 tests/e2e/urls.spec.ts:126:3 › urls: /auth/recovery cannot be framed by another site (73ms)
+  ✘   8 tests/e2e/urls.spec.ts:126:3 › urls: /api/x cannot be framed by another site (56ms)
+  ✘   9 tests/e2e/urls.spec.ts:132:1 › urls: a /_next/static file cannot be framed by another site (76ms)
+  ✘  10 tests/e2e/urls.spec.ts:148:3 › urls: /sign-in shows nothing inside a frame on another site (5.3s)
+  ✘  11 tests/e2e/urls.spec.ts:148:3 › urls: /en/sign-in shows nothing inside a frame on another site (5.3s)
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 3
+    + Received  + 1
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 3
+    + Received  + 1
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 3
+    + Received  + 1
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 3
+    + Received  + 1
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 3
+    + Received  + 1
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 3
+    + Received  + 1
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 3
+    + Received  + 1
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 3
+    + Received  + 1
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 3
+    + Received  + 1
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 0
+    Received: 1
+      - Expect "toHaveCount" getByRole('heading', { level: 1 }) with timeout 5000ms
+    > 163 |       await expect(frame!.getByRole("heading", { level: 1 })).toHaveCount(0);
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 0
+    Received: 1
+      - Expect "toHaveCount" getByRole('heading', { level: 1 }) with timeout 5000ms
+    > 163 |       await expect(frame!.getByRole("heading", { level: 1 })).toHaveCount(0);
+  11 failed
+# red run: next.config.ts headers() removed, rebuilt, next start; 11 of 11 header and frame tests failed (frame: heading inside the frame). The change was not committed.

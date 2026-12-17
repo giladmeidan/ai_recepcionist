@@ -137,6 +137,8 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 - Never put a `loading.tsx` or a `<Suspense>` above `businesses/[id]`, `businesses/new` or `reset-password`: a 404 or a
   redirect becomes a 200 (`route-boundaries.test.ts`).
 - Never add `serverActions.allowedOrigins`.
+- Framing headers (`frame-ancestors 'none'`, `X-Frame-Options: DENY`) live in `next.config.ts` `headers()`, not the proxy;
+  Next's own internal 308s (repeated or trailing slash, `/api/x/`) carry none, their targets do (T038).
 - Next 16.4.6 workarounds to recheck on any Next upgrade: `experimental.globalNotFound`, `skipProxyUrlNormalize`, and its
   own 308 for `//` and `\` before the proxy runs (`curl --path-as-is`).
 - `dynamicParams = false` in `[locale]/layout.tsx` covers the whole tree and is incompatible with `cacheComponents`.

@@ -1,0 +1,8 @@
+/sign-in?next=//evil.example         -> /en/sign-in
+/sign-up?next=//evil.example         -> /en/sign-up
+/en/sign-in?next=//evil.example      -> /sign-in
+/en/sign-up?next=//evil.example      -> /sign-up
+/sign-in?next=/businesses            -> /en/sign-in?next=%2Fbusinesses
+/sign-up?next=/businesses            -> /en/sign-up?next=%2Fbusinesses
+/en/sign-in?next=/businesses         -> /sign-in?next=%2Fbusinesses
+/en/sign-up?next=/businesses         -> /sign-up?next=%2Fbusinesses
