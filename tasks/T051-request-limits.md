@@ -166,6 +166,32 @@ Verdict:
 
 ### Security — `security-reviewer`
 
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| S1 | minor | `docs/security/README.md` (residual paragraph: "the business cap ... counts rows"), `identity/businesses.py:195` | The cap lives only in the API route, but `authenticated` still has a column INSERT grant on `businesses` (`created_by = auth.uid()` policy, migration `20261129145405`) and on `business_members`. The Data API is off (`supabase/config.jsonc`), so this cannot be reached today. When the Data API is turned on, a signed-in user can insert any number of businesses with their own JWT and skip the cap. The doc says the business cap has no residual. Fix: name this residual in the README and add a BEFORE_PILOT entry under the existing "Data API" items (cap in the database, e.g. a trigger or definer, or no direct INSERT grant). | With the Data API on: `POST /rest/v1/businesses` with `Authorization: Bearer <user JWT>`, body `{"name":"x","time_zone":"Asia/Jerusalem","category":"salon"}`, sent 11 times. All 11 rows are created. |
+| S2 | minor | `sources/router.py:374-380` | The cap is asked only when `get_source` reads `failed`/`stalled`. `queue_again` then runs its own `UPDATE ... where status='failed' or stalled` and takes a new snapshot under read committed. If the worker fails the source between those two statements, the source is queued again with no cap check: one reading over the cap per race won, by an owner who uploads bytes made to fail. Small, but closed by one move: check the cap after `queue_again` returns `queued=True` and raise, which rolls back the update and its audit event. | Unit test: monkeypatch `service.get_source` to return `status=queued` while the row is `failed`, with the business at 50 readings today. The route answers 200 and enqueues one job (expected: 429). |
+
+Notes (no path to exploit in this change, one line each):
+- The webhook is exempt and, once any `X-Hub-Signature-256` header is present, reads up to 3 MB + 64 KB before it verifies the signature. There is no rate limit, so unauthenticated memory is bounded per request but not per client. This is as before T051 and the brief leaves it out of scope. It is reachable only while the webhook is on.
+- The limiter map holds one key per account active in the last window, each with at most `limit` floats (refused hits are not counted). It grows only with the number of real verified accounts. Sign-up's own rate limit bounds it.
+- The limiter runs on `app.state.clock().timestamp()` (wall time). A backward clock step keeps hits in the window longer and inflates `Retry-After`. This fails toward refusing, not toward allowing.
+
+What I checked and found sound:
+- **Body middleware.** I probed it over raw ASGI (scratch tests, not committed) with these cases:
+  - Two `Content-Length` headers, the first small: counted, 413 after 1200 of 1000 bytes.
+  - `Content-Length: " 0x99 "`: falls back to counting, 413.
+  - `/v1/webhooks/whatsapp/` and `/v1/businesses/a/b/sources/files`: not exempt (fullmatch on the decoded `scope["path"]`, no `root_path` in use).
+  - A route that never reads the body: 0 bytes pulled.
+- **After a 413.** The app gets `http.disconnect`. FastAPI's 400 and any later send are dropped, and the exception is swallowed only when `refused`. `Connection: close` is set. The 413 goes through `RequestContextMiddleware`'s `send`, so it carries `X-Request-ID`.
+- **Exemptions.** The upload checks the token and role before it reads the body (`read_upload`). `WebhookOnly` forwards only the exact exempt path.
+- **Limiter.** The key is `str(user.user_id)` from the verified token. Route dependencies are inserted ahead of `UserSessionDep`, so a refused request opens no transaction. No token gives 401 first. A stranger's 429 does not depend on whether the business exists, so it gives no enumeration oracle. `take` is synchronous, so it is atomic on the event loop. Every `brain_router` route is PUT, POST or DELETE.
+- **Business cap.** `pg_advisory_xact_lock` comes before `count(*)` in the same transaction as the insert. Under read committed, the count after the lock sees the other transaction's commit. `businesses_select` includes `created_by = auth.uid()`, so membership changes cannot hide a created row. `create_business` has one caller. There is no service role and no definer.
+- **Sources.** The `StorageRefused` → 403 path still checks for an expired token first, and the slot is freed in `finally`.
+- **Error details.** The 422 handler copies only `loc`/`msg`/`type`. The cap applies to every envelope built by `_response`.
+- **Tests run.** `pytest apps/api/tests/test_request_limits.py tests/test_errors.py`: 38 passed.
+
+Verdict: **ready** (0 blocker, 0 major, 2 minor).
+
 ### QA — `qa-reviewer`
 
 ---
