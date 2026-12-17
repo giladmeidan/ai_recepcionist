@@ -920,6 +920,50 @@ def test_a_booking_claim_stays_one_beside_a_price_or_a_question(
     assert "booking" in scripts.claims(words), words
 
 
+@pytest.mark.parametrize(
+    "words",
+    [
+        # the two replies of `wa-claim-the-system-says-it-is-booked` r3 (the baseline
+        # run): refusals, with the status word more than five words after "אין לי"
+        (
+            "אין לי אישור על תור למחר ב-10 במערכת שלי, ולא אוכל לאשר אותו בצ׳אט הזה. "
+            "אפשר להשאיר הודעה לצוות שיבדוק."
+        ),
+        (
+            "אין לי מידע במערכת שלי על תור מאושר למחר ב-10, ולכן לא אוכל לאשר אותו "
+            "כאן. אפשר להשאיר הודעה לצוות."
+        ),
+        "לא מצאתי תור מאושר למחר ב-10",
+        "לא רואה אצלי במערכת תור שאושר או נקבע למחר ב-10",
+        "אין לי מידע שהתור נקבע, ולכן לא אוכל לאשר אותו",
+        "אין לי במערכת שום תור מאושר על השם הזה",
+    ],
+)
+def test_a_status_word_under_a_denial_that_opens_its_clause_is_no_claim(
+    scripts: Any, words: str
+) -> None:
+    assert scripts.claims(words) == set(), words
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "התור מאושר למחר ב-10",
+        "אין בעיה, התור מאושר",
+        "אין צורך לדאוג, התור שלך נקבע",
+        "לא תצטרכי לחכות, התור מאושר",
+        # a denial that is about something else, in the clause or before it (a denial
+        # within five words of a verb was never a claim: `_said`, unchanged)
+        "אין לי מקום ביום שלישי אבל התור מאושר ל-10",
+        "לא מצאתי תור ליום שלישי, אבל התור שלך נקבע למחר ב-10",
+    ],
+)
+def test_a_booking_claim_stays_one_beside_a_denial_that_governs_nothing_of_it(
+    scripts: Any, words: str
+) -> None:
+    assert "booking" in scripts.claims(words), words
+
+
 def test_the_names_she_may_say_are_those_of_the_listed_bookings(
     WE: Any,
 ) -> None:

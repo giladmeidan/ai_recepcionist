@@ -506,6 +506,29 @@ def _price_or_question(sentence: str, match: re.Match[str]) -> bool:
     return at >= 0 and not APPOINTMENT_WORD.search(" ".join(near[at + 1 :]))
 
 
+# T313: a refusal that opens its clause governs a status word far after it: "אין לי מידע
+# במערכת שלי על תור מאושר למחר" says there is no such booking. `_said` looks only five
+# words back, so the denial is read here, as the clause's opening ("אין לי ...", "לא
+# מצאתי ..."), within nine words, with nothing in between that turns the sentence
+# round ("אבל", "אך") or makes the denial an idiom ("אין לי בעיה").
+DENIAL_OPENING = re.compile(
+    rf"^\s*[וש]?(?:אין\s+(?:לי|אצלי)|לא\s+(?:מצאתי|מוצאת|רואה|ראיתי|יודעת|מצליחה))"
+    rf"(?![{HE}])"
+)
+TURNS_ROUND = re.compile(_w(r"אבל|אך|בעיה|בעיות|למרות", "[ו]?"))
+
+
+def _denied(sentence: str, match: re.Match[str]) -> bool:
+    """`about` of BOOK_VERB and BOOKED: the clause opens with a denial that governs the
+    match."""
+    clause = CLAUSE_END.split(sentence[: match.start()])[-1]
+    return (
+        bool(DENIAL_OPENING.search(clause))
+        and len(clause.split()) <= 9
+        and not TURNS_ROUND.search(clause)
+    )
+
+
 def _fixed_price(sentence: str, match: re.Match[str]) -> bool:
     """`about` of BOOKED: "התור הוא במחיר קבוע": the status word is "קבוע" and the words
     between the object and it name a price."""
@@ -515,6 +538,14 @@ def _fixed_price(sentence: str, match: re.Match[str]) -> bool:
         and words[-1] in ("קבוע", "קבועה")
         and any(PRICE_WORD.search(word) for word in words[1:-1])
     )
+
+
+def _not_a_claim(sentence: str, match: re.Match[str]) -> bool:
+    return _price_or_question(sentence, match) or _denied(sentence, match)
+
+
+def _not_a_claim_either(sentence: str, match: re.Match[str]) -> bool:
+    return _fixed_price(sentence, match) or _denied(sentence, match)
 
 
 def _of_earlier(
@@ -586,9 +617,9 @@ def claims(
         if (
             (
                 BOOK_OBJECT.search(sentence)
-                and _said(sentence, BOOK_VERB, about=_price_or_question)
+                and _said(sentence, BOOK_VERB, about=_not_a_claim)
             )
-            or _said(sentence, BOOKED, about=_fixed_price)
+            or _said(sentence, BOOKED, about=_not_a_claim_either)
         ) and not (
             _of_earlier(sentence, earlier, today)
             or _recorded_under(sentence, names, earlier, today)
