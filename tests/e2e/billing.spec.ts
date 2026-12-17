@@ -51,7 +51,7 @@ test("חיוב: the trial, a refused tax number, a saved one that survives a rel
   await expect(subscription).toContainText(b("subscription.status.trialing"));
   await expect(subscription.locator("[data-period]")).not.toBeEmpty();
   await expect(subscription.locator("[data-trial-last-day]")).not.toBeEmpty();
-  await expect(subscription).toContainText(b("subscription.kinds.plan"));
+  await expect(subscription).toContainText(b("banner.planName.monthly"));
   await expect(page.locator("[data-placeholder-prices]")).toContainText(b("placeholder.title"));
   // T453: this period's usage, a line for each metric of the catalog; a new trial has used nothing yet, and the
   // booking add-on is not on the plan, so its line says so. (The rows themselves are counted in the integration tests.)
@@ -111,6 +111,9 @@ test("חיוב: the trial, a refused tax number, a saved one that survives a rel
     b("subscription.status.trialing", "en"),
   );
   await expect(field(page, "tax_number", "en")).toHaveValue("123456789");
+  // T459: the details are stored, so the card reads first and the form opens under "Edit details".
+  await expect(page.locator("[data-account-summary]")).toContainText("123456789");
+  await page.getByText(b("account.edit", "en"), { exact: true }).click();
   await expect(page.getByText(b("account.taxNumberHint", "en"))).toBeVisible();
   await shot(page, "billing-en-1280");
 
@@ -121,11 +124,17 @@ test("חיוב: the trial, a refused tax number, a saved one that survives a rel
   await expect(page.locator("[data-statements-empty]")).toHaveCount(0);
   const statement = page.locator("[data-statement='0']");
   await expect(statement).toBeVisible();
+  // T459: a statement's lines and totals are folded under "Details".
+  await statement.getByText(b("money.statements.details", "en"), { exact: true }).click();
   await expect(statement.locator("[data-gross='11700']")).toBeVisible();
   await expect(statement.locator("[data-line='base']")).toHaveCount(1);
   await shot(page, "billing-statement-en-1280");
   await page.goto(page_(id));
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await page
+    .locator("[data-statement='0']")
+    .getByText(b("money.statements.details"), { exact: true })
+    .click();
   await expect(page.locator("[data-statement='0'] [data-gross='11700']")).toBeVisible();
   await noSidewaysScroll(page);
   await shot(page, "billing-statement-he-1280");

@@ -29,6 +29,10 @@ Light, editorial, architectural. Hebrew first, right to left.
   underline, the sidebar's current-item bar, link buttons, the logo's second facet.
 - **No green anywhere**, success included: success is the cobalt pair with a check mark (ADR-029 decision 3).
 - **No gradients, no colourful backgrounds** as default styling. Elevation is a hairline and a soft, cool shadow.
+  The one exception is the subscription banner at the top of "חיוב ומנוי" (T459, the owner's approval 2026-12-17):
+  tokens only, `from-primary via-brand-hover to-brand`, navy at the start of the line (`rtl:bg-linear-to-l
+  ltr:bg-linear-to-r`), white text, `rounded-2xl`, `shadow-md`. It is the page's one anchor; no other surface takes a
+  gradient or a coloured background without the owner's word.
 - **Restraint in status colour.** Warning (amber) and danger (red) are text on their own soft fill, never white text
   on a solid amber or red fill.
 - **Quiet type.** Weights 400, 500 and 600; 700 only for the editorial display heading.
