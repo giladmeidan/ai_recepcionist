@@ -164,7 +164,9 @@ describe("proxy function", () => {
   // T038 (T024's dot segments, pinned): `request.nextUrl` is built with the WHATWG URL parser, which
   // resolves `.`, `..`, `%2e` and `%2E` before the proxy runs. The request next-intl receives has the
   // resolved path, so no spelling reaches it with a dot segment, and `..` removes `en` (`/sign-in` is
-  // Hebrew). If a Next upgrade stops resolving them, this fails.
+  // Hebrew). This pins the URL parser and `NextRequest` as this test builds them, and that the proxy
+  // passes the request on unchanged; it does not exercise Next's server path. That one is covered by the
+  // curl evidence of T038 (`tasks/evidence/T038/curl-ac7-after.txt`): re-run it on a Next upgrade.
   it.each([
     ["/en/%2e%2e/sign-in", "/sign-in"],
     ["/he/%2e%2e/sign-in", "/sign-in"],
