@@ -157,6 +157,19 @@ Counts: blocker 0, major 1, minor 4, note 2.
 
 Verdict: changes needed (Q1 only; the rest are optional).
 
+### Security — `security-reviewer`
+
+Read: the migration, ADR-043, `blocks.py`, `block_actions.py`, the route and read changes, the hooks in `webhook.py`, `turn.py` (`_rounds`, `_staff_round`, `_claim`, `recover`), `outbox._claim_staff`, `staff.py`, `chat_state.lock_contact`, the self-check pins, `test_job_role.py`, the matrix and the three new test files. Ran nothing (no Docker). Checked: (1) **isolation**: `contact_blocks` has `business_id`, RLS forced, FK `(business_id, contact_id)` so a block cannot name another business's contact, select by membership, job select by `job_business_id()`, nothing to `anon`/`service_role`/`public`; the routes take `UserSessionDep`, `require_role` first (non-member 404, operator/viewer 403), then `_CONTACT_OF` filters `business_id`, `channel = 'whatsapp'`, so another business's or a playground chat is 404, pinned by the walk's wrong-business cases. (2) **No trigger**: INSERT grant on three columns, UPDATE on the two unblock columns, no DELETE; the update policy's `using` sees open rows only, `with check` pins `auth.uid()` and `now()`: history cannot be rewritten even by the owner through PostgREST; the self-check pins grants, texts and the policy set. (3) **S3**: the `not exists` reads `conversations` under the caller's RLS, which every member may read, so an operator cannot hide a WhatsApp chat from the clause; the job's own insert policy is unchanged. (4) **Hold**: every send to a customer is in `turn.py` (grep of `send_text/buttons/list`); `recover` checks first, `_staff_round` reaches `outbox._claim_staff` which checks under the lock, `_claim` checks before `_LOAD`, the wait, pause, `protect` and the non-text line, each round of `MAX_ROUNDS` claims again; the webhook queues nothing; all on the one `channels.contact` lock key; `received_at` is the database's `now()`, so no app clock is compared with `unblocked_at`. (5) **PII**: audit payloads are ids and a fixed code, the webhook log is `vars(Outcome)` counts only, the reason is a closed list (422 `extra=forbid`, `hide_input_in_errors`). No blocker, major or minor.
+
+| # | Severity | Where | Attack | Fix direction | Status |
+|---|---|---|---|---|---|
+| S1 | note | `block_actions.py:79` (`_LIFT`), migration `contact_blocks_unblock_order_check` | `unblocked_at = now()` is the unblock transaction's START: if a block commits after an unblock request began (two tabs or two administrators), the lift fails the order check, a 500 not a 409; and a message the webhook stored as held in that window (`received_at` above the transaction's start) is answered with her next one. Milliseconds, no data crosses a tenant. | Map the check violation to a `repeat`/409, or leave it. | open |
+| S2 | note | migration, `contact_blocks_insert`/`_update` | An owner or administrator can block or unblock through PostgREST with their own token, with no audit event and without the contact's lock; the claim's re-check still holds. The same shape as T309's `staff_replies`/`conversation_resumes`. | None now; part of the audit-by-database question for T043. | open |
+
+Counts: blocker 0, major 0, minor 0, note 2.
+
+Verdict: ready (security).
+
 ---
 
 ## Verification — written by `verifier`
