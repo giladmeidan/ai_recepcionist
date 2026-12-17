@@ -263,7 +263,7 @@ Commands run (output files in the evidence folder):
 | 18 | pass | vitest 79 passed (no hard-coded string, viewer without controls, markup) and the screens below: he RTL and en, 375 and 1440, owner and viewer |
 | 19 | pass | throwaway e2e `-g שיחות`: 1 passed (list first and marked, open, two replies each `sent`, resume, banner gone and focused, viewer has no controls) |
 | 20 | waits for the owner | not run. The runbook steps (`docs/runbooks/whatsapp-simulator.md` "A handoff") read correctly against the code: the sim phrase, `/newchat`, "שיחות" labels and the worker-sent reply match. Not checked: that the reply shows in the sim window and that Meta statuses reach `delivered` there (the e2e used a fake port) |
-| 21 | partly: `make contract-check` pass (in sync); CI on PR 165: all legs pass except `integration-rest`, still pending when I finished (`pr-checks.txt`: checks, e2e, isolation-matrix, isolation-rest, integration-receptionist/setup/sources/timeouts/worker pass). `make verify` and `make e2e` on the shared stack: not run by order, e2e passed in CI | |
+| 21 | **FAIL** | `make contract-check` in sync. CI on PR 165 (run 49942050325): `gate (integration-rest)` FAILED, so `verify` fails: `tests/integration/test_llm_calls.py::test_llm_calls_shape_row_security_and_policies` (line 227) lists the table's indexes and does not know the new `llm_calls_conversation_idx (business_id, conversation_id)` that the migration adds (decision 8). Reproduced here: `uv run pytest tests/integration/test_llm_calls.py -q -k shape_row_security` gives 1 failed (index list has one more item). All other legs pass (e2e too). Fix: add the index to that test's expected list. `make verify` not run by order |
 
 Screens (throwaway database, Playwright, viewed by me; six kept): `conversations-paused-he-1440.png` (paused first, banner, box, side by side),
 `v-paused-he-375-owner.png` (he RTL, one column, no sideways scroll), `v-paused-en-1440-owner.png`, `v-viewer-paused-en-375.png` (viewer: note
@@ -282,8 +282,8 @@ Findings (all minor, none blocks):
 - F2 as above (Hebrew summary in the English card).
 - Not verifiable here: a real WhatsApp send, and `make e2e` on the shared stack (the migration is off until the merge window).
 
-Definition of done (`docs/process/definition_of_done.md`) lines not met by me: none failed. Not yet met: criterion 20 (owner's try), the pending
-`integration-rest` CI leg, and the merge-window steps (apply the migration, remove `absent_on={"real"}` from the registry entries, `make e2e` on the shared stack).
+Definition of done: "CI green" is NOT met (`integration-rest`, above). Not yet met: criterion 20 (owner's try), the failing
+`integration-rest` CI leg (criterion 21), and the merge-window steps (apply the migration, remove `absent_on={"real"}` from the registry entries, `make e2e` on the shared stack).
 
 ---
 
