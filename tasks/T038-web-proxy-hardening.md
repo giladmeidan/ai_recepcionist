@@ -105,7 +105,7 @@ language switch never carries a hostile `?next=`: the T024/T028/T031 notes, clos
 - **Q2 (switch).** Drop an unsafe `next` (recommended) rather than replace it with `/businesses`: same landing, cleaner link.
 
 ### Owner approval
-Needed? yes (`security`) · Given on: —
+Needed? yes (`security`) · Given on: 2026-12-17 (relayed by the orchestrator: approved as written; Q1 A; Q2 drop an unsafe `next`; AC5 stays)
 
 ---
 
