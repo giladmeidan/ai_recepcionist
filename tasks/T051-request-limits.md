@@ -1,0 +1,142 @@
+# T051 — Request limits and a cap on businesses per account
+
+| | |
+|---|---|
+| Phase | 3 (Receptionist that books, on WhatsApp); blocking before public sign-up (owner, T323 Q4) |
+| Track | `full` |
+| Tags | `security` |
+| Depends on | nothing open (T323 merged). **No migration.** Beside T321 and T038: shared files under "Files" |
+| Branch | `task/T051-request-limits` |
+| Status | see `tasks/BOARD.md` |
+
+## Brief — written by `planner`
+
+### Goal
+One account cannot create more than 10 businesses, and an oversized or rapid-fire request is refused at once instead of
+stalling the API (a 30 MB body froze it for 7 s, T102 S4). Takes in BEFORE_PILOT "T051", "Request limits", "Phase 2 security
+pass" (1), "Storage refuses an upload"; serves T323's gate (N businesses per account multiply every per-business cap).
+
+### In scope
+- **Body cap** before any parsing: a pure ASGI middleware (like `core/correlation.py`, inside it so a 413 has the request id),
+  `REQUEST_BODY_MAX_BYTES` 262144. A declared `Content-Length` over it is refused before a byte is read; a body with none stops
+  being read past the cap. 413, new code `request_too_large`. Exempt exactly the two routes that cap their own body while
+  reading: `POST .../sources/files` (10 MB) and `POST /v1/webhooks/whatsapp` (3 MB).
+- **Details cap** for every envelope (`core/errors.py`): at most `ERROR_DETAILS_MAX_ITEMS` 50, then one marker `{"loc": [],
+  "msg": "More errors were left out.", "type": "too_many_errors"}`; each `loc` string and `msg` cut to `ERROR_DETAILS_MAX_CHARS`
+  200 (a `loc` item can be a key from the caller's body).
+- **Rate limits per account** (the verified user id, never the business, so a stranger cannot use up an owner's quota):
+  in-process sliding windows (`core/rate_limit.py`, clock injected), a dependency after sign-in and before the user transaction
+  opens; 429 `rate_limited` with `Retry-After` (seconds until a slot frees, at least 1); nothing written. *Brain writes:* every
+  route of `proposals/router.py`'s `brain_router` and the four POSTs of its `router` (bulk-approve, approve, reject, link):
+  `BRAIN_WRITE_RATE_LIMIT` 120 per `BRAIN_WRITE_RATE_WINDOW_SECONDS` 60. *Publish:* `POST .../snapshots` and `.../rollback`,
+  one counter: `PUBLISH_RATE_LIMIT` 20 per `PUBLISH_RATE_WINDOW_SECONDS` 600. An empty window's key is dropped from memory.
+  **Residual (in code and docs):** each API process counts alone (N processes, N times; a restart forgets); Phase 3 runs one.
+  Rejected: a counter table (a migration) and counting `proposals`/`audit_events` rows (refusals leave none; a query each).
+- **Business cap** `MAX_BUSINESSES_PER_ACCOUNT` 10, in `POST /v1/businesses`'s transaction: an advisory lock per user (as
+  `take_website_lock`), then `count(*)` of `businesses` with `created_by = auth.uid()` in the caller's RLS (no delete path, so
+  every one ever created counts; membership of another's does not). At the cap 409 `business_limit_reached`, nothing written.
+- **Web:** the create form shows the refusal in its form-level slot (`CreateBusiness.errorLimit`), typed values kept; the
+  exhaustive `REFUSAL_OF` in `chat/failure.ts` gets the new codes (`request_too_large` → `invalidText`, the others `unavailable`).
+- **Sources (1):** the bytes of a `failed` or stalled source re-uploaded at the daily cap: 429 `upload_limit`, no job; the cap is
+  checked in the writing transaction before `queue_again`, as the website route does. **(2):** `StorageRefused` with an
+  unexpired token is 403 `forbidden` (the screen already says "רק בעלים ומנהלים יכולים להעלות מסמכים."), log line kept.
+- Eight settings, bounded in `core/settings.py` and listed in `.env.example` (DoD); `make contracts`.
+
+### Out of scope
+T069, T065, per-account turn slots or spend (Q3); limits on other routes (chat, setup, simulation, inbox, connect, billing);
+own words for 429/413 on other screens (their generic error shows); the webhook's 413 code; a migration, index or package.
+
+**Steps**, each ending with lint, typecheck and the touched tests green: 1 codes, settings, details cap, middleware · 2 limiter
+· 3 business cap · 4 web · 5 sources · 6 contracts, docs.
+
+### Acceptance criteria ([CI leg])
+1. 262145 bytes to `PUT .../brain/policies` and `POST /v1/businesses`: 413 `request_too_large` with `X-Request-ID`, with no
+   token and an unreachable database (no handler ran). A declared length over the cap pulls no body byte; a 30 MB chunked
+   body pulls at most cap + one chunk; exactly 262144 bytes passes [checks].
+2. Route-table test: every route with a body is capped but the two exempt; the upload takes a 1 MB TXT (201) [integration-
+   sources], the webhook a signed 1 MB body. A 422 of 5000 bad items: 50 details and the marker; a 300-character extra key
+   cut to 200; a 422 of three errors unchanged [checks].
+3. The 121st Brain write by one account in 60 s: 429 `rate_limited`, `Retry-After`, no `proposals` or `audit_events` row; past
+   the window (clock moved) it passes. The 21st publish or rollback in 600 s: 429, no version, pointer move or audit event
+   [checks; integration-rest].
+4. B at its limit does not limit A (same business or another); a stranger under the limit still gets 404; no token is 401,
+   never 429; no GET is limited (route-table test) [checks; integration-rest].
+5. 10 created: the 11th is 409 `business_limit_reached`, no business, membership or audit row; membership of 10 created by
+   others, or another account's 10, do not count; two creates at once with 9 give one 201, one 409 [integration-rest].
+6. Each setting changes its behaviour (a test at a low value), refuses out-of-range at start, is in `.env.example` [checks].
+7. On 409 `business_limit_reached` the form shows `errorLimit` (Hebrew; English under `/en`), stays on `/businesses/new`,
+   typed values kept [checks vitest; e2e, an account given 10 businesses by SQL].
+8. At the daily cap the bytes of a `failed` or stalled source: 429 `upload_limit`, no job or `queued_again` event; a `queued`
+   duplicate still 200, no job; under the cap a failed one is queued (200, one job). `StorageRefused`, valid token: 403
+   `forbidden`, no source or job, the upload slot freed; an expired token still 401 [integration-sources].
+9. Owner's local run only: `MAX_BUSINESSES_PER_ACCOUNT=2 BRAIN_WRITE_RATE_LIMIT=3 make start`: the third business shows the
+   line; a fourth quick save on "פרטי העסק" shows that form's error; a 300 KB `curl` gets 413.
+
+### Files likely touched
+New: `apps/api/src/aibos_api/core/{body_limit,rate_limit}.py`, `apps/api/src/aibos_api/modules/identity/limits.py`,
+`apps/api/tests/test_request_limits.py`, `tests/integration/test_{request_limits,business_cap}.py`, `tests/e2e/business-limit.spec.ts`.
+Changed: `apps/api/src/aibos_api/core/{errors,openapi}.py`, `apps/api/src/aibos_api/modules/{identity/router,identity/businesses,
+proposals/router,snapshots/router,sources/router}.py`, `apps/api/tests/test_errors.py`, `tests/integration/test_sources_routes.py`,
+`apps/web/src/api/businesses.ts`, `apps/web/src/business/actions.ts` (+ tests), `docs/security/README.md`, `.claude/rules/api.md`,
+`docs/process/gotchas.md`. **Shared with T321/T038, merged keeping both sides:** `apps/api/src/aibos_api/{app,core/settings}.py`,
+`.env.example`, `apps/web/src/chat/failure.ts`, `apps/web/messages/{he,en}.json`, `packages/api-contracts/*` (generated).
+
+### Tests
+Unit [checks]: the middleware on a streaming body that counts pulled bytes; details; limiter windows, eviction, `Retry-After` on
+an injected clock; route tables; settings. Integration [rest, sources]: 3–5, 8 over HTTP, throwaway databases, RLS users.
+Vitest, e2e: 7. No tenant table, no isolation row; 4–5 are the wrong-user cases. First grep no test passes a default limit.
+
+### Review panel
+- `reviewer`: always. `qa-reviewer`: `security`; each limit needs a test that fails without it, at the right layer.
+- `security-reviewer`: `security`; an unauthenticated edge (middleware), 401/404 before 429, uploads, the webhook's exemption.
+- No `ux-reviewer`: one line in an existing error slot, no new state or layout; the verifier sees it in the e2e run.
+
+### Risks, invariants and what to read first
+- Invariants 2–3: the count stays in the caller's RLS (no definer or service role); keys are user ids. 16: the middleware runs
+  before the webhook's signature check, so the webhook stays exempt. Defaults sit far above a person's pace (e2e stays green).
+- Read: `docs/process/{workflow,testing,definition_of_done,gotchas}.md`; overview §3, §6; ADR-017, -019, -026, -032;
+  `docs/design/README.md` (create = Onboarding, `docs/design/screens/Onboarding.dc.html`: only its form error slot).
+
+### Questions for the owner (work starts on each recommendation)
+- **Q1 Numbers** (settings). Rec: 256 KB, 10 businesses (yours); per account 120 Brain writes a minute, 20 publish or rollback
+  per 10 minutes; details 50 items of 200 characters.
+- **Q2 Counters in memory.** Rec: yes for Phase 3; a BEFORE_PILOT entry moves them to Postgres or the edge before a 2nd process.
+- **Q3 Per-account spend:** 10 businesses add up to 10 × `LLM_PLATFORM_PER_BUSINESS_CEILING_USD`. Rec: a BEFORE_PILOT entry.
+- **Q4 Hebrew draft:** "הגעתם למספר העסקים המרבי בחשבון אחד, ולכן העסק לא נוצר." English: "You have reached the most
+  businesses one account can have, so this one was not created." Rec: approve or give your words.
+- **Q5 Storage refusal** as 403 `forbidden`. Rejected: 503 `unavailable` ("try again"), which a lost role never fixes.
+
+### Owner approval
+Needed: yes (`security`; Q1–Q5) · Given on: —
+
+---
+
+## Build log — written by `builder`
+
+---
+
+## Review — one round
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+### Security — `security-reviewer`
+
+### QA — `qa-reviewer`
+
+---
+
+## Verification — written by `verifier`
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request:
+- Added to `BEFORE_PILOT.md`:
+- Docs, rules or skills changed because of what we learned:
