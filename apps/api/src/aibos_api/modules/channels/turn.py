@@ -29,6 +29,16 @@ THE ROUND. For the contact the job names, until nothing is left (at most `MAX_RO
 After `MAX_ROUNDS` turns in one job the job schedules itself again at once, so one
 chatty customer never keeps the worker from another business.
 
+THE BLOCK (T321, ADR-043) comes FIRST, before the open-turn wait, the pause, the
+protection decision and the non-text line: a contact with an open block is answered
+nothing (no model, no tool, no line, no wait, no event of the chat), and one
+`channel.message_skipped` with the code `contact_blocked` and the contact's id is
+written when something waited. A turn already RUNNING when the block is placed finishes
+and its one reply is sent (it was claimed before). What she wrote while blocked, or was
+waiting when the block was placed, is never answered after an unblock, also through a
+retry or `recover` (`channels.blocks`: the unanswered read leaves out what arrived
+before her latest unblock). `recover` sends nothing to a blocked contact either.
+
 THE PAUSE (T309, ADR-042), decided here and nowhere else: a WhatsApp chat is paused when
 it has a `handoffs` row (the model's, the contact-limit line's or the owner's take-over)
 and no `conversation_resumes` row. It is read under the contact's lock, after the
@@ -113,6 +123,7 @@ from aibos_api.modules.billing.entitlements import (
     record_would_limit,
     would_limit_each,
 )
+from aibos_api.modules.channels.blocks import CONTACT_BLOCKED, is_blocked
 from aibos_api.modules.channels.inbox import (
     PreviousOptions,
     fold,
@@ -817,6 +828,25 @@ async def _audit_limit(
     )
 
 
+async def _audit_blocked(
+    session: AsyncSession, business_id: uuid.UUID, contact_id: uuid.UUID
+) -> None:
+    """One `channel.message_skipped` for a claim that held a blocked contact's messages:
+    the code and the contact's id, never the text, the phone or the user id."""
+    await record(
+        session,
+        business_id=business_id,
+        action=AuditAction.CHANNEL_MESSAGE_SKIPPED,
+        target_type=AuditTarget.BUSINESS,
+        target_id=business_id,
+        payload={
+            "channel": CHANNEL,
+            "reason": CONTACT_BLOCKED,
+            "contact_id": str(contact_id),
+        },
+    )
+
+
 async def _claim(
     deps: TurnDeps, business_id: uuid.UUID, payload: WhatsappTurnPayload
 ) -> _Claim | _Wait | None:
@@ -829,6 +859,13 @@ async def _claim(
             ),
             {"c": str(payload.contact_id)},
         )
+        if await is_blocked(session, business_id, payload.contact_id):
+            # T321, FIRST of all: a blocked contact is answered nothing, whatever else
+            # is true of her chat. One audit event when something waited (ids only); no
+            # event of the chat, no model call, no line, no wait, no new chat.
+            if await read_unanswered(session, business_id, payload.contact_id):
+                await _audit_blocked(session, business_id, payload.contact_id)
+            return None
         row = (
             await session.execute(
                 _LOAD,
@@ -1317,6 +1354,8 @@ async def recover(
     written since (something is unanswered), the answer to that replaces it and the old
     one is not sent ahead of it."""
     async with deps.side() as session:
+        if await is_blocked(session, business_id, payload.contact_id):
+            return  # T321: nothing is sent to a blocked contact, not even a lost send
         chat = await latest_contact_chat(
             session, business_id, payload.contact_id, CHANNEL
         )

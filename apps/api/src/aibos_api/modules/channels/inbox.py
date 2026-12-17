@@ -9,8 +9,10 @@ by its fixed apology, never by asking again. TWO exceptions, both turns that sto
 answer and said nothing: a turn that ended `interrupted` (a crash, a restart: nobody
 answered, and the customer must not be left waiting, so the next turn takes its messages
 again), unless it is the record of messages that arrived after the 24-hour window, which
-ended `interrupted` with `skipped` set on purpose (they are taken, once). Only the last
-30 days are looked at.
+ended `interrupted` with `skipped` set on purpose (they are taken, once). A THIRD,
+T321's: what the contact wrote before her latest unblock was held while she was blocked
+(or was waiting when the block was placed) and is never answered late
+(`channels.blocks`). Only the last 30 days are looked at.
 
 THE FOLD. Everything unanswered (voice notes and pictures included, they are only
 counted) becomes one text in the order the customer SENT it (the provider's
@@ -32,6 +34,7 @@ from typing import Any, Final
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aibos_api.modules.channels.blocks import received_after_unblock_sql
 from aibos_api.modules.channels.render import parse_tap_id
 from aibos_api.modules.receptionist import sanitize_customer_text
 from aibos_api.modules.receptionist.models import MAX_TEXT_CHARS, ChoicesPart
@@ -52,6 +55,9 @@ __all__ = [
 LOOK_BACK_DAYS: Final = 30
 _BARE_NUMBER: Final = re.compile(r"^\s*([1-9][0-9]?)\s*[.)]?\s*$")
 HANDLED_FIXED_REPLY: Final = "fixed_reply"
+_AFTER_UNBLOCK: Final = received_after_unblock_sql(
+    "m.received_at", "m.business_id", "m.contact_id"
+)
 
 
 def newest_answerable_sql(business: str, contact: str) -> str:
@@ -95,6 +101,8 @@ async def read_unanswered(
             "where m.business_id = :b and m.contact_id = :c "
             "and m.direction = 'inbound' and m.handled_as in ('turn', 'fixed_reply') "
             "and m.received_at > now() - make_interval(days => :days) "
+            # T321: what she wrote before her latest unblock was held, never answered.
+            f"and {_AFTER_UNBLOCK} "
             "and not exists ("
             "select 1 from public.conversation_events e "
             "join public.conversations v "

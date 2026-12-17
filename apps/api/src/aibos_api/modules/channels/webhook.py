@@ -13,6 +13,11 @@ checked, and for each business number in it, in order:
    every two seconds never piles up jobs: the waiting one reads everything when it
    runs). The stored rows and the queued jobs commit together, or neither does.
 
+   A BLOCKED CONTACT (T321, ADR-043) is stored like any other but woken never: under the
+   same lock the webhook asks whether she has an open block, and if she has it queues no
+   job (`Outcome.held` counts the messages). The worker's claim asks again, for a job
+   queued before the block.
+
    THE WAKE-UP RACE. A message that finds a waiting job relies on it to read the
    message. The job reads under the CONTACT's advisory lock (`turn._claim`); this
    transaction takes the same lock, in the contact's id order so two bodies cannot
@@ -36,6 +41,7 @@ from dataclasses import dataclass
 from sqlalchemy import text
 
 from aibos_api.core.jobs.port import JobQueuePort
+from aibos_api.modules.channels.blocks import is_blocked
 from aibos_api.modules.channels.connections import SIMULATED_PROVIDER
 from aibos_api.modules.channels.door import WebhookDoor
 from aibos_api.modules.channels.jobs import (
@@ -70,6 +76,7 @@ class Outcome:
     statuses_moved: int = 0
     turns_queued: int = 0
     turns_joined: int = 0  # woke a job that was already waiting
+    held: int = 0  # stored for a blocked contact and woke no job (T321)
 
     def add(self, other: "Outcome") -> None:
         self.numbers += other.numbers
@@ -79,6 +86,7 @@ class Outcome:
         self.statuses_moved += other.statuses_moved
         self.turns_queued += other.turns_queued
         self.turns_joined += other.turns_joined
+        self.held += other.held
 
 
 async def handle_body(
@@ -111,7 +119,7 @@ async def _handle_number(
         return outcome
     async with door.business_session(ref.business_id) as session:
         # A contact is woken once per body, however many messages it sent.
-        to_wake: dict[uuid.UUID, None] = {}
+        to_wake: dict[uuid.UUID, int] = {}  # the contact, and how many it sent
         for message in batch.messages:
             stored = await store_message(
                 session, ref.business_id, ref.connection_id, message
@@ -121,7 +129,7 @@ async def _handle_number(
                 continue
             outcome.stored += 1
             if stored.handled_as in (HANDLED_TURN, HANDLED_FIXED_REPLY):
-                to_wake[stored.contact_id] = None
+                to_wake[stored.contact_id] = to_wake.get(stored.contact_id, 0) + 1
         for status in batch.statuses:
             if await apply_status(session, ref.business_id, status):
                 outcome.statuses_moved += 1
@@ -133,6 +141,12 @@ async def _handle_number(
                 ),
                 {"c": str(contact_id)},
             )
+            if await is_blocked(session, ref.business_id, contact_id):
+                # T321: stored, readable, never woken: no job, so no model, no tool and
+                # no reply. The block's own write takes the lock above, so a message is
+                # answered before a block or held after it, never both.
+                outcome.held += to_wake[contact_id]
+                continue
             queued = await queue.enqueue_once(
                 session,
                 WHATSAPP_TURN,

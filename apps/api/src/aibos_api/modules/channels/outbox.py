@@ -24,7 +24,9 @@ part, the `staff_reply_id` that names it, which is unique, so it is sent at most
 whatever retries. The row is written under the contact's lock, after the window is
 read AGAIN by the database's clock: a window that closed between the owner's write and
 this send leaves a `failed` row with the code `window_closed_at_send` and an audit
-event, and sends nothing (the screen shows it). A row left `pending` by a process that
+event, and sends nothing (the screen shows it). A contact BLOCKED at that moment
+(T321) gets the same: a `failed` row with `contact_blocked_at_send`, one audit event,
+nothing sent. A row left `pending` by a process that
 died is settled `unknown` after `RECOVER_AFTER_SECONDS` and never sent again. The
 caller (`turn._staff_round`) decides WHEN: never while the same contact's automatic
 reply is between two parts, and one reply at a time, oldest first."""
@@ -44,6 +46,7 @@ from aibos_api.modules.billing.usage import (
     WHATSAPP_OUTBOUND_PART,
     record_chat_usage_kept,
 )
+from aibos_api.modules.channels.blocks import CONTACT_BLOCKED_AT_SEND, is_blocked
 from aibos_api.modules.channels.inbox import newest_answerable_sql
 from aibos_api.modules.channels.port import (
     ButtonsMessage,
@@ -403,7 +406,13 @@ async def _claim_staff(
     event) when it is not. None when the reply has a row already."""
     async with side() as session:
         await session.execute(_LOCK, {"contact": str(destination.contact_id)})
-        window = bool(
+        # T321: a contact blocked since the owner wrote this is sent nothing. Read
+        # first, under the lock the block's own write takes: the row is `failed` with
+        # its own code (the screen says so) and nothing goes out.
+        blocked = await is_blocked(
+            session, destination.business_id, destination.contact_id
+        )
+        window = not blocked and bool(
             (
                 await session.execute(
                     _WINDOW,
@@ -415,6 +424,7 @@ async def _claim_staff(
                 )
             ).scalar_one()
         )
+        refusal = CONTACT_BLOCKED_AT_SEND if blocked else STAFF_WINDOW_CLOSED
         made = (
             await session.execute(
                 _STAFF_ROW,
@@ -425,7 +435,7 @@ async def _claim_staff(
                     "conversation": destination.conversation_id,
                     "reply": reply.id,
                     "status": "pending" if window else "failed",
-                    "code": None if window else STAFF_WINDOW_CLOSED,
+                    "code": None if window else refusal,
                 },
             )
         ).first()
@@ -440,7 +450,7 @@ async def _claim_staff(
                 target_id=reply.id,
                 payload={
                     "channel": "whatsapp",
-                    "reason": STAFF_WINDOW_CLOSED,
+                    "reason": refusal,
                     "conversation_id": str(destination.conversation_id),
                 },
             )
