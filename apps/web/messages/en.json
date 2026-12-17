@@ -2542,7 +2542,8 @@
       "noTurns": "There are no messages in this conversation yet.",
       "gone": "This conversation wasn't found. You can choose another from the list.",
       "error": "We couldn't load the conversation. You can reload the page and try again.",
-      "none": "There is no conversation to open yet."
+      "none": "There is no conversation to open yet.",
+      "stalled": "The message status no longer updates by itself. Reload the page to check it."
     },
     "banner": {
       "pausedTitle": "The receptionist is paused in this conversation",

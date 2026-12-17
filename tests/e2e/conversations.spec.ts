@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addMember, connectWhatsapp, emailOf } from "./support/admin-sql";
+import { addMember, connectWhatsapp, emailOf, runBusinessSql } from "./support/admin-sql";
 import { callApi } from "./support/api";
 import { expectHebrewRtl, signUp } from "./support/auth";
 import { newBusiness } from "./support/details";
@@ -118,9 +118,33 @@ test("שיחות: a paused chat first and marked, a reply and its status, giving
   await expect(box).toHaveValue("");
   await shot(page, "conversations-reply-sent-he-1440");
 
+  // A SECOND, different reply is another reply (review M5): the box made a new client key after the first was stored, so the
+  // API stores it too and the worker sends it, and the customer has two messages, each once. Had the first key been kept, the
+  // API would have answered with the first reply and the second text would never reach her.
+  await box.fill("ועוד דבר: אפשר להגיע גם אחרי חמש.");
+  await page.getByRole("button", { name: c("reply.send") }).click();
+  await expect(staff).toHaveCount(2);
+  await expect(staff.nth(0)).toContainText("שלום, כאן הצוות. נחזור אליך היום.");
+  await expect(staff.nth(1)).toContainText("ועוד דבר: אפשר להגיע גם אחרי חמש.");
+  await expect(staff.locator('[data-delivery="sent"]')).toHaveCount(2, { timeout: 60_000 });
+  await expect(box).toHaveValue("");
+  const sends = runBusinessSql(
+    "select count(*) || '|' || count(distinct m.provider_message_id) || '|' || min(m.delivery_status) || '|' || " +
+      "string_agg(r.body, ' / ' order by r.created_at) from public.staff_replies r join public.channel_messages m " +
+      `on m.business_id = r.business_id and m.staff_reply_id = r.id where r.business_id = '${id}'`,
+  );
+  expect(sends).toEqual([
+    "2|2|sent|שלום, כאן הצוות. נחזור אליך היום. / ועוד דבר: אפשר להגיע גם אחרי חמש.",
+  ]);
+
   // Giving the chat back: the banner goes, the box goes, and the next message will start a new chat.
   await detail.getByRole("button", { name: c("resume.button") }).click();
   await expect(page.locator('[data-banner="resumed"]')).toContainText(c("banner.resumed"));
+  // The button the person pressed is gone with the paused state: the focus goes to the banner, an announced status
+  // (review M7), and not to the top of the page.
+  const status = page.locator('[data-slot="chat-banner"]');
+  await expect(status).toHaveAttribute("role", "status");
+  await expect(status).toBeFocused();
   await expect(page.locator('[data-banner="paused"]')).toHaveCount(0);
   await expect(page.getByLabel(c("reply.label"))).toHaveCount(0);
   await expect(rowsOf(page).first()).not.toHaveAttribute("data-paused", "true");

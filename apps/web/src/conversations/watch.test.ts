@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_REFRESHES, REFRESH_MS, stillOnItsWay, watchDelivery } from "./watch";
+import { MAX_REFRESHES, REFRESH_MS } from "./constants";
+import { stillOnItsWay, watchDelivery } from "./watch";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -12,6 +13,19 @@ describe("the watch on a reply that is on its way", () => {
     expect(refresh).toHaveBeenCalledTimes(2);
     vi.advanceTimersByTime(REFRESH_MS * 100);
     expect(refresh).toHaveBeenCalledTimes(MAX_REFRESHES);
+  });
+
+  it("says so when it gives up with the reply still on its way, and not when the screen goes away", () => {
+    const onStop = vi.fn();
+    watchDelivery(vi.fn(), { onStop });
+    vi.advanceTimersByTime(REFRESH_MS * (MAX_REFRESHES - 1));
+    expect(onStop).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(REFRESH_MS);
+    expect(onStop).toHaveBeenCalledTimes(1);
+    const away = vi.fn();
+    watchDelivery(vi.fn(), { onStop: away })();
+    vi.advanceTimersByTime(REFRESH_MS * 100);
+    expect(away).not.toHaveBeenCalled();
   });
 
   it("stops at once when the screen goes away", () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { Alert, Card, EmptyState, PageHeader } from "@aibos/ui";
@@ -58,32 +58,58 @@ function Banner({
           minute: "2-digit",
           timeZone,
         });
-  if (detail.paused) {
-    return (
-      <Alert tone="warning" title={t("pausedTitle")} data-banner="paused">
-        {t("pausedText")}
-        {detail.window_open && until !== null && <> {t("windowOpen", { time: until })}</>}
-        {!manage && <p className="mt-1.5 text-muted-foreground">{t("viewerNote")}</p>}
-      </Alert>
-    );
-  }
-  if (detail.resumed) {
-    return (
-      <Alert tone="info" data-banner="resumed">
-        {t("resumed")}
-      </Alert>
-    );
-  }
-  return null;
+  const state = detail.paused ? "paused" : detail.resumed ? "resumed" : "none";
+
+  // The banner is the answer to "give it back" and "take over": the button the person pressed goes with the change (its
+  // form is no longer drawn), and the focus would fall to the top of the page and nothing would be said. So the region is
+  // always in the page (a live region must be there before it is filled to be announced, `role="status"`), and when the
+  // state changes under a focus that was lost, the focus goes to it, where a screen reader reads it. A focus the person
+  // still has somewhere (a list row, a field) is left alone. The parent keys it by the chat, so another chat opened is
+  // a fresh start and never a change.
+  const region = useRef<HTMLDivElement>(null);
+  const shown = useRef(state);
+  useEffect(() => {
+    if (shown.current === state) return;
+    shown.current = state;
+    const active = document.activeElement;
+    if (state !== "none" && (active === null || active === document.body)) {
+      region.current?.focus();
+    }
+  }, [state]);
+
+  return (
+    <div
+      ref={region}
+      role="status"
+      tabIndex={-1}
+      data-slot="chat-banner"
+      className="rounded-xl outline-offset-4 empty:hidden"
+    >
+      {state === "paused" && (
+        <Alert tone="warning" title={t("pausedTitle")} data-banner="paused">
+          {t("pausedText")}
+          {detail.window_open && until !== null && <> {t("windowOpen", { time: until })}</>}
+          {!manage && <p className="mt-1.5 text-muted-foreground">{t("viewerNote")}</p>}
+        </Alert>
+      )}
+      {state === "resumed" && (
+        <Alert tone="info" data-banner="resumed">
+          {t("resumed")}
+        </Alert>
+      )}
+    </div>
+  );
 }
 
 function Detail({
+  stalled,
   businessId,
   timeZone,
   manage,
   detail,
   filter,
 }: {
+  stalled: boolean;
   businessId: string;
   timeZone: string;
   manage: boolean;
@@ -115,8 +141,16 @@ function Detail({
           </div>
         </ChatBar>
         <div className="flex flex-col gap-4 px-4.5 pb-4.5">
-          <Banner detail={detail} timeZone={timeZone} manage={manage} />
+          <Banner
+            key={detail.conversation_id}
+            detail={detail}
+            timeZone={timeZone}
+            manage={manage}
+          />
           <Transcript detail={detail} timeZone={timeZone} />
+          <p role="status" className="text-small text-muted-foreground empty:hidden">
+            {stalled ? t("stalled") : null}
+          </p>
           {controls.reply && (
             <ReplyBox businessId={businessId} conversationId={detail.conversation_id} />
           )}
@@ -140,10 +174,17 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
   const router = useRouter();
 
   // A reply that is still on its way moves forward in front of the owner: the page is drawn again until it is not.
+  // When the watch gives up with a reply still on its way, the page says so (`stalled`), so nobody waits on a status that
+  // no longer moves by itself; the next draw of the page (any press, a reload) starts it again.
   const waiting = detail !== null && stillOnItsWay(detail.staff_replies);
+  const [stalled, setStalled] = useState(false);
   useEffect(() => {
     if (!waiting) return;
-    return watchDelivery(() => router.refresh());
+    const stop = watchDelivery(() => router.refresh(), { onStop: () => setStalled(true) });
+    return () => {
+      stop();
+      setStalled(false); // another reply on its way later starts the count again
+    };
   }, [waiting, router]);
 
   // The chat opened by default (the first row) is written into the address, so it stays the one on the screen when the list
@@ -192,6 +233,7 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
         >
           {detail !== null ? (
             <Detail
+              stalled={stalled && waiting}
               businessId={businessId}
               timeZone={timeZone}
               manage={manage}

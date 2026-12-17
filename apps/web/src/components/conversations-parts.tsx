@@ -177,7 +177,7 @@ export function ConversationList({
             {t("title")}
           </h2>
         </div>
-        <TabsList aria-label={t("filtersLabel")} wrap className="mb-2">
+        <TabsList aria-label={t("filtersLabel")} className="mb-2">
           {tabs.map(([filter, count]) => (
             <TabLink key={filter} asChild current={query.filter === filter}>
               <Link href={conversationsPath(businessId, { filter })}>
@@ -248,7 +248,10 @@ function Delivery({ reply, timeZone }: { reply: StaffReply; timeZone: string }) 
   const when = useWhen();
   const word = deliveryWord(reply);
   return (
-    <p className="flex flex-wrap items-center gap-2 self-start text-small text-muted-foreground">
+    <p
+      role="status"
+      className="flex flex-wrap items-center gap-2 self-start text-small text-muted-foreground"
+    >
       <Badge
         tone={deliveryTone(word)}
         data-delivery={word}

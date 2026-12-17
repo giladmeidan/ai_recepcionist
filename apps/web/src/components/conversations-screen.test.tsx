@@ -470,6 +470,40 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
     expect(resumeFailed).toContain(esc(t.refusal.unavailable));
   });
 
+  it("announces what changes (review M7, UX): the banner is a status region that is always in the page, so is each delivery status, and the stalled hint", () => {
+    const region = /<div[^>]*data-slot="chat-banner"[^>]*>/;
+    for (const given of [
+      props(),
+      props({ detail: detail({ paused: false, resumed: true, live: false }) }),
+      props({ detail: detail({ paused: false, live: true, handoffs: [] }) }), // no banner: the region is still there
+    ]) {
+      const out = draw(locale, given);
+      expect(out).toMatch(region);
+      expect(out.match(region)![0]).toContain('role="status"');
+      expect(out.match(region)![0]).toContain('tabindex="-1"');
+    }
+    const quiet = draw(locale, props({ detail: detail({ paused: false, handoffs: [] }) }));
+    expect(quiet).not.toContain("data-banner=");
+    const replied = draw(locale, props({ detail: detail({ staff_replies: [staff("sent")] }) }));
+    expect(replied).toMatch(/<p[^>]*role="status"[^>]*>\s*<span[^>]*data-delivery="sent"/);
+    // The hint that the status no longer moves is drawn by the screen's state, not by the page: not at first.
+    expect(
+      draw(locale, props({ detail: detail({ staff_replies: [staff("queued")] }) })),
+    ).not.toContain(esc(t.detail.stalled));
+  });
+
+  it("ties a refusal to the box (review UX): described by the hint and the error, and invalid only while there is one", () => {
+    const calm = draw(locale, props());
+    const box = calm.match(/<textarea[^>]*>/)![0];
+    expect(box).toMatch(/aria-describedby="[^" ]+-hint [^" ]+-error"/);
+    expect(box).not.toContain(' aria-invalid="');
+    const refused = draw(locale, props(), { status: "invalid" });
+    const refusedBox = refused.match(/<textarea[^>]*>/)![0];
+    expect(refusedBox).toContain('aria-invalid="true"');
+    const errorId = /aria-describedby="[^" ]+ ([^"]+-error)"/.exec(refusedBox)![1]!;
+    expect(refused).toContain(`id="${errorId}"`);
+  });
+
   it("is laid out for a phone and for a wide screen: one column that turns into two from lg, sticky chat, no physical sides", () => {
     const out = draw(locale, props());
     const grid = /<div class="([^"]*grid[^"]*)"><section/.exec(out);

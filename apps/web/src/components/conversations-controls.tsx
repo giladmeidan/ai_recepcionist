@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { Alert, FieldError, FieldHint, Label, Textarea } from "@aibos/ui";
 import { CHAT_REFUSAL_OF } from "../chat/failure";
 import { newKey } from "../chat/uuid";
+import { keyAfter, keyForPress } from "../conversations/reply-key";
 import { orUnavailable } from "../business/or-unavailable";
 import { REPLY_MAX_CHARS } from "../conversations/constants";
 import {
@@ -74,19 +75,14 @@ export function ReplyBox({
   const [handled, setHandled] = useState<ChatActionState>(state);
   if (state !== handled) {
     setHandled(state);
-    if (state.status === "sent") {
-      setText("");
-      setKey(null);
-    }
+    setKey(keyAfter(state, key));
+    if (state.status === "sent") setText("");
   }
   const id = useId();
   const problem = problemWords(state, "replyUnavailable");
   const send = (formData: FormData) => {
-    let current = key;
-    if (current === null) {
-      current = newKey();
-      setKey(current);
-    }
+    const current = keyForPress(key, newKey);
+    if (current !== key) setKey(current);
     formData.set("client_key", current);
     formAction(formData);
   };
@@ -101,7 +97,8 @@ export function ReplyBox({
         value={text}
         maxLength={REPLY_MAX_CHARS}
         onChange={(event) => setText(event.target.value)}
-        aria-describedby={`${id}-hint`}
+        aria-describedby={`${id}-hint ${id}-error`}
+        aria-invalid={problem === null ? undefined : true}
         required
       />
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
