@@ -19,8 +19,13 @@ What is enforced from the start, and where it is defined:
 
 **Residual of the rate limits (T051, owner decision Q2):** the counters live in the memory of one API process. A second
 process counts alone (N processes allow N times the limit) and a restart forgets. Phase 3 runs one process; before a
-second one, the counters move to Postgres or the edge (entry in `tasks/BEFORE_PILOT.md`). The body cap, the details cap
-and the business cap do not have this limit (the last counts rows). Per-account model spend is also not limited: 10
+second one, the counters move to Postgres or the edge (entry in `tasks/BEFORE_PILOT.md`). The body cap and the details cap
+do not have this limit, and the business cap counts rows, so it is exact across processes. **Residual of the business cap (T051 review S1):** it lives
+only in the API route. The `authenticated` role still has the column INSERT grant on `businesses` and `business_members`
+(policy `created_by = auth.uid()`), and the Data API is off (`supabase/config.jsonc`), so nothing reaches it today. If the
+Data API is ever turned on, a signed-in user could insert businesses with their own JWT and skip the cap; the cap would then
+have to move into the database (a trigger or a definer function) or the direct grant be removed (BEFORE_PILOT, "Data API").
+Per-account model spend is also not limited: 10
 businesses add up to 10 times `LLM_PLATFORM_PER_BUSINESS_CEILING_USD` (BEFORE_PILOT).
 
 Deferred to Phase 5 (owner decision, plan review fix 14): MFA enforcement, malware scanning,

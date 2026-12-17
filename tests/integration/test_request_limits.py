@@ -86,6 +86,14 @@ def audit_events(target: Target, business: uuid.UUID) -> int:
     )
 
 
+def proposals(target: Target, business: uuid.UUID) -> int:
+    return int(
+        target.sql(
+            f"select count(*) from public.proposals where business_id = '{business}'"
+        )[0]
+    )
+
+
 def location(target: Target, business: uuid.UUID) -> list[str]:
     return target.sql(
         "select md5(t::text) from public.business_locations t "
@@ -101,6 +109,7 @@ async def test_the_121st_brain_write_of_an_account_is_429_and_writes_nothing(
     for i in range(120):
         await salon.call("PUT", "/brain/location", {"city": f"c{i}"}, ok=200)
     events, rows = audit_events(throwaway, salon.id), location(throwaway, salon.id)
+    suggested = proposals(throwaway, salon.id)
 
     response = await salon.call("PUT", "/brain/location", {"city": "too many"})
     assert refused(response) == (429, "rate_limited", [])
@@ -110,6 +119,7 @@ async def test_the_121st_brain_write_of_an_account_is_429_and_writes_nothing(
         events,
         rows,
     )
+    assert proposals(throwaway, salon.id) == suggested
     # Every route of the Brain's writes is behind it, the suggestions' too.
     for method, path in (
         ("POST", "/proposals/bulk-approve"),
@@ -117,6 +127,9 @@ async def test_the_121st_brain_write_of_an_account_is_429_and_writes_nothing(
         ("DELETE", f"/brain/services/{uuid.uuid4()}"),
     ):
         assert (await salon.call(method, path, {})).status_code == 429, path
+    # The refused decisions wrote nothing either: no proposal row, no audit event.
+    assert proposals(throwaway, salon.id) == suggested
+    assert audit_events(throwaway, salon.id) == events
 
     clock.move(60)  # the first of the 120 left the window long ago
     await salon.call("PUT", "/brain/location", {"city": "again"}, ok=200)
@@ -141,7 +154,8 @@ async def test_an_account_at_its_limit_does_not_limit_another_and_a_stranger_is_
     await a.call("PUT", "/brain/location", {"city": "a2"}, ok=200)
     # A stranger UNDER the limit still gets the 404 of a business that is not theirs.
     fresh = make_http(Clock(), brain_write_rate_limit=5)
-    under = await fresh.put(on_a, json={}, headers=bearer(auth_users[1]))
+    # (A valid body: the body is checked before the handler's membership check.)
+    under = await fresh.put(on_a, json={"city": "b"}, headers=bearer(auth_users[1]))
     assert refused(under)[:2] == (404, "not_found")
 
 

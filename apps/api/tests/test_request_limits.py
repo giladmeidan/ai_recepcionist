@@ -2,7 +2,7 @@
 rate limits and the business cap's refusals."""
 
 import json
-from collections.abc import Callable, Iterator, MutableMapping
+from collections.abc import AsyncIterator, Callable, Iterator, MutableMapping
 from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -28,6 +28,7 @@ CAP = 262144
 BUSINESS = uuid4()
 POLICIES = f"/v1/businesses/{BUSINESS}/brain/policies"
 UPLOAD = f"/v1/businesses/{BUSINESS}/sources/files"
+UPLOAD_TEMPLATE = "/v1/businesses/{business_id}/sources/files"
 WEBHOOK = "/v1/webhooks/whatsapp"
 
 Message = MutableMapping[str, Any]
@@ -240,7 +241,9 @@ def test_body_every_route_is_capped_but_the_two_exempt(app: FastAPI) -> None:
                 continue
             if original.body_field is not None:
                 with_body += 1
-    assert exempt_seen == set(EXEMPT)
+    # A literal, not `set(EXEMPT)`: a third entry must fail here (T051 review R2).
+    assert exempt_seen == {("POST", UPLOAD_TEMPLATE), ("POST", WEBHOOK)}
+    assert set(EXEMPT) == exempt_seen
     assert with_body > 20  # the walk found the body routes
 
 
@@ -447,6 +450,31 @@ def test_rate_publish_and_rollback_share_one_counter_and_brain_writes_another(
     )
 
 
+def test_rate_the_publish_window_is_a_setting(
+    limited: Callable[..., TestClient],
+) -> None:
+    """A window of 30 s, not the default 600: Retry-After is 30, then it frees."""
+    clock = Clock()
+    client = limited(clock, publish_rate_limit=1, publish_rate_window_seconds=30)
+    headers = {"x-user": USER_A}
+    assert (
+        client.post(
+            PUBLISH, json={"approved_hash": "x" * 64}, headers=headers
+        ).status_code
+        != 429
+    )
+    refused = client.post(PUBLISH, json={"approved_hash": "x" * 64}, headers=headers)
+    assert refused.status_code == 429 and refused.headers["retry-after"] == "30"
+    clock.move(29)
+    assert (
+        client.post(ROLLBACK, json={"version": 1}, headers=headers).status_code == 429
+    )
+    clock.move(1)
+    assert (
+        client.post(ROLLBACK, json={"version": 1}, headers=headers).status_code != 429
+    )
+
+
 def test_rate_the_limits_are_settings(limited: Callable[..., TestClient]) -> None:
     clock = Clock()
     client = limited(clock, brain_write_rate_limit=2, brain_write_rate_window_seconds=5)
@@ -557,3 +585,30 @@ async def test_cap_at_the_limit_is_409_business_limit_reached() -> None:
             assert caught.value.code == ErrorCode.BUSINESS_LIMIT_REACHED
         else:
             await require_room_for_one_more(session, user, most)  # type: ignore[arg-type]
+
+
+def test_cap_the_route_reads_the_setting(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """Through the app: the account has created 2 and the setting says 2, so the
+    route is 409 `business_limit_reached`. A hardcoded 10 would let it through to
+    the insert."""
+    from aibos_api.modules.identity.service import get_user_session
+
+    app = create_app(make_settings(max_businesses_per_account=2))
+
+    async def header_user(request: Request) -> UserContext:
+        return UserContext(user_id=UUID(USER_A))
+
+    async def counting_session() -> AsyncIterator[CountingSession]:
+        yield CountingSession(created=2)
+
+    app.dependency_overrides[get_current_user] = header_user
+    app.dependency_overrides[get_user_session] = counting_session
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/businesses",
+            json={"name": "Salon", "time_zone": "Asia/Jerusalem", "category": "other"},
+        )
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "business_limit_reached"

@@ -367,17 +367,21 @@ async def upload_source_file(
     await require_role(session, business_id, service.WRITERS)
     queue: JobQueuePort = request.app.state.job_queue
     if upload.existing is not None:
-        # Queueing a failed or stalled source again is a reading like a new one (it
-        # counts in the daily cap, as on the website route), so the cap is asked here,
-        # in the transaction that writes, before `queue_again`. The status is read
-        # again: a duplicate that is queued or done adds nothing and stays 200.
-        current = await service.get_source(session, business_id, upload.existing.id)
-        if current.status in (SourceStatus.FAILED, SourceStatus.STALLED):
-            clock: Callable[[], datetime] = request.app.state.clock
-            await service.refuse_over_the_daily_cap(session, business_id, clock())
         source, queued = await service.queue_again(
             session, business_id, upload.existing.id
         )
+        if queued:
+            # Queueing a failed or stalled source again is a reading like a new one (it
+            # counts in the daily cap, as on the website route). The cap is asked in
+            # this transaction after the update that decides whether this request
+            # queued it, so a source that failed since the upload was read is counted
+            # too (T051 S2); the refusal rolls the update and its event back, and the
+            # event of this very request is not counted against it. A duplicate that is
+            # queued or done adds nothing and stays 200 at the cap.
+            clock: Callable[[], datetime] = request.app.state.clock
+            await service.refuse_over_the_daily_cap(
+                session, business_id, clock(), own=1
+            )
         created = False
     else:
         assert upload.document is not None

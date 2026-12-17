@@ -151,6 +151,10 @@ Needed: yes (`security`; Q1–Q5) · Given on: 2026-12-17, via the orchestrator:
   `docs/process/gotchas.md`. The BEFORE_PILOT entries for Q2/Q3 are not written (not my file): the orchestrator's.
 - Ran (Node 22, no Docker): `make build` (next build, ok), eslint, prettier, tsc (web, e2e), vitest (4844 passed), ruff, mypy (PY_PATHS, tests/integration), `make imports`, api pytest
   subset (203 passed). Not run: integration (new tests only collected), e2e, tenant-isolation, `make verify`: CI is their first run.
+- Review fix pass (`T051: review fixes`): Q1 the stranger-under-limit call sends `{"city": "b"}` (404, not 422); R1/Q2 a publish test at a 30 s window and a unit test of
+  `POST /v1/businesses` through the app (`max_businesses_per_account=2`, stub session: 409; hardcoded 10 fails it, checked); R2 the route table pins the two exempt
+  routes as a literal; Q3 the 121st-write test counts `proposals` and audit rows unchanged; S2 the daily cap is now asked after `queue_again` when it queued
+  (`own=1`, the request's own event not counted; the 429 rolls the update back); S1 the business cap's Data API residual is in `docs/security/README.md`.
 
 ---
 
