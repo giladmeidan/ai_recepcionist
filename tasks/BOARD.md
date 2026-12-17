@@ -110,6 +110,7 @@ builds on it.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
+| [T328](T328-calendar-phone.md) | A booking's Google Calendar event shows the customer's phone ("טלפון: …" in the event's description; the title stays service and name), so the owner can call her; no phone, no line; ADR-030 note and the "חיבורים" calendar card say so | full (customer data in a third-party system) | `security` | T303 | `apps/api` (tools, integrations), `apps/web` (calendar card text), `messages`, `docs/decisions`, `docs/runbooks`, `tests` | building |
 | T313 | Judge it and run the MVP demo: `--set all` against the marks (booking ≥ 98%), the screen and security reviews, `docs/runbooks/demo-phase-3.md`, a booking from your phone (was T311 marks, T312, T313) | full | `ai` `security` `owner` | all | `packages/eval-datasets`, `scripts`, `Makefile`, `docs/runbooks`, `apps/web`, `tasks/evidence` | todo |
 
 Order: T301 beside T307 → T315 → T303 → T306 → T309, one migration at a time; T318 beside any of them once T303 and
