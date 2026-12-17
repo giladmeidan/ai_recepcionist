@@ -129,6 +129,7 @@ describe("what each code means to the owner", () => {
       window_closed: "windowClosed",
       already_paused: "alreadyPaused",
       chat_over: "chatOver",
+      contact_blocked: "contactBlocked",
       forbidden_origin: "unavailable",
       unsupported_media_type: "unavailable",
       api_unreachable: "unavailable",

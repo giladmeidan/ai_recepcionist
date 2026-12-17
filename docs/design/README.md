@@ -395,6 +395,22 @@ cost is the model's, in USD). Test chats from "שיחת ניסיון" and simula
 - Screenshots: `tasks/evidence/T309/conversations-*.png` (T309's two panels) and `tasks/evidence/T325/conversations-*.png`
   (the workspace: he at 1440, 1024 and 375 px with the details dialog, en at 1440 and 375 px). The Hebrew is
   the builder's draft, for the owner to approve (the whole `Conversations` namespace in `apps/web/messages/he.json`).
+- **Blocking a contact (T321, ADR-043; no canvas screen covers it, so it follows this section):** in the customer fold of "פרטי
+  שיחה" (and the details dialog below 1360 px), owner and administrator only, "חסימת איש קשר" opens the dialog "לחסום את איש
+  הקשר?": the sentence that her messages are kept and nothing is sent to her, "סיבה (לא חובה)" with the four reasons
+  (ספאם או הודעות חוזרות, הטרדה או שפה פוגענית, לא לקוח של העסק, אחר) and "בלי סיבה" chosen, then "חסימה" and "ביטול". The chat
+  header keeps its one control. A blocked contact carries the badge "חסום" on her list row (in place of "ממתינה לך") and in
+  the chat header, and is listed only under the fourth tab "חסומים" with its count (empty: "אין אנשי קשר חסומים."); she is out
+  of "הכול", "ממתינות לך" and "שאלה ללא מענה" and of their counts, and "הכול" says so with a link when it is empty only because
+  of blocked contacts. In her chat the reply box is replaced by a notice ("איש הקשר חסום. כדי לכתוב לו צריך לבטל את
+  החסימה."), "השתלטות" is hidden (giving a paused chat back still works), the status box shows the badge in place of "הפעולה
+  הבאה", and the customer fold is open with "ביטול חסימה" (no confirmation, no reason) where the block control was; a status
+  line takes the focus because the pressed button is gone. Two folds: "היסטוריית חסימות" (every period, newest first: "נחסם
+  {date} · {who} · {reason}", "החסימה בוטלה {date} · {who}", "חסימה פעילה"; {who} is "אתם" or "משתמש אחר בעסק", as no member
+  names exist) and "הודעות שהתקבלו בזמן חסימה". Her held messages also show in the timeline, marked "לא נענתה: איש הקשר חסום";
+  a staff reply the worker did not send because she was blocked says "לא נשלחה: איש הקשר חסום". A viewer or operator sees the
+  badge, the history and the held messages and no control. Not built: blocking a number nobody wrote from, an automatic
+  block, a message telling the customer.
 - **The chat's frame (T325):** a header with a neutral avatar, the number, the status ("ממתינה לך" in amber, else the
   outcome) and "פעילות אחרונה", and exactly ONE control at its end: "החזרת השיחה למזכירה" on a paused chat, "השתלטות" on
   one that may be taken over, none for a viewer or a chat that is over. The timeline sits on the page's cool background

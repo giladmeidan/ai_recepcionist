@@ -134,9 +134,10 @@ function Row({
         scroll={false}
         aria-current={current ? "true" : undefined}
         data-paused={row.paused ? "true" : undefined}
+        data-blocked={row.blocked ? "true" : undefined}
         className={cn(
           "flex min-h-11 flex-col gap-1 rounded-lg border-s-2 border-transparent px-3 py-2.5 text-sm text-foreground transition-[background-color] duration-fast hover:bg-secondary",
-          row.paused && "border-warning",
+          row.paused && !row.blocked && "border-warning",
           current && "bg-accent hover:bg-accent",
         )}
       >
@@ -144,7 +145,11 @@ function Row({
           <span className="min-w-0 truncate font-semibold">
             <Contact last4={row.phone_last4} />
           </span>
-          {row.paused && <Badge tone="warning">{t("list.waitingBadge")}</Badge>}
+          {row.blocked ? (
+            <Badge tone="danger">{t("block.badge")}</Badge>
+          ) : (
+            row.paused && <Badge tone="warning">{t("list.waitingBadge")}</Badge>
+          )}
           <span className="ms-auto shrink-0 text-small text-muted-foreground">
             <bdi>{when(row.last_message_at, timeZone)}</bdi>
           </span>
@@ -198,8 +203,11 @@ export function ConversationList({
     ["all", page.totals.contacts],
     ["paused", page.totals.waiting],
     ["unanswered", page.totals.unanswered],
+    ["blocked", page.totals.blocked],
   ];
   const rows = page.rows.filter((row) => rowMatches(row, typed));
+  // Everyone who wrote is blocked: "הכול" is empty, and says where they went rather than that nobody wrote.
+  const onlyBlocked = page.totals.blocked > 0;
   return (
     <section
       aria-labelledby="conversations-list"
@@ -232,7 +240,9 @@ export function ConversationList({
               key={filter}
               asChild
               current={query.filter === filter}
-              className="gap-1 px-2 text-small"
+              // Four tabs with counts in a column of 16 to 20 rem: compact, so that in Hebrew they are one row (a tab alone on
+              // a second line reads as another control); the longer English words scroll the row, as they did with three (T321, U4).
+              className="gap-0.5 px-1 text-caption"
             >
               <Link href={conversationsPath(businessId, { filter })}>
                 {t(`list.${filter}`)} <bdi className="text-small tabular-nums">{count}</bdi>
@@ -245,10 +255,33 @@ export function ConversationList({
         {page.rows.length === 0 ? (
           <EmptyState
             titleAs="p"
-            title={query.filter === "all" ? t("list.emptyTitle") : t("list.emptyFilteredTitle")}
-            description={query.filter === "all" ? t("list.emptyText") : t("list.emptyFilteredText")}
+            title={
+              query.filter === "blocked"
+                ? t("list.emptyBlockedTitle")
+                : query.filter !== "all"
+                  ? t("list.emptyFilteredTitle")
+                  : onlyBlocked
+                    ? t("list.allBlockedTitle", { count: page.totals.blocked })
+                    : t("list.emptyTitle")
+            }
+            description={
+              query.filter === "all"
+                ? onlyBlocked
+                  ? t("list.allBlockedText")
+                  : t("list.emptyText")
+                : t("list.emptyFilteredText")
+            }
             action={
-              query.filter === "all" ? undefined : (
+              query.filter === "all" ? (
+                onlyBlocked ? (
+                  <Link
+                    href={conversationsPath(businessId, { filter: "blocked" })}
+                    className="text-primary underline"
+                  >
+                    {t("list.allBlockedLink")}
+                  </Link>
+                ) : undefined
+              ) : (
                 <Link href={conversationsPath(businessId)} className="text-primary underline">
                   {t("list.all")}
                 </Link>
@@ -333,6 +366,34 @@ function StaffEntry({ reply, timeZone }: { reply: StaffReply; timeZone: string }
         <Said text={reply.text} />
       </AgentBubble>
       <Delivery reply={reply} timeZone={timeZone} />
+    </li>
+  );
+}
+
+// A message she sent while she was blocked (or that was waiting when she was): nobody answered it and nobody will. Her words
+// as she wrote them, and a line under them that says so. A voice note or a picture is said in words.
+function HeldEntry({
+  message,
+  timeZone,
+}: {
+  message: InboxDetail["held_messages"][number];
+  timeZone: string;
+}) {
+  const t = useTranslations("Conversations");
+  const when = useWhen();
+  return (
+    <li className="flex flex-col gap-2" data-entry="held">
+      <Bubble who="customer" className="border-border bg-card">
+        {message.text !== null ? (
+          <Said text={message.text} />
+        ) : (
+          <p className="text-muted-foreground italic">{t(`kind.${kindWord(message.kind)}`)}</p>
+        )}
+      </Bubble>
+      <time dateTime={message.at} className="-mt-1 self-end text-caption text-muted-foreground">
+        <bdi>{when(message.at, timeZone)}</bdi>
+      </time>
+      <ChatNote>{t("block.heldMark")}</ChatNote>
     </li>
   );
 }
@@ -429,6 +490,8 @@ export function Transcript({ detail, timeZone }: { detail: InboxDetail; timeZone
           {entries.map((entry) =>
             entry.kind === "turn" ? (
               <TurnEntry key={`t${entry.turn.turn}`} turn={entry.turn} timeZone={timeZone} />
+            ) : entry.kind === "held" ? (
+              <HeldEntry key={`h${entry.message.id}`} message={entry.message} timeZone={timeZone} />
             ) : (
               <StaffEntry key={entry.reply.id} reply={entry.reply} timeZone={timeZone} />
             ),

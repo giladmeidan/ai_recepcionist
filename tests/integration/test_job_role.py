@@ -1126,6 +1126,16 @@ T303_COLUMNS: dict[tuple[str, str], list[str]] = {
 # to send. SELECT only, no write.
 T318_SELECT = ("channel_credentials",)
 
+# T321 (ADR-043): the webhook and the worker read whether a contact is blocked. SELECT
+# only: a block is the owner's act.
+T321_SELECT = ("contact_blocks",)
+
+
+def t321_applied(database: str) -> bool:
+    return psql(
+        database, "select to_regclass('public.contact_blocks') is not null"
+    ) == ["t"]
+
 
 # T306 (owner, 2026-12-14, question 4; ADR-036): the worker plays a run's scenarios. It
 # reads the runs and the results and writes a result per scenario (table-wide SELECT and
@@ -1367,6 +1377,11 @@ def expected_job_acl(database: str) -> list[str]:
         else []
     )
     token_relations = [f"relation public.{table} SELECT" for table in T318_SELECT]
+    block_relations = (
+        [f"relation public.{table} SELECT" for table in T321_SELECT]
+        if t321_applied(database)
+        else []
+    )
     billing_relations = (
         [
             f"relation public.{table} {privilege}"
@@ -1384,6 +1399,7 @@ def expected_job_acl(database: str) -> list[str]:
         + payment_relations
         + inbox_relations
         + token_relations
+        + block_relations
         + chat_relations
         + calendar_relations
         + simulation_relations
@@ -1502,10 +1518,16 @@ _OWN_TABLES = (
     "knowledge_sources|documents|channel_connections|channel_messages|contacts"
     "|contact_identities|staff_replies|conversation_resumes"  # T309's two, the same way
     "|channel_credentials"  # T318's token table
+    "|contact_blocks"  # T321's block periods
 )
 OWN_TABLE_RECORD = (
     rf"(policy ({_OWN_TABLES}) |acl public\.({_OWN_TABLES}) |column ({_OWN_TABLES})\.)"
 )
+# T321 (S3, the owner's Q1) narrowed one policy of a table that exists in both
+# databases: the handoff insert of a user, which now asks for an owner or an
+# administrator on a WhatsApp chat. Both sides of the comparison leave that one record
+# out; its text is pinned by the self-check (`HANDOFF_INSERT_CHECK`).
+NARROWED_RECORD = r"policy handoffs handoffs_insert "
 
 
 def authenticated_records(database: str) -> list[str]:
@@ -1544,6 +1566,7 @@ T206_SUFFIXES = (
     "_conversations_inbox.sql",  # T309's: it alters T315's channel_messages
     "_whatsapp_connection.sql",  # T318's: it alters T315's channel_connections
     "_whatsapp_connection_job_policy.sql",  # T318's: the job role's token read
+    "_contact_blocks.sql",  # T321's: it needs T315's contacts; the job role's read
 )
 
 
@@ -1565,7 +1588,11 @@ def test_authenticated_has_the_same_grants_and_policies_as_before_this_task(
     """AC 8: `authenticated`'s policies and ACLs on `public` and `private` are
     byte-identical to those the migrations before T047's three files give."""
     database, _principal = principal_db
-    before = authenticated_records(baseline_db)
+    before = [
+        record
+        for record in authenticated_records(baseline_db)
+        if not re.match(NARROWED_RECORD, record)
+    ]
     assert before  # the query sees the three tables' policies and grants
     # T206 added two tables of its own (`knowledge_sources`, `documents`), the one
     # change to `authenticated`'s surface since; they are left out of this comparison
@@ -1574,6 +1601,7 @@ def test_authenticated_has_the_same_grants_and_policies_as_before_this_task(
         record
         for record in authenticated_records(database)
         if not re.match(OWN_TABLE_RECORD, record)
+        and not re.match(NARROWED_RECORD, record)
     ]
     assert now == before
 

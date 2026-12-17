@@ -116,6 +116,12 @@ class Entry(Protocol):
     @property
     def key_updatable(self) -> bool: ...
     @property
+    def bump(self) -> str | None: ...
+    @property
+    def own_split(self) -> int: ...
+    @property
+    def own_prepare(self) -> Callable[[Target, uuid.UUID], None] | None: ...
+    @property
     def id_insert(
         self,
     ) -> Callable[[uuid.UUID, uuid.UUID, int], SqlAndParams] | None: ...
@@ -319,14 +325,25 @@ async def test_b_cannot_insert_into_a_s_business(
     # a revoked INSERT grant or a `with check (false)` policy that stops everybody.
     # The id is made by the server: the first statement returns it, later ones use it.
     mine: uuid.UUID | None = None
+    statements = entry.own_insert(user_b.id)
+    # A table whose insert names a row a user cannot make (T321's contact): the business
+    # and its membership commit first, `postgres` makes the row, the rest runs after.
+    first, rest = statements[: entry.own_split], statements[entry.own_split :]
     try:
-        async with user_session_scope(factory, UserContext(user_id=user_b.id)) as db:
-            for sql, params in entry.own_insert(user_b.id):
-                result = await db.execute(
-                    text(sql), params if mine is None else {**params, "business": mine}
-                )
-                if mine is None:
-                    mine = result.scalar_one()
+        for part in (first, rest) if first else (rest,):
+            async with user_session_scope(
+                factory, UserContext(user_id=user_b.id)
+            ) as db:
+                for sql, params in part:
+                    result = await db.execute(
+                        text(sql),
+                        params if mine is None else {**params, "business": mine},
+                    )
+                    if mine is None:
+                        mine = result.scalar_one()
+            if part is first and entry.own_prepare is not None:
+                assert mine is not None
+                entry.own_prepare(target, mine)
         assert mine is not None and mine not in (business_a, business_b)
         assert await read_ids(
             factory,
@@ -487,7 +504,9 @@ async def test_update_is_refused_while_not_granted_and_attacked_when_granted(
         assert snapshot(target, entry, [business_a, business_b]) == before
         return
     assert key == "business_id", "the granted branch moves rows by business_id"
-    bump = f"update {table} set {touch} = {touch} + interval '1 day' where {key} = :id"
+    # T321: a table whose UPDATE policy admits one kind of change names it (`bump`).
+    plain = f"{touch} = {touch} + interval '1 day'"
+    bump = f"update {table} set {entry.bump or plain} where {key} = :id"
     # B on A's rows: no error, no row. The statement would change A's row if the policy
     # let it through, so an unchanged snapshot proves the 0.
     assert await trial(factory, user_b.id, bump, id=business_a) == (None, None, 0)
@@ -501,7 +520,7 @@ async def test_update_is_refused_while_not_granted_and_attacked_when_granted(
     # rows through shows as a count above B's own. A's rows themselves cannot be read
     # from B's transaction (hiding them is what is under test): they are read after
     # the rollback, which also shows the rollback worked.
-    everyone = f"update {table} set {touch} = now()"
+    everyone = f"update {table} set {entry.bump or f'{touch} = now()'}"
     owned = count_rows(target, entry, business_b)
     assert await trial(factory, user_b.id, everyone) == (None, None, owned)
     assert snapshot(target, entry, [business_a])[1] == before[1][:1]
@@ -1219,6 +1238,211 @@ async def test_only_an_owner_or_an_administrator_writes_a_staff_reply_or_a_resum
     ] == before
 
 
+# T321 (criteria 3, 5 and 14; ADR-043): a contact's block periods. Every member reads;
+# an owner or an administrator blocks (three named columns, the time and the author are
+# the server's) and lifts an OPEN block once, as themselves and at the transaction's
+# time; an operator or a viewer is refused by the database. No trigger stands behind
+# it: the column grant, the UPDATE policy that sees open rows only and the checks do,
+# so each of those is attacked here, as the owner too. The same test pins S3 (the
+# owner's Q1): a handoff on a WhatsApp chat pauses it, so only an owner or an
+# administrator writes one there; on a playground chat any member still does.
+BLOCK_NAMES = ("c_open", "c_free", "c_closed", "c_race")
+BLOCK_ONE = (
+    "insert into public.contact_blocks (business_id, contact_id, reason) "
+    "values (:id, :contact, 'spam')"
+)
+UNBLOCK_ONE = (
+    "update public.contact_blocks set unblocked_at = now(), unblocked_by = auth.uid() "
+    "where business_id = :id and contact_id = :contact"
+)
+HANDOFF_ONE = (
+    "insert into public.handoffs (business_id, conversation_id, reason, summary) "
+    "values (:id, :conv, 'asked_for_person', 'wants to talk')"
+)
+
+
+@pytest.mark.parametrize("role", ["viewer", "operator", "administrator"])
+async def test_only_an_owner_or_an_administrator_blocks_or_unblocks_a_contact(
+    target: Target, factory: SessionFactory, auth_users: AuthUsers, role: str
+) -> None:
+    if target.sql("select to_regclass('public.contact_blocks') is not null") != ["t"]:
+        if target.name == "real":
+            pytest.skip(f"T321's table is not on the real ({DECLARED_ABSENT})")
+        pytest.fail("T321's table is absent from the throwaway database")
+    user_a, user_b = auth_users
+    (business_a,) = seed(target, Seed(user_a.id, "A"))
+    contacts = {
+        name: uuid.UUID(
+            target.sql(
+                f"insert into public.contacts (business_id) values ('{business_a}') "
+                "returning id"
+            )[0]
+        )
+        for name in BLOCK_NAMES
+    }
+    target.sql(
+        # c_open has an open block, c_closed a lifted one, c_free none; c_race is the
+        # contact the unblock attacks below are tried on (an open block of its own).
+        "insert into public.contact_blocks (business_id, contact_id, reason, "
+        f"blocked_by) values ('{business_a}', '{contacts['c_open']}', 'spam', "
+        f"'{user_a.id}'), ('{business_a}', '{contacts['c_race']}', null, "
+        f"'{user_a.id}'); "
+        "insert into public.contact_blocks (business_id, contact_id, blocked_by, "
+        f"blocked_at, unblocked_at, unblocked_by) values ('{business_a}', "
+        f"'{contacts['c_closed']}', '{user_a.id}', now() - interval '2 days', "
+        f"now() - interval '1 day', '{user_a.id}'); "
+        "insert into public.snapshots (id, business_id, schema_version, document, "
+        "content_hash, size_chars, published_by) values "
+        f"('{business_a}', '{business_a}', 1, '{{}}'::jsonb, repeat('a', 64), 2, "
+        f"'{user_a.id}'); "
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{business_a}', '{user_b.id}', '{role}')"
+    )
+    (whatsapp_chat,) = target.sql(
+        "insert into public.conversations (business_id, snapshot_id, channel, "
+        f"contact_id) values ('{business_a}', '{business_a}', 'whatsapp', "
+        f"'{contacts['c_open']}') returning id"
+    )
+    (playground_chat,) = target.sql(
+        "insert into public.conversations (business_id, snapshot_id, channel) "
+        f"values ('{business_a}', '{business_a}', 'playground') returning id"
+    )
+    rows = "select md5(t::text) from public.contact_blocks t where business_id = :id"
+    before = target.sql(rows.replace(":id", f"'{business_a}'"))
+    handoffs_before = target.sql(
+        f"select count(*) from public.handoffs where business_id = '{business_a}'"
+    )
+    admin = role == "administrator"
+    free, opened, race = contacts["c_free"], contacts["c_open"], contacts["c_race"]
+
+    def refused_by_policy(result: Trial, label: str) -> None:
+        assert result.sqlstate == "42501", label
+        assert result.message is not None and "row-level" in result.message, label
+
+    # The control: the owner blocks a free contact and lifts an open block (each trial
+    # is rolled back).
+    assert await trial(factory, user_a.id, BLOCK_ONE, id=business_a, contact=free) == (
+        None,
+        None,
+        1,
+    )
+    assert await trial(
+        factory, user_a.id, UNBLOCK_ONE, id=business_a, contact=opened
+    ) == (None, None, 1)
+    # Every member reads the blocks, a viewer included.
+    assert len(
+        await read_ids(
+            factory,
+            user_b.id,
+            "select business_id from public.contact_blocks where business_id = :id",
+            id=business_a,
+        )
+    ) == len(before)
+    # The role: an administrator writes both, an operator or a viewer is refused by the
+    # insert policy and matches no row of the update (the policy filters them out).
+    written = await trial(factory, user_b.id, BLOCK_ONE, id=business_a, contact=free)
+    lifted = await trial(factory, user_b.id, UNBLOCK_ONE, id=business_a, contact=opened)
+    if admin:
+        assert written == (None, None, 1)
+        assert lifted == (None, None, 1)
+    else:
+        refused_by_policy(written, "insert")
+        assert lifted == (None, None, 0)
+    # Criterion 3, as the OWNER: a second open block for one contact, a block that
+    # chooses its own time, author or source, and a row born lifted.
+    second = await trial(factory, user_a.id, BLOCK_ONE, id=business_a, contact=opened)
+    assert second.sqlstate == "23505"  # one open block per contact
+    for column, value in (
+        ("blocked_at", "now() - interval '1 year'"),
+        ("blocked_by", f"'{user_b.id}'"),
+        ("source", "'manual'"),
+        ("id", "gen_random_uuid()"),
+        ("unblocked_at", "now()"),
+        ("unblocked_by", f"'{user_a.id}'"),
+    ):
+        sql = BLOCK_ONE.replace("reason)", f"reason, {column})").replace(
+            "'spam')", f"'spam', {value})"
+        )
+        chosen = await trial(factory, user_a.id, sql, id=business_a, contact=free)
+        assert chosen.sqlstate == "42501", column  # no INSERT grant on the column
+        assert "permission denied" in (chosen.message or ""), column
+    # The columns of an open block never change, nor does any row move or go.
+    for column in (
+        "id",
+        "business_id",
+        "contact_id",
+        "reason",
+        "source",
+        "blocked_at",
+        "blocked_by",
+    ):
+        sql = (
+            f"update public.contact_blocks set {column} = {column} "
+            f"where {column} = {column}"
+        )
+        moved = await trial(factory, user_a.id, sql)
+        assert moved.sqlstate == "42501", column
+        assert "permission denied" in (moved.message or ""), column
+    deleted = await trial(factory, user_a.id, "delete from public.contact_blocks")
+    assert deleted.sqlstate == "42501"
+    # An unblock is the caller's own and between the transaction's start and the clock,
+    # both columns together.
+    for label, sets in (
+        ("another user", f"unblocked_at = now(), unblocked_by = '{user_b.id}'"),
+        (
+            "a later time",
+            "unblocked_at = now() + interval '1 second', unblocked_by = auth.uid()",
+        ),
+        (
+            "an earlier time",
+            "unblocked_at = now() - interval '1 second', unblocked_by = auth.uid()",
+        ),
+        ("no user", "unblocked_at = now()"),
+        ("no time", "unblocked_by = auth.uid()"),
+        ("nobody", "unblocked_at = null, unblocked_by = null"),
+    ):
+        sql = f"update public.contact_blocks set {sets} where contact_id = :contact"
+        refused_by_policy(
+            await trial(factory, user_a.id, sql, contact=race), f"unblock by {label}"
+        )
+    # A lifted block is final: the owner's own update of it matches no row, with or
+    # without a WHERE (the policy's `using` sees open rows only).
+    closed = contacts["c_closed"]
+    assert await trial(
+        factory, user_a.id, UNBLOCK_ONE, id=business_a, contact=closed
+    ) == (None, None, 0)
+    open_rows = int(
+        target.sql(
+            "select count(*) from public.contact_blocks "
+            f"where business_id = '{business_a}' and unblocked_at is null"
+        )[0]
+    )
+    everyone = (
+        "update public.contact_blocks set unblocked_at = now(), "
+        "unblocked_by = auth.uid()"
+    )
+    assert await trial(factory, user_a.id, everyone) == (None, None, open_rows)
+    # S3 (the owner's Q1): a handoff on a WhatsApp chat is an owner's or an
+    # administrator's; on a playground chat any member's.
+    for chat, label in ((whatsapp_chat, "whatsapp"), (playground_chat, "playground")):
+        assert await trial(
+            factory, user_a.id, HANDOFF_ONE, id=business_a, conv=chat
+        ) == (None, None, 1), label
+        wrote = await trial(factory, user_b.id, HANDOFF_ONE, id=business_a, conv=chat)
+        if admin or label == "playground":
+            assert wrote == (None, None, 1), (role, label)
+        else:
+            refused_by_policy(wrote, f"handoff on {label}")
+    # Nothing was kept: every attack ran in a rolled-back transaction.
+    assert target.sql(rows.replace(":id", f"'{business_a}'")) == before
+    assert (
+        target.sql(
+            f"select count(*) from public.handoffs where business_id = '{business_a}'"
+        )
+        == handoffs_before
+    )
+
+
 # T452 (criteria 1 and 2): every member reads the subscription and its items, but the
 # billing details (a tax id, an address) are an owner's or an administrator's alone, and
 # nobody writes a subscription or an item as a user, the owner included: no member
@@ -1417,6 +1641,7 @@ async def test_only_an_owner_or_an_administrator_reads_adjustments_and_statement
 
 # Cases that are not per table: the route walk's cases and the closed id oracle.
 NOT_PER_TABLE = {
+    "test_only_an_owner_or_an_administrator_blocks_or_unblocks_a_contact",
     "test_only_an_owner_or_an_administrator_writes_a_whatsapp_connection",
     "test_only_an_owner_or_an_administrator_writes_a_staff_reply_or_a_resume",
     "test_only_an_owner_or_an_administrator_reads_adjustments_and_statements",
@@ -1734,6 +1959,14 @@ ROUTE_CASES: dict[str, RouteCase] = {
     ),
     f"POST {BUSINESS}/conversations/{{conversation_id}}/take-over": RouteCase(
         201, None, "public.conversations", inbox=True
+    ),
+    # T321 (ADR-043): block and unblock a contact, by the chat that names her. The
+    # unblock of a contact that is not blocked is the 200 `repeat`.
+    f"POST {BUSINESS}/conversations/{{conversation_id}}/block": RouteCase(
+        200, {"reason": "spam"}, "public.conversations", inbox=True
+    ),
+    f"POST {BUSINESS}/conversations/{{conversation_id}}/unblock": RouteCase(
+        200, None, "public.conversations", inbox=True
     ),
     # T303: the calendar connection. A is connected (a row with no secret, so the
     # check answers `needs_reconnect` for A without calling Google); the connect
@@ -2740,6 +2973,7 @@ INBOX_TABLES = (
     "public.channel_messages",
     "public.staff_replies",
     "public.conversation_resumes",
+    "public.contact_blocks",
 )
 BSUID = "IL.shared-by-two-businesses"
 

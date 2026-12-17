@@ -4,7 +4,8 @@ that queue the channel's job live here, in `channels`, because `receptionist` im
 channel code.
 
 Any member reads the list and a chat (`inbox_reads`); an owner or an administrator
-writes to a customer, gives a chat back and takes one over (`staff`). The business is a
+writes to a customer, gives a chat back and takes one over (`staff`), blocks a contact
+and lifts the block (`block_actions`, T321). The business is a
 path value the database's membership checks, never trusted: another business's id, a
 playground's or a simulation's chat, and a non-member are all 404."""
 
@@ -16,7 +17,8 @@ from fastapi import APIRouter, Query, Request, Response
 from aibos_api.core.errors import ErrorEnvelope
 from aibos_api.core.jobs.port import JobQueuePort
 from aibos_api.core.openapi import BUSINESS_RESPONSES, ROLE_RESPONSES
-from aibos_api.modules.channels import inbox_reads, staff
+from aibos_api.modules.channels import block_actions, inbox_reads, staff
+from aibos_api.modules.channels.block_actions import BlockRequest, BlockResult
 from aibos_api.modules.channels.inbox_reads import (
     InboxDetail,
     InboxFilter,
@@ -33,7 +35,8 @@ _CONFLICT_NOT_PAUSED: dict[int | str, dict[str, Any]] = {
         "model": ErrorEnvelope,
         "description": (
             "not_paused: the chat is not paused; window_closed: the customer's last "
-            "message is over 24 hours old."
+            "message is over 24 hours old; contact_blocked: the customer is blocked "
+            "(a reply only)."
         ),
     }
 }
@@ -45,7 +48,13 @@ async def list_conversations(
     request: Request,
     session: UserSessionDep,
     filter: Annotated[
-        InboxFilter, Query(description="`paused`, `unanswered` or `all`.")
+        InboxFilter,
+        Query(
+            description=(
+                "`paused`, `unanswered`, `blocked` or `all`. A blocked contact is "
+                "listed under `blocked` only."
+            )
+        ),
     ] = "all",
     cursor: Annotated[str | None, Query(max_length=300)] = None,
 ) -> InboxPage:
@@ -143,7 +152,8 @@ async def resume_conversation(
         409: {
             "model": ErrorEnvelope,
             "description": (
-                "already_paused, chat_over (not her live chat) or window_closed."
+                "already_paused, chat_over (not her live chat), window_closed or "
+                "contact_blocked (the customer is blocked)."
             ),
         },
     },
@@ -155,3 +165,36 @@ async def take_over_conversation(
     `owner_took_over`); a turn already running finishes and is sent. Owner or
     administrator only."""
     return await staff.take_over_chat(session, business_id, conversation_id)
+
+
+@router.post(
+    "/conversations/{conversation_id}/block",
+    responses={**BUSINESS_RESPONSES, **ROLE_RESPONSES},
+)
+async def block_contact(
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    session: UserSessionDep,
+    body: BlockRequest | None = None,
+) -> BlockResult:
+    """Block the customer of this WhatsApp chat: her messages are still stored and
+    readable, but nothing answers her and nothing is sent to her until the block is
+    lifted. The optional `reason` is one of `spam`, `abuse`, `not_a_customer`, `other`.
+    Blocked already: 200 with `repeat` true and nothing changed. Owner or administrator
+    only."""
+    return await block_actions.block_contact(
+        session, business_id, conversation_id, body or BlockRequest()
+    )
+
+
+@router.post(
+    "/conversations/{conversation_id}/unblock",
+    responses={**BUSINESS_RESPONSES, **ROLE_RESPONSES},
+)
+async def unblock_contact(
+    business_id: uuid.UUID, conversation_id: uuid.UUID, session: UserSessionDep
+) -> BlockResult:
+    """Lift the block of this chat's customer. What she wrote while blocked is never
+    answered; her next message is. Not blocked: 200 with `repeat` true and nothing
+    changed. Owner or administrator only."""
+    return await block_actions.unblock_contact(session, business_id, conversation_id)

@@ -23,6 +23,13 @@ import * as React from "react";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 
+// React passes a `close` or `cancel` of a dialog on to the `onClose`/`onCancel` of every dialog around it in the React tree
+// (they do not bubble in the page, but React's synthetic events do). A dialog opened from inside another one (a question
+// asked from "פרטי שיחה") would otherwise close the one it was opened from when it closes. Only its own events count.
+function ownEvent(event: { target: unknown; currentTarget: unknown }): boolean {
+  return event.target === event.currentTarget;
+}
+
 function Dialog({
   open,
   onClose,
@@ -78,11 +85,13 @@ function Dialog({
   }, [busy]);
 
   function cancelled(event: React.SyntheticEvent<HTMLDialogElement>) {
+    if (!ownEvent(event)) return;
     if (held.current) event.preventDefault();
     onCancel?.(event);
   }
 
-  function closed() {
+  function closed(event: React.SyntheticEvent<HTMLDialogElement>) {
+    if (!ownEvent(event)) return;
     const element = dialog.current;
     // Closed by the browser while busy, and still wanted open: open it again, the focus on the dialog.
     if (held.current && wanted.current && element) {
@@ -183,4 +192,4 @@ function ConfirmDialog({
   );
 }
 
-export { ConfirmDialog, Dialog };
+export { ConfirmDialog, Dialog, ownEvent };

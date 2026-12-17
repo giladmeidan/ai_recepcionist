@@ -634,6 +634,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/conversations/{conversation_id}/block": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Block Contact
+         * @description Block the customer of this WhatsApp chat: her messages are still stored and
+         *     readable, but nothing answers her and nothing is sent to her until the block is
+         *     lifted. The optional `reason` is one of `spam`, `abuse`, `not_a_customer`, `other`.
+         *     Blocked already: 200 with `repeat` true and nothing changed. Owner or administrator
+         *     only.
+         */
+        post: operations["block_contact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/conversations/{conversation_id}/inbox": {
         parameters: {
             query?: never;
@@ -741,6 +765,28 @@ export interface paths {
          *     administrator only.
          */
         post: operations["take_over_conversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/conversations/{conversation_id}/unblock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unblock Contact
+         * @description Lift the block of this chat's customer. What she wrote while blocked is never
+         *     answered; her next message is. Not blocked: 200 with `repeat` true and nothing
+         *     changed. Owner or administrator only.
+         */
+        post: operations["unblock_contact"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1701,6 +1747,62 @@ export interface components {
             placeholder_prices: boolean;
             subscription: components["schemas"]["SubscriptionView"] | null;
         };
+        /**
+         * BlockRequest
+         * @description The reason is optional and one of four codes (the screen words them).
+         */
+        BlockRequest: {
+            /** Reason */
+            reason?: ("spam" | "abuse" | "not_a_customer" | "other") | null;
+        };
+        /**
+         * BlockResult
+         * @description `repeat`: nothing changed. `block_id` is the block placed or lifted, or, for a
+         *     repeat of a block, the one already open; None for an unblock of a contact that was
+         *     not blocked.
+         */
+        BlockResult: {
+            /** Block Id */
+            block_id: string | null;
+            /**
+             * Contact Id
+             * Format: uuid
+             */
+            contact_id: string;
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /** Repeat */
+            repeat: boolean;
+        };
+        /**
+         * BlockView
+         * @description One block period of the contact (T321). `unblocked_at` is None while it is open.
+         *     `*_by_you`: the caller did it; no member's name exists, so the screen says "you" or
+         *     "another user of the business". `reason` is one of four codes or None.
+         */
+        BlockView: {
+            /**
+             * Blocked At
+             * Format: date-time
+             */
+            blocked_at: string;
+            /** Blocked By You */
+            blocked_by_you: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Reason */
+            reason: string | null;
+            /** Unblocked At */
+            unblocked_at: string | null;
+            /** Unblocked By You */
+            unblocked_by_you: boolean | null;
+        };
         /** BookingView */
         BookingView: {
             /**
@@ -2326,7 +2428,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "request_too_large" | "rate_limited" | "business_limit_reached";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "request_too_large" | "rate_limited" | "business_limit_reached";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -2511,6 +2613,28 @@ export interface components {
              */
             status: "ok";
         };
+        /**
+         * HeldMessageView
+         * @description A message she sent that no turn took because she was blocked (or it was waiting
+         *     when she was): never answered, readable here. `text` is None for a voice note or a
+         *     picture.
+         */
+        HeldMessageView: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Text */
+            text: string | null;
+        };
         /** HistoryEntry */
         HistoryEntry: {
             /** Is Live */
@@ -2629,6 +2753,11 @@ export interface components {
         };
         /** InboxDetail */
         InboxDetail: {
+            block: components["schemas"]["BlockView"] | null;
+            /** Block History */
+            block_history: components["schemas"]["BlockView"][];
+            /** Blocked */
+            blocked: boolean;
             /** Bookings */
             bookings: components["schemas"]["BookingView"][];
             /**
@@ -2645,12 +2774,16 @@ export interface components {
             cost_usd: number;
             /** Handoffs */
             handoffs: components["schemas"]["HandoffView"][];
+            /** Held Messages */
+            held_messages: components["schemas"]["HeldMessageView"][];
             /** Leads */
             leads: components["schemas"]["LeadView"][];
             /** Live */
             live: boolean;
             /** Messages Taken */
             messages_taken: components["schemas"]["MessageTakenView"][];
+            /** Newest Chat */
+            newest_chat: boolean;
             /** Other Chats */
             other_chats: components["schemas"]["ChatSummary"][];
             /**
@@ -2693,6 +2826,8 @@ export interface components {
          * @description One customer. `conversation_id` is her newest chat (the detail's key).
          */
         InboxRow: {
+            /** Blocked */
+            blocked: boolean;
             /**
              * Contact Id
              * Format: uuid
@@ -2730,8 +2865,14 @@ export interface components {
              */
             started_at: string;
         };
-        /** InboxTotals */
+        /**
+         * InboxTotals
+         * @description The three counts are of the contacts that are not blocked; `blocked` counts the
+         *     blocked ones.
+         */
         InboxTotals: {
+            /** Blocked */
+            blocked: number;
             /** Contacts */
             contacts: number;
             /** Unanswered */
@@ -7802,8 +7943,8 @@ export interface operations {
     list_conversations: {
         parameters: {
             query?: {
-                /** @description `paused`, `unanswered` or `all`. */
-                filter?: "all" | "paused" | "unanswered";
+                /** @description `paused`, `unanswered`, `blocked` or `all`. A blocked contact is listed under `blocked` only. */
+                filter?: "all" | "paused" | "unanswered" | "blocked";
                 cursor?: string | null;
             };
             header?: never;
@@ -7981,6 +8122,87 @@ export interface operations {
                 };
             };
             /** @description No such business, chat or version, or not the caller's: one answer. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    block_contact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BlockRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlockResult"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8237,7 +8459,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description not_paused: the chat is not paused; window_closed: the customer's last message is over 24 hours old. */
+            /** @description not_paused: the chat is not paused; window_closed: the customer's last message is over 24 hours old; contact_blocked: the customer is blocked (a reply only). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8323,7 +8545,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description not_paused: the chat is not paused; window_closed: the customer's last message is over 24 hours old. */
+            /** @description not_paused: the chat is not paused; window_closed: the customer's last message is over 24 hours old; contact_blocked: the customer is blocked (a reply only). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8409,8 +8631,85 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description already_paused, chat_over (not her live chat) or window_closed. */
+            /** @description already_paused, chat_over (not her live chat), window_closed or contact_blocked (the customer is blocked). */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    unblock_contact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlockResult"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -6,10 +6,13 @@ import {
   deliveryTone,
   deliveryWord,
   headerControl,
+  pausedShown,
   kindWord,
   lastActivity,
   latestHandoff,
   namesGiven,
+  blockReasonWord,
+  blockWho,
   nextStep,
   NON_TEXT_MARKER,
   reasonWord,
@@ -21,12 +24,19 @@ import {
 import { chosenChat, conversationsPath, parseQuery } from "./params";
 
 describe("who sees which control", () => {
-  const chat = (over = {}) => ({ paused: true, window_open: true, live: true, ...over });
+  const chat = (over = {}) => ({
+    paused: true,
+    window_open: true,
+    live: true,
+    blocked: false,
+    ...over,
+  });
 
   it("a paused chat with an open window: the box and the way back, never the take-over", () => {
     expect(controlsOf(chat(), true)).toEqual({
       reply: true,
       windowClosedNotice: false,
+      blockedNotice: false,
       resume: true,
       takeOver: false,
     });
@@ -36,9 +46,33 @@ describe("who sees which control", () => {
     expect(controlsOf(chat({ window_open: false }), true)).toEqual({
       reply: false,
       windowClosedNotice: true,
+      blockedNotice: false,
       resume: true,
       takeOver: false,
     });
+  });
+
+  it("a blocked contact is written to by no one: no box, no take-over, the notice in their place; giving the chat back still works", () => {
+    // And no way back to the receptionist while she is blocked: the block is what the chat says (U1).
+    expect(controlsOf(chat({ blocked: true }), true)).toEqual({
+      reply: false,
+      windowClosedNotice: false,
+      blockedNotice: true,
+      resume: false,
+      takeOver: false,
+    });
+    expect(pausedShown({ paused: true, blocked: true })).toBe(false);
+    expect(pausedShown({ paused: true, blocked: false })).toBe(true);
+    expect(pausedShown({ paused: false, blocked: false })).toBe(false);
+    expect(controlsOf(chat({ blocked: true, paused: false }), true)).toMatchObject({
+      reply: false,
+      blockedNotice: true,
+      resume: false,
+      takeOver: false,
+    });
+    expect(controlsOf(chat({ blocked: true, window_open: false }), true).windowClosedNotice).toBe(
+      false,
+    );
   });
 
   it("an active chat of hers with an open window offers the take-over; a closed window, a chat that is over or given back, none", () => {
@@ -53,11 +87,13 @@ describe("who sees which control", () => {
         expect(controlsOf(chat({ paused, window_open }), false)).toEqual({
           reply: false,
           windowClosedNotice: false,
+          blockedNotice: false,
           resume: false,
           takeOver: false,
         });
       }
     }
+    expect(controlsOf(chat({ blocked: true }), false).blockedNotice).toBe(false);
   });
 });
 
@@ -68,13 +104,37 @@ describe("the transcript", () => {
     const entries = timeline({
       turns: [turn(1, "2026-12-17T10:00:00Z"), turn(2, "2026-12-17T10:05:00Z")],
       staff_replies: [reply("a", "2026-12-17T10:05:00Z"), reply("b", "2026-12-17T10:02:00Z")],
+      held_messages: [],
+      newest_chat: true,
     });
-    expect(entries.map((e) => (e.kind === "turn" ? `t${e.turn.turn}` : e.reply.id))).toEqual([
-      "t1",
-      "b",
-      "t2",
-      "a",
-    ]);
+    expect(
+      entries.map((e) =>
+        e.kind === "turn" ? `t${e.turn.turn}` : e.kind === "staff" ? e.reply.id : "",
+      ),
+    ).toEqual(["t1", "b", "t2", "a"]);
+  });
+
+  it("puts a message she sent while blocked among the lines by time, after the others at the same instant (T321)", () => {
+    const held = (id: string, at: string) => ({ id, at, kind: "text", text: id }) as never;
+    const entries = timeline({
+      turns: [{ turn: 1, at: "2026-12-17T10:00:00Z" } as never],
+      staff_replies: [{ id: "a", created_at: "2026-12-17T10:05:00Z" } as never],
+      held_messages: [held("h2", "2026-12-17T10:05:00Z"), held("h1", "2026-12-17T10:01:00Z")],
+      newest_chat: true,
+    });
+    expect(
+      entries.map((e) =>
+        e.kind === "turn" ? "turn" : e.kind === "staff" ? e.reply.id : e.message.id,
+      ),
+    ).toEqual(["turn", "h1", "a", "h2"]);
+    // An older chat of hers does not end with what she wrote after it (R2).
+    const older = timeline({
+      turns: [{ turn: 1, at: "2026-12-01T10:00:00Z" } as never],
+      staff_replies: [],
+      held_messages: [held("h1", "2026-12-10T10:01:00Z")],
+      newest_chat: false,
+    });
+    expect(older.map((e) => e.kind)).toEqual(["turn"]);
   });
 
   it("knows the two fixed lines of the log, whole, and nothing that only contains them", () => {
@@ -92,9 +152,28 @@ describe("the transcript", () => {
     expect(deliveryWord({ delivery_status: "failed", delivery_error_code: "131047" })).toBe(
       "failed",
     );
+    expect(
+      deliveryWord({ delivery_status: "failed", delivery_error_code: "contact_blocked_at_send" }),
+    ).toBe("contactBlockedAtSend");
+    // Only a failed one: the code means nothing on a reply that went out.
+    expect(
+      deliveryWord({ delivery_status: "sent", delivery_error_code: "contact_blocked_at_send" }),
+    ).toBe("sent");
+    expect(deliveryTone("contactBlockedAtSend")).toBe("danger");
     expect(deliveryTone("failed")).toBe("danger");
     expect(deliveryTone("unknown")).toBe("warning");
     expect(deliveryTone("queued")).toBe("neutral");
+  });
+
+  it("words a block's reason by its four codes and says who did it without a name (T321)", () => {
+    for (const code of ["spam", "abuse", "not_a_customer", "other"]) {
+      expect(blockReasonWord(code)).toBe(code);
+    }
+    expect(blockReasonWord(null)).toBeNull();
+    expect(blockReasonWord("free text from nowhere")).toBeNull();
+    expect(blockWho(true)).toBe("you");
+    expect(blockWho(false)).toBe("other");
+    expect(blockWho(null)).toBe("other");
   });
 
   it("has words for the kinds and reasons it knows and a general one for the rest", () => {
@@ -120,6 +199,10 @@ describe("the address", () => {
       cursor: null,
       chat: null,
     });
+    expect(parseQuery({ filter: "blocked" }).filter).toBe("blocked");
+    expect(conversationsPath("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", { filter: "blocked" })).toBe(
+      "/businesses/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/conversations?filter=blocked",
+    );
     expect(parseQuery({ filter: ["paused"], cursor: ["a"] })).toEqual({
       filter: "all",
       cursor: null,
@@ -242,7 +325,7 @@ describe("the details panel's readings (T325)", () => {
       for (const window_open of [true, false]) {
         for (const live of [true, false]) {
           for (const manage of [true, false]) {
-            const controls = controlsOf({ paused, window_open, live }, manage);
+            const controls = controlsOf({ paused, window_open, live, blocked: false }, manage);
             const one = headerControl(controls);
             if (controls.resume) expect(one).toBe("resume");
             else if (controls.takeOver) expect(one).toBe("takeOver");

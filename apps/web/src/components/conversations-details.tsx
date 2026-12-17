@@ -1,17 +1,24 @@
+"use client";
+
+import { useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { Badge, ChatIcon, ChevronDownIcon, StrokeIcon } from "@aibos/ui";
+import { Badge, ChatIcon, ChevronDownIcon, cn, StrokeIcon } from "@aibos/ui";
 import type { InboxDetail, InboxFilter, InboxRow } from "../api/conversations";
 import { conversationsPath } from "../conversations/params";
 import {
   countsOf,
   lastActivity,
   latestHandoff,
+  kindWord,
   namesGiven,
+  blockReasonWord,
+  blockWho,
   nextStep,
   reasonWord,
   servicesNamed,
 } from "../conversations/view";
 import { Link } from "../i18n/navigation";
+import { BlockControl } from "./conversations-controls";
 import { Said } from "./playground-parts";
 import { COUNT_WORDS, Contact, OUTCOME_TONE, useCost, useWhen } from "./conversations-parts";
 
@@ -53,6 +60,18 @@ const COIN = icon(
     <path d="M9.9 5.6C9.5 5 8.8 4.75 8 4.75c-1.1 0-1.9.55-1.9 1.5 0 2.1 3.9 1.1 3.9 3.4 0 .95-.85 1.6-2 1.6-.85 0-1.6-.3-2.05-.95M8 3.75v1M8 11.25v1" />
   </>,
 );
+const BAN = icon(
+  <>
+    <circle cx="8" cy="8" r="6.25" />
+    <path d="M3.6 12.4l8.8-8.8" />
+  </>,
+);
+const HELD = icon(
+  <>
+    <path d="M2.25 3.25h11.5v7.5H8l-3 2.5v-2.5H2.25z" />
+    <path d="M5.5 6l3 0" />
+  </>,
+);
 const ACTIVITY = <ChatIcon className="mt-0.5 size-4 shrink-0 text-brand" />;
 
 function Fold({
@@ -61,6 +80,7 @@ function Fold({
   digest,
   mark,
   open = false,
+  wrapDigest = false,
   children,
 }: {
   name: string;
@@ -68,15 +88,33 @@ function Fold({
   digest: React.ReactNode;
   mark: React.ReactNode;
   open?: boolean;
+  // The digest says when and by whom: it wraps rather than being cut short.
+  wrapDigest?: boolean;
   children: React.ReactNode;
 }) {
+  // `open` asks for the fold to be open (a chat that waits, a contact who is blocked). Once open it stays as the person
+  // leaves it: a block that is lifted must not fold away the line that says so, nor take the focus with it (T321).
+  const [shown, setShown] = useState(open);
+  if (open && !shown) setShown(true);
   return (
-    <details className="group border-t" data-details-section={name} open={open}>
+    <details
+      className="group border-t"
+      data-details-section={name}
+      open={shown}
+      onToggle={(event) => setShown(event.currentTarget.open)}
+    >
       <summary className="flex min-h-11 cursor-pointer list-none items-start gap-3 rounded-lg px-1 py-3 outline-offset-2 hover:bg-secondary [&::-webkit-details-marker]:hidden">
         {mark}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-          <span className="truncate text-small text-muted-foreground">{digest}</span>
+          <span
+            className={cn(
+              "text-small text-muted-foreground",
+              wrapDigest ? "wrap-anywhere" : "truncate",
+            )}
+          >
+            {digest}
+          </span>
         </span>
         <ChevronDownIcon className="mt-0.5 shrink-0 text-muted-foreground transition-transform duration-fast group-open:rotate-180" />
       </summary>
@@ -139,6 +177,18 @@ export function ConversationDetails({
   const handoffs = [...detail.handoffs].sort(
     (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
   );
+  const blockText = useTranslations("Conversations.block");
+  // A period of the block history as one line: when, by whom (you, or another user: no names exist) and why, if said.
+  const periodWords = (period: InboxDetail["block_history"][number]) =>
+    [
+      blockText("historyBlocked", {
+        date: when(period.blocked_at, timeZone),
+        who: blockText(blockWho(period.blocked_by_you)),
+      }),
+      ...(blockReasonWord(period.reason) === null
+        ? []
+        : [blockText(`reasons.${blockReasonWord(period.reason)!}`)]),
+    ].join(" · ");
   const bookings = [...detail.bookings].sort(
     (a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at),
   );
@@ -157,7 +207,17 @@ export function ConversationDetails({
         className="flex flex-col gap-3"
         data-details-section="status"
       >
-        {detail.paused ? (
+        {detail.blocked ? (
+          <div
+            data-details-blocked
+            className="flex flex-col gap-1.5 rounded-lg border border-destructive/30 bg-destructive-soft px-3.5 py-3"
+          >
+            <Badge tone="danger" className="self-start">
+              {blockText("badge")}
+            </Badge>
+            <p className="text-small text-foreground">{blockText("active")}</p>
+          </div>
+        ) : detail.paused ? (
           <div
             data-details-intervention
             className="flex flex-col gap-1.5 rounded-lg border border-warning/30 bg-warning-soft px-3.5 py-3"
@@ -178,19 +238,22 @@ export function ConversationDetails({
             </span>
           </div>
         )}
-        <div className="flex flex-col gap-3 rounded-lg bg-secondary px-3.5 py-3 text-sm">
-          {detail.paused && handoff !== null && (
+        {/* A blocked contact is answered by no one: no pause, no reason, no next step to name until the block is lifted (T321). */}
+        {!detail.blocked && (
+          <div className="flex flex-col gap-3 rounded-lg bg-secondary px-3.5 py-3 text-sm">
+            {detail.paused && handoff !== null && (
+              <div className="flex flex-col gap-0.5">
+                <h3 className="text-small font-semibold">{t("reason")}</h3>
+                <p>{outcome(`reason.${reasonWord(handoff.reason)}`)}</p>
+                <Said text={handoff.summary} className="text-muted-foreground" />
+              </div>
+            )}
             <div className="flex flex-col gap-0.5">
-              <h3 className="text-small font-semibold">{t("reason")}</h3>
-              <p>{outcome(`reason.${reasonWord(handoff.reason)}`)}</p>
-              <Said text={handoff.summary} className="text-muted-foreground" />
+              <h3 className="text-small font-semibold">{t("nextTitle")}</h3>
+              <p data-next-step={step}>{t(`next.${step}`)}</p>
             </div>
-          )}
-          <div className="flex flex-col gap-0.5">
-            <h3 className="text-small font-semibold">{t("nextTitle")}</h3>
-            <p data-next-step={step}>{t(`next.${step}`)}</p>
           </div>
-        </div>
+        )}
       </section>
 
       <div className="flex flex-col">
@@ -198,6 +261,7 @@ export function ConversationDetails({
           name="customer"
           title={t("customer")}
           mark={PERSON}
+          open={detail.blocked}
           digest={
             <>
               <Contact last4={detail.phone_last4} />
@@ -217,6 +281,13 @@ export function ConversationDetails({
               )}
             </Pair>
           </dl>
+          {manage && (
+            <BlockControl
+              businessId={businessId}
+              conversationId={detail.conversation_id}
+              blocked={detail.blocked}
+            />
+          )}
           {detail.other_chats.length > 1 && (
             <div className="flex flex-col gap-1">
               <h4 className="text-small font-medium text-muted-foreground">
@@ -377,7 +448,7 @@ export function ConversationDetails({
           name="handoffs"
           title={t("handoffs")}
           mark={HISTORY}
-          open={detail.paused}
+          open={detail.paused && !detail.blocked}
           digest={
             handoffs.length === 0
               ? outcome("noHandoff")
@@ -404,6 +475,69 @@ export function ConversationDetails({
             </ol>
           )}
         </Fold>
+
+        {detail.block_history.length > 0 && (
+          <Fold
+            name="blocks"
+            title={blockText("historyTitle")}
+            mark={BAN}
+            wrapDigest
+            digest={
+              detail.block !== null
+                ? blockText("active")
+                : blockText("historyUnblocked", {
+                    date: when(detail.block_history[0]!.unblocked_at!, timeZone),
+                    who: blockText(blockWho(detail.block_history[0]!.unblocked_by_you)),
+                  })
+            }
+          >
+            <ol className="flex list-none flex-col gap-3 p-0">
+              {detail.block_history.map((period) => (
+                <li key={period.id} className="flex flex-col gap-0.5" data-block-period>
+                  <span>{periodWords(period)}</span>
+                  <span className="text-small text-muted-foreground">
+                    {period.unblocked_at === null
+                      ? blockText("active")
+                      : blockText("historyUnblocked", {
+                          date: when(period.unblocked_at, timeZone),
+                          who: blockText(blockWho(period.unblocked_by_you)),
+                        })}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </Fold>
+        )}
+
+        {detail.held_messages.length > 0 && (
+          <Fold
+            name="held"
+            title={blockText("heldTitle")}
+            mark={HELD}
+            digest={
+              // The newest of them, as she wrote it (or its kind in words): the time is in each line below.
+              <span dir="auto">
+                {detail.held_messages.at(-1)!.text ??
+                  all(`kind.${kindWord(detail.held_messages.at(-1)!.kind)}`)}
+              </span>
+            }
+          >
+            <ul className="flex list-none flex-col gap-2 p-0">
+              {detail.held_messages.map((message) => (
+                <li key={message.id} className="flex flex-col gap-0.5">
+                  <bdi className="text-small text-muted-foreground">
+                    {when(message.at, timeZone)}
+                  </bdi>
+                  {message.text !== null ? (
+                    <Said text={message.text} />
+                  ) : (
+                    <p className="text-muted-foreground">{all(`kind.${kindWord(message.kind)}`)}</p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </Fold>
+        )}
 
         <Fold name="cost" title={t("cost")} mark={COIN} digest={<bdi>{cost(detail.cost_usd)}</bdi>}>
           <dl className="flex flex-col gap-2">

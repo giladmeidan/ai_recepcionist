@@ -16,7 +16,9 @@ job in the same transaction; the worker (step 4) sends it under the same lock, o
 text is the owner's own and is never logged or audited (the audit event holds ids). The
 same client key again is the same reply: it is returned and nothing is stored or
 queued. It needs the chat to be paused (409 `not_paused`) and the customer's last
-message to be under 24 hours old by the database's clock (409 `window_closed`).
+message to be under 24 hours old by the database's clock (409 `window_closed`). A
+BLOCKED contact (T321) is refused first: 409 `contact_blocked`, nothing written (a retry
+of a reply stored before the block is still that reply).
 
 A RESUME gives the chat back (409 `not_paused` when it is not paused); the customer's
 next message starts a new chat on the live version. A second resume changes nothing.
@@ -24,7 +26,8 @@ next message starts a new chat on the live version. A second resume changes noth
 A TAKE-OVER (the owner's Q5) is a handoff written by code (reason `owner_took_over`, a
 fixed summary): it pauses her on the chat exactly as any handoff does. Refused when the
 chat is paused already (409 `already_paused`), is not her live chat (409 `chat_over`) or
-the window is closed (409 `window_closed`)."""
+the window is closed (409 `window_closed`), or the contact is blocked (409
+`contact_blocked`, checked first)."""
 
 import unicodedata
 import uuid
@@ -39,6 +42,7 @@ from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.core.jobs.port import JobQueuePort, JobQueueUnavailable
 from aibos_api.core.jobs.user import enqueue_from_user_transaction
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
+from aibos_api.modules.channels.blocks import is_blocked
 from aibos_api.modules.channels.chat_state import (
     ChatState,
     lock_contact,
@@ -148,6 +152,17 @@ async def _locked_state(
     return state
 
 
+async def _refuse_blocked(
+    session: AsyncSession, business_id: uuid.UUID, state: ChatState
+) -> None:
+    """409 `contact_blocked` (T321, ADR-043): nobody writes to a blocked customer, and a
+    take-over would pause a chat she is held out of. Read under the contact's lock, the
+    one the block's own write takes. The first refusal, whatever else is true. A resume
+    is not refused: giving a chat back sends nothing."""
+    if await is_blocked(session, business_id, state.contact_id):
+        raise AppError(ErrorCode.CONTACT_BLOCKED, 409, "The contact is blocked.")
+
+
 _EXISTING = text(
     "select r.id, r.created_at, r.body, r.author_id, m.delivery_status, "
     "m.delivery_status_at, m.delivery_error_code "
@@ -215,6 +230,7 @@ async def create_reply(
             ),
             False,
         )
+    await _refuse_blocked(session, business_id, state)
     if not state.paused:
         raise AppError(ErrorCode.NOT_PAUSED, 409, "The chat is not paused.")
     if not state.window_open or state.connection_id is None:
@@ -303,6 +319,7 @@ async def take_over_chat(
 ) -> TakeOverView:
     await require_role(session, business_id, WRITERS)
     state = await _locked_state(session, business_id, conversation_id)
+    await _refuse_blocked(session, business_id, state)
     if state.paused:
         raise AppError(ErrorCode.ALREADY_PAUSED, 409, "The chat is paused already.")
     if not state.live:

@@ -7,7 +7,14 @@ import { ports } from "./ports";
 // it with the scripted receptionist (`e2e_worker.py`) through a fake port. The same way in as the simulator's window.
 export type Customer = { id: string; phone: string | null };
 
-export function customerWrites(account: string, customer: Customer, text: string): void {
+// `nonce`: a second message of the same customer needs its own (each call is a new process, and the message's id would be the
+// first's: the webhook would take it for a repeat).
+export function customerWrites(
+  account: string,
+  customer: Customer,
+  text: string,
+  nonce?: string,
+): void {
   const command = ["run", "--locked", "--all-packages", "python"];
   const status = execFileSync("uv", [...command, "tests/e2e/support/whatsapp_customer.py"], {
     cwd: path.resolve(__dirname, "../../.."),
@@ -19,6 +26,7 @@ export function customerWrites(account: string, customer: Customer, text: string
       customer: customer.id,
       phone: customer.phone,
       text,
+      nonce,
     }),
   }).trim();
   if (status !== "200") throw new Error(`the webhook answered ${status}`);

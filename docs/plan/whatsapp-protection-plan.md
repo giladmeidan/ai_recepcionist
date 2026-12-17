@@ -154,9 +154,16 @@ before it is merged (section 6). Migrations: T320 and T323 need none; T321 and T
 
 **Block history (T321).** `contact_blocks` keeps every block as its own row: business, contact, reason code, source
 (`manual`), blocked at and by, unblocked at and by. Blocking inserts a row; unblocking fills the two unblock columns of the
-open row, once, from empty (a trigger refuses any other update); blocking again inserts a new row. A partial unique index
+open row, once, from empty; blocking again inserts a new row. A partial unique index
 allows one open block per contact. No role has DELETE (the rows go only with the business, by cascade); the audit event of
 each action is a second, independent record.
+
+*Built as (T321, ADR-043):* the plan's "a trigger refuses any other update" is replaced, because a trigger on a tenant table
+fails the self-check (rule T6, `.claude/rules/database.md`). The same guarantees come from privileges and one policy: `authenticated`
+holds INSERT on three columns and UPDATE on the two unblock columns only (the block's time and author are the database's), the
+UPDATE policy sees only open rows (a lifted block is final) and checks the caller's own id and the transaction's time, and two
+checks keep the unblock pair whole and in order. The service is `channels/block_actions.py`; a held message is derived (never
+answered after an unblock, nothing written to `channel_messages`).
 
 **Meta's pricing object (T322 step 0).** From Meta's developer documentation only (the status webhook reference and the
 pricing pages; third-party rate cards are not sources), written into `docs/references/whatsapp-cloud-api.md` with the

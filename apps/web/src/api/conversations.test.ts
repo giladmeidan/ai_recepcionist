@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readChat, readInbox, resumeChat, sendReply, takeOverChat } from "./conversations";
+import {
+  blockContact,
+  readChat,
+  readInbox,
+  resumeChat,
+  sendReply,
+  takeOverChat,
+  unblockContact,
+} from "./conversations";
 
 const ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const CHAT = "55555555-5555-4555-8555-555555555555";
@@ -61,6 +69,9 @@ describe("readChat", () => {
       leads: [],
       bookings: [],
       other_chats: [],
+      blocked: false,
+      block_history: [],
+      held_messages: [],
     };
     const fetcher = answering(200, body);
     expect(await readChat("t", ID, CHAT, options(fetcher))).toMatchObject({ status: "ok" });
@@ -70,6 +81,24 @@ describe("readChat", () => {
     const none = answering(200, body);
     expect(await readChat("t", ID, "x", options(none))).toEqual({ status: "error" });
     expect(none).not.toHaveBeenCalled();
+  });
+
+  it("is an error for a chat without the block fields (T321): the screen never guesses that she is not blocked", async () => {
+    const old = {
+      conversation_id: CHAT,
+      paused: false,
+      window_open: false,
+      turns: [],
+      staff_replies: [],
+      handoffs: [],
+      messages_taken: [],
+      leads: [],
+      bookings: [],
+      other_chats: [],
+    };
+    expect(await readChat("t", ID, CHAT, options(answering(200, old)))).toEqual({
+      status: "error",
+    });
   });
 });
 
@@ -158,5 +187,70 @@ describe("resumeChat and takeOverChat", () => {
         code,
       });
     }
+  });
+});
+
+describe("blockContact and unblockContact (T321)", () => {
+  const url = (action: string) =>
+    `http://127.0.0.1:8046/v1/businesses/${ID}/conversations/${CHAT}/${action}`;
+
+  it("block: posts the reason, or an empty body for none, and says a repeat", async () => {
+    const first = answering(200, { block_id: "b", repeat: false });
+    expect(await blockContact("tok", ID, CHAT, "spam", options(first))).toEqual({
+      status: "ok",
+      repeat: false,
+    });
+    const [route, init] = first.mock.calls[0]!;
+    expect(route).toBe(url("block"));
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe(JSON.stringify({ reason: "spam" }));
+    const none = answering(200, { block_id: "b", repeat: true });
+    expect(await blockContact("tok", ID, CHAT, null, options(none))).toEqual({
+      status: "ok",
+      repeat: true,
+    });
+    expect(none.mock.calls[0]![1].body).toBe("{}");
+  });
+
+  it("unblock: posts nothing, no reason", async () => {
+    const fetcher = answering(200, { block_id: "b", repeat: false });
+    expect(await unblockContact("tok", ID, CHAT, options(fetcher))).toEqual({
+      status: "ok",
+      repeat: false,
+    });
+    const [route, init] = fetcher.mock.calls[0]!;
+    expect(route).toBe(url("unblock"));
+    expect(init.body).toBeUndefined();
+  });
+
+  it.each([
+    [403, "forbidden", { status: "forbidden" }],
+    [404, "not_found", { status: "not_found" }],
+    [422, "validation_error", { status: "invalid" }],
+    [503, "unavailable", { status: "unavailable" }],
+    [401, "unauthenticated", { status: "unauthenticated" }],
+    [500, "internal_error", { status: "error" }],
+  ] as const)("%s %s is %j, for both", async (status, code, expected) => {
+    expect(
+      await blockContact("t", ID, CHAT, "other", options(answering(status, error(code)))),
+    ).toEqual(expected);
+    expect(await unblockContact("t", ID, CHAT, options(answering(status, error(code))))).toEqual(
+      expected,
+    );
+  });
+
+  it("sends nothing for an id that is not one, and a reply to a blocked contact is a refusal", async () => {
+    const none = answering(200, {});
+    expect(await blockContact("t", ID, "x", null, options(none))).toEqual({ status: "error" });
+    expect(none).not.toHaveBeenCalled();
+    expect(
+      await sendReply(
+        "t",
+        ID,
+        CHAT,
+        { text: "hi", clientKey: "k" },
+        options(answering(409, error("contact_blocked"))),
+      ),
+    ).toEqual({ status: "refused", code: "contact_blocked" });
   });
 });

@@ -1,11 +1,18 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { resumeChat, sendReply, takeOverChat, type RefusalCode } from "../api/conversations";
+import {
+  blockContact,
+  resumeChat,
+  sendReply,
+  takeOverChat,
+  unblockContact,
+  type RefusalCode,
+} from "../api/conversations";
 import { redirectToSignIn } from "../auth/session";
 import { openAction } from "../business/action-context";
 import { parseBusinessId } from "../business/id";
-import { REPLY_MAX_CHARS } from "./constants";
+import { BLOCK_REASONS, REPLY_MAX_CHARS } from "./constants";
 import { conversationsPath } from "./params";
 
 const pathOf = (id: string) => conversationsPath(id);
@@ -18,6 +25,8 @@ export type ChatActionState =
   | { status: "sent" }
   // Resume / take over done.
   | { status: "resumed" | "took_over" }
+  // Block / unblock done (T321); a repeat of either is the same to the person.
+  | { status: "blocked" | "unblocked" }
   // The API refused and wrote nothing.
   | { status: "refused"; code: RefusalCode }
   | { status: "invalid" | "forbidden" | "gone" | "unavailable" | "error" };
@@ -107,4 +116,39 @@ export async function takeOverAction(
   }
   refresh();
   return { status: "took_over" };
+}
+
+// "חסימה" (T321): the form's `reason` is one of the four codes or empty (no reason). Anything else is not sent.
+export async function blockAction(
+  _previous: ChatActionState,
+  formData: FormData,
+): Promise<ChatActionState> {
+  const conversation = parseBusinessId(formData.get("conversation"));
+  if (conversation === null) return { status: "error" };
+  const asked = formData.get("reason");
+  const reason = BLOCK_REASONS.find((code) => code === asked) ?? null;
+  if (asked !== null && asked !== "" && reason === null) return { status: "invalid" };
+  const context = await openAction(formData, pathOf);
+  if (context.status !== "ok") return context;
+  const result = await blockContact(context.accessToken, context.businessId, conversation, reason);
+  if (result.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
+  if (result.status !== "ok") return failed(result);
+  refresh();
+  return { status: "blocked" };
+}
+
+// "ביטול חסימה" (T321): no reason, no question.
+export async function unblockAction(
+  _previous: ChatActionState,
+  formData: FormData,
+): Promise<ChatActionState> {
+  const conversation = parseBusinessId(formData.get("conversation"));
+  if (conversation === null) return { status: "error" };
+  const context = await openAction(formData, pathOf);
+  if (context.status !== "ok") return context;
+  const result = await unblockContact(context.accessToken, context.businessId, conversation);
+  if (result.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
+  if (result.status !== "ok") return failed(result);
+  refresh();
+  return { status: "unblocked" };
 }

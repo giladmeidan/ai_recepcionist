@@ -35,6 +35,9 @@ send costs a little, and a business's WhatsApp turns stop at 1.00 USD a day (`WH
    The same goes for T309's migration (`staff_replies`, `conversation_resumes`): until it is applied to your local
    database, the worker cannot take a WhatsApp message at all. After the merge, apply it from the main checkout with
    `pnpm exec supabase migration up`.
+   The same goes for T321's migration (`contact_blocks`, and the narrower `handoffs` insert): until it is applied, the webhook
+   and the worker cannot read a block. Apply it from the main checkout with `pnpm exec supabase --agent no migration up`
+   (never a reset), then restart `make start`: a worker on older code ignores blocks until it restarts.
    Options: `make whatsapp-sim WA_ARGS="--no-phone"` (a customer whose number WhatsApp does not share: she has no verified
    phone to book with), `--user-id`, `--phone`, `--script FILE`, `--html FILE`.
 
@@ -127,6 +130,26 @@ A customer who stays quiet for 24 hours after a handoff is answered by her again
 handoff stays listed. The contact-limit line (`/flood`, T320) is also a handoff now: after her one polite line she is
 silent in that chat until you give it back or it goes quiet for 24 hours. `/newchat` ends a chat by ageing it, as before.
 Only the owner and administrators can reply, give back or take over; a viewer reads. Guide to the choices: ADR-042.
+
+## Block a customer (T321)
+
+A customer who abuses the number can be blocked: her messages are kept and you can read them, but nothing answers her and nothing
+is sent to her (not even a line about the block), and no model call, tool or job runs for her until you unblock her. Try it
+(needs `make up`, `make demo`, `make start`, `make whatsapp-sim` and T321's migration, see Start):
+
+1. In the window, say hello and wait for her answer. Open "שיחות" at `http://127.0.0.1:3000` as the demo account, and open her.
+2. In "פרטי שיחה", the customer fold, press "חסימת איש קשר", choose a reason (or leave "בלי סיבה") and press "חסימה". The badge
+   "חסום" shows on her row and in the chat header; the reply box is replaced by a notice.
+3. In the window, type three messages and send a voice note (`/voice`). Nothing comes back, and
+   nothing is spent: no model call is made for her.
+4. Back in "שיחות", the four show in the chat marked "לא נענתה: איש הקשר חסום" and in the fold "הודעות שהתקבלו בזמן חסימה"; she is
+   under the tab "חסומים" and in none of the other tabs; "היסטוריית חסימות" lists the period "חסימה פעילה".
+5. Press "ביטול חסימה" (no question is asked). Type a new message: she answers it, once, and does not answer the four that
+   came while she was blocked.
+
+A reply you wrote before blocking and that had not been sent yet is not sent: it shows "לא נשלחה: איש הקשר חסום". A block cancels no
+booking and removes no handoff; a chat that was paused stays paused after the unblock (give it back yourself). Only the owner
+and administrators block and unblock; every member reads. Evidence: `tasks/evidence/T321/`. Guide to the choices: ADR-043.
 
 ## Scripted runs, and Hebrew that looks backwards
 
