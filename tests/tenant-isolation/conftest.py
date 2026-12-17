@@ -165,6 +165,10 @@ class IsolationEntry:
       one more row into `business` that names `id` (`n` is 0 or 1 and keeps any other
       unique column apart). None for a table with no `id`. The matrix uses it to show
       that an id which exists in another business gets the same answer as a random one.
+    - `grants_until`: `(probe, grants)` for a table whose grants a later migration
+      changed (T318: `channel_connections` gained UPDATE). Where the `probe` table does
+      not exist yet (`real`, until the merge window) the table holds those older
+      `grants`, not the newer ones above.
     - `key_updatable`: False where UPDATE is granted on some columns only and the key is
       not one (T303's claims): moving a row to another business is refused by the
       privilege, before any policy.
@@ -180,6 +184,7 @@ class IsolationEntry:
     grants: frozenset[str] = frozenset({"SELECT", "INSERT"})
     id_insert: Callable[[uuid.UUID, uuid.UUID, int], SqlAndParams] | None = None
     key_updatable: bool = True
+    grants_until: tuple[str, frozenset[str]] | None = None
 
 
 def forge_business(
@@ -553,6 +558,45 @@ def forge_credential(
 ) -> SqlAndParams:
     # The business's own connection id (the seed's): the policy, not the key, refuses.
     return CREDENTIAL_INSERT, {"business": business, "integration": business}
+
+
+# T318 (ADR-033): the sealed WhatsApp token of a connection. The bytes are made up,
+# as T303's.
+CHANNEL_CREDENTIAL_INSERT = (
+    "insert into public.channel_credentials (business_id, connection_id, purpose, "
+    f"key_id, nonce, ciphertext) values (:business, :connection, "
+    f"'whatsapp.access_token', 'k1', {NONCE}, {CIPHERTEXT})"
+)
+SEED_CHANNEL_CREDENTIAL = (
+    "insert into public.channel_connections (id, business_id, channel, provider, "
+    "provider_account_id) values ('{business}', '{business}', 'whatsapp', "
+    "'whatsapp_cloud', 'seed-{business}'); "
+    "insert into public.channel_credentials (business_id, connection_id, purpose, "
+    f"key_id, nonce, ciphertext) values ('{{business}}', '{{business}}', "
+    f"'whatsapp.access_token', 'k1', {NONCE}, {CIPHERTEXT})"
+)
+
+
+def forge_channel_credential(
+    business: uuid.UUID, business_owner: uuid.UUID, attacker: uuid.UUID
+) -> SqlAndParams:
+    # The business's own connection id (the seed's): the policy, not the key, refuses.
+    return CHANNEL_CREDENTIAL_INSERT, {"business": business, "connection": business}
+
+
+def own_channel_credential(user: uuid.UUID) -> list[SqlAndParams]:
+    """The user's business, its connection, then the connection's token."""
+    connection = uuid.uuid4()
+    return [
+        *own_member(user),
+        (
+            CONNECTION_INSERT.replace("(business_id,", "(id, business_id,").replace(
+                "values (:business,", "values (:connection, :business,"
+            ),
+            {"connection": connection},
+        ),
+        (CHANNEL_CREDENTIAL_INSERT, {"connection": connection}),
+    ]
 
 
 # T452: the billing tables.
@@ -1139,8 +1183,27 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         id_insert=with_id(
             "insert into public.channel_connections (business_id, id, channel, "
             "provider, provider_account_id) values (:business, :id, 'whatsapp', "
-            "'whatsapp_cloud', 'n{n}-' || gen_random_uuid())"
+            "'whatsapp_cloud', 'sim.n{n}-' || gen_random_uuid())"
         ),
+        # T318 (ADR-033): an owner or an administrator inserts a connection (role in the
+        # policy) and updates `status` and the card's columns only (`updated_at` is the
+        # one the matrix moves); no DELETE (a disconnect is a status).
+        touch="updated_at",
+        grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
+        grants_until=("public.channel_credentials", frozenset({"SELECT", "INSERT"})),
+        key_updatable=False,
+        absent_on=frozenset({"real"}),
+    ),
+    # T318 (ADR-033): the sealed WhatsApp token, an owner's or an administrator's alone,
+    # all four verbs. Absent from `real` until the merge window.
+    IsolationEntry(
+        "public.channel_credentials",
+        "business_id",
+        forge_channel_credential,
+        own_channel_credential,
+        seed_row=seeded(SEED_CHANNEL_CREDENTIAL),
+        touch="updated_at",
+        grants=ALL_FOUR,
         absent_on=frozenset({"real"}),
     ),
     IsolationEntry(

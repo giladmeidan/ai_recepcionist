@@ -128,6 +128,9 @@ JOB_HOLDS: dict[str, set[str]] = {
     # it writes neither table.
     "public.staff_replies": {"SELECT"},
     "public.conversation_resumes": {"SELECT"},
+    # T318 (the owner's Q1, 2026-12-17; ADR-033): the worker opens the WhatsApp token to
+    # send; it never writes or deletes one.
+    "public.channel_credentials": {"SELECT"},
 }
 # What T457's migration added, by table.
 T457_ADDS: dict[str, set[str]] = {
@@ -1456,6 +1459,72 @@ def test_the_job_roles_calendar_writes_stay_inside_its_business(
         )
         for table in tables
     ] == before
+
+
+# --- T318: the job role and a WhatsApp connection's sealed token (2026-12-17) ---
+
+
+def test_the_job_role_reads_only_its_business_s_whatsapp_token_and_writes_nothing(
+    target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
+) -> None:
+    """The worker opens the token to send (ADR-033): a job for A reads A's sealed row
+    and not B's, and can insert, update and delete nothing, on the token or on the
+    connection (a dead token is marked by the owner's check, not by the worker)."""
+    if target.sql("select to_regclass('public.channel_credentials') is not null") != [
+        "t"
+    ]:
+        pytest.skip(f"T318's table is not on the {target.name} ({DECLARED_ABSENT})")
+    user_a, user_b = auth_users
+    a, b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
+    for business in (a, b):
+        target.sql(
+            "insert into public.channel_connections (id, business_id, channel, "
+            f"provider, provider_account_id) values ('{business}', '{business}', "
+            f"'whatsapp', 'whatsapp_cloud', 'seed-{business}'); "
+            "insert into public.channel_credentials (business_id, connection_id, "
+            f"purpose, key_id, nonce, ciphertext) values ('{business}', '{business}', "
+            "'whatsapp.access_token', 'k1', decode(repeat('00', 12), 'hex'), "
+            "decode(repeat('ab', 32), 'hex'))"
+        )
+    before = target.sql(
+        "select md5(t::text) from public.channel_credentials t "
+        f"where business_id in ('{a}', '{b}') order by 1"
+    )
+
+    def job(sql: str, **params: Any) -> tuple[list[tuple[Any, ...]], str | None]:
+        return run_as_job(connection, job_principal, a, sql, params)
+
+    with login_connection(target.database, job_principal) as connection:
+        assert job("select business_id from public.channel_credentials") == (
+            [(a,)],
+            None,
+        )
+        assert job(
+            "select business_id from public.channel_credentials "
+            "where business_id = %(b)s",
+            b=b,
+        ) == ([], None)
+        for statement in (
+            (
+                "insert into public.channel_credentials (business_id, connection_id, "
+                "purpose, key_id, nonce, ciphertext) values (%(a)s, %(a)s, "
+                "'whatsapp.other', 'k1', decode(repeat('00', 12), 'hex'), "
+                "decode(repeat('ab', 32), 'hex'))"
+            ),
+            "update public.channel_credentials set key_id = key_id",
+            "delete from public.channel_credentials",
+            "update public.channel_connections set status = 'disabled'",
+            "update public.channel_connections set last_check_code = 'ok'",
+            "delete from public.channel_connections",
+        ):
+            assert job(statement, a=a) == ([], "42501"), statement
+    assert (
+        target.sql(
+            "select md5(t::text) from public.channel_credentials t "
+            f"where business_id in ('{a}', '{b}') order by 1"
+        )
+        == before
+    )
 
 
 # --- T306: the job role and a simulation's results (owner, 2026-12-14, question 4) ---

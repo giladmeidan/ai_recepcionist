@@ -1122,6 +1122,17 @@ T303_COLUMNS: dict[tuple[str, str], list[str]] = {
 }
 
 
+# T318 (the owner's Q1, 2026-12-17; ADR-033): the worker opens the WhatsApp token
+# to send. SELECT only, no write.
+T318_SELECT = ("channel_credentials",)
+
+
+def t318_applied(database: str) -> bool:
+    return psql(
+        database, "select to_regclass('public.channel_credentials') is not null"
+    ) == ["t"]
+
+
 # T306 (owner, 2026-12-14, question 4; ADR-036): the worker plays a run's scenarios. It
 # reads the runs and the results and writes a result per scenario (table-wide SELECT and
 # INSERT).
@@ -1361,6 +1372,11 @@ def expected_job_acl(database: str) -> list[str]:
         if t309_applied(database)
         else []
     )
+    token_relations = (
+        [f"relation public.{table} SELECT" for table in T318_SELECT]
+        if t318_applied(database)
+        else []
+    )
     billing_relations = (
         [
             f"relation public.{table} {privilege}"
@@ -1377,6 +1393,7 @@ def expected_job_acl(database: str) -> list[str]:
         + close_relations
         + payment_relations
         + inbox_relations
+        + token_relations
         + chat_relations
         + calendar_relations
         + simulation_relations
@@ -1494,6 +1511,7 @@ order by 1
 _OWN_TABLES = (
     "knowledge_sources|documents|channel_connections|channel_messages|contacts"
     "|contact_identities|staff_replies|conversation_resumes"  # T309's two, the same way
+    "|channel_credentials"  # T318's token table
 )
 OWN_TABLE_RECORD = (
     rf"(policy ({_OWN_TABLES}) |acl public\.({_OWN_TABLES}) |column ({_OWN_TABLES})\.)"
@@ -1534,6 +1552,8 @@ T206_SUFFIXES = (
     "_billing_statements_job_policy.sql",  # T455's: the close's reads and writes
     "_billing_payments_job_policy.sql",  # T457's: the collection's reads and writes
     "_conversations_inbox.sql",  # T309's: it alters T315's channel_messages
+    "_whatsapp_connection.sql",  # T318's: it alters T315's channel_connections
+    "_whatsapp_connection_job_policy.sql",  # T318's: the job role's token read
 )
 
 

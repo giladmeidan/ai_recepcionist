@@ -116,6 +116,8 @@ class Entry(Protocol):
     @property
     def key_updatable(self) -> bool: ...
     @property
+    def grants_until(self) -> tuple[str, frozenset[str]] | None: ...
+    @property
     def id_insert(
         self,
     ) -> Callable[[uuid.UUID, uuid.UUID, int], SqlAndParams] | None: ...
@@ -129,6 +131,17 @@ class Entry(Protocol):
     def seed_row(
         self,
     ) -> Callable[[Target, uuid.UUID, uuid.UUID], None] | None: ...
+
+
+def grants_of(target: Target, entry: Entry) -> frozenset[str]:
+    """What `authenticated` holds on the table on this database: the entry's `grants`,
+    or, where a later migration changed them and it is not applied (`real`, until the
+    merge window), the older set the entry names in `grants_until`."""
+    if entry.grants_until is not None:
+        probe, before = entry.grants_until
+        if target.sql(f"select to_regclass('{probe}') is not null") != ["t"]:
+            return before
+    return entry.grants
 
 
 DECLARED_ABSENT = "declared absent in the registry"  # the marker conftest.py allows
@@ -242,7 +255,7 @@ def test_the_registry_pins_the_grants_of_authenticated(
     # grants the entry lists and none of the others (TRUNCATE is never among them).
     present_or_skip(target, entry)
     held = held_by_authenticated(target, [entry.table], READ_PRIVILEGES)
-    assert grant_drift(held, {entry.table: entry.grants}) == []
+    assert grant_drift(held, {entry.table: grants_of(target, entry)}) == []
     assert "SELECT" in held[entry.table] and "TRUNCATE" not in held[entry.table]
 
 
@@ -305,7 +318,7 @@ async def test_b_cannot_insert_into_a_s_business(
     user_a, user_b = auth_users
     business_a, business_b = seed_two(target, entry, auth_users)
     before = snapshot(target, entry, [business_a, business_b])
-    if "INSERT" not in entry.grants:
+    if "INSERT" not in grants_of(target, entry):
         # A table only the webhook and the worker write (T315): a user's INSERT is
         # refused for the missing privilege, whichever business it names.
         for business, owner in ((business_a, user_a.id), (uuid.uuid4(), uuid.uuid4())):
@@ -478,7 +491,7 @@ async def test_update_is_refused_while_not_granted_and_attacked_when_granted(
     business_a, business_b = seed_two(target, entry, auth_users)
     before = snapshot(target, entry, [business_a, business_b])
     table, key, touch = entry.table, entry.key, entry.touch
-    if "UPDATE" not in entry.grants:
+    if "UPDATE" not in grants_of(target, entry):
         # Not granted: 42501 before any row or policy is read, for B on A's rows and for
         # A on its own.
         for who in (user_b.id, user_a.id):
@@ -545,7 +558,7 @@ async def test_delete_is_refused_while_not_granted_and_attacked_when_granted(
     before = snapshot(target, entry, [business_a, business_b])
     table, key = entry.table, entry.key
     sql = f"delete from {table} where {key} = :id"
-    if "DELETE" not in entry.grants:
+    if "DELETE" not in grants_of(target, entry):
         for who in (user_b.id, user_a.id):
             assert (await trial(factory, who, sql, id=business_a)).sqlstate == "42501"
         assert snapshot(target, entry, [business_a, business_b]) == before
@@ -670,7 +683,11 @@ async def test_b_rekeying_to_an_id_held_in_a_s_business_is_answered_as_a_random_
     """The same, for an UPDATE that moves one of B's own rows to a new `id` (only where
     UPDATE is granted): A's row id and a random one give the same success."""
     present_or_skip(target, entry)
-    if entry.id_insert is None or "UPDATE" not in entry.grants:
+    if entry.id_insert is None or "UPDATE" not in grants_of(target, entry):
+        return
+    if not entry.key_updatable:
+        # UPDATE is column-level and names no key (T318: a connection's id never moves,
+        # `test_only_an_owner_or_an_administrator_writes_a_whatsapp_connection`).
         return
     user_b = auth_users[1]
     business_a, business_b = seed_two(target, entry, auth_users)
@@ -984,6 +1001,137 @@ async def test_a_viewer_or_operator_cannot_take_or_settle_a_booking_claim(
     )
 
 
+# T318 (criterion 2; ADR-033): a business's WhatsApp connection is read by every member
+# and written by an owner or an administrator only, in the database too (T315 left the
+# role to the service); its sealed token is theirs alone, even to read (PostgREST
+# exposes `public`), and a user updates `status` and the card's columns only.
+CHANNEL_TOKEN = "public.channel_credentials"
+CONNECTION_TRIAL_INSERT = (
+    "insert into public.channel_connections (business_id, channel, provider, "
+    "provider_account_id) values (:id, 'whatsapp', 'whatsapp_cloud', "
+    "'sim.x' || replace(gen_random_uuid()::text, '-', ''))"
+)
+CONNECTION_TRIAL_UPDATE = (
+    "update public.channel_connections set status = 'disabled', "
+    "last_check_code = 'ok', last_checked_at = now(), updated_at = now() "
+    "where business_id = :id"
+)
+TOKEN_TRIAL_INSERT = (
+    "insert into public.channel_credentials (business_id, connection_id, purpose, "
+    "key_id, nonce, ciphertext) values (:id, :conn, 'whatsapp.other', 'k1', "
+    "decode(repeat('00', 12), 'hex'), decode(repeat('ab', 32), 'hex'))"
+)
+
+
+@pytest.mark.parametrize("role", ["viewer", "operator", "administrator"])
+async def test_only_an_owner_or_an_administrator_writes_a_whatsapp_connection(
+    target: Target, factory: SessionFactory, auth_users: AuthUsers, role: str
+) -> None:
+    if target.sql("select to_regclass('public.channel_credentials') is not null") != [
+        "t"
+    ]:
+        if target.name == "real":
+            pytest.skip(f"T318's table is not on the real ({DECLARED_ABSENT})")
+        pytest.fail("T318's table is absent from the throwaway database")
+    user_a, user_b = auth_users
+    (business_a,) = seed(target, Seed(user_a.id, "A"))
+    target.sql(
+        "insert into public.channel_connections (id, business_id, channel, provider, "
+        f"provider_account_id) values ('{business_a}', '{business_a}', 'whatsapp', "
+        f"'whatsapp_cloud', 'seed-{business_a}'); "
+        "insert into public.channel_credentials (business_id, connection_id, purpose, "
+        f"key_id, nonce, ciphertext) values ('{business_a}', '{business_a}', "
+        "'whatsapp.access_token', 'k1', decode(repeat('00', 12), 'hex'), "
+        "decode(repeat('ab', 32), 'hex')); "
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{business_a}', '{user_b.id}', '{role}')"
+    )
+    tables = ("public.channel_connections", CHANNEL_TOKEN)
+    before = [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id = '{business_a}'"
+        )
+        for table in tables
+    ]
+    one = "select business_id from {table} where business_id = :id"
+    admin = role == "administrator"
+    # The control: the owner reads both, writes the connection and the token.
+    for table in tables:
+        assert await read_ids(
+            factory, user_a.id, one.format(table=table), id=business_a
+        ) == [business_a], table
+    for sql in (CONNECTION_TRIAL_INSERT, CONNECTION_TRIAL_UPDATE, TOKEN_TRIAL_INSERT):
+        owner = await trial(factory, user_a.id, sql, id=business_a, conn=business_a)
+        assert owner.sqlstate is None, sql
+    # Every member reads the connection; the token only an administrator reads.
+    assert await read_ids(
+        factory,
+        user_b.id,
+        one.format(table="public.channel_connections"),
+        id=business_a,
+    ) == [business_a]
+    assert await read_ids(
+        factory, user_b.id, one.format(table=CHANNEL_TOKEN), id=business_a
+    ) == ([business_a] if admin else [])
+    # Insert: the policy's refusal for a viewer and an operator.
+    for sql in (CONNECTION_TRIAL_INSERT, TOKEN_TRIAL_INSERT):
+        written = await trial(factory, user_b.id, sql, id=business_a, conn=business_a)
+        if admin:
+            assert written == (None, None, 1), sql
+        else:
+            assert written.sqlstate == "42501", sql
+            assert written.message is not None and "row-level" in written.message, sql
+    # Update and delete: a viewer or an operator matches 0 rows (the token is not even
+    # visible to them, and the connection's UPDATE policy filters them out).
+    updates = {
+        CONNECTION_TRIAL_UPDATE: 1,
+        "update public.channel_credentials set updated_at = now() "
+        "where business_id = :id": 1,
+        "delete from public.channel_credentials where business_id = :id": 1,
+    }
+    for sql, administrator_rows in updates.items():
+        assert await trial(factory, user_b.id, sql, id=business_a) == (
+            None,
+            None,
+            administrator_rows if admin else 0,
+        ), sql
+    # Nobody deletes a connection (a disconnect is a status), and the columns the
+    # service does not move stay out of reach even for an owner.
+    assert (
+        await trial(factory, user_a.id, "delete from public.channel_connections")
+    ).sqlstate == "42501"
+    # `simulated` is generated: a value on insert is refused whatever the privilege
+    # (428C9), and no UPDATE grant names it.
+    generated = await trial(
+        factory,
+        user_a.id,
+        CONNECTION_TRIAL_INSERT.replace(
+            "provider_account_id)", "provider_account_id, simulated)"
+        ).replace("replace(gen_random_uuid()::text, '-', ''))", "'y', true)"),
+        id=business_a,
+    )
+    assert generated.sqlstate == "428C9"
+    for column in (
+        "business_id",
+        "id",
+        "channel",
+        "provider",
+        "provider_account_id",
+        "created_at",
+        "simulated",
+    ):
+        moved = f"update public.channel_connections set {column} = {column}"
+        # The generated column is refused for what it is before the privilege is read.
+        expected = "428C9" if column == "simulated" else "42501"
+        assert (await trial(factory, user_a.id, moved)).sqlstate == expected, column
+    assert [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id = '{business_a}'"
+        )
+        for table in tables
+    ] == before
+
+
 # T309 (criterion 16; the owner's Q1, 2026-12-17): a person's reply to a customer, and
 # the resume that gives a chat back to the receptionist, are written by an owner or an
 # administrator only. The service checks it, and the insert policies check it again, so
@@ -1288,6 +1436,7 @@ async def test_only_an_owner_or_an_administrator_reads_adjustments_and_statement
 
 # Cases that are not per table: the route walk's cases and the closed id oracle.
 NOT_PER_TABLE = {
+    "test_only_an_owner_or_an_administrator_writes_a_whatsapp_connection",
     "test_only_an_owner_or_an_administrator_writes_a_staff_reply_or_a_resume",
     "test_only_an_owner_or_an_administrator_reads_adjustments_and_statements",
     "test_a_viewer_or_operator_cannot_read_or_write_the_billing_details",

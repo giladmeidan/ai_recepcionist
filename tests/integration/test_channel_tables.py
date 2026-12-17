@@ -44,6 +44,7 @@ pytestmark = pytest.mark.anyio
 
 DB_PREFIX = "t315_"
 CHECK, UNIQUE, FOREIGN_KEY, NOT_NULL = "23514", "23505", "23503", "23502"
+GENERATED = "428C9"  # a value for a generated column
 PROVIDER = "whatsapp_cloud"
 
 
@@ -153,14 +154,16 @@ def test_a_provider_account_belongs_to_one_business_and_is_a_plain_id(
     cases = {
         "taken_by_a": connection(world.b, "acc-a"),
         "taken_by_own": connection(world.a, "acc-a"),
-        "other_provider": connection(world.b, "acc-a", provider="'whatsapp_sim'"),
+        "other_provider": connection(
+            world.b, "acc-a", provider="'whatsapp_sim'", status="'disabled'"
+        ),
         "empty": connection(world.b, ""),
         "space": connection(world.b, "acc b"),
         "too_long": connection(world.b, "a" * 129),
         "not_whatsapp": connection(world.b, "acc-c", channel="'sms'"),
         "bad_status": connection(world.b, "acc-d", status="'paused'"),
         "bad_provider": connection(world.b, "acc-e", provider="'Meta Cloud'"),
-        "fresh": connection(world.b, "acc-f"),
+        "fresh": connection(world.b, "acc-f", status="'disabled'"),
     }
     assert world.target.sqlstates(cases) == {
         "taken_by_a": UNIQUE,
@@ -174,6 +177,218 @@ def test_a_provider_account_belongs_to_one_business_and_is_a_plain_id(
         "bad_provider": CHECK,
         "fresh": None,
     }
+
+
+def test_a_connection_s_card_columns_and_last_check_have_a_shape(world: World) -> None:
+    """T318: the number as Meta shows it, the verified name, and the last check, whose
+    time and code come as a pair."""
+
+    def update(**changes: str) -> str:
+        sets = ", ".join(f"{column} = {value}" for column, value in changes.items())
+        return (
+            f"update public.channel_connections set {sets} "
+            f"where id = '{world.connection_a}'"
+        )
+
+    cases = {
+        "card": update(
+            display_phone_number="'+1 555-555-5555'", verified_name="'Dana'"
+        ),
+        "digits": update(display_phone_number="'15555555555'"),
+        "empty_number": update(display_phone_number="''"),
+        "long_number": update(display_phone_number=f"'{'1' * 33}'"),
+        "empty_name": update(verified_name="''"),
+        "long_name": update(verified_name=f"'{'x' * 257}'"),
+        "check": update(last_checked_at="now()", last_check_code="'token_refused'"),
+        "time_alone": update(last_checked_at="now()", last_check_code="null"),
+        "code_alone": update(last_checked_at="null", last_check_code="'ok'"),
+        "both_cleared": update(last_checked_at="null", last_check_code="null"),
+        "code_with_space": update(last_checked_at="now()", last_check_code="'not ok'"),
+    }
+    assert world.target.sqlstates(cases) == {
+        "card": None,
+        "digits": None,
+        "empty_number": CHECK,
+        "long_number": CHECK,
+        "empty_name": CHECK,
+        "long_name": CHECK,
+        "check": None,
+        "time_alone": CHECK,
+        "code_alone": CHECK,
+        "both_cleared": None,
+        "code_with_space": CHECK,
+    }
+
+
+def test_the_simulator_s_connection_reads_simulated_and_a_number_id_does_not(
+    world: World,
+) -> None:
+    """T318: `simulated` is generated from the account id (`sim.` is the simulator's),
+    the one sign of a real connection every member and the job can read."""
+    world.target.sql(
+        "insert into public.channel_connections (business_id, channel, provider, "
+        f"provider_account_id) values ('{world.a}', 'whatsapp', '{PROVIDER}', "
+        f"'sim.{world.a}')"
+    )
+    rows = world.target.sql(
+        "select provider_account_id || ' ' || simulated::text "
+        f"from public.channel_connections where business_id = '{world.a}' "
+        "order by provider_account_id"
+    )
+    assert rows == ["acc-a false", f"sim.{world.a} true"]
+    numeric = world.target.sql(
+        "insert into public.channel_connections (business_id, channel, provider, "
+        f"provider_account_id, status) values ('{world.b}', 'whatsapp', '{PROVIDER}', "
+        "'105954558954427', 'disabled') returning simulated"
+    )
+    assert numeric == ["f"]
+
+
+def test_nobody_writes_a_connection_s_simulated_flag(world: World) -> None:
+    def insert(**changes: str) -> str:
+        row = {
+            "business_id": f"'{world.b}'",
+            "channel": "'whatsapp'",
+            "provider": f"'{PROVIDER}'",
+            "provider_account_id": "'105954558954427'",
+            **changes,
+        }
+        return (
+            f"insert into public.channel_connections ({', '.join(row)}) "
+            f"values ({', '.join(row.values())})"
+        )
+
+    assert world.target.sqlstates(
+        {
+            "insert_true": insert(simulated="true"),
+            "insert_false": insert(simulated="false"),
+            "update": (
+                "update public.channel_connections set simulated = true "
+                f"where id = '{world.connection_a}'"
+            ),
+        }
+    ) == {
+        "insert_true": GENERATED,
+        "insert_false": GENERATED,
+        "update": GENERATED,
+    }
+
+
+def test_a_business_has_one_active_real_connection_and_the_database_says_so(
+    world: World,
+) -> None:
+    """T318: a second active real number is refused by a partial unique index (the
+    service maps it to its refusal); the simulator's connection and a disabled one do
+    not count, so a disconnected number can be connected again."""
+
+    def connection(account: str, status: str = "active") -> str:
+        return (
+            "insert into public.channel_connections (business_id, channel, provider, "
+            "provider_account_id, status) values "
+            f"('{world.a}', 'whatsapp', '{PROVIDER}', '{account}', '{status}')"
+        )
+
+    assert world.target.sqlstates(
+        {
+            "second_real": connection("acc-a2"),
+            "simulator": connection(f"sim.{world.a}"),
+            "second_simulator_like": connection(f"sim.{world.a}2"),
+            "disabled_real": connection("acc-a3", "disabled"),
+        }
+    ) == {
+        "second_real": UNIQUE,
+        "simulator": None,
+        "second_simulator_like": None,
+        "disabled_real": None,
+    }
+    # Another business is not affected, and the disabled number comes back only once
+    # the active one is gone.
+    reactivate = (
+        "update public.channel_connections set status = 'active' "
+        f"where business_id = '{world.a}' and provider_account_id = 'acc-a3'"
+    )
+    assert world.target.sqlstates({"reactivate": reactivate}) == {"reactivate": UNIQUE}
+    world.target.sql(
+        "update public.channel_connections set status = 'disabled' "
+        f"where id = '{world.connection_a}'"
+    )
+    assert world.target.sqlstates({"reactivate": reactivate}) == {"reactivate": None}
+
+
+def sealed(business: uuid.UUID, connection: uuid.UUID, **changes: str) -> str:
+    row = {
+        "business_id": f"'{business}'",
+        "connection_id": f"'{connection}'",
+        "purpose": "'whatsapp.access_token'",
+        "key_id": "'k1'",
+        "nonce": "decode(repeat('00', 12), 'hex')",
+        "ciphertext": "decode(repeat('ab', 32), 'hex')",
+        **changes,
+    }
+    return (
+        f"insert into public.channel_credentials ({', '.join(row)}) "
+        f"values ({', '.join(row.values())})"
+    )
+
+
+def test_a_sealed_token_has_a_shape_belongs_to_its_own_business_s_connection(
+    world: World,
+) -> None:
+    """T318 (ADR-033): a fixed purpose name, a key id, a 12-byte nonce and a ciphertext
+    with its tag; one per purpose; its connection must be the same business's."""
+    cases = {
+        "sealed": sealed(world.a, world.connection_a),
+        "again": sealed(world.a, world.connection_a),
+        "other_purpose": sealed(world.a, world.connection_a, purpose="'whatsapp.x'"),
+        "bad_purpose": sealed(world.a, world.connection_a, purpose="'Token'"),
+        "no_dot": sealed(world.a, world.connection_a, purpose="'token'"),
+        "bad_key_id": sealed(
+            world.a, world.connection_a, purpose="'whatsapp.y'", key_id="'a b'"
+        ),
+        "short_nonce": sealed(
+            world.a,
+            world.connection_a,
+            purpose="'whatsapp.z'",
+            nonce="decode(repeat('00', 11), 'hex')",
+        ),
+        "empty_ciphertext": sealed(
+            world.a,
+            world.connection_a,
+            purpose="'whatsapp.w'",
+            ciphertext="decode(repeat('ab', 16), 'hex')",
+        ),
+        "other_business_connection": sealed(world.a, world.connection_b),
+        "no_connection": sealed(world.a, uuid.uuid4()),
+    }
+    assert world.target.sqlstates(cases) == {
+        "sealed": None,
+        "again": UNIQUE,
+        "other_purpose": None,
+        "bad_purpose": CHECK,
+        "no_dot": CHECK,
+        "bad_key_id": CHECK,
+        "short_nonce": CHECK,
+        "empty_ciphertext": CHECK,
+        "other_business_connection": FOREIGN_KEY,
+        "no_connection": FOREIGN_KEY,
+    }
+
+
+def test_a_sealed_token_goes_with_its_connection_and_its_business(
+    world: World,
+) -> None:
+    world.target.sql(
+        sealed(world.a, world.connection_a) + "; " + sealed(world.b, world.connection_b)
+    )
+    count = "select count(*) from public.channel_credentials where business_id = '{}'"
+    assert world.target.sql(count.format(world.a)) == ["1"]
+    world.target.sql(
+        f"delete from public.channel_connections where id = '{world.connection_a}'"
+    )
+    assert world.target.sql(count.format(world.a)) == ["0"]
+    assert world.target.sql(count.format(world.b)) == ["1"]
+    world.target.sql(f"delete from public.businesses where id = '{world.b}'")
+    assert world.target.sql(count.format(world.b)) == ["0"]
 
 
 def test_a_contact_has_an_e164_phone_and_is_verified_only_with_one(
@@ -592,6 +807,28 @@ async def test_the_lookup_finds_nothing_for_a_disabled_wrong_or_unknown_account(
     )
     found = await connection_for_webhook(api_session, PROVIDER, "acc-b")
     assert found is not None and found.business_id == world.b
+
+
+async def test_the_lookup_ignores_the_last_check_and_the_card(
+    world: World, api_session: AsyncSession
+) -> None:
+    """T318: whether a connection needs a new token is its last check, not its status,
+    so the lookup is unchanged: an active connection is found whatever the check says
+    (the webhook never reads a token), and `disabled` alone hides it."""
+    world.target.sql(
+        "update public.channel_connections set last_check_code = 'token_refused', "
+        "last_checked_at = now(), display_phone_number = '15555555555', "
+        f"verified_name = 'Dana' where id = '{world.connection_b}'"
+    )
+    found = await connection_for_webhook(api_session, PROVIDER, "acc-b")
+    assert found is not None and found.connection_id == world.connection_b
+    columns = (
+        await api_session.execute(
+            text("select * from private.channel_connection_for_webhook(:p, :a)"),
+            {"p": PROVIDER, "a": "acc-b"},
+        )
+    ).keys()
+    assert list(columns) == ["business_id", "connection_id"]
 
 
 async def test_the_lookup_is_not_fooled_by_a_type_planted_in_the_callers_pg_temp(
