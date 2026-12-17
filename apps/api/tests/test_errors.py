@@ -42,6 +42,10 @@ def client(app: FastAPI) -> TestClient:
     def teapot() -> None:
         raise HTTPException(status_code=418, detail="short and stout")
 
+    @app.post("/_t/many")
+    def many(body: list[Payload]) -> None:
+        return None
+
     @app.post("/_t/strict")
     def strict(body: Strict) -> None:
         return None
@@ -199,3 +203,57 @@ def test_error_non_string_http_detail_gets_the_generic_phrase(
 def test_error_string_http_detail_is_kept_as_the_message(client: TestClient) -> None:
     response = client.get("/_t/teapot")
     assert _error(response.json())["message"] == "short and stout"
+
+
+def test_error_details_of_five_thousand_bad_items_are_fifty_and_a_marker(
+    client: TestClient,
+) -> None:
+    """T051: a 422 never carries more than ERROR_DETAILS_MAX_ITEMS details, then one
+    marker that says more were left out."""
+    response = client.post("/_t/many", json=[{"count": "x"}] * 5000)
+    assert response.status_code == 422
+    details = _details(response.json())
+    assert len(details) == 51
+    assert details[0]["loc"] == ["body", 0, "count"]
+    assert details[49]["loc"] == ["body", 49, "count"]
+    assert details[50] == {
+        "loc": [],
+        "msg": "More errors were left out.",
+        "type": "too_many_errors",
+    }
+
+
+def test_error_details_a_long_key_from_the_body_is_cut(client: TestClient) -> None:
+    key = "k" * 300
+    response = client.post("/_t/strict", json={"name": "abcd", "age": 20, key: 1})
+    assert response.status_code == 422
+    (detail,) = _details(response.json())
+    assert detail["loc"] == ["body", "k" * 200]
+
+
+def test_error_details_of_three_errors_are_unchanged(client: TestClient) -> None:
+    response = client.post("/_t/strict", json={"name": "ab", "age": 3, "extra": 1})
+    assert response.status_code == 422
+    details = _details(response.json())
+    assert [d["loc"] for d in details] == [
+        ["body", "name"],
+        ["body", "age"],
+        ["body", "extra"],
+    ]
+    assert all(d["type"] != "too_many_errors" for d in details)
+
+
+def test_error_details_limits_are_the_settings(
+    make_app: Callable[..., FastAPI],
+) -> None:
+    """Each cap is a setting: at a low value the behaviour changes."""
+    app = make_app(error_details_max_items=2, error_details_max_chars=20)
+
+    @app.post("/_t/many")
+    def many(body: list[Payload]) -> None:
+        return None
+
+    response = TestClient(app).post("/_t/many", json=[{"count": "x"}] * 5)
+    details = _details(response.json())
+    assert len(details) == 3 and details[2]["type"] == "too_many_errors"
+    assert all(len(d["msg"]) <= 20 for d in details[:2])

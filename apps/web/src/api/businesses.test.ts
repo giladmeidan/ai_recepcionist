@@ -513,6 +513,23 @@ describe("createBusiness", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  // T051: only the business cap's own code is the limit; any other 409 stays the generic error.
+  it("is the limit result for a 409 business_limit_reached, with one log line", async () => {
+    expect(await run(async () => json(409, envelope("business_limit_reached")))).toEqual({
+      status: "limit",
+    });
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(String(log.mock.calls[0]![0])).toContain("status=409");
+  });
+
+  it.each([
+    ["a 500 with that code", () => json(500, envelope("business_limit_reached"))],
+    ["a 429 with that code", () => json(429, envelope("business_limit_reached"))],
+    ["a 409 with no envelope", () => new Response("no", { status: 409 })],
+  ])("is the error result for %s", async (_n, answer) => {
+    expect(await run(async () => answer())).toEqual({ status: "error" });
+  });
+
   it.each([
     ["500", () => json(500, envelope("internal_error"))],
     ["404", () => json(404, envelope("not_found"))],

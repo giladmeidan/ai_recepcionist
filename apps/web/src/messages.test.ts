@@ -265,6 +265,14 @@ const T218_KEYS = [
   "CreateBusiness.nextNote",
 ];
 
+// T051's one new CreateBusiness line, approved by the owner on 2026-12-17 (Hebrew as drafted in the brief, Q4).
+const T051_APPROVED: Record<string, [he: string, en: string]> = {
+  "CreateBusiness.errorLimit": [
+    "הגעתם למספר העסקים המרבי בחשבון אחד, ולכן העסק לא נוצר.",
+    "You have reached the most businesses one account can have, so this one was not created.",
+  ],
+};
+
 const APPROVED_T072: Record<string, [he: string, en: string]> = {
   "Businesses.createCta": ["יצירת עסק חדש", "Create a business"],
   "CreateBusiness.pageTitle": ["עסק חדש – AI Business OS", "New business – AI Business OS"],
@@ -320,13 +328,25 @@ describe("approved T072 copy", () => {
     );
   });
 
+  it.each(Object.entries(T051_APPROVED))(
+    "%s is the approved T051 text in he and en",
+    (key, [heText, enText]) => {
+      expect(flatten(he as Catalogue).get(key)).toBe(heText);
+      expect(flatten(en as Catalogue).get(key)).toBe(enText);
+    },
+  );
+
   it("has no CreateBusiness key beyond the approved ones", () => {
     for (const catalogue of [he, en]) {
       const keys = [...flatten(catalogue as Catalogue).keys()].filter((k) =>
         k.startsWith("CreateBusiness."),
       );
       expect(keys.sort()).toEqual(
-        [...T072_KEYS.filter((k) => k.startsWith("CreateBusiness.")), ...T218_KEYS].sort(),
+        [
+          ...T072_KEYS.filter((k) => k.startsWith("CreateBusiness.")),
+          ...T218_KEYS,
+          ...Object.keys(T051_APPROVED),
+        ].sort(),
       );
     }
   });

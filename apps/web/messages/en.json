@@ -162,6 +162,7 @@
     "errorTimeZone": "Choose a time zone from the list.",
     "errorCategory": "Choose the business type.",
     "errorUnavailable": "The service is unavailable right now. Your details are still here; try again in a moment.",
+    "errorLimit": "You have reached the most businesses one account can have, so this one was not created.",
     "errorGeneric": "We couldn't create the business. Try again.",
     "loadError": "We couldn't load this page. Try again in a moment.",
     "lead": "At the end you'll have a receptionist that answers your customers, books appointments and passes on to you only what needs you.",

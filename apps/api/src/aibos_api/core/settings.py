@@ -253,6 +253,22 @@ class Settings(BaseSettings):
     # claimed, so a turn in flight finishes on the path it began. Unset it and restart
     # to go back: both paths use the same tables.
     setup_agent_v2: bool = False
+    # T051 (owner, 2026-12-17): request limits. Every number is a setting, none a
+    # constant in the code. The body cap is checked before any parsing (the upload and
+    # the webhook cap their own bodies while reading and are exempt, `core/body_limit`);
+    # an error's `details` carry at most `error_details_max_items` items, each text cut
+    # to `error_details_max_chars`. The rate limits count per ACCOUNT (the verified user
+    # id), in this process only (`core/rate_limit`): Brain writes, and publish with
+    # rollback as one counter; one account may create at most
+    # `max_businesses_per_account` businesses. Read by the API at start.
+    request_body_max_bytes: int = Field(default=262144, ge=1024, le=4194304)
+    error_details_max_items: int = Field(default=50, ge=1, le=500)
+    error_details_max_chars: int = Field(default=200, ge=20, le=2000)
+    brain_write_rate_limit: int = Field(default=120, ge=1, le=100000)
+    brain_write_rate_window_seconds: float = Field(default=60.0, ge=1, le=86400)
+    publish_rate_limit: int = Field(default=20, ge=1, le=100000)
+    publish_rate_window_seconds: float = Field(default=600.0, ge=1, le=86400)
+    max_businesses_per_account: int = Field(default=10, ge=1, le=1000)
     # T303 (ADR-033): the key that seals a connection's secrets, made once per machine
     # by `make up` (`~/.config/aibos/`). Empty: connecting a calendar is "not set up on
     # this machine". A value that does not parse stops the settings from loading.

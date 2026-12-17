@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-17 (T038 merged; T051 and T321 building).
+`docs/process/gotchas.md`. Last updated: 2026-12-17 (T038 and T051 merged; T321 building).
 
 ## Where we are
 
@@ -28,8 +28,8 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 
 ## In flight
 
-- Pre-pilot lane (owner, 2026-12-17): T038 merged (#168, framing headers from `next.config.ts`); T051 (request limits, 10
-  businesses an account) and T321 (block a contact; the migration slot) building. T459's review fixes (32b81682) sit
+- Pre-pilot lane (owner, 2026-12-17): T038 (#168, framing headers) and T051 (#170: 413 over 256 KB, per-account rate limits in
+  memory, 10 businesses an account) merged; T321 (block a contact; the migration slot) building. T459's review fixes (32b81682) sit
   unmerged on `task/T459-billing-page-redesign`, no PR: ask the owner whether that session still owns it.
 - The local database has every migration on `main`, T318's included (applied in T318's merge window, 2026-12-17). A `make start`
   was running from the main checkout on an older `main`: pull `main` and restart it before trying T318 or T309.
@@ -47,7 +47,7 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 
 ## Waiting on the owner (the board's table is the list)
 
-- T318 criteria 9–13 from your phone and its Hebrew drafts; T309 criterion 20; T323 criterion 12; T320 criterion 19.
+- Criteria: T318 9–13 (your phone) and its Hebrew drafts; T309 20; T323 12; T320 19; T051 9 (low limits, `make start`).
 - T232's 360dialog fee and business question; GitGuardian false positives; the account page's raw time zone.
 - The WhatsApp token expires about 2027-02-09; the owner plans a no-expiry system-user token for later testing (runbook).
 

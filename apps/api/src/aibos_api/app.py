@@ -8,6 +8,7 @@ import httpx
 from fastapi import FastAPI
 
 from aibos_api.core import health
+from aibos_api.core.body_limit import BodyLimitMiddleware
 from aibos_api.core.correlation import RequestContextMiddleware
 from aibos_api.core.db import (
     check_role_at_startup,
@@ -23,6 +24,7 @@ from aibos_api.core.openapi import (
     install_event_streams,
     operation_id,
 )
+from aibos_api.core.rate_limit import RequestLimits
 from aibos_api.core.settings import (
     LOCAL_TEST_APP_SECRET,
     LOCAL_TEST_VERIFY_TOKEN,
@@ -170,6 +172,11 @@ def create_app(
     # the clock is injected so a test can say what day it is.
     app.state.upload_gate = UploadGate()
     app.state.clock = clock or (lambda: datetime.now(UTC))
+    # T051: the per-account rate limits (in this process only, `core/rate_limit.py`),
+    # on the same injected clock.
+    app.state.limits = RequestLimits.from_settings(
+        settings, lambda: app.state.clock().timestamp()
+    )
     # T303: Google, through one HTTP client for the process (closed at shutdown when
     # it is ours): the fake Google when `GOOGLE_CALENDAR_FAKE` is on (`Settings`
     # already refused it outside an explicit `APP_ENV=local`), else the real one. Each
@@ -215,6 +222,9 @@ def create_app(
     )
     # Fetches nothing until the first token, so the app starts while Auth is down.
     app.state.token_verifier = create_token_verifier(settings)
+    # Inside the request-context middleware, so a 413 carries the request ID; before
+    # anything else, so a body over the cap is refused before sign-in or a connection.
+    app.add_middleware(BodyLimitMiddleware, max_bytes=settings.request_body_max_bytes)
     app.add_middleware(RequestContextMiddleware)
     install_error_handlers(app)
     app.include_router(health.router)

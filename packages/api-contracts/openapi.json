@@ -1752,7 +1752,10 @@
           "not_paused",
           "window_closed",
           "already_paused",
-          "chat_over"
+          "chat_over",
+          "request_too_large",
+          "rate_limited",
+          "business_limit_reached"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -9252,6 +9255,16 @@
             },
             "description": "No valid access token."
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "business_limit_reached: the account has created the most businesses it may (MAX_BUSINESSES_PER_ACCOUNT, 10). Nothing was written."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10154,6 +10167,16 @@
             },
             "description": "The input is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -10262,6 +10285,16 @@
               }
             },
             "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
           },
           "503": {
             "content": {
@@ -10382,6 +10415,16 @@
             },
             "description": "The input is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -10483,6 +10526,16 @@
               }
             },
             "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
           },
           "503": {
             "content": {
@@ -10611,6 +10664,16 @@
             },
             "description": "The input is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -10730,6 +10793,16 @@
             },
             "description": "The input is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -10831,6 +10904,16 @@
               }
             },
             "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
           },
           "503": {
             "content": {
@@ -10959,6 +11042,16 @@
             },
             "description": "The input is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -11078,6 +11171,16 @@
             },
             "description": "The input is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -11179,6 +11282,16 @@
               }
             },
             "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
           },
           "503": {
             "content": {
@@ -11307,6 +11420,16 @@
             },
             "description": "The input is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -11416,6 +11539,16 @@
             },
             "description": "The input is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -11517,6 +11650,16 @@
               }
             },
             "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
           },
           "503": {
             "content": {
@@ -11627,6 +11770,16 @@
             },
             "description": "The input is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -11735,6 +11888,16 @@
               }
             },
             "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
           },
           "503": {
             "content": {
@@ -11855,6 +12018,16 @@
             },
             "description": "The input is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -11956,6 +12129,16 @@
               }
             },
             "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
           },
           "503": {
             "content": {
@@ -12084,6 +12267,16 @@
             },
             "description": "The input is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -12202,6 +12395,16 @@
               }
             },
             "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
           },
           "503": {
             "content": {
@@ -15186,6 +15389,16 @@
             },
             "description": "The input is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -15423,6 +15636,16 @@
             },
             "description": "The input is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -15580,6 +15803,16 @@
               }
             },
             "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
           },
           "503": {
             "content": {
@@ -15739,6 +15972,16 @@
             },
             "description": "The input is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -15896,6 +16139,16 @@
               }
             },
             "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
           },
           "503": {
             "content": {
@@ -16055,6 +16308,16 @@
             },
             "description": "The input is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -16212,6 +16475,16 @@
               }
             },
             "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
           },
           "503": {
             "content": {
@@ -16371,6 +16644,16 @@
             },
             "description": "The input is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -16529,6 +16812,16 @@
             },
             "description": "The input is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -16650,6 +16943,16 @@
               }
             },
             "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
           },
           "503": {
             "content": {
@@ -16801,6 +17104,16 @@
               }
             },
             "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
           },
           "503": {
             "content": {
@@ -17433,6 +17746,16 @@
             },
             "description": "The input is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -17720,6 +18043,16 @@
             },
             "description": "The input is not valid."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
           "503": {
             "content": {
               "application/json": {
@@ -17969,7 +18302,7 @@
                 }
               }
             },
-            "description": "upload_in_progress (another upload of this business is being read; `Retry-After`) or upload_limit (50 new documents a day, in the business's time zone)."
+            "description": "upload_in_progress (another upload of this business is being read; `Retry-After`) or upload_limit (50 new documents a day, in the business's time zone; the same bytes of a failed or stalled source count like a new one when they queue it again)."
           },
           "503": {
             "content": {
