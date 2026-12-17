@@ -1960,6 +1960,14 @@ ROUTE_CASES: dict[str, RouteCase] = {
     f"POST {BUSINESS}/conversations/{{conversation_id}}/take-over": RouteCase(
         201, None, "public.conversations", inbox=True
     ),
+    # T321 (ADR-043): block and unblock a contact, by the chat that names her. The
+    # unblock of a contact that is not blocked is the 200 `repeat`.
+    f"POST {BUSINESS}/conversations/{{conversation_id}}/block": RouteCase(
+        200, {"reason": "spam"}, "public.conversations", inbox=True
+    ),
+    f"POST {BUSINESS}/conversations/{{conversation_id}}/unblock": RouteCase(
+        200, None, "public.conversations", inbox=True
+    ),
     # T303: the calendar connection. A is connected (a row with no secret, so the
     # check answers `needs_reconnect` for A without calling Google); the connect
     # answers Google's address for A.
@@ -2965,6 +2973,7 @@ INBOX_TABLES = (
     "public.channel_messages",
     "public.staff_replies",
     "public.conversation_resumes",
+    "public.contact_blocks",
 )
 BSUID = "IL.shared-by-two-businesses"
 
