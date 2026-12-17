@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { Badge, ChatIcon, ChevronDownIcon, StrokeIcon } from "@aibos/ui";
+import { Badge, ChatIcon, ChevronDownIcon, cn, StrokeIcon } from "@aibos/ui";
 import type { InboxDetail, InboxFilter, InboxRow } from "../api/conversations";
 import { conversationsPath } from "../conversations/params";
 import {
@@ -80,6 +80,7 @@ function Fold({
   digest,
   mark,
   open = false,
+  wrapDigest = false,
   children,
 }: {
   name: string;
@@ -87,6 +88,8 @@ function Fold({
   digest: React.ReactNode;
   mark: React.ReactNode;
   open?: boolean;
+  // The digest says when and by whom: it wraps rather than being cut short.
+  wrapDigest?: boolean;
   children: React.ReactNode;
 }) {
   // `open` asks for the fold to be open (a chat that waits, a contact who is blocked). Once open it stays as the person
@@ -104,7 +107,14 @@ function Fold({
         {mark}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-          <span className="truncate text-small text-muted-foreground">{digest}</span>
+          <span
+            className={cn(
+              "text-small text-muted-foreground",
+              wrapDigest ? "wrap-anywhere" : "truncate",
+            )}
+          >
+            {digest}
+          </span>
         </span>
         <ChevronDownIcon className="mt-0.5 shrink-0 text-muted-foreground transition-transform duration-fast group-open:rotate-180" />
       </summary>
@@ -205,7 +215,7 @@ export function ConversationDetails({
             <Badge tone="danger" className="self-start">
               {blockText("badge")}
             </Badge>
-            <p className="text-small text-foreground">{all("refusal.contactBlocked")}</p>
+            <p className="text-small text-foreground">{blockText("active")}</p>
           </div>
         ) : detail.paused ? (
           <div
@@ -228,8 +238,8 @@ export function ConversationDetails({
             </span>
           </div>
         )}
-        {/* A blocked contact is answered by no one, so there is no next step to name (T321). */}
-        {(!detail.blocked || (detail.paused && handoff !== null)) && (
+        {/* A blocked contact is answered by no one: no pause, no reason, no next step to name until the block is lifted (T321). */}
+        {!detail.blocked && (
           <div className="flex flex-col gap-3 rounded-lg bg-secondary px-3.5 py-3 text-sm">
             {detail.paused && handoff !== null && (
               <div className="flex flex-col gap-0.5">
@@ -238,12 +248,10 @@ export function ConversationDetails({
                 <Said text={handoff.summary} className="text-muted-foreground" />
               </div>
             )}
-            {!detail.blocked && (
-              <div className="flex flex-col gap-0.5">
-                <h3 className="text-small font-semibold">{t("nextTitle")}</h3>
-                <p data-next-step={step}>{t(`next.${step}`)}</p>
-              </div>
-            )}
+            <div className="flex flex-col gap-0.5">
+              <h3 className="text-small font-semibold">{t("nextTitle")}</h3>
+              <p data-next-step={step}>{t(`next.${step}`)}</p>
+            </div>
           </div>
         )}
       </section>
@@ -440,7 +448,7 @@ export function ConversationDetails({
           name="handoffs"
           title={t("handoffs")}
           mark={HISTORY}
-          open={detail.paused}
+          open={detail.paused && !detail.blocked}
           digest={
             handoffs.length === 0
               ? outcome("noHandoff")
@@ -473,6 +481,7 @@ export function ConversationDetails({
             name="blocks"
             title={blockText("historyTitle")}
             mark={BAN}
+            wrapDigest
             digest={
               detail.block !== null
                 ? blockText("active")
@@ -505,7 +514,13 @@ export function ConversationDetails({
             name="held"
             title={blockText("heldTitle")}
             mark={HELD}
-            digest={<bdi>{when(detail.held_messages.at(-1)!.at, timeZone)}</bdi>}
+            digest={
+              // The newest of them, as she wrote it (or its kind in words): the time is in each line below.
+              <span dir="auto">
+                {detail.held_messages.at(-1)!.text ??
+                  all(`kind.${kindWord(detail.held_messages.at(-1)!.kind)}`)}
+              </span>
+            }
           >
             <ul className="flex list-none flex-col gap-2 p-0">
               {detail.held_messages.map((message) => (

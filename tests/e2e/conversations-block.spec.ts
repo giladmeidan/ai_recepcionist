@@ -40,6 +40,9 @@ const outbound = (businessId: string): number =>
   );
 
 const CUSTOMER = { id: "IL.2000000000001", phone: "972501234999" };
+// A second customer of the business: she is answered while the first is blocked, which shows the worker is running and
+// that one contact's block silences no one else (the other half of "nothing is sent to the blocked one").
+const OTHER = { id: "IL.2000000000002", phone: "972501234888" };
 
 test("חסימת איש קשר: the question, the block with a reason, held messages and nothing sent, a viewer without controls, the unblock and its history", async ({
   page,
@@ -71,6 +74,12 @@ test("חסימת איש קשר: the question, the block with a reason, held mess
   await page.goto(url);
   await expect(rowsOf(page)).toHaveCount(1);
   await expect(rowsOf(page).first()).not.toHaveAttribute("data-blocked", "true");
+  // The chat is written into the address on the first draw; the later pages name it, since a list with two customers
+  // would open the other one first.
+  await expect(page).toHaveURL(/[?&]chat=/);
+  const chatId = new URL(page.url()).searchParams.get("chat")!;
+  const chatAt = (filter?: string) =>
+    `${url}?${filter === undefined ? "" : `filter=${filter}&`}chat=${chatId}`;
   const chat = page.getByRole("region", { name: c("detail.label") });
   const transcript = page.getByRole("region", { name: c("detail.transcript") });
   await expect(transcript).toContainText("מה שעות הפעילות?");
@@ -111,12 +120,14 @@ test("חסימת איש קשר: the question, the block with a reason, held mess
   // header has the badge, the box and "השתלטות" are gone for a notice, the fold is open with "ביטול חסימה".
   await expect(ask).toBeHidden();
   await expect(chat.locator("[data-chat-blocked]")).toHaveText(c("block.badge"));
+  // One thing is said about the chat: she is blocked, and no status of the receptionist's beside it.
+  await expect(chat.locator("[data-chat-status]")).toHaveCount(0);
   const done = panel.getByRole("status").filter({ hasText: c("block.blockedDone") });
   await expect(done).toBeVisible();
   await expect(done).toBeFocused();
-  await expect(page.locator("[data-conversation-blocked-notice]")).toContainText(
-    c("refusal.contactBlocked"),
-  );
+  const notice = page.locator("[data-conversation-blocked-notice]");
+  await expect(notice).toContainText(c("refusal.contactBlocked"));
+  await expect(notice.getByRole("button", { name: c("block.unblock") })).toBeVisible();
   await expect(page.getByLabel(c("reply.label"))).toHaveCount(0);
   await expect(page.getByRole("button", { name: c("takeOver.button") })).toHaveCount(0);
   await expect(panel.locator("[data-details-blocked]")).toContainText(c("block.badge"));
@@ -138,21 +149,26 @@ test("חסימת איש קשר: the question, the block with a reason, held mess
   await expect(rowsOf(page).first()).not.toContainText("972501234999");
   await shot(page, "conversations-blocked-filter-he-1440");
 
-  // She writes twice: both are stored and shown in the timeline, marked, and nothing goes to the fake port: no job was
-  // queued for them, so a worker that is running has nothing to answer.
+  // She writes twice. Both are stored and shown in the timeline, marked: that is the positive signal that the webhook
+  // took them (reload until it shows them). Then a second customer writes and is answered, so the worker is known to be
+  // running inside the window, and the count of what the fake port was given grew by her answer and nothing more.
   const sent = outbound(id);
   customerWrites(account, CUSTOMER, "שעות הפתיחה ביום שישי?", "held1");
   customerWrites(account, CUSTOMER, "אפשר לדעת את שעות הסגירה?", "held2");
-  await page.reload();
   const held = transcript.locator('[data-entry="held"]');
-  await expect(held).toHaveCount(2);
+  await expect(async () => {
+    await page.goto(chatAt("blocked"));
+    await expect(held).toHaveCount(2, { timeout: 2_000 });
+  }).toPass({ timeout: 60_000, intervals: [1_000, 2_000] });
   await expect(held.nth(0)).toContainText("שעות הפתיחה ביום שישי?");
   await expect(held.nth(1)).toContainText("שעות הסגירה");
   await expect(held.nth(0)).toContainText(c("block.heldMark"));
   await expect(held.nth(1)).toContainText(c("block.heldMark"));
   await expect(panel.locator('[data-details-section="held"]')).toContainText(c("block.heldTitle"));
-  await page.waitForTimeout(4_000);
-  expect(outbound(id)).toBe(sent);
+  customerWrites(account, OTHER, "מה שעות הפעילות?");
+  await expect
+    .poll(() => outbound(id), { timeout: 90_000, intervals: [1_000, 2_000] })
+    .toBe(sent + perAnswer);
   await expect(transcript.locator('[data-entry="turn"]')).toHaveCount(1);
   await noSidewaysScroll(page, "the held messages at 1440");
   await shot(page, "conversations-held-he-1440");
@@ -182,31 +198,37 @@ test("חסימת איש קשר: the question, the block with a reason, held mess
   }
   await other.close();
 
-  // The owner unblocks, from the dialog of a phone: no question, a status line, the badge and the notice go.
+  // The owner looks at the details of the blocked chat on a phone, then unblocks from the notice under the chat: no
+  // question, a status line with the focus, and the badge and the notice go.
+  await page.goto(chatAt("blocked"));
   await page.getByRole("button", { name: c("details.title") }).click();
   await expect(detailsDialog).toBeVisible();
   await expect(detailsDialog.locator("[data-details-blocked]")).toBeVisible();
   await noSidewaysScroll(page, "the details dialog of a blocked chat at 375");
   await shot(page, "conversations-details-blocked-he-375");
-  await detailsDialog.getByRole("button", { name: c("block.unblock") }).click();
-  await expect(
-    detailsDialog.getByRole("status").filter({ hasText: c("block.unblockedDone") }),
-  ).toBeVisible();
-  await expect(detailsDialog.getByRole("button", { name: c("block.button") })).toBeVisible();
   await detailsDialog.getByRole("button", { name: c("details.close") }).click();
+  await expect(detailsDialog).toBeHidden();
+  await shot(page, "conversations-blocked-notice-he-375");
+  await page
+    .locator("[data-conversation-blocked-notice]")
+    .getByRole("button", { name: c("block.unblock") })
+    .click();
+  const lifted = chat.getByRole("status").filter({ hasText: c("block.unblockedDone") });
+  await expect(lifted).toBeVisible();
+  await expect(lifted).toBeFocused();
   await expect(page.locator("[data-chat-blocked]")).toHaveCount(0);
   await expect(page.locator("[data-conversation-blocked-notice]")).toHaveCount(0);
 
-  // She is under "הכול" again, and the blocked tab is empty. The held messages are still there, still marked.
+  // The two customers are under "הכול" and the blocked tab is empty. The held messages are still there, still marked.
   await page.setViewportSize({ width: 1440, height: 900 });
-  await tabs.getByRole("link", { name: c("list.all") }).click();
-  await expect(rowsOf(page)).toHaveCount(1);
-  await expect(rowsOf(page).first()).not.toHaveAttribute("data-blocked", "true");
-  await tabs.getByRole("link", { name: c("list.blocked") }).click();
+  await page.goto(chatAt());
+  await expect(rowsOf(page)).toHaveCount(2);
+  await expect(page.locator('[data-blocked="true"]')).toHaveCount(0);
+  await page.goto(chatAt("blocked"));
   await expect(rowsOf(page)).toHaveCount(0);
   await expect(page.locator("main")).toContainText(c("list.emptyBlockedTitle"));
   await shot(page, "conversations-blocked-empty-he-1440");
-  await tabs.getByRole("link", { name: c("list.all") }).click();
+  await page.goto(chatAt());
   await expect(transcript.locator('[data-entry="held"]')).toHaveCount(2);
 
   // The history: one period, when, by whom (you), why, and when it was lifted.
@@ -222,20 +244,23 @@ test("חסימת איש קשר: the question, the block with a reason, held mess
   await shot(page, "conversations-history-he-1440");
 
   // Her next message is answered, once, and none of the two she wrote while blocked is answered late.
+  const beforeNext = outbound(id);
+  expect(beforeNext).toBe(sent + perAnswer);
   customerWrites(account, CUSTOMER, "מה שעות הפעילות ביום ראשון?", "after");
   await expect
     .poll(() => outbound(id), { timeout: 90_000, intervals: [1_000, 2_000] })
-    .toBe(sent + perAnswer);
+    .toBe(beforeNext + perAnswer);
   await expect(async () => {
     await page.reload();
     await expect(transcript.locator('[data-entry="turn"]')).toHaveCount(2, { timeout: 2_000 });
   }).toPass({ timeout: 60_000, intervals: [1_000, 2_000] });
-  await page.waitForTimeout(4_000);
-  expect(outbound(id)).toBe(sent + perAnswer);
+  // Her answer was the only one: not one more for the two she wrote while blocked (the poll above reached exactly one
+  // answer, and the turn of the new message holds none of them).
+  expect(outbound(id)).toBe(beforeNext + perAnswer);
   await expect(transcript.locator('[data-entry="held"]')).toHaveCount(2);
 
   // English, left to right, at 375: the same chat with no sideways scroll.
-  await page.goto(`${webUrl}/en/businesses/${id}/conversations`);
+  await page.goto(`${webUrl}/en/businesses/${id}/conversations?chat=${chatId}`);
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
   await page.setViewportSize({ width: 375, height: 800 });
   await noSidewaysScroll(page, "English at 375");

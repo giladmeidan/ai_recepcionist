@@ -2638,7 +2638,10 @@
       "searchPlaceholder": "Search by number or message…",
       "searchEmpty": "No conversation on this page matches the search.",
       "blocked": "Blocked",
-      "emptyBlockedTitle": "No blocked contacts."
+      "emptyBlockedTitle": "No blocked contacts.",
+      "allBlockedTitle": "{count, plural, one {One contact is blocked} other {# contacts are blocked}}",
+      "allBlockedText": "They are not listed here.",
+      "allBlockedLink": "Go to the blocked contacts"
     },
     "kind": {
       "audio": "Voice note",
@@ -2744,7 +2747,7 @@
       "unavailable": "The action wasn't completed. You can try again in a moment.",
       "error": "Something went wrong and the action wasn't completed. You can try again.",
       "contactBlocked": "This contact is blocked. To write to them, unblock them first.",
-      "blockForbidden": "Only an owner or an administrator can block"
+      "blockForbidden": "Only an owner or an administrator can block."
     },
     "outcomeCard": {
       "reason": {

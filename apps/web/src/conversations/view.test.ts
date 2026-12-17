@@ -6,6 +6,7 @@ import {
   deliveryTone,
   deliveryWord,
   headerControl,
+  pausedShown,
   kindWord,
   lastActivity,
   latestHandoff,
@@ -52,13 +53,17 @@ describe("who sees which control", () => {
   });
 
   it("a blocked contact is written to by no one: no box, no take-over, the notice in their place; giving the chat back still works", () => {
+    // And no way back to the receptionist while she is blocked: the block is what the chat says (U1).
     expect(controlsOf(chat({ blocked: true }), true)).toEqual({
       reply: false,
       windowClosedNotice: false,
       blockedNotice: true,
-      resume: true,
+      resume: false,
       takeOver: false,
     });
+    expect(pausedShown({ paused: true, blocked: true })).toBe(false);
+    expect(pausedShown({ paused: true, blocked: false })).toBe(true);
+    expect(pausedShown({ paused: false, blocked: false })).toBe(false);
     expect(controlsOf(chat({ blocked: true, paused: false }), true)).toMatchObject({
       reply: false,
       blockedNotice: true,
@@ -100,6 +105,7 @@ describe("the transcript", () => {
       turns: [turn(1, "2026-12-17T10:00:00Z"), turn(2, "2026-12-17T10:05:00Z")],
       staff_replies: [reply("a", "2026-12-17T10:05:00Z"), reply("b", "2026-12-17T10:02:00Z")],
       held_messages: [],
+      newest_chat: true,
     });
     expect(
       entries.map((e) =>
@@ -114,12 +120,21 @@ describe("the transcript", () => {
       turns: [{ turn: 1, at: "2026-12-17T10:00:00Z" } as never],
       staff_replies: [{ id: "a", created_at: "2026-12-17T10:05:00Z" } as never],
       held_messages: [held("h2", "2026-12-17T10:05:00Z"), held("h1", "2026-12-17T10:01:00Z")],
+      newest_chat: true,
     });
     expect(
       entries.map((e) =>
         e.kind === "turn" ? "turn" : e.kind === "staff" ? e.reply.id : e.message.id,
       ),
     ).toEqual(["turn", "h1", "a", "h2"]);
+    // An older chat of hers does not end with what she wrote after it (R2).
+    const older = timeline({
+      turns: [{ turn: 1, at: "2026-12-01T10:00:00Z" } as never],
+      staff_replies: [],
+      held_messages: [held("h1", "2026-12-10T10:01:00Z")],
+      newest_chat: false,
+    });
+    expect(older.map((e) => e.kind)).toEqual(["turn"]);
   });
 
   it("knows the two fixed lines of the log, whole, and nothing that only contains them", () => {

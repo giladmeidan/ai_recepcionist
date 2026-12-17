@@ -104,6 +104,7 @@ const detail = (over: Record<string, unknown> = {}): InboxDetail =>
     block: null,
     block_history: [],
     held_messages: [],
+    newest_chat: true,
     bookings: [],
     contact_id: CONTACT,
     conversation_id: CHAT,
@@ -845,21 +846,34 @@ describe.each(LOCALES)("blocking a contact on שיחות in %s (T321)", (locale)
     }
   });
 
-  it("a blocked chat: the badge, the notice in place of the box, no take-over, the way back still there, and the unblock button in an open customer fold", () => {
+  it("a blocked chat: the badge, the notice with the way to unblock in place of the box, no take-over, no pause said, and the unblock button in an open customer fold", () => {
     const out = draw(locale, props({ detail: blockedDetail() }));
     expect(header(out)).toContain(`data-chat-blocked`);
     expect(header(out)).toContain(esc(b.badge));
-    // Paused, with an open window, as T309's owner is offered the box: not for a blocked contact.
     expect(out).not.toContain("data-conversation-reply");
     expect(out).not.toContain("<textarea");
     expect(out).not.toContain("data-conversation-takeover");
-    expect(out).toContain("data-conversation-blocked-notice");
-    expect(out).toContain(esc(t.refusal.contactBlocked));
-    expect(header(out)).toContain("data-conversation-resume");
-    // The banner does not promise a window to write in.
+    // U2: the notice says why and has "ביטול חסימה" in it, tied to the line by aria-describedby.
+    const notice = /<div[^>]*data-conversation-blocked-notice[^>]*>[\s\S]*?<\/form><\/div>/.exec(
+      out,
+    )![0];
+    expect(notice).toContain(esc(t.refusal.contactBlocked));
+    expect(notice).toContain(esc(b.unblock));
+    expect(notice).toContain(`action="UNBLOCK"`);
+    expect(notice).toMatch(/aria-describedby="[^" ]+-text [^" ]+-error"/);
+    // U1: a chat that was paused and is now blocked says one thing. No "waiting for you" in the header, no amber banner,
+    // no pause intervention in the details, no "next step", and no way back to the receptionist until the block is lifted.
+    expect(header(out)).not.toContain(esc(t.list.waitingBadge));
+    expect(header(out)).not.toContain("data-chat-status");
+    expect(header(out)).not.toContain("data-conversation-resume");
+    expect(out).not.toContain(`data-banner="paused"`);
+    expect(out).not.toContain(esc(t.banner.pausedTitle));
     expect(out).not.toContain(esc(t.banner.windowOpen.split("{time}")[0]!));
     const panel = detailsPanel(out);
     expect(panel).toContain("data-details-blocked");
+    expect(panel).toContain(esc(b.active));
+    expect(panel).not.toContain(esc(t.refusal.contactBlocked));
+    expect(panel).not.toContain("data-details-intervention");
     expect(panel).not.toContain("data-next-step");
     expect(panel).toMatch(/<details[^>]*data-details-section="customer" open=""/);
     expect(panel).toContain(`data-block-control="blocked"`);
@@ -870,6 +884,36 @@ describe.each(LOCALES)("blocking a contact on שיחות in %s (T321)", (locale)
     expect(quiet).toContain("data-conversation-blocked-notice");
     expect(quiet).not.toContain("data-conversation-takeover");
     expect(quiet).not.toContain("data-conversation-resume");
+    // Lifted, the same chat says its pause again, with the way back and the banner (nothing was lost).
+    const lifted = draw(
+      locale,
+      props({
+        detail: detail({
+          block_history: [
+            period(3, { unblocked_at: "2026-12-14T09:00:00Z", unblocked_by_you: true }),
+          ],
+        }),
+      }),
+    );
+    expect(lifted).toContain(`data-banner="paused"`);
+    expect(lifted).toContain("data-conversation-resume");
+    expect(lifted).not.toContain("data-conversation-blocked-notice");
+  });
+
+  it("a viewer of a blocked chat reads the badge and that the block is active, and is not told to unblock (U2)", () => {
+    const out = draw(locale, { ...props({ detail: blockedDetail() }), manage: false });
+    expect(out).toContain("data-chat-blocked");
+    expect(out).not.toContain("data-conversation-blocked-notice");
+    expect(out).not.toContain(esc(t.refusal.contactBlocked));
+    expect(detailsPanel(out)).toContain(esc(b.active));
+    expect(out).not.toContain(`data-banner="paused"`);
+  });
+
+  it("what she sent while blocked is in the timeline of her newest chat only, and in the fold whichever chat is open (R2)", () => {
+    const older = draw(locale, props({ detail: blockedDetail({ newest_chat: false }) }));
+    expect(older).not.toContain(`data-entry="held"`);
+    expect(detailsPanel(older)).toContain(`data-details-section="held"`);
+    expect(detailsPanel(older)).toContain("הודעה בזמן חסימה 1");
   });
 
   it("what she sent while blocked is in the timeline, marked as not answered, and a voice note is said in words", () => {
@@ -983,12 +1027,30 @@ describe.each(LOCALES)("blocking a contact on שיחות in %s (T321)", (locale)
       }),
     );
     expect(nobodyElse).not.toContain(esc(t.list.emptyTitle));
-    expect(nobodyElse).toContain(esc(t.list.emptyFilteredTitle));
-    expect(nobodyElse).toMatch(
-      new RegExp(
-        `<a [^>]*class="text-primary[^>]*href="[^"]*filter=blocked"[^>]*>${esc(t.list.blocked)}</a>`,
+    expect(nobodyElse).not.toContain(esc(t.list.emptyFilteredTitle));
+    // U3: it says that blocked contacts exist and how many, and where they are.
+    expect(nobodyElse).toContain(
+      esc(
+        locale === "he"
+          ? t.list.allBlockedTitle.replace(/\{count, plural.*/, "2 אנשי קשר חסומים")
+          : "2 contacts are blocked",
       ),
     );
+    expect(nobodyElse).toContain(esc(t.list.allBlockedText));
+    expect(nobodyElse).toMatch(
+      new RegExp(
+        `<a [^>]*class="text-primary[^>]*href="[^"]*filter=blocked"[^>]*>${esc(t.list.allBlockedLink)}</a>`,
+      ),
+    );
+    const one = draw(
+      locale,
+      props({
+        page: page([], { totals: { contacts: 0, waiting: 0, unanswered: 0, blocked: 1 } }),
+        chosen: null,
+        detail: null,
+      }),
+    );
+    expect(one).toContain(locale === "he" ? "איש קשר אחד חסום" : "One contact is blocked");
     // The empty state names the filter, and goes back to everyone.
     const empty = draw(
       locale,
@@ -1027,6 +1089,16 @@ describe.each(LOCALES)("blocking a contact on שיחות in %s (T321)", (locale)
     // The unblock form says it too.
     expect(draw(locale, props({ detail: blockedDetail() }), { status: "forbidden" })).toContain(
       esc(t.refusal.blockForbidden),
+    );
+    // U5: closed with a period like its siblings, and tied to what it is about by aria-describedby.
+    expect(t.refusal.blockForbidden.endsWith(".")).toBe(true);
+    const refusedForm = draw(locale, free(), { status: "forbidden" });
+    const described = /<fieldset[^>]*aria-describedby="([^"]+)"/.exec(refusedForm)![1]!;
+    expect(refusedForm).toContain(`id="${described}"`);
+    expect(refusedForm).toMatch(
+      new RegExp(
+        `<p [^>]*id="${described}"[^>]*role="alert">(?:<svg.*?</svg>)?${esc(t.refusal.blockForbidden)}</p>`,
+      ),
     );
     // Calm: no refusal words in a page that has none to say.
     expect(draw(locale, free())).not.toContain(esc(t.refusal.blockForbidden));

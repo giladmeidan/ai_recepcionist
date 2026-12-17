@@ -247,17 +247,68 @@ export function TakeOverFirstNotice() {
   );
 }
 
-// What stands in the place of the box for an owner on a chat whose customer is blocked (T321): nothing is sent to her, so
-// there is nothing to write; the way back is "ביטול חסימה" in the customer's details.
-export function BlockedNotice() {
-  const t = useTranslations("Conversations.refusal");
+// What stands in the place of the box for an owner or an administrator on a chat whose customer is blocked (T321): nothing
+// is sent to her, so there is nothing to write; the notice says why and has "ביטול חסימה" right there (the same action as
+// the customer's details). It is drawn for every owner or administrator, blocked or not, because the status line of what
+// the press did must already be in the page, and the focus goes to it once the notice is gone with the block; a person
+// who may not unblock sees no notice (the badge says it, and the details say the block is active).
+export function BlockedNotice({
+  businessId,
+  conversationId,
+  blocked,
+}: {
+  businessId: string;
+  conversationId: string;
+  blocked: boolean;
+}) {
+  const t = useTranslations("Conversations");
+  const locale = useLocale();
+  const [state, formAction] = useActionState(unblock, IDLE);
+  const id = useId();
+  const problem = blockProblem(state);
+  const lifted = !blocked && state.status === "unblocked";
+  const region = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!lifted) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body) region.current?.focus();
+  }, [lifted]);
   return (
-    <p
-      data-conversation-blocked-notice
-      className="border-t bg-card px-4 py-3 text-small text-muted-foreground"
-    >
-      {t("contactBlocked")}
-    </p>
+    <>
+      {blocked && (
+        <div
+          data-conversation-blocked-notice
+          className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t bg-card px-4 py-3"
+        >
+          <p id={`${id}-text`} className="min-w-0 flex-1 text-small text-muted-foreground">
+            {t("refusal.contactBlocked")}
+          </p>
+          <form action={formAction} className="flex max-w-full flex-col items-stretch gap-1">
+            <input type="hidden" name="locale" value={locale} />
+            <input type="hidden" name="business" value={businessId} />
+            <input type="hidden" name="conversation" value={conversationId} />
+            <SubmitButton
+              variant="secondary"
+              label={t("block.unblock")}
+              pendingLabel={t("block.unblockPending")}
+              describedBy={`${id}-text ${id}-error`}
+              className="min-h-11"
+            />
+            <FieldError id={`${id}-error`} role="alert">
+              {problem === null ? null : t(problem)}
+            </FieldError>
+          </form>
+        </div>
+      )}
+      <p
+        ref={region}
+        role="status"
+        tabIndex={-1}
+        className="border-t bg-card px-4 py-3 text-small text-muted-foreground outline-offset-[-2px] empty:hidden"
+      >
+        {lifted ? t("block.unblockedDone") : null}
+      </p>
+    </>
   );
 }
 
@@ -353,6 +404,7 @@ export function BlockControl({
             variant="secondary"
             label={t("block.unblock")}
             pendingLabel={t("block.unblockPending")}
+            describedBy={`${id}-unblock-error`}
             className="min-h-11"
           />
           <FieldError id={`${id}-unblock-error`} role="alert">
@@ -379,7 +431,11 @@ export function BlockControl({
           >
             <form action={blockForm} className="flex flex-col gap-4" data-block-form>
               {hidden}
-              <fieldset className="flex min-w-0 flex-col" disabled={blocking}>
+              <fieldset
+                className="flex min-w-0 flex-col"
+                disabled={blocking}
+                aria-describedby={`${id}-error`}
+              >
                 <legend className="mb-1 text-sm font-medium">{t("block.reasonLegend")}</legend>
                 {reasons.map((reason) => (
                   <Radio

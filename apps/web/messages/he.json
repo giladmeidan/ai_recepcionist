@@ -2638,7 +2638,10 @@
       "searchPlaceholder": "חיפוש לפי מספר או הודעה…",
       "searchEmpty": "אין בדף הזה שיחה שמתאימה לחיפוש.",
       "blocked": "חסומים",
-      "emptyBlockedTitle": "אין אנשי קשר חסומים."
+      "emptyBlockedTitle": "אין אנשי קשר חסומים.",
+      "allBlockedTitle": "{count, plural, one {איש קשר אחד חסום} other {# אנשי קשר חסומים}}",
+      "allBlockedText": "הם לא מופיעים ברשימה הזאת.",
+      "allBlockedLink": "לאנשי הקשר החסומים"
     },
     "kind": {
       "audio": "הקלטה קולית",
@@ -2744,7 +2747,7 @@
       "unavailable": "הפעולה לא הושלמה. אפשר לנסות שוב בעוד רגע.",
       "error": "משהו השתבש והפעולה לא הושלמה. אפשר לנסות שוב.",
       "contactBlocked": "איש הקשר חסום. כדי לכתוב לו צריך לבטל את החסימה.",
-      "blockForbidden": "רק בעלים או מנהל יכולים לחסום"
+      "blockForbidden": "רק בעלים או מנהל יכולים לחסום."
     },
     "outcomeCard": {
       "reason": {

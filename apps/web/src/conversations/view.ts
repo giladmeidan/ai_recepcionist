@@ -40,15 +40,19 @@ export type Entry =
 
 const RANK = { turn: 0, staff: 1, held: 2 } as const;
 
+// What she sent while blocked has no chat of its own (the API keeps no chat on a message), so it is drawn in the chat of hers
+// that is the newest and in no other: an older chat does not end with what she wrote days after it (T321, review R2).
 export function timeline(
-  detail: Pick<InboxDetail, "turns" | "staff_replies" | "held_messages">,
+  detail: Pick<InboxDetail, "turns" | "staff_replies" | "held_messages" | "newest_chat">,
 ): Entry[] {
   const entries: Entry[] = [
     ...detail.turns.map((turn) => ({ kind: "turn", at: turn.at, turn }) as const),
     ...detail.staff_replies.map(
       (reply) => ({ kind: "staff", at: reply.created_at, reply }) as const,
     ),
-    ...detail.held_messages.map((message) => ({ kind: "held", at: message.at, message }) as const),
+    ...(detail.newest_chat
+      ? detail.held_messages.map((message) => ({ kind: "held", at: message.at, message }) as const)
+      : []),
   ];
   return entries
     .map((entry, index) => ({ entry, index }))
@@ -118,7 +122,9 @@ export type Controls = {
 };
 
 // A blocked contact (T321) is written to by no one: no box, no take-over, and the notice of the box says so
-// (`blockedNotice`). Giving the chat back still works, as the API does.
+// (`blockedNotice`, with the way to unblock, for a person who may). Being blocked is the one thing the chat says about
+// itself: a pause she was in is said again when the block is lifted, so "החזרת השיחה למזכירה" waits for then too (the
+// API would still accept it; it would change nothing the owner could see while she is blocked).
 export function controlsOf(
   detail: Pick<InboxDetail, "paused" | "window_open" | "live" | "blocked">,
   manage: boolean,
@@ -137,7 +143,7 @@ export function controlsOf(
     reply: free && detail.paused && detail.window_open,
     windowClosedNotice: free && detail.paused && !detail.window_open,
     blockedNotice: !free,
-    resume: detail.paused,
+    resume: free && detail.paused,
     takeOver: free && !detail.paused && detail.live && detail.window_open,
   };
 }
@@ -273,3 +279,7 @@ export const blockReasonWord = (reason: string | null): BlockReason | null =>
 // whether it is still open. The newest first, as the API sends them.
 export const blockWho = (byYou: boolean | null): "you" | "other" =>
   byYou === true ? "you" : "other";
+
+// Whether the chat says it is paused: a blocked contact's pause is not said (T321): the block is what the owner reads.
+export const pausedShown = (detail: Pick<InboxDetail, "paused" | "blocked">): boolean =>
+  detail.paused && !detail.blocked;

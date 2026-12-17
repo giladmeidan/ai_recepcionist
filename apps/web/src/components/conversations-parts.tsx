@@ -234,13 +234,15 @@ export function ConversationList({
             />
           </div>
         )}
-        <TabsList aria-label={t("list.filtersLabel")} wrap>
+        <TabsList aria-label={t("list.filtersLabel")}>
           {tabs.map(([filter, count]) => (
             <TabLink
               key={filter}
               asChild
               current={query.filter === filter}
-              className="gap-1 px-2 text-small"
+              // Four tabs with counts in a column of 16 to 20 rem: compact, so that in Hebrew they are one row (a tab alone on
+              // a second line reads as another control); the longer English words scroll the row, as they did with three (T321, U4).
+              className="gap-0.5 px-1 text-caption"
             >
               <Link href={conversationsPath(businessId, { filter })}>
                 {t(`list.${filter}`)} <bdi className="text-small tabular-nums">{count}</bdi>
@@ -256,14 +258,16 @@ export function ConversationList({
             title={
               query.filter === "blocked"
                 ? t("list.emptyBlockedTitle")
-                : query.filter === "all" && !onlyBlocked
-                  ? t("list.emptyTitle")
-                  : t("list.emptyFilteredTitle")
+                : query.filter !== "all"
+                  ? t("list.emptyFilteredTitle")
+                  : onlyBlocked
+                    ? t("list.allBlockedTitle", { count: page.totals.blocked })
+                    : t("list.emptyTitle")
             }
             description={
               query.filter === "all"
                 ? onlyBlocked
-                  ? undefined
+                  ? t("list.allBlockedText")
                   : t("list.emptyText")
                 : t("list.emptyFilteredText")
             }
@@ -274,7 +278,7 @@ export function ConversationList({
                     href={conversationsPath(businessId, { filter: "blocked" })}
                     className="text-primary underline"
                   >
-                    {t("list.blocked")}
+                    {t("list.allBlockedLink")}
                   </Link>
                 ) : undefined
               ) : (

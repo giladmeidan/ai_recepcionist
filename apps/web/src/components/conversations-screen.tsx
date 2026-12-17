@@ -63,7 +63,15 @@ function Banner({
           minute: "2-digit",
           timeZone,
         });
-  const state = detail.paused ? "paused" : detail.resumed ? "resumed" : "none";
+  // A blocked contact's chat says one thing: that she is blocked (the notice under the chat). Neither the pause she was in
+  // nor a give-back is said until the block is lifted (T321).
+  const state = detail.blocked
+    ? "none"
+    : detail.paused
+      ? "paused"
+      : detail.resumed
+        ? "resumed"
+        : "none";
 
   // The banner is the answer to "give it back" and "take over": the button the person pressed goes with the change (its
   // form is no longer drawn), and the focus would fall to the top of the page and nothing would be said. So the region is
@@ -92,9 +100,7 @@ function Banner({
     >
       {state === "paused" && (
         <Alert tone="warning" title={t("pausedTitle")} data-banner="paused">
-          {detail.window_open && !detail.blocked && until !== null
-            ? t("windowOpen", { time: until })
-            : null}
+          {detail.window_open && until !== null ? t("windowOpen", { time: until }) : null}
           {!manage && <p className="mt-1.5 text-muted-foreground">{t("viewerNote")}</p>}
         </Alert>
       )}
@@ -169,12 +175,14 @@ function Chat({
                 {t("block.badge")}
               </Badge>
             )}
-            <span
-              data-chat-status={detail.paused ? "paused" : detail.outcome}
-              className={detail.paused ? "font-medium text-warning" : undefined}
-            >
-              {detail.paused ? t("list.waitingBadge") : t(`outcome.${detail.outcome}`)}
-            </span>
+            {!detail.blocked && (
+              <span
+                data-chat-status={detail.paused ? "paused" : detail.outcome}
+                className={detail.paused ? "font-medium text-warning" : undefined}
+              >
+                {detail.paused ? t("list.waitingBadge") : t(`outcome.${detail.outcome}`)}
+              </span>
+            )}
             <span>
               {t("chatHeader.lastActivity", {
                 time: when(lastActivity(detail), timeZone),
@@ -218,7 +226,13 @@ function Chat({
         <ReplyBox businessId={businessId} conversationId={detail.conversation_id} />
       )}
       {controls.windowClosedNotice && <WindowClosedNotice />}
-      {controls.blockedNotice && <BlockedNotice />}
+      {manage && (
+        <BlockedNotice
+          businessId={businessId}
+          conversationId={detail.conversation_id}
+          blocked={controls.blockedNotice}
+        />
+      )}
       {control === "takeOver" && <TakeOverFirstNotice />}
       <Dialog
         open={details}
