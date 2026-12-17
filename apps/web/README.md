@@ -591,6 +591,30 @@ No design draws these entries; they are built from the tokens.
      the request, then the refreshed cookies and the three cache headers are copied onto whatever
      next-intl returned (a rewrite, a `next` or a redirect). The refresh comes first so the request
      next-intl forwards already carries the new cookie and the page sees the new session.
+- **The language of the proxy's own 404s (T038)** is read from the raw path the way next-intl reads
+  it for a page: the first segment decoded with `decodeURI`, compared without regard to case
+  (`localeFromRawPath` in `src/proxy-paths.ts`). So `/%65n/sign-in%20`, `/EN/sign-in%20`, `/En/%ZZ`
+  and `/EN/x.json` get the English 404; `/en%2Fx`, `/%2565n/x` and `/eng/x` are Hebrew. The rewrite
+  target keeps the raw path under the canonical prefix (`/en/%2565n/sign-in%2520`). `global-error`
+  keeps `localeFromPathname` (no decoding, case-sensitive) on purpose.
+- **Dot segments are resolved before the proxy runs, and that is the intended behaviour (T038, owner
+  decision).** `request.nextUrl` is built with the WHATWG URL parser, which resolves `.`, `..`, `%2e`,
+  `.%2E` and `%2e%2e`, and so does Next's routing. `/en/%2e%2e/sign-in` is `/sign-in` (Hebrew:
+  `..` removes `en`), `/en/x/../sign-in` is `/en/sign-in`. Browsers resolve them before they send,
+  and the proxy never sees the raw path, so there is no redirect and no 404 for them, nor for
+  `/%65n/sign-in` (200, English) and `/EN/sign-in` (next-intl's 307 to `/en/sign-in`).
+  `src/proxy.test.ts` pins what next-intl receives; re-check it on a Next upgrade.
+- **No page can be framed (T038).** `next.config.ts` `headers()` puts `Content-Security-Policy:
+  frame-ancestors 'none'` and `X-Frame-Options: DENY` on `/:path*`. Next sets them on every response
+  it serves, including the proxy's rewrite, `next` and redirect, `public/` files, `/_next/` assets,
+  `/api/` and the 404s; the proxy cannot do that (it does not run for `/_next/` and `/api/`). Two
+  redirects return before the header routes and carry neither header: the repeated-slash 308
+  (`/en//sign-in`) and the trailing-slash 308 (`/en/sign-in/`); they have no body, and the page they
+  point to has both (measured on Next 16.4.6, `next start`). A page that must be embedded later
+  needs its own rule there. Chromium shows an error page inside a frame (`ERR_BLOCKED_BY_RESPONSE`).
+- **The language switch drops an unsafe `next` (T038).** `switchHref` (`src/i18n/switch-href.ts`)
+  keeps a `next` only when there is exactly one and `safeNextPath(value) === value`; otherwise every
+  `next` is dropped and the page uses its default (`/businesses`). Other parameters are kept, in order.
 - `export const dynamicParams = false` in `[locale]/layout.tsx` makes `he` and `en` the only valid
   first segments. A one-segment path the proxy lets through, such as `/robots.txt`, would otherwise
   match `[locale]` and hit the layout's `notFound()`, which gives the empty error shell described

@@ -31,7 +31,9 @@ function withLocaleHeader(request: NextRequest, locale: string): Headers {
 //    was the English home page). Repeated slashes and backslashes never get here: Next answers
 //    them with a 308 first.
 // 2. A static-file path goes straight through, so a file in `public/` is served and a missing one
-//    gets the not-found page, in English when the URL has the `/en` prefix.
+//    gets the not-found page, in English when the URL has the `/en` prefix. The language of steps 1
+//    and 2 is `localeFromRawPath`: the first segment decoded and compared without regard to case,
+//    as next-intl does (`/%65n/x.json`, `/EN/x.json` are English; T038).
 // 3. The recovery and Google callbacks go to next-intl alone, with no refresh (see the branch below).
 // 4. The session is refreshed (`proxy-session.ts`), then next-intl routes the request, then the
 //    refreshed cookies are copied onto whatever next-intl answered with.
@@ -46,6 +48,12 @@ function withLocaleHeader(request: NextRequest, locale: string): Headers {
 // direction. A branch that PROTECTS something, or skips something that matters the other way, must use
 // next-intl's decoded path or the rewrite target, or `/%65n/account` and `/en/account` would be treated
 // differently.
+// Dot segments: `request.nextUrl` is built with the WHATWG URL parser, which resolves `.`, `..`, `%2e`
+// and `%2e%2e` before this function runs (`/en/%2e%2e/sign-in` is `/sign-in`), and next-intl receives
+// the resolved path. No branch here has to handle them; `proxy.test.ts` pins it (T038).
+// The framing headers (`frame-ancestors 'none'`, `X-Frame-Options: DENY`) are not set here: this function
+// does not run for `/_next/` and `/api/`. They are in `next.config.ts` `headers()` and reach every
+// response, this function's rewrites, `next` and redirects included (T038).
 export default async function proxy(request: NextRequest) {
   // Only the refresh below may set this header: a value from the client is never passed on.
   request.headers.delete(AUTH_DOWN_HEADER);
