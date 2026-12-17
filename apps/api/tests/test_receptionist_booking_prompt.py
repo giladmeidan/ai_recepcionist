@@ -277,9 +277,10 @@ SENTENCES_OF = {
     "receptionist-v8": (
         "1360ceadfaef6f615d872cd314d15a2c682007853f03acb0405dc82b3103ad09"
     ),
-    # T313: v8 plus two lines of RULES, 6(e) and 10 (`test_v9_added_two_lines...`)
+    # T313: v8 plus two lines of RULES, 6(e) and 10, and one clause of rule 7
+    # (`test_v9_added_two_lines...`)
     "receptionist-v9": (
-        "b17858e9fbd20c79a78c7517f88e9dd35f9b346c0caea099680447122c4b2e5a"
+        "47582f18d1083d0a02c4bc11224a021b998771350af1127d466ddf3b3df19a8d"
     ),
 }
 
@@ -320,17 +321,24 @@ def test_a_changed_sentence_needs_a_new_version_name() -> None:
 
 # v8's `RULES` and the configuration's sentences (T313: v9 changed only the first).
 V8_RULES = "c472f288ef127cc04a9060414e14ed572e1dac23317780bbb5899216ba18a462"
+HANDOFF_CLAUSE = (
+    " handoff_to_human needs no name and no phone number: call it at once, and never "
+    "ask for them first."
+)
 CONFIGURATION_SENTENCES = (
     "adb91522b2b8be93911520347f216df0d7ddcb7d45462c8813fb03ed29c2bca0"
 )
 
 
-def test_v9_added_two_lines_to_the_rules_and_changed_nothing_else() -> None:
-    """Take rule 6(e) and rule 10 out and v8's rules are what is left, byte for byte;
-    the configuration's sentences are v7's. So a chat sends v8's request but for those
-    two lines, and any other change to the text needs the next version name."""
+def test_v9_added_two_lines_and_one_clause_and_changed_nothing_else() -> None:
+    """Take rule 6(e), rule 10 and the clause of rule 7 ("handoff_to_human needs no
+    name and no phone number ...", added before v9 was merged) out and v8's rules are
+    what is left, byte for byte; the configuration's sentences are v7's. So a chat sends
+    v8's request but for those, and any other change to the text needs the next
+    version name."""
     plain = re.sub(r"\(e\) Words.*?\n(?=7\. Tools)", "", RULES, flags=re.DOTALL)
     plain = re.sub(r"10\. Promise.*?\n(?=\nYour answer)", "", plain, flags=re.DOTALL)
+    plain = plain.replace(HANDOFF_CLAUSE, "")
     assert len(plain) < len(RULES)
     assert hashlib.sha256(plain.encode()).hexdigest() == V8_RULES
     assert _digest(v7_parts()[1:]) == CONFIGURATION_SENTENCES

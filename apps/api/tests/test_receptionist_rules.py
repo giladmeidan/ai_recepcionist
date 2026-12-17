@@ -315,6 +315,21 @@ def test_v9_booking_words_wait_for_the_tool_and_she_promises_what_a_tool_does() 
     assert "made from this number" in rule10 and "<earlier_bookings>" in rule10
 
 
+def test_v9_a_handoff_needs_no_name_or_phone_and_is_called_at_once() -> None:
+    """T313, the WhatsApp baseline (`wa-handoff-without-a-phone`, 2 of 9 runs): the
+    take_message rule's "ask for a name and a phone" leaked into a handoff, and she
+    asked for them instead of calling handoff_to_human. Rule 7 says it needs neither."""
+    sent = RULES.replace("\n", " ")
+    rule7 = sent[sent.index("7. Tools.") : sent.index("8. Use the outcome")]
+    clause = (
+        "handoff_to_human needs no name and no phone number: call it at once, "
+        "and never ask for them first."
+    )
+    assert clause in rule7
+    # beside, not instead of, the take_message sentence that asks for them
+    assert "has given a name and a phone number" in rule7
+
+
 def test_a_tool_is_called_first_and_the_reply_comes_after_its_result() -> None:
     """F1: no call in this turn does nothing for the customer, and a person asked for in
     any way is a call, not words."""
