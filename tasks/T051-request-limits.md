@@ -160,9 +160,34 @@ Needed: yes (`security`; Q1–Q5) · Given on: 2026-12-17, via the orchestrator:
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| R1 | major | `identity/router.py:65`, `core/rate_limit.py:83`; tests `apps/api/tests/test_request_limits.py:427`, `tests/integration/test_business_cap.py` | Criterion 6 says each setting must have a test at a low value, and two have none. `PUBLISH_RATE_WINDOW_SECONDS` is only tested at its default (`publish_rate_window_seconds=600`). `MAX_BUSINESSES_PER_ACCOUNT` is tested only by calling `require_room_for_one_more(most=2)` directly; no test checks that the route reads the setting. The integration test runs at the default, 10. The other six settings each have a test. Fix: in the publish test, use a window such as 30 (Retry-After "30", clock moved 30). Run the 409 test once through the app with `max_businesses_per_account=2`. | Replace `request.app.state.settings.max_businesses_per_account` with `10`, or `settings.publish_rate_window_seconds` with `600.0`. Every unit and integration test still passes. | open |
+| R2 | minor | `apps/api/tests/test_request_limits.py:243`, `core/body_limit.py:30` | The route-table test checks `exempt_seen == set(EXEMPT)`, and both sides come from the same tuple. Adding a third entry that names a real route passes every test. A body route can then lose the cap with no test failing, which contradicts the new line in `.claude/rules/api.md`. Fix: pin the set as a literal, e.g. `assert set(EXEMPT) == {("POST", ".../sources/files"), ("POST", "/v1/webhooks/whatsapp")}`. | Add `("PUT", "/v1/businesses/{business_id}/brain/policies")` to `EXEMPT`. `pytest apps/api/tests/test_request_limits.py -k body` passes except the 413 test on policies, and that test fails only because it happens to use that route. With a route no test posts to (e.g. `/sources/website`), everything passes. | open |
 
-Verdict:
+Judged deviations:
+- **`approve/{kind}` is Brain-write limited: accepted.** An edited approval is the same decision as `approve` and writes the Brain (owner change, audit). Leaving it out would let six routes skip the limit. The OpenAPI 429 is declared on them.
+- **Criterion 2 became a padded 1 MB DOCX (201) plus a 1 MB TXT (422 `file_too_long`): accepted.** The brief's 1 MB TXT cannot be a 201, because the reader refuses text over 60,000 characters. The DOCX proves at integration level that the upload takes more than 256 KB. The TXT proves its refusal comes from the reader and not from the middleware's 413.
+
+Checked, no finding:
+- **Criteria 1–8** were each checked against code and tests.
+- **Middleware and ordering.**
+  - The middleware sits inside `RequestContextMiddleware`.
+  - Route dependencies are solved ahead of `UserSessionDep`. The unit tests show this: 503 when the limit passes, 429 when it refuses.
+  - No token gives 401 before 429.
+  - A stranger under the limit gets 404.
+  - Refused hits are not counted, and an empty window's key is dropped.
+  - `Retry-After` is at least 1.
+- **Business cap.** The advisory lock comes before the count, in the create's own transaction and the caller's RLS. `businesses_select` has a creator clause, so the e2e's member-less SQL businesses count.
+- **Sources.** The re-queue is checked against the cap in the write transaction. A Storage refusal is 403 and the upload slot is freed.
+- **Details cap.** Every envelope goes through `_response`.
+- **Web.** Only a 409 with code `business_limit_reached` maps to `errorLimit`, typed values are kept, and he/en have the approved text. `REFUSAL_OF` lists the new codes exhaustively.
+- **Scope.** No migration, package or other module's table. Every setting is in `.env.example`.
+- **Other tests.** No integration or e2e test does more than 120 Brain writes or 20 publishes per account in one app.
+- **Ran:**
+  - `pytest apps/api/tests/test_request_limits.py apps/api/tests/test_errors.py`: 27 passed (the T051 ones).
+  - A scratch probe, not committed: a chunked 6.5 MB `PUT .../brain/policies` through the real app gets 413 with `X-Request-ID` and `Connection: close`, and a small chunked body gets 401.
+- **Not mine, for the Outcome.** `docs/security/README.md` points to a BEFORE_PILOT entry (Q2, Q3) that is not written yet.
+
+Verdict: **changes needed** (0 blocker, 1 major, 1 minor). R1 is a test-only fix. S2 (security) is the one code change worth making alongside it.
 
 ### Security — `security-reviewer`
 
@@ -193,6 +218,24 @@ What I checked and found sound:
 Verdict: **ready** (0 blocker, 0 major, 2 minor).
 
 ### QA — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail |
+|---|---|---|---|---|
+| Q1 | blocker | `tests/integration/test_request_limits.py`, `test_an_account_at_its_limit_does_not_limit_another_and_a_stranger_is_404`, the last three lines (`under = await fresh.put(on_a, json={}, ...)`, `refused(under)[:2] == (404, "not_found")`) | The body is `{}`, but `LocationData.city` is required (`brain/models.py:277`). FastAPI solves the route dependencies (limit, session), then validates the body, and only then calls the handler; the membership check (404) runs inside `owner.save_location`. So the stranger gets 422 `validation_error`, not 404, and the first CI run of the rest leg goes red. It also leaves criterion 4's "a stranger under the limit still gets 404" unproven (the unit tests cannot reach it: the database is unreachable). The 429 half of the same test is fine: the limit raises before body validation. | On the stack: run that test (a 422 comes back). Or on a scratch copy, send `{"city": "x"}` and the 404 appears. Fix: send a valid body (`{"city": "b"}`) on the stranger-under-limit call. |
+| Q2 | minor | `apps/api/tests/test_request_limits.py` and `tests/integration/test_business_cap.py` (criterion 6) | `MAX_BUSINESSES_PER_ACCOUNT` is tested only as a bound and through `require_room_for_one_more(most=...)`. No test builds the app with a low value and creates through the route, so the line `request.app.state.settings.max_businesses_per_account` (`identity/router.py:65`) could be a hardcoded 10 and nothing goes red. The other seven settings do change behaviour in a test. Likewise `test_rate_publish_and_rollback...` passes `publish_rate_window_seconds=600`, which is the default, so the publish window setting is not proven (the brain-write window is, at 5 s). | Hardcode 10 in the router, or 600 in `RequestLimits.from_settings`: every test stays green. Add a `create_app(max_businesses_per_account=2)` unit test (header user, see Q1's fixture) and a publish window at a non-default value. |
+| Q3 | minor | `tests/integration/test_request_limits.py`, the 121st and 21st tests | Criterion 3 says no `proposals` row; the test counts `audit_events` and `business_locations` only. The publish test's "writes nothing" cannot fail: its request is a wrong-hash publish, 409 with nothing written whether or not the limit exists (the status 429 vs 409 is what proves the order, and it does). No red test shows that a refused bulk-approve or reject wrote nothing. | Move the dependency after the handler's write: the first test fails on the audit/location rows, the publish one fails only on the status. Cheap fix: count `proposals` too, and for publish use a draft that would publish (`publish_over_http` helper) for the 21st. |
+| Q4 | minor | `tests/integration/test_sources_routes.py` (1 MB tests); brief criterion 2 | Judged: the change (1 MB TXT 201 becomes a padded 1 MB DOCX 201, plus a 1 MB TXT 422 `file_too_long`) is sound. I ran the fixture builder here: the padded file is 1,037,064 bytes and `parse_document` reads it as `docx` (319 characters); 1,000,000 `x` is `file_too_long` (so the brief's TXT 201 can never hold, text over 60,000 characters is refused). A 413 `request_too_large` would have a different code, so the TXT test does show the upload is exempt, and the DOCX test goes red if the exemption is dropped. Only note: the approved brief still says "1 MB TXT (201)"; the orchestrator should record the deviation in the Outcome. The `os.urandom` padding is not deterministic, fine as nothing depends on its content. | n/a |
+
+Checked and sound (no finding):
+- **Ran** `apps/api/tests/test_request_limits.py`, `test_errors.py`, `test_channels_webhook.py`: 85 passed here. Mutations reasoned, each goes red: exempt dropped (webhook 1 MB test, raw ASGI test of both routes); body limit placed outside the request-context middleware (request-id equality asserts); limit placed after `UserSessionDep` (the unit tests have no database, so they would get 503 not 429); key by business (the A/B same-business and other-business asserts); refused hit counted (the 160 s boundary assert); window not sliding (the `Retry-After` 50 and 1 asserts); no `Retry-After` header; 401 counted (the no-token tests loop four times with limit 1); details cap and char cap (5000 items, 300-char key, the three-error unchanged case, both settings at low values).
+- **Layers**: body, details, limiter windows, route tables, settings are unit; 429-writes-nothing, cap, wrong-account, concurrency (advisory lock; two creates at once give 201 and 409) and sources are integration over HTTP on throwaway databases with real tokens and RLS users; vitest for the form; e2e for criterion 7. The cap count test covers membership of others' businesses and another account's ten (it would go red if the count used RLS visibility instead of `created_by`).
+- **Shared-stack safety**: each new integration file uses its own throwaway database (`t051_`, `t051c_`), the `throwaway` fixture deletes the businesses after each test, so the 9-then-10 seeding does not leak between tests. The e2e `giveBusinesses` inserts by `created_by` for a regex-checked test email; `cleanRun` deletes by `created_by`, so the ten rows are removed; `businessCountOf` (businesses + memberships) is 10 for ten rows with no member, so the "still 10" asserts are right.
+- **Sources (1) and (2)**: the stalled test uses DB `now()` for the age (as `service.STALLED_AFTER` does), not the injected clock, so it is consistent; the seeded 49 rows plus the first upload make the 50th; the queued duplicate stays 200 with no job; under the cap 48+1+event passes; `StorageRefused` gives 403, `nothing_kept`, `objects == {}`, slot freed (a second upload is 201 after clearing `failure`); expired token still 401. The existing "50 a day" test's same-bytes 200 is not changed by the new check (its source `n1` is neither failed nor stalled).
+- **Existing tests depending on default limits**: grepped `tests/`, `apps/api/tests`, `apps/workers` for bodies over 256 KB (only the 500 KB snapshot rows seeded by SQL, and webhook tests, which are exempt, 3 MB + 64 KB still reaches the webhook's own 413), loops of 21 or more publishes or 121 or more Brain writes per app, and more than 10 `POST /v1/businesses` by one user: none. Every `create_app` has its own counters, so tests do not share a window.
+- **The gate**: `tests/integration/test_request_limits.py` and `test_business_cap.py` match no named group glob, so they run in `rest`; `test_sources_routes.py` stays in `sources`; the unit files are under `apps/api/tests`; `business-limit.spec.ts` matches `*.spec.ts`; vitest files are existing ones. No `SKIP` involved. The integration, sources and e2e tests have never run (no Docker here): CI's first run is theirs, and Q1 is the one I expect to fail.
+- Not covered by any test, by the brief's design: criterion 9 (owner's local run), per-process counters (documented residual), a real chunked 30 MB body over a real server (the raw ASGI test pulls the same code path).
+
+Verdict: **changes needed** (1 blocker, 0 major, 3 minor). Fix Q1; Q2 and Q3 are cheap and worth doing in the same commit; Q4 needs only a line in the Outcome.
 
 ---
 
