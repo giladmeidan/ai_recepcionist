@@ -114,6 +114,14 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "google_oauth_client_secret",
         "google_calendar_redirect_uri",
         "google_calendar_fake",
+        "request_body_max_bytes",
+        "error_details_max_items",
+        "error_details_max_chars",
+        "brain_write_rate_limit",
+        "brain_write_rate_window_seconds",
+        "publish_rate_limit",
+        "publish_rate_window_seconds",
+        "max_businesses_per_account",
     }
     assert "sentinel" not in repr(settings)
 

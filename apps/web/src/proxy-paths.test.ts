@@ -3,6 +3,7 @@ import {
   isGoogleCallbackPath,
   isRecoveryCallbackPath,
   isStaticFilePath,
+  localeFromRawPath,
   malformedPathRewrite,
 } from "./proxy-paths";
 
@@ -115,6 +116,42 @@ describe("malformedPathRewrite", () => {
     expect(target.host).toBe("127.0.0.1:3000");
     expect(target.pathname).toBe(result!.pathname);
   });
+
+  // T038: the language of the 404 follows next-intl: the first segment decoded with `decodeURI`, compared
+  // without regard to case. The target still starts with the canonical `/<locale>/` and escapes every `%`.
+  const localeSpellingCases: [string, string, string][] = [
+    ["/%65n/sign-in%20", "en", "/en/%2565n/sign-in%2520"],
+    ["/EN/sign-in%20", "en", "/en/EN/sign-in%2520"],
+    ["/En/%ZZ", "en", "/en/En/%25ZZ"],
+    ["/%65N/%00", "en", "/en/%2565N/%2500"],
+    ["/EN/%E2%80%A8", "en", "/en/EN/%25E2%2580%25A8"],
+    ["/HE/sign-in%20", "he", "/he/HE/sign-in%2520"],
+    ["/%ZZ/sign-in%20", "he", "/he/%25ZZ/sign-in%2520"],
+    ["/en%2Fsign-in%20", "he", "/he/en%252Fsign-in%2520"],
+    ["/eng/sign-in%20", "he", "/he/eng/sign-in%2520"],
+    ["/%2565n/sign-in%20", "he", "/he/%252565n/sign-in%2520"],
+    ["/sign-in%20", "he", "/he/sign-in%2520"],
+  ];
+
+  it.each(localeSpellingCases)(
+    "picks the language of %s the way next-intl does: %s, at %s",
+    (pathname, locale, rewritten) => {
+      expect(malformedPathRewrite(pathname)).toEqual({ locale, pathname: rewritten });
+    },
+  );
+
+  it.each(localeSpellingCases)("does not rewrite the rewrite target of %s again", (pathname) => {
+    const result = malformedPathRewrite(pathname);
+    expect(result!.pathname.startsWith(`/${result!.locale}/`)).toBe(true);
+    expect(malformedPathRewrite(result!.pathname)).toBeNull();
+  });
+
+  it.each(["/en%2Fsign-in", "/%2565n/sign-in", "/eng/sign-in"])(
+    "returns null for %s: not malformed, only not English",
+    (pathname) => {
+      expect(malformedPathRewrite(pathname)).toBeNull();
+    },
+  );
 
   // The proxy may run twice on one request: the rewrite target is not malformed itself.
   it.each([...ownTables, ...controlCases, ...undecodableCases])(
@@ -243,5 +280,26 @@ describe("isGoogleCallbackPath", () => {
     "/account/auth/google",
   ])("is false for %s", (path) => {
     expect(isGoogleCallbackPath(path)).toBe(false);
+  });
+});
+
+// T038: the language of the proxy's own 404s, from the raw path, the way next-intl reads it.
+describe("localeFromRawPath", () => {
+  it.each([
+    ["/en", "en"],
+    ["/en/x.json", "en"],
+    ["/EN/x.json", "en"],
+    ["/%65n/x.json", "en"],
+    ["/%65N/x.json", "en"],
+    ["/he/x.json", "he"],
+    ["/HE/x.json", "he"],
+    ["/x.json", "he"],
+    ["/", "he"],
+    ["/en%2Fx.json", "he"],
+    ["/%2565n/x.json", "he"],
+    ["/eng/x.json", "he"],
+    ["/%ZZ/x.json", "he"],
+  ] as const)("%s is %s", (pathname, locale) => {
+    expect(localeFromRawPath(pathname)).toBe(locale);
   });
 });

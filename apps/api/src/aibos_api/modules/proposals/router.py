@@ -14,10 +14,14 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
 from aibos_api.core.errors import ErrorEnvelope
-from aibos_api.core.openapi import BUSINESS_RESPONSES, ROLE_RESPONSES
+from aibos_api.core.openapi import (
+    BUSINESS_RESPONSES,
+    RATE_LIMIT_RESPONSES,
+    ROLE_RESPONSES,
+)
 from aibos_api.modules.brain.models import (
     OWNER_ONLY,
     ConfigurationData,
@@ -33,6 +37,7 @@ from aibos_api.modules.brain.models import (
     WeeklyHoursData,
 )
 from aibos_api.modules.brain.service import TABLES
+from aibos_api.modules.identity.limits import brain_write_limit
 from aibos_api.modules.identity.service import UserSessionDep
 from aibos_api.modules.proposals import owner, review
 from aibos_api.modules.proposals.review import Shown
@@ -44,9 +49,19 @@ from aibos_api.modules.proposals.schemas import (
     WaitingCount,
 )
 
-brain_router = APIRouter(prefix="/v1/businesses/{business_id}/brain", tags=["brain"])
+# T051: every route here changes the Brain, so every one counts against the account's
+# Brain-write limit (`identity/limits.py`), after sign-in and before the transaction.
+_LIMITED = [Depends(brain_write_limit)]
 
-_WRITE: dict[int | str, dict[str, Any]] = {**BUSINESS_RESPONSES, **ROLE_RESPONSES}
+brain_router = APIRouter(
+    prefix="/v1/businesses/{business_id}/brain", tags=["brain"], dependencies=_LIMITED
+)
+
+_WRITE: dict[int | str, dict[str, Any]] = {
+    **BUSINESS_RESPONSES,
+    **ROLE_RESPONSES,
+    **RATE_LIMIT_RESPONSES,
+}
 _CONFLICT: dict[int | str, dict[str, Any]] = {
     409: {
         "model": ErrorEnvelope,
@@ -271,7 +286,7 @@ async def count_proposals(business_id: UUID, session: UserSessionDep) -> Waiting
     return WaitingCount(waiting=await review.count_waiting(session, business_id))
 
 
-@router.post("/bulk-approve", responses=_WRITE)
+@router.post("/bulk-approve", responses=_WRITE, dependencies=_LIMITED)
 async def bulk_approve_proposals(
     business_id: UUID, data: BulkApproval, session: UserSessionDep
 ) -> BulkAnswer:
@@ -283,6 +298,7 @@ async def bulk_approve_proposals(
 @router.post(
     "/{proposal_id}/approve",
     status_code=204,
+    dependencies=_LIMITED,
     responses=_refusals(
         f"Nothing was written. {_DECIDED}. {_CHANGED}. {_CHANGED_SET}. "
         f"proposal_incomplete: it can only be approved edited. {_BRAIN}."
@@ -308,6 +324,7 @@ async def approve_proposal(
 @router.post(
     "/{proposal_id}/reject",
     status_code=204,
+    dependencies=_LIMITED,
     responses=_refusals(f"Nothing was written. {_DECIDED}. {_CHANGED_SET}."),
 )
 async def reject_proposal(
@@ -335,6 +352,7 @@ async def reject_proposal(
 @router.post(
     "/{proposal_id}/link",
     status_code=204,
+    dependencies=_LIMITED,
     responses=_refusals(
         f"Nothing was written. {_DECIDED}, also of the suggestion it is linked to. "
         f"{_CHANGED_SET}."
@@ -380,6 +398,7 @@ def _add_edited(kind: EntryKind) -> None:
         approve_edited,
         methods=["POST"],
         status_code=204,
+        dependencies=_LIMITED,
         operation_id=f"approve_edited_{kind.value}",
         name=f"approve_edited_{kind.value}",
         description=(

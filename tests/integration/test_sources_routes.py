@@ -10,10 +10,13 @@ and the job, all of them."""
 import asyncio
 import hashlib
 import importlib.util
+import io
 import json
+import os
 import threading
 import time
 import uuid
+import zipfile
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -824,6 +827,116 @@ async def test_50_new_documents_a_day_in_the_business_time_zone(
             assert (await stack.upload(other, owner, PDF)).status_code == 201
 
 
+CAP_CLOCK = lambda: datetime(2026, 12, 6, 22, 30, tzinfo=UTC)  # noqa: E731
+
+
+def spoil(target: Target, source: str, state: str) -> None:
+    """A source the way a failed reading or a stuck worker leaves it."""
+    if state == "failed":
+        target.sql(
+            "update public.knowledge_sources set status = 'failed', "
+            f"failure_code = 'timeout' where id = '{source}'"
+        )
+    else:
+        target.sql(
+            "update public.knowledge_sources set status = 'queued', "
+            f"updated_at = now() - interval '20 minutes' where id = '{source}'"
+        )
+
+
+@pytest.mark.parametrize("state", ["failed", "stalled"])
+async def test_at_the_daily_cap_the_same_bytes_of_a_failed_or_stalled_source_are_429(
+    throwaway: Target, salon: uuid.UUID, owner: AuthUser, state: str
+) -> None:
+    """T051: queueing a source again is a reading like a new one, so at the cap it is
+    refused in the write transaction: no job, no `queued_again` event, the source as it
+    was (the website route does the same)."""
+    await seed_sources(throwaway, salon, 49, "2026-12-06 22:10:00+00")
+    async with serving(throwaway, clock=CAP_CLOCK) as stack:
+        first = await stack.upload(salon, owner, TXT)  # the 50th of the day
+        assert first.status_code == 201, first.text
+        source = first.json()["source"]["id"]
+        spoil(throwaway, source, state)
+        again = await stack.upload(salon, owner, TXT)
+        assert again.status_code == 429, again.text
+        assert again.json()["error"]["code"] == "upload_limit"
+        assert stack.jobs() == [f"sources.extract|{salon}|{source}"]
+        assert [e.split("|")[0] for e in stack.events(salon)] == [
+            "knowledge_source.added"
+        ]
+        assert throwaway.sql(
+            f"select status from public.knowledge_sources where id = '{source}'"
+        ) == ["failed" if state == "failed" else "queued"]
+        # The cap is the whole of the refusal: a queued duplicate is still 200 below.
+
+
+@pytest.mark.parametrize("state", ["failed", "stalled"])
+async def test_under_the_daily_cap_a_failed_or_stalled_source_is_queued_again(
+    throwaway: Target, salon: uuid.UUID, owner: AuthUser, state: str
+) -> None:
+    await seed_sources(throwaway, salon, 48, "2026-12-06 22:10:00+00")
+    async with serving(throwaway, clock=CAP_CLOCK) as stack:
+        source = (await stack.upload(salon, owner, TXT)).json()["source"]["id"]
+        spoil(throwaway, source, state)  # 49 today: one reading left
+        again = await stack.upload(salon, owner, TXT)
+        assert again.status_code == 200, again.text
+        assert (again.json()["duplicate"], again.json()["source"]["status"]) == (
+            True,
+            "queued",
+        )
+        assert stack.jobs() == [f"sources.extract|{salon}|{source}"] * 2
+        assert [e.split("|")[0] for e in stack.events(salon)] == [
+            "knowledge_source.added",
+            "knowledge_source.queued_again",
+        ]
+
+
+async def test_at_the_daily_cap_a_queued_duplicate_is_still_200_with_no_job(
+    throwaway: Target, salon: uuid.UUID, owner: AuthUser
+) -> None:
+    await seed_sources(throwaway, salon, 49, "2026-12-06 22:10:00+00")
+    async with serving(throwaway, clock=CAP_CLOCK) as stack:
+        source = (await stack.upload(salon, owner, TXT)).json()["source"]["id"]
+        again = await stack.upload(salon, owner, TXT)
+        assert again.status_code == 200, again.text
+        assert again.json()["duplicate"] is True
+        assert stack.jobs() == [f"sources.extract|{salon}|{source}"]
+        assert len(stack.events(salon)) == 1
+
+
+# --- T051: the general body limit does not reach the upload --------------------------
+
+
+def big_docx(extra_bytes: int) -> bytes:
+    """A real DOCX of about `extra_bytes` more than the fixture: one stored part that no
+    relationship points to, so the reader skips it. (A TXT of 1 MB is not possible: text
+    over 60,000 characters is refused as `file_too_long`.)"""
+    out = io.BytesIO((FIXTURES / "salon_pages.docx").read_bytes())
+    with zipfile.ZipFile(out, "a", zipfile.ZIP_STORED) as archive:
+        archive.writestr("customXml/padding.bin", os.urandom(extra_bytes))
+    return out.getvalue()
+
+
+async def test_an_upload_of_1_mb_is_not_cut_by_the_256_kb_body_limit(
+    stack: Stack, salon: uuid.UUID, owner: AuthUser
+) -> None:
+    data = big_docx(1_000_000)
+    assert len(data) > 1_000_000
+    response = await stack.upload(salon, owner, data, name="big.docx")
+    assert response.status_code == 201, response.text
+    assert response.json()["source"]["file_type"] == "docx"
+    assert len(stack.jobs()) == 1
+
+
+async def test_a_1_mb_text_is_read_and_refused_for_its_length_not_for_the_body_limit(
+    stack: Stack, salon: uuid.UUID, owner: AuthUser
+) -> None:
+    response = await stack.upload(salon, owner, b"x" * 1_000_000)
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "file_too_long"
+    stack.nothing_kept(salon)
+
+
 async def test_a_role_lost_during_the_upload_is_refused_in_the_write_transaction(
     throwaway: Target, owner: AuthUser
 ) -> None:
@@ -885,7 +998,7 @@ async def test_a_token_that_ran_out_during_the_upload_is_401_not_500(
 ) -> None:
     """Review R3: Storage refuses an expired token. The app's clock says it is two hours
     later; the answer is 401 so the web app signs in again. With the clock right, the
-    same refusal stays a 500 and the log."""
+    same refusal is 403 (T051)."""
     refusing = FakeStorage(failure=StorageRefused("no"))
     later = lambda: datetime.now(UTC) + timedelta(hours=2)  # noqa: E731
     async with serving(throwaway, storage=refusing, clock=later) as stack:
@@ -896,9 +1009,20 @@ async def test_a_token_that_ran_out_during_the_upload_is_401_not_500(
         )
         assert response.headers["www-authenticate"] == "Bearer"
         stack.nothing_kept(salon)
+    # T051: with the clock right the token is still good, so the refusal is Storage's
+    # policy saying this caller may not upload (a role lost since the check): 403, no
+    # source, no job, no original, and the business's one slot is given back.
     async with serving(throwaway, storage=refusing) as stack:
-        assert (await stack.upload(salon, owner, TXT)).status_code == 500
+        response = await stack.upload(salon, owner, TXT)
+        assert (response.status_code, response.json()["error"]["code"]) == (
+            403,
+            "forbidden",
+        )
         stack.nothing_kept(salon)
+        assert refusing.objects == {}
+        refusing.failure = None
+        again = await stack.upload(salon, owner, TXT)
+        assert again.status_code == 201, again.text
 
 
 async def test_a_database_error_inside_the_queue_is_503_and_the_role_is_the_users(

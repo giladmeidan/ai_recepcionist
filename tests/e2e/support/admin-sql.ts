@@ -140,6 +140,22 @@ export function addMember(
   );
 }
 
+// `count` businesses created by one test user, as if she had made them (T051's cap counts `created_by`, so no member
+// row is needed): a spec of the account's limit would otherwise make ten through the form. Their names say what they
+// are. The user's id is read where Auth keeps users; the rows go to the database the API uses.
+export function giveBusinesses(email: string, count: number): void {
+  if (!/^e2e-[a-z]+-[0-9a-f]{8}@example\.com$/.test(email)) throw new Error("not a test email");
+  if (!Number.isInteger(count) || count < 1 || count > 50) throw new Error("not a small count");
+  const [userId] = runAdminSql(`select id from auth.users where email = '${email}'`);
+  if (userId === undefined || !UUID.test(userId)) throw new Error("no such test user");
+  runAdminSql(
+    `insert into public.businesses (id, name, time_zone, category, created_by)
+     select gen_random_uuid(), 'Limit ' || n, 'Asia/Jerusalem', 'other', '${userId}'
+     from generate_series(1, ${count}) as n`,
+    businessDatabase(),
+  );
+}
+
 // The owner's side of a setup interview, as if they had answered `texts` (there is no route to write one without a
 // model turn): each message, answered. Only for a business a test made, on the business database.
 export function addInterview(businessId: string, texts: string[]): void {

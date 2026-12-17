@@ -66,6 +66,18 @@ ROLE_RESPONSES: dict[int | str, dict[str, Any]] = {
 }
 
 
+# T051: for a route behind a per-account rate limit (`modules/identity/limits.py`).
+RATE_LIMIT_RESPONSES: dict[int | str, dict[str, Any]] = {
+    429: {
+        "model": ErrorEnvelope,
+        "description": (
+            "rate_limited: this account made too many of these in a short time. "
+            "Nothing was written; `Retry-After` says in seconds when to try again."
+        ),
+    }
+}
+
+
 def operation_id(route: APIRoute) -> str:
     return route.name
 

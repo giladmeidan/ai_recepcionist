@@ -110,6 +110,12 @@ class ErrorCode(StrEnum):
     # T321 (ADR-043): the customer is blocked, so nobody writes to her from "שיחות"
     # (reply and take-over; 409, nothing written). Giving the chat back still works.
     CONTACT_BLOCKED = "contact_blocked"
+    # T051: request limits. The body is over the cap (413, before any parsing); one
+    # account used up its quota (429, with `Retry-After`); one account has the most
+    # businesses it may create (409). Nothing was written for any of them.
+    REQUEST_TOO_LARGE = "request_too_large"
+    RATE_LIMITED = "rate_limited"
+    BUSINESS_LIMIT_REACHED = "business_limit_reached"
 
 
 class ErrorDetail(BaseModel):
@@ -150,6 +156,32 @@ class AppError(Exception):
         self.details = details
 
 
+TOO_MANY_ERRORS = "too_many_errors"
+_TOO_MANY_MESSAGE = "More errors were left out."
+
+
+def cap_details(
+    details: list[ErrorDetail] | None, *, max_items: int, max_chars: int
+) -> list[ErrorDetail] | None:
+    """T051: at most `max_items` details, then one marker saying more were left out;
+    each text of a `loc` and each `msg` cut to `max_chars` (a `loc` item can be a key
+    from the caller's body). Fewer and shorter ones are returned as they are."""
+    if details is None:
+        return None
+
+    def cut(item: ErrorDetail) -> ErrorDetail:
+        return ErrorDetail(
+            loc=[x[:max_chars] if isinstance(x, str) else x for x in item.loc],
+            msg=item.msg[:max_chars],
+            type=item.type,
+        )
+
+    kept = [cut(item) for item in details[:max_items]]
+    if len(details) > max_items:
+        kept.append(ErrorDetail(loc=[], msg=_TOO_MANY_MESSAGE, type=TOO_MANY_ERRORS))
+    return kept
+
+
 def _response(
     request: Request,
     status_code: int,
@@ -160,6 +192,14 @@ def _response(
     headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     request_id = request_id_of(request.scope)
+    # A bare app without the settings (a probe in a test) sends the details as they are.
+    settings = getattr(request.app.state, "settings", None)
+    if settings is not None:
+        details = cap_details(
+            details,
+            max_items=settings.error_details_max_items,
+            max_chars=settings.error_details_max_chars,
+        )
     envelope = ErrorEnvelope(
         error=ErrorBody(
             code=code, message=message, request_id=request_id, details=details

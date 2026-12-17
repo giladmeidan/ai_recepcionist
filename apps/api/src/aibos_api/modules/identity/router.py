@@ -3,7 +3,7 @@
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy import text
 
 from aibos_api.core.errors import ErrorEnvelope
@@ -42,14 +42,28 @@ async def get_me(session: UserSessionDep) -> MeResponse:
 @router.post(
     "/businesses",
     status_code=201,
-    responses={**AUTH_RESPONSES, **_VALIDATION},
+    responses={
+        **AUTH_RESPONSES,
+        **_VALIDATION,
+        409: {
+            "model": ErrorEnvelope,
+            "description": (
+                "business_limit_reached: the account has created the most businesses "
+                "it may (MAX_BUSINESSES_PER_ACCOUNT, 10). Nothing was written."
+            ),
+        },
+    },
 )
 async def create_business(
     data: CreateBusinessRequest,
+    request: Request,
     user: Annotated[UserContext, Depends(get_current_user)],
     session: UserSessionDep,
 ) -> BusinessView:
     """Create a business workspace; the caller becomes its `owner`."""
+    await businesses.require_room_for_one_more(
+        session, user, request.app.state.settings.max_businesses_per_account
+    )
     return await businesses.create_business(session, user, data)
 
 

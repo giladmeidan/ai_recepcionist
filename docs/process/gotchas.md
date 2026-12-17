@@ -112,6 +112,13 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 - uvicorn waits for open connections (a browser listening to a chat stream is one) before the app's shutdown runs. Every place
   that starts the API for a person passes `--timeout-graceful-shutdown 2` (`scripts/start.sh`, the README), so the receptionist's
   running turns are ended `interrupted` inside the script's 10 s kill (`test_receptionist_wiring.py` pins the sum).
+- Request limits (T051): a request body over `REQUEST_BODY_MAX_BYTES` (256 KB) is 413 `request_too_large` from a middleware, with
+  no token, no database and no handler; the document upload (10 MB) and the WhatsApp webhook (3 MB) are exempt by method and
+  full path template, so a test or script that posts more than 256 KB to any other route gets 413. The rate limits (Brain
+  writes, publish) count per account in the memory of one process: two API processes allow twice the limit and a restart
+  forgets, and a test that runs many writes for one account must inject the clock or raise the limit (`BRAIN_WRITE_RATE_LIMIT`).
+  A business created by SQL counts toward `MAX_BUSINESSES_PER_ACCOUNT` by its `created_by`, whether or not it has a member row.
+  A 1 MB TXT cannot be uploaded: text over 60,000 characters is 422 `file_too_long`, so a test of a large upload pads a DOCX.
 - The root `.env` holds the owner's real `ANTHROPIC_API_KEY`. Agents never read, print or copy it.
 
 - A worker running older code (for example `make start` left running in another checkout) takes queued jobs of kinds it
@@ -130,6 +137,8 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 - Never put a `loading.tsx` or a `<Suspense>` above `businesses/[id]`, `businesses/new` or `reset-password`: a 404 or a
   redirect becomes a 200 (`route-boundaries.test.ts`).
 - Never add `serverActions.allowedOrigins`.
+- Framing headers (`frame-ancestors 'none'`, `X-Frame-Options: DENY`) live in `next.config.ts` `headers()`, not the proxy;
+  Next's own internal 308s (repeated or trailing slash, `/api/x/`) carry none, their targets do (T038).
 - Next 16.4.6 workarounds to recheck on any Next upgrade: `experimental.globalNotFound`, `skipProxyUrlNormalize`, and its
   own 308 for `//` and `\` before the proxy runs (`curl --path-as-is`).
 - `dynamicParams = false` in `[locale]/layout.tsx` covers the whole tree and is incompatible with `cacheComponents`.

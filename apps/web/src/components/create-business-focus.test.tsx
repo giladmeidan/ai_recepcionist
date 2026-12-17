@@ -119,7 +119,7 @@ describe("focus after an error on the create-business form", () => {
   // UX-3: an error about no field is below the toggles; focusing the name must not scroll the page
   // away from it (the keyboard of a phone opens over the lower part of the form), and the message
   // is scrolled into view.
-  it.each(["errorUnavailable", "errorGeneric"] as const)(
+  it.each(["errorUnavailable", "errorLimit", "errorGeneric"] as const)(
     "%s focuses the name without scrolling and scrolls the message into view",
     (form) => {
       afterError({ form });

@@ -1,0 +1,357 @@
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites /%ZZ to the he locale at /he/%25ZZ 3ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites /en/%ZZ to the en locale at /en/%25ZZ 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites /he/%ZZ to the he locale at /he/%25ZZ 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites /en%ZZ to the he locale at /he/en%25ZZ 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites /%E0%A4%A to the he locale at /he/%25E0%25A4%25A 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites /% to the he locale at /he/%25 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites /%ZZ.txt to the he locale at /he/%25ZZ.txt 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites /en/a/%ZZ to the en locale at /en/a/%25ZZ 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites /en/%ZZ.png to the en locale at /en/%25ZZ.png 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites /api%ZZ to the he locale at /he/api%25ZZ 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the control-character path /%00 to the he locale at /he/%2500 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the control-character path /he/%00 to the he locale at /he/%2500 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the control-character path /en/%00 to the en locale at /en/%2500 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the control-character path /a%00b to the he locale at /he/a%2500b 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the control-character path /%0A to the he locale at /he/%250A 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the control-character path /%0D to the he locale at /he/%250D 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the control-character path /%09 to the he locale at /he/%2509 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the control-character path /%1F to the he locale at /he/%251F 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the control-character path /a%09b to the he locale at /he/a%2509b 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the control-character path /en/a%0Ab to the en locale at /en/a%250Ab 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the control-character path /%7F to the he locale at /he/%257F 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the control-character path /%C2%80 to the he locale at /he/%25C2%2580 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the control-character path /%C2%9F to the he locale at /he/%25C2%259F 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /%00 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /he/%00 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/%00 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /a%00b intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /%0A intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /%0D intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /%09 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /%1F intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /a%09b intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/a%0Ab intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /%7F intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /%C2%80 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /%C2%9F intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /%20 to the he locale at /he/%2520 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /he/%20 to the he locale at /he/%2520 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /en/%20 to the en locale at /en/%2520 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /en/a%20 to the en locale at /en/a%2520 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /sign-in%20 to the he locale at /he/sign-in%2520 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /he/sign-in%20 to the he locale at /he/sign-in%2520 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /en/sign-in%20 to the en locale at /en/sign-in%2520 2ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /en/sign-in%20%20 to the en locale at /en/sign-in%2520%2520 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /en/sign-in%20/ to the en locale at /en/sign-in%2520/ 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /%20/ to the he locale at /he/%2520/ 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /en%20 to the he locale at /he/en%2520 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /robots.txt%20 to the he locale at /he/robots.txt%2520 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /en/x.png%20 to the en locale at /en/x.png%2520 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /en/sign-in%E2%80%A8 to the en locale at /en/sign-in%25E2%2580%25A8 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /en/sign-in%E2%80%A9 to the en locale at /en/sign-in%25E2%2580%25A9 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /en/sign-in%E2%80%A8%E2%80%A8 to the en locale at /en/sign-in%25E2%2580%25A8%25E2%2580%25A8 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /en/%E2%80%A8sign-in to the en locale at /en/%25E2%2580%25A8sign-in 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /en/%E2%80%A8 to the en locale at /en/%25E2%2580%25A8 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /en/sign%E2%80%A8-in to the en locale at /en/sign%25E2%2580%25A8-in 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /en/sign%E2%80%A9-in to the en locale at /en/sign%25E2%2580%25A9-in 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /he/sign-in%E2%80%A8 to the he locale at /he/sign-in%25E2%2580%25A8 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /sign-in%E2%80%A8 to the he locale at /he/sign-in%25E2%2580%25A8 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /%E2%80%A8 to the he locale at /he/%25E2%2580%25A8 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /%E2%80%A9 to the he locale at /he/%25E2%2580%25A9 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /a%E2%80%A8/b to the he locale at /he/a%25E2%2580%25A8/b 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /%20 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /he/%20 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/%20 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/a%20 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /sign-in%20 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /he/sign-in%20 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/sign-in%20 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/sign-in%20%20 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/sign-in%20/ intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /%20/ intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en%20 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /robots.txt%20 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/x.png%20 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/sign-in%E2%80%A8 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/sign-in%E2%80%A9 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/sign-in%E2%80%A8%E2%80%A8 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/%E2%80%A8sign-in intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/%E2%80%A8 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/sign%E2%80%A8-in intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/sign%E2%80%A9-in intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /he/sign-in%E2%80%A8 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /sign-in%E2%80%A8 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /%E2%80%A8 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /%E2%80%A9 intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /a%E2%80%A8/b intact through the URL parser 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > picks the language of /%65n/sign-in%20 the way next-intl does: en, at /en/%2565n/sign-in%2520 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > picks the language of /EN/sign-in%20 the way next-intl does: en, at /en/EN/sign-in%2520 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > picks the language of /En/%ZZ the way next-intl does: en, at /en/En/%25ZZ 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > picks the language of /%65N/%00 the way next-intl does: en, at /en/%2565N/%2500 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > picks the language of /EN/%E2%80%A8 the way next-intl does: en, at /en/EN/%25E2%2580%25A8 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > picks the language of /HE/sign-in%20 the way next-intl does: he, at /he/HE/sign-in%2520 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > picks the language of /%ZZ/sign-in%20 the way next-intl does: he, at /he/%25ZZ/sign-in%2520 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > picks the language of /en%2Fsign-in%20 the way next-intl does: he, at /he/en%252Fsign-in%2520 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > picks the language of /eng/sign-in%20 the way next-intl does: he, at /he/eng/sign-in%2520 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > picks the language of /%2565n/sign-in%20 the way next-intl does: he, at /he/%252565n/sign-in%2520 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > picks the language of /sign-in%20 the way next-intl does: he, at /he/sign-in%2520 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%65n/sign-in%20 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /EN/sign-in%20 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /En/%ZZ again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%65N/%00 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /EN/%E2%80%A8 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /HE/sign-in%20 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%ZZ/sign-in%20 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en%2Fsign-in%20 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /eng/sign-in%20 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%2565n/sign-in%20 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /sign-in%20 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for /en%2Fsign-in: not malformed, only not English 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for /%2565n/sign-in: not malformed, only not English 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for /eng/sign-in: not malformed, only not English 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%20 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /he/%20 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/%20 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/a%20 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /sign-in%20 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /he/sign-in%20 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/sign-in%20 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/sign-in%20%20 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/sign-in%20/ again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%20/ again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en%20 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /robots.txt%20 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/x.png%20 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/sign-in%E2%80%A8 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/sign-in%E2%80%A9 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/sign-in%E2%80%A8%E2%80%A8 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/%E2%80%A8sign-in again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/%E2%80%A8 again 1ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/sign%E2%80%A8-in again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/sign%E2%80%A9-in again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /he/sign-in%E2%80%A8 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /sign-in%E2%80%A8 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%E2%80%A8 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%E2%80%A9 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /a%E2%80%A8/b again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%00 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /he/%00 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/%00 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /a%00b again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%0A again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%0D again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%09 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%1F again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /a%09b again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/a%0Ab again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%7F again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%C2%80 again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%C2%9F again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%ZZ again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/%ZZ again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /he/%ZZ again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en%ZZ again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%E0%A4%A again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /% again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%ZZ.txt again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/a/%ZZ again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/%ZZ.png again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /api%ZZ again 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of //evil.example/%ZZ on the same origin 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /%5Cevil/%ZZ on the same origin 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /\evil.example/%ZZ on the same origin 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of ///%ZZ on the same origin 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path / 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /en 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /%D7%90 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /a%25b 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /users/jane.doe 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /en/orders 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /%2500 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /%E2%80%8F 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /en/ 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /a%20b 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /%20en 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /en/%20sign-in 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /en/sign-in%20/x 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /en/sign-in%C2%A0 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /en/sign-in%E3%80%80 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /en/sign-in%EF%BB%BF 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /en/sign-in%2520 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /en/%2Fsign-in 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /en%2Fsign-in 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /en/sign-in%2F 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /en/sign-in%5C 0ms
+ ✓ src/proxy-paths.test.ts > malformedPathRewrite > returns null for the well-formed path /%D7%90%20%D7%91 0ms
+ ✓ src/proxy-paths.test.ts > isStaticFilePath > is true for /robots.txt 0ms
+ ✓ src/proxy-paths.test.ts > isStaticFilePath > is true for /favicon.ico 0ms
+ ✓ src/proxy-paths.test.ts > isStaticFilePath > is true for /en/a/b.png 0ms
+ ✓ src/proxy-paths.test.ts > isStaticFilePath > is true for /site.webmanifest 0ms
+ ✓ src/proxy-paths.test.ts > isStaticFilePath > is true for /x.png 0ms
+ ✓ src/proxy-paths.test.ts > isStaticFilePath > is false for /users/jane.doe 0ms
+ ✓ src/proxy-paths.test.ts > isStaticFilePath > is false for / 0ms
+ ✓ src/proxy-paths.test.ts > isStaticFilePath > is false for /en 0ms
+ ✓ src/proxy-paths.test.ts > isStaticFilePath > is false for /apiary 0ms
+ ✓ src/proxy-paths.test.ts > isStaticFilePath > is false for /x.PNG 0ms
+ ✓ src/proxy-paths.test.ts > isStaticFilePath > is false for /a.txt/b 0ms
+ ✓ src/proxy-paths.test.ts > isRecoveryCallbackPath > is true for /auth/recovery 0ms
+ ✓ src/proxy-paths.test.ts > isRecoveryCallbackPath > is true for /en/auth/recovery 0ms
+ ✓ src/proxy-paths.test.ts > isRecoveryCallbackPath > is true for /he/auth/recovery 0ms
+ ✓ src/proxy-paths.test.ts > isRecoveryCallbackPath > is false for / 0ms
+ ✓ src/proxy-paths.test.ts > isRecoveryCallbackPath > is false for /auth 0ms
+ ✓ src/proxy-paths.test.ts > isRecoveryCallbackPath > is false for /auth/recovery-x 0ms
+ ✓ src/proxy-paths.test.ts > isRecoveryCallbackPath > is false for /auth/recovery/ 0ms
+ ✓ src/proxy-paths.test.ts > isRecoveryCallbackPath > is false for /auth/recovery/x 0ms
+ ✓ src/proxy-paths.test.ts > isRecoveryCallbackPath > is false for /en/auth/recoveryx 0ms
+ ✓ src/proxy-paths.test.ts > isRecoveryCallbackPath > is false for /xx/auth/recovery 0ms
+ ✓ src/proxy-paths.test.ts > isRecoveryCallbackPath > is false for /en/en/auth/recovery 0ms
+ ✓ src/proxy-paths.test.ts > isRecoveryCallbackPath > is false for /reset-password 0ms
+ ✓ src/proxy-paths.test.ts > isRecoveryCallbackPath > is false for /forgot-password 0ms
+ ✓ src/proxy-paths.test.ts > isRecoveryCallbackPath > is false for /en/forgot-password 0ms
+ ✓ src/proxy-paths.test.ts > isRecoveryCallbackPath > is false for /%61uth/recovery 0ms
+ ✓ src/proxy-paths.test.ts > isRecoveryCallbackPath > is false for /Auth/recovery 0ms
+ ✓ src/proxy-paths.test.ts > isRecoveryCallbackPath > is false for /en/auth/Recovery 0ms
+ ✓ src/proxy-paths.test.ts > isRecoveryCallbackPath > is false for /account/auth/recovery 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is true for /auth/google 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is true for /en/auth/google 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is true for /he/auth/google 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is true for /auth/google-calendar 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is true for /en/auth/google-calendar 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is true for /he/auth/google-calendar 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is false for / 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is false for /auth 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is false for /auth/googlex 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is false for /auth/google/ 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is false for /auth/google/x 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is false for /auth/google-calendarx 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is false for /auth/google-calendar/ 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is false for /auth/google- 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is false for /xx/auth/google 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is false for /en/en/auth/google 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is false for /auth/recovery 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is false for /%61uth/google 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is false for /Auth/google 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is false for /en/auth/Google 0ms
+ ✓ src/proxy-paths.test.ts > isGoogleCallbackPath > is false for /account/auth/google 0ms
+ ✓ src/proxy-paths.test.ts > localeFromRawPath > /en is en 0ms
+ ✓ src/proxy-paths.test.ts > localeFromRawPath > /en/x.json is en 0ms
+ ✓ src/proxy-paths.test.ts > localeFromRawPath > /EN/x.json is en 0ms
+ ✓ src/proxy-paths.test.ts > localeFromRawPath > /%65n/x.json is en 0ms
+ ✓ src/proxy-paths.test.ts > localeFromRawPath > /%65N/x.json is en 0ms
+ ✓ src/proxy-paths.test.ts > localeFromRawPath > /he/x.json is he 0ms
+ ✓ src/proxy-paths.test.ts > localeFromRawPath > /HE/x.json is he 0ms
+ ✓ src/proxy-paths.test.ts > localeFromRawPath > /x.json is he 0ms
+ ✓ src/proxy-paths.test.ts > localeFromRawPath > / is he 0ms
+ ✓ src/proxy-paths.test.ts > localeFromRawPath > /en%2Fx.json is he 0ms
+ ✓ src/proxy-paths.test.ts > localeFromRawPath > /%2565n/x.json is he 0ms
+ ✓ src/proxy-paths.test.ts > localeFromRawPath > /eng/x.json is he 0ms
+ ✓ src/proxy-paths.test.ts > localeFromRawPath > /%ZZ/x.json is he 0ms
+ ✓ src/next-config.test.ts > the dev request log > does not log /auth/recovery 1ms
+ ✓ src/next-config.test.ts > the dev request log > does not log /auth/recovery?code=c&sb_flow_id=0123456789abcdef 0ms
+ ✓ src/next-config.test.ts > the dev request log > does not log /en/auth/recovery?code=c&sb_flow_id=0123456789abcdef 0ms
+ ✓ src/next-config.test.ts > the dev request log > does not log /he/auth/recovery?code=c 0ms
+ ✓ src/next-config.test.ts > the dev request log > does not log /auth/google 0ms
+ ✓ src/next-config.test.ts > the dev request log > does not log /auth/google?code=c&sb_flow_id=0123456789abcdef&next=%2Faccount 0ms
+ ✓ src/next-config.test.ts > the dev request log > does not log /en/auth/google?error=access_denied&error_description=x 0ms
+ ✓ src/next-config.test.ts > the dev request log > does not log /he/auth/google?code=c 0ms
+ ✓ src/next-config.test.ts > the dev request log > still logs / 0ms
+ ✓ src/next-config.test.ts > the dev request log > still logs /reset-password 0ms
+ ✓ src/next-config.test.ts > the dev request log > still logs /en/forgot-password?error=link 0ms
+ ✓ src/next-config.test.ts > the dev request log > still logs /auth/recovery-x 0ms
+ ✓ src/next-config.test.ts > the dev request log > still logs /auth/recovery/x 0ms
+ ✓ src/next-config.test.ts > the dev request log > still logs /account/auth/recovery 0ms
+ ✓ src/next-config.test.ts > the dev request log > still logs /auth/googlex 0ms
+ ✓ src/next-config.test.ts > the dev request log > still logs /auth/google/x 0ms
+ ✓ src/next-config.test.ts > the dev request log > still logs /account/auth/google 0ms
+ ✓ src/next-config.test.ts > the dev request log > has no line for a server action: it would hold what was typed 2ms
+ ✓ src/next-config.test.ts > the framing headers > is one rule on every path: frame-ancestors 'none' and X-Frame-Options DENY 0ms
+ ✓ src/proxy.test.ts > proxy matcher > runs the proxy for / 1ms
+ ✓ src/proxy.test.ts > proxy matcher > runs the proxy for /en 0ms
+ ✓ src/proxy.test.ts > proxy matcher > runs the proxy for /en/orders 0ms
+ ✓ src/proxy.test.ts > proxy matcher > runs the proxy for /does-not-exist 0ms
+ ✓ src/proxy.test.ts > proxy matcher > runs the proxy for /users/jane.doe 0ms
+ ✓ src/proxy.test.ts > proxy matcher > runs the proxy for /api-keys 0ms
+ ✓ src/proxy.test.ts > proxy matcher > runs the proxy for /apiary 0ms
+ ✓ src/proxy.test.ts > proxy matcher > runs the proxy for /robots.txt 0ms
+ ✓ src/proxy.test.ts > proxy matcher > runs the proxy for /favicon.ico 0ms
+ ✓ src/proxy.test.ts > proxy matcher > runs the proxy for /%ZZ 0ms
+ ✓ src/proxy.test.ts > proxy matcher > skips /api/health 0ms
+ ✓ src/proxy.test.ts > proxy matcher > skips /trpc/a 0ms
+ ✓ src/proxy.test.ts > proxy matcher > skips /_next/static/x.js 0ms
+ ✓ src/proxy.test.ts > proxy matcher > skips /_vercel/insights 0ms
+ ✓ src/proxy.test.ts > proxy function > rewrites a malformed path and does not call next-intl 4ms
+ ✓ src/proxy.test.ts > proxy function > keeps the rewrite on the request origin 1ms
+ ✓ src/proxy.test.ts > proxy function > answers a malformed English path in English 1ms
+ ✓ src/proxy.test.ts > proxy function > rewrites a control-character path and does not call next-intl 1ms
+ ✓ src/proxy.test.ts > proxy function > answers a control-character English path in English 1ms
+ ✓ src/proxy.test.ts > proxy function > overwrites a locale header the client sent on a control-character path 1ms
+ ✓ src/proxy.test.ts > proxy function > rewrites a trailing-space path and does not call next-intl 0ms
+ ✓ src/proxy.test.ts > proxy function > answers a trailing-space English page path in English 1ms
+ ✓ src/proxy.test.ts > proxy function > rewrites /he/%20 instead of redirecting it 1ms
+ ✓ src/proxy.test.ts > proxy function > rewrites the line-terminator path /en/sign-in%E2%80%A8 and does not call next-intl 1ms
+ ✓ src/proxy.test.ts > proxy function > rewrites the line-terminator path /en/%E2%80%A8sign-in and does not call next-intl 0ms
+ ✓ src/proxy.test.ts > proxy function > rewrites the line-terminator path /en/sign-in%E2%80%A9 and does not call next-intl 0ms
+ ✓ src/proxy.test.ts > proxy function > rewrites the line-terminator path /en/sign%E2%80%A8-in and does not call next-intl 0ms
+ ✓ src/proxy.test.ts > proxy function > rewrites the line-terminator path /he/sign-in%E2%80%A9 and does not call next-intl 0ms
+ ✓ src/proxy.test.ts > proxy function > rewrites the line-terminator path /he/sign-in%E2%80%A8 and does not call next-intl 0ms
+ ✓ src/proxy.test.ts > proxy function > rewrites the line-terminator path /sign-in%E2%80%A8 and does not call next-intl 0ms
+ ✓ src/proxy.test.ts > proxy function > rewrites the line-terminator path /%E2%80%A8 and does not call next-intl 0ms
+ ✓ src/proxy.test.ts > proxy function > lets a static-file path through with the locale of its prefix 0ms
+ ✓ src/proxy.test.ts > proxy function > lets an unprefixed static-file path through with the Hebrew locale header 0ms
+ ✓ src/proxy.test.ts > proxy function > answers the static-file path /EN/x.json in en 0ms
+ ✓ src/proxy.test.ts > proxy function > answers the static-file path /%65n/x.json in en 0ms
+ ✓ src/proxy.test.ts > proxy function > answers the static-file path /%65N/x.json in en 0ms
+ ✓ src/proxy.test.ts > proxy function > answers the static-file path /HE/x.json in he 0ms
+ ✓ src/proxy.test.ts > proxy function > answers the static-file path /x.json in he 0ms
+ ✓ src/proxy.test.ts > proxy function > answers the static-file path /%2565n/x.json in he 1ms
+ ✓ src/proxy.test.ts > proxy function > hands next-intl the resolved path for /en/%2e%2e/sign-in 2ms
+ ✓ src/proxy.test.ts > proxy function > hands next-intl the resolved path for /he/%2e%2e/sign-in 0ms
+ ✓ src/proxy.test.ts > proxy function > hands next-intl the resolved path for /%2e%2e/sign-in 0ms
+ ✓ src/proxy.test.ts > proxy function > hands next-intl the resolved path for /en/.%2E/sign-in 0ms
+ ✓ src/proxy.test.ts > proxy function > hands next-intl the resolved path for /en/x/../sign-in 0ms
+ ✓ src/proxy.test.ts > proxy function > hands next-intl the resolved path for /en/x/%2e%2e/sign-in 0ms
+ ✓ src/proxy.test.ts > proxy function > hands next-intl the resolved path for /en/%2e/sign-in 0ms
+ ✓ src/proxy.test.ts > proxy function > overwrites a locale header the client sent, so the URL picks the language 0ms
+ ✓ src/proxy.test.ts > proxy function > hands every other path to next-intl 1ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > does not touch Auth for /x.png, even with a session cookie 1ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > does not touch Auth for /robots.txt, even with a session cookie 1ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > does not touch Auth for /en/x.json, even with a session cookie 0ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > does not touch Auth for /en/account/x.json, even with a session cookie 0ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > does not touch Auth for /%ZZ, even with a session cookie 0ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > does not touch Auth for /%00, even with a session cookie 0ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > does not touch Auth for /%20, even with a session cookie 0ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > does not touch Auth for /en/sign-in%20, even with a session cookie 0ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > does not touch Auth for /en/sign-in%E2%80%A8, even with a session cookie 0ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > does not touch Auth for /en/sign-in%E2%80%A9, even with a session cookie 0ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > does not touch Auth for /en/sign%E2%80%A8-in, even with a session cookie 0ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > does not touch Auth for /he/sign-in%E2%80%A8, even with a session cookie 0ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > does not touch Auth for /%E2%80%A8, even with a session cookie 0ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > refreshes exactly once for a page 1ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > refreshes before next-intl, so the page sees the new cookie 0ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > treats /%65n/account like /en/account 1ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > gives next-intl's response, not a redirect or a 500, on no session 1ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > gives next-intl's response, not a redirect or a 500, on an error 1ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > gives next-intl's response, not a redirect or a 500, on a thrown error 1ms
+ ✓ src/proxy.test.ts > session refresh in the proxy > does nothing when Supabase is not configured 0ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/, , en) is /en 2ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/, , he) is / 0ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/orders, a=1&b=2, en) is /en/orders?a=1&b=2 0ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/, q=%D7%90, en) is /en?q=%D7%90 0ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/, q=%D7%90, he) is /?q=%D7%90 0ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/, a=1&a=2, en) is /en?a=1&a=2 0ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/orders, , en) is /en/orders 0ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/sign-in, next=%2Faccount, en) is /en/sign-in?next=%2Faccount 0ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/sign-in, next=%2Fbusinesses%2Fx, en) is /en/sign-in?next=%2Fbusinesses%2Fx 0ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/sign-up, next=%2Fbusinesses, he) is /sign-up?next=%2Fbusinesses 0ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/sign-in, error=link&next=%2Faccount&keepDraft=1, en) is /en/sign-in?error=link&next=%2Faccount&keepDraft=1 0ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/sign-in, next=%2F%2Fevil.example, en) is /en/sign-in 0ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/sign-in, next=https%3A%2F%2Fevil.example, en) is /en/sign-in 0ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/sign-in, next=%2F.%2F%2Fevil.example, en) is /en/sign-in 0ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/sign-in, next=%2F%5Cevil, en) is /en/sign-in 0ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/sign-up, next=%2F%2Fevil.example, he) is /sign-up 0ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/sign-in, next=, en) is /en/sign-in 0ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/sign-in, next=%2Faccount&next=%2Fbusinesses, en) is /en/sign-in 0ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/sign-in, error=link&next=%2F%2Fevil.example, en) is /en/sign-in?error=link 0ms
+ ✓ src/i18n/switch-href.test.ts > switchHref > (/sign-in, next=%2F%2Fevil.example&error=link&keepDraft=1, he) is /sign-in?error=link&keepDraft=1 0ms
+ Test Files  4 passed (4)
+      Tests  355 passed (355)

@@ -177,12 +177,10 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   baseline's handoff chats do (T108). From T315: on WhatsApp a tool note stops a promised phone call (judged 3/3); the
   playground's handoff has no note yet
 
-- **Phase 2 security pass** `security` · *(1) before the pilot, or whoever next touches `sources/router.py`; (2) done in T315 (WhatsApp turns run in the worker); (3) with T043*
+- **Phase 2 security pass** `security` · *(1) done in T051; (2) done in T315 (WhatsApp turns run in the worker); (3) with T043*
 
-  The whole-phase review on 2026-12-10 over 0007116f..21e36924 (no blocker, no major). (1) minor: uploading the same bytes again
-  skips the daily cap (`sources/router.py:304`), but when that source is failed or stalled it calls `queue_again`, a new paid
-  reading: refuse over the daily cap first, as the website route does (`router.py:451`), with a test (at the cap, the same bytes
-  of a failed source get 429 and no job). (2) Interview turns share the receptionist's turn pool (`core/turns.py:33`): the T316
+  The whole-phase review on 2026-12-10 over 0007116f..21e36924 (no blocker, no major). (1) ~~the same bytes of a failed or
+  stalled source skip the daily cap~~ (fixed by T051). (2) Interview turns share the receptionist's turn pool (`core/turns.py:33`): the T316
   brief counts them when it takes in "Phase 1 security pass, chat (2)". (3) `proposals_insert_job` does not limit `kind`; add
   `kind not in ('preferences','location')` when T043 lands.
 
@@ -307,7 +305,25 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   Model calls the SDK retried after a dropped connection write no `llm_calls` row, so T323's platform cap undercounts by
   them; reconcile its sums with the Console before the pilot (the same gap as in T080's entry).
 
+- **T051** `ui` · *when the Brain's details, review or publish screens are next touched*
+
+  A 413 `request_too_large` or 429 `rate_limited` (with `Retry-After`) shows those screens' generic error; give them words
+  (only the create form has its own line).
+
+- **T051** `security` · *if the Data API is ever turned on*
+
+  The cap of 10 businesses per account lives only in `POST /v1/businesses`: `authenticated` keeps INSERT on `businesses` and
+  `business_members` (policy `created_by = auth.uid()`), so with the Data API on a user could insert past it. Enforce it in
+  the database or drop the direct grant; index `businesses.created_by` with it (T051 review S1).
+
 ## Before the pilot
+
+- **T051 limits, what is left** `security` · *before a second API process, or public sign-up*
+
+  (1) The Brain-write and publish counters live in the API process's memory (owner Q2): N processes allow N times the limit
+  and a restart forgets; move them to Postgres or the edge before a second API process. (2) Per-account spend (owner Q3,
+  T323 Q4): an account's 10 businesses can add 10 × `LLM_PLATFORM_PER_BUSINESS_CEILING_USD` to the platform sum.
+  (3) Rate limits on the other write routes (chat, setup, simulation, inbox, billing) before public sign-up.
 
 - **Receptionist suggestions, decided limits** `ui` · *if the owner asks for undo after "שמירת ההחלטות", or for per-field rows*
 
@@ -335,11 +351,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   disconnecting one revokes the project's grant and the other shows "reconnect" (ADR-034 decision 10), say so on the
   card; (5) Google's app verification and Production publishing before real owners (T406).
 
-- **Request limits** `security`
-
-  A request-body cap before JSON parsing (for example 256 KB), a cap on the error `details`, and rate limits on Brain
-  writes and publish: one 30 MB request stalled the process for 7 s (T102 S4)
-
 - **T025** `security`
 
   Database role guard and queue cleanups (merged with T055 and T056, 2026-11-29). **From T025:** rename
@@ -355,21 +366,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   names its catalog objects with `pg_catalog.`; both paths tested together; before M4. **From T056:** Refusal
   log line names both refusal kinds (T044 review S4): the log line in `modules/identity/service.py` says
   "database login can bypass RLS" for a role-switch refusal too; operator-facing English only
-
-- **T038** `security` `ui`
-
-  Web proxy hardening (merged with T054, 2026-11-29). **From T038:** App-wide framing protection (T028
-  security note): `Content-Security-Policy: frame-ancestors 'none'` (and `X-Frame-Options: DENY`) on every web
-  response, so the sign-in page cannot be framed; tested on the proxy's rewrite, `next`, redirect and
-  early-return responses. **From T054:** Web: dot segments are a second spelling (T024): `/en/%2e%2e/sign-in`,
-  `/he/%2e%2e/sign-in` and `/%2e%2e/sign-in` give 200 Hebrew sign-in with no redirect, while
-  `/en/x/../sign-in` gives 200 English; decide a redirect or the localized 404 for a decoded path with a
-  `.`/`..` segment, with its own source reading of Next and next-intl, together with T028's "path checks use
-  the decoded form" rule (also `/%65n/...`, and the raw-path 404 locale for `/%65n/sign-in%20` and
-  `/EN/sign-in%20`, T024 security note 1); evidence in `tasks/evidence/T024/curl-*.txt` **From T031 (verifier
-  N1):** the language-switch link keeps a hostile `?next=` in its own href (the next page re-checks it and
-  lands on `/account`, T028 behaviour, not a redirect); decide whether the switcher carries only a safe
-  `next`.
 
 - **T041** `security`
 
@@ -425,14 +421,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   Before hosting Google sign-in: the Google app moved to production with brand verification, the hosted Auth
   callback registered with Google, an allow-list entry for the web's `/auth/google`
 
-- **T051** `security` · ***blocking* before public sign-up** (owner, T323 Q4, 2026-12-16)
-
-  Limit business creation per user (T008 Security S5): `POST /v1/businesses` has no per-user cap or rate
-  limit, so one account can create unbounded workspaces; decide a cap (for example 10) or a rate limit, before
-  M4; from T072 (S-4): the web create action can be called in a loop. From T323: every per-business cap applies once per
-  business, so one account with many businesses can still reach the platform cap and stop everyone (each business adds
-  at most `LLM_PLATFORM_PER_BUSINESS_CEILING_USD` to it).
-
 - **T069** `security`
 
   Ambiguous commit on a 503 (from T036 security S6): a deadline during COMMIT answers 503 while the server may
@@ -485,11 +473,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   - Rate-limit `/health`, or keep its database check off the public edge.
   - A transaction-mode pooler (hosted Supavisor) would bypass the once-per-connection role guard (T044 review S3):
     record it in ADR-017's residuals when a hosted pooler is introduced.
-
-- **Storage refuses an upload** `security`
-
-  When Storage and the database disagree about membership, an upload on the sources step (or tab) ends in an unhandled
-  500 (`StorageRefused` in `apps/api/.../sources/router.py`, `_read`); answer it as a refusal the screen already shows (T223 verifier)
 
 - **T233** `ui` · *when the owner decides the Hebrew (O4), or the setup screen's scroll is next touched*
 

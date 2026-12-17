@@ -2,10 +2,15 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 
 from aibos_api.core.errors import ErrorEnvelope
-from aibos_api.core.openapi import BUSINESS_RESPONSES, ROLE_RESPONSES
+from aibos_api.core.openapi import (
+    BUSINESS_RESPONSES,
+    RATE_LIMIT_RESPONSES,
+    ROLE_RESPONSES,
+)
+from aibos_api.modules.identity.limits import publish_limit
 from aibos_api.modules.identity.service import UserSessionDep
 from aibos_api.modules.snapshots import service
 from aibos_api.modules.snapshots.gates import SimulationReader, WhatsappReader
@@ -66,9 +71,11 @@ async def get_publish_view(
 
 @router.post(
     "",
+    dependencies=[Depends(publish_limit)],
     responses={
         **BUSINESS_RESPONSES,
         **ROLE_RESPONSES,
+        **RATE_LIMIT_RESPONSES,
         409: {
             "model": ErrorEnvelope,
             "description": (
@@ -92,7 +99,11 @@ async def publish_snapshot(
     )
 
 
-@router.post("/rollback", responses={**BUSINESS_RESPONSES, **ROLE_RESPONSES})
+@router.post(
+    "/rollback",
+    dependencies=[Depends(publish_limit)],
+    responses={**BUSINESS_RESPONSES, **ROLE_RESPONSES, **RATE_LIMIT_RESPONSES},
+)
 async def rollback_snapshot(
     business_id: UUID, body: RollbackRequest, session: UserSessionDep
 ) -> RollbackResult:

@@ -1,0 +1,24 @@
+# AC7 rows, after (this branch)
+/%65n/sign-in%20 | HTTP/1.1 404 Not Found | lang="en" dir="ltr" | h1=Page not found | 
+/EN/sign-in%20 | HTTP/1.1 404 Not Found | lang="en" dir="ltr" | h1=Page not found | 
+/En/%ZZ | HTTP/1.1 404 Not Found | lang="en" dir="ltr" | h1=Page not found | 
+/%65n/sign-in | HTTP/1.1 200 OK | lang="en" dir="ltr" | h1=Sign in to your account | 
+/EN/sign-in | HTTP/1.1 307 Temporary Redirect | | h1= | location: /en/sign-in
+/en/%2e%2e/sign-in | HTTP/1.1 200 OK | lang="he" dir="rtl" | h1=התחברות לחשבון | 
+/he/%2e%2e/sign-in | HTTP/1.1 200 OK | lang="he" dir="rtl" | h1=התחברות לחשבון | 
+/%2e%2e/sign-in | HTTP/1.1 200 OK | lang="he" dir="rtl" | h1=התחברות לחשבון | 
+/en/.%2E/sign-in | HTTP/1.1 200 OK | lang="he" dir="rtl" | h1=התחברות לחשבון | 
+/en/x/../sign-in | HTTP/1.1 200 OK | lang="en" dir="ltr" | h1=Sign in to your account | 
+/sign-in | HTTP/1.1 200 OK | lang="he" dir="rtl" | h1=התחברות לחשבון | 
+/en/sign-in | HTTP/1.1 200 OK | lang="en" dir="ltr" | h1=Sign in to your account | 
+/en/sign-in%20 | HTTP/1.1 404 Not Found | lang="en" dir="ltr" | h1=Page not found | 
+/en/sign-in%E2%80%A8 | HTTP/1.1 404 Not Found | lang="en" dir="ltr" | h1=Page not found | 
+/%ZZ | HTTP/1.1 404 Not Found | lang="he" dir="rtl" | h1=הדף לא נמצא | 
+/nothing | HTTP/1.1 404 Not Found | lang="he" dir="rtl" | h1=הדף לא נמצא | 
+/en/nothing | HTTP/1.1 404 Not Found | lang="en" dir="ltr" | h1=Page not found | 
+/robots.txt | HTTP/1.1 404 Not Found | lang="he" dir="rtl" | h1=הדף לא נמצא | 
+/en/x.json | HTTP/1.1 404 Not Found | lang="en" dir="ltr" | h1=Page not found | 
+/EN/x.json | HTTP/1.1 404 Not Found | lang="en" dir="ltr" | h1=Page not found | 
+/%65n/x.json | HTTP/1.1 404 Not Found | lang="en" dir="ltr" | h1=Page not found | 
+/en//sign-in | HTTP/1.1 308 Permanent Redirect | | h1= | location: /en/sign-in
+/en/sign-in/ | HTTP/1.1 308 Permanent Redirect | | h1= | location: /en/sign-in

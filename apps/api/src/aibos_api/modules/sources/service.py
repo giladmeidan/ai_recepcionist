@@ -308,12 +308,17 @@ async def business_time_zone(session: AsyncSession, business_id: uuid.UUID) -> s
 
 
 async def refuse_over_the_daily_cap(
-    session: AsyncSession, business_id: uuid.UUID, now: datetime
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    now: datetime,
+    *,
+    own: int = 0,
 ) -> None:
     """429 `upload_limit` when the business already queued `DAILY_UPLOAD_CAP` readings
     on the current day of its own time zone: sources added and sources queued again
     (a failed website queued again is a reading like a new one: T207 S5). `now` is the
-    app's injected clock."""
+    app's injected clock. `own` is the readings this very request has already written
+    (its `queued_again` event), which are not counted against it."""
     zone = ZoneInfo(
         (
             await session.execute(
@@ -340,7 +345,7 @@ async def refuse_over_the_daily_cap(
             },
         )
     ).scalar_one()
-    if added >= DAILY_UPLOAD_CAP:
+    if added - own >= DAILY_UPLOAD_CAP:
         raise AppError(
             ErrorCode.UPLOAD_LIMIT,
             429,

@@ -1,4 +1,4 @@
-import { localeFromPathname, type AppLocale } from "./i18n/locale";
+import { type AppLocale } from "./i18n/locale";
 import { routing } from "./i18n/routing";
 
 // next-intl's internal request header; `global-not-found.tsx` reads the locale from it and the
@@ -13,6 +13,22 @@ const STATIC_FILE =
 
 export function isStaticFilePath(pathname: string): boolean {
   return STATIC_FILE.test(pathname);
+}
+
+// The language of the proxy's own 404s, read from the raw path the way next-intl reads it for a page:
+// the first segment decoded with `decodeURI` and compared without regard to case, so `/%65n/...` and
+// `/EN/...` are English. Only that segment is decoded: a path that cannot be decoded elsewhere
+// (`/En/%ZZ`) still has its language. `/en%2Fx` (`%2F` stays encoded), `/%2565n` and `/eng` are Hebrew.
+// `localeFromPathname` (global-error, no decoding) is a different, stricter reader on purpose.
+export function localeFromRawPath(pathname: string): AppLocale {
+  const first = pathname.split("/")[1] ?? "";
+  let decoded: string;
+  try {
+    decoded = decodeURI(first).toLowerCase();
+  } catch {
+    return routing.defaultLocale;
+  }
+  return routing.locales.find((locale) => locale === decoded) ?? routing.defaultLocale;
 }
 
 function hasLocalePrefix(pathname: string): boolean {
@@ -60,13 +76,15 @@ function isMalformed(pathname: string): boolean {
 //   home page).
 // Repeated slashes and backslashes are not handled here: Next answers them with a 308 to the
 // collapsed path before the proxy runs (T024 measured this on 16.4.6; re-measure on an upgrade).
+// The language of the 404 is `localeFromRawPath`'s (T038); the target keeps the raw path under the
+// canonical `/he/` or `/en/` prefix (`/%65n/sign-in%20` becomes `/en/%2565n/sign-in%2520`).
 // Returns null for any other path. The result always starts with `/he/` or `/en/`: a rewrite target
 // that began with `//` or a scheme would make Next fetch from another host.
 export function malformedPathRewrite(
   pathname: string,
 ): { locale: AppLocale; pathname: string } | null {
   if (!isMalformed(pathname)) return null;
-  const locale = localeFromPathname(pathname);
+  const locale = localeFromRawPath(pathname);
   const prefixed = hasLocalePrefix(pathname) ? pathname : `/${locale}${pathname}`;
   return { locale, pathname: prefixed.replaceAll("%", "%25") };
 }

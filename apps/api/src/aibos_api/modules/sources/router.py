@@ -118,7 +118,8 @@ _UPLOAD: dict[int | str, dict[str, Any]] = {
         "description": (
             "upload_in_progress (another upload of this business is being read; "
             "`Retry-After`) or upload_limit (50 new documents a day, in the "
-            "business's time zone)."
+            "business's time zone; the same bytes of a failed or stalled source count "
+            "like a new one when they queue it again)."
         ),
     },
     415: {
@@ -333,10 +334,15 @@ async def _read(
                 "Authentication is required.",
                 headers={"WWW-Authenticate": "Bearer"},
             ) from None
-        # The role was checked above, so Storage's policy disagreeing is a bug or a
-        # race, never a normal answer: it is a 500, and the log says where.
+        # The role was checked above, so Storage's policy disagreeing is a race (the
+        # role was lost since) or a gap between the two policies: the caller may not
+        # upload this, and a retry cannot fix it, so it is 403 (T051), never a 500 or
+        # a 503 "try again". Nothing was stored (the put failed), the slot is given
+        # back by the dependency, and the log says where.
         _log.error("storage refused an upload the role check allowed")
-        raise
+        raise AppError(
+            ErrorCode.FORBIDDEN, 403, "Your role does not allow this action."
+        ) from None
     return ReadUpload(source_id, clean, len(data), sha256, document, None)
 
 
@@ -364,6 +370,18 @@ async def upload_source_file(
         source, queued = await service.queue_again(
             session, business_id, upload.existing.id
         )
+        if queued:
+            # Queueing a failed or stalled source again is a reading like a new one (it
+            # counts in the daily cap, as on the website route). The cap is asked in
+            # this transaction after the update that decides whether this request
+            # queued it, so a source that failed since the upload was read is counted
+            # too (T051 S2); the refusal rolls the update and its event back, and the
+            # event of this very request is not counted against it. A duplicate that is
+            # queued or done adds nothing and stays 200 at the cap.
+            clock: Callable[[], datetime] = request.app.state.clock
+            await service.refuse_over_the_daily_cap(
+                session, business_id, clock(), own=1
+            )
         created = False
     else:
         assert upload.document is not None
