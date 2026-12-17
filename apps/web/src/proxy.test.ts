@@ -146,6 +146,45 @@ describe("proxy function", () => {
     expect(intl).not.toHaveBeenCalled();
   });
 
+  // T038: the language follows next-intl: the first segment decoded, compared without regard to case.
+  it.each([
+    ["/EN/x.json", "en"],
+    ["/%65n/x.json", "en"],
+    ["/%65N/x.json", "en"],
+    ["/HE/x.json", "he"],
+    ["/x.json", "he"],
+    ["/%2565n/x.json", "he"],
+  ])("answers the static-file path %s in %s", async (path, locale) => {
+    const response = await proxy(request(path));
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+    expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe(locale);
+    expect(intl).not.toHaveBeenCalled();
+  });
+
+  // T038 (T024's dot segments, pinned): `request.nextUrl` is built with the WHATWG URL parser, which
+  // resolves `.`, `..`, `%2e` and `%2E` before the proxy runs. The request next-intl receives has the
+  // resolved path, so no spelling reaches it with a dot segment, and `..` removes `en` (`/sign-in` is
+  // Hebrew). This pins the URL parser and `NextRequest` as this test builds them, and that the proxy
+  // passes the request on unchanged; it does not exercise Next's server path. That one is covered by the
+  // curl evidence of T038 (`tasks/evidence/T038/curl-ac7-after.txt`): re-run it on a Next upgrade.
+  it.each([
+    ["/en/%2e%2e/sign-in", "/sign-in"],
+    ["/he/%2e%2e/sign-in", "/sign-in"],
+    ["/%2e%2e/sign-in", "/sign-in"],
+    ["/en/.%2E/sign-in", "/sign-in"],
+    ["/en/x/../sign-in", "/en/sign-in"],
+    ["/en/x/%2e%2e/sign-in", "/en/sign-in"],
+    ["/en/%2e/sign-in", "/en/sign-in"],
+  ])("hands next-intl the resolved path for %s", async (path, resolved) => {
+    const req = request(path);
+    await proxy(req);
+    expect(intl).toHaveBeenCalledTimes(1);
+    const received = intl.mock.calls[0]![0] as NextRequest;
+    expect(received.nextUrl.pathname).toBe(resolved);
+    expect(decodeURI(received.nextUrl.pathname).split("/")).not.toContain("..");
+    expect(decodeURI(received.nextUrl.pathname).split("/")).not.toContain(".");
+  });
+
   it("overwrites a locale header the client sent, so the URL picks the language", async () => {
     const req = new NextRequest("http://127.0.0.1:3000/robots.txt", {
       headers: { "x-next-intl-locale": "en" },

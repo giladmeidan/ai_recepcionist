@@ -12,7 +12,7 @@ import { switchHref } from "../i18n/switch-href";
 
 // A link to the same page in the other locale. It names the target language in that language
 // (`lang`), so a screen reader pronounces it correctly. The href is built with getPathname, so
-// the link to Hebrew is `/`, not `/he`. The query string is kept. `onNavigate` runs only when Next
+// the link to Hebrew is `/`, not `/he`. The query string is kept, except an unsafe `next` (T038: see `switchHref`). `onNavigate` runs only when Next
 // navigates on the client (not for a cmd-click that opens a tab): the create form then keeps what was
 // typed for the same form in the other language. On any other page nothing is registered and it does
 // nothing.

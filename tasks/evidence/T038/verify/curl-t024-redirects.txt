@@ -1,0 +1,40 @@
+# T024 redirect-followed rows (13): first hop + final
+## //en
+first: HTTP/1.1 308 Permanent Redirect location: /en 
+final: 200 http://127.0.0.1:38417/en lang="en" dir="ltr"
+## /en//sign-in
+first: HTTP/1.1 308 Permanent Redirect location: /en/sign-in 
+final: 200 http://127.0.0.1:38417/en/sign-in lang="en" dir="ltr"
+## /en/sign-in//
+first: HTTP/1.1 308 Permanent Redirect location: /en/sign-in/ 
+final: 200 http://127.0.0.1:38417/en/sign-in lang="en" dir="ltr"
+## /en//
+first: HTTP/1.1 308 Permanent Redirect location: /en/ 
+final: 200 http://127.0.0.1:38417/en lang="en" dir="ltr"
+## //
+first: HTTP/1.1 308 Permanent Redirect location: / 
+final: 200 http://127.0.0.1:38417/ lang="he" dir="rtl"
+## ///
+first: HTTP/1.1 308 Permanent Redirect location: / 
+final: 200 http://127.0.0.1:38417/ lang="he" dir="rtl"
+## //sign-in
+first: HTTP/1.1 308 Permanent Redirect location: /sign-in 
+final: 200 http://127.0.0.1:38417/sign-in lang="he" dir="rtl"
+## /he//sign-in
+first: HTTP/1.1 308 Permanent Redirect location: /he/sign-in 
+final: 200 http://127.0.0.1:38417/sign-in lang="he" dir="rtl"
+## //evil.example
+first: HTTP/1.1 308 Permanent Redirect location: /evil.example 
+final: 404 http://127.0.0.1:38417/evil.example lang="he" dir="rtl"
+## //%20
+first: HTTP/1.1 308 Permanent Redirect location: /%20 
+final: 404 http://127.0.0.1:38417/%20 lang="he" dir="rtl"
+## /en//%20
+first: HTTP/1.1 308 Permanent Redirect location: /en/%20 
+final: 404 http://127.0.0.1:38417/en/%20 lang="en" dir="ltr"
+## /\evil.example
+first: HTTP/1.1 308 Permanent Redirect location: /evil.example 
+final: 404 http://127.0.0.1:38417/evil.example lang="he" dir="rtl"
+## /en/\sign-in
+first: HTTP/1.1 308 Permanent Redirect location: /en/sign-in 
+final: 200 http://127.0.0.1:38417/en/sign-in lang="en" dir="ltr"

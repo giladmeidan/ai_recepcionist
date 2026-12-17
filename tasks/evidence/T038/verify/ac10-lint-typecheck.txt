@@ -1,0 +1,11 @@
+lint=0
+Checking formatting...
+All matched files use Prettier code style!
+prettier=0
+packages/ui typecheck: Done
+apps/web typecheck$ NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit
+apps/web typecheck: Generating route types...
+apps/web typecheck: ✓ Types generated successfully
+apps/web typecheck: Done
+typecheck=0
+tsc-e2e=0

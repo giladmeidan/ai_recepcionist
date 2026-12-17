@@ -1,0 +1,13 @@
+apps/web test: 
+apps/web test: 
+apps/web test:  Test Files  169 passed (169)
+apps/web test:       Tests  4900 passed (4900)
+apps/web test:    Start at  14:53:34
+apps/web test:    Duration  16.73s (import 47%, tests 44%, transform 7%, worker 2%)
+apps/web test: 
+apps/web test:      Import  521 modules were evaluated 2111 times · 14.76s total, 47% of tracked time
+apps/web test:              ~2.94s faster with isolate: false — shared modules are evaluated once per worker instead of once per file
+apps/web test:              learn more: https://vitest.dev/guide/improving-performance#test-isolation
+apps/web test: 
+apps/web test: Done
+exit=0

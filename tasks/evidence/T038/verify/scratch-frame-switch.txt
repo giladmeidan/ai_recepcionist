@@ -1,0 +1,15 @@
+FRAME /sign-in from http://127.0.0.1:40931: frame.url=chrome-error://chromewebdata/ h1count=1 inputs=0
+FRAME /en/sign-in from http://127.0.0.1:40931: frame.url=chrome-error://chromewebdata/ h1count=1 inputs=0
+FRAME /sign-up from http://127.0.0.1:40931: frame.url=chrome-error://chromewebdata/ h1count=1 inputs=0
+SWITCH /sign-in?next=//evil.example | lang=he | hrefs=["/en/sign-in"]
+SWITCH /sign-up?next=//evil.example | lang=he | hrefs=["/en/sign-up"]
+SWITCH /sign-in?next=/businesses | lang=he | hrefs=["/en/sign-in?next=%2Fbusinesses"]
+SWITCH /sign-up?next=/businesses | lang=he | hrefs=["/en/sign-up?next=%2Fbusinesses"]
+SWITCH /en/sign-in?next=//evil.example | lang=en | hrefs=["/sign-in"]
+SWITCH /en/sign-up?next=//evil.example | lang=en | hrefs=["/sign-up","/sign-up"]
+SWITCH /en/sign-in?next=/businesses | lang=en | hrefs=["/sign-in?next=%2Fbusinesses"]
+SWITCH /en/sign-up?next=/businesses | lang=en | hrefs=["/sign-up?next=%2Fbusinesses"]
+SWITCH /sign-in?next=https://evil.example&error=link | lang=he | hrefs=["/en/sign-in?error=link"]
+SWITCH /sign-in?next=/a&next=/b | lang=he | hrefs=["/en/sign-in"]
+SWITCH /sign-in?next=/%5Cevil | lang=he | hrefs=["/en/sign-in"]
+SWITCH /sign-in?error=link&next=//evil.example&keepDraft=1 | lang=he | hrefs=["/en/sign-in?error=link&keepDraft=1"]
