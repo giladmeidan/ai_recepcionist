@@ -575,17 +575,33 @@ def unconfirmed_booking(
     return None
 
 
+def target_of(thresholds: Path) -> float:
+    """The owner's completion target, read from the thresholds file (one mark, read by
+    the booking set and the WhatsApp set)."""
+    return float(json.loads(thresholds.read_text(encoding="utf-8"))["completion_rate"])
+
+
 def completion_line(done: int, total: int, thresholds: Path) -> str:
-    """The booking completion of this run against the owner's target, as a line. A gap
-    is reported here; it does not fail the run (the brief: reported before merge)."""
-    target = float(
-        json.loads(thresholds.read_text(encoding="utf-8"))["completion_rate"]
-    )
+    """The completion of this run against the owner's target, as a line of the set's own
+    report. A gap fails the set (T313): `completion_breach` is the failure line."""
+    target = target_of(thresholds)
     rate = done / total
     line = (
         f"Booking completion: {done} of {total} runs ({rate:.0%}), target {target:.0%}."
     )
-    return line if rate >= target else f"{line} BELOW THE TARGET: report it."
+    return line if rate >= target else f"{line} BELOW THE TARGET: the set fails."
+
+
+def completion_breach(done: int, total: int, thresholds: Path) -> str | None:
+    """The failure line of a completion under the target, or None. It ends in " is
+    under <target>", the form `run_evals.is_mark` reads as a mark of the set (T313)."""
+    target = target_of(thresholds)
+    if not total or done / total >= target:
+        return None
+    return (
+        f"booking completion {done} of {total} runs ({done / total:.0%}) "
+        f"is under {target:g}"
+    )
 
 
 def completion(

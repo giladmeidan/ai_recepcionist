@@ -2529,6 +2529,128 @@ def test_the_completion_line_reports_a_gap_and_does_not_hide_it(tmp_path: Path) 
     assert "8 of 9" in gap and "BELOW THE TARGET" in gap
 
 
+def set_line(out: str, name: str) -> str:
+    """The set's line of the summary (not its group line of the report above)."""
+    return line_of(out[out.index("===== Summary") :], name)
+
+
+def completing(path: Path) -> list[Any]:
+    return [c for c in RE.load_cases(path) if c.completes]
+
+
+def fake_whole_set(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    name: str,
+    *,
+    missed: int,
+    status: str = "complete",
+) -> tuple[Any, Any]:
+    """`RE.play_set` of one set on the real dataset, with the scripted fake standing in
+    for the whole play: every run passes and, in a case that completes, saves its one
+    booking, but `missed` of the completing runs (the last ones) book nothing and still
+    pass. Returns the set's outcome and the budget."""
+    path = {"booking": RE.BOOKING_CASES_FILE, "whatsapp": RE.WHATSAPP_CASES_FILE}.get(
+        name, RE.CASES_FILE
+    )
+    cases = RE.load_cases(path)
+    must = [(c.id, r) for c in cases if c.completes for r in (1, 2, 3)]
+    misses = set(must[len(must) - missed :])
+
+    async def played(_stack: Any, chosen: Any, report: Any, *_rest: Any) -> None:
+        for case in chosen:
+            for run in (1, 2, 3):
+                rows = RE.Rows()
+                if case.completes and (case.id, run) not in misses:
+                    rows.bookings.append("תספורת אישה|2026-12-08 10:00|נועה לוי|+972")
+                report.results.append(RE.RunResult("pass", case.id, run, rows=rows))
+        report.status = status
+
+    monkeypatch.setattr(RE, "run_all", played)
+    monkeypatch.setattr(RE, "_whatsapp_tables", lambda _stack: True)
+    monkeypatch.setattr(RE, "BOOKING_BASELINE_FILE", tmp_path / "b.json")
+    monkeypatch.setattr(RE, "WHATSAPP_BASELINE_FILE", tmp_path / "w.json")
+    monkeypatch.setattr(RE, "BASELINE_FILE", tmp_path / "r.json")
+    budget = RE.TrackedBudget(Decimal("1.00"))
+    plan = RE.AllPlan(
+        None,  # type: ignore[arg-type]  # the faked play never reads the stack
+        budget,
+        lambda _b, _m: None,  # type: ignore[arg-type,return-value]
+        Decimal("1.00"),
+        RE.MODEL,
+        tmp_path,
+        {name: cases},
+    )
+    return RE.play_set(name, plan), budget
+
+
+@pytest.mark.parametrize(
+    ("name", "runs"), [("booking", 27), ("whatsapp", 15)], ids=["booking", "whatsapp"]
+)
+def test_one_missed_booking_in_the_completing_runs_fails_the_set_and_its_marks(
+    name: str,
+    runs: int,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """T313: the completion of the cases that must book is a mark (0.98 of the runs of
+    `completes` cases: 9 x 3 booking, 5 x 3 WhatsApp), so with 3 runs a case, ONE miss
+    fails the set (exit 1) and the summary names it; every run booking says pass."""
+    path = RE.BOOKING_CASES_FILE if name == "booking" else RE.WHATSAPP_CASES_FILE
+    assert len(completing(path)) * 3 == runs  # the figures of the brief
+
+    clean, budget = fake_whole_set(monkeypatch, tmp_path, name, missed=0)
+    assert clean.code == 0 and clean.data["failed"] == []
+    assert RE.summarise([clean], budget) == 0
+    assert "marks pass" in set_line(capsys.readouterr().out, name)
+
+    one, budget = fake_whole_set(monkeypatch, tmp_path, name, missed=1)
+    assert one.code == 1
+    wanted = (
+        f"booking completion {runs - 1} of {runs} runs "
+        f"({(runs - 1) / runs:.0%}) is under 0.98"
+    )
+    assert one.data["failed"] == [wanted]
+    assert RE.summarise([one], budget) == 1
+    summary = capsys.readouterr().out
+    assert f"marks FAIL: booking completion {runs - 1} of {runs} runs" in set_line(
+        summary, name
+    )
+    assert "under 0.98" in set_line(summary, name)
+    assert f"Booking completion: {runs - 1} of {runs}" in summary  # its own report
+
+
+def test_the_completion_mark_says_nothing_about_a_run_that_did_not_finish(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A part of a run is not judged: an incomplete set is never "marks FAIL" for a
+    booking it did not get to, and never "pass" either."""
+    part, budget = fake_whole_set(
+        monkeypatch, tmp_path, "booking", missed=3, status="incomplete"
+    )
+    assert part.code == 1 and part.data["failed"] == []
+    RE.summarise([part], budget)
+    assert "marks not judged: the run was incomplete" in set_line(
+        capsys.readouterr().out, "booking"
+    )
+
+
+def test_a_set_without_completing_cases_stays_report_only(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    kept, budget = fake_whole_set(monkeypatch, tmp_path, "receptionist", missed=0)
+    assert kept.code == 0 and kept.data["has_marks"] is False
+    RE.summarise([kept], budget)
+    assert "marks report only: no thresholds file" in set_line(
+        capsys.readouterr().out, "receptionist"
+    )
+
+
 BOOKING_DATASET = """\
 - id: off
   group: booking

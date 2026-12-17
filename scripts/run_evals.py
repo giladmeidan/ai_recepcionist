@@ -1793,6 +1793,18 @@ def play_receptionist(
     lines = list(result.failed) + [x.strip() for x in compared if "SAFETY DROP" in x]
     for line in lines[len(result.failed) :]:
         say(f"FAILED: {line}")
+    # T313: the completion of the cases that must book is a mark of the set (booking and
+    # WhatsApp; the receptionist's cases complete nothing, so it has none). Read off a
+    # whole run only: a part of a run says nothing.
+    done, total = booking_evals.completion(final_runs(report.results), chosen)
+    breach = (
+        booking_evals.completion_breach(done, total, BOOKING_THRESHOLDS_FILE)
+        if report.status == "complete"
+        else None
+    )
+    if breach is not None:
+        lines.append(breach)
+        say(f"FAILED: {breach}")
     failed = report.status != "complete" or bool(lines)
     if outcome is not None:
         outcome.update(
@@ -1802,7 +1814,7 @@ def play_receptionist(
             compared=compared,
             cost=report.real + report.assumed,
             status=report.status,
-            has_marks=False,
+            has_marks=total > 0,
             prompt_version=report.prompt_version,
         )
     if write_new_baseline:
