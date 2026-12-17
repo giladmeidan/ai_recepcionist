@@ -28,10 +28,9 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 
 ## In flight
 
-- Pre-pilot lane (owner, 2026-12-17), three task sessions: T038 merged (#168: framing headers on every web response from
-  `next.config.ts`, Next's own 308s excepted, their targets have them); T051 (request limits, 10 businesses per account, no
-  migration) and T321 (block a contact; holds the migration slot) building. T459's review fixes (32b81682) are still on
-  `task/T459-billing-page-redesign`, not merged, no PR: ask the owner whether that session still owns it.
+- Pre-pilot lane (owner, 2026-12-17): T038 merged (#168, framing headers from `next.config.ts`); T051 (request limits, 10
+  businesses an account) and T321 (block a contact; the migration slot) building. T459's review fixes (32b81682) sit
+  unmerged on `task/T459-billing-page-redesign`, no PR: ask the owner whether that session still owns it.
 - The local database has every migration on `main`, T318's included (applied in T318's merge window, 2026-12-17). A `make start`
   was running from the main checkout on an older `main`: pull `main` and restart it before trying T318 or T309.
 - The local demo salon's draft holds T303's verifier edits (a test service, a removed FAQ, Friday to 14:00, men's haircut 85,
