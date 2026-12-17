@@ -20,5 +20,11 @@ paths:
 - Tell a customer an action succeeded only after the external system confirmed it.
 - Anything about time takes an injected clock and an explicit IANA time zone. Never server local time.
 - Long work goes to the job queue; request handlers stay fast. Jobs are idempotent.
+- Request limits (T051): a body over `REQUEST_BODY_MAX_BYTES` is refused by `core/body_limit.py` before anything reads it, so a new
+  route that takes a larger body must cap its own while reading and be added to `EXEMPT` there (the route-table test fails an
+  uncapped one). A route that writes the Brain or publishes takes the per-account limit as a ROUTE dependency
+  (`identity/limits.py`), after sign-in and before the user transaction, keyed by the verified user id, never a business id. The
+  counters are in this process's memory, so a second API process needs them moved first. An error's `details` are cut by
+  `core/errors.py`: never put a caller's text in one without it.
 - Changing a route or schema means regenerating `packages/api-contracts` (`make contracts`) in the same change.
 - Third-party API shapes: read `docs/references/` or the official docs. Do not write them from memory.

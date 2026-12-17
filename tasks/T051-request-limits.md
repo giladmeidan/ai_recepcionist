@@ -138,6 +138,20 @@ Needed: yes (`security`; Q1–Q5) · Given on: 2026-12-17, via the orchestrator:
 - Open: the test for "a 1 MB TXT upload (201)" and "webhook a signed 1 MB body" (criterion 2) is not written yet; the exemption itself is
   unit-tested over raw ASGI at 3 x the cap.
 
+**Steps 4-6 (second builder).**
+- Step 4: `createBusiness` gives `{status:"limit"}` only for 409 `business_limit_reached`; the action shows `errorLimit` in the form slot, typed values
+  kept (he/en as approved, Q4); `REFUSAL_OF` has the three new codes; vitest in six files; e2e `business-limit.spec.ts` (Hebrew and `/en`; `giveBusinesses`
+  in `support/admin-sql.ts` inserts by `created_by`). Contracts were regenerated here: the exhaustive `REFUSAL_OF` needs the new codes to compile.
+- Step 5: for a same-bytes duplicate whose status (read again in the write transaction) is `failed` or `stalled`, the daily cap is asked before
+  `queue_again` (429 `upload_limit`, no job, no event); other duplicates stay 200. `StorageRefused` with an unexpired token is 403 `forbidden` (log kept,
+  slot freed by the dependency, expired still 401). 7 new tests in `test_sources_routes.py`; the old "stays 500" half of the token test now asserts 403.
+- Deviation (criterion 2): "the upload takes a 1 MB TXT (201)" cannot hold (text over 60,000 characters is 422 `file_too_long`). The 201 test pads a real
+  DOCX with one unreferenced 1 MB part (parse checked here); a 1 MB TXT is asserted 422 `file_too_long`, not 413. The signed 1 MB webhook body is a unit test.
+- Step 6: `make contracts`, `make contract-check` in sync; docs in `docs/security/README.md` (with the in-memory residual), `.claude/rules/api.md`,
+  `docs/process/gotchas.md`. The BEFORE_PILOT entries for Q2/Q3 are not written (not my file): the orchestrator's.
+- Ran (Node 22, no Docker): `make build` (next build, ok), eslint, prettier, tsc (web, e2e), vitest (4844 passed), ruff, mypy (PY_PATHS, tests/integration), `make imports`, api pytest
+  subset (203 passed). Not run: integration (new tests only collected), e2e, tenant-isolation, `make verify`: CI is their first run.
+
 ---
 
 ## Review — one round
