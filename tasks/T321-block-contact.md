@@ -122,6 +122,11 @@ Needed: tagged `schema` and `security`; Q1 changes the agreed S3 wording and Q2�
 - **Ran (no Docker):** `pnpm install`; web `vitest run` 169 files, 4880 passed; `pnpm run typecheck` (web), `tsc` on `tests/e2e`, `eslint --max-warnings 0 .`, `prettier --check .`, `next build`: green; `ruff` on the touched Python. Screenshots of the static markup in headless Chrome (1440, 375; scratchpad) only.
 - **Not run:** `make e2e` (the new spec has never run: CI only), `make verify`. **New `en`:** all strings of `Conversations.block.*`, `list.blocked`, `list.emptyBlockedTitle`, `delivery.contactBlockedAtSend`, `refusal.contactBlocked`, `refusal.blockForbidden`, and the two `refusal.contactBlocked` copies. **Hebrew beyond the drafts (for the owner):** only the two pending labels "חוסמים…" (block) and "מבטלים…" (unblock); "בלי סיבה" is the draft's.
 
+### Step 3 fix and Step 5 — the isolation walk, the docs (builder, 2026-12-17)
+- **Fix (9033da7):** CI's route walk wanted a wrong-business case per route: `block` and `unblock` joined `ROUTE_CASES` (`inbox=True`, as resume and take-over) and `public.contact_blocks` joined `INBOX_TABLES`; no `OTHER_CASES` or role case was needed (the roles are `test_only_an_owner_or_an_administrator_blocks_or_unblocks_a_contact` and the route file). Ran on the plain Postgres: the matrix `-k "throwaway and not real"` 563 passed (the new cases and the walk included); the `real` target skips here (no migrations on it), CI has the stack.
+- **Docs:** overview §3 channels row (files, routes, table), §5 (f) (a blocked contact comes first), glossary "Blocked contact"; design README "Blocking a contact" (read from step 4's log and `he.json`); runbook `whatsapp-simulator.md` (the migration with `pnpm exec supabase --agent no migration up`, restart `make start`, the owner's try = criterion 19); plan §4 note (trigger replaced, T6, ADR-043). ADR-043 decision 6 now names `block_actions.py`, the one error code and the audit events (it already matched the rest). `prettier --check` on these files passes.
+- **Not done:** criterion 19's evidence in `tasks/evidence/T321/` (the owner's local run).
+
 ---
 
 ## Review — one round
