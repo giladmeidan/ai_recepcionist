@@ -1,0 +1,13 @@
+# AC2: row = path | status | count of CSP and X-Frame-Options headers | values (before, main (6ceab22), next start)
+/sign-in | HTTP/1.1 200 OK | csp=0 xfo=0 | 
+/en/sign-in | HTTP/1.1 200 OK | csp=0 xfo=0 | 
+/he/sign-in | HTTP/1.1 307 Temporary Redirect | csp=0 xfo=0 | 
+/en/sign-in%20 | HTTP/1.1 404 Not Found | csp=0 xfo=0 | 
+/robots.txt | HTTP/1.1 404 Not Found | csp=0 xfo=0 | 
+/en/x.json | HTTP/1.1 404 Not Found | csp=0 xfo=0 | 
+/auth/recovery | HTTP/1.1 307 Temporary Redirect | csp=0 xfo=0 | 
+/en/sign-in/ | HTTP/1.1 308 Permanent Redirect | csp=0 xfo=0 | 
+/nothing | HTTP/1.1 404 Not Found | csp=0 xfo=0 | 
+/api/x | HTTP/1.1 404 Not Found | csp=0 xfo=0 | 
+/_next/static/chunks/03hlegw91d3_x.js | HTTP/1.1 200 OK | csp=0 xfo=0 | 
+/en//sign-in | HTTP/1.1 308 Permanent Redirect | csp=0 xfo=0 | 

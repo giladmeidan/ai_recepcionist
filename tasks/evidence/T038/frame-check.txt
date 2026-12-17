@@ -1,0 +1,4 @@
+  failed http://127.0.0.1:3140/sign-in net::ERR_BLOCKED_BY_RESPONSE
+after /sign-in attacker http://127.0.0.1:43819 frame url: chrome-error://chromewebdata/ headings in frame: 0
+  failed http://127.0.0.1:3140/en/sign-in net::ERR_BLOCKED_BY_RESPONSE
+after /en/sign-in attacker http://127.0.0.1:40501 frame url: chrome-error://chromewebdata/ headings in frame: 0

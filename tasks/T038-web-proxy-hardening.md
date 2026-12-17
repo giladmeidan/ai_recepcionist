@@ -111,6 +111,26 @@ Needed? yes (`security`) · Given on: 2026-12-17 (relayed by the orchestrator: a
 
 ## Build log — written by `builder`
 
+Built on `task/T038-web-proxy-hardening` (Node 24 from `/opt/node24`; no Docker, so no `make e2e`/`make verify`/`make up`).
+- **AC1** `next.config.ts` `headers()`: one rule `/:path*` with `frame-ancestors 'none'` and `DENY`; `next-config.test.ts` pins it.
+- **AC4/5** `localeFromRawPath` in `proxy-paths.ts` (first segment, `decodeURI`, case-insensitive; only that segment is
+  decoded so `/En/%ZZ` is English). Used by `malformedPathRewrite` and the static-file branch of `proxy.ts`; `localeFromPathname` unchanged.
+- **AC6** Dot-segment rows pass on unchanged code (pinned, no code path, Q1 A). **AC8** `switchHref` drops an unsafe or repeated `next` (Q2).
+- **AC2/7/3/9** curl on `next start` (before = main 6ceab22, after = branch) in `tasks/evidence/T038/curl-*.txt`; scratch Playwright frame/switch
+  screenshots and hrefs there too. T024's list re-run: 75 rows, 0 differences (`curl-t024-rerun-after.txt`).
+- Docs: README "Routing details", `proxy.ts` comment, `web-i18n-rtl.md` Gotchas, `locale-switch.tsx` comment.
+Deviations and findings:
+- AC2 said `/en/sign-in/` (trailing-slash 308) carries both headers: measured, it does NOT (internal priority redirect returns before the
+  header routes, like `/en//sign-in`). No body, target has both. Documented as a second accepted gap; the e2e does not assert it.
+- AC3 frame test: `page.route`-served pages cannot frame a loopback page at all (`ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS`, headers or not), so the
+  test would pass without the headers. The spec serves the framing page from a `node:http` server on a free loopback port instead (before: heading
+  inside the frame; after: `ERR_BLOCKED_BY_RESPONSE`, no heading).
+- The e2e `urls.spec.ts` was also run locally (24 passed) with a scratch config against `next start` only (browser path override; no API); `make e2e` in CI is still to run.
+Commands (all exit 0): `pnpm exec eslint --max-warnings 0 .`; `pnpm exec prettier --check .`; `pnpm -r run typecheck`; `pnpm exec tsc -p tests/e2e`;
+`pnpm -r run test` (web 169 files, 4900 tests passed; ui 278); `pnpm --filter @aibos/web build` (ok, before docs/comment-only edits); unit-before.txt: 31 failed, 324 passed on unchanged code.
+Not run: `make imports`/pytest/mypy (uv 0.11.32 here, repo pins 0.12.16; no Python touched), `make e2e`, `make verify`, `make contracts` (no route changed).
+Open: none for the owner. Outcome draft: add "trailing-slash 308 has no framing headers" to the accepted gap note if a gotchas line is wanted.
+
 ---
 
 ## Review — one round
