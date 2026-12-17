@@ -139,7 +139,8 @@ SUNDAY = date(2026, 12, 6)
 # found), so the three cassettes of v5 were deleted; `receptionist-v7` (a conditional
 # "book me if there is room" is not a yes) deleted the three of v6. The orchestrator
 # records them (`make record-receptionist`) and empties this set in the same change.
-PENDING_RECORDING: frozenset[str] = frozenset()
+# T313: `receptionist-v9` (two lines of RULES) deleted the three of v8.
+PENDING_RECORDING: frozenset[str] = frozenset({PRICE, MESSAGE, BOOKING})
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 

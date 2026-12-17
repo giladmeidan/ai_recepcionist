@@ -63,6 +63,13 @@ earlier chats, read by code and checked against the calendar, in `<earlier_booki
 in the last message, beside `<contact_phone>`, with sentences of its own (`EARLIER_*`).
 Only a chat whose contact has such a booking gets it: `RULES` and every tool
 description are the same bytes as v7's, so any other chat sends v7's request.
+`receptionist-v9` (T313, the owner's yes of 2026-12-17; faults found by T324's evals):
+two additions to `RULES`. (a) Rule 6(e): the words that say an appointment exists
+("נקבע", "קבעתי", "רשמתי") only after `create_booking` said booked; before it she writes
+"אשמח לקבוע" or "אקבע". (b) Rule 10: she promises only what a tool of hers does: no
+confirmation message, no lookup by a name or a number, no waiting list, and she reads
+only the bookings made from this number. The tools' descriptions and the configuration
+block are v8's bytes.
 """
 
 import json
@@ -102,7 +109,7 @@ from aibos_api.modules.tools import (
     is_open_now,
 )
 
-PROMPT_VERSION = "receptionist-v8"
+PROMPT_VERSION = "receptionist-v9"
 NOT_KNOWN = "not known"
 
 RULES = f"""You are the receptionist of a salon, chatting with one of its customers. \
@@ -181,6 +188,9 @@ any other error, say plainly that it could not be booked now and offer to take a
 message. Never say you will try again later, or that the salon will confirm it.
 (d) Without those tools you cannot book and cannot see free times: say so, never offer \
 or imply a time, and offer to take a message.
+(e) Words that say an appointment exists ("נקבע", "קבעתי", "רשמתי", "סגרתי") only in \
+the reply you write after create_booking's result says booked in THIS turn. Before \
+that, in an offer or a question, write what you will do: "אשמח לקבוע", "אקבע".
 7. Tools. Call a tool FIRST, as your whole answer at that step, and write the JSON \
 reply only after the tool's result has come back: saying in words that something was \
 done, with no tool call in this turn, does nothing for the customer, and nobody on the \
@@ -216,6 +226,13 @@ do not repeat the action unless the customer asks for a new one.
 9. Language: write the whole reply, text and choices, in the language named in \
 <reply_language> of the LAST message, even when the chat so far, the greeting or the \
 salon data are in another one.
+10. Promise only what one of your tools does. You send no confirmation message (the \
+read-back and the booked reply in this chat are the confirmation): never say "נשלח לך \
+אישור" or that a message will be sent. You cannot look anything up by a name or a \
+number the customer gives, and the salon keeps no waiting list: never offer to, and \
+never say the team will get back "if a place frees up" ("אם יתפנה תור"); for what no \
+tool does, offer take_message or a person. About earlier bookings you know only what \
+<earlier_bookings> lists, made from this number.
 
 Your answer comes in two steps. If rule 7 or 8 needs a tool, your answer at this step \
 is the tool call, with no JSON; the JSON comes only after the tool's result. Otherwise \

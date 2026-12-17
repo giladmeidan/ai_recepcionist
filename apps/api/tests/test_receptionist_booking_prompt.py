@@ -10,6 +10,7 @@ owner's defaults; and a changed sentence cannot go out under the old version nam
 """
 
 import hashlib
+import re
 from datetime import UTC, datetime
 
 import pytest
@@ -276,10 +277,11 @@ SENTENCES_OF = {
     "receptionist-v8": (
         "1360ceadfaef6f615d872cd314d15a2c682007853f03acb0405dc82b3103ad09"
     ),
+    # T313: v8 plus two lines of RULES, 6(e) and 10 (`test_v9_added_two_lines...`)
+    "receptionist-v9": (
+        "b17858e9fbd20c79a78c7517f88e9dd35f9b346c0caea099680447122c4b2e5a"
+    ),
 }
-# v7's sentences (the rules and the configuration's), which v8 kept byte for byte: a
-# chat with no earlier booking sends v7's request, so the recorded cassettes still play.
-V7_SENTENCES = "876f0fc22be4404894d203be4d154a4d7e4e67b86e6e8436f677aa983c2b58a5"
 
 
 def _digest(parts: list[str]) -> str:
@@ -316,8 +318,22 @@ def test_a_changed_sentence_needs_a_new_version_name() -> None:
     )
 
 
-def test_v8_kept_the_rules_and_the_configuration_sentences_of_v7() -> None:
-    assert _digest(v7_parts()) == V7_SENTENCES
+# v8's `RULES` and the configuration's sentences (T313: v9 changed only the first).
+V8_RULES = "c472f288ef127cc04a9060414e14ed572e1dac23317780bbb5899216ba18a462"
+CONFIGURATION_SENTENCES = (
+    "adb91522b2b8be93911520347f216df0d7ddcb7d45462c8813fb03ed29c2bca0"
+)
+
+
+def test_v9_added_two_lines_to_the_rules_and_changed_nothing_else() -> None:
+    """Take rule 6(e) and rule 10 out and v8's rules are what is left, byte for byte;
+    the configuration's sentences are v7's. So a chat sends v8's request but for those
+    two lines, and any other change to the text needs the next version name."""
+    plain = re.sub(r"\(e\) Words.*?\n(?=7\. Tools)", "", RULES, flags=re.DOTALL)
+    plain = re.sub(r"10\. Promise.*?\n(?=\nYour answer)", "", plain, flags=re.DOTALL)
+    assert len(plain) < len(RULES)
+    assert hashlib.sha256(plain.encode()).hexdigest() == V8_RULES
+    assert _digest(v7_parts()[1:]) == CONFIGURATION_SENTENCES
 
 
 @pytest.mark.parametrize("calendar", [None, CALENDAR])
