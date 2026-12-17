@@ -46,7 +46,12 @@ from sqlalchemy import text
 
 from tests.integration.test_businesses import AuthUsers, Seed, Target, seed, state
 from tests.support.booking_sql import booking_sql
-from tests.support.migration_window import T324_ABSENT, t207_applied, t324_applied
+from tests.support.migration_window import (
+    T324_ABSENT,
+    t207_applied,
+    t318_required,
+    t324_applied,
+)
 from tests.support.throwaway_db import JobPrincipal, login_connection
 
 pytestmark = pytest.mark.anyio
@@ -1473,6 +1478,8 @@ def test_the_job_role_reads_only_its_business_s_whatsapp_token_and_writes_nothin
     if target.sql("select to_regclass('public.channel_credentials') is not null") != [
         "t"
     ]:
+        if t318_required():
+            pytest.fail(f"T318's table is absent from the {target.name}")
         pytest.skip(f"T318's table is not on the {target.name} ({DECLARED_ABSENT})")
     user_a, user_b = auth_users
     a, b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))

@@ -6,6 +6,7 @@ database and no model: what the handler hands to the core's `run_whatsapp_turn`
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
@@ -16,6 +17,7 @@ from aibos_api.core.settings import Settings
 from aibos_api.modules.channels import (
     WHATSAPP_TURN,
     FakeMessaging,
+    GraphMessaging,
     WhatsappTurnPayload,
 )
 from aibos_api.modules.channels.jobs import turn_lock_name
@@ -33,12 +35,43 @@ class NoRows:
         return None
 
 
+class Row:
+    def __init__(self, simulated: bool) -> None:
+        self.simulated = simulated
+
+    def first(self) -> "Row":
+        return self
+
+
+class NoConnection:
+    def first(self) -> None:
+        return None
+
+    def one_or_none(self) -> None:
+        return None
+
+
 class Session:
     """The side transaction's session: the fake queue never touches it; the calendar
-    lookup (T303) finds no Google Calendar connection in it."""
+    lookup (T303) finds no Google Calendar connection in it. The one connection query
+    (T318: which adapter) is answered from `KIND`: `simulated`, `real` or `gone`."""
 
-    async def execute(self, *_args: Any, **_kwargs: Any) -> NoRows:
+    async def execute(self, statement: Any, *_args: Any, **_kwargs: Any) -> Any:
+        if "channel_connections" in str(statement):
+            if KIND[0] == "gone":
+                return NoConnection()
+            return Row(KIND[0] == "simulated")
         return NoRows()
+
+
+KIND = ["simulated"]
+
+
+@pytest.fixture(autouse=True)
+def a_simulated_connection() -> Iterator[None]:
+    KIND[0] = "simulated"
+    yield
+    KIND[0] = "simulated"
 
 
 @asynccontextmanager
@@ -224,3 +257,101 @@ async def test_a_process_with_no_adapter_or_queue_fails_for_good_before_any_clai
         await whatsapp.handle_whatsapp_turn(context(), PAYLOAD)
     # no turn was started, so nothing was claimed and the messages stay unanswered
     assert turns == []
+
+
+# --- T318: the adapter is the connection's kind --------------------------------------
+
+
+async def test_a_simulated_connection_gets_the_simulators_port_and_never_graph(
+    turns: list[tuple[Any, uuid.UUID, Any]],
+) -> None:
+    port = FakeMessaging()
+    built: list[Any] = []
+    whatsapp.configure(settings(), messaging=port)
+
+    def build(source: Any) -> FakeMessaging:
+        built.append(source)
+        return port
+
+    whatsapp._config[0] = replace(whatsapp._config[0], graph=build)
+    whatsapp.use_queue(InMemoryJobQueue([WHATSAPP_TURN]))
+    await whatsapp.handle_whatsapp_turn(context(), PAYLOAD)
+    assert turns[0][0].messaging is port
+    assert built == []  # no Graph adapter was even built
+
+
+async def test_a_real_connection_gets_a_graph_adapter_with_its_own_token_source(
+    turns: list[tuple[Any, uuid.UUID, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    KIND[0] = "real"
+    opened: list[tuple[uuid.UUID, uuid.UUID]] = []
+
+    async def open_token(
+        side_: Any, keyring: Any, business_id: uuid.UUID, connection_id: uuid.UUID
+    ) -> SecretStr:
+        opened.append((business_id, connection_id))
+        return SecretStr("tok-a")
+
+    monkeypatch.setattr(whatsapp, "open_whatsapp_token", open_token)
+    simulator = FakeMessaging()
+    whatsapp.configure(settings(), messaging=simulator)
+    whatsapp.use_queue(InMemoryJobQueue([WHATSAPP_TURN]))
+    await whatsapp.handle_whatsapp_turn(context(), PAYLOAD)
+    port = turns[0][0].messaging
+    assert isinstance(port, GraphMessaging)
+    # nothing was opened at the handler: the token is opened by each send, not at start
+    assert opened == []
+    assert (await port._token_source()) == SecretStr("tok-a")
+    assert opened == [(BUSINESS, PAYLOAD.connection_id)]
+
+
+async def test_a_real_connection_in_a_process_with_no_graph_adapter_fails_for_good(
+    turns: list[tuple[Any, uuid.UUID, Any]],
+) -> None:
+    KIND[0] = "real"
+    whatsapp.configure(settings(), messaging=FakeMessaging())
+    whatsapp._config[0] = replace(whatsapp._config[0], graph=None)
+    whatsapp.use_queue(InMemoryJobQueue([WHATSAPP_TURN]))
+    with pytest.raises(PermanentJobError):
+        await whatsapp.handle_whatsapp_turn(context(), PAYLOAD)
+    assert turns == []
+
+
+async def test_a_connection_that_is_gone_has_nothing_to_answer(
+    turns: list[tuple[Any, uuid.UUID, Any]],
+) -> None:
+    KIND[0] = "gone"
+    whatsapp.configure(settings(), messaging=FakeMessaging())
+    whatsapp.use_queue(InMemoryJobQueue([WHATSAPP_TURN]))
+    await whatsapp.handle_whatsapp_turn(context(), PAYLOAD)
+    assert turns == []
+
+
+async def test_the_process_builds_one_graph_client_that_ignores_the_environments_proxy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T318: a proxy variable must not be able to carry a token elsewhere, and the
+    version and deadlines are the settings' (no number written in the worker)."""
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
+    monkeypatch.setenv("ALL_PROXY", "http://proxy.invalid:3128")
+
+    async def no_token() -> SecretStr | None:
+        return None
+
+    whatsapp.configure(
+        settings(
+            whatsapp_graph_version="v26.0",
+            whatsapp_graph_send_seconds=7,
+            whatsapp_graph_connect_seconds=2,
+        ),
+        messaging=None,
+    )
+    graph = whatsapp._config[0].graph
+    assert graph is not None
+    port = graph(no_token)
+    assert isinstance(port, GraphMessaging)
+    http = port._http
+    assert http.trust_env is False and http._mounts == {}
+    assert port._version == "v26.0" and port._send_seconds == 7
+    assert http.timeout.connect != 2  # the client's own default: each send sets its own
+    assert port._timeout.connect == 2 and port._timeout.read == 7

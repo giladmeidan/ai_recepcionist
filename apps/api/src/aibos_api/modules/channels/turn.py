@@ -96,7 +96,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Final, Literal
@@ -451,6 +451,7 @@ async def _staff_round(
         turn=0,
         account_id=row.provider_account_id,
         to=row.provider_user_id,
+        phone=row.phone if row.phone_verified else None,
     )
     _add(
         report.sent,
@@ -894,6 +895,7 @@ async def _claim(
             turn=0,
             account_id=row.provider_account_id,
             to=row.provider_user_id,
+            phone=row.phone if row.phone_verified else None,
         )
         contact = contact_for_core(
             ContactRecord(payload.contact_id, row.phone, row.phone_verified)
@@ -1070,15 +1072,7 @@ async def _platform_capped(deps: TurnDeps) -> bool:
 
 
 def _with_turn(destination: Destination, turn: int) -> Destination:
-    return Destination(
-        destination.business_id,
-        destination.connection_id,
-        destination.contact_id,
-        destination.conversation_id,
-        turn,
-        destination.account_id,
-        destination.to,
-    )
+    return replace(destination, turn=turn)
 
 
 # --- the model ---------------------------------------------------------------------
@@ -1352,6 +1346,7 @@ async def recover(
         rows[-1].turn,
         row.provider_account_id,
         row.provider_user_id,
+        row.phone if row.phone_verified else None,
     )
     _add(
         report.sent,

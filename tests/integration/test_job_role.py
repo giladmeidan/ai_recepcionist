@@ -61,6 +61,7 @@ from tests.support.migration_window import (
     t206_applied,
     t207_applied,
     t315_applied,
+    t318_applied,
 )
 from tests.support.throwaway_db import (
     CLUSTER_WIDE_PINS,
@@ -1127,12 +1128,6 @@ T303_COLUMNS: dict[tuple[str, str], list[str]] = {
 T318_SELECT = ("channel_credentials",)
 
 
-def t318_applied(database: str) -> bool:
-    return psql(
-        database, "select to_regclass('public.channel_credentials') is not null"
-    ) == ["t"]
-
-
 # T306 (owner, 2026-12-14, question 4; ADR-036): the worker plays a run's scenarios. It
 # reads the runs and the results and writes a result per scenario (table-wide SELECT and
 # INSERT).
@@ -2022,6 +2017,27 @@ def test_the_t206_gate_fails_under_ci_and_the_flag_and_answers_false_otherwise(
     monkeypatch.setattr(migration_window, "psql", lambda database, sql: ["t"])
     monkeypatch.setenv("CI", "1")
     assert t206_applied("postgres") is True  # applied is never a failure
+
+
+def test_the_t318_gate_fails_under_ci_and_the_flag_and_answers_false_otherwise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T318: as T206's and T207's. A database without T318's migration is `False`
+    locally (the older shapes are pinned) and a FAILURE under CI or REQUIRE_T318;
+    without it a stack that lacks the migration would take every older shape and still
+    be green."""
+    monkeypatch.setattr(migration_window, "psql", lambda database, sql: ["f"])
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("REQUIRE_T318", raising=False)
+    assert t318_applied("postgres") is False
+    for name in ("CI", "REQUIRE_T318"):
+        monkeypatch.setenv(name, "1")
+        with pytest.raises(pytest.fail.Exception, match="T318 migration"):
+            t318_applied("postgres")
+        monkeypatch.delenv(name)
+    monkeypatch.setattr(migration_window, "psql", lambda database, sql: ["t"])
+    monkeypatch.setenv("CI", "1")
+    assert t318_applied("postgres") is True  # applied is never a failure
 
 
 def test_the_t207_gate_fails_under_ci_and_the_flag_and_answers_false_otherwise(

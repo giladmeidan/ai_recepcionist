@@ -127,19 +127,34 @@ class SimulatorMessaging:
         return verify_signature(self._app_secret, body, header)
 
     async def send_text(
-        self, account_id: str, to: str, message: TextMessage
+        self,
+        account_id: str,
+        to: str,
+        message: TextMessage,
+        *,
+        phone: str | None = None,
     ) -> SendResult:
         check_text(self._capabilities, message)
         return await self._post(account_id, to, message)
 
     async def send_buttons(
-        self, account_id: str, to: str, message: ButtonsMessage
+        self,
+        account_id: str,
+        to: str,
+        message: ButtonsMessage,
+        *,
+        phone: str | None = None,
     ) -> SendResult:
         check_buttons(self._capabilities, message)
         return await self._post(account_id, to, message)
 
     async def send_list(
-        self, account_id: str, to: str, message: ListMessage
+        self,
+        account_id: str,
+        to: str,
+        message: ListMessage,
+        *,
+        phone: str | None = None,
     ) -> SendResult:
         check_list(self._capabilities, message)
         return await self._post(account_id, to, message)

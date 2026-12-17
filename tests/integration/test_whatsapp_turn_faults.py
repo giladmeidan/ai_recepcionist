@@ -262,15 +262,27 @@ class SecondFails(FakeMessaging):
                 raise RuntimeError("an adapter bug")
             self.fail_next(self._code)
 
-    async def send_text(self, account_id: str, to: str, message: TextMessage) -> Any:
-        self._second()
-        return await super().send_text(account_id, to, message)
-
-    async def send_buttons(
-        self, account_id: str, to: str, message: ButtonsMessage
+    async def send_text(
+        self,
+        account_id: str,
+        to: str,
+        message: TextMessage,
+        *,
+        phone: str | None = None,
     ) -> Any:
         self._second()
-        return await super().send_buttons(account_id, to, message)
+        return await super().send_text(account_id, to, message, phone=phone)
+
+    async def send_buttons(
+        self,
+        account_id: str,
+        to: str,
+        message: ButtonsMessage,
+        *,
+        phone: str | None = None,
+    ) -> Any:
+        self._second()
+        return await super().send_buttons(account_id, to, message, phone=phone)
 
 
 @pytest.mark.parametrize(

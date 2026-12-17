@@ -10,7 +10,9 @@ files, only `app.py` imports the router), the turn job's definition and the payl
 builder the simulator, the tests and the evals use; step 4 the worker turn (`inbox`,
 `render`, `outbox`, `turn`); step 5 the simulator's adapter (`simulator`, local only)
 and `ensure_simulated_connection` (the demo salon's connection, made as its owner). The
-window itself is `scripts/whatsapp_sim.py`."""
+window itself is `scripts/whatsapp_sim.py`. T318 step 3 adds Meta's adapter (`graph`:
+the Graph API, one connection's sender, no secret held), its scriptable fake
+(`fake_graph`: import it from the file) and the sealed token's reader (`token`)."""
 
 from aibos_api.modules.channels.builder import (
     Customer,
@@ -22,9 +24,11 @@ from aibos_api.modules.channels.connections import (
     ConnectionRef,
     SimulatedConnection,
     connection_for_webhook,
+    connection_is_simulated,
     ensure_simulated_connection,
 )
 from aibos_api.modules.channels.fake import FakeMessaging, Sent
+from aibos_api.modules.channels.graph import GraphMessaging, TokenSource
 from aibos_api.modules.channels.jobs import (
     CHANNEL_JOBS,
     WHATSAPP_TURN,
@@ -50,10 +54,15 @@ from aibos_api.modules.channels.simulator import (
     SimulatorMessaging,
     simulator_messaging,
 )
+from aibos_api.modules.channels.token import (
+    WHATSAPP_TOKEN_PURPOSE,
+    open_whatsapp_token,
+)
 from aibos_api.modules.channels.usage_reads import sent_part_ids
 
 __all__ = [
     "CHANNEL_JOBS",
+    "WHATSAPP_TOKEN_PURPOSE",
     "WHATSAPP_TURN",
     "ButtonsMessage",
     "Choice",
@@ -61,6 +70,7 @@ __all__ = [
     "Customer",
     "Delivery",
     "FakeMessaging",
+    "GraphMessaging",
     "ListMessage",
     "MessagingCapabilities",
     "MessagingCode",
@@ -72,10 +82,13 @@ __all__ = [
     "SimulatedConnection",
     "SimulatorMessaging",
     "TextMessage",
+    "TokenSource",
     "Update",
     "WhatsappTurnPayload",
     "connection_for_webhook",
+    "connection_is_simulated",
     "ensure_simulated_connection",
+    "open_whatsapp_token",
     "sent_part_ids",
     "sign",
     "simulator_messaging",

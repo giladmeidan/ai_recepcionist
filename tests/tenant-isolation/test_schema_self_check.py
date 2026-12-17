@@ -77,7 +77,7 @@ from aibos_api.core.settings import load_settings
 from tests.integration.test_businesses import Target
 from tests.integration.test_queue_schema import ACL_SQL, acl_violation
 from tests.integration.test_queue_schema import Target as QueueTarget
-from tests.support.migration_window import flag_is_on
+from tests.support.migration_window import T318_ABSENT, flag_is_on, t318_required
 from tests.support.throwaway_db import (
     JobPrincipal,
     name_pattern,
@@ -1762,6 +1762,10 @@ def tenant_findings(
         "column_acl": [e for e in rel["column_acl"] if e[1] != job_role],
     }
     pins = job.get(PINS_NEED_FLAG.get(name, "")) if name in PINS_NEED_FLAG else True
+    if not pins and t318_required():
+        # The older shape is accepted only until the window: under CI or REQUIRE_T318
+        # the pins would pass without being read, so their absence is a finding.
+        found.append(f"{name}: {T318_ABSENT} [T318]")
     if name in COLUMN_GRANT_TABLES and pins:
         found += column_grant_findings(users, COLUMN_GRANT_TABLES[name])
     elif users["column_acl"]:

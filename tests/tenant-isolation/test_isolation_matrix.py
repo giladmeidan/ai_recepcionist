@@ -90,7 +90,11 @@ from tests.integration.test_businesses import (
     seed,
     state,
 )
-from tests.support.migration_window import t207_applied
+from tests.support.migration_window import (
+    T318_ABSENT,
+    t207_applied,
+    t318_required,
+)
 from tests.support.publishable import complete_critical_facts, run_on_draft_of
 from tests.support.throwaway_db import psql, run_psql
 
@@ -140,6 +144,8 @@ def grants_of(target: Target, entry: Entry) -> frozenset[str]:
     if entry.grants_until is not None:
         probe, before = entry.grants_until
         if target.sql(f"select to_regclass('{probe}') is not null") != ["t"]:
+            if t318_required():  # CI, REQUIRE_T318: the older grants are a failure
+                pytest.fail(T318_ABSENT + " (CI or REQUIRE_T318 is set)")
             return before
     return entry.grants
 
@@ -1030,9 +1036,9 @@ async def test_only_an_owner_or_an_administrator_writes_a_whatsapp_connection(
     if target.sql("select to_regclass('public.channel_credentials') is not null") != [
         "t"
     ]:
-        if target.name == "real":
+        if target.name == "real" and not t318_required():
             pytest.skip(f"T318's table is not on the real ({DECLARED_ABSENT})")
-        pytest.fail("T318's table is absent from the throwaway database")
+        pytest.fail("T318's table is absent from " + target.name)
     user_a, user_b = auth_users
     (business_a,) = seed(target, Seed(user_a.id, "A"))
     target.sql(

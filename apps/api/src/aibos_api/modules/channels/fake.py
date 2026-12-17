@@ -31,6 +31,7 @@ class Sent:
     to: str
     message: TextMessage | ButtonsMessage | ListMessage
     provider_message_id: str
+    phone: str | None = None  # the verified phone the caller had (T318); never used
 
 
 class FakeMessaging:
@@ -61,34 +62,50 @@ class FakeMessaging:
         return verify_signature(self._app_secret, body, header)
 
     async def send_text(
-        self, account_id: str, to: str, message: TextMessage
+        self,
+        account_id: str,
+        to: str,
+        message: TextMessage,
+        *,
+        phone: str | None = None,
     ) -> SendResult:
         check_text(self._capabilities, message)
-        return self._record(account_id, to, message)
+        return self._record(account_id, to, message, phone)
 
     async def send_buttons(
-        self, account_id: str, to: str, message: ButtonsMessage
+        self,
+        account_id: str,
+        to: str,
+        message: ButtonsMessage,
+        *,
+        phone: str | None = None,
     ) -> SendResult:
         check_buttons(self._capabilities, message)
-        return self._record(account_id, to, message)
+        return self._record(account_id, to, message, phone)
 
     async def send_list(
-        self, account_id: str, to: str, message: ListMessage
+        self,
+        account_id: str,
+        to: str,
+        message: ListMessage,
+        *,
+        phone: str | None = None,
     ) -> SendResult:
         check_list(self._capabilities, message)
-        return self._record(account_id, to, message)
+        return self._record(account_id, to, message, phone)
 
     def _record(
         self,
         account_id: str,
         to: str,
         message: TextMessage | ButtonsMessage | ListMessage,
+        phone: str | None = None,
     ) -> SendResult:
         failure = self._failures.pop(0) if self._failures else None
         if failure in (MessagingCode.REFUSED, MessagingCode.BAD_REQUEST):
             raise MessagingError(failure)
         provider_id = f"{self._id_prefix}.{len(self.sent) + 1}"
-        self.sent.append(Sent(account_id, to, message, provider_id))
+        self.sent.append(Sent(account_id, to, message, provider_id, phone))
         if failure is MessagingCode.UNKNOWN:
             raise MessagingError(failure)
         return SendResult(provider_id)

@@ -60,6 +60,7 @@ from tests.support.migration_window import (
     require_t047,
     t206_required,
     t207_required,
+    t318_required,
 )
 from tests.support.throwaway_db import (
     MIGRATIONS,
@@ -1587,6 +1588,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
             DECLARED_ABSENT not in str(report.longrepr)
             or t206_required()
             or t207_required()
+            or t318_required()
         )
         # T047's job cases on `real` before the window: accepted by their exact text,
         # and only while the job role is not required (they fail instead when it is).

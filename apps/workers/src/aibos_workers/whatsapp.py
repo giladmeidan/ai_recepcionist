@@ -25,10 +25,17 @@ settings it loaded; a handler never reads settings itself):
 - the job queue (`use_queue`, called by `worker.py` once it has built it): a turn
   that must wait (the quiet gap, a running turn) schedules ITSELF again through it
   instead of sleeping, because the worker is one process for every business;
-- the messaging port: the simulator's (`WHATSAPP_SIM=1`, local only; `make start`) or,
-  from T318, Meta's, plugged in here by `worker.py`. With none, the job fails
-  permanently BEFORE it claims anything, so the customer's messages stay unanswered and
-  a later start answers them.
+- the messaging ports (T318): the simulator's (`WHATSAPP_SIM=1`, local only; `make
+  start`) for a connection the database marks `simulated`, and Meta's Graph adapter for
+  every other one. The choice is made per job by ONE answer, the connection's generated
+  column `simulated` (a simulated connection never reaches Graph; a real one never
+  reaches the simulator's window), read in a side transaction before anything is
+  claimed. The Graph adapter is built per job around that connection's `TokenSource`:
+  the sealed token is opened under the job principal at each send, in memory, and never
+  cached across sends or turns, put in a payload or written to a log (ADR-033). With no
+  adapter for the connection's kind, the job fails permanently BEFORE it claims
+  anything, so the customer's messages stay unanswered and a later start answers them;
+  a connection that is gone or disconnected has nothing to answer.
 
 The model port is the process's one, shared with the other jobs and their budget
 (`aibos_workers.extract.process_llm`); a process with no key has none, and a turn then
@@ -39,14 +46,24 @@ model works and is never held by it."""
 
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Literal
 
 import httpx
+from aibos_api.core.credentials import CredentialKeyring
 from aibos_api.core.jobs.port import JobContext, JobQueuePort, PermanentJobError
 from aibos_api.core.settings import Settings
-from aibos_api.modules.channels import WHATSAPP_TURN, MessagingPort, WhatsappTurnPayload
+from aibos_api.modules.channels import (
+    WHATSAPP_TURN,
+    GraphMessaging,
+    MessagingPort,
+    TokenSource,
+    WhatsappTurnPayload,
+    connection_is_simulated,
+    open_whatsapp_token,
+)
+from aibos_api.modules.channels.fake_graph import FakeGraph
 from aibos_api.modules.channels.jobs import turn_lock_name
 from aibos_api.modules.channels.protect import ProtectionLimits, limits_from_settings
 from aibos_api.modules.channels.turn import TurnDeps, run_whatsapp_turn
@@ -55,11 +72,13 @@ from aibos_api.modules.integrations.calendars import CalendarDirectory, demo_dir
 from aibos_api.modules.integrations.connections import GoogleCalendars, Scope
 from aibos_api.modules.integrations.fake_google import FakeGoogle
 from aibos_api.modules.tools import booked_events
+from pydantic import SecretStr
 
 from aibos_workers.extract import process_gate, process_llm
 
 __all__ = [
     "WHATSAPP_TURN",
+    "GraphFactory",
     "WhatsappConfig",
     "business_calendar",
     "configure",
@@ -75,6 +94,9 @@ _NO_ADAPTER = (
 
 # One request to Google: inside the 10 s bound of one calendar call (ADR-030).
 GOOGLE_HTTP_SECONDS = 8.0
+
+# Meta's adapter for ONE connection, given the source of that connection's token.
+type GraphFactory = Callable[[TokenSource], MessagingPort]
 
 
 def _utc_now() -> datetime:
@@ -101,6 +123,11 @@ class WhatsappConfig:
     quiet_gap_seconds: float
     calendars: CalendarDirectory
     messaging: MessagingPort | None
+    # T318: Meta's adapter for a real connection; None in a process with no Graph
+    # adapter (a test of the simulator's path), whose real connections are then left
+    # unanswered. `keyring` opens a real connection's sealed token.
+    graph: GraphFactory | None = None
+    keyring: CredentialKeyring = field(default_factory=lambda: CredentialKeyring(()))
     clock: Callable[[], datetime] = _utc_now
     queue: JobQueuePort | None = None
     # T458: `off`, or `shadow` (after the reply, record what the plan would have
@@ -111,12 +138,42 @@ class WhatsappConfig:
 _config: list[WhatsappConfig] = []
 
 
+def graph_factory(
+    settings: Settings, http: httpx.AsyncClient | None = None
+) -> GraphFactory:
+    """The Graph adapter's factory for this process: one HTTP client for the process
+    (`trust_env=False`, so no proxy variable can carry a token elsewhere; the fake Graph
+    with `WHATSAPP_GRAPH_FAKE=1`, local only), and for each connection an adapter around
+    that connection's token source, with the settings' version and deadlines."""
+    client = http or (
+        FakeGraph(version=settings.whatsapp_graph_version).client()
+        if settings.whatsapp_graph_fake
+        else httpx.AsyncClient(trust_env=False)
+    )
+
+    def build(token_source: TokenSource) -> MessagingPort:
+        return GraphMessaging(
+            client,
+            version=settings.whatsapp_graph_version,
+            send_seconds=settings.whatsapp_graph_send_seconds,
+            connect_seconds=settings.whatsapp_graph_connect_seconds,
+            app_secret=settings.whatsapp_app_secret.get_secret_value(),
+            token_source=token_source,
+        )
+
+    return build
+
+
 def configure(
-    settings: Settings, *, messaging: MessagingPort | None = None
+    settings: Settings,
+    *,
+    messaging: MessagingPort | None = None,
+    graph_http: httpx.AsyncClient | None = None,
 ) -> WhatsappConfig:
     """Build and keep the process's WhatsApp configuration from its settings.
-    `messaging` is the adapter the process started with (the simulator's, or none).
-    The HTTP client to Google lives as long as the process."""
+    `messaging` is the simulator's adapter, for a simulated connection (or none).
+    `graph_http` is the HTTP client of Meta's adapter, for a test (the fake Graph's).
+    The HTTP clients to Google and to Meta live as long as the process."""
     http = (
         FakeGoogle(redirect_uri=settings.google_calendar_redirect_uri).client()
         if settings.google_calendar_fake
@@ -128,6 +185,8 @@ def configure(
         quiet_gap_seconds=settings.whatsapp_quiet_gap_seconds,
         calendars=demo_directory(settings, _utc_now, google=google),
         messaging=messaging,
+        graph=graph_factory(settings, graph_http),
+        keyring=CredentialKeyring.from_setting(settings.connection_credentials_key),
         billing_enforcement=settings.billing_enforcement,
     )
     _config[:] = [made]
@@ -140,16 +199,50 @@ def use_queue(queue: JobQueuePort) -> None:
         _config[0] = replace(_config[0], queue=queue)
 
 
+def _token_source(
+    config: WhatsappConfig, context: JobContext, payload: WhatsappTurnPayload
+) -> TokenSource:
+    """The connection's token, opened at each send under the job principal's side
+    transactions and never kept (`channels.token`)."""
+
+    async def source() -> SecretStr | None:
+        return await open_whatsapp_token(
+            context.side_transaction,
+            config.keyring,
+            context.business_id,
+            payload.connection_id,
+        )
+
+    return source
+
+
 async def handle_whatsapp_turn(
     context: JobContext, payload: WhatsappTurnPayload
 ) -> None:
     if not _config:
         raise PermanentJobError(_NO_ADAPTER)
     config = _config[0]
-    if config.messaging is None or config.queue is None:
+    if config.queue is None:
         raise PermanentJobError(_NO_ADAPTER)
     queue = config.queue
     business_id: uuid.UUID = context.business_id
+    # The adapter is the connection's kind, by one column (T318). A connection that is
+    # gone has nothing to answer.
+    async with context.side_transaction() as session:
+        simulated = await connection_is_simulated(
+            session, business_id, payload.connection_id
+        )
+    if simulated is None:
+        return
+    messaging = (
+        config.messaging
+        if simulated
+        else config.graph(_token_source(config, context, payload))
+        if config.graph is not None
+        else None
+    )
+    if messaging is None:
+        raise PermanentJobError(_NO_ADAPTER)
 
     async def defer(seconds: float) -> None:
         # The same lock the webhook uses: a message that comes meanwhile joins this job.
@@ -170,7 +263,7 @@ async def handle_whatsapp_turn(
 
     deps = TurnDeps(
         side=context.side_transaction,
-        messaging=config.messaging,
+        messaging=messaging,
         llm=process_llm(),
         calendar=calendar,
         clock=config.clock,

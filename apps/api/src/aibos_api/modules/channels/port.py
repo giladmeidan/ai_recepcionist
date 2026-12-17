@@ -17,7 +17,9 @@ NO TRANSACTION IS OPEN DURING A CALL, as for every port (ADR-030).
 
 `account_id` is the provider's number id of the business's connection; `to` is the
 recipient's id on the channel (a WhatsApp user id), never a phone number the model
-wrote."""
+wrote. `phone` is the contact's VERIFIED phone when the channel gave it (T318): an
+adapter that can address a phone sends to it, and to `to` only when there is none; one
+that cannot (the fake, the simulator) ignores it."""
 
 from dataclasses import dataclass
 from enum import StrEnum
@@ -143,7 +145,7 @@ def _check_choices(choices: tuple[Choice, ...], title_max: int, id_max: int) -> 
 
 
 class MessagingPort(Protocol):
-    """A messaging provider. The Graph adapter is T318's; until then the fake and the
+    """A messaging provider: Meta's Graph adapter (T318, `graph.py`), the fake and the
     simulator's local adapter (ADR-021 decision 12)."""
 
     @property
@@ -154,13 +156,28 @@ class MessagingPort(Protocol):
         ...
 
     async def send_text(
-        self, account_id: str, to: str, message: TextMessage
+        self,
+        account_id: str,
+        to: str,
+        message: TextMessage,
+        *,
+        phone: str | None = None,
     ) -> SendResult: ...
 
     async def send_buttons(
-        self, account_id: str, to: str, message: ButtonsMessage
+        self,
+        account_id: str,
+        to: str,
+        message: ButtonsMessage,
+        *,
+        phone: str | None = None,
     ) -> SendResult: ...
 
     async def send_list(
-        self, account_id: str, to: str, message: ListMessage
+        self,
+        account_id: str,
+        to: str,
+        message: ListMessage,
+        *,
+        phone: str | None = None,
     ) -> SendResult: ...
