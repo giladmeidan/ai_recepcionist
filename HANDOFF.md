@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-17 (T318, the WhatsApp test number, merged; board cleaned up).
+`docs/process/gotchas.md`. Last updated: 2026-12-17 (T038 merged; T051 and T321 building).
 
 ## Where we are
 
@@ -28,8 +28,10 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 
 ## In flight
 
-- No task of this orchestrator is being built. T459 ("חיוב ומנוי" redesign): #164 merged; its review fixes (32b81682) are on
-  `task/T459-billing-page-redesign`, not merged and no PR open: ask the owner whether that session still owns it.
+- Pre-pilot lane (owner, 2026-12-17), three task sessions: T038 merged (#168: framing headers on every web response from
+  `next.config.ts`, Next's own 308s excepted, their targets have them); T051 (request limits, 10 businesses per account, no
+  migration) and T321 (block a contact; holds the migration slot) building. T459's review fixes (32b81682) are still on
+  `task/T459-billing-page-redesign`, not merged, no PR: ask the owner whether that session still owns it.
 - The local database has every migration on `main`, T318's included (applied in T318's merge window, 2026-12-17). A `make start`
   was running from the main checkout on an older `main`: pull `main` and restart it before trying T318 or T309.
 - The local demo salon's draft holds T303's verifier edits (a test service, a removed FAQ, Friday to 14:00, men's haircut 85,

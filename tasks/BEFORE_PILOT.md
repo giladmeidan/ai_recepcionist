@@ -356,21 +356,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   log line names both refusal kinds (T044 review S4): the log line in `modules/identity/service.py` says
   "database login can bypass RLS" for a role-switch refusal too; operator-facing English only
 
-- **T038** `security` `ui`
-
-  Web proxy hardening (merged with T054, 2026-11-29). **From T038:** App-wide framing protection (T028
-  security note): `Content-Security-Policy: frame-ancestors 'none'` (and `X-Frame-Options: DENY`) on every web
-  response, so the sign-in page cannot be framed; tested on the proxy's rewrite, `next`, redirect and
-  early-return responses. **From T054:** Web: dot segments are a second spelling (T024): `/en/%2e%2e/sign-in`,
-  `/he/%2e%2e/sign-in` and `/%2e%2e/sign-in` give 200 Hebrew sign-in with no redirect, while
-  `/en/x/../sign-in` gives 200 English; decide a redirect or the localized 404 for a decoded path with a
-  `.`/`..` segment, with its own source reading of Next and next-intl, together with T028's "path checks use
-  the decoded form" rule (also `/%65n/...`, and the raw-path 404 locale for `/%65n/sign-in%20` and
-  `/EN/sign-in%20`, T024 security note 1); evidence in `tasks/evidence/T024/curl-*.txt` **From T031 (verifier
-  N1):** the language-switch link keeps a hostile `?next=` in its own href (the next page re-checks it and
-  lands on `/account`, T028 behaviour, not a redirect); decide whether the switcher carries only a safe
-  `next`.
-
 - **T041** `security`
 
   Supabase grants and the HS256 test (merged with T042, 2026-11-29). **From T041:** `supabase_admin`'s grants
