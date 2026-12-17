@@ -90,12 +90,7 @@ from tests.integration.test_businesses import (
     seed,
     state,
 )
-from tests.support.migration_window import (
-    T318_ABSENT,
-    t207_applied,
-    t318_applied,
-    t318_required,
-)
+from tests.support.migration_window import t207_applied
 from tests.support.publishable import complete_critical_facts, run_on_draft_of
 from tests.support.throwaway_db import psql, run_psql
 
@@ -121,8 +116,6 @@ class Entry(Protocol):
     @property
     def key_updatable(self) -> bool: ...
     @property
-    def grants_until(self) -> tuple[str, frozenset[str]] | None: ...
-    @property
     def id_insert(
         self,
     ) -> Callable[[uuid.UUID, uuid.UUID, int], SqlAndParams] | None: ...
@@ -136,19 +129,6 @@ class Entry(Protocol):
     def seed_row(
         self,
     ) -> Callable[[Target, uuid.UUID, uuid.UUID], None] | None: ...
-
-
-def grants_of(target: Target, entry: Entry) -> frozenset[str]:
-    """What `authenticated` holds on the table on this database: the entry's `grants`,
-    or, where a later migration changed them and it is not applied (`real`, until the
-    merge window), the older set the entry names in `grants_until`."""
-    if entry.grants_until is not None:
-        probe, before = entry.grants_until
-        if target.sql(f"select to_regclass('{probe}') is not null") != ["t"]:
-            if t318_required():  # CI, REQUIRE_T318: the older grants are a failure
-                pytest.fail(T318_ABSENT + " (CI or REQUIRE_T318 is set)")
-            return before
-    return entry.grants
 
 
 DECLARED_ABSENT = "declared absent in the registry"  # the marker conftest.py allows
@@ -262,7 +242,7 @@ def test_the_registry_pins_the_grants_of_authenticated(
     # grants the entry lists and none of the others (TRUNCATE is never among them).
     present_or_skip(target, entry)
     held = held_by_authenticated(target, [entry.table], READ_PRIVILEGES)
-    assert grant_drift(held, {entry.table: grants_of(target, entry)}) == []
+    assert grant_drift(held, {entry.table: entry.grants}) == []
     assert "SELECT" in held[entry.table] and "TRUNCATE" not in held[entry.table]
 
 
@@ -325,7 +305,7 @@ async def test_b_cannot_insert_into_a_s_business(
     user_a, user_b = auth_users
     business_a, business_b = seed_two(target, entry, auth_users)
     before = snapshot(target, entry, [business_a, business_b])
-    if "INSERT" not in grants_of(target, entry):
+    if "INSERT" not in entry.grants:
         # A table only the webhook and the worker write (T315): a user's INSERT is
         # refused for the missing privilege, whichever business it names.
         for business, owner in ((business_a, user_a.id), (uuid.uuid4(), uuid.uuid4())):
@@ -498,7 +478,7 @@ async def test_update_is_refused_while_not_granted_and_attacked_when_granted(
     business_a, business_b = seed_two(target, entry, auth_users)
     before = snapshot(target, entry, [business_a, business_b])
     table, key, touch = entry.table, entry.key, entry.touch
-    if "UPDATE" not in grants_of(target, entry):
+    if "UPDATE" not in entry.grants:
         # Not granted: 42501 before any row or policy is read, for B on A's rows and for
         # A on its own.
         for who in (user_b.id, user_a.id):
@@ -565,7 +545,7 @@ async def test_delete_is_refused_while_not_granted_and_attacked_when_granted(
     before = snapshot(target, entry, [business_a, business_b])
     table, key = entry.table, entry.key
     sql = f"delete from {table} where {key} = :id"
-    if "DELETE" not in grants_of(target, entry):
+    if "DELETE" not in entry.grants:
         for who in (user_b.id, user_a.id):
             assert (await trial(factory, who, sql, id=business_a)).sqlstate == "42501"
         assert snapshot(target, entry, [business_a, business_b]) == before
@@ -690,7 +670,7 @@ async def test_b_rekeying_to_an_id_held_in_a_s_business_is_answered_as_a_random_
     """The same, for an UPDATE that moves one of B's own rows to a new `id` (only where
     UPDATE is granted): A's row id and a random one give the same success."""
     present_or_skip(target, entry)
-    if entry.id_insert is None or "UPDATE" not in grants_of(target, entry):
+    if entry.id_insert is None or "UPDATE" not in entry.grants:
         return
     if not entry.key_updatable:
         # UPDATE is column-level and names no key (T318: a connection's id never moves,
@@ -1034,12 +1014,6 @@ TOKEN_TRIAL_INSERT = (
 async def test_only_an_owner_or_an_administrator_writes_a_whatsapp_connection(
     target: Target, factory: SessionFactory, auth_users: AuthUsers, role: str
 ) -> None:
-    if target.sql("select to_regclass('public.channel_credentials') is not null") != [
-        "t"
-    ]:
-        if target.name == "real" and not t318_required():
-            pytest.skip(f"T318's table is not on the real ({DECLARED_ABSENT})")
-        pytest.fail("T318's table is absent from " + target.name)
     user_a, user_b = auth_users
     (business_a,) = seed(target, Seed(user_a.id, "A"))
     target.sql(
@@ -2255,12 +2229,6 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
         tables_or_skip(target, registry_names, ("public.proposals",))
     if case.tables:
         tables_or_skip(target, registry_names, case.tables)
-    if path.endswith("/snapshots/publish") and not t318_applied(target.database):
-        # The publish view reads T318's `last_check_code` (the `whatsapp` gate).
-        pytest.skip(
-            f"T318's migration is not on {target.name} ({DECLARED_ABSENT}: "
-            "publishing reads it)"
-        )
     user_a, user_b = auth_users
     business_a = seed_salon(target, user_a.id, "private")
     business_b = seed_salon(target, user_b.id, "mine")
@@ -2527,15 +2495,7 @@ class Chat(NamedTuple):
 
 
 async def simulate(target: Target, business: uuid.UUID) -> None:
-    """A finished run of the draft that passed: what the publish gate asks (T306 D7).
-    The gate also reads T318's `last_check_code`, so a database without that migration
-    (`real`, until the merge window) cannot publish: the case skips there, and FAILS
-    where `t318_required()` (CI, `REQUIRE_T318=1`)."""
-    if not t318_applied(target.database):
-        pytest.skip(
-            f"T318's migration is not on {target.name} ({DECLARED_ABSENT}: "
-            "publishing reads it)"
-        )
+    """A finished run of the draft that passed: what the publish gate asks (T306 D7)."""
     await run_on_draft_of(target.settings, target.database, business)
 
 

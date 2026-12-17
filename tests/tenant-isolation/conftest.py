@@ -60,7 +60,6 @@ from tests.support.migration_window import (
     require_t047,
     t206_required,
     t207_required,
-    t318_required,
 )
 from tests.support.throwaway_db import (
     MIGRATIONS,
@@ -166,10 +165,6 @@ class IsolationEntry:
       one more row into `business` that names `id` (`n` is 0 or 1 and keeps any other
       unique column apart). None for a table with no `id`. The matrix uses it to show
       that an id which exists in another business gets the same answer as a random one.
-    - `grants_until`: `(probe, grants)` for a table whose grants a later migration
-      changed (T318: `channel_connections` gained UPDATE). Where the `probe` table does
-      not exist yet (`real`, until the merge window) the table holds those older
-      `grants`, not the newer ones above.
     - `key_updatable`: False where UPDATE is granted on some columns only and the key is
       not one (T303's claims): moving a row to another business is refused by the
       privilege, before any policy.
@@ -185,7 +180,6 @@ class IsolationEntry:
     grants: frozenset[str] = frozenset({"SELECT", "INSERT"})
     id_insert: Callable[[uuid.UUID, uuid.UUID, int], SqlAndParams] | None = None
     key_updatable: bool = True
-    grants_until: tuple[str, frozenset[str]] | None = None
 
 
 def forge_business(
@@ -1191,12 +1185,10 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         # one the matrix moves); no DELETE (a disconnect is a status).
         touch="updated_at",
         grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
-        grants_until=("public.channel_credentials", frozenset({"SELECT", "INSERT"})),
         key_updatable=False,
-        absent_on=frozenset({"real"}),
     ),
     # T318 (ADR-033): the sealed WhatsApp token, an owner's or an administrator's alone,
-    # all four verbs. Absent from `real` until the merge window.
+    # all four verbs.
     IsolationEntry(
         "public.channel_credentials",
         "business_id",
@@ -1205,7 +1197,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         seed_row=seeded(SEED_CHANNEL_CREDENTIAL),
         touch="updated_at",
         grants=ALL_FOUR,
-        absent_on=frozenset({"real"}),
     ),
     IsolationEntry(
         "public.contacts",
@@ -1264,7 +1255,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         ),
         touch="updated_at",
         grants=ALL_FOUR,
-        absent_on=frozenset({"real"}),
     ),
     IsolationEntry(
         "public.integration_credentials",
@@ -1280,7 +1270,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         ),
         touch="updated_at",
         grants=ALL_FOUR,
-        absent_on=frozenset({"real"}),
     ),
     IsolationEntry(
         "public.integration_connect_attempts",
@@ -1306,7 +1295,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         # moved `created_at` would break the 10-minute expiry check).
         touch="used_at",
         grants=ALL_FOUR,
-        absent_on=frozenset({"real"}),
     ),
     IsolationEntry(
         "public.booking_claims",
@@ -1588,7 +1576,6 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
             DECLARED_ABSENT not in str(report.longrepr)
             or t206_required()
             or t207_required()
-            or t318_required()
         )
         # T047's job cases on `real` before the window: accepted by their exact text,
         # and only while the job role is not required (they fail instead when it is).

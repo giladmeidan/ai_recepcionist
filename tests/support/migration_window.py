@@ -262,33 +262,3 @@ def t324_applied(database: str) -> bool:
     if not applied and t324_required():
         pytest.fail(T324_ABSENT + " (CI or REQUIRE_T324 is set)")
     return applied
-
-
-# --- T318: a WhatsApp connection's sealed token, the card's columns, `simulated` -----
-
-T318_ABSENT = (
-    "the T318 migration is not applied to this database (a skip is not a pass)"
-)
-
-
-def t318_required() -> bool:
-    """True where an unapplied T318 migration is a failure, not a pass or a skip: CI,
-    and the merge window (`REQUIRE_T318=1`), as T206's and T207's gates are. Without it
-    a stack that lacks the migration would take the older shapes, skip the
-    declared-absent entries and still be green."""
-    return flag_is_on("CI") or flag_is_on("REQUIRE_T318")
-
-
-def t318_applied(database: str) -> bool:
-    """T318's migration (`channel_credentials`, the card's columns and `simulated` on
-    `channel_connections`, the narrowed INSERT and the new UPDATE, the job role's token
-    read) is on `database`. It applies in one transaction, so one table says it. Tests
-    that pin a shape it changed accept the older one where it is not applied: `real`
-    until the merge window. Where `t318_required()`, an unapplied database FAILS the
-    test."""
-    applied = psql(
-        database, "select to_regclass('public.channel_credentials') is not null"
-    ) == ["t"]
-    if not applied and t318_required():
-        pytest.fail(T318_ABSENT + " (CI or REQUIRE_T318 is set)")
-    return applied

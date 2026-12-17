@@ -77,7 +77,7 @@ from aibos_api.core.settings import load_settings
 from tests.integration.test_businesses import Target
 from tests.integration.test_queue_schema import ACL_SQL, acl_violation
 from tests.integration.test_queue_schema import Target as QueueTarget
-from tests.support.migration_window import T318_ABSENT, flag_is_on, t318_required
+from tests.support.migration_window import flag_is_on
 from tests.support.throwaway_db import (
     JobPrincipal,
     name_pattern,
@@ -1656,20 +1656,12 @@ def squeeze(clause: str | None) -> str | None:
     return None if clause is None else re.sub(r"\s+", " ", clause).strip()
 
 
-# T318: the tables whose pins (a column grant, a pinned policy) hold only where that
-# migration is applied (`real`, until the merge window, still has T315's shape), by the
-# `job` flag that says so.
-PINS_NEED_FLAG: dict[str, str] = {"public.channel_connections": "channel_token"}
-
-
-def policy_has_the_expected_shape(
-    table: str, policy: Mapping[str, Any], pins: bool = True
-) -> bool:
+def policy_has_the_expected_shape(table: str, policy: Mapping[str, Any]) -> bool:
     """T5, the positive half, for a user policy: pinned literally if it is one of the
     few that differ, otherwise every clause it has is the membership expression (and it
-    has one). `pins` False reads the policy as an unpinned one (`PINS_NEED_FLAG`)."""
+    has one)."""
     qual, check = squeeze(policy["qual"]), squeeze(policy["check"])
-    pinned = PINNED_POLICIES.get((table, policy["name"])) if pins else None
+    pinned = PINNED_POLICIES.get((table, policy["name"]))
     if pinned is not None:
         return (policy.get("cmd"), qual, check) == pinned
     clauses = [clause for clause in (qual, check) if clause is not None]
@@ -1761,12 +1753,7 @@ def tenant_findings(
         **rel,
         "column_acl": [e for e in rel["column_acl"] if e[1] != job_role],
     }
-    pins = job.get(PINS_NEED_FLAG.get(name, "")) if name in PINS_NEED_FLAG else True
-    if not pins and t318_required():
-        # The older shape is accepted only until the window: under CI or REQUIRE_T318
-        # the pins would pass without being read, so their absence is a finding.
-        found.append(f"{name}: {T318_ABSENT} [T318]")
-    if name in COLUMN_GRANT_TABLES and pins:
+    if name in COLUMN_GRANT_TABLES:
         found += column_grant_findings(users, COLUMN_GRANT_TABLES[name])
     elif users["column_acl"]:
         columns = sorted({entry[0] for entry in users["column_acl"]})
@@ -1828,7 +1815,7 @@ def tenant_findings(
                 f"{label} names the job helper or an aibos.job_ setting, which any "
                 "role can set [T5]"
             )
-        elif not policy_has_the_expected_shape(name, policy, bool(pins)):
+        elif not policy_has_the_expected_shape(name, policy):
             found.append(
                 f"{label} is not the membership shape, and is not one of the pinned "
                 "policies [T5]"

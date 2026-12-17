@@ -49,7 +49,6 @@ from tests.support.booking_sql import booking_sql
 from tests.support.migration_window import (
     T324_ABSENT,
     t207_applied,
-    t318_required,
     t324_applied,
 )
 from tests.support.throwaway_db import JobPrincipal, login_connection
@@ -1475,12 +1474,6 @@ def test_the_job_role_reads_only_its_business_s_whatsapp_token_and_writes_nothin
     """The worker opens the token to send (ADR-033): a job for A reads A's sealed row
     and not B's, and can insert, update and delete nothing, on the token or on the
     connection (a dead token is marked by the owner's check, not by the worker)."""
-    if target.sql("select to_regclass('public.channel_credentials') is not null") != [
-        "t"
-    ]:
-        if t318_required():
-            pytest.fail(f"T318's table is absent from the {target.name}")
-        pytest.skip(f"T318's table is not on the {target.name} ({DECLARED_ABSENT})")
     user_a, user_b = auth_users
     a, b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
     for business in (a, b):

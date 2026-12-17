@@ -61,7 +61,6 @@ from tests.support.migration_window import (
     t206_applied,
     t207_applied,
     t315_applied,
-    t318_applied,
 )
 from tests.support.throwaway_db import (
     CLUSTER_WIDE_PINS,
@@ -1367,11 +1366,7 @@ def expected_job_acl(database: str) -> list[str]:
         if t309_applied(database)
         else []
     )
-    token_relations = (
-        [f"relation public.{table} SELECT" for table in T318_SELECT]
-        if t318_applied(database)
-        else []
-    )
+    token_relations = [f"relation public.{table} SELECT" for table in T318_SELECT]
     billing_relations = (
         [
             f"relation public.{table} {privilege}"
@@ -2017,27 +2012,6 @@ def test_the_t206_gate_fails_under_ci_and_the_flag_and_answers_false_otherwise(
     monkeypatch.setattr(migration_window, "psql", lambda database, sql: ["t"])
     monkeypatch.setenv("CI", "1")
     assert t206_applied("postgres") is True  # applied is never a failure
-
-
-def test_the_t318_gate_fails_under_ci_and_the_flag_and_answers_false_otherwise(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """T318: as T206's and T207's. A database without T318's migration is `False`
-    locally (the older shapes are pinned) and a FAILURE under CI or REQUIRE_T318;
-    without it a stack that lacks the migration would take every older shape and still
-    be green."""
-    monkeypatch.setattr(migration_window, "psql", lambda database, sql: ["f"])
-    monkeypatch.delenv("CI", raising=False)
-    monkeypatch.delenv("REQUIRE_T318", raising=False)
-    assert t318_applied("postgres") is False
-    for name in ("CI", "REQUIRE_T318"):
-        monkeypatch.setenv(name, "1")
-        with pytest.raises(pytest.fail.Exception, match="T318 migration"):
-            t318_applied("postgres")
-        monkeypatch.delenv(name)
-    monkeypatch.setattr(migration_window, "psql", lambda database, sql: ["t"])
-    monkeypatch.setenv("CI", "1")
-    assert t318_applied("postgres") is True  # applied is never a failure
 
 
 def test_the_t207_gate_fails_under_ci_and_the_flag_and_answers_false_otherwise(
