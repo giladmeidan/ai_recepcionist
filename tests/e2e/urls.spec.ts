@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { expect, test } from "@playwright/test";
 import { en, he } from "./support/messages";
 import { webUrl } from "./support/ports";
@@ -92,3 +94,102 @@ test("urls: a page that checks the session is rendered per request, so the check
   expect(response.headers()["x-nextjs-prerender"]).toBeUndefined();
   expect(response.headers()["cache-control"]).toMatch(/no-store/);
 });
+
+// T038. No page can be framed by another site: every response carries both headers, once. They come
+// from `next.config.ts`, so they are on the proxy's rewrite, `next` and redirect and on its 404s.
+const NO_FRAMING = ["frame-ancestors 'none'", "DENY"] as const;
+
+for (const path of ["/sign-in", "/en/sign-in", "/he/sign-in", "/en/sign-in%20", "/en/x.json"]) {
+  test(`urls: ${path} cannot be framed by another site`, async ({ request }) => {
+    const response = await request.get(`${webUrl}${path}`, { maxRedirects: 0 });
+    const headers = response.headersArray();
+    const values = (name: string) =>
+      headers.filter((h) => h.name.toLowerCase() === name).map((h) => h.value);
+    expect(values("content-security-policy")).toEqual([NO_FRAMING[0]]);
+    expect(values("x-frame-options")).toEqual([NO_FRAMING[1]]);
+  });
+}
+
+// A page on another origin that frames ours. It is served by a small server of its own on a free loopback
+// port (another origin, though not another host): `page.route` would do too, but Chromium's local network
+// check then refuses to load any loopback frame from the interception, headers or not, and the test could
+// not fail. With the headers Chromium shows an error page inside the frame, never the sign-in heading;
+// without them the heading is there, so this fails if the headers are removed. The frame's `load` counts
+// for the parent's, so the check runs after the browser has decided.
+for (const path of ["/sign-in", "/en/sign-in"]) {
+  test(`urls: ${path} shows nothing inside a frame on another site`, async ({ page }) => {
+    const other = createServer((_request, response) => {
+      response.setHeader("content-type", "text/html");
+      response.end(
+        `<!doctype html><iframe src="${webUrl}${path}" width="800" height="600"></iframe>`,
+      );
+    });
+    await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+    try {
+      const origin = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;
+      expect(origin).not.toBe(webUrl);
+      await page.goto(`${origin}/`);
+      await page.waitForLoadState("load");
+      const frame = page.frames().find((f) => f !== page.mainFrame());
+      expect(frame).toBeDefined();
+      await expect(frame!.getByRole("heading", { level: 1 })).toHaveCount(0);
+      expect(frame!.url()).not.toBe(`${webUrl}${path}`);
+    } finally {
+      await new Promise((resolve) => other.close(resolve));
+    }
+  });
+}
+
+// T038 (T031 N1). The language switch never carries an unsafe `next` to the other language, and keeps a
+// safe one. Both pages, both directions, Hebrew first. The `href` is read, not clicked: a click would
+// be followed.
+for (const page of ["sign-in", "sign-up"] as const) {
+  test(`urls: the language switch on /${page} drops an unsafe next and keeps a safe one`, async ({
+    page: tab,
+  }) => {
+    await tab.goto(`${webUrl}/${page}?next=//evil.example`);
+    await expect(tab.getByRole("link", { name: he("LocaleSwitch.names.en") })).toHaveAttribute(
+      "href",
+      `/en/${page}`,
+    );
+    await tab.goto(`${webUrl}/en/${page}?next=//evil.example`);
+    await expect(tab.getByRole("link", { name: en("LocaleSwitch.names.he") })).toHaveAttribute(
+      "href",
+      `/${page}`,
+    );
+    await tab.goto(`${webUrl}/${page}?next=/businesses`);
+    await expect(tab.getByRole("link", { name: he("LocaleSwitch.names.en") })).toHaveAttribute(
+      "href",
+      `/en/${page}?next=%2Fbusinesses`,
+    );
+    await tab.goto(`${webUrl}/en/${page}?next=/businesses`);
+    await expect(tab.getByRole("link", { name: en("LocaleSwitch.names.he") })).toHaveAttribute(
+      "href",
+      `/${page}?next=%2Fbusinesses`,
+    );
+  });
+}
+
+// T038 (T024's dot segments, pinned). A browser resolves dot segments before it sends the request, so the
+// server never sees them: `/en/%2e%2e/sign-in` is `/sign-in`, in Hebrew. No redirect or 404 for them
+// (owner decision, Q1 A).
+test("urls: /en/%2e%2e/sign-in is the Hebrew sign-in page, as the browser resolves it", async ({
+  page,
+}) => {
+  const response = await page.goto(`${webUrl}/en/%2e%2e/sign-in`);
+  expect(response?.status()).toBe(200);
+  expect(new URL(page.url()).pathname).toBe("/sign-in");
+  await expect(page.locator("html")).toHaveAttribute("lang", "he");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("SignIn.title"));
+});
+
+// T038: the 404 for an odd spelling of the English prefix is in English, as next-intl reads it.
+for (const path of ["/%65n/sign-in%20", "/EN/sign-in%20", "/En/%ZZ"]) {
+  test(`urls: ${path} is the English 404`, async ({ page }) => {
+    const response = await page.goto(`${webUrl}${path}`);
+    expect(response?.status()).toBe(404);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(en("NotFound.title"));
+  });
+}
