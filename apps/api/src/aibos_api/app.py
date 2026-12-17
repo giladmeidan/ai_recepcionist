@@ -8,6 +8,7 @@ import httpx
 from fastapi import FastAPI
 
 from aibos_api.core import health
+from aibos_api.core.body_limit import BodyLimitMiddleware
 from aibos_api.core.correlation import RequestContextMiddleware
 from aibos_api.core.db import (
     check_role_at_startup,
@@ -215,6 +216,9 @@ def create_app(
     )
     # Fetches nothing until the first token, so the app starts while Auth is down.
     app.state.token_verifier = create_token_verifier(settings)
+    # Inside the request-context middleware, so a 413 carries the request ID; before
+    # anything else, so a body over the cap is refused before sign-in or a connection.
+    app.add_middleware(BodyLimitMiddleware, max_bytes=settings.request_body_max_bytes)
     app.add_middleware(RequestContextMiddleware)
     install_error_handlers(app)
     app.include_router(health.router)
