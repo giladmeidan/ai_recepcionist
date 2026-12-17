@@ -107,7 +107,7 @@ Phase 3 exit criterion "a booking appears in the real Google Calendar" (owner's 
    number"? Default: left as is (a public page, the owner's words). Work can start.
 
 ### Owner approval
-Needed: yes (`security`) · Given on: —
+Needed: yes (`security`) · Given on: 2026-12-17, in the owner's request relayed by the orchestrator session (the goal and the design, title unchanged and the phone in the description, are the owner's choice); the brief adds nothing beyond it
 
 ---
 
@@ -130,8 +130,8 @@ Criterion 7: the phone in both forms is added to the secrets of the audit/log te
 
 Deviations: none from the brief. `make setup` and `make up` were run in this worktree (it had no `.env` or modules).
 
-Follow-up (not done, by the brief): the header comment of `apps/web/src/components/integrations-calendar-card.tsx`
-(~line 20) still says each event carries only the service and the customer's name. Update it after the logos change merges.
+Follow-up done by the orchestrator (bcbc9e72, after T329 merged): the header comment of
+`apps/web/src/components/integrations-calendar-card.tsx` now names the phone in the description.
 
 Commands: see the report to the orchestrator; results are in the PR's CI run.
 
@@ -143,9 +143,93 @@ Commands: see the report to the orchestrator; results are in the PR's CI run.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| R1 | minor | `calendar_port.py:51-54`; `docs/process/definition_of_done.md:19` | The constant is the right call: it bounds the port's input, like `MAX_SUMMARY_CHARS` and the id's 5–1024, and the text is built by code. A setting would let an operator set it below the ~25-character line and break every booking. But the DoD line has no exception ("every limit, threshold, window or cap is a bounded setting"), so the verifier's checklist ticks a box this diff does not meet. Only the brief and the ADR-030 note record the exception. | Read DoD line 19 beside `MAX_DESCRIPTION_CHARS = 500`: as written, the DoD item fails. Fix: the owner's approval of this brief names the exception. Or, with the owner's yes, DoD line 19 gains "a bound on a port's input that mirrors the provider's contract stays a port constant". | |
+| R2 | minor | task file, Build log "Follow-up"; `integrations-calendar-card.tsx:20` | The build log says the card's header comment is "not done", but bcbc9e72 did it, so the record is now false. The rewritten comment line is 177 characters; its neighbours wrap at about 120. | `awk 'length>125' integrations-calendar-card.tsx` lists line 20. The build log contradicts `git show bcbc9e72`. Fix: update the build log line and rewrap the comment. | |
 
-Verdict:
+Checked, no finding:
+- Each criterion has a test.
+  - 1: `test_a_booking_is_one_row_and_one_event_under_the_keys_id` checks the insert body's description and summary, `sendUpdates`, no attendees and `problems`.
+  - 2: the contact's number wins over the model's `052-9999999`, and `bookings.phone` holds it.
+  - 3: four refusals send no Google insert, and the fake-calendar list gains `phone_invalid` and `not_confirmed`. The refused count 6→8 is consistent.
+  - 4: no key for `None` or `""`; over the bound gives `BAD_REQUEST` with `calls == []`; the fake has the same bound and stores the description.
+  - 5: `timeout_after` is read back, and the 409 path has an owner-edited description. That test would fail if `_same_event` began comparing descriptions.
+  - 6, 7 and 8 are covered, and the existing simulation test is untouched.
+  - I ran the unit tests for phone and description myself: 46 passed.
+- Invariants:
+  - The phone comes only from `resolve_phone`: the contact's phone (DB check `^\+[1-9][0-9]{6,14}$`) or `normalize_phone`'s E.164. No model text and no HTML reaches the event.
+  - `CalendarEvent` is never logged or put in a tool result. `contact_bookings` reads only start and end. `_send` logs no body. `CalendarError` carries only a code.
+  - Every implementation of the port forwards the description: Google, fake, fake Google, `FollowingCalendar`. `DemoCalendar` and the simulation calendar inherit from the fake.
+- Scope: no new dependency, env var, migration, prompt or tool schema. The card comment was in scope once T329 merged.
+- Simplicity: `display_phone` has no extra branches, and `event_description` sits beside its only caller.
+- Hebrew:
+  - `טלפון: 050-123-4567` stays one LTR run in RTL text, because the hyphen between digits resolves to a number.
+  - The card text is the brief's draft, which the owner words.
+  - A foreign `+…` number may show its `+` on the right. The brief already accepted this.
+
+Verdict: ready (0 blockers, 0 majors, 2 minors).
+
+### QA — `qa-reviewer`
+
+Counts: 0 blockers, 0 majors, 3 minors, 1 note. Verdict: ready.
+
+Checked: ran the three unit files (127 passed) and the new integration tests that touch Google and the booking tool
+(8 passed, fake stack). Walked each mutation in my head against the tests: `_confirm` passing no description or the
+model's phone (criterion 2's test sends `052-9999999` and a verified `+972521112233`, row and event must both match);
+the adapter sending `""` (the parametrised None/"" test); `FollowingCalendar` dropping the argument; `fake_google` not
+storing or returning it; `_same_event` comparing the description (the 409 test puts an owner-edited description on the
+found event and would go red); a refusal reaching `create_event` (`world.calendar.calls == []` and Google `inserts == []`
+for all four codes); the refused-invocation count `len(cases) + 8 + 1` is right (only the second list grew by two). The
+files are existing ones, so `make verify` collects them; no `SKIP` stage is involved. No sleeps, no real provider, tenants
+made by the fixtures.
+
+| # | Severity | Where | What is weak | Input that slips through |
+|---|---|---|---|---|
+| 1 | minor | `apps/api/tests/test_google_calendar.py` (over-bound test) | The adapter is tested at 501 only. The exact 500 is accepted only on `FakeCalendar` (`test_calendar.py`). | `google_calendar.py` changed to `>= MAX_DESCRIPTION_CHARS` refuses a 500-character description; every test stays green. |
+| 2 | minor | `tests/integration/test_google_booking.py:~1121` | The owner-edited description is proven only on the 409 path (event appears between the re-read and the insert). The realistic one, a customer's retry that finds the event at step 1 (`own`, `booking.py:~514`) after the owner edited it, is untested; the `timeout_after` read-back compares an unedited description. | The step-1 and `_read_back` paths share `_same_event`, so a comparison added there is caught by the 409 test; a copy of the comparison added only at step 1 is not. |
+| 3 | minor | `tests/integration/test_booking_tools.py` (new test, `not in outcome.content`) | "The model never reads the phone" is asserted for the local form only, on `FakeCalendar` only. Criterion 7's `CalendarError` clause has no test (it holds only a code, so it is true by construction). | A tool result that echoed `+972501234567` or `0501234567`, or the Google path's result, would pass. Assert the three forms on both paths. |
+| 4 | note | `apps/api/tests/test_google_calendar.py::test_an_insert_that_timed_out_after_it_was_made_is_found_by_its_id` | Build log says the `timeout_after` test "asserts the description"; the adapter-level one does not (the integration one asserts it on the fake's stored event, not on what the read-back returned). No user harm: the unit test of the sent body and the `get_event` equality test cover the same code. | none |
+
+### Security — `security-reviewer`
+
+Counts: 0 blockers, 0 majors, 0 minors, 2 notes. Verdict: ready.
+
+What was checked, at bcbc9e72:
+- **Only code-built text reaches the event.** `event_description` (`booking.py:494`) formats `EVENT_PHONE_LINE_HE` with
+  `display_phone(plan.phone)`. `plan.phone` comes only from `resolve_phone` (`pinned.py:106`): the verified contact phone
+  first (`Contact.phone`, pattern `^\+[1-9][0-9]{6,14}$`, also checked in the DB by `contacts_phone_check`), otherwise
+  `normalize_phone` of the model's string, which must equal `_E164` and appear in the customer's own texts. Probed
+  `normalize_phone` with `050<b>1234567`, `0501234567\n<a>`, Arabic-Indic and full-width digits: all `None`. Probed
+  `Contact(phone=…)` with a trailing `\n` and with `<a>`: both refused. So the description is a fixed label plus ASCII
+  digits, `-` and `+`. No HTML or instruction can get in, and model text never reaches it. The summary (name) is unchanged
+  and is not rendered as HTML.
+- **Verified contact wins.** `test_the_event_carries_the_customers_phone_in_local_form_and_the_title_stays` books with
+  `contact_phone=+972521112233` while the model passes `052-9999999`. The event gets `052-111-2233` and the row gets
+  `+972521112233`.
+- **Nothing new in logs, audit, errors or the model's view.** `CalendarError` holds only a code. The single `_log` call in
+  `google_calendar.py` logs an exception type. The description read back in `_event` goes only into the
+  `CalendarEvent` object. `_read_back` and `_write_booking` use the event's id and times only, and `BookedResult` has no
+  phone. Both log/audit tests now list the phone in every form as secrets: `test_booking_tools.py` covers audit,
+  invocations and logs, and `test_google_booking.py:1338` covers caplog at DEBUG and audit. No prompt or tool schema
+  changed.
+- **Simulation still cannot write to Google.** The guard (`booking.py:224`, `CalendarCapabilities.simulated`) is
+  unchanged. `test_a_simulation_chat_handed_google_is_refused_and_google_sees_nothing` is unchanged.
+- **Refusals send nothing.** `test_a_refused_booking_makes_no_insert_in_google` covers four codes: `inserts == []`.
+- **Tenant isolation.** No SQL, migration, route or RLS change. The event id is still derived from the booking key.
+- **Disclosure.** The card's he/en `events` text matches what is sent (title = service and name; description = phone)
+  and is accurate for both the playground and WhatsApp.
+- Ran: `uv run pytest tests/test_tools_validation.py tests/test_google_calendar.py tests/test_calendar.py -k
+  "description or display or phone"`: 46 passed.
+
+| # | Severity | Where | What | Fix direction |
+|---|---|---|---|---|
+| 1 | note | `apps/api/src/aibos_api/modules/tools/booking.py:537` | The phone is now copied into a third-party system that the platform cannot erase. A customer's deletion request cannot reach the event, and `docs/legal/privacy-policy.md` does not name the phone (brief Question 2, default "left as is"). | The owner answers Question 2 before the pilot. If the answer is "add it", name the phone in the policy and the deletion runbook. |
+| 2 | note | `google_calendar.py:229` (body has no `visibility`) | Anyone the owner shared the calendar with at "see all event details" (or a public calendar shared that way) now sees phones as well as names (brief Question 1). | Owner decision. If it is wanted, `visibility: "private"` hides details from read-only sharers. |
+
+### Fix pass — orchestrator
+No blocker or major from any reviewer. Tiny minors done in the fix commit: R2 fixed (build log line, comment rewrapped);
+QA 1 fixed (`test_a_description_at_the_bound_is_sent` at exactly 500 on the adapter). Left as minors: R1 (the DoD line
+has no exception for a port-input bound; recorded in the brief and ADR-030), QA 2 and 3. Security notes 1–2 are the
+brief's owner Questions 1–2, defaults stand.
 
 ---
 

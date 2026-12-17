@@ -247,6 +247,20 @@ async def test_the_description_is_sent_when_there_is_one_and_read_back(
     assert rig.fake.problems == []
 
 
+async def test_a_description_at_the_bound_is_sent(rig: Rig) -> None:
+    start = local(2027, 6, 1, 10, 0)
+    made = await rig.calendar().create_event(
+        event_id=EVENT,
+        start=start,
+        end=start + timedelta(hours=1),
+        summary="x",
+        description="x" * MAX_DESCRIPTION_CHARS,
+    )
+    (insert,) = rig.fake.inserts
+    assert insert["body"]["description"] == "x" * MAX_DESCRIPTION_CHARS
+    assert made.description == "x" * MAX_DESCRIPTION_CHARS
+
+
 @pytest.mark.parametrize("description", [None, ""])
 async def test_no_description_is_no_key_never_an_empty_string(
     rig: Rig, description: str | None
