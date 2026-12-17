@@ -281,6 +281,10 @@ Definition of done (full track, `ui`, `security`, `schema`, `owner`):
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #166 (merged 2026-12-17). Criteria 1–8 verified (CI and the verifier, on a fake Graph); 9–13 are the owner's phone run from `main`, on the board.
+- What works: the WhatsApp card on "חיבורים" (proved with Meta before any write, the token sealed), replies through the Graph adapter at most once, the `whatsapp` gate, `make start-live` + `make whatsapp-tunnel` with only the webhook reachable, runbook `docs/runbooks/whatsapp-phone.md`.
+- Review: one round, two majors (shared e2e number ids; the answer below the fold) and all minors fixed in 239baac5; the e2e then failed on the publish spec's gate count (six → seven), fixed in 9c0382cf.
+- Merge window: the migration applied to the shared database 2026-12-17; the tolerances removed in 5f3be1c0 (`make tenant-isolation` 1934 passed, no skips).
+- Added to `BEFORE_PILOT.md`: the T315 N1/N4 entry re-triggered to the first hosted deploy (the database half of N1, S3); T318 · T043 (the job role reads the sealed token); T318 · the owner's phone run (what only Meta can show).
+- Docs, rules or skills changed because of what we learned: a migration a brief did not expect still takes the slot (the plan said "none"); a new publish gate changes the publish e2e's count, so a verifier runs every spec that counts gates, not only the task's filter; the reference's Graph version and 131030 rows corrected from Meta's pages.
+- Board cleaned on the owner's ask: T451–T458 and T325 moved to Done, two approved owner items removed, T459's unmerged review fixes named.
