@@ -228,6 +228,30 @@ Verdict: ready. No blocker and no major. S1 is a documentation correction.
 
 ## Verification — written by `verifier`
 
+Commit b24999c, Node 24, no Docker. Everything below was run by the verifier; files in `tasks/evidence/T038/verify/` (`V/`).
+`next build` of apps/web, then `next start -H 127.0.0.1 -p 38417` alone (no API), stopped by PID afterwards.
+
+| AC | Result | Command and proof |
+|---|---|---|
+| 1 | pass | `cd apps/web && pnpm exec vitest run src/next-config.test.ts src/proxy-paths.test.ts src/proxy.test.ts src/i18n/switch-href.test.ts --reporter=verbose` -> `Test Files 4 passed, Tests 355 passed` (`V/unit-ac1-4-5-6-8.txt`; AC1 rows in it) |
+| 2 | pass (amended) | `curl -s --path-as-is -D -` per path (`V/curl-ac2.txt`): `/sign-in` 200, `/en/sign-in` 200, `/he/sign-in` 307, `/en/sign-in%20` 404, `/robots.txt` 404, `/en/x.json` 404, `/auth/recovery` 307, `/nothing` 404, `/api/x` 404, `/_next/static/chunks/03hlegw91d3_x.js` 200: each `csp=1 xfo=1`, values `frame-ancestors 'none'` and `DENY`. The four internal 308s `/en//sign-in`, `/en/sign-in/`, `/en/sign-in/.`, `/api/x/`: `csp=0 xfo=0`; their targets (`/en/sign-in` 200, `/api/x` 404) `csp=1 xfo=1` (`V/curl-ac7.txt`, top block). Matches the accepted amendment. |
+| 3 | pass | `E2E_WEB_PORT=38417 playwright test -c <scratch config: no webServer, chromium executablePath /opt/pw-browsers/chromium> ` of `tests/e2e/urls.spec.ts` -> `28 passed` (`V/e2e-urls-spec.txt`; rows 12-22 headers and frames). Independent scratch script (`V/scratch-frame-switch.txt`, `V/frame-blocked-sign-in.png`): a `node:http` page on another loopback origin frames `/sign-in`, `/en/sign-in`, `/sign-up`: frame ends at `chrome-error://chromewebdata/`, 0 inputs (the 1 `h1` is Chrome's error page). The red-without-headers run is the builder's (`tasks/evidence/T038/e2e-frame-red.txt`); I did not repeat it. |
+| 4 | pass | in the 355 above (`proxy-paths.test.ts` rows) |
+| 5 | pass | in the 355 above (`proxy.test.ts` static-file rows) |
+| 6 | pass | in the 355 above (`proxy.test.ts` dot-segment rows). Server path as well: AC7 curl below. |
+| 7 | pass | `V/curl-ac7.txt`: `/%65n/sign-in%20`, `/EN/sign-in%20`, `/En/%ZZ` 404 `lang="en" dir="ltr"` "Page not found"; `/%65n/sign-in` 200 English "Sign in to your account"; `/EN/sign-in` 307 `location: /en/sign-in`; `/en/%2e%2e/sign-in`, `/he/%2e%2e/sign-in`, `/%2e%2e/sign-in` (and `/en/.%2E/sign-in`) 200 `lang="he" dir="rtl"`; `/en/x/../sign-in` and `/en/%2e/sign-in` 200 English. T024 list re-run: all 72 single-hop rows of `tasks/evidence/T024/curl-after-start.txt` compared on status, lang/dir and h1: `DIFF=0` (`V/curl-t024-rerun.txt`); the 13 redirect-followed rows (first hop + final) identical (`V/curl-t024-redirects.txt`). The builder's "75 rows" count differs from my 72 + 13 = 85 parsed; nothing differs either way. |
+| 8 | pass | in the 355 above (`switch-href.test.ts`) |
+| 9 | pass | Browser, 12 pages (`V/scratch-frame-switch.txt`), Hebrew first: `/sign-in?next=//evil.example` href `/en/sign-in`; `/sign-up?next=//evil.example` `/en/sign-up`; `next=/businesses` kept on both (`/en/sign-in?next=%2Fbusinesses`, `/en/sign-up?next=%2Fbusinesses`); English side: `/en/sign-in?next=//evil.example` -> `/sign-in`, `/en/sign-up?...` -> `/sign-up`, safe next kept both ways. e2e rows 23-24 pass. Screenshot `V/switch-he-sign-in-390.png` (Hebrew RTL, 390 px). |
+| 10 | partly verified | Local: `eslint --max-warnings 0 .` exit 0; `prettier --check .` clean; `pnpm -r run typecheck` and `tsc -p tests/e2e` exit 0 (`V/ac10-lint-typecheck.txt`); `pnpm -r run test` web 169 files, 4900 tests passed (`V/ac10-test.txt`); `pnpm --filter @aibos/web build` exit 0 (`V/ac10-build.txt`). CI for b24999c, REST at the time of writing: all ten `gate (...)` legs including `gate (e2e)` are `in_progress`, GitGuardian success. Not a pass yet. |
+
+Two things the brief did not list:
+- Odd switch inputs on `/sign-in`: `next=https://evil.example&error=link` -> `/en/sign-in?error=link`; `next=/a&next=/b` -> `/en/sign-in`; `next=/%5Cevil` -> `/en/sign-in`; `error=link&next=//evil.example&keepDraft=1` -> `/en/sign-in?error=link&keepDraft=1` (other params kept in order). All as intended.
+- Framing `/sign-up` from another origin (not in the brief's list): blocked the same way. Also noted: `/en/sign-up` has two anchors with `href=/sign-up` matching my selector (the switch and presumably another link); both safe, no issue.
+
+Not verified here (no Docker): `make verify` as a whole, `make e2e` (the other specs, the API-backed projects), `make imports`/pytest/mypy, and CI `verify`/`e2e` legs (still running). The AC3 "red without headers" run was not repeated by me. The unit "red on main" claim was not repeated (reviewer and builder files exist).
+
+Result: 9 pass, AC10 partly (local stages pass, CI pending), 0 failed. Definition of done: lines needing CI (green `verify` and `e2e`) are not yet met; no other line failed that I could check.
+
 ---
 
 ## Outcome — written by the orchestrator

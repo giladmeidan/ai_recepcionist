@@ -1,0 +1,18 @@
+# 308 targets carry both headers
+/en//sign-in -> /en/sign-in | HTTP/1.1 200 OK | csp=1 xfo=1
+/en/sign-in/ -> /en/sign-in | HTTP/1.1 200 OK | csp=1 xfo=1
+/en/sign-in/. -> /en/sign-in | HTTP/1.1 200 OK | csp=1 xfo=1
+/api/x/ -> /api/x | HTTP/1.1 404 Not Found | csp=1 xfo=1
+
+# AC7
+/%65n/sign-in%20 | HTTP/1.1 404 Not Found | <html lang="en" dir="ltr" class="t4Flqq_variable QTOLTW_variable Fw-3fa_variable"> | h1=Page not found | 
+/EN/sign-in%20 | HTTP/1.1 404 Not Found | <html lang="en" dir="ltr" class="t4Flqq_variable QTOLTW_variable Fw-3fa_variable"> | h1=Page not found | 
+/En/%ZZ | HTTP/1.1 404 Not Found | <html lang="en" dir="ltr" class="t4Flqq_variable QTOLTW_variable Fw-3fa_variable"> | h1=Page not found | 
+/%65n/sign-in | HTTP/1.1 200 OK | <html lang="en" dir="ltr" class="t4Flqq_variable QTOLTW_variable Fw-3fa_variable"> | h1=Sign in to your account | 
+/EN/sign-in | HTTP/1.1 307 Temporary Redirect |  | h1= | location: /en/sign-in
+/en/%2e%2e/sign-in | HTTP/1.1 200 OK | <html lang="he" dir="rtl" class="t4Flqq_variable QTOLTW_variable Fw-3fa_variable"> | h1=התחברות לחשבון | 
+/he/%2e%2e/sign-in | HTTP/1.1 200 OK | <html lang="he" dir="rtl" class="t4Flqq_variable QTOLTW_variable Fw-3fa_variable"> | h1=התחברות לחשבון | 
+/%2e%2e/sign-in | HTTP/1.1 200 OK | <html lang="he" dir="rtl" class="t4Flqq_variable QTOLTW_variable Fw-3fa_variable"> | h1=התחברות לחשבון | 
+/en/.%2E/sign-in | HTTP/1.1 200 OK | <html lang="he" dir="rtl" class="t4Flqq_variable QTOLTW_variable Fw-3fa_variable"> | h1=התחברות לחשבון | 
+/en/x/../sign-in | HTTP/1.1 200 OK | <html lang="en" dir="ltr" class="t4Flqq_variable QTOLTW_variable Fw-3fa_variable"> | h1=Sign in to your account | 
+/en/%2e/sign-in | HTTP/1.1 200 OK | <html lang="en" dir="ltr" class="t4Flqq_variable QTOLTW_variable Fw-3fa_variable"> | h1=Sign in to your account | 

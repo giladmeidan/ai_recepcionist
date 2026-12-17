@@ -1,0 +1,15 @@
+# AC2 headers on next start http://127.0.0.1:38417 (csp = count of content-security-policy lines, xfo = count of x-frame-options lines; values shown)
+/sign-in | HTTP/1.1 200 OK | csp=1 xfo=1 | Content-Security-Policy: frame-ancestors 'none' | X-Frame-Options: DENY
+/en/sign-in | HTTP/1.1 200 OK | csp=1 xfo=1 | Content-Security-Policy: frame-ancestors 'none' | X-Frame-Options: DENY
+/he/sign-in | HTTP/1.1 307 Temporary Redirect | csp=1 xfo=1 | Content-Security-Policy: frame-ancestors 'none' | X-Frame-Options: DENY
+/en/sign-in%20 | HTTP/1.1 404 Not Found | csp=1 xfo=1 | Content-Security-Policy: frame-ancestors 'none' | X-Frame-Options: DENY
+/robots.txt | HTTP/1.1 404 Not Found | csp=1 xfo=1 | Content-Security-Policy: frame-ancestors 'none' | X-Frame-Options: DENY
+/en/x.json | HTTP/1.1 404 Not Found | csp=1 xfo=1 | Content-Security-Policy: frame-ancestors 'none' | X-Frame-Options: DENY
+/auth/recovery | HTTP/1.1 307 Temporary Redirect | csp=1 xfo=1 | Content-Security-Policy: frame-ancestors 'none' | X-Frame-Options: DENY
+/en/sign-in/ | HTTP/1.1 308 Permanent Redirect | csp=0 xfo=0 |  | 
+/nothing | HTTP/1.1 404 Not Found | csp=1 xfo=1 | Content-Security-Policy: frame-ancestors 'none' | X-Frame-Options: DENY
+/api/x | HTTP/1.1 404 Not Found | csp=1 xfo=1 | Content-Security-Policy: frame-ancestors 'none' | X-Frame-Options: DENY
+/_next/static/chunks/03hlegw91d3_x.js | HTTP/1.1 200 OK | csp=1 xfo=1 | Content-Security-Policy: frame-ancestors 'none' | X-Frame-Options: DENY
+/en//sign-in | HTTP/1.1 308 Permanent Redirect | csp=0 xfo=0 |  | 
+/en/sign-in/. | HTTP/1.1 308 Permanent Redirect | csp=0 xfo=0 |  | 
+/api/x/ | HTTP/1.1 308 Permanent Redirect | csp=0 xfo=0 |  | 
