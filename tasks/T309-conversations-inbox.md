@@ -289,6 +289,14 @@ Definition of done: "CI green" is NOT met (`integration-rest`, above). Not yet m
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #165, merged 2026-12-17 (squash). "שיחות" lists every WhatsApp customer; a handoff (or the contact-limit
+  line, or "השתלטות") pauses her on that chat; the owner or an administrator answers inside the 24 h window, sent once by
+  the worker, and gives the chat back. One migration (`staff_replies`, `conversation_resumes`, `channel_messages.staff_reply_id`), ADR-042.
+- Criteria 1–19 verified, 21 green in CI; 20 (the owner's try in `make whatsapp-sim`) waits for the owner. The migration
+  reaches the local database with `pnpm exec supabase migration up` after the merge (board, "Waiting on the owner").
+- Review: 8 majors, all fixed (one real bug: a contact stuck after an empty chat); the CI run found the phone menu could
+  not be closed with a tenth page (fixed: the panel scrolls).
+- Added to `BEFORE_PILOT.md`: the `handoffs` insert policy and the reply policy's checks; the reply's job queued without the
+  contact's lock; the eval harness and `paused`; a customer who writes daily to an owner who never answers.
+- Docs changed: ADR-042, overview §3 (channels may import tools; `tools/inbox_reads.py`) and §5, design README, the
+  WhatsApp simulator runbook, the protection plan's O2 note.

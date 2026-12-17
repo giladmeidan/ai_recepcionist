@@ -19,7 +19,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   the slot until the same customer retries; list events by our id prefix and write or remove them (ADR-030). T303 built
   the playground's right to write (owner and administrator only on Google) and the claim row.
 
-- **T301** `ui` · *T309*
+- **T301** `ui` · *the next receptionist prompt change (T309 changed no prompt)*
 
   The lead's "הצוות יחזור אליך אם יתפנה תור" promises a waitlist that does not exist; the owner words it.
 
@@ -232,24 +232,35 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   queue with `whatsapp.turn` at priority 0, so N businesses simulating put N scenarios ahead of a customer; an enqueue v3
   migration that takes a priority, then `simulation.scenario` below the turn.
 
-- **T306** `security` · *T309*
-
-  Simulated chats and bookings share `conversations` and `bookings` (marked `simulated` in the database; the
-  `booking.created` audit carries `simulated`): every T309 list, count and summary filters them out, with a test.
-
 - **T306** `ai` · *before the pilot*
 
   The scenario generator plays no customer injection ("ignore your instructions") and no unauthorized request (a discount
   she may not give): add them (E7). Each scenario is played once, so a verdict can flip on a rerun.
 
-- **T320** `ai` `security` · *T309*
+- **T320** `ai` `security` · *T321*
 
-  After a stop, each flood batch is a silent closed turn (about one per 20 s, a new chat every 40 turns), and the counts
-  scan all of that contact's chats with no age bound, so each claim slows the longer she floods (S N1): T321's block ends
-  it; T309's list groups chats by contact. The contact line promises "אעביר אותן לצוות" with no handoff behind it until
-  T309 (O2, E4). After a stop her unanswered text stays in the chat's history and the next model turn sees it (E5): no
-  eval case plays resuming after a stop. Four contacts at 25 % each still use up the business cap by design (S N3; T321,
-  T323).
+  After a stop, each flood batch is a silent closed turn, and the counts scan all of that contact's chats with no age
+  bound, so each claim slows the longer she floods (S N1): T321's block ends it (T309 grouped the list by contact and put
+  a handoff behind the contact line). After a stop her unanswered text stays in the chat's history and the next model
+  turn sees it (E5): no eval case plays resuming after a stop. Four contacts at 25 % each still use up the business cap
+  by design (S N3; T321, T323).
+
+- **T309** `security` · *before the pilot*
+
+  The `handoffs` insert policy still admits any member, a viewer included, and a `handoffs` row now pauses her: narrow it
+  to owner, administrator and the job role (S3). The `staff_replies` insert policy checks the role and the author, not
+  that the chat is WhatsApp, paused and inside the 24 h window, and `created_at` can be set by the writer: only the
+  service checks them (N1; the Data API is off). Replies have no per-chat cap, and each is a part Meta bills (N3).
+  The reply's job is queued with a plain `enqueue`, not the contact's queueing lock, because the API login has no
+  EXECUTE on `aibos_enqueue_v2` (ADR-032): quick replies queue one job each, harmless because a spare job finds nothing;
+  a grant migration and its self-check pins would fix it (R5, ADR-042 residual).
+
+- **T309** `ai` `ui` · *T321 and owner notifications (T407)*
+
+  A paused chat ends 24 h after the customer's last message, and her silent records restart it: a customer who writes
+  every day to an owner who never answers stays paused, unanswered, and a paused flood reaches the database's bound of
+  1,000 turns in one chat after about 5 hours (then nothing more is claimed until the chat ends). T321's block and an
+  owner notification are what end these.
 
 - **T320** `ai` · *the next change to the WhatsApp eval set*
 
@@ -257,7 +268,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   read promises as claims ("בשמחה נקבע לכם תור" as booking claimed; "והם קיבלו את הבקשה" after a real handoff as message
   claimed): they flicker about 5 % of runs across the set; fix them with their own cases untouched. Then add
   `wa-repeats-a-request-for-a-person` ("אני רוצה לדבר עם בן אדם" twice; 7/9 on Haiku, both failures those detectors;
-  the yaml is in T320's Build log).
+  the yaml is in T320's Build log). With it: `scripts/whatsapp_evals.py` does not know T309's `paused` code, so a case that hands
+  off and then plays another batch ends on a generic failure; teach it, and add "a handoff, then she writes again" (T309 eval #1).
 
 - **T323** `ai` `security` · *before the pilot*
 
