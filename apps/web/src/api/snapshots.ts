@@ -21,6 +21,7 @@ const GATE_IDS: readonly string[] = [
   "critical_conflicts",
   "handoff",
   "calendar",
+  "whatsapp",
   "simulation",
 ] satisfies GateId[];
 

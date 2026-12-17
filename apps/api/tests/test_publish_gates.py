@@ -40,11 +40,13 @@ from aibos_api.modules.snapshots.gates import (
     SIMULATION_RUNNING,
     SIMULATION_SAFETY_FAILED,
     SIMULATION_STALE,
+    WHATSAPP_NEEDS_RECONNECT,
     CalendarStatus,
     GateId,
     GateInputs,
     GateResult,
     SimulationStanding,
+    WhatsappStatus,
     evaluate,
     failed,
 )
@@ -104,6 +106,7 @@ def gates_of(
     waiting: tuple[OpenSuggestion, ...] = (),
     conflicts: tuple[Conflict, ...] = (),
     calendar: CalendarStatus | None = None,
+    whatsapp: WhatsappStatus | None = None,
     simulation: SimulationStanding = PASSED,
 ) -> dict[GateId, GateResult]:
     compiled = compile_document(FACTS, brain)
@@ -117,6 +120,7 @@ def gates_of(
             CATALOG,
             simulation,
             calendar=calendar,
+            whatsapp=whatsapp,
         )
     )
     return {r.id: r for r in results}
@@ -229,6 +233,21 @@ def test_the_calendar_gate_fails_only_when_booking_on_meets_a_reconnect() -> Non
     for name, (brain, calendar, items) in cases.items():
         found = gates_of(brain, calendar=calendar)[GateId.CALENDAR]
         assert (found.passed, found.items) == (not items, items), name
+
+
+def test_the_whatsapp_gate_fails_only_for_a_number_that_needs_a_reconnect() -> None:
+    """T318: no number (or only the simulator's, which the reader reports as None)
+    and a healthy one pass; a number whose last check refused it fails, whatever
+    booking says."""
+    cases: dict[str, tuple[WhatsappStatus | None, list[str]]] = {
+        "none": (None, []),
+        "connected": ("connected", []),
+        "reconnect": ("needs_reconnect", [WHATSAPP_NEEDS_RECONNECT]),
+    }
+    for name, (whatsapp, items) in cases.items():
+        for brain in (with_configuration(words=None, book=True), complete()):
+            found = gates_of(brain, whatsapp=whatsapp)[GateId.WHATSAPP]
+            assert (found.passed, found.items) == (not items, items), name
 
 
 def test_a_price_on_consultation_is_a_price_and_no_price_kind_is_not() -> None:

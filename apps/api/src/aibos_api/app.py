@@ -34,7 +34,10 @@ from aibos_api.modules.channels.fake_graph import FakeGraph
 from aibos_api.modules.channels.inbox_routes import router as inbox_router
 from aibos_api.modules.channels.jobs import CHANNEL_JOBS
 from aibos_api.modules.channels.router import router as channels_router
-from aibos_api.modules.channels.whatsapp_connect import WhatsappConnections
+from aibos_api.modules.channels.whatsapp_connect import (
+    WhatsappConnections,
+    WhatsappGateReader,
+)
 from aibos_api.modules.identity.router import router as identity_router
 from aibos_api.modules.identity.service import create_token_verifier
 from aibos_api.modules.integrations.calendar_port import CalendarPort
@@ -154,6 +157,8 @@ def create_app(
     # The publish gate's reader of simulation runs (T306 D7): `snapshots` knows only the
     # Protocol, this is where it meets the module that implements it.
     app.state.simulation_reader = RunsReader()
+    # The same for the business's own WhatsApp number (T318): `channels` implements it.
+    app.state.whatsapp_reader = WhatsappGateReader()
     # One upload in flight per business, and the day the daily cap counts (T206 review
     # S1):
     # the clock is injected so a test can say what day it is.

@@ -8,7 +8,7 @@ from aibos_api.core.errors import ErrorEnvelope
 from aibos_api.core.openapi import BUSINESS_RESPONSES, ROLE_RESPONSES
 from aibos_api.modules.identity.service import UserSessionDep
 from aibos_api.modules.snapshots import service
-from aibos_api.modules.snapshots.gates import SimulationReader
+from aibos_api.modules.snapshots.gates import SimulationReader, WhatsappReader
 from aibos_api.modules.snapshots.service import (
     LiveSnapshot,
     PublishRequest,
@@ -26,6 +26,12 @@ def _simulation(request: Request) -> SimulationReader:
     """What the runs say, wired by `app.py` (T306 D7): `snapshots` never imports the
     module that implements it."""
     reader: SimulationReader = request.app.state.simulation_reader
+    return reader
+
+
+def _whatsapp(request: Request) -> WhatsappReader:
+    """The state of the business's own number, wired by `app.py` (T318)."""
+    reader: WhatsappReader = request.app.state.whatsapp_reader
     return reader
 
 
@@ -53,7 +59,9 @@ async def get_publish_view(
     server computes it, what changes from the live version (null before the first
     publish) and the history. Any member. The draft is the compiled Brain and is not
     stored; publish takes this hash."""
-    return await service.publish_view(session, business_id, _simulation(request))
+    return await service.publish_view(
+        session, business_id, _simulation(request), _whatsapp(request)
+    )
 
 
 @router.post(
@@ -76,7 +84,11 @@ async def publish_snapshot(
     """Publish the draft the owner approved (`approved_hash`). `created` is false when
     nothing changed since the live version. Owner only."""
     return await service.publish(
-        session, business_id, body.approved_hash, _simulation(request)
+        session,
+        business_id,
+        body.approved_hash,
+        _simulation(request),
+        _whatsapp(request),
     )
 
 

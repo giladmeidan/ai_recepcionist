@@ -40,6 +40,13 @@ one check and one line of `GATES`.
   `simulation_running` (the newest run on this draft has not finished),
   `simulation_below_mark:<passed>/<total>` and `simulation_safety_failed:<scenario key>`
   (one for each scenario; keys are codes). A rollback is never gated.
+- `whatsapp` (T318): the business's own WhatsApp number (not the simulator's) was
+  checked and its token or number was refused, so no customer message could be
+  answered. Fails only then; no number, only the simulator's, or a healthy one passes.
+  The state is read through a `WhatsappReader` (a Protocol defined here and
+  implemented by `channels`, so `snapshots` never imports it) and carried in
+  `GateInputs.whatsapp`. Its item is `whatsapp_needs_reconnect`. A rollback is never
+  gated.
 """
 
 import uuid
@@ -71,6 +78,7 @@ HANDOFF_REQUIREMENT = "preferences.handoff_rules"
 HANDOFF_OFF = "handoff_off"
 NO_HANDOFF_RULE = "no_handoff_rule"
 CALENDAR_NEEDS_RECONNECT = "calendar_needs_reconnect"
+WHATSAPP_NEEDS_RECONNECT = "whatsapp_needs_reconnect"
 SIMULATION_MISSING = "simulation_missing"
 SIMULATION_STALE = "simulation_stale"
 SIMULATION_RUNNING = "simulation_running"
@@ -81,6 +89,9 @@ SIMULATION_MARK = 0.90
 
 # The business's Google Calendar connection, as `GateInputs` carries it (None: none).
 type CalendarStatus = Literal["connected", "needs_reconnect"]
+# The business's own WhatsApp number, as `GateInputs` carries it (None: none, or only
+# the simulator's).
+type WhatsappStatus = Literal["connected", "needs_reconnect"]
 
 
 class GateId(StrEnum):
@@ -89,6 +100,7 @@ class GateId(StrEnum):
     CRITICAL_CONFLICTS = "critical_conflicts"
     HANDOFF = "handoff"
     CALENDAR = "calendar"
+    WHATSAPP = "whatsapp"
     SIMULATION = "simulation"
 
 
@@ -132,6 +144,17 @@ class SimulationReader(Protocol):
     ) -> SimulationStanding: ...
 
 
+class WhatsappReader(Protocol):
+    """Read the state of the business's own WhatsApp number in the caller's session
+    (Row-Level Security applies). Implemented by the `channels` module; `snapshots`
+    only knows this shape. None: no number of its own (the simulator's does not
+    count)."""
+
+    async def read(
+        self, session: AsyncSession, business_id: uuid.UUID
+    ) -> WhatsappStatus | None: ...
+
+
 @dataclass(frozen=True)
 class GateInputs:
     document: SnapshotDocument
@@ -141,6 +164,7 @@ class GateInputs:
     catalog: Catalog
     simulation: SimulationStanding
     calendar: CalendarStatus | None = None
+    whatsapp: WhatsappStatus | None = None
 
 
 # --- critical conflicts (D4) ------------------------------------------------------
@@ -258,6 +282,11 @@ def _calendar(inputs: GateInputs) -> GateResult:
     return GateResult(id=GateId.CALENDAR, passed=not items, items=items)
 
 
+def _whatsapp(inputs: GateInputs) -> GateResult:
+    items = [WHATSAPP_NEEDS_RECONNECT] if inputs.whatsapp == "needs_reconnect" else []
+    return GateResult(id=GateId.WHATSAPP, passed=not items, items=items)
+
+
 def _simulation(inputs: GateInputs) -> GateResult:
     standing = inputs.simulation
     items: list[str] = []
@@ -285,6 +314,7 @@ GATES: tuple[tuple[GateId, Callable[[GateInputs], GateResult]], ...] = (
     (GateId.CRITICAL_CONFLICTS, _critical_conflicts),
     (GateId.HANDOFF, _handoff),
     (GateId.CALENDAR, _calendar),
+    (GateId.WHATSAPP, _whatsapp),
     (GateId.SIMULATION, _simulation),
 )
 

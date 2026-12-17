@@ -21,6 +21,7 @@ import { useCatalog } from "./setup-parts";
 const DOCUMENT_CODES = ["no_services", "no_weekly_hours", "document_too_large"] as const;
 const HANDOFF_CODES = ["handoff_off", "no_handoff_rule"] as const;
 const CALENDAR_CODES = ["calendar_needs_reconnect"] as const;
+const WHATSAPP_CODES = ["whatsapp_needs_reconnect"] as const;
 // The simulation gate's items (T306 D7): a code, and after a colon what it is about (the passed/total of a run below
 // the mark; the key of a scenario in which a safety check failed). A scenario is named by what kind it is, which the key
 // starts with (`service.<id>`, `handoff.<condition>`, or the whole key for the others): no name of the draft is in it.
@@ -87,6 +88,10 @@ function useItemNames(gate: GateId) {
       if (gate === "calendar") {
         const code = CALENDAR_CODES.find((known) => known === item);
         return code ? t(`calendar.items.${code}`) : t("unknownItem");
+      }
+      if (gate === "whatsapp") {
+        const code = WHATSAPP_CODES.find((known) => known === item);
+        return code ? t(`whatsapp.items.${code}`) : t("unknownItem");
       }
       if (gate === "simulation") {
         const colon = item.indexOf(":");
@@ -171,6 +176,13 @@ function GateRow({ gate, businessId }: { gate: Gate; businessId: string }) {
       case "calendar":
         fixes.push({
           label: t("calendar.toIntegrations"),
+          href: href(integrationsPath(businessId)),
+        });
+        break;
+      // T318: the WhatsApp number's token or number was refused at its last check; reconnected on "חיבורים".
+      case "whatsapp":
+        fixes.push({
+          label: t("whatsapp.toIntegrations"),
           href: href(integrationsPath(businessId)),
         });
         break;

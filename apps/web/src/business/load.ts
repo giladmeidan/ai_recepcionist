@@ -14,6 +14,7 @@ import {
   readBillingStatements,
 } from "../api/billing";
 import { readIntegrations } from "../api/integrations";
+import { readWhatsapp } from "../api/whatsapp";
 import { countWaiting, readProposals, type Proposals } from "../api/proposals";
 import { readSources, type SourceView } from "../api/sources";
 import { prefillAddress } from "../sources/view";
@@ -70,6 +71,10 @@ export const loadIntegrations = cache((locale: AppLocale, id: string) =>
 );
 // The billing screen (T452): the subscription and its period. The details are read apart (`loadBillingAccount`), and
 // only for a member who may edit them.
+// The WhatsApp card (T318), its own read: a failure is the card's own error, never the page's.
+export const loadWhatsapp = cache((locale: AppLocale, id: string) =>
+  load(locale, id, readWhatsapp),
+);
 export const loadBilling = cache((locale: AppLocale, id: string) => load(locale, id, readBilling));
 export const loadBillingAccount = cache((locale: AppLocale, id: string) =>
   load(locale, id, readBillingAccount),

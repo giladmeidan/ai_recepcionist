@@ -528,6 +528,14 @@
           "calendar_needs_reconnect": "Booking is on, but Google Calendar needs reconnecting."
         }
       },
+      "whatsapp": {
+        "title": "The WhatsApp number does not need reconnecting",
+        "hint": "The receptionist will not be able to answer customers on WhatsApp:",
+        "toIntegrations": "To connections",
+        "items": {
+          "whatsapp_needs_reconnect": "Meta no longer accepts the WhatsApp token or number. It needs to be reconnected."
+        }
+      },
       "simulation": {
         "title": "Mandatory scenarios passed (at least 90%)",
         "toSimulation": "Go to Simulation",
@@ -2118,6 +2126,94 @@
           "title": "The service is unavailable",
           "text": "It is not known whether the calendar was connected. Reload the page to see."
         }
+      }
+    },
+    "whatsapp": {
+      "mark": "WA",
+      "name": "WhatsApp",
+      "status": {
+        "connected": "Connected",
+        "needs_reconnect": "Needs reconnecting",
+        "not_connected": "Not connected",
+        "not_set_up": "Not set up"
+      },
+      "stateText": {
+        "needs_reconnect": "Meta no longer accepts the token or the number. Until you reconnect, the receptionist will not answer customers on WhatsApp.",
+        "not_connected": "Connect the business's WhatsApp number and the receptionist will answer customers on it. The number's ID and the token are in Meta's dashboard.",
+        "not_connected_read": "A WhatsApp number is not connected to this business yet.",
+        "not_set_up": "Connecting a WhatsApp number is not set up on this machine, so it cannot be connected or checked here."
+      },
+      "canTitle": "What the receptionist does on WhatsApp",
+      "canTitleLater": "What the receptionist will do once the number is connected",
+      "can": {
+        "text": "Answers text messages",
+        "buttons": "Sends quick-reply buttons",
+        "lists": "Sends choice lists, such as free times",
+        "booking": "Books appointments, when Google Calendar is connected"
+      },
+      "cannotTitle": "What she does not do yet",
+      "notSupported": "Not supported yet",
+      "cannot": {
+        "voice": "Understand voice notes and pictures; she asks the customer to write",
+        "after24": "Write to a customer more than 24 hours after their last message",
+        "appReplies": "See replies written in the WhatsApp app itself"
+      },
+      "numberId": "Number ID",
+      "lastCheck": "Last check",
+      "lastCheckAt": "{date} · {result}",
+      "neverChecked": "Not checked yet",
+      "checkResult": {
+        "ok": "OK",
+        "token_refused": "Token refused",
+        "number_not_found": "Number not found",
+        "unreadable": "Token cannot be read on this machine",
+        "unavailable": "Meta did not answer"
+      },
+      "form": {
+        "numberId": "Phone number ID",
+        "numberIdHint": "Digits only. Shown in Meta's dashboard, in WhatsApp's API setup.",
+        "token": "Access token",
+        "tokenHint": "Kept encrypted, never shown again and never sent back to the page."
+      },
+      "connect": "Connect the number",
+      "reconnect": "Reconnect",
+      "check": "Check connection",
+      "disconnect": "Disconnect",
+      "readOnly": "Only the owner and administrators can connect, check or disconnect the number.",
+      "dialog": {
+        "title": "Disconnect the WhatsApp number?",
+        "description": "The receptionist will stop answering customers on this number, and new messages sent to it will not be kept. The token is deleted here; delete it in Meta's dashboard too.",
+        "confirm": "Disconnect",
+        "cancel": "Cancel"
+      },
+      "result": {
+        "connect": {
+          "connected": "The number is connected. The receptionist answers on it from now on.",
+          "reconnected": "The number is reconnected with the new token.",
+          "not_set_up": "Connecting is not set up on this machine. Nothing was saved.",
+          "token_refused": "Meta did not accept the token. Check that it is complete, not expired, and has access to this number. Nothing was saved.",
+          "number_not_found": "Meta does not know this number ID. Check it in Meta's dashboard. Nothing was saved.",
+          "unavailable": "Meta did not answer just now. Try again in a few minutes. Nothing was saved.",
+          "number_taken": "This number is already connected to another business. Nothing was saved.",
+          "second_number": "This business already has another number connected. Disconnect it first. Nothing was saved."
+        },
+        "checked": {
+          "ok": "The connection is fine.",
+          "token_refused": "Meta no longer accepts the token. Reconnect with a new token.",
+          "number_not_found": "Meta cannot find the number. Check the number ID and reconnect.",
+          "unreadable": "The stored token cannot be read on this machine. Reconnect.",
+          "unavailable": "Meta did not answer just now. The connection did not change; try again in a few minutes."
+        },
+        "disconnected": "The number was disconnected.",
+        "invalid": "The number ID is digits only, and the token has no spaces.",
+        "forbidden": "You do not have permission to change the connection.",
+        "gone": "There is no connection. Someone else may have disconnected it.",
+        "unavailable": "The service is not available right now. Try again in a moment.",
+        "error": "Something went wrong. Try again."
+      },
+      "loadError": {
+        "title": "We could not load the WhatsApp connection",
+        "text": "The calendar above is not affected. Refresh the page and try again."
       }
     }
   },

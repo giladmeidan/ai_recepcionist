@@ -1,5 +1,10 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addMember, calendarNeedsReconnect, emailOf } from "./support/admin-sql";
+import {
+  addMember,
+  calendarNeedsReconnect,
+  emailOf,
+  whatsappNeedsReconnect,
+} from "./support/admin-sql";
 import { signUp } from "./support/auth";
 import { newBusiness } from "./support/details";
 import { msg, type Locale } from "./support/messages";
@@ -260,5 +265,154 @@ test("חיבורים: an operator reads the connected calendar and has no button
   await expect(operator.locator("main").getByRole("button")).toHaveCount(0);
   await expect(operator.locator("main form")).toHaveCount(0);
   await look(operator, "operator");
+  await other.close();
+});
+
+// T318: the WhatsApp card, on the API's fake Graph (`WHATSAPP_GRAPH_FAKE=1`, see playwright.config.ts). The token the
+// test types is what "Meta" answers: `fake-token` proves any number (shown as "Fake Salon" and `1555` with the id's last
+// seven digits), `fake-token-refused` is Meta refusing it, `fake-token-down` Meta not answering, and an id that starts
+// with `999` is not Meta's.
+const w = (key: string, locale: Locale = "he") => msg(locale, `Integrations.whatsapp.${key}`);
+const wa = (page: Page) => page.locator("[data-whatsapp-state]");
+const NUMBER_ID = "104000000000001";
+const TOKEN = "fake-token";
+
+async function submit(page: Page, numberId: string, token: string, button: string) {
+  await wa(page).getByLabel(w("form.numberId"), { exact: true }).fill(numberId);
+  await wa(page).getByLabel(w("form.token"), { exact: true }).fill(token);
+  await wa(page).getByRole("button", { name: button, exact: true }).click();
+}
+
+test("חיבורים: connect the WhatsApp number, each refusal, check, reconnect, disconnect", async ({
+  page,
+}) => {
+  const id = await newBusiness(page, "waconnect");
+  await page.goto(page_(id));
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+
+  // Not connected: the form, the token a password field, and what she does once it is connected.
+  await expect(wa(page)).toHaveAttribute("data-whatsapp-state", "not_connected");
+  await expect(wa(page).getByLabel(w("form.token"), { exact: true })).toHaveAttribute(
+    "type",
+    "password",
+  );
+  await expect(wa(page).locator('[data-capabilities="later"]')).toContainText(w("can.lists"));
+  await look(page, "whatsapp-not-connected");
+
+  // Each refusal says so and stores nothing: the card stays as it was, the number's id is kept, the token field is empty.
+  for (const [numberId, token, outcome] of [
+    [NUMBER_ID, "fake-token-refused", "token_refused"],
+    ["999000000000001", TOKEN, "number_not_found"],
+    [NUMBER_ID, "fake-token-down", "unavailable"],
+  ] as const) {
+    await submit(page, numberId, token, w("connect"));
+    await expect(wa(page).locator(`[data-result="${outcome}"]`)).toHaveText(
+      w(`result.connect.${outcome}`),
+    );
+    await expect(wa(page)).toHaveAttribute("data-whatsapp-state", "not_connected");
+    await expect(wa(page).getByLabel(w("form.numberId"), { exact: true })).toHaveValue(numberId);
+    await expect(wa(page).getByLabel(w("form.token"), { exact: true })).toHaveValue("");
+  }
+  await look(page, "whatsapp-refused");
+
+  // Meta answers for the number: connected, with the number as people read it and the name Meta shows.
+  await submit(page, NUMBER_ID, TOKEN, w("connect"));
+  await expect(wa(page)).toHaveAttribute("data-whatsapp-state", "connected");
+  await expect(wa(page).locator("[data-number]")).toContainText("Fake Salon");
+  await expect(wa(page).locator("[data-number]")).toContainText("+1 555-000-0001");
+  await expect(wa(page).locator('[data-capabilities="now"]')).toContainText(w("can.booking"));
+  for (const text of [w("cannot.voice"), w("cannot.after24"), w("cannot.appReplies")]) {
+    await expect(wa(page)).toContainText(text);
+  }
+  await expect(buttons(wa(page))).toHaveText([w("check"), w("disconnect")]);
+  // The token is nowhere in the page, and the form is gone.
+  await expect(wa(page).locator("form")).toHaveCount(1); // the check's own form
+  expect(await page.content()).not.toContain(TOKEN);
+  expect(page.url()).not.toContain(TOKEN);
+  await look(page, "whatsapp-connected");
+
+  // The check asks Meta (the fake) again and says the connection is fine.
+  await wa(page)
+    .getByRole("button", { name: w("check"), exact: true })
+    .click();
+  await expect(wa(page).locator('[data-result="checked"]')).toHaveText(w("result.checked.ok"));
+  await expect(wa(page).locator("[data-last-check]")).toContainText(w("checkResult.ok"));
+
+  // In English (left to right).
+  await page.goto(page_(id, "en"));
+  await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+  await expect(wa(page)).toContainText(w("status.connected", "en"));
+  await look(page, "whatsapp-connected", "en", [1280]);
+
+  // A check that found Meta refusing the token: the card says to reconnect, with the number's id kept in the form.
+  whatsappNeedsReconnect(id);
+  await page.goto(page_(id));
+  await expect(wa(page)).toHaveAttribute("data-whatsapp-state", "needs_reconnect");
+  await expect(wa(page)).toContainText(w("stateText.needs_reconnect"));
+  await expect(wa(page)).toContainText(w("checkResult.token_refused"));
+  await expect(wa(page).getByLabel(w("form.numberId"), { exact: true })).toHaveValue(NUMBER_ID);
+  await expect(buttons(wa(page))).toHaveText([w("reconnect"), w("disconnect")]);
+  await look(page, "whatsapp-needs-reconnect");
+
+  // A second number is refused while this one is held; the same number with a good token is a reconnect.
+  await submit(page, "104000000000002", TOKEN, w("reconnect"));
+  await expect(wa(page).locator('[data-result="second_number"]')).toHaveText(
+    w("result.connect.second_number"),
+  );
+  await submit(page, NUMBER_ID, TOKEN, w("reconnect"));
+  await expect(wa(page)).toHaveAttribute("data-whatsapp-state", "connected");
+  await expect(wa(page).locator("[data-last-check]")).toContainText(w("checkResult.ok"));
+
+  // Disconnect asks first; cancel leaves it connected; confirming makes it "not connected" and the focus goes to the
+  // card's heading.
+  await wa(page)
+    .getByRole("button", { name: w("disconnect"), exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(w("dialog.title"));
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await shot(page, `integrations-whatsapp-disconnect-dialog-he-${width}`, false);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await dialog.getByRole("button", { name: w("dialog.cancel"), exact: true }).click();
+  await expect(wa(page)).toHaveAttribute("data-whatsapp-state", "connected");
+  await wa(page)
+    .getByRole("button", { name: w("disconnect"), exact: true })
+    .click();
+  await dialog.getByRole("button", { name: w("dialog.confirm"), exact: true }).click();
+  await expect(wa(page)).toHaveAttribute("data-whatsapp-state", "not_connected");
+  await expect(wa(page).locator('[data-result="disconnected"]')).toHaveText(
+    w("result.disconnected"),
+  );
+  await expect(wa(page).getByRole("heading", { level: 2 })).toBeFocused();
+  // The number can be connected again.
+  await submit(page, NUMBER_ID, TOKEN, w("connect"));
+  await expect(wa(page)).toHaveAttribute("data-whatsapp-state", "connected");
+});
+
+test("חיבורים: an operator reads the connected WhatsApp number and has no form or button", async ({
+  page,
+  browser,
+}) => {
+  const id = await newBusiness(page, "waowner");
+  await page.goto(page_(id));
+  await submit(page, NUMBER_ID, TOKEN, w("connect"));
+  await expect(wa(page)).toHaveAttribute("data-whatsapp-state", "connected");
+
+  const other = await browser.newContext({ baseURL: webUrl });
+  const operator = await other.newPage();
+  await operator.goto("/sign-up");
+  await signUp(operator, emailOf("waop"));
+  await expect(operator).toHaveURL(`${webUrl}/businesses`);
+  addMember(id, emailOf("waop"), "operator");
+
+  await operator.goto(page_(id));
+  await expect(wa(operator)).toHaveAttribute("data-whatsapp-state", "connected");
+  await expect(wa(operator)).toContainText("+1 555-000-0001");
+  await expect(wa(operator).locator("[data-read-only]")).toHaveText(w("readOnly"));
+  await expect(wa(operator).getByRole("button")).toHaveCount(0);
+  await expect(wa(operator).locator("form")).toHaveCount(0);
+  await look(operator, "whatsapp-operator");
   await other.close();
 });

@@ -81,6 +81,7 @@ __all__ = [
     "NotConnected",
     "WhatsappCard",
     "WhatsappConnections",
+    "WhatsappGateReader",
 ]
 
 _log = logging.getLogger("aibos_api.modules.channels")
@@ -188,6 +189,34 @@ def _card(row: object) -> WhatsappCard:
         last_checked_at=row.last_checked_at,  # type: ignore[attr-defined]
         last_check_code=row.last_check_code,  # type: ignore[attr-defined]
     )
+
+
+class WhatsappGateReader:
+    """What the publish gate `whatsapp` asks (`snapshots.gates.WhatsappReader`, a
+    Protocol that `snapshots` defines, so it never imports this module), read in the
+    caller's session: any member reads. `needs_reconnect` only when the business's
+    active REAL number's last check says so (`NEEDS_RECONNECT_CODES`); the simulator's
+    connection never counts, and no number at all is None. No secret, no Meta call."""
+
+    async def read(
+        self, session: AsyncSession, business_id: uuid.UUID
+    ) -> Literal["connected", "needs_reconnect"] | None:
+        row = (
+            await session.execute(
+                text(
+                    "select c.last_check_code from public.channel_connections c "
+                    f"where {_REAL} and c.status = 'active'"
+                ),
+                {"b": business_id},
+            )
+        ).first()
+        if row is None:
+            return None
+        return (
+            "needs_reconnect"
+            if row.last_check_code in NEEDS_RECONNECT_CODES
+            else "connected"
+        )
 
 
 class WhatsappConnections:

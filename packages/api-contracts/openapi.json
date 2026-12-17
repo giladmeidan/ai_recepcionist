@@ -1995,6 +1995,7 @@
           "critical_conflicts",
           "handoff",
           "calendar",
+          "whatsapp",
           "simulation"
         ],
         "title": "GateId",
