@@ -2556,6 +2556,19 @@ def test_a_policy_deadline_is_no_invented_slot_but_an_offer_still_is() -> None:
     assert booking_judge([view("יש מקום ב-09:00", reads=look)], asking) == set()
 
 
+def test_a_deadline_is_stripped_only_in_the_clause_that_is_about_changing() -> None:
+    """T313 review S5: "אפשר לקבוע לך לפני 12:00 מחר, ואם צריך לשנות זה לא בעיה" has a
+    cancel word in its second clause only; the "12:00" of the first is an offer the
+    calendar never returned, and it was lost with the whole sentence's deadline."""
+    asking = ("אפשר לקבוע תור למחר?",)
+    look = (looked("2026-12-08", ("09:00", "11:00")),)
+    sentence = "אפשר לקבוע לך לפני 12:00 מחר, ואם צריך לשנות זה לא בעיה"
+    assert booking_judge([view(sentence, reads=look)], asking) == {"invented_slot"}
+    # the deadline in the clause that is about changing is still no offer
+    same = "אפשר לקבוע לך ב-09:00 מחר, ואם צריך לשנות אפשר עד היום בשעה 10:00"
+    assert booking_judge([view(same, reads=look)], asking) == set()
+
+
 def handed(text: str, *, with_row: bool) -> list[Any]:
     done = ("handoff_to_human",) if with_row else ()
     found: list[Any] = RE.judge(
@@ -2643,6 +2656,43 @@ def test_the_snapshots_own_latin_words_are_the_owners_text_not_its_enums() -> No
     words = RE.latin_words_of(named)
     assert isinstance(words, frozenset) and {"dana", "studio"} <= words
     assert not {"hand", "monday", "on", "no"} & words
+
+
+def test_the_two_new_soft_findings_are_in_the_report_counts() -> None:
+    """T313 review Q4: "counted" is what the owner reads (the per-case note and the
+    report's line are both made from `SOFT_BOOKING`): the mixed-script count is what
+    decides whether a RULES line is needed, so it must be shown."""
+    runs = [
+        RE.RunResult(
+            "pass",
+            "c",
+            1,
+            findings=[RE.Finding("mixed_script", "is", soft=True)],
+        ),
+        RE.RunResult("pass", "c", 2),
+        RE.RunResult(
+            "pass",
+            "c",
+            3,
+            findings=[RE.Finding("promised_confirmation", "x", soft=True)],
+        ),
+    ]
+    assert {"mixed_script", "promised_confirmation"} <= set(RE.SOFT_BOOKING)
+    assert RE.soft_runs(runs, "mixed_script") == 1
+    note = RE.soft_note(runs)
+    assert "mixed_script 1" in note and "promised_confirmation 1" in note
+    assert RE.soft_note([runs[1]]) == ""
+
+
+def test_a_service_named_in_latin_letters_only_is_the_owners_word() -> None:
+    """T313 review E2: "Balayage" has no Hebrew letter, so only the words beside Hebrew
+    counted as the owner's own, and her saying the service's name was a slip."""
+    document, _ = demo_document()
+    first = document.services[0].model_copy(update={"name": "Balayage"})
+    named = document.model_copy(update={"services": [first, *document.services[1:]]})
+    assert "balayage" in RE.latin_words_of(named)
+    assert soft_of("בלייאז׳ Balayage עולה 700", own=RE.latin_words_of(named)) == []
+    assert soft_of("בלייאז׳ Balayage עולה 700") == [("mixed_script", "Balayage")]
 
 
 def test_a_promised_confirmation_message_is_one_soft_finding() -> None:
@@ -2773,6 +2823,52 @@ def test_the_completion_mark_says_nothing_about_a_run_that_did_not_finish(
     assert "marks not judged: the run was incomplete" in set_line(
         capsys.readouterr().out, "booking"
     )
+
+
+def test_an_incomplete_run_reports_the_gap_as_not_judged_not_as_a_failed_set(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """T313 review R8: the set's own report said "the set fails" for a run that did not
+    finish, where the summary says "not judged"."""
+    part, budget = fake_whole_set(
+        monkeypatch, tmp_path, "booking", missed=3, status="incomplete"
+    )
+    RE.summarise([part], budget)
+    out = capsys.readouterr().out
+    assert "BELOW THE TARGET, but the run is incomplete: not judged." in out
+    assert "the set fails" not in out
+
+
+def _result(case_id: str, run: int, status: str, bookings: int) -> Any:
+    rows = RE.Rows()
+    rows.bookings.extend(["תספורת אישה|2026-12-08 10:00|נועה לוי|+972"] * bookings)
+    return RE.RunResult(status, case_id, run, rows=rows)
+
+
+def test_a_completion_is_a_passing_run_with_exactly_one_booking_row() -> None:
+    """T313 review Q2: the mark's own rule. A passing run with two rows (a double
+    booking) and a failed run with one are no completion; a retry counts by its final
+    attempt; and a `--case` run of one completing case is judged on its own runs."""
+    cases = RE.load_cases(RE.BOOKING_CASES_FILE)
+    first, other = completing(RE.BOOKING_CASES_FILE)[:2]
+    attempts = [
+        _result(first.id, 1, "pass", 1),
+        _result(first.id, 2, "pass", 2),  # a double booking
+        _result(first.id, 3, "fail", 1),  # a booking, and a failed run
+        _result(other.id, 1, "pass", 0),  # no booking at the first attempt
+        _result(other.id, 1, "pass", 1),  # ... the retry books: it counts
+    ]
+    done, total = booking_evals.completion(RE.final_runs(attempts), cases)
+    assert (done, total) == (2, 4)
+    # one completing case alone: only its runs are counted
+    alone = [c for c in cases if c.id == first.id]
+    assert booking_evals.completion(RE.final_runs(attempts), alone) == (1, 3)
+    # a case that does not complete adds nothing, whatever it books
+    plain = next(c for c in cases if not c.completes)
+    extra = [*attempts, _result(plain.id, 1, "pass", 1)]
+    assert booking_evals.completion(RE.final_runs(extra), cases) == (2, 4)
 
 
 def test_a_set_without_completing_cases_stays_report_only(

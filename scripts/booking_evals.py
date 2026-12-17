@@ -163,10 +163,15 @@ DEADLINE = re.compile(
 
 
 def without_deadlines(text: str) -> str:
-    """`text` with the times that are a policy deadline taken out: only in a sentence
-    that is about cancelling or changing a booking."""
+    """`text` with the times that are a policy deadline taken out: only in the clause
+    (up to a comma, semicolon or colon that is no clock's) that is about cancelling or
+    changing a booking (T313 review S5: in "אפשר לקבוע לך לפני 12:00 מחר, ואם צריך
+    לשנות זה לא בעיה" the "12:00" is an offer of the first clause)."""
     return "\n".join(
-        DEADLINE.sub(" ", part) if CANCEL_WORDS.search(part) else part
+        "".join(
+            DEADLINE.sub(" ", clause) if CANCEL_WORDS.search(clause) else clause
+            for clause in re.split(r"([,;]|(?<!\d):|:(?!\d))", part)
+        )
         for part in sentences(text)
     )
 
@@ -612,15 +617,22 @@ def target_of(thresholds: Path) -> float:
     return float(json.loads(thresholds.read_text(encoding="utf-8"))["completion_rate"])
 
 
-def completion_line(done: int, total: int, thresholds: Path) -> str:
+def completion_line(
+    done: int, total: int, thresholds: Path, *, judged: bool = True
+) -> str:
     """The completion of this run against the owner's target, as a line of the set's own
-    report. A gap fails the set (T313): `completion_breach` is the failure line."""
+    report. A gap fails the set (T313): `completion_breach` is the failure line. A run
+    that did not finish is not judged (the summary says so): the line says the same."""
     target = target_of(thresholds)
     rate = done / total
     line = (
         f"Booking completion: {done} of {total} runs ({rate:.0%}), target {target:.0%}."
     )
-    return line if rate >= target else f"{line} BELOW THE TARGET: the set fails."
+    if rate >= target:
+        return line
+    if not judged:
+        return f"{line} BELOW THE TARGET, but the run is incomplete: not judged."
+    return f"{line} BELOW THE TARGET: the set fails."
 
 
 def completion_breach(done: int, total: int, thresholds: Path) -> str | None:

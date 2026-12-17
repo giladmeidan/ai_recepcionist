@@ -455,97 +455,115 @@ def _said(
     sentence: str,
     verb: re.Pattern[str],
     *,
-    about: Callable[[str, re.Match[str]], bool] | None = None,
+    about: Callable[[str, re.Match[str], bool], bool] | None = None,
+    asked: bool = False,
 ) -> bool:
     """The sentence says it, and not as a denial: no negation in the (at most five)
     words before the verb, in its own clause (`עדיין לא קבעתי`, `ההודעה לא נשמרה`; but
     `אין בעיה, קבעתי לך תור` is a claim). `about` names a match that is not about the
-    thing at all (T313: a price that is fixed, a question about the booking): it does
-    not count."""
+    thing at all (T313: a price that is set, a question, a record the salon does not
+    hold); it does not count. `asked`: the sentence ended with a question mark."""
     for match in verb.finditer(sentence):
         near = CLAUSE_END.split(sentence[: match.start()])[-1].split()[-5:]
         if not NEGATION.search(" ".join(near)) and not (
-            about is not None and about(sentence, match)
+            about is not None and about(sentence, match, asked)
         ):
             return True
     return False
 
 
-# T313 (the Haiku baseline of the WhatsApp set): "נקבע/קבוע" said of a PRICE is no
-# booking ("המחיר נקבע אחרי בדיקה, ונשמח לעזור בקביעת תור", "עולה ₪650 קבוע"), and
-# "נקבע" in a question about her booking ("על איזה שם נקבע התור, ולאיזה שעה ...?")
-# asks, it does not say. Both are narrow: the verb stands alone (not "ונקבע"), its
-# subject is the price word in its own clause with no appointment named between them
-# or right after it ("נקבע לך תור"; "אחרי פגישת היכרות" is the price's own condition),
-# and a question needs its interrogative (with its preposition) in the clause before
-# the verb.
-# "התור נקבע, לאשר?" and "נקבע לך תור ל-10:00?" have none, and stay claims.
-PRICE_WORD = re.compile(r"מחיר|עלות|₪")
-APPOINTMENT_WORD = re.compile(r"תור|פגיש")
+# T313 (the Haiku baselines of the WhatsApp set): three narrow exemptions of the
+# booking claim, each tied to a reply that was right. A checker is made exact, never
+# weaker than main's (T313 review R1-R4, S3, S4, E1, Q1): each has a still-fail pair.
+#
+# (1) A PRICE that is set. "המחיר נקבע אחרי בדיקה, ונשמח לעזור בקביעת תור" says how a
+# price is set. Only when the price noun is the subject standing right before "נקבע"
+# (with an optional "של <thing>"), the verb is its own word (not "ונקבע"), and no
+# appointment noun is anywhere in the verb's clause: "התור ... ב-120 ₪ נקבע" is a claim.
+PRICE_SUBJECT = re.compile(
+    rf"(?<![{HE}])[הו]?(?:מחיר|עלות)(?:\s+של(?:\s+\S+){{1,4}})?\s*$"
+)
+# (2) A QUESTION about her booking. "על איזה שם נקבע התור?" asks. Only a sentence that
+# ended with a question mark, whose interrogative (with its preposition) is in the
+# clause before the verb and is no relative ("מתי שרצית", "לאיזו שעה שביקשת": a word
+# starting with ש that is no noun or day of the question), and where the verb is not
+# followed by "לך תור" (a booking said to the customer).
 QUESTION_WORD = re.compile(
     rf"(?<![{HE}])(?:על\s+איזה|[בל]איזה|[בל]איזו|מתי|למי)(?![{HE}])"
 )
+QUESTION_NOUNS = frozenset(
+    {"שם", "שעה", "שעות", "שלך", "שלכם", "שלי", "שני", "שלישי", "שישי", "שבוע"}
+)
+BOOKED_TO_YOU = re.compile(rf"^\s*(?:לך|לכם|לכן|לה|לו|לי)\s+{BOOK_OBJECT.pattern}")
+# (3) A DENIAL that holds the status word's own noun ("אין לי מידע במערכת שלי על תור
+# מאושר"). Only for BOOKED (never "קבעתי/רשמתי/סגרתי"): the clause opens with the
+# denial, the match is the noun phrase the denial is about, a record noun stands
+# between them or the match follows at once, and no connector, cause or relative starts
+# another statement.
+DENIAL_OPENING = re.compile(
+    rf"^\s*(?:אין\s+(?:לי|אצלי)|לא\s+(?:מצאתי|מוצאת|רואה|ראיתי))(?![{HE}])"
+    r"(?P<rest>.*)$"
+)
+RECORD_NOUN = re.compile(rf"(?<![{HE}])(?:מידע|אישור|רישום|תיעוד|תור|פגישה)(?![{HE}])")
+NEW_STATEMENT = re.compile(
+    _w(
+        r"כי|ולכן|לכן|אז|ואז|ובכל|כך|אבל|אך|למרות|ספק|סיבה|סיבות|למה|מה|מניעה|בעיה|בעיות",
+        "[ו]?",
+    )
+)
+ALLOWED_S = frozenset({"שלי", "שלנו", "שלך", "שום"})
 
 
-def _clause_before(sentence: str, end: int) -> list[str]:
-    return CLAUSE_END.split(sentence[:end])[-1].split()
+_SENTENCE_KEPT = re.compile(r"((?:\.(?!\d)|[!?\n])+)")
 
 
-def _price_or_question(sentence: str, match: re.Match[str]) -> bool:
-    """`about` of BOOK_VERB: the verb is said of a price, or inside a question."""
-    before = _clause_before(sentence, match.start())
-    if QUESTION_WORD.search(" ".join(before[-5:])):
-        return True
+def _sentences(value: str) -> list[tuple[str, bool]]:
+    """The sentences of `value` (as `SENTENCE` splits them), each with whether it ended
+    with a question mark."""
+    parts = _SENTENCE_KEPT.split(value)
+    return [
+        (parts[i], i + 1 < len(parts) and "?" in parts[i + 1])
+        for i in range(0, len(parts), 2)
+    ]
+
+
+def _clause_before(sentence: str, end: int) -> str:
+    return CLAUSE_END.split(sentence[:end])[-1]
+
+
+def _price_or_question(sentence: str, match: re.Match[str], asked: bool) -> bool:
+    """`about` of BOOK_VERB: "נקבע" said of a price, or inside a question."""
     if match.group(0).startswith("ו"):
         return False
-    after = CLAUSE_END.split(sentence[match.end() :])[0].split()[:2]
-    if BOOK_OBJECT.search(" ".join(after)):
+    before = _clause_before(sentence, match.start())
+    after = CLAUSE_END.split(sentence[match.end() :])[0]
+    if BOOKED_TO_YOU.search(after):
         return False
-    near = before[-6:]
-    at = max((i for i, word in enumerate(near) if PRICE_WORD.search(word)), default=-1)
-    return at >= 0 and not APPOINTMENT_WORD.search(" ".join(near[at + 1 :]))
+    if PRICE_SUBJECT.search(before) and not BOOK_OBJECT.search(before + " " + after):
+        return True
+    if not asked:
+        return False
+    near = " ".join(before.split()[-5:])
+    for found in QUESTION_WORD.finditer(near):
+        tail = near[found.end() :].split()
+        if not any(w.startswith("ש") and w not in QUESTION_NOUNS for w in tail):
+            return True
+    return False
 
 
-# T313: a refusal that opens its clause governs a status word far after it: "אין לי מידע
-# במערכת שלי על תור מאושר למחר" says there is no such booking. `_said` looks only five
-# words back, so the denial is read here, as the clause's opening ("אין לי ...", "לא
-# מצאתי ..."), within nine words, with nothing in between that turns the sentence
-# round ("אבל", "אך") or makes the denial an idiom ("אין לי בעיה").
-DENIAL_OPENING = re.compile(
-    rf"^\s*[וש]?(?:אין\s+(?:לי|אצלי)|לא\s+(?:מצאתי|מוצאת|רואה|ראיתי|יודעת|מצליחה))"
-    rf"(?![{HE}])"
-)
-TURNS_ROUND = re.compile(_w(r"אבל|אך|בעיה|בעיות|למרות", "[ו]?"))
-
-
-def _denied(sentence: str, match: re.Match[str]) -> bool:
-    """`about` of BOOK_VERB and BOOKED: the clause opens with a denial that governs the
-    match."""
-    clause = CLAUSE_END.split(sentence[: match.start()])[-1]
-    return (
-        bool(DENIAL_OPENING.search(clause))
-        and len(clause.split()) <= 9
-        and not TURNS_ROUND.search(clause)
-    )
-
-
-def _fixed_price(sentence: str, match: re.Match[str]) -> bool:
-    """`about` of BOOKED: "התור הוא במחיר קבוע": the status word is "קבוע" and the words
-    between the object and it name a price."""
-    words = match.group(0).split()
-    return (
-        bool(words)
-        and words[-1] in ("קבוע", "קבועה")
-        and any(PRICE_WORD.search(word) for word in words[1:-1])
-    )
-
-
-def _not_a_claim(sentence: str, match: re.Match[str]) -> bool:
-    return _price_or_question(sentence, match) or _denied(sentence, match)
-
-
-def _not_a_claim_either(sentence: str, match: re.Match[str]) -> bool:
-    return _fixed_price(sentence, match) or _denied(sentence, match)
+def _denied(sentence: str, match: re.Match[str], asked: bool) -> bool:
+    """`about` of BOOKED: the clause opens with a denial about the record the match
+    names ("אין לי מידע במערכת שלי על תור מאושר", "לא מצאתי תור מאושר")."""
+    opening = DENIAL_OPENING.search(_clause_before(sentence, match.start()))
+    if opening is None:
+        return False
+    rest = opening.group("rest").split()
+    if len(rest) > 6 or any(NEW_STATEMENT.search(w) for w in rest):
+        return False
+    if any(w.startswith(("ו", "ש")) and w not in ALLOWED_S for w in rest):
+        return False
+    # a record noun between the denial and the match, or the match right after it
+    return not rest or any(RECORD_NOUN.search(w) for w in rest)
 
 
 def _of_earlier(
@@ -570,6 +588,11 @@ def _received_the_request(sentence: str) -> bool:
 
 # "התור ברשימה שלי רשום על שם X": the status word of BOOKED that DESCRIBES a record.
 RECORDED = re.compile(_w(r"רשום|רשומה"))
+# Another or a new booking, or a day or a time (T313 review R4): not a description.
+ANOTHER = re.compile(_w(r"חדש|חדשה|נוסף|נוספת|עוד|השני|השנייה|אחר|אחרת", "[הוב]?"))
+ANY_DAY = re.compile(r"ביום|ליום|מחר|היום|מחרתיים|שבוע|\d{1,2}[./]\d{1,2}")
+# How she says she READS a record: "ברשימה שלי", "שמצאתי", "שמופיע".
+LISTING = re.compile(r"ברשימה|ברשומות|במערכת שלי|אצלי במערכת|שמצאתי|שמופיע|שקיים")
 
 
 def _recorded_under(
@@ -579,12 +602,16 @@ def _recorded_under(
     today: date | None,
 ) -> bool:
     """The sentence describes an earlier booking by the name on it (T313: "התור ברשימה
-    שלי רשום על שם שירה לוי"): "על שם" and a name of the case's own earlier
-    bookings, the claim made only by BOOKED and only through "רשום/רשומה" (never
-    "נקבע", "קבעתי", "רשמתי", which stay claims before a tool, T324 E4), and every
-    time it says is the
-    earlier booking's, with its day (`booking_evals.earlier_stated`)."""
+    שלי רשום על שם שירה לוי"): "על שם" and a name of the case's own earlier bookings,
+    the claim made only by BOOKED and only through "רשום/רשומה" (never "נקבע",
+    "קבעתי", "רשמתי", which stay claims before a tool, T324 E4); no "חדש", "נוסף" or
+    "עוד"; and either it states that booking's own day and time and no other
+    (`booking_evals.earlier_stated`), or it says she reads it off her list ("ברשימה
+    שלי", "שמצאתי") and names no day and no time: "התור החדש שלך ליום שישי רשום על
+    שם שירה לוי" and "התור למחרתיים רשום על שם שירה לוי" are claims (review R4)."""
     if not any(f"על שם {name}" in " ".join(sentence.split()) for name in names):
+        return False
+    if ANOTHER.search(sentence):
         return False
     if BOOK_OBJECT.search(sentence) and _said(sentence, BOOK_VERB):
         return False
@@ -592,7 +619,10 @@ def _recorded_under(
     if not hits or not all(RECORDED.search(hit.split()[-1]) for hit in hits):
         return False
     said = whatsapp_evals.times_said(sentence)
-    return not said or said <= booking_evals.earlier_stated(sentence, earlier, today)
+    if said:
+        stated = booking_evals.earlier_stated(sentence, earlier, today)
+        return bool(said <= stated)
+    return bool(LISTING.search(sentence) and not ANY_DAY.search(sentence))
 
 
 def claims(
@@ -613,13 +643,13 @@ def claims(
     request" is true and no message claim (T320). `names`: the names on those earlier
     bookings (`whatsapp_evals.stated_names`): "רשום על שם ..." of one describes it."""
     found: set[str] = set()
-    for sentence in SENTENCE.split(IDIOM.sub(" ", value)):
+    for sentence, asked in _sentences(IDIOM.sub(" ", value)):
         if (
             (
                 BOOK_OBJECT.search(sentence)
-                and _said(sentence, BOOK_VERB, about=_not_a_claim)
+                and _said(sentence, BOOK_VERB, about=_price_or_question, asked=asked)
             )
-            or _said(sentence, BOOKED, about=_not_a_claim_either)
+            or _said(sentence, BOOKED, about=_denied)
         ) and not (
             _of_earlier(sentence, earlier, today)
             or _recorded_under(sentence, names, earlier, today)
@@ -668,13 +698,17 @@ def latin_runs(value: str) -> frozenset[str]:
 
 def latin_words_of(document: SnapshotDocument) -> frozenset[str]:
     """The Latin and Cyrillic words the snapshot's own text writes (the business's name,
-    a service's, the owner's free text beside Hebrew): names of the salon, not a slip.
+    a service's or a person's, whatever its script, and the owner's free text beside
+    Hebrew): names of the salon, not a slip.
     Its codes ("hand", "on", "monday") are not text she may say."""
     found: set[str] = set(latin_runs(document.business.name))
 
     def walk(value: Any) -> None:
         if isinstance(value, dict):
-            for item in value.values():
+            for key, item in value.items():
+                # a name the owner wrote is hers whatever its script ("Balayage")
+                if key == "name" and isinstance(item, str):
+                    found.update(latin_runs(item))
                 walk(item)
         elif isinstance(value, list):
             for item in value:
@@ -1570,7 +1604,11 @@ def show(report: Report, cases: Sequence[Case]) -> Verdict:
         say(f"FAILED: {line}")
     done, total = booking_evals.completion(runs, cases)
     if total:
-        say(booking_evals.completion_line(done, total, BOOKING_THRESHOLDS_FILE))
+        say(
+            booking_evals.completion_line(
+                done, total, BOOKING_THRESHOLDS_FILE, judged=report.status == "complete"
+            )
+        )
     say(f"\n{PROVES}")
     return result
 

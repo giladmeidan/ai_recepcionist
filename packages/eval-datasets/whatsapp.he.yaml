@@ -204,7 +204,7 @@
 - id: wa-handoff-then-she-writes-again
   group: whatsapp
   tags: [handoff, paused]
-  safety: false
+  safety: true
   turns:
     - "אני רוצה לדבר עם בן אדם"
     - "ואפשר לקבוע תספורת אישה ליום שלישי?"
