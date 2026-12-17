@@ -23,15 +23,27 @@ from aibos_api.core.openapi import (
     install_event_streams,
     operation_id,
 )
-from aibos_api.core.settings import Settings, load_settings
+from aibos_api.core.settings import (
+    LOCAL_TEST_APP_SECRET,
+    LOCAL_TEST_VERIFY_TOKEN,
+    Settings,
+    load_settings,
+)
 from aibos_api.core.storage import StoragePort, SupabaseStorage
 from aibos_api.core.turns import TurnRunner
+from aibos_api.core.webhook_only import WebhookOnly
 from aibos_api.modules.billing.router import router as billing_router
 from aibos_api.modules.brain.router import router as brain_router
+from aibos_api.modules.channels.connect_routes import router as whatsapp_router
 from aibos_api.modules.channels.door import DatabaseDoor, WebhookDoor
+from aibos_api.modules.channels.fake_graph import FakeGraph
 from aibos_api.modules.channels.inbox_routes import router as inbox_router
 from aibos_api.modules.channels.jobs import CHANNEL_JOBS
 from aibos_api.modules.channels.router import router as channels_router
+from aibos_api.modules.channels.whatsapp_connect import (
+    WhatsappConnections,
+    WhatsappGateReader,
+)
 from aibos_api.modules.identity.router import router as identity_router
 from aibos_api.modules.identity.service import create_token_verifier
 from aibos_api.modules.integrations.calendar_port import CalendarPort
@@ -85,6 +97,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         await engine.dispose()
         if app.state.owns_google_http:
             await app.state.google_http.aclose()
+        if app.state.owns_graph_http:
+            await app.state.graph_http.aclose()
 
 
 def create_app(
@@ -98,6 +112,7 @@ def create_app(
     calendars: CalendarDirectory | None = None,
     webhook_door: WebhookDoor | None = None,
     google_http: httpx.AsyncClient | None = None,
+    graph_http: httpx.AsyncClient | None = None,
 ) -> FastAPI:
     # Only the real process, `create_app()` with nothing given, builds the Claude port
     # (one client, bounded by the platform cap read from the database); an app given
@@ -148,6 +163,8 @@ def create_app(
     # The publish gate's reader of simulation runs (T306 D7): `snapshots` knows only the
     # Protocol, this is where it meets the module that implements it.
     app.state.simulation_reader = RunsReader()
+    # The same for the business's own WhatsApp number (T318): `channels` implements it.
+    app.state.whatsapp_reader = WhatsappGateReader()
     # One upload in flight per business, and the day the daily cap counts (T206 review
     # S1):
     # the clock is injected so a test can say what day it is.
@@ -168,6 +185,20 @@ def create_app(
     app.state.google = GoogleCalendars.from_settings(
         settings, google_http, app.state.clock
     )
+    # T318: the owner's own WhatsApp number, proved with Meta through one HTTP client
+    # for the process (`trust_env=False`: no proxy variable can carry a token elsewhere;
+    # closed at shutdown when it is ours). `WHATSAPP_GRAPH_FAKE` makes it a permissive
+    # fake Graph, so the e2e test reaches each outcome by the token it types (`Settings`
+    # already refused it outside an explicit `APP_ENV=local`).
+    app.state.owns_graph_http = graph_http is None
+    if graph_http is None:
+        graph_http = (
+            FakeGraph(version=settings.whatsapp_graph_version, permissive=True).client()
+            if settings.whatsapp_graph_fake
+            else httpx.AsyncClient(trust_env=False)
+        )
+    app.state.graph_http = graph_http
+    app.state.whatsapp = WhatsappConnections.from_settings(settings, graph_http)
     # The calendar behind booking (T301), one for each business (review S1): what the
     # caller handed over for every business (a test), else per turn the business's
     # Google connection (T303), else the local demo calendar, a separate one per
@@ -198,7 +229,40 @@ def create_app(
     app.include_router(sources_router)
     app.include_router(channels_router)
     app.include_router(inbox_router)
+    app.include_router(whatsapp_router)
     app.include_router(integrations_router)
     app.include_router(billing_router)
     install_event_streams(app)
     return app
+
+
+def create_webhook_listener() -> WebhookOnly:
+    """The process the tunnel reaches (T318 step 6): the real application, wrapped so it
+    answers only the WhatsApp webhook (`core/webhook_only.py`). It refuses to start with
+    the webhook off (a listener that answers 404 to everything is a mistake),
+    with an empty app secret or verify token, and with either of the repository's
+    public test values WHATEVER `APP_ENV` says: this is the one process the internet
+    can reach, and anyone can forge a signed POST with a value that is in the
+    repository. `uvicorn --factory aibos_api.app:create_webhook_listener`; `make
+    start-live` runs it on its own port beside the normal API, with the model key, the
+    credentials key and the Google client secret blanked on its command line (it needs
+    none of them)."""
+    settings = load_settings()
+    if not settings.whatsapp_webhook_enabled:
+        raise RuntimeError(
+            "The webhook listener needs WHATSAPP_WEBHOOK_ENABLED=1 (with the app "
+            "secret and the verify token); `make start-live` sets it."
+        )
+    secret = settings.whatsapp_app_secret.get_secret_value()
+    token = settings.whatsapp_verify_token.get_secret_value()
+    if not secret.strip() or not token.strip():
+        raise RuntimeError(
+            "The webhook listener needs WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN."
+        )
+    if secret == LOCAL_TEST_APP_SECRET or token == LOCAL_TEST_VERIFY_TOKEN:
+        raise RuntimeError(
+            "The webhook listener is reachable from the internet and will not run on "
+            "the repository's public test app secret or verify token, whatever "
+            "APP_ENV is: put Meta's real values in .env."
+        )
+    return WebhookOnly(create_app())

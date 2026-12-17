@@ -555,6 +555,45 @@ def forge_credential(
     return CREDENTIAL_INSERT, {"business": business, "integration": business}
 
 
+# T318 (ADR-033): the sealed WhatsApp token of a connection. The bytes are made up,
+# as T303's.
+CHANNEL_CREDENTIAL_INSERT = (
+    "insert into public.channel_credentials (business_id, connection_id, purpose, "
+    f"key_id, nonce, ciphertext) values (:business, :connection, "
+    f"'whatsapp.access_token', 'k1', {NONCE}, {CIPHERTEXT})"
+)
+SEED_CHANNEL_CREDENTIAL = (
+    "insert into public.channel_connections (id, business_id, channel, provider, "
+    "provider_account_id) values ('{business}', '{business}', 'whatsapp', "
+    "'whatsapp_cloud', 'seed-{business}'); "
+    "insert into public.channel_credentials (business_id, connection_id, purpose, "
+    f"key_id, nonce, ciphertext) values ('{{business}}', '{{business}}', "
+    f"'whatsapp.access_token', 'k1', {NONCE}, {CIPHERTEXT})"
+)
+
+
+def forge_channel_credential(
+    business: uuid.UUID, business_owner: uuid.UUID, attacker: uuid.UUID
+) -> SqlAndParams:
+    # The business's own connection id (the seed's): the policy, not the key, refuses.
+    return CHANNEL_CREDENTIAL_INSERT, {"business": business, "connection": business}
+
+
+def own_channel_credential(user: uuid.UUID) -> list[SqlAndParams]:
+    """The user's business, its connection, then the connection's token."""
+    connection = uuid.uuid4()
+    return [
+        *own_member(user),
+        (
+            CONNECTION_INSERT.replace("(business_id,", "(id, business_id,").replace(
+                "values (:business,", "values (:connection, :business,"
+            ),
+            {"connection": connection},
+        ),
+        (CHANNEL_CREDENTIAL_INSERT, {"connection": connection}),
+    ]
+
+
 # T452: the billing tables.
 ACCOUNT_INSERT = (
     "insert into public.billing_accounts (business_id, legal_name) "
@@ -1139,9 +1178,25 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         id_insert=with_id(
             "insert into public.channel_connections (business_id, id, channel, "
             "provider, provider_account_id) values (:business, :id, 'whatsapp', "
-            "'whatsapp_cloud', 'n{n}-' || gen_random_uuid())"
+            "'whatsapp_cloud', 'sim.n{n}-' || gen_random_uuid())"
         ),
-        absent_on=frozenset({"real"}),
+        # T318 (ADR-033): an owner or an administrator inserts a connection (role in the
+        # policy) and updates `status` and the card's columns only (`updated_at` is the
+        # one the matrix moves); no DELETE (a disconnect is a status).
+        touch="updated_at",
+        grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
+        key_updatable=False,
+    ),
+    # T318 (ADR-033): the sealed WhatsApp token, an owner's or an administrator's alone,
+    # all four verbs.
+    IsolationEntry(
+        "public.channel_credentials",
+        "business_id",
+        forge_channel_credential,
+        own_channel_credential,
+        seed_row=seeded(SEED_CHANNEL_CREDENTIAL),
+        touch="updated_at",
+        grants=ALL_FOUR,
     ),
     IsolationEntry(
         "public.contacts",
@@ -1200,7 +1255,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         ),
         touch="updated_at",
         grants=ALL_FOUR,
-        absent_on=frozenset({"real"}),
     ),
     IsolationEntry(
         "public.integration_credentials",
@@ -1216,7 +1270,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         ),
         touch="updated_at",
         grants=ALL_FOUR,
-        absent_on=frozenset({"real"}),
     ),
     IsolationEntry(
         "public.integration_connect_attempts",
@@ -1242,7 +1295,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         # moved `created_at` would break the 10-minute expiry check).
         touch="used_at",
         grants=ALL_FOUR,
-        absent_on=frozenset({"real"}),
     ),
     IsolationEntry(
         "public.booking_claims",

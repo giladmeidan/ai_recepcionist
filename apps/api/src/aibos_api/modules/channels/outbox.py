@@ -81,6 +81,9 @@ class Destination:
     turn: int
     account_id: str  # the provider's number id of the business
     to: str  # the customer's id on the channel
+    # The contact's VERIFIED phone, when the channel gave it (T318): the Graph adapter
+    # addresses it, and `to` only when there is none. Never a phone nobody verified.
+    phone: str | None = None
 
 
 @dataclass
@@ -139,11 +142,17 @@ async def send_outgoing(
 async def _send(port: MessagingPort, destination: Destination, item: Outgoing) -> str:
     message = item.message
     if isinstance(message, TextMessage):
-        sent = await port.send_text(destination.account_id, destination.to, message)
+        sent = await port.send_text(
+            destination.account_id, destination.to, message, phone=destination.phone
+        )
     elif isinstance(message, ButtonsMessage):
-        sent = await port.send_buttons(destination.account_id, destination.to, message)
+        sent = await port.send_buttons(
+            destination.account_id, destination.to, message, phone=destination.phone
+        )
     elif isinstance(message, ListMessage):
-        sent = await port.send_list(destination.account_id, destination.to, message)
+        sent = await port.send_list(
+            destination.account_id, destination.to, message, phone=destination.phone
+        )
     else:  # pragma: no cover - the union is closed
         raise MessagingError(MessagingCode.BAD_REQUEST)
     return sent.provider_message_id
@@ -359,7 +368,10 @@ async def send_staff_replies(
         status, code = "sent", None
         try:
             sent = await port.send_text(
-                destination.account_id, destination.to, TextMessage(reply.body)
+                destination.account_id,
+                destination.to,
+                TextMessage(reply.body),
+                phone=destination.phone,
             )
             provider_id = sent.provider_message_id
         except MessagingError as error:

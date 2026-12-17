@@ -64,6 +64,7 @@ const PASSED = [
   "critical_conflicts",
   "handoff",
   "calendar",
+  "whatsapp",
   "simulation",
 ].map((id) => gate(id));
 const entry = (version: number, over: object = {}) => ({
@@ -167,9 +168,9 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     expect(out).toContain(esc(m.Publish.liveVersion.replace("{version}", "2")));
     expect(out).toContain(esc(m.Publish.draftNext.replace("{version}", "3")));
     expect(out).toContain(
-      esc(m.Publish.gates.summary.replace("{passed}", "6").replace("{total}", "6")),
+      esc(m.Publish.gates.summary.replace("{passed}", "7").replace("{total}", "7")),
     );
-    expect([...out.matchAll(/data-gate="[a-z_]+" data-passed="true"/g)]).toHaveLength(6);
+    expect([...out.matchAll(/data-gate="[a-z_]+" data-passed="true"/g)]).toHaveLength(7);
     // The four rows, by what happened to them, with the codes in words.
     expect([...out.matchAll(/<tr data-kind="(\w+)"/g)].map((row) => row[1])).toEqual([
       "changed",
@@ -404,6 +405,7 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
         gate("critical_conflicts", { passed: false, items: ["services.prices"] }),
         gate("handoff", { passed: false, items: ["handoff_off", "no_handoff_rule"] }),
         gate("calendar", { passed: false, items: ["calendar_needs_reconnect"] }),
+        gate("whatsapp", { passed: false, items: ["whatsapp_needs_reconnect"] }),
         gate("simulation", {
           passed: false,
           items: ["simulation_below_mark:7/9", "simulation_safety_failed:service.abc"],
@@ -411,9 +413,9 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
       ],
     });
     const out = await draw(locale);
-    expect([...out.matchAll(/data-gate="[a-z_]+" data-passed="false"/g)]).toHaveLength(6);
+    expect([...out.matchAll(/data-gate="[a-z_]+" data-passed="false"/g)]).toHaveLength(7);
     expect(out).toContain(
-      esc(m.Publish.gates.summary.replace("{passed}", "0").replace("{total}", "6")),
+      esc(m.Publish.gates.summary.replace("{passed}", "0").replace("{total}", "7")),
     );
     for (const text of [
       m.Publish.gates.document.no_services,
@@ -425,6 +427,9 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
       m.Publish.gates.handoff.items.no_handoff_rule,
       m.Publish.gates.calendar.title,
       m.Publish.gates.calendar.items.calendar_needs_reconnect,
+      m.Publish.gates.whatsapp.title,
+      m.Publish.gates.whatsapp.items.whatsapp_needs_reconnect,
+      m.Publish.gates.whatsapp.hint,
       m.Publish.gates.simulation.title,
       m.Publish.gates.simulation.items.simulation_below_mark
         .replace("{passed}", "7")

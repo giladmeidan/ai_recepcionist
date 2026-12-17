@@ -56,6 +56,14 @@ _WHATSAPP_TEST_VALUES_REFUSED = (
     "which anyone who can read the repository knows: it is accepted only with "
     "APP_ENV=local set explicitly. Use the real values, or turn the webhook off."
 )
+_GRAPH_FAKE_REFUSED = (
+    "WHATSAPP_GRAPH_FAKE is on, and the fake Graph API is for a local stack that says "
+    "so: it needs APP_ENV=local set explicitly."
+)
+_GRAPH_CONNECT_ABOVE_SEND = (
+    "WHATSAPP_GRAPH_CONNECT_SECONDS is above WHATSAPP_GRAPH_SEND_SECONDS, the whole "
+    "send's deadline: lower it or raise the deadline."
+)
 _GOOGLE_FAKE_REFUSED = (
     "GOOGLE_CALENDAR_FAKE is on, and the fake Google is for a local stack that says "
     "so: it needs APP_ENV=local set explicitly."
@@ -133,6 +141,22 @@ class Settings(BaseSettings):
     whatsapp_sim: bool = False
     whatsapp_app_secret: SecretStr = SecretStr("")
     whatsapp_verify_token: SecretStr = SecretStr("")
+    # T318 (ADR-031 decision 1): Meta's Graph API, which sends her replies for a
+    # business's own number. The version is part of every address (v25.0 is listed
+    # until 2028-07-29: docs/references/whatsapp-cloud-api.md). The whole send has
+    # `whatsapp_graph_send_seconds`, connecting at most `..._connect_seconds` of it; the
+    # send's bound stays under `RECOVER_AFTER_SECONDS` (20 s, `channels/jobs.py`: a
+    # turn that ended that long ago is recovered, and a send still in flight must have
+    # given up by then), pinned by a test. Never a limit in code (owner, 2026-12-16).
+    whatsapp_graph_version: str = Field(
+        default="v25.0", pattern=r"^v[1-9][0-9]?\.[0-9]$"
+    )
+    whatsapp_graph_send_seconds: float = Field(default=10.0, ge=1, le=15)
+    whatsapp_graph_connect_seconds: float = Field(default=3.0, ge=0.5, le=10)
+    # T318: a fake Graph API in the process, for the e2e test (no byte leaves the
+    # machine). On with anything but an explicit `APP_ENV=local` and the settings do
+    # not load, as `GOOGLE_CALENDAR_FAKE`.
+    whatsapp_graph_fake: bool = False
     # T315 (owner's Q2 and Q3, 2026-12-11): what one business's WhatsApp turns may cost
     # in a day (the last 24 hours, summed from `llm_calls`; at the cap there is no model
     # call), and how long a customer is quiet before the receptionist answers, so a
@@ -283,6 +307,16 @@ class Settings(BaseSettings):
             "app_env" in self.model_fields_set and self.app_env == "local"
         ):
             raise ValueError(_WHATSAPP_SIM_REFUSED)
+        return self
+
+    @model_validator(mode="after")
+    def _check_whatsapp_graph(self) -> Self:
+        if self.whatsapp_graph_connect_seconds > self.whatsapp_graph_send_seconds:
+            raise ValueError(_GRAPH_CONNECT_ABOVE_SEND)
+        if self.whatsapp_graph_fake and not (
+            "app_env" in self.model_fields_set and self.app_env == "local"
+        ):
+            raise ValueError(_GRAPH_FAKE_REFUSED)
         return self
 
     @model_validator(mode="after")

@@ -56,6 +56,12 @@ const whatsappTest = [
   "WHATSAPP_VERIFY_TOKEN=local-test-verify-token",
 ].join(" ");
 
+// T318: the API's permissive fake Graph (`WHATSAPP_GRAPH_FAKE=1`, local only like the fake Google, so it rides on the same
+// `APP_ENV=local` and credentials key): the token the spec types decides what Meta "answers" (`fake-token` proves any
+// number, `fake-token-refused`, `fake-token-down`, a number id starting `999` is unknown), so no run reaches Meta and the
+// spec needs no state shared with the API's process. First API only.
+const whatsappGraphFake = "WHATSAPP_GRAPH_FAKE=1";
+
 // API_BASE_URL is set explicitly: the root .env points at `make start`'s API.
 const startWeb = (port: number) =>
   `env ${unsetSecrets} ${[...PNPM, "--fail-if-no-match", "run", "start", "-p", String(port)].join(" ")}`;
@@ -118,7 +124,7 @@ export default defineConfig({
       // also taken out of this process's environment, like the web servers' (nothing here reads it). The setup agent's
       // flag is pinned off: a `SETUP_AGENT_V2=1` in the root `.env` or the shell must not turn every v1 spec into a
       // v2 run (the `chromium` project proves the flag-off path).
-      command: `env -u ANTHROPIC_API_KEY ${googleFake} ${whatsappTest} SETUP_AGENT_V2=0 uv run --locked --all-packages uvicorn --app-dir tests/e2e/support --factory chat_api:build_app --host 127.0.0.1 --port ${ports.api} --timeout-graceful-shutdown 2`,
+      command: `env -u ANTHROPIC_API_KEY ${googleFake} ${whatsappTest} ${whatsappGraphFake} SETUP_AGENT_V2=0 uv run --locked --all-packages uvicorn --app-dir tests/e2e/support --factory chat_api:build_app --host 127.0.0.1 --port ${ports.api} --timeout-graceful-shutdown 2`,
       url: `${api}/health`,
     },
     {

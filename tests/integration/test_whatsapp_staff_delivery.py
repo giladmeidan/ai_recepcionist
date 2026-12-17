@@ -162,12 +162,17 @@ class HookedPort(FakeMessaging):
             self.sent = list(after.sent)
 
     async def send_text(
-        self, account_id: str, to: str, message: TextMessage
+        self,
+        account_id: str,
+        to: str,
+        message: TextMessage,
+        *,
+        phone: str | None = None,
     ) -> SendResult:
         hook, self.hook = self.hook, None
         if hook is not None:
             await hook()
-        return await super().send_text(account_id, to, message)
+        return await super().send_text(account_id, to, message, phone=phone)
 
 
 async def test_a_reply_is_never_sent_between_the_parts_of_an_automatic_reply(

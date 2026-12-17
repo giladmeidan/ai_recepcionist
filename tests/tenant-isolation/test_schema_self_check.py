@@ -154,9 +154,12 @@ LLM_CALL_INSERT_COLUMNS = (
 class ColumnGrant(NamedTuple):
     """T4r for one table: the exact column-level INSERT set of `authenticated`, the
     columns the server makes, which it never holds, and the exact column-level UPDATE
-    set (T303: settling a booking claim; empty for every other table)."""
+    set (T303: settling a booking claim; empty for every other table). `insert` is None
+    for a table keyed `(business_id, id)` whose INSERT is table-level (T318: a channel
+    connection, whose id a user may name and whose UPDATE alone is column-level): then
+    no column-level INSERT may exist."""
 
-    insert: tuple[str, ...]
+    insert: tuple[str, ...] | None
     server_made: tuple[str, ...]
     update: tuple[str, ...] = ()
 
@@ -184,6 +187,21 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
         ("address", "billing_email", "business_id", "legal_name", "tax_number"),
         ("created_at", "currency", "updated_at"),
         ("address", "billing_email", "legal_name", "tax_number", "updated_at"),
+    ),
+    # T318 (ADR-033): a user updates a connection's `status`, the card's four columns
+    # and `updated_at`, never its provider, its account id or its business. Its INSERT
+    # stays table-level (T315; the key is `(business_id, id)`, ADR-022).
+    "public.channel_connections": ColumnGrant(
+        None,
+        (),
+        (
+            "display_phone_number",
+            "last_check_code",
+            "last_checked_at",
+            "status",
+            "updated_at",
+            "verified_name",
+        ),
     ),
 }
 # T101: tables whose rows never change. `authenticated` holds no UPDATE and no DELETE on
@@ -380,6 +398,25 @@ PINNED_POLICIES: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
                 "public.billing_charges",
                 {"select": ("r", ADMIN_MEMBERSHIP, None)},
             ),
+            # T318 (ADR-033): a connection is read by every member (membership shape)
+            # and inserted and updated by an owner or an administrator; its sealed
+            # token is theirs alone, even to read.
+            (
+                "public.channel_connections",
+                {
+                    "insert": ("a", None, ADMIN_MEMBERSHIP),
+                    "update": ("w", ADMIN_MEMBERSHIP, ADMIN_MEMBERSHIP),
+                },
+            ),
+            (
+                "public.channel_credentials",
+                {
+                    "select": ("r", ADMIN_MEMBERSHIP, None),
+                    "insert": ("a", None, ADMIN_MEMBERSHIP),
+                    "update": ("w", ADMIN_MEMBERSHIP, ADMIN_MEMBERSHIP),
+                    "delete": ("d", ADMIN_MEMBERSHIP, None),
+                },
+            ),
             # T303 review S1: every member reads the claims (membership shape), but
             # only an owner or an administrator takes or settles one.
             (
@@ -414,8 +451,18 @@ PINNED_POLICY_SETS: dict[str, frozenset[str]] = {
             "public.integrations",
             "public.integration_credentials",
             "public.integration_connect_attempts",
+            "public.channel_credentials",
         )
     },
+    # T318: a member's select, an owner's or an administrator's insert and update; no
+    # DELETE (a disconnect is a status).
+    "public.channel_connections": frozenset(
+        {
+            "channel_connections_select",
+            "channel_connections_insert",
+            "channel_connections_update",
+        }
+    ),
     # T306: the runs, select and insert only; the results, select only (the job writes).
     "public.simulation_runs": frozenset(
         {"simulation_runs_select", "simulation_runs_insert"}
@@ -646,6 +693,11 @@ JOB_GRANTS_T309: dict[str, tuple[str, ...]] = {
     "public.staff_replies": ("SELECT",),
     "public.conversation_resumes": ("SELECT",),
 }
+# T318 (the owner's Q1, 2026-12-17; ADR-033): the worker opens the WhatsApp token
+# to send. SELECT only. Required only where `job["channel_token"]`.
+JOB_GRANTS_T318: dict[str, tuple[str, ...]] = {
+    "public.channel_credentials": ("SELECT",),
+}
 _JOB_GRANT_SETS = (
     JOB_GRANTS_T206,
     JOB_GRANTS_T315,
@@ -655,6 +707,7 @@ _JOB_GRANT_SETS = (
     JOB_GRANTS_T455,
     JOB_GRANTS_T457,
     JOB_GRANTS_T309,
+    JOB_GRANTS_T318,
 )
 JOB_GRANTS: dict[str, tuple[str, ...]] = {
     table: tuple(
@@ -1087,6 +1140,7 @@ select jsonb_build_object(
     'statements', to_regclass('public.billing_statements') is not null,
     'payments', to_regclass('public.billing_charges') is not null,
     'inbox', to_regclass('public.staff_replies') is not null,
+    'channel_token', to_regclass('public.channel_credentials') is not null,
     'websites', exists (
       select from pg_attribute where attrelid = to_regclass('public.knowledge_sources')
         and attname = 'address' and not attisdropped)
@@ -1302,6 +1356,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "statements": False,
         "payments": False,
         "inbox": False,
+        "channel_token": False,
     }
 
 
@@ -1437,11 +1492,13 @@ def column_grant_findings(rel: Mapping[str, Any], grant: ColumnGrant) -> list[st
     `grant.server_made`, and nobody holds any other column privilege or anything WITH
     GRANT OPTION. The owner's own entries are not looked at."""
     name = qualified(rel)
+    expected_insert = grant.insert or ()
     found = [
         f"{name}: authenticated holds table-level INSERT, which includes "
         f"{', '.join(grant.server_made)} [T4r]"
         for grantee, privilege, _ in rel["acl"]
         if (grantee, privilege) == ("authenticated", "INSERT")
+        and grant.insert is not None
     ]
     entries = [e for e in rel["column_acl"] if e[1] != OWNER and e[1] != rel["owner"]]
     for column, grantee, privilege, grantable in entries:
@@ -1468,10 +1525,10 @@ def column_grant_findings(rel: Mapping[str, Any], grant: ColumnGrant) -> list[st
         for column, grantee, privilege, _ in entries
         if (grantee, privilege) == ("authenticated", "INSERT")
     )
-    if inserted != sorted(grant.insert):
+    if inserted != sorted(expected_insert):
         found.append(
             f"{name}: authenticated's column-level INSERT set drifted: {inserted}, "
-            f"expected {sorted(grant.insert)} [T4r]"
+            f"expected {sorted(expected_insert)} [T4r]"
         )
     updated = sorted(
         column
@@ -1685,6 +1742,7 @@ def tenant_findings(
                 | set(JOB_GRANTS_T455.get(name, ()) if job.get("statements") else ())
                 | set(JOB_GRANTS_T457.get(name, ()) if job.get("payments") else ())
                 | set(JOB_GRANTS_T309.get(name, ()) if job.get("inbox") else ())
+                | set(JOB_GRANTS_T318.get(name, ()) if job.get("channel_token") else ())
             )
             if privilege not in held
         ]
@@ -3082,6 +3140,64 @@ def test_a_column_level_update_grant_on_an_append_only_table_is_found_by_t4a(
     facts = load_facts(throwaway_db, sql, throwaway_principal.role)
     found = inventory_from("throwaway", facts).findings(registry_names)
     assert_exactly(found, expected)
+
+
+# T318: the rules the migration added each find what they are for: a column a user
+# may not write, a grant by column on INSERT, a sealed token another role can read or
+# the job role can write.
+T318_PLANTS: dict[str, tuple[str, str | tuple[str, ...]]] = {
+    "a column of channel_connections a user may not write": (
+        (
+            "grant update (provider_account_id) on public.channel_connections "
+            "to authenticated;"
+        ),
+        (
+            (
+                "public.channel_connections: authenticated holds UPDATE on column "
+                "provider_account_id [T4r]"
+            ),
+            (
+                "public.channel_connections: authenticated's column-level UPDATE set "
+                "drifted"
+            ),
+        ),
+    ),
+    "an insert grant by column on channel_connections": (
+        "grant insert (id) on public.channel_connections to authenticated;",
+        (
+            "public.channel_connections: authenticated's column-level INSERT set "
+            "drifted: ['id'], expected [] [T4r]"
+        ),
+    ),
+    "the sealed token readable by anon": (
+        "grant select on public.channel_credentials to anon;",
+        "public.channel_credentials: anon holds SELECT [T4]",
+    ),
+    "the job role may write a sealed token": (
+        "grant insert on public.channel_credentials to {job};",
+        "public.channel_credentials: {job} holds INSERT [T4]",
+    ),
+}
+
+
+@pytest.mark.parametrize("plant", sorted(T318_PLANTS))
+def test_each_t318_rule_finds_its_own_plant(
+    plant: str,
+    throwaway_db: str,
+    throwaway_principal: JobPrincipal,
+    baseline_facts: Facts,
+    registry_names: dict[str, frozenset[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("CI", raising=False)
+    sql, expected = T318_PLANTS[plant]
+    sql = sql.replace("{job}", throwaway_principal.role)
+    facts = load_facts(throwaway_db, sql, throwaway_principal.role)
+    found = inventory_from("throwaway", facts).findings(registry_names)
+    wanted = (expected,) if isinstance(expected, str) else expected
+    assert_exactly(
+        found, tuple(w.replace("{job}", throwaway_principal.role) for w in wanted)
+    )
 
 
 # Plants that are the allowed shape, so the plants above are found for what they are and

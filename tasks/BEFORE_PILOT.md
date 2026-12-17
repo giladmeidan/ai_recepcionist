@@ -213,12 +213,25 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   Move the extra-equals-a-catalog-label check from the web (`setup/panels.ts`, P6) to the server; add English round-trip eval cases.
 
-- **T315** `security` · *T318 (a real number)*
+- **T315** `security` · *the first hosted deploy (was T318; T318 closed N1 in the service)*
 
-  Before a real WhatsApp number is connected: prove through Meta that the number belongs to the business before a
-  `channel_connections` row is written (today any member's insert routes that number's webhook; review N1); a rate limit in
-  front of the public webhook (N4); check on real phones what the simulator cannot: right-to-left in buttons and lists,
-  title limits counted in UTF-16 or code points, a list with one untitled section, signatures over real Hebrew bodies.
+  T318 proves the number with Meta before the service writes a `channel_connections` row, and narrowed INSERT to owner
+  and administrator; the database still lets an owner or administrator INSERT an unproved number directly (T318 review
+  S3), reachable only once the Data API is on: refuse it in the database (no direct INSERT; a definer the proof calls).
+  A rate limit in front of the public webhook (N4): a laptop's Quick Tunnel caps 200 requests in flight and its host is
+  random per run (T318 S5). The real-phone checks the simulator cannot do (right to left in buttons and lists, title
+  limits in UTF-16 or code points, signatures over real Hebrew bodies) are T318's criteria 9–13, the owner's run.
+
+- **T318** `security` · *T043 (the job role's reads)*
+
+  The job role reads every business's sealed WhatsApp token through its own policy (`channel_credentials`, owner's
+  answer 1 of 2026-12-17, as for the calendar's token); T043 replaces the job role's broad reach.
+
+- **T318** · *the owner's phone run (criteria 9–13)*
+
+  Not provable without Meta: whether the test number accepts `recipient` (a contact with no phone), the permission
+  `subscribed_apps` needs, Graph's answer shapes for a test number, `from_user_id` on real webhooks. Record what the run
+  saw in `docs/references/whatsapp-cloud-api.md`; a refusal of `recipient` or a missing `from_user_id` is a fix task.
 
 - **T315** `security` `owner` · *before the pilot*
 

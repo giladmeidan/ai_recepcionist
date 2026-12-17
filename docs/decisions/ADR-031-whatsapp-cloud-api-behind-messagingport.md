@@ -77,3 +77,14 @@ Bad:
 
 Meta documents an idempotency key or a client message ID on send (then resend `unknown` rows with it); T318 finds Meta's
 review treats us as an AI Provider (then the solution-provider fallback); or the owner asks for a per-channel setting.
+
+## Note, 2026-12-17 (T318: the Graph adapter built)
+
+`GraphMessaging` (`channels/graph.py`) is the direct adapter of decision 1: text, buttons and a list to Meta's
+`/<number id>/messages` with the business's own token, opened for each send under the job principal and dropped after it. Decision
+4 holds as written, and the outcome is mapped on `error.code`, not on the HTTP status (Meta's own advice, and no status is
+documented for a send error): a code of the refused table is `REFUSED`, Meta's "unknown error" and "temporarily unavailable"
+codes are `UNKNOWN` even on a 4xx, and only a code in neither table falls back to the status class (4xx `REFUSED`, the rest
+`UNKNOWN`). A connection that could not be made is `REFUSED`; a timeout or a reset after the request began is `UNKNOWN`. A list
+always carries a section title. The send's log line holds Meta's numeric code and the status, nothing else. The reference's
+"Connecting the test number" has each page and date. Still open until the owner's phone run: whether the test number takes `recipient`.

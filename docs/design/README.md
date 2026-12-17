@@ -103,7 +103,7 @@ Built so far: three frames (their look, after T216: `docs/design-system.md`, sec
 | 2   | Setup workspace: agent chat + live Brain readiness + proposals                 | [Setup](screens/Setup.dc.html)               | onboarding agent, sources | T203 builds it at `/businesses/<id>/setup` (below, "The Setup screen as built"); T206 the upload and list of documents in its מקורות step (no design: the chat's attachment button and file chip are not built); T207 the website                                                                                                                                                                                                                                                                                           |
 | 3   | Business Brain and knowledge review: facts table, sources, conflict resolution | [Knowledge](screens/Knowledge.dc.html)       | brain, proposals          | T102 (plain forms), T201, T213 (at `/businesses/<id>/details`, after the owner's mockup of 2026-12-05 in `tasks/evidence/T213/`: a small version bar with the publish button, three counters, and three tabs by `?view=`: what waits (conflicts first as cards, then the groups of ADR-010 folded, each suggestion a line that opens, one sticky bulk bar), the facts one section at a time (`&section=`) as a table with its source and quote and a search, the last five changes with an undo; no filters or source list) |
 | 4   | Receptionist settings: tone, permissions, skills, languages, handoff rules     | [Config](screens/Config.dc.html)             | brain preferences, policy | T211 builds the part that exists today at `/businesses/<id>/receptionist` (below, "The receptionist settings screen as built"); the rest is later                                                                                                                                                                                                                                                                                                                                                                           |
-| 5   | Integrations: calendar, phone line, health checks | [Integrations](screens/Integrations.dc.html) | integrations | T303 builds the Google Calendar card at `/businesses/<id>/integrations` (below, "Integrations as built"); the WhatsApp card is T318 |
+| 5   | Integrations: calendar, phone line, health checks | [Integrations](screens/Integrations.dc.html) | integrations | T303 builds the Google Calendar card at `/businesses/<id>/integrations` (below, "Integrations as built"); T318 adds the WhatsApp card beside it |
 | 6   | Simulation: scenarios, transcript with tool calls, checks, fix proposal        | [Simulation](screens/Simulation.dc.html)     | simulation                | T105 builds the playground at `/businesses/<id>/playground` (the transcript, its action lines and folded technical details, with chat bubbles from the Setup screen, the receptionist's name above her bubbles and a status pill on an action line; the chat's version always shown, and whether it is the live one; no scenarios, checks or scores), Phase 2 the rest                                                                                                                                                      |
 | 7   | Publish: gate checks, diff between versions, version history, rollback         | [Publish](screens/Publish.dc.html)           | snapshots                 | T307 (built: see "Publish as built"; T101 built the services and the version data it shows; T102 had the plain button)                                                                                                                                                                                                                                                                                                                                                                                                      |
 | 8   | Overview after launch: KPIs, Brain health, recent calls, improvement queue     | [Overview](screens/Overview.dc.html)         | dashboard                 | T046 (dashboard), later phases                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -306,7 +306,7 @@ with only what the Brain holds built; what is not built is left out, not drawn d
 
 "חיבורים" (`/businesses/<id>/integrations`, in the sidebar's setup group between "הגדרות מזכירה" and "שיחת ניסיון", and a link
 on the dashboard) is design row 5 with the one card that exists today: Google Calendar. Not built, on purpose (the brief's
-"left out", not drawn disabled): the phone-line card (T318), the health table and "פרטים טכניים", "בשלב הבא" (WhatsApp, CRM,
+"left out", not drawn disabled): the phone-line card's telephony rows (routing, recording notice, caller ID, test call; T318 builds only the WhatsApp card), the health table and "פרטים טכניים", "בשלב הבא" (WhatsApp, CRM,
 Outlook), the header's "חיבור ספק", "תורים חוזרים" and the calendar's name "תורים" (we use the account's `primary` calendar and
 call it "יומן ראשי"); no periodic health check ("רצות כל 5 דקות"): "בדיקת חיבור" is a button.
 
@@ -328,6 +328,30 @@ call it "יומן ראשי"); no periodic health check ("רצות כל 5 דקו�
   builder's draft, for the owner to approve.
 - Where the owner browses matters: Google returns to `http://127.0.0.1:3000/auth/google-calendar`, so the app must be opened at
   `127.0.0.1:3000` (`docs/runbooks/connect-google-calendar.md`).
+
+### The WhatsApp card (T318)
+
+Under the calendar card, after its pattern (no WhatsApp card is drawn in the canvas; the canvas's "בשלב הבא" WhatsApp tile is not
+this card). It is the business's own Meta number, connected with the phone number ID and an access token; the simulator's
+connection never shows here.
+
+- **Four states:** "מחובר" (the number as Meta shows it on two lines, the name then the number, "מזהה המספר", "בדיקה אחרונה" with its
+  result, one line that a published version and Meta's callback with `messages` are also needed, what she does on WhatsApp: text,
+  reply buttons, lists, booking when Google is connected; and what she does not yet: understand voice notes and pictures, write
+  after 24 hours, see replies written in the WhatsApp app; "בדיקת חיבור", "החלפת אסימון" (opens the token form for the same number,
+  read only, with "ביטול"), "ניתוק"); "צריך חיבור מחדש" (Meta refuses the token or
+  the number, so she does not answer; "חיבור מחדש" with a new token, the number shown once, read only: another number is a
+  disconnect and a new connect); "לא מחובר" (the form: "מזהה מספר הטלפון", digits
+  only, and "אסימון גישה", a password field that is kept sealed, never shown again and never sent back); "לא מוגדר" (no
+  credentials key on this machine: no button).
+- **Connecting** (the form has no browser validation bubble: the app's own sentence says what is wrong) asks Meta about that number with that token; the answer sits right under the form's button and takes the focus; a refusal is a plain sentence per cause (token not accepted, number
+  unknown, Meta not answering, the number is another business's, the business has another number) and stores nothing.
+  "ניתוק" asks first, deletes the token here and says to delete it in Meta's dashboard too.
+- **Roles:** owner and administrator act; an operator and a viewer read ("רק בעלי העסק ומנהלים ...").
+- **Elsewhere:** the publish page has a further gate, "מספר הוואטסאפ לא דורש חיבור מחדש" (fails only when the real number's last check
+  says reconnect; passes with no number or only the simulator's; a restore is never gated).
+- Screenshots: `tasks/evidence/T318/` (the card's states at 390 and 1280 px). The Hebrew is the builder's draft, for the owner to
+  approve. The owner's own run with a phone: `docs/runbooks/whatsapp-phone.md`.
 
 ## שיחות as built (T309)
 

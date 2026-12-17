@@ -68,6 +68,10 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 - T207's migration (`website_sources`) is applied to the throwaway database with the others; a test that pins the job role's
   grants or `knowledge_sources`' shape accepts the older one where `t207_applied(database)` is false (`real`, until the
   window); under `CI` or `REQUIRE_T207=1` that is a failure. Never apply it to the shared stack before the window.
+- T318's migration (`channel_credentials`, `channel_connections.simulated` and the card's columns) is applied to the shared
+  database (merge window, 2026-12-17); its tolerances (`absent_on`, `grants_until`, `PINS_NEED_FLAG`, the skips, the gate) are gone.
+  Code that reads `simulated` (the worker's choice of adapter, `ensure_simulated_connection`) needs the migration, which the
+  shared database now has.
 - The worker sweeps stalled jobs at its start and every 60 s (T066): a test that leaves a job `doing` with a dead worker
   row sees it run again at the next start. Tests that start a worker on purpose against a stale job set the heartbeat
   themselves (`tests/integration/test_worker_process.py`).

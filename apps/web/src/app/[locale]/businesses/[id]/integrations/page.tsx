@@ -2,7 +2,12 @@ import type { Metadata } from "next";
 import { hasLocale } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import { NOTICE_PARAM, parseNotice } from "../../../../../business/calendar-callback";
-import { businessParams, loadBusiness, loadIntegrations } from "../../../../../business/load";
+import {
+  businessParams,
+  loadBusiness,
+  loadIntegrations,
+  loadWhatsapp,
+} from "../../../../../business/load";
 import { integrationsPath } from "../../../../../business/sections";
 import { DetailsLoadError } from "../../../../../components/details-load-error";
 import { IntegrationsScreen } from "../../../../../components/integrations-screen";
@@ -20,15 +25,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: t("pageTitle") };
 }
 
-// "חיבורים" (T303, the design's Integrations): the Google Calendar card. The layout above has decided 404, sign-in
+// "חיבורים" (T303, the design's Integrations): the Google Calendar card and (T318) the WhatsApp card. The layout above has decided 404, sign-in
 // and the state where the business itself cannot be read. `?calendar=` is the notice the connect's callback
 // lands with (an outcome code, never what Google sent); anything else there is ignored. There is no `loading.tsx`
 // here or above (`route-boundaries.test.ts`).
 export default async function IntegrationsPage({ params, searchParams }: PageProps) {
   const { locale, id } = await businessParams(params);
-  const [business, read] = await Promise.all([
+  const [business, read, whatsapp] = await Promise.all([
     loadBusiness(locale, id),
     loadIntegrations(locale, id),
+    loadWhatsapp(locale, id),
   ]);
   if (business.status === "error" || read.status === "error") {
     const t = await getTranslations({ locale, namespace: "Integrations" });
@@ -42,5 +48,12 @@ export default async function IntegrationsPage({ params, searchParams }: PagePro
     );
   }
   const notice = parseNotice((await searchParams)[NOTICE_PARAM]);
-  return <IntegrationsScreen business={business.business} view={read.view} notice={notice} />;
+  return (
+    <IntegrationsScreen
+      business={business.business}
+      view={read.view}
+      whatsapp={whatsapp.status === "ok" ? whatsapp.view : null}
+      notice={notice}
+    />
+  );
 }

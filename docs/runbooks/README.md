@@ -9,6 +9,7 @@ Step-by-step scripts a person follows.
 - `setup-agent.md` — the setup agent (T203): the interview, what it records with undo, the steps, and the publish warning.
 - `book-in-playground.md` — booking and keeping a lead in the playground (T301): the demo calendar, the conversation step by step, what was written, the booking evals.
 - `whatsapp-simulator.md` — a WhatsApp customer of the demo salon on the laptop (T315): `make start`, `make whatsapp-sim`, the commands, what is written, and what stays unverified until the real number (T318).
+- `whatsapp-phone.md` — the real WhatsApp test number from your own phone (T318): connect it on "חיבורים", `make start-live`, `make whatsapp-tunnel` and the callback URL for Meta, the phone chat and the booking in Google Calendar, the token's expiry, and what each failure means.
 - `connect-google-calendar.md` — connecting the business's real Google Calendar (T303): the owner's one-time Google steps, the try at `127.0.0.1:3000`, the weekly reconnect while in Testing, what each error means, and the owner's manual check (criterion 16).
 - `simulation.md` — the simulation of the draft (T306): `make start`, the screen, the scenarios and their checks, the "פרסום" gate, the local skip of the scripts, the cost and its daily cap, and the cassettes (`make record-simulation`).
 - `billing.md` — the owner's billing screen, an adjustment and the close on the laptop (T455): `make billing-adjust`, `make billing-close`, the tick, reconciliation, and when a period does not close.

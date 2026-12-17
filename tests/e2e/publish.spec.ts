@@ -98,13 +98,15 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
   await setHandoff(page, id, true);
   await page.reload();
   // Every other gate passes and the one left is the simulation: it blocks until the draft was played.
-  await expect(main).toContainText(he("Publish.gates.summary", { passed: "5", total: "6" }));
+  await expect(main).toContainText(he("Publish.gates.summary", { passed: "6", total: "7" }));
   await expect(page.locator('[data-passed="false"]')).toHaveCount(1);
   await expect(gate("simulation")).toHaveAttribute("data-passed", "false");
+  // No WhatsApp number is connected, so its gate (T318) passes.
+  await expect(gate("whatsapp")).toHaveAttribute("data-passed", "true");
   await expect(approve).toBeDisabled();
   simulateDraft(id);
   await page.reload();
-  await expect(main).toContainText(he("Publish.gates.summary", { passed: "6", total: "6" }));
+  await expect(main).toContainText(he("Publish.gates.summary", { passed: "7", total: "7" }));
   await expect(page.locator('[data-passed="false"]')).toHaveCount(0);
   await expect(submit(1)).toBeDisabled();
   await approve.focus();

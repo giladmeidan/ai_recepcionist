@@ -723,6 +723,12 @@ async def test_the_worker_handler_on_its_settings_records_one_event_for_a_turn(
     settings, with the job principal's own side transactions and the fake port."""
     monkeypatch.setattr(whatsapp, "process_llm", lambda: chat.model.runner())
     monkeypatch.setattr(whatsapp, "process_gate", lambda: None)
+    # The worker picks the adapter by the connection's kind (T318): the fake port is the
+    # simulator's, so this connection is the simulator's (`sim.` makes it so).
+    throwaway.sql(
+        "update public.channel_connections set provider_account_id = 'sim.acc-a' "
+        f"where id = '{chat.connection}'"
+    )
     settings = throwaway.settings.model_copy(
         update={
             "app_env": "local",

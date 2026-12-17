@@ -114,6 +114,7 @@ async def test_before_the_first_publish_the_view_has_a_hash_no_changes_and_no_hi
         "critical_conflicts",
         "handoff",
         "calendar",
+        "whatsapp",
         "simulation",
     ]
     assert only_failing(shown) == {}
@@ -299,6 +300,81 @@ async def test_the_calendar_gate_stops_booking_on_a_calendar_that_needs_reconnec
     ).json()
     assert restored["changed"] is True and restored["snapshot"]["version"] == 1
     assert (await view(salon))["live"]["version"] == 1
+
+
+def whatsapp_sql(
+    salon: Salon, account: str, code: str | None, status: str = "active"
+) -> str:
+    """The business's WhatsApp connection, as `postgres` (T318): no secret is needed for
+    the gate, which reads the last check's code only."""
+    checked = "null, null" if code is None else f"now(), '{code}'"
+    return (
+        "insert into public.channel_connections (business_id, channel, provider, "
+        "provider_account_id, status, last_checked_at, last_check_code) values "
+        f"('{salon.id}', 'whatsapp', 'whatsapp_cloud', '{account}', '{status}', "
+        f"{checked})"
+    )
+
+
+async def test_the_whatsapp_gate_fails_only_for_the_real_number_that_needs_a_reconnect(
+    salon: Salon,
+) -> None:
+    """T318 criterion 6: no number, only the simulator's, a never-checked, a healthy
+    or a disconnected real one pass; a real one whose last check says reconnect fails
+    with its reason (each such code), the publish is refused, a rollback passes."""
+    fill(salon.target, salon.id)
+    sim = f"sim.{salon.id}"
+    # Only the simulator's connection, even with a check that says reconnect: not hers.
+    salon.target.sql(whatsapp_sql(salon, sim, "token_refused"))
+    shown = await view(salon)
+    assert only_failing(shown) == {}
+    first = (await publish_hash(salon, shown["draft_hash"], ok=200)).json()
+    assert first["snapshot"]["version"] == 1
+    real = "104000000000077"
+    salon.target.sql(whatsapp_sql(salon, real, None))
+    assert only_failing(await view(salon)) == {}  # never checked
+    for code, failing in (
+        ("ok", False),
+        ("token_refused", True),
+        ("number_not_found", True),
+        ("unreadable", True),
+    ):
+        salon.target.sql(
+            "update public.channel_connections set last_checked_at = now(), "
+            f"last_check_code = '{code}' where provider_account_id = '{real}'"
+        )
+        shown = await view(salon)
+        want = {"whatsapp": ["whatsapp_needs_reconnect"]} if failing else {}
+        assert only_failing(shown) == want, code
+    answer = await publish_hash(salon, shown["draft_hash"], ok=409)
+    assert refused(answer) == (
+        409,
+        "publish_refused",
+        [(["whatsapp", "whatsapp_needs_reconnect"], "whatsapp")],
+    )
+    # A disconnected number is not a connection: it passes.
+    salon.target.sql(
+        "update public.channel_connections set status = 'disabled' "
+        f"where provider_account_id = '{real}'"
+    )
+    shown = await view(salon)
+    assert only_failing(shown) == {}
+    # Version 2 while the number is disconnected; then it needs a reconnect again, and
+    # a rollback to version 1 is never gated.
+    set_price(salon.target, salon.id, "99")
+    shown = await view(salon)
+    second = (await publish_hash(salon, shown["draft_hash"], ok=200)).json()
+    assert second["snapshot"]["version"] == 2
+    salon.target.sql(
+        "update public.channel_connections set status = 'active' "
+        f"where provider_account_id = '{real}'"
+    )
+    assert only_failing(await view(salon)) == {"whatsapp": ["whatsapp_needs_reconnect"]}
+    restored = (
+        await salon.call("POST", "/snapshots/rollback", {"version": 1}, ok=200)
+    ).json()
+    assert restored["changed"] is True
+    assert restored["snapshot"]["version"] == 1
 
 
 # --- publishing what was shown ------------------------------------------------------

@@ -77,6 +77,10 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "whatsapp_sim",
         "whatsapp_app_secret",
         "whatsapp_verify_token",
+        "whatsapp_graph_version",
+        "whatsapp_graph_send_seconds",
+        "whatsapp_graph_connect_seconds",
+        "whatsapp_graph_fake",
         "whatsapp_daily_cap_usd",
         "whatsapp_quiet_gap_seconds",
         "whatsapp_contact_spend_share",
@@ -701,3 +705,103 @@ def test_settings_payments_demo_needs_an_explicit_local_app_env(
     monkeypatch.setenv("PAYMENTS_DEMO", "1")
     with pytest.raises(ValidationError):
         load("")
+
+
+# T318 (owner rule: no limit as a code constant): Meta's Graph API, its version and its
+# timeouts are bounded settings.
+_GRAPH_LIMITS = [
+    ("whatsapp_graph_send_seconds", 10.0, 1, 15, 0.99, 15.01),
+    ("whatsapp_graph_connect_seconds", 3.0, 0.5, 10, 0.49, 10.01),
+]
+
+
+@pytest.mark.parametrize(
+    ("name", "default", "low", "high", "below", "above"), _GRAPH_LIMITS
+)
+def test_settings_graph_timeouts_have_their_default_and_are_bounded(
+    make_settings: Callable[..., Settings],
+    name: str,
+    default: float,
+    low: float,
+    high: float,
+    below: float,
+    above: float,
+) -> None:
+    assert getattr(make_settings(), name) == default
+    # the connect part may not pass the whole send's deadline (tested apart): the
+    # lowest connect time lets the send's own edge be tried
+    keep = {"whatsapp_graph_connect_seconds": 0.5} if "send" in name else {}
+    assert getattr(make_settings(**{**keep, name: low}), name) == low
+    assert getattr(make_settings(**{**keep, name: high}), name) == high
+    for bad in (below, above):
+        with pytest.raises(ValidationError, match=name):
+            make_settings(**{**keep, name: bad})
+
+
+def test_the_graph_send_deadline_stays_under_the_time_a_turn_waits_to_recover() -> None:
+    """A send still in flight must have given up before `RECOVER_AFTER_SECONDS`, when
+    another job may recover the turn (ADR-031 decision 4). The setting's top edge is
+    the bound."""
+    from aibos_api.modules.channels.jobs import RECOVER_AFTER_SECONDS
+
+    top = Settings.model_fields["whatsapp_graph_send_seconds"]
+    assert max(m.le for m in top.metadata if hasattr(m, "le")) < RECOVER_AFTER_SECONDS
+
+
+def test_settings_refuse_a_connect_time_above_the_whole_send(
+    make_settings: Callable[..., Settings],
+) -> None:
+    make_settings(whatsapp_graph_send_seconds=2, whatsapp_graph_connect_seconds=2)
+    with pytest.raises(ValidationError, match="WHATSAPP_GRAPH_CONNECT_SECONDS"):
+        make_settings(whatsapp_graph_send_seconds=2, whatsapp_graph_connect_seconds=3)
+
+
+def test_the_graph_version_is_a_setting_and_only_a_version(
+    make_settings: Callable[..., Settings],
+) -> None:
+    assert make_settings().whatsapp_graph_version == "v25.0"
+    assert make_settings(whatsapp_graph_version="v26.0").whatsapp_graph_version == (
+        "v26.0"
+    )
+    for bad in ("25.0", "v25", "v25.0/../x", "v25.0?x=1", "", "v2.55"):
+        with pytest.raises(ValidationError, match="whatsapp_graph_version"):
+            make_settings(whatsapp_graph_version=bad)
+
+
+def test_the_fake_graph_loads_only_on_a_stack_that_says_it_is_local(
+    make_settings: Callable[..., Settings],
+) -> None:
+    assert make_settings(app_env="local", whatsapp_graph_fake=True)
+    with pytest.raises(ValidationError, match="WHATSAPP_GRAPH_FAKE"):
+        make_settings(app_env="production", whatsapp_graph_fake=True)
+    with pytest.raises(ValidationError, match="WHATSAPP_GRAPH_FAKE"):
+        make_settings(whatsapp_graph_fake=True)  # app_env was not given: not "says so"
+
+
+@pytest.mark.anyio
+async def test_the_apps_graph_client_is_the_permissive_fake_only_when_the_flag_is_on(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """T318 step 4: `WHATSAPP_GRAPH_FAKE` is what e2e reaches each outcome through; off,
+    the app holds a real client that never reads the proxy variables."""
+    from aibos_api.app import create_app
+
+    on = create_app(make_settings(app_env="local", whatsapp_graph_fake=True))
+    answer = await on.state.graph_http.get(
+        "https://graph.facebook.com/v25.0/104000012345678",
+        headers={"Authorization": "Bearer fake-token"},
+    )
+    assert answer.status_code == 200 and answer.json()["verified_name"] == "Fake Salon"
+    off = create_app(make_settings())
+    assert off.state.graph_http.trust_env is False
+
+
+def test_env_example_lists_the_graph_settings() -> None:
+    example = (ENV_FILE.parent / ".env.example").read_text(encoding="utf-8")
+    for name in (
+        "WHATSAPP_GRAPH_VERSION",
+        "WHATSAPP_GRAPH_SEND_SECONDS",
+        "WHATSAPP_GRAPH_CONNECT_SECONDS",
+        "WHATSAPP_GRAPH_FAKE",
+    ):
+        assert f"# {name}=" in example, name

@@ -197,6 +197,18 @@ export function calendarNeedsReconnect(businessId: string): void {
   );
 }
 
+// Makes a business's own WhatsApp number need a reconnect, as a check that found Meta refusing the token leaves it
+// (T318): the e2e API's fake Graph answers by the token typed, and the stored one is good. The simulator's connection
+// is left alone. Only for a business a test made.
+export function whatsappNeedsReconnect(businessId: string): void {
+  if (!UUID.test(businessId)) throw new Error("not a business id");
+  runAdminSql(
+    `update public.channel_connections set last_checked_at = now(), last_check_code = 'token_refused'
+     where business_id = '${businessId}' and channel = 'whatsapp' and not simulated`,
+    businessDatabase(),
+  );
+}
+
 // A business's trial on the placeholder plan (T452), as `make demo` leaves one: the API's writer is the job role and
 // no route starts one, so a spec that needs the screen's subscription part writes the same two rows as the stack's
 // owner. The trial ends at the business's own midnight, as `start_trial` writes it: the period close and the preview

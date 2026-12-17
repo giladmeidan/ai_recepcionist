@@ -59,7 +59,6 @@ from tests.integration.test_whatsapp_turn import (  # noqa: F401
     USER_ID,
     Chat,
     booking,
-    chat,
     engine,
     said,
 )
@@ -178,6 +177,22 @@ class Worker:
         await self._task
 
 
+SIM_ACCOUNT = "sim.integration"
+
+
+@pytest.fixture
+def chat(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    engine: AsyncEngine,
+    built: tuple[str, JobPrincipal],
+) -> Chat:
+    """The salon's connection is the SIMULATOR's (T318: the account id starts `sim.`, so
+    the database marks it `simulated`): the window only ever finds that kind."""
+    throwaway.sql("delete from procrastinate.procrastinate_jobs")
+    return Chat(throwaway, auth_users, engine, built[1].role, account=SIM_ACCOUNT)
+
+
 @pytest.fixture
 async def worker(chat: Chat) -> AsyncIterator[Worker]:
     async with Worker(chat) as running:
@@ -244,7 +259,7 @@ async def test_a_scripted_conversation_runs_through_webhook_worker_adapter_and_w
 
     assert worker.errors == []
     # The connection of the business was there already: reused, not made twice.
-    assert "reused (acc-a)" in out
+    assert f"reused ({SIM_ACCOUNT})" in out
     # Her greeting, then the four hours as a LIST (more than three), then the tap.
     assert "  │ שלום! כאן הקבלה של מספרת דנה. במה אפשר לעזור?" in out
     assert "  │ [1] תור לתספורת" in out  # three short choices: reply buttons
@@ -339,6 +354,35 @@ async def test_the_demo_salons_connection_is_made_once_by_an_owner_on_their_own_
         "select count(*) from public.channel_connections "
         f"where business_id = '{theirs}'"
     ) == ["0"]
+
+
+async def test_the_simulator_never_posts_as_a_real_number_and_lives_beside_it(
+    throwaway: Target, auth_users: AuthUsers, engine: AsyncEngine
+) -> None:
+    """T318: a business with an active REAL connection (a Meta number id) gets its own
+    simulated one beside it, never the real one; the real one is not touched."""
+    owner = auth_users[0].id
+    (mine,) = seed(throwaway, Seed(owner, "B"))
+    (real,) = throwaway.sql(
+        "insert into public.channel_connections (business_id, channel, provider, "
+        f"provider_account_id) values ('{mine}', 'whatsapp', 'whatsapp_cloud', "
+        "'104000000000001') returning id"
+    )
+    factory = create_session_factory(engine)
+
+    async def ensure() -> Any:
+        async with user_session_scope(factory, UserContext(user_id=owner)) as session:
+            return await ensure_simulated_connection(session, mine)
+
+    first, again = await ensure(), await ensure()
+    assert (first.created, again.created) == (True, False)
+    assert str(first.connection_id) != real and first.account_id == f"sim.{mine}"
+    assert again.connection_id == first.connection_id
+    assert throwaway.sql(
+        "select provider_account_id || ':' || simulated::text || ':' || status "
+        f"from public.channel_connections where business_id = '{mine}' "
+        "order by simulated"
+    ) == ["104000000000001:false:active", f"sim.{mine}:true:active"]
 
 
 # --- /newchat (T324, D6) --------------------------------------------------------------

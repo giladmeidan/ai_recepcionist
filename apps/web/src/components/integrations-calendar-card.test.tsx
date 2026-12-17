@@ -31,6 +31,11 @@ vi.mock("next/navigation", async (original) => ({
   ...(await original<typeof import("next/navigation")>()),
   useRouter: () => router,
 }));
+// The WhatsApp card (T318) has its own file; here it is out of the screen so these tests are about the calendar's.
+vi.mock("./integrations-whatsapp-card", () => ({
+  WhatsappCard: () => null,
+  WhatsappLoadError: () => null,
+}));
 vi.mock("@aibos/ui", async (original) => {
   const real = await original<typeof import("@aibos/ui")>();
   return {
@@ -73,6 +78,7 @@ describe.each(["he", "en"] as const)("the Google Calendar card in %s", (locale) 
       <IntegrationsScreen
         business={view({ role })}
         view={{ configured: true, google_calendar: null, ...integrations }}
+        whatsapp={{ configured: true, whatsapp: null, simulator: false }}
         notice={notice}
       />,
     );
@@ -87,7 +93,6 @@ describe.each(["he", "en"] as const)("the Google Calendar card in %s", (locale) 
       "קו טלפון",
       "בדיקות תקינות",
       "בשלב הבא",
-      "WhatsApp",
       "Outlook",
       "חיבור ספק",
       "תורים חוזרים",

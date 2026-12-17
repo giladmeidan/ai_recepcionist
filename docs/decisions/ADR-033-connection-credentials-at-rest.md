@@ -85,3 +85,12 @@ the card row's id, in `billing_payment_methods` (`key_id`, `nonce`, `ciphertext`
 job, in memory, for the one provider call. A machine with no key cannot save a card and does not try to charge (the attempt
 is skipped, not counted against the customer); a key or row that does not open is recorded as a failed attempt
 (`payment_method_unreadable`).
+
+## Note, 2026-12-17 (T318: the WhatsApp token)
+
+The same sealing keeps the owner's Meta access token: purpose `whatsapp.access_token`, bound to the business and the connection's
+id, in `channel_credentials` (`key_id`, `nonce`, `ciphertext`, deleted with the connection). Owner and administrator members
+read and write it; the job principal may only SELECT it (the residual of ADR-020, as for the calendar's token), and the worker
+opens it per send, in memory, never cached across turns, never in a job payload, log, error or audit row. The webhook path never
+reads it. Connecting stores it only after Meta answered for that number with that token. "ניתוק" deletes the row but does not
+revoke the token at Meta (no call exists); the card says to delete it there.

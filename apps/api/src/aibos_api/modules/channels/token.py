@@ -1,0 +1,67 @@
+"""A WhatsApp connection's sealed access token, read and opened for ONE send (T318,
+ADR-033).
+
+The token lives in `public.channel_credentials` (purpose `whatsapp.access_token`),
+sealed with `core/credentials.py` and bound to the business, the connection and the
+purpose, so a ciphertext moved to another row does not open. The owner or an
+administrator writes it (connect, reconnect; step 4); the job role may only SELECT it
+(ADR-020's residual, until T043), and that is what this file does.
+
+`open_whatsapp_token` is what the worker hands the Graph adapter as its `TokenSource`: a
+short transaction of the job principal for the one business reads the row and closes
+BEFORE any call to Meta (ADR-030); the key opens it in memory; the result is a
+`SecretStr` for one request. Nothing is cached: the next send reads and opens again, so
+a "ניתוק" or a new token takes effect at the next send. A missing row, a machine with no
+key, a wrong key and a moved or altered row all give None, and the adapter then sends
+nothing. Nothing here logs, and no exception leaves with a value in it
+(`CredentialsError` holds a code only)."""
+
+import uuid
+from typing import Final
+
+from pydantic import SecretStr
+from sqlalchemy import text
+
+from aibos_api.core.credentials import (
+    CredentialBinding,
+    CredentialKeyring,
+    CredentialsError,
+    SealedCredential,
+)
+from aibos_api.core.jobs.port import SideScope
+
+__all__ = ["WHATSAPP_TOKEN_PURPOSE", "open_whatsapp_token"]
+
+WHATSAPP_TOKEN_PURPOSE: Final = "whatsapp.access_token"
+
+_SEALED = text(
+    "select key_id, nonce, ciphertext from public.channel_credentials "
+    "where business_id = :b and connection_id = :c and purpose = :p"
+)
+
+
+async def open_whatsapp_token(
+    side: SideScope,
+    keyring: CredentialKeyring,
+    business_id: uuid.UUID,
+    connection_id: uuid.UUID,
+) -> SecretStr | None:
+    """The connection's token, opened in memory, or None when it cannot be."""
+    if not keyring.configured:
+        return None
+    async with side() as session:
+        row = (
+            await session.execute(
+                _SEALED,
+                {"b": business_id, "c": connection_id, "p": WHATSAPP_TOKEN_PURPOSE},
+            )
+        ).first()
+    if row is None:
+        return None
+    try:
+        return keyring.open(
+            CredentialBinding(business_id, connection_id, WHATSAPP_TOKEN_PURPOSE),
+            SealedCredential(row.key_id, bytes(row.nonce), bytes(row.ciphertext)),
+        )
+    except CredentialsError:
+        return None

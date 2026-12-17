@@ -1,7 +1,8 @@
 # WhatsApp Cloud API (pricing, window, webhooks, sending, policy, onboarding)
 
-Last verified: 2026-12-11 (T315 spike: webhook identity, interactive limits, send semantics, webhook
-delivery, terms) against Meta's pages below; prices, onboarding and tunnels last verified 2026-12-01.
+Last verified: 2026-12-17 (T318 step 1: connecting the test number, see its section); 2026-12-11 (T315 spike:
+webhook identity, interactive limits, send semantics, webhook delivery, terms); prices, onboarding and tunnels
+2026-12-01.
 Spot-check prices, limits and versions before depending on them.
 `M/` = `https://developers.facebook.com/documentation/business-messaging/whatsapp/`.
 
@@ -85,7 +86,7 @@ message arrives but a reply inside the window fails. (`M/get-started`, `M/pricin
 
 **Sending.**
 - `POST https://graph.facebook.com/<version>/<PHONE_NUMBER_ID>/messages`, Bearer token, body with
-  `messaging_product: "whatsapp"`, `to`, `type`. Latest version v27.0 (4 Nov 2026). (`M/messages/text-messages`, Graph API changelog)
+  `messaging_product: "whatsapp"`, `to`, `type`. Graph version: see "Connecting the test number" (the v27.0 stated here earlier could not be reproduced on 2026-12-17). (`M/messages/text-messages`)
 - Limits (checked 2026-12-11): text body up to 4,096 characters. **Reply buttons:** at most 3; `title`
   up to 20 characters and unique; `id` up to 256; body up to 1,024 (required); footer up to 60; header
   optional. **List:** up to 10 sections and **10 rows in all**; row `title` up to 24, `description` up to 72,
@@ -138,6 +139,81 @@ rising by tier; 80 messages per second per number. Irrelevant for a small pilot.
 **Tunnels.** TryCloudflare (`cloudflared tunnel --url http://localhost:PORT`) needs no account,
 gives a valid-TLS random hostname per run (re-register the webhook each time), no uptime guarantee.
 ngrok's free plan needs an account. (Cloudflare TryCloudflare docs; ngrok free-plan limits)
+
+## Connecting the test number (T318 step 1, verified 2026-12-17)
+
+Pages opened 2026-12-17. `M/` as above; `.md` pages are Meta's text form of the same page. The fetch tool summarises
+a page, so a line marked "not on the page" means the summary found nothing, not that Meta's whole site is silent.
+
+**Send answer.** 200 gives `{"messaging_product":"whatsapp","contacts":[{"input":"+16505551234","wa_id":"16505551234"}],
+"messages":[{"id":"wamid...."}]}`; Meta says it "only indicates that the API successfully accepted your request", not
+delivery. With `recipient`, `contacts[]` carries the BSUID in `input` and `user_id` and no `wa_id`. A send with neither
+`to` nor `recipient` fails with code 100 "The parameter to is required." (`M/messages/text-messages`, `M/messages/send-messages.md`)
+
+**Error body.** `{"error":{"message":"(#CODE) Title","type":"...","code":N,"error_data":{"messaging_product":"whatsapp",
+"details":"..."},"fbtrace_id":"..."}}`; `error_subcode` is not returned from v16.0. Meta: "Build your app's error
+handling around error codes instead of subcodes or HTTP response status codes." **No HTTP status is documented for the
+send errors** (only 400 in the Marketing Messages table), so the adapter keys on `error.code` and treats the status as a
+class only (4xx definite, 5xx unknown). (`M/support/error-codes`, https://developers.facebook.com/docs/graph-api/guides/error-handling)
+
+**Codes the connect and send paths use.**
+
+| Code | Meaning on Meta's page | Our reading |
+|---|---|---|
+| 190 | "Access token has expired" (Graph: expired, revoked or otherwise invalid; subcodes 458, 459, 460, 463, 467 refine it) | token refused (`token_refused`) |
+| 10, 200-299 | "Permission is either not granted or has been removed" | token cannot use this number or lacks the permission: also `token_refused` |
+| 100 | "Request included one or more unsupported or misspelled parameters" (WhatsApp page); Graph's read of an unknown or unreachable object is code 100, subcode 33, "Unsupported get request. Object with ID ... does not exist, cannot be loaded due to missing permissions, or does not support this operation" (forum threads, **not an official page**) | on the number read: number not found or not usable by this token (`number_not_found`); one code cannot tell the two apart |
+| 131030 | "Recipient phone number is not in allowed list", HTTP 400; named on Meta's Calling troubleshooting page and on the Get Started page (the test number messages up to 5 confirmed recipients), **not on the messaging error list**; only public test numbers | refused, nothing sent; the runbook's "recipient not allowed". The adapter logs Meta's numeric code and the status of a refused send (`graph send not accepted`), never the body |
+| 131062 | "BSUID recipients are not supported for this message" (BSUID page) | refused |
+| 131047 | more than 24 hours since the recipient last replied | refused |
+| 131056 | too many messages to the same recipient in a short time | refused (nothing sent) |
+| 130429, 4, 17, 80007 | throughput or rate limit; "wait and retry" | refused (nothing sent), not retried by us |
+| 1, 2, 131000, 131016, 133004 | unknown error or service temporarily unavailable; "wait and retry" | unknown: Meta may have accepted it, never resent |
+| 131005, 131008, 131009, 131021, 131026, 131037, 131042, 131045, 131048, 131051, 133010 | permission, parameter, number, account or payment errors | refused |
+| 368, 131031 | WABA restricted or disabled | refused |
+
+**Reading a number (the proof at connect).** `GET https://graph.facebook.com/<version>/<PHONE_NUMBER_ID>` with the
+Bearer token returns, in Meta's example (written for v15.0): `{"code_verification_status":"VERIFIED","display_phone_number":
+"15555555555","id":"105954558954427","quality_rating":"GREEN","verified_name":"Support Number"}`. No `fields` list or
+required permission is documented for this call; the token's three permissions (below) are what the Get Started page asks
+for. For the card: `display_phone_number` (digits in the example, not formatted) and `verified_name`. The example's `id` must
+equal the one asked for: the connect check compares them. A test number's `verified_name` and `display_phone_number` shape is not
+shown on any page. (`M/business-phone-numbers/phone-numbers.md`)
+
+**List with one section.** The parameter table marks the section `title` **Required** (up to 24 characters), with no
+exception for a single section, and Meta's one-section example has a title. The adapter always sends a title. Other
+limits unchanged (10 rows in all, row title 24, description 72, button 20, body 4,096). (`M/messages/interactive-list-messages`)
+
+**BSUID sends (`recipient`).** Supported "for any type of message except one-tap, zero-tap and copy-code authentication
+templates", from July 2026; the full BSUID, with country code and period, is needed; a BSUID of another portfolio fails.
+**No page says whether the public test number accepts `recipient`**, or whether the user must have written first (a user
+who messaged us has). Not a blocker found: it is checked only by a real send. When the contact's phone is known the
+adapter sends `to`; `recipient` only for a contact with no phone. (`M/business-scoped-user-ids.md`, `M/messages/send-messages.md`)
+
+**Dashboard steps.** App Dashboard > WhatsApp > Configuration (an app made with the "Connect with customers through
+WhatsApp" use case: App Dashboard > Use cases > Customize > Configuration): paste the Callback URL and the Verify token;
+Meta sends `GET <url>?hub.mode=subscribe&hub.challenge=...&hub.verify_token=...` and treats the endpoint as verified only
+on a 200 that returns the challenge; then "a list of fields you can subscribe to will appear": subscribe `messages`
+(`whatsapp_business_messaging` covers the `messages` and `calls` webhooks, `whatsapp_business_management` all others). A
+test payload can be sent from the same panel. (`M/webhooks/create-webhook-endpoint.md`, https://developers.facebook.com/docs/whatsapp/cloud-api/guides/set-up-webhooks/)
+
+**`subscribed_apps`.** Meta's override page: "Before setting an alternate callback URL, make sure your app is subscribed to
+webhooks on the Messaging account", and `POST /<WABA_ID>/subscribed_apps` with no body subscribes (a body sets or, empty,
+clears the WABA override). **No official page names the permission it needs, nor says the dashboard subscription replaces it.**
+A search summary (partner docs, a community thread) says the POST makes all of the WABA's number webhooks flow to the
+app and that the dashboard may not show the state. So the runbook: after the paste and the `messages` subscription, if
+nothing arrives, run the POST with the token (it may need `whatsapp_business_management` and a system user with the WABA
+as an asset). Also check the app is in Live mode (search summary) and that no override callback exists. (`M/webhooks/override.md`)
+
+**Graph version.** Graph's versions page (2026-12-17) lists v26.0 (29 Jul 2026) as the newest, v25.0 (18 Feb 2026, expires
+29 Jul 2028), v24.0 (8 Oct 2025, expires 18 Feb 2028); the v27.0 changelog page answers 404, so the "v27.0" this file held
+before is not confirmed. The version is a setting; default to v25.0, which is listed with an expiry. The WhatsApp changelog
+page's newest entry is 12 May 2026. (https://developers.facebook.com/docs/graph-api/changelog/versions)
+
+**Tunnel for the owner's run (T318 step 6).** `make whatsapp-tunnel` runs `cloudflared tunnel --url http://127.0.0.1:8011` (a
+TryCloudflare quick tunnel: no account, a random `https://<words>.trycloudflare.com` address that lives while the command runs;
+Cloudflare's Quick Tunnels page caps 200 requests in flight, read for the brief; `cloudflared` 2026.12.0 was on the machine). The
+address is the one Meta's Configuration page gets, plus `/v1/webhooks/whatsapp`. Not run against the internet by any test.
 
 ## Connecting a salon's own number without our own business (researched 2026-12-13)
 
@@ -204,6 +280,8 @@ Providers: Twilio adds $0.005 per message; 360dialog charges about €49 a month
 
 - Israel rates on Meta's own rate card (only in its downloadable files); a second source says $0.0053.
 - Whether the test number needs business verification.
+- Whether the test number accepts `recipient`, and the HTTP status of each send error (T318 step 1: neither on a page).
+- The permission `POST /<WABA_ID>/subscribed_apps` needs, and the exact error of a read of an unusable number ID (official page).
 - Coexistence for +972 numbers (a vendor says yes; Meta lists no countries; a second third-party table says yes, 2026-12-13).
 - 360dialog: today's tiers, whether number-level webhooks can be signed, and that coexistence works for a +972 number in its Embedded Signup.
 - Any RTL rendering of Hebrew mixed with Latin text or digits in buttons and lists: Meta's pages say nothing and

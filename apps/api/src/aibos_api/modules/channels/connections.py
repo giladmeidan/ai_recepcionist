@@ -21,6 +21,7 @@ __all__ = [
     "ConnectionRef",
     "SimulatedConnection",
     "connection_for_webhook",
+    "connection_is_simulated",
     "ensure_simulated_connection",
 ]
 
@@ -51,6 +52,26 @@ async def connection_for_webhook(
     return None if row is None else ConnectionRef(row.business_id, row.connection_id)
 
 
+async def connection_is_simulated(
+    session: AsyncSession, business_id: uuid.UUID, connection_id: uuid.UUID
+) -> bool | None:
+    """Whether the connection is the simulator's (T318 step 2: the generated column
+    `simulated`, true for an account id that starts `sim.`, which nobody can set), or
+    None when the business has no such connection. The worker chooses its adapter by
+    this one answer: a simulated connection never reaches Meta, a real one never reaches
+    the simulator's window."""
+    row = (
+        await session.execute(
+            text(
+                "select simulated from public.channel_connections "
+                "where business_id = :b and id = :id"
+            ),
+            {"b": business_id, "id": connection_id},
+        )
+    ).first()
+    return None if row is None else bool(row.simulated)
+
+
 @dataclass(frozen=True)
 class SimulatedConnection:
     connection_id: uuid.UUID
@@ -61,12 +82,13 @@ class SimulatedConnection:
 async def ensure_simulated_connection(
     session: AsyncSession, business_id: uuid.UUID
 ) -> SimulatedConnection:
-    """The business's WhatsApp connection for the simulator: its active one, else a new
-    one with the account id `sim.<business id>` (an id nobody else can hold). Runs on
-    the OWNER's own session, never as a job or the service role: RLS shows the caller
-    only their own business, and only an owner or an administrator may connect
-    (ADR-019). A connection that is not a simulator's is not touched: a business that
-    has one gets that one back."""
+    """The business's WhatsApp connection for the simulator: its active SIMULATED one,
+    else a new one with the account id `sim.<business id>` (an id nobody else can hold).
+    Runs on the OWNER's own session, never as a job or the service role: RLS shows the
+    caller only their own business, and only an owner or an administrator may connect
+    (ADR-019). A business's real number (T318) is never returned and never touched: the
+    simulator must not post as it, so it sees only the connections the database marks
+    `simulated`, and a business with a real number gets its own simulated one."""
     await require_role(
         session, business_id, frozenset({Role.OWNER, Role.ADMINISTRATOR})
     )
@@ -75,7 +97,7 @@ async def ensure_simulated_connection(
             text(
                 "select id, provider_account_id from public.channel_connections "
                 "where business_id = :b and channel = 'whatsapp' and status = 'active' "
-                "order by created_at, id limit 1"
+                "and simulated order by created_at, id limit 1"
             ),
             {"b": business_id},
         )
