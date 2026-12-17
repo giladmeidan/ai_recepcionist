@@ -48,6 +48,8 @@ export type CreateResult =
   // that this client knows). Never the API's own text.
   | { status: "invalid"; fields: CreateField[] }
   | { status: "unauthenticated" }
+  // 409 `business_limit_reached` (T051): the account already has the most businesses it can have; nothing was created.
+  | { status: "limit" }
   // 503, no answer, or the timeout. Whether the create happened is not known, which is why the
   // person's input is kept and a retry is theirs to make.
   | { status: "unavailable" }
@@ -136,6 +138,12 @@ export async function getBusiness(
   return { status: "error" };
 }
 
+// `error.code` of the API's error envelope, when it is a string; never its text.
+function errorCode(body: unknown): string | null {
+  const code = (body as { error?: { code?: unknown } } | null)?.error?.code;
+  return typeof code === "string" ? code : null;
+}
+
 // The fields a 422 names, from `error.details[].loc` (`["body", "name"]`...). The API's own text
 // (`msg`) is never read, so it cannot reach the page or a log. Anything odd gives an empty list.
 function invalidFields(body: unknown): CreateField[] {
@@ -170,6 +178,9 @@ export async function createBusiness(
   logFailure("POST", route, answer);
   if (answer.status === 401) return { status: "unauthenticated" };
   if (answer.status === 422) return { status: "invalid", fields: invalidFields(answer.body) };
+  if (answer.status === 409 && errorCode(answer.body) === "business_limit_reached") {
+    return { status: "limit" };
+  }
   if (answer.status === 503) return { status: "unavailable" };
   return { status: "error" };
 }

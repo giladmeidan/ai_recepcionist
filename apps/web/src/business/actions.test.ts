@@ -332,6 +332,11 @@ describe("the API's answers (B5)", () => {
       () => Promise.reject(new DOMException("The operation timed out.", "TimeoutError")),
       { form: "errorUnavailable" },
     ],
+    [
+      "409 business_limit_reached",
+      () => json(409, envelope("business_limit_reached")),
+      { form: "errorLimit" },
+    ],
     ["500", () => json(500, envelope("internal_error")), { form: "errorGeneric" }],
     ["404", () => json(404, envelope("not_found")), { form: "errorGeneric" }],
     ["409", () => json(409, envelope("conflict")), { form: "errorGeneric" }],

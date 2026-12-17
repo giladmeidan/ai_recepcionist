@@ -83,6 +83,11 @@ export const REFUSAL_OF: Record<ApiErrorCode | RelayErrorCode, RefusalKind> = {
   validation_error: "invalidText",
   bad_request: "invalidText",
   payload_too_large: "invalidText",
+  // T051: a body over the API's cap reads as text that is too long; a limit on this account's pace or businesses
+  // has its own words on its own screen (the create form), a send in the playground never meets them.
+  request_too_large: "invalidText",
+  rate_limited: "unavailable",
+  business_limit_reached: "unavailable",
   forbidden: "unavailable",
   method_not_allowed: "unavailable",
   http_error: "unavailable",

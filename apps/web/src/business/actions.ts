@@ -15,6 +15,7 @@ export type CreateBusinessErrorKey =
   | "errorTimeZone"
   | "errorCategory"
   | "errorUnavailable"
+  | "errorLimit"
   | "errorGeneric";
 
 // What the form shows after an attempt. The values are what the person submitted, so the form can
@@ -130,6 +131,10 @@ export async function createBusinessAction(
   if (result.status === "unauthenticated") return redirectToSignIn(locale, PATH);
   if (result.status === "unavailable") {
     return { ...values, errors: { ...NO_ERRORS, form: "errorUnavailable" } };
+  }
+  // T051: the account is at its most businesses; the typed values stay, the line says why nothing was created.
+  if (result.status === "limit") {
+    return { ...values, errors: { ...NO_ERRORS, form: "errorLimit" } };
   }
   if (result.status === "invalid" && result.fields.length > 0) {
     const errors = { ...NO_ERRORS };

@@ -321,6 +321,7 @@ describe.each(["he", "en"] as const)("the create-business form in %s", (locale) 
 
   it.each([
     ["errorUnavailable", m.CreateBusiness.errorUnavailable],
+    ["errorLimit", m.CreateBusiness.errorLimit],
     ["errorGeneric", m.CreateBusiness.errorGeneric],
   ] as const)(
     "a form error (%s): the message just above the button, no field invalid",
