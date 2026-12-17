@@ -248,30 +248,28 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   The scenario generator plays no customer injection ("ignore your instructions") and no unauthorized request (a discount
   she may not give): add them (E7). Each scenario is played once, so a verdict can flip on a rerun.
 
-- **T320** `ai` `security` · *T321*
+- **T320** `ai` `security` · *before the pilot (N1 done by T321)*
 
-  After a stop, each flood batch is a silent closed turn, and the counts scan all of that contact's chats with no age
-  bound, so each claim slows the longer she floods (S N1): T321's block ends it (T309 grouped the list by contact and put
-  a handoff behind the contact line). After a stop her unanswered text stays in the chat's history and the next model
+  ~~After a stop, each flood batch is a silent closed turn (S N1)~~: a blocked contact queues no job (T321, #169). After a stop her unanswered text stays in the chat's history and the next model
   turn sees it (E5): no eval case plays resuming after a stop. Four contacts at 25 % each still use up the business cap
   by design (S N3; T321, T323).
 
 - **T309** `security` · *before the pilot*
 
-  The `handoffs` insert policy still admits any member, a viewer included, and a `handoffs` row now pauses her: narrow it
-  to owner, administrator and the job role (S3). The `staff_replies` insert policy checks the role and the author, not
+  ~~The `handoffs` insert policy admits any member (S3)~~: narrowed to owner, administrator and the job role on WhatsApp
+  chats by T321's migration (the playground keeps any member). The `staff_replies` insert policy checks the role and the author, not
   that the chat is WhatsApp, paused and inside the 24 h window, and `created_at` can be set by the writer: only the
   service checks them (N1; the Data API is off). Replies have no per-chat cap, and each is a part Meta bills (N3).
   The reply's job is queued with a plain `enqueue`, not the contact's queueing lock, because the API login has no
   EXECUTE on `aibos_enqueue_v2` (ADR-032): quick replies queue one job each, harmless because a spare job finds nothing;
   a grant migration and its self-check pins would fix it (R5, ADR-042 residual).
 
-- **T309** `ai` `ui` · *T321 and owner notifications (T407)*
+- **T309** `ai` `ui` · *owner notifications (T407); the block half done by T321*
 
   A paused chat ends 24 h after the customer's last message, and her silent records restart it: a customer who writes
   every day to an owner who never answers stays paused, unanswered, and a paused flood reaches the database's bound of
-  1,000 turns in one chat after about 5 hours (then nothing more is claimed until the chat ends). T321's block and an
-  owner notification are what end these.
+  1,000 turns in one chat after about 5 hours (then nothing more is claimed until the chat ends). T321's block now lets the
+  owner end it by hand; an owner notification (T407) is what tells her to.
 
 - **T320** `ai` · *the next change to the WhatsApp eval set*
 
@@ -315,6 +313,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   The cap of 10 businesses per account lives only in `POST /v1/businesses`: `authenticated` keeps INSERT on `businesses` and
   `business_members` (policy `created_by = auth.uid()`), so with the Data API on a user could insert past it. Enforce it in
   the database or drop the direct grant; index `businesses.created_by` with it (T051 review S1).
+
+- **T321** `security` · *T043 (the job role's reach), or before the Data API is turned on*
+
+  An owner or administrator can block or unblock through the Data API with their own token, skipping the audit event and the
+  contact's lock (the worker's claim still holds the messages); the same class as T309's `staff_replies`. `unblocked_at` is
+  chosen by the writer between the transaction's start and the clock (ADR-043).
 
 ## Before the pilot
 
