@@ -234,14 +234,15 @@ export function ConversationList({
             />
           </div>
         )}
-        <TabsList aria-label={t("list.filtersLabel")}>
+        <TabsList aria-label={t("list.filtersLabel")} wrap>
           {tabs.map(([filter, count]) => (
             <TabLink
               key={filter}
               asChild
               current={query.filter === filter}
-              // Four tabs with counts in a column of 16 to 20 rem: compact, so that in Hebrew they are one row (a tab alone on
-              // a second line reads as another control); the longer English words scroll the row, as they did with three (T321, U4).
+              // Four tabs with counts in a column of 16 to 20 rem: compact, so that in Hebrew they are usually one row. The row
+              // wraps (the kit's rule for tabs with counts) and never scrolls: "חסומים" is the only way to a blocked contact and
+              // must be in view at any width and in any language (T313, U1).
               className="gap-0.5 px-1 text-caption"
             >
               <Link href={conversationsPath(businessId, { filter })}>
