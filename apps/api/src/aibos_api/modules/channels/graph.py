@@ -50,6 +50,7 @@ a code Meta adds later falls to the status class, which is the safer half for th
 unknown ones (a 5xx stays `UNKNOWN`)."""
 
 import asyncio
+import logging
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -88,6 +89,8 @@ __all__ = [
     "read_number",
     "send_body",
 ]
+
+_log = logging.getLogger("aibos_api.modules.channels")
 
 # The one host the adapter talks to. A constant on purpose (see the module note).
 GRAPH_HOST: Final = "https://graph.facebook.com"
@@ -332,6 +335,19 @@ class GraphMessaging:
             raise MessagingError(MessagingCode.REFUSED) from None
         except (httpx.HTTPError, TimeoutError, OSError):
             raise MessagingError(MessagingCode.UNKNOWN) from None
+        if not 200 <= response.status_code < 300:
+            # What the owner needs to see in the terminal when a reply does not reach
+            # the phone (131030 "recipient not allowed", 190 "token", ...): the two
+            # numbers Meta answered with. Never the body, the token or an address.
+            _log.warning(
+                "graph send not accepted",
+                extra={
+                    "fields": {
+                        "http_status": response.status_code,
+                        "meta_code": _error_code(response),
+                    }
+                },
+            )
         return outcome_of(response)
 
 

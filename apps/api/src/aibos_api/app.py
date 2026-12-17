@@ -26,6 +26,7 @@ from aibos_api.core.openapi import (
 from aibos_api.core.settings import Settings, load_settings
 from aibos_api.core.storage import StoragePort, SupabaseStorage
 from aibos_api.core.turns import TurnRunner
+from aibos_api.core.webhook_only import WebhookOnly
 from aibos_api.modules.billing.router import router as billing_router
 from aibos_api.modules.brain.router import router as brain_router
 from aibos_api.modules.channels.connect_routes import router as whatsapp_router
@@ -228,3 +229,17 @@ def create_app(
     app.include_router(billing_router)
     install_event_streams(app)
     return app
+
+
+def create_webhook_listener() -> WebhookOnly:
+    """The process the tunnel reaches (T318 step 6): the real application, wrapped so it
+    answers only the WhatsApp webhook (`core/webhook_only.py`). It refuses to start with
+    the webhook off, since a listener that answers 404 to everything is a mistake, not a
+    mode. `uvicorn --factory aibos_api.app:create_webhook_listener`; `make start-live`
+    runs it on its own port beside the normal API."""
+    if not load_settings().whatsapp_webhook_enabled:
+        raise RuntimeError(
+            "The webhook listener needs WHATSAPP_WEBHOOK_ENABLED=1 (with the app "
+            "secret and the verify token); `make start-live` sets it."
+        )
+    return WebhookOnly(create_app())

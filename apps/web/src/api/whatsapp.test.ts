@@ -48,15 +48,11 @@ describe("readWhatsapp", () => {
     });
   });
 
-  it("never shows the simulator's connection as the salon's number", async () => {
-    const body = {
-      configured: true,
-      whatsapp: { ...NUMBER, phone_number_id: `sim.${ID}` },
-      simulator: true,
-    };
+  it("passes on what the API sent: `whatsapp` is the real number and `simulator` only says the other kind exists", async () => {
+    const body = { configured: true, whatsapp: NUMBER, simulator: true };
     expect(await readWhatsapp(TOKEN, ID, options(answering(200, body)))).toEqual({
       status: "ok",
-      view: { configured: true, whatsapp: null, simulator: true },
+      view: { configured: true, whatsapp: NUMBER, simulator: true },
     });
   });
 

@@ -308,6 +308,54 @@ async def test_a_simulated_connections_turn_makes_no_graph_call_and_opens_no_tok
     assert delivery_of(world) == ["1.1:sent::wamid.fake.1"]
 
 
+async def test_the_simulators_chat_is_unchanged_beside_a_real_number(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    engine: AsyncEngine,
+    built: tuple[str, JobPrincipal],
+    graph: FakeGraph,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Criterion 8: after the owner connected the real number (a connection and its
+    sealed token), the simulator's chat of the same business is as before: her reply
+    goes to the window, no Graph call is made, the real number's token is not opened and
+    not touched."""
+    throwaway.sql("delete from procrastinate.procrastinate_jobs")
+    world = Chat(
+        throwaway, auth_users, engine, built[1].role, account="sim.integration"
+    )
+    (real,) = throwaway.sql(
+        "insert into public.channel_connections (business_id, channel, provider, "
+        f"provider_account_id) values ('{world.business}', 'whatsapp', "
+        f"'whatsapp_cloud', '{NUMBER}') returning id"
+    )
+    seal(world, connection=uuid.UUID(real))
+    before = world.table(
+        "select encode(ciphertext, 'hex') from public.channel_credentials "
+        f"where business_id = '{world.business}'"
+    )
+    worker = Worker(world, graph, monkeypatch)
+    world.inbound("שלום")
+    world.model.queue.append(said("שלום", outcome="answered"))
+
+    await worker.run()
+
+    assert graph.calls == [] and worker.opened == 0
+    assert [s.account_id for s in world.port.sent] == ["sim.integration"]
+    assert delivery_of(world) == ["1.1:sent::wamid.fake.1"]
+    assert (
+        world.table(
+            "select encode(ciphertext, 'hex') from public.channel_credentials "
+            f"where business_id = '{world.business}'"
+        )
+        == before
+    )
+    assert world.table(
+        "select count(*) from public.channel_connections "
+        f"where business_id = '{world.business}' and status = 'active'"
+    ) == ["2"]
+
+
 @pytest.mark.parametrize("how", ["disconnected", "moved", "altered"])
 async def test_a_token_that_is_gone_or_does_not_open_sends_nothing(
     chat: Chat,

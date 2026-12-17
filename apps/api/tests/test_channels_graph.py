@@ -360,6 +360,20 @@ async def test_each_scripted_outcome_is_the_code_the_caller_must_act_on(
     _no_secret_anywhere(caught.value, caplog)
 
 
+async def test_a_refused_send_logs_meta_s_code_and_status_and_nothing_else(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    graph, port = world()
+    graph.fail("send", "recipient_not_allowed")
+    with pytest.raises(MessagingError):
+        await port.send_text(NUMBER, BSUID, TextMessage("x"), phone=PHONE)
+    (line,) = [r for r in caplog.records if r.message == "graph send not accepted"]
+    assert line.fields == {"http_status": 400, "meta_code": 131030}  # type: ignore[attr-defined]
+    for shown in (caplog.text, repr(line.__dict__)):
+        assert TOKEN not in shown and "Bearer" not in shown and PHONE not in shown
+
+
 def response(status: int, body: object | None = None) -> httpx.Response:
     if isinstance(body, bytes):
         return httpx.Response(status, content=body)

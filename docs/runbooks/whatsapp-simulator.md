@@ -173,7 +173,7 @@ their keys: `packages/eval-datasets/README.md`.
 
 ## What this does not prove (T318)
 
-Everything above is on one laptop. Still unverified until the real number (T318): that Hebrew in buttons and lists reads
+Everything above is on one laptop; the real number is `whatsapp-phone.md` (`make start-live`, the owner's phone). Still unverified until that run (the simulator and a real connection live side by side; `make start` and this window are unchanged by it): that Hebrew in buttons and lists reads
 right to left on real phones; that signatures verify over real Meta bodies with Hebrew in them (the simulator signs its
 own bytes); that Meta delivers, orders and retries as the reference says; the 24-hour window against Meta's own clock;
 whether Meta counts title lengths in code points or UTF-16 units; and Meta's reading of its terms for an assistant like

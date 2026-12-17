@@ -9,7 +9,7 @@ UV_RUN := uv run --locked --all-packages
 PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests scripts
 
-.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim record-interview record-documents record-preferences record-whatsapp record-simulation billing-catalog billing-adjust billing-close billing-card billing-collect billing-shadow
+.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim start-live whatsapp-tunnel record-interview record-documents record-preferences record-whatsapp record-simulation billing-catalog billing-adjust billing-close billing-card billing-collect billing-shadow
 
 help: ## Show this list
 	@echo "Targets:"
@@ -95,6 +95,20 @@ status: ## Check the health of the local stack without starting anything
 # uploaded documents; `make worker` still runs it alone, with the sample job.
 start: ## Start the stack, the API, the web app and the job worker together; Ctrl-C stops all of them
 	@sh scripts/start.sh
+
+# T318 step 6: the same as `make start` but with the owner's own WhatsApp number instead of the simulator: the Graph adapter, the
+# webhook on a listener of its own (port 8011, the only thing the tunnel reaches), the app secret and verify token from .env.
+# It refuses to start with the simulator or the fake Graph on, a value missing, or the committed test values. Never part of
+# `make verify`. The guide: docs/runbooks/whatsapp-phone.md
+start-live: ## Like make start, but with the real WhatsApp test number (Meta); refuses if .env is not set for it
+	@WHATSAPP_LIVE=1 sh scripts/start.sh
+
+# T318 step 6: a TryCloudflare quick tunnel (no account) to the webhook listener of `make start-live`, and the callback URL to
+# paste into Meta's dashboard. Needs cloudflared and `make start-live` running. WA_TUNNEL_ARGS=--dry-run prints the command and
+# starts nothing. Never part of `make verify`.
+whatsapp-tunnel: ## Open a tunnel to the webhook listener of make start-live and print the callback URL for Meta
+	@test -d .venv || { echo "whatsapp-tunnel: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
+	@$(UV_RUN) python scripts/whatsapp_live.py tunnel $(WA_TUNNEL_ARGS)
 
 # T034: the runnable worker. It enqueues one sample.ping for a fixed dev business, runs it
 # and keeps waiting for jobs; Ctrl-C stops it. Needs the local stack (`make up`).

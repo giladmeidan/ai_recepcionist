@@ -34,10 +34,6 @@ const CHECK_CODES: readonly string[] = [
   "unavailable",
 ] satisfies WhatsappCheckCode[];
 
-// The simulator's connection (local only) has an account id of this form; it is never the salon's number. The API
-// does not send it as `whatsapp`; a card that arrived with one is dropped here all the same.
-const SIMULATOR_PREFIX = "sim.";
-
 function toNumber(card: unknown): WhatsappNumber | null {
   if (!isRecord(card) || !STATUSES.includes(card.status as string)) return null;
   if (typeof card.phone_number_id !== "string") return null;
@@ -51,8 +47,9 @@ function toView(body: unknown): WhatsappView | null {
   if (card === null) return { configured: body.configured, whatsapp: null, simulator };
   const number = toNumber(card);
   if (number === null) return null;
-  const real = number.phone_number_id.startsWith(SIMULATOR_PREFIX) ? null : number;
-  return { configured: body.configured, whatsapp: real, simulator };
+  // The simulator's connection (local only) is never in `whatsapp`: the API excludes it by its `simulated` column, the
+  // one place that rule lives; `simulator` only says it exists.
+  return { configured: body.configured, whatsapp: number, simulator };
 }
 
 const base = (businessId: string) => `/v1/businesses/${businessId}/channels/whatsapp`;

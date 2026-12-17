@@ -96,3 +96,19 @@ Bad:
 
 T043 lands (drop the membership); the first call that reads a contact's phone or token through the lookup; or a webhook
 needs to write for several businesses in one transaction.
+
+## Note, 2026-12-17 (T318: INSERT narrowed; the webhook-only listener)
+
+Decision 4 said an owner or administrator INSERTs a `channel_connections` row, but only the service checked the role; T318's
+migration puts the role in the policy (`INSERT` with an owner-or-administrator check), and UPDATE is by column grant (the card's
+columns and `status`) with the same role check. Decisions 1 to 3 are untouched: the lookup function and the job role's grants
+do not change.
+
+Decision 7's public edge gains a second way in, for the owner's own run only. `make start-live` runs a second process, the same
+application wrapped by `core/webhook_only.py`, on its own port; a Cloudflare quick tunnel (`make whatsapp-tunnel`, no account)
+points at that port and nowhere else. The wrapper forwards a GET or a POST on exactly `/v1/webhooks/whatsapp` and answers 404
+to every other path and method and to any websocket, before the application sees the request, so no sign-in, owner or health
+route is reachable from the internet. The signature and the verify token are still the whole defence of the webhook itself. The
+address is random each run and lives only while the owner runs the tunnel; no rate limit stands in front (BEFORE_PILOT N4
+stays: Cloudflare's quick tunnels cap 200 requests in flight). Live mode refuses to start with the simulator or the fake Graph
+on, a missing value, or the committed test values for the app secret or verify token.

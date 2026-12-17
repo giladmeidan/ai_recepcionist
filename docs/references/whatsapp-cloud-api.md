@@ -163,7 +163,7 @@ class only (4xx definite, 5xx unknown). (`M/support/error-codes`, https://develo
 | 190 | "Access token has expired" (Graph: expired, revoked or otherwise invalid; subcodes 458, 459, 460, 463, 467 refine it) | token refused (`token_refused`) |
 | 10, 200-299 | "Permission is either not granted or has been removed" | token cannot use this number or lacks the permission: also `token_refused` |
 | 100 | "Request included one or more unsupported or misspelled parameters" (WhatsApp page); Graph's read of an unknown or unreachable object is code 100, subcode 33, "Unsupported get request. Object with ID ... does not exist, cannot be loaded due to missing permissions, or does not support this operation" (forum threads, **not an official page**) | on the number read: number not found or not usable by this token (`number_not_found`); one code cannot tell the two apart |
-| 131030 | "Recipient phone number is not in allowed list", HTTP 400; **only on Meta's Calling troubleshooting page**, not on the messaging error list; only public test numbers | refused, nothing sent; the runbook's "recipient not allowed" |
+| 131030 | "Recipient phone number is not in allowed list", HTTP 400; named on Meta's Calling troubleshooting page and on the Get Started page (the test number messages up to 5 confirmed recipients), **not on the messaging error list**; only public test numbers | refused, nothing sent; the runbook's "recipient not allowed". The adapter logs Meta's numeric code and the status of a refused send (`graph send not accepted`), never the body |
 | 131062 | "BSUID recipients are not supported for this message" (BSUID page) | refused |
 | 131047 | more than 24 hours since the recipient last replied | refused |
 | 131056 | too many messages to the same recipient in a short time | refused (nothing sent) |
@@ -209,6 +209,11 @@ as an asset). Also check the app is in Live mode (search summary) and that no ov
 29 Jul 2028), v24.0 (8 Oct 2025, expires 18 Feb 2028); the v27.0 changelog page answers 404, so the "v27.0" this file held
 before is not confirmed. The version is a setting; default to v25.0, which is listed with an expiry. The WhatsApp changelog
 page's newest entry is 12 May 2026. (https://developers.facebook.com/docs/graph-api/changelog/versions)
+
+**Tunnel for the owner's run (T318 step 6).** `make whatsapp-tunnel` runs `cloudflared tunnel --url http://127.0.0.1:8011` (a
+TryCloudflare quick tunnel: no account, a random `https://<words>.trycloudflare.com` address that lives while the command runs;
+Cloudflare's Quick Tunnels page caps 200 requests in flight, read for the brief; `cloudflared` 2026.12.0 was on the machine). The
+address is the one Meta's Configuration page gets, plus `/v1/webhooks/whatsapp`. Not run against the internet by any test.
 
 ## Connecting a salon's own number without our own business (researched 2026-12-13)
 
