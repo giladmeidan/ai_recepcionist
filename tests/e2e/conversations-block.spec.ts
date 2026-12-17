@@ -240,7 +240,14 @@ test("חסימת איש קשר: the question, the block with a reason, held mess
   await expect(periods.first()).toContainText(
     c("block.historyUnblocked", { date: "\u0000", who: "\u0000" }).split("\u0000")[0]!.trim(),
   );
-  await expect(page.locator('[data-block-control="open"]')).toBeVisible();
+  // Unblocked, the customer fold is closed again after the reload (it opens on its own only while blocked): open it to
+  // find "חסימת איש קשר" back in its place.
+  const control = page.locator('[data-block-control="open"]');
+  if (!(await control.isVisible())) {
+    await panel.getByText(c("details.customer"), { exact: true }).click();
+  }
+  await expect(control).toBeVisible();
+  await expect(control.getByRole("button", { name: c("block.button") })).toBeVisible();
   await shot(page, "conversations-history-he-1440");
 
   // Her next message is answered, once, and none of the two she wrote while blocked is answered late.
