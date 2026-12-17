@@ -37,11 +37,3 @@ export function conversationsPath(businessId: string, query: Partial<InboxQuery>
   const text = params.toString();
   return `/businesses/${businessId}/conversations${text === "" ? "" : `?${text}`}`;
 }
-
-// The chat shown: the one the address names, else the first row (a paused one comes first).
-export function chosenChat(
-  rows: readonly { conversation_id: string }[],
-  wanted: string | null,
-): string | null {
-  return wanted ?? rows[0]?.conversation_id ?? null;
-}

@@ -23,8 +23,8 @@ export async function generateMetadata({ params }: Pick<Props, "params">): Promi
 
 // "שיחות" (T309, the design's Calls): the customers who wrote on WhatsApp and the chat opened. The layout above has decided
 // 404, sign-in and the business's own error state; the page reads the list and the chat the address names (`?chat=`, with
-// `?filter=` and `?cursor=` for the list), so a reload and a shared link show the same. There is no `loading.tsx` here or
-// above (`route-boundaries.test.ts`).
+// `?filter=` and `?cursor=` for the list), so a reload and a shared link show the same. With no `?chat=` no chat is open,
+// only the list (T327). There is no `loading.tsx` here or above (`route-boundaries.test.ts`).
 export default async function ConversationsPage({ params, searchParams }: Props) {
   const { locale, id } = await businessParams(params);
   const query = parseQuery(await searchParams);
@@ -50,7 +50,6 @@ export default async function ConversationsPage({ params, searchParams }: Props)
       manage={canEdit(business.business.role)}
       page={data.page}
       query={{ filter: query.filter, cursor: query.cursor }}
-      explicit={query.chat !== null}
       chosen={data.chosen}
       detail={data.detail}
       detailProblem={data.detailProblem}

@@ -83,7 +83,12 @@ test("שיחות: a paused chat first and marked, a reply and its status, giving
   await expect(rows.nth(1)).not.toHaveAttribute("data-paused", "true");
   await expect(rows.nth(1)).toContainText(c("list.noNumber"));
 
-  // The paused chat is open at once: her turn, the reason, and the controls of an owner.
+  // No chat opens by itself (T327): the chat panel asks to choose one. The owner opens the paused chat: her turn, the
+  // reason, and the controls of an owner.
+  await expect(page.locator('[data-panel="chat"]')).toContainText(c("detail.choose"));
+  await expect(page.locator('[data-panel="chat"] [data-conversation-reply]')).toHaveCount(0);
+  await rows.first().click();
+  await expect(page).toHaveURL(/[?&]chat=[0-9a-f-]{36}$/);
   const detail = page.getByRole("region", { name: c("detail.label") });
   const transcript = page.getByRole("region", { name: c("detail.transcript") });
   await expect(transcript).toContainText("אני רוצה נציג");
@@ -216,6 +221,9 @@ test("שיחות: a paused chat first and marked, a reply and its status, giving
   addMember(id, emailOf("conversationsview"), "viewer");
   await viewer.goto(url);
   await expect(rowsOf(viewer)).toHaveCount(2);
+  // No chat opens by itself (T327): the viewer opens one.
+  await rowsOf(viewer).first().click();
+  await expect(viewer).toHaveURL(/[?&]chat=[0-9a-f-]{36}$/);
   await expect(viewer.locator("main")).toContainText(c("viewerOnly"));
   await expect(viewer.getByLabel(c("reply.label"))).toHaveCount(0);
   await expect(viewer.locator("main form")).toHaveCount(0);
