@@ -38,6 +38,9 @@ Outcome = Literal[
 
 MAX_TEXT_CHARS = 2000
 MAX_TURNS = 40
+# The most turns a chat's log holds (the table's check). A PAUSED WhatsApp chat is not
+# closed by `MAX_TURNS`: its silent records go on up to this (T309, ADR-042).
+MAX_LOGGED_TURNS = 1000
 MAX_CHOICES = 4
 MAX_CHOICE_CHARS = 40
 # Room for the whole price list of a salon (the demo has 15 services) and what else a
@@ -64,6 +67,9 @@ FailureCode = Literal[
     "contact_parts",
     "contact_cap",
     "duplicate",
+    # T309 (ADR-042): a WhatsApp chat paused by a handoff; the customer's messages are
+    # taken as silent records until the owner gives the chat back or it goes quiet.
+    "paused",
     "model_error",
     "turn_timeout",
     "too_many_steps",

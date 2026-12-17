@@ -1,0 +1,669 @@
+"""What "שיחות" reads (T309 step 3, ADR-042): the owner's list of customers and the
+detail
+of one chat. Any member reads (BEFORE_PILOT "Who may read chats"); every statement
+runs in
+the caller's own session, so Row-Level Security decides, and every one is filtered by
+the
+business as well.
+
+ONE ROW PER CONTACT. The rows are WhatsApp chats only (`conversations.channel =
+'whatsapp'` with a contact): the playground's chats and a simulation's never appear, and
+because every count and the cost are read through those chats, a simulated booking,
+handoff or model call can change none of them (`bookings.simulated` is also checked, as
+a second line). The row's OUTCOME is the contact's NEWEST chat's, by the priority in
+`outcome_of`; its counts and cost are over all the contact's chats. A chat is PAUSED by
+`chat_state`'s rule; a contact is paused when its newest chat is.
+
+COUNTS (per chat, then summed): `handoffs`, `bookings`, `messages_taken` (the tool that
+takes a message), `leads`, `unanswered` (turns whose reply was the outcome `unknown`: a
+question she could not answer), `failed_turns` (a turn that ended in a failure that
+reached the customer's chat: not the silent records `paused`, `duplicate` and
+`interrupted`) and `refused_tools` (a tool call the code refused). The OUTCOME `failed`
+is either of the last two. Cost is the sum of `llm_calls.cost_usd` of the contact's
+chats, in USD.
+
+ORDER AND PAGES: paused contacts first, then the newest message, then the contact's id
+(a total order). A page is `INBOX_PAGE_SIZE` rows; the cursor is the last row's sort
+key,
+opaque to the caller, so a contact that moves between two requests is seen at most once
+more or once less, never twice in a page. The two filters are `paused` ("ממתינות לך")
+and
+`unanswered` ("שאלה ללא מענה", any chat of the contact). `totals` counts the unfiltered
+list. The phone is never sent whole in the list: its last four digits only. Nothing here
+is logged."""
+
+import base64
+import binascii
+import json
+import uuid
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import Any, Final, Literal
+
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import Row, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
+from aibos_api.modules.channels.chat_state import (
+    WINDOW_HOURS,
+    ChatState,
+    read_chat_state,
+)
+from aibos_api.modules.channels.turn import IDLE_SECONDS
+from aibos_api.modules.identity.businesses import Role, require_role
+from aibos_api.modules.receptionist import read_events, turn_views
+from aibos_api.modules.receptionist.models import ActionRecord, FailureCode, StoredReply
+from aibos_api.modules.tools import (
+    chat_tool_counts_sql,
+    read_chat_handoffs,
+    read_chat_leads,
+    read_chat_messages_taken,
+    read_contact_bookings,
+)
+
+__all__ = [
+    "Cursor",
+    "CursorError",
+    "InboxDetail",
+    "InboxFilter",
+    "InboxPage",
+    "InboxRow",
+    "decode_cursor",
+    "encode_cursor",
+    "outcome_of",
+    "read_detail",
+    "read_page",
+]
+
+READERS: Final = frozenset(Role)
+Outcome = Literal[
+    "paused",
+    "handed_off",
+    "booked",
+    "message_taken",
+    "lead",
+    "unanswered",
+    "failed",
+    "answered",
+]
+InboxFilter = Literal["all", "paused", "unanswered"]
+DeliveryState = Literal[
+    "queued", "pending", "sent", "unknown", "failed", "delivered", "read"
+]
+# Turn endings that are records and not failures: the chat is paused, the same words
+# again, a turn handed back to be answered by the next one.
+_QUIET_CODES: Final = ("paused", "duplicate", "interrupted")
+PREVIEW_CHARS: Final = 120
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class InboxCounts(_Model):
+    chats: int
+    handoffs: int
+    bookings: int
+    messages_taken: int
+    leads: int
+    unanswered: int
+    failed_turns: int
+    refused_tools: int
+
+
+class InboxRow(_Model):
+    """One customer. `conversation_id` is her newest chat (the detail's key)."""
+
+    contact_id: uuid.UUID
+    conversation_id: uuid.UUID
+    phone_last4: str | None  # None: no number; the screen says so
+    started_at: datetime  # the newest chat's
+    last_message_at: datetime
+    last_message_kind: str | None  # `text`, `audio`, `image`...; None: nothing yet
+    last_message_preview: str | None  # None for a message with no text
+    outcome: Outcome
+    paused: bool
+    counts: InboxCounts
+    cost_usd: float
+
+
+class InboxTotals(_Model):
+    contacts: int
+    waiting: int  # paused
+    unanswered: int  # contacts with a question she could not answer
+
+
+class InboxPage(_Model):
+    rows: list[InboxRow]
+    next_cursor: str | None
+    totals: InboxTotals
+
+
+class InboxTurn(_Model):
+    """A turn as the owner reads it. A turn whose `failure_code` is `paused` is a silent
+    record: she did not answer it, the customer wrote while she was paused."""
+
+    turn: int
+    at: datetime
+    customer_text: str
+    state: Literal["running", "replied", "failed"]
+    reply: StoredReply | None
+    failure_code: FailureCode | None
+    actions: list[ActionRecord]
+
+
+class StaffReplyView(_Model):
+    """What a person of the business wrote, and how far its delivery is: `queued` until
+    the worker has a row for it, then the provider's status, forward only."""
+
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    created_at: datetime
+    text: str
+    author_id: uuid.UUID
+    delivery_status: DeliveryState
+    delivery_status_at: datetime | None
+    delivery_error_code: str | None
+
+
+class HandoffView(_Model):
+    id: uuid.UUID
+    reason: str
+    summary: str
+    created_at: datetime
+
+
+class MessageTakenView(_Model):
+    id: uuid.UUID
+    customer_name: str
+    phone: str
+    message: str
+    created_at: datetime
+
+
+class LeadView(_Model):
+    id: uuid.UUID
+    customer_name: str
+    phone: str
+    service_name: str | None
+    note: str
+    created_at: datetime
+
+
+class BookingView(_Model):
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    service_name: str
+    starts_at: datetime
+    ends_at: datetime
+    customer_name: str
+    created_at: datetime
+
+
+class ChatSummary(_Model):
+    conversation_id: uuid.UUID
+    started_at: datetime
+    outcome: Outcome
+    current: bool  # the one being read
+
+
+class InboxDetail(_Model):
+    conversation_id: uuid.UUID
+    contact_id: uuid.UUID
+    phone_last4: str | None
+    started_at: datetime
+    version: int | None  # the version this chat is pinned to
+    outcome: Outcome
+    paused: bool
+    resumed: bool
+    live: bool  # the contact's newest chat, not given back, not gone quiet for a day
+    window_open: bool
+    window_closes_at: datetime | None
+    turns: list[InboxTurn]
+    staff_replies: list[StaffReplyView]
+    handoffs: list[HandoffView]
+    messages_taken: list[MessageTakenView]
+    leads: list[LeadView]
+    bookings: list[BookingView]  # the contact's, in every chat, never a simulated one
+    other_chats: list[ChatSummary]
+    cost_usd: float  # this chat's
+
+
+# --- the outcome ---------------------------------------------------------------------
+
+
+def outcome_of(
+    *,
+    paused: bool,
+    handoffs: int,
+    bookings: int,
+    messages_taken: int,
+    leads: int,
+    unanswered: int,
+    failures: int,
+) -> Outcome:
+    """The first that holds: paused, handed off, booked, message taken, lead,
+    unanswered,
+    failed, answered."""
+    if paused:
+        return "paused"
+    if handoffs:
+        return "handed_off"
+    if bookings:
+        return "booked"
+    if messages_taken:
+        return "message_taken"
+    if leads:
+        return "lead"
+    if unanswered:
+        return "unanswered"
+    if failures:
+        return "failed"
+    return "answered"
+
+
+# --- the cursor ---------------------------------------------------------------------
+
+
+class CursorError(ValueError):
+    """The cursor is not one this API gave."""
+
+
+class Cursor(_Model):
+    paused: bool
+    at: datetime
+    contact_id: uuid.UUID
+
+
+def encode_cursor(paused: bool, at: datetime, contact_id: uuid.UUID) -> str:
+    raw = json.dumps([int(paused), at.isoformat(), str(contact_id)])
+    return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
+
+
+def decode_cursor(value: str) -> Cursor:
+    try:
+        padded = value + "=" * (-len(value) % 4)
+        found = json.loads(base64.b64decode(padded, altchars=b"-_", validate=True))
+        if (
+            not isinstance(found, list)
+            or len(found) != 3
+            or found[0] not in (0, 1)
+            or not isinstance(found[1], str)
+            or not isinstance(found[2], str)
+        ):
+            raise CursorError("shape")
+        at = datetime.fromisoformat(found[1])
+        if at.tzinfo is None:
+            raise CursorError("zone")
+        return Cursor(paused=bool(found[0]), at=at, contact_id=uuid.UUID(found[2]))
+    except CursorError:
+        raise
+    except (ValueError, binascii.Error, UnicodeDecodeError, TypeError):
+        raise CursorError("cursor") from None
+
+
+def _bad_cursor() -> AppError:
+    return AppError(
+        ErrorCode.VALIDATION_ERROR,
+        422,
+        "The cursor is not valid.",
+        details=[ErrorDetail(loc=["query", "cursor"], msg="invalid", type="cursor")],
+    )
+
+
+# --- the statements -----------------------------------------------------------------
+
+
+def _count(table: str, extra: str = "") -> str:
+    return (
+        f"(select count(*) from public.{table} x where x.business_id = c.business_id "
+        f"and x.conversation_id = c.id{extra})"
+    )
+
+
+_UNKNOWN = " and x.kind = 'reply' and x.payload ->> 'outcome' = 'unknown'"
+_FAILED = " and x.kind = 'turn_failed' and x.payload ->> 'code' <> all(:quiet)"
+
+# Per chat, one row: the counts, the cost, whether it was given back and how long it has
+# been quiet. `rn` = 1 is the contact's newest chat.
+_STATS = (
+    "select c.id as chat_id, c.contact_id, c.created_at as started_at, "
+    "row_number() over (partition by c.contact_id order by c.created_at desc, c.id "
+    "desc) as rn, "
+    f"{chat_tool_counts_sql('c')}, "
+    "exists (select 1 from public.conversation_resumes r "
+    "where r.business_id = c.business_id and r.conversation_id = c.id) as resumed, "
+    f"{_count('conversation_events', _UNKNOWN)}"
+    " as unanswered, "
+    f"{_count('conversation_events', _FAILED)}"
+    " as failed_turns, "
+    "(select coalesce(sum(x.cost_usd), 0) from public.llm_calls x "
+    "where x.business_id = c.business_id and x.conversation_id = c.id) as cost, "
+    "extract(epoch from (now() - coalesce((select max(e.created_at) "
+    "from public.conversation_events e where e.business_id = c.business_id "
+    "and e.conversation_id = c.id), c.created_at)))::float8 as idle "
+    "from public.conversations c "
+    "where c.business_id = :b and c.channel = 'whatsapp' and c.contact_id is not null"
+)
+_CONTACT_ROWS = (
+    f"with stats as ({_STATS}), "
+    "total as (select contact_id, count(*)::int as chats, "
+    "sum(handoffs)::int as handoffs, sum(bookings)::int as bookings, "
+    "sum(messages)::int as messages, sum(leads)::int as leads, "
+    "sum(unanswered)::int as unanswered, sum(failed_turns)::int as failed_turns, "
+    "sum(refused_tools)::int as refused_tools, sum(cost) as cost "
+    "from stats group by contact_id), "
+    "rows as (select n.contact_id, n.chat_id, n.started_at, "
+    "(n.handoffs > 0 and not n.resumed and n.idle <= :idle) as paused, "
+    "n.handoffs as n_handoffs, n.bookings as n_bookings, n.messages as n_messages, "
+    "n.leads as n_leads, n.unanswered as n_unanswered, "
+    "n.failed_turns + n.refused_tools as n_failures, "
+    "t.chats, t.handoffs, t.bookings, t.messages, t.leads, t.unanswered, "
+    "t.failed_turns, t.refused_tools, t.cost, k.phone, "
+    "l.kind as last_kind, l.body as last_body, "
+    "coalesce(l.received_at, n.started_at) as last_at "
+    "from stats n join total t on t.contact_id = n.contact_id "
+    "join public.contacts k on k.business_id = :b and k.id = n.contact_id "
+    "left join lateral (select m.kind, m.body, m.received_at "
+    "from public.channel_messages m where m.business_id = :b "
+    "and m.contact_id = n.contact_id and m.direction = 'inbound' "
+    "and m.handled_as in ('turn', 'fixed_reply') "
+    "order by m.received_at desc, m.provider_timestamp desc limit 1) l on true "
+    "where n.rn = 1) "
+)
+_PAGE = text(
+    _CONTACT_ROWS + "select * from rows "
+    "where (:filter = 'all' or (:filter = 'paused' and paused) "
+    "or (:filter = 'unanswered' and unanswered > 0)) "
+    "and (cast(:cp as integer) is null or (paused::int, last_at, contact_id) "
+    "< (cast(:cp as integer), cast(:ct as timestamptz), cast(:cid as uuid))) "
+    "order by paused desc, last_at desc, contact_id desc limit :n"
+)
+_TOTALS = text(
+    _CONTACT_ROWS + "select count(*)::int as contacts, "
+    "(count(*) filter (where paused))::int as waiting, "
+    "(count(*) filter (where unanswered > 0))::int as unanswered from rows"
+)
+
+
+def _last4(phone: str | None) -> str | None:
+    return None if phone is None else phone[-4:]
+
+
+def _preview(body: str | None) -> str | None:
+    shown = " ".join((body or "").split())[:PREVIEW_CHARS]
+    return shown or None
+
+
+async def read_page(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    *,
+    page_size: int,
+    filter_: InboxFilter = "all",
+    cursor: str | None = None,
+) -> InboxPage:
+    """One page of customers (see the module docstring). Any member; a stranger or
+    another business's id is 404."""
+    await require_role(session, business_id, READERS)
+    after: Cursor | None = None
+    if cursor is not None:
+        try:
+            after = decode_cursor(cursor)
+        except CursorError:
+            raise _bad_cursor() from None
+    base = {"b": business_id, "idle": IDLE_SECONDS, "quiet": list(_QUIET_CODES)}
+    found = list(
+        await session.execute(
+            _PAGE,
+            {
+                **base,
+                "filter": filter_,
+                "cp": None if after is None else int(after.paused),
+                "ct": None if after is None else after.at,
+                "cid": None if after is None else str(after.contact_id),
+                "n": page_size + 1,
+            },
+        )
+    )
+    totals = (await session.execute(_TOTALS, base)).one()
+    shown = found[:page_size]
+    rows = [_row(r) for r in shown]
+    more = len(found) > page_size
+    return InboxPage(
+        rows=rows,
+        next_cursor=(
+            encode_cursor(shown[-1].paused, shown[-1].last_at, shown[-1].contact_id)
+            if more
+            else None
+        ),
+        totals=InboxTotals(
+            contacts=totals.contacts,
+            waiting=totals.waiting,
+            unanswered=totals.unanswered,
+        ),
+    )
+
+
+def _row(r: Row[Any]) -> InboxRow:
+    return InboxRow(
+        contact_id=r.contact_id,
+        conversation_id=r.chat_id,
+        phone_last4=_last4(r.phone),
+        started_at=r.started_at,
+        last_message_at=r.last_at,
+        last_message_kind=r.last_kind,
+        last_message_preview=_preview(r.last_body),
+        outcome=outcome_of(
+            paused=r.paused,
+            handoffs=r.n_handoffs,
+            bookings=r.n_bookings,
+            messages_taken=r.n_messages,
+            leads=r.n_leads,
+            unanswered=r.n_unanswered,
+            failures=r.n_failures,
+        ),
+        paused=r.paused,
+        counts=InboxCounts(
+            chats=r.chats,
+            handoffs=r.handoffs,
+            bookings=r.bookings,
+            messages_taken=r.messages,
+            leads=r.leads,
+            unanswered=r.unanswered,
+            failed_turns=r.failed_turns,
+            refused_tools=r.refused_tools,
+        ),
+        cost_usd=float(Decimal(r.cost)),
+    )
+
+
+# --- the detail ---------------------------------------------------------------------
+
+_CHATS_OF = text(
+    f"select * from ({_STATS} and c.contact_id = :contact) s order by rn limit :n"
+)
+# The chat being read, by its id (not by its place among the contact's newest chats).
+_CHAT_BY_ID = text(f"select * from ({_STATS} and c.id = :chat) s")
+_HEAD = text(
+    "select s.version, k.phone from public.conversations c "
+    "left join public.snapshots s on s.business_id = c.business_id "
+    "and s.id = c.snapshot_id "
+    "join public.contacts k on k.business_id = c.business_id and k.id = c.contact_id "
+    "where c.business_id = :b and c.id = :c"
+)
+_TURN_TIMES = text(
+    "select turn, min(created_at) as at from public.conversation_events "
+    "where business_id = :b and conversation_id = :c group by turn"
+)
+_REPLIES = text(
+    "select r.id, r.created_at, r.body, r.author_id, m.delivery_status, "
+    "m.delivery_status_at, m.delivery_error_code "
+    "from public.staff_replies r left join public.channel_messages m "
+    "on m.business_id = r.business_id and m.staff_reply_id = r.id "
+    "where r.business_id = :b and r.conversation_id = :c "
+    "order by r.created_at, r.id limit :n"
+)
+
+
+async def read_detail(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    *,
+    list_limit: int,
+    bookings_limit: int,
+) -> InboxDetail:
+    """One WhatsApp chat as the owner reads it. 404 for another business's chat, a
+    playground's or a simulation's, a chat that is nowhere, and a non-member.
+    `list_limit` bounds every list inside it (`INBOX_DETAIL_LIMIT`), `bookings_limit`
+    the bookings (`INBOX_BOOKINGS_LIMIT`). The chat itself is read by its id: a chat
+    older than the contact's newest `list_limit` is still read, and listed beside
+    them."""
+    await require_role(session, business_id, READERS)
+    state = await read_chat_state(session, business_id, conversation_id)
+    if state is None:
+        raise AppError(ErrorCode.NOT_FOUND, 404, "Not found.")
+    where = {"b": business_id, "c": conversation_id, "n": list_limit}
+    head = (
+        await session.execute(_HEAD, {"b": business_id, "c": conversation_id})
+    ).one()
+    chats = list(
+        await session.execute(
+            _CHATS_OF,
+            {
+                "b": business_id,
+                "contact": state.contact_id,
+                "quiet": list(_QUIET_CODES),
+                "n": list_limit,
+            },
+        )
+    )
+    mine = (
+        await session.execute(
+            _CHAT_BY_ID,
+            {"b": business_id, "chat": conversation_id, "quiet": list(_QUIET_CODES)},
+        )
+    ).one()
+    if all(c.chat_id != conversation_id for c in chats):
+        chats.append(mine)  # older than the newest `list_limit`: still listed, last
+    outcomes = [
+        ChatSummary(
+            conversation_id=c.chat_id,
+            started_at=c.started_at,
+            outcome=_chat_outcome(c, state),
+            current=c.chat_id == conversation_id,
+        )
+        for c in chats
+    ]
+    rows = await read_events(session, business_id, conversation_id)
+    times = {r.turn: r.at for r in await session.execute(_TURN_TIMES, where)}
+    return InboxDetail(
+        conversation_id=conversation_id,
+        contact_id=state.contact_id,
+        phone_last4=_last4(head.phone),
+        started_at=mine.started_at,
+        version=head.version,
+        outcome=_chat_outcome(mine, state),
+        paused=state.paused,
+        resumed=state.resumed,
+        live=state.live,
+        window_open=state.window_open,
+        window_closes_at=_closes_at(state),
+        turns=[
+            InboxTurn(
+                turn=v.turn,
+                at=times[v.turn],
+                customer_text=v.customer_text,
+                state=v.state,
+                reply=v.reply,
+                failure_code=v.failure_code,
+                actions=v.actions,
+            )
+            for v in turn_views(rows)
+        ],
+        staff_replies=[
+            StaffReplyView(
+                id=r.id,
+                conversation_id=conversation_id,
+                created_at=r.created_at,
+                text=r.body,
+                author_id=r.author_id,
+                delivery_status=r.delivery_status or "queued",
+                delivery_status_at=r.delivery_status_at,
+                delivery_error_code=r.delivery_error_code,
+            )
+            for r in await session.execute(_REPLIES, where)
+        ],
+        handoffs=[
+            HandoffView(
+                id=r.id, reason=r.reason, summary=r.summary, created_at=r.created_at
+            )
+            for r in await read_chat_handoffs(
+                session, business_id, conversation_id, list_limit
+            )
+        ],
+        messages_taken=[
+            MessageTakenView(
+                id=r.id,
+                customer_name=r.customer_name,
+                phone=r.phone,
+                message=r.message,
+                created_at=r.created_at,
+            )
+            for r in await read_chat_messages_taken(
+                session, business_id, conversation_id, list_limit
+            )
+        ],
+        leads=[
+            LeadView(
+                id=r.id,
+                customer_name=r.customer_name,
+                phone=r.phone,
+                service_name=r.service_name,
+                note=r.note,
+                created_at=r.created_at,
+            )
+            for r in await read_chat_leads(
+                session, business_id, conversation_id, list_limit
+            )
+        ],
+        bookings=[
+            BookingView(
+                id=r.id,
+                conversation_id=r.conversation_id,
+                service_name=r.service_name,
+                starts_at=r.starts_at,
+                ends_at=r.ends_at,
+                customer_name=r.customer_name,
+                created_at=r.created_at,
+            )
+            for r in await read_contact_bookings(
+                session, business_id, state.contact_id, bookings_limit
+            )
+        ],
+        other_chats=outcomes,
+        cost_usd=float(Decimal(mine.cost)),
+    )
+
+
+def _chat_outcome(c: Row[Any], state: ChatState) -> Outcome:
+    """A listed chat's outcome. Only the chat being read can be paused, and only by the
+    state read for it."""
+    is_this = c.chat_id == state.conversation_id
+    return outcome_of(
+        paused=is_this and state.paused,
+        handoffs=c.handoffs,
+        bookings=c.bookings,
+        messages_taken=c.messages,
+        leads=c.leads,
+        unanswered=c.unanswered,
+        failures=c.failed_turns + c.refused_tools,
+    )
+
+
+def _closes_at(state: ChatState) -> datetime | None:
+    if state.window_opened_at is None:
+        return None
+    return state.window_opened_at + timedelta(hours=WINDOW_HOURS)

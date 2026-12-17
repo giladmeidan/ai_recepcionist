@@ -241,3 +241,18 @@ export function closeFirstPeriod(businessId: string): void {
     businessDatabase(),
   );
 }
+
+// A business's WhatsApp number as `make whatsapp-sim` connects one (T315, `ensure_simulated_connection`): an active
+// connection whose account id is `sim.<business id>`, the id the signed test webhook of `whatsapp_customer.py` names.
+// No route connects a number yet (that is the owner's own step with Meta), so a spec that needs a chat writes the one
+// row. Only for a business a test made.
+export function connectWhatsapp(businessId: string): string {
+  if (!UUID.test(businessId)) throw new Error("not a business id");
+  const account = `sim.${businessId}`;
+  runAdminSql(
+    `insert into public.channel_connections (business_id, channel, provider, provider_account_id)
+     values ('${businessId}', 'whatsapp', 'whatsapp_cloud', '${account}')`,
+    businessDatabase(),
+  );
+  return account;
+}

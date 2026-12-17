@@ -1,0 +1,73 @@
+cluster snapshot: 288 row(s) left out (roles matching ^t[0-9]{3})
+e2e on the throwaway database t206e_1797467825_f00335a0
+/Applications/Xcode.app/Contents/Developer/usr/bin/make build
+pnpm --config.verify-deps-before-run=error --filter @aibos/web --fail-if-no-match run build
+$ NEXT_TELEMETRY_DISABLED=1 next build
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 22ms
+- Experiments (use with caution):
+  ✓ globalNotFound
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 464ms
+  Running TypeScript ...
+  Finished TypeScript in 5.8s ...
+  Collecting page data using 7 workers ...
+  Generating static pages using 7 workers (0/19) ...
+  Generating static pages using 7 workers (4/19) 
+  Generating static pages using 7 workers (9/19) 
+  Generating static pages using 7 workers (14/19) 
+✓ Generating static pages using 7 workers (19/19) in 199ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /_not-found
+├   /[locale]
+│ ├ ● /he
+│ └ ● /en
+├ ƒ /[locale]/account
+├ ƒ /[locale]/auth/google
+├ ƒ /[locale]/auth/google-calendar
+├ ƒ /[locale]/auth/recovery
+├ ƒ /[locale]/businesses
+├ ƒ /[locale]/businesses/[id]
+├ ƒ /[locale]/businesses/[id]/billing
+├ ƒ /[locale]/businesses/[id]/conversations
+├ ƒ /[locale]/businesses/[id]/details
+├ ƒ /[locale]/businesses/[id]/details/[section]
+├ ƒ /[locale]/businesses/[id]/details/[section]/[entry]
+├ ƒ /[locale]/businesses/[id]/details/[section]/new
+├ ƒ /[locale]/businesses/[id]/details/suggestions/[proposal]
+├ ƒ /[locale]/businesses/[id]/integrations
+├ ƒ /[locale]/businesses/[id]/playground
+├ ƒ /[locale]/businesses/[id]/playground/conversations/[conversationId]/messages
+├ ƒ /[locale]/businesses/[id]/publish
+├ ƒ /[locale]/businesses/[id]/receptionist
+├ ƒ /[locale]/businesses/[id]/setup
+├ ƒ /[locale]/businesses/[id]/setup/messages
+├ ƒ /[locale]/businesses/[id]/simulation
+├ ƒ /[locale]/businesses/[id]/sources/files
+├ ƒ /[locale]/businesses/new
+├ ƒ /[locale]/forgot-password
+├ ƒ /[locale]/reset-password
+├ ƒ /[locale]/sign-in
+├ ƒ /[locale]/sign-up
+└ ○ /icon.svg
+
+
+ƒ Proxy (Middleware)
+
+○  (Static)   prerendered as static content
+●  (SSG)      prerendered as static HTML (uses generateStaticParams)
+ƒ  (Dynamic)  server-rendered on demand
+
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 54375
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 54377
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 54379
+
+Running 1 test using 1 worker
+
+  ✓  1 [chromium] › tests/e2e/conversations.spec.ts:41:1 › שיחות: a paused chat first and marked, a reply and its status, giving it back, and a viewer without controls (26.5s)
+e2e cleanup: run c074b993: removed 2 users and 0 businesses and 0 mail messages, 0 left
+
+  1 passed (34.5s)

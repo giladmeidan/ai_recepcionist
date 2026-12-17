@@ -216,6 +216,10 @@ APPEND_ONLY = frozenset(
         "public.billing_adjustments",
         "public.billing_statements",
         "public.billing_statement_lines",
+        # T309: a person's reply from the inbox and the resume of a paused chat; a chat
+        # is paused while it has a handoff and no resume, so nothing is ever updated.
+        "public.staff_replies",
+        "public.conversation_resumes",
     }
 )
 # T5 for a user policy: every clause of a policy on a tenant table is this expression,
@@ -239,6 +243,11 @@ ADMIN_CONNECTED_BY = (
 # T306: a run an owner or an administrator inserts names them as its starter.
 ADMIN_STARTED_BY = (
     f"((started_by = ( SELECT auth.uid() AS uid)) AND {ADMIN_MEMBERSHIP})"
+)
+# T309: a staff reply or a resume an owner or an administrator inserts names them.
+ADMIN_AUTHOR = f"((author_id = ( SELECT auth.uid() AS uid)) AND {ADMIN_MEMBERSHIP})"
+ADMIN_RESUMED_BY = (
+    f"((resumed_by = ( SELECT auth.uid() AS uid)) AND {ADMIN_MEMBERSHIP})"
 )
 # The policies that are not that shape, each as (command, qual, check) exactly. The
 # command is `pg_policy.polcmd`: r select, a insert, w update, d delete, * all, so a
@@ -324,6 +333,17 @@ PINNED_POLICIES: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
             (
                 "public.simulation_runs",
                 {"insert": ("a", None, ADMIN_STARTED_BY)},
+            ),
+            # T309 (ADR-042, the owner's Q1): every member reads a staff reply and a
+            # resume (membership shape); an owner or an administrator inserts one,
+            # naming themselves. An operator or a viewer is refused by the database.
+            (
+                "public.staff_replies",
+                {"insert": ("a", None, ADMIN_AUTHOR)},
+            ),
+            (
+                "public.conversation_resumes",
+                {"insert": ("a", None, ADMIN_RESUMED_BY)},
             ),
             # T452 (ADR-038): the buyer's details are an owner's or an administrator's
             # alone, to read and to write; no DELETE. The subscription and its items
@@ -417,6 +437,11 @@ PINNED_POLICY_SETS: dict[str, frozenset[str]] = {
     "public.billing_subscriptions": frozenset({"billing_subscriptions_select"}),
     "public.billing_subscription_items": frozenset(
         {"billing_subscription_items_select"}
+    ),
+    # T309: a member's select and an owner's or an administrator's insert; no more.
+    "public.staff_replies": frozenset({"staff_replies_select", "staff_replies_insert"}),
+    "public.conversation_resumes": frozenset(
+        {"conversation_resumes_select", "conversation_resumes_insert"}
     ),
     # T453: the usage ledger has a member's select and nothing else (no user writes it).
     "public.usage_events": frozenset({"usage_events_select"}),
@@ -614,6 +639,13 @@ JOB_GRANTS_T457: dict[str, tuple[str, ...]] = {
     "public.billing_payment_methods": ("SELECT",),
     "public.billing_charges": ("SELECT",),
 }
+# T309 (ADR-042): the worker sends a person's reply and the turn reads whether a chat
+# was resumed; it writes neither table (its INSERT on `channel_messages` covers the
+# reply's row). Required only where `job["inbox"]`.
+JOB_GRANTS_T309: dict[str, tuple[str, ...]] = {
+    "public.staff_replies": ("SELECT",),
+    "public.conversation_resumes": ("SELECT",),
+}
 _JOB_GRANT_SETS = (
     JOB_GRANTS_T206,
     JOB_GRANTS_T315,
@@ -622,6 +654,7 @@ _JOB_GRANT_SETS = (
     JOB_GRANTS_T452,
     JOB_GRANTS_T455,
     JOB_GRANTS_T457,
+    JOB_GRANTS_T309,
 )
 JOB_GRANTS: dict[str, tuple[str, ...]] = {
     table: tuple(
@@ -1053,6 +1086,7 @@ select jsonb_build_object(
     'billing', to_regclass('public.billing_subscriptions') is not null,
     'statements', to_regclass('public.billing_statements') is not null,
     'payments', to_regclass('public.billing_charges') is not null,
+    'inbox', to_regclass('public.staff_replies') is not null,
     'websites', exists (
       select from pg_attribute where attrelid = to_regclass('public.knowledge_sources')
         and attname = 'address' and not attisdropped)
@@ -1267,6 +1301,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "billing": False,
         "statements": False,
         "payments": False,
+        "inbox": False,
     }
 
 
@@ -1649,6 +1684,7 @@ def tenant_findings(
                 | set(JOB_GRANTS_T452.get(name, ()) if job.get("billing") else ())
                 | set(JOB_GRANTS_T455.get(name, ()) if job.get("statements") else ())
                 | set(JOB_GRANTS_T457.get(name, ()) if job.get("payments") else ())
+                | set(JOB_GRANTS_T309.get(name, ()) if job.get("inbox") else ())
             )
             if privilege not in held
         ]

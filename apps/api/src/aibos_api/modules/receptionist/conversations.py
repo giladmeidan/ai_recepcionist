@@ -748,13 +748,16 @@ async def write_closed_turn(
     inbound: Inbound,
     ending_kind: str,
     ending_payload: dict[str, Any],
+    *,
+    max_turns: int = MAX_TURNS,
 ) -> BegunTurn | None:
     """A turn that is claimed and ended in one transaction with no model call (a voice
     note, a day's spend cap: T315): the customer's message and its ending, so the
     chat's log says what happened and the channel's messages in `inbound.sources` count
     as taken. Under the conversation's lock and the open-turn rule (409
-    `turn_in_progress` while a turn runs). None when the chat is full or the key is
-    already there (a repeat writes nothing)."""
+    `turn_in_progress` while a turn runs). None when the chat is full (`max_turns`: a
+    paused chat's silent records go on past the usual 40, T309) or the key is already
+    there (a repeat writes nothing)."""
     await lock_conversation(session, conversation_id)
     rows = await read_events(session, business_id, conversation_id)
     if any(r.message_key == inbound.message_key for r in rows):
@@ -777,7 +780,7 @@ async def write_closed_turn(
             payload={"code": "interrupted"},
         )
         rows = await read_events(session, business_id, conversation_id)
-    if last_turn >= MAX_TURNS:
+    if last_turn >= max_turns:
         return None
     row = await _conversation_row(session, business_id, conversation_id)
     seq = (rows[-1].seq + 1) if rows else 1

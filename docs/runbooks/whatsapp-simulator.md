@@ -1,4 +1,4 @@
-# The WhatsApp simulator (T315, T324)
+# The WhatsApp simulator (T315, T324, T309)
 
 What the owner can try on a laptop: be a customer of the demo salon on WhatsApp. You type Hebrew in a terminal; the
 receptionist answers as WhatsApp would show it (text, up to three reply buttons, a list); you book a slot from the list.
@@ -32,6 +32,9 @@ send costs a little, and a business's WhatsApp turns stop at 1.00 USD a day (`WH
 3. `make whatsapp-sim` in a second terminal. It signs in as the demo account, makes (or reuses) the salon's simulated
    WhatsApp connection as its owner, checks that the API's webhook answers, and waits for you. The migration of
    T315 must be on the database (it is applied when the task merges); before that the window says so and does nothing.
+   The same goes for T309's migration (`staff_replies`, `conversation_resumes`): until it is applied to your local
+   database, the worker cannot take a WhatsApp message at all. After the merge, apply it from the main checkout with
+   `pnpm exec supabase migration up`.
    Options: `make whatsapp-sim WA_ARGS="--no-phone"` (a customer whose number WhatsApp does not share: she has no verified
    phone to book with), `--user-id`, `--phone`, `--script FILE`, `--html FILE`.
 
@@ -101,6 +104,30 @@ the stack is this computer's (the same check as the whole window) and Docker is 
 She only knows bookings made from the number you write from, in earlier chats; typing another customer's number shows
 nothing of theirs. A booking under another name is said to be for that name.
 
+## A handoff: she goes quiet and you answer (T309)
+
+When a customer asks for a person, she hands the chat over and from then on says nothing in it; you answer from "שיחות" and
+give the chat back. Try it (needs `make up`, `make demo`, `make start`, and T309's migration on the database, see Start):
+
+1. `make whatsapp-sim`, then type `אני רוצה לדבר עם בן אדם`. She answers once, that the team will come back. (If the
+   model did not hand the chat over, say it again plainly; or press "השתלטות" in step 4, which pauses her on any chat.)
+2. Type two more messages, for example `שלום?` and `יש כאן מישהו?`. Nothing comes back: she is paused in this chat, and
+   spends no model call on it. Each message is kept.
+3. Open the app at `http://127.0.0.1:3000`, sign in as the demo account, then the sidebar's "שיחות". The customer is first in
+   the list, marked "ממתינה לך"; open her. You see the three messages, her one reply, the silent records and the banner
+   "המזכירה מושהית בשיחה הזאת".
+4. Write a reply in the box and press "שליחה ללקוח". Its word goes from "ממתינה לשליחה" to "נשלחה" and "נמסרה" (the window
+   answers with Meta's statuses), and the text shows in the simulator window within a few seconds. It is sent by the worker,
+   once, and only while the customer's last message is under 24 hours old (past it the screen shows a notice in place of
+   the box).
+5. Press "החזרת השיחה למזכירה". The banner says the next message starts a new chat.
+6. Type any message in the window: she answers it, as a new chat on the live version. She does not know what you wrote.
+
+A customer who stays quiet for 24 hours after a handoff is answered by her again on their next message (a new chat); the old
+handoff stays listed. The contact-limit line (`/flood`, T320) is also a handoff now: after her one polite line she is
+silent in that chat until you give it back or it goes quiet for 24 hours. `/newchat` ends a chat by ageing it, as before.
+Only the owner and administrators can reply, give back or take over; a viewer reads. Guide to the choices: ADR-042.
+
 ## Scripted runs, and Hebrew that looks backwards
 
 `--script FILE` plays a file of lines (the same text and commands; a line starting with `#` is a heading) and waits for
@@ -121,7 +148,8 @@ inbound rows keep the text until a retention rule exists, BEFORE_PILOT), `contac
 "No reply arrived": the worker is not running, the salon has no live version (`make demo`), `ANTHROPIC_API_KEY` is not
 in `.env`, or the day's cap was reached. "Port 8765 is busy": another window is open. A reply that is missing
 because the window was closed while she worked is recorded as `failed` in `channel_messages` and never sent again (a send
-is at most once, ADR-031); write again.
+is at most once, ADR-031); write again. The same holds for your reply from "שיחות": if the window closed before the worker
+sent it, it shows "לא נשלחה: חלון ה-24 שעות נסגר" and is never sent later.
 
 ## Checking her WhatsApp behaviour with the evals (T315, the orchestrator's or the owner's go; costs money)
 

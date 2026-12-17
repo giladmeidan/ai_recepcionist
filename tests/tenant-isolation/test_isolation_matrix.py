@@ -63,6 +63,7 @@ from aibos_api.core.jobs.fake import InMemoryJobQueue
 from aibos_api.core.settings import Settings
 from aibos_api.core.storage import FakeStorage
 from aibos_api.modules.brain.models import EntryKind
+from aibos_api.modules.channels.jobs import WHATSAPP_TURN
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.llm import ScriptedLLM, scripted_reply
 from aibos_api.modules.onboarding.preferences import PreferencesOut
@@ -983,6 +984,112 @@ async def test_a_viewer_or_operator_cannot_take_or_settle_a_booking_claim(
     )
 
 
+# T309 (criterion 16; the owner's Q1, 2026-12-17): a person's reply to a customer, and
+# the resume that gives a chat back to the receptionist, are written by an owner or an
+# administrator only. The service checks it, and the insert policies check it again, so
+# an operator or a viewer who reaches the database by another way is refused by it.
+# Every member still reads both tables, and nobody names another user as the writer.
+INBOX_WRITES = {
+    "public.staff_replies": (
+        "insert into public.staff_replies (business_id, conversation_id, body, "
+        "client_key) values (:id, :conv, 'hello', 'k-' || gen_random_uuid())"
+    ),
+    "public.conversation_resumes": (
+        "insert into public.conversation_resumes (business_id, conversation_id) "
+        "values (:id, :conv)"
+    ),
+}
+
+
+@pytest.mark.parametrize("role", ["viewer", "operator", "administrator"])
+async def test_only_an_owner_or_an_administrator_writes_a_staff_reply_or_a_resume(
+    target: Target, factory: SessionFactory, auth_users: AuthUsers, role: str
+) -> None:
+    if target.sql("select to_regclass('public.staff_replies') is not null") != ["t"]:
+        if target.name == "real":
+            pytest.skip(f"T309's tables are not on the real ({DECLARED_ABSENT})")
+        pytest.fail("T309's tables are absent from the throwaway database")
+    user_a, user_b = auth_users
+    (business_a,) = seed(target, Seed(user_a.id, "A"))
+    target.sql(
+        "insert into public.snapshots (id, business_id, schema_version, document, "
+        "content_hash, size_chars, published_by) values "
+        f"('{business_a}', '{business_a}', 1, '{{}}'::jsonb, repeat('a', 64), 2, "
+        f"'{user_a.id}'); "
+        "insert into public.conversations (id, business_id, snapshot_id, channel) "
+        f"values ('{business_a}', '{business_a}', '{business_a}', 'playground'); "
+        "insert into public.staff_replies (business_id, conversation_id, author_id, "
+        f"body, client_key) values ('{business_a}', '{business_a}', '{user_a.id}', "
+        "'seed', 'seed'); "
+        "insert into public.conversation_resumes (business_id, conversation_id, "
+        f"resumed_by) values ('{business_a}', '{business_a}', '{user_a.id}'); "
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{business_a}', '{user_b.id}', '{role}')"
+    )
+    before = [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id = '{business_a}'"
+        )
+        for table in INBOX_WRITES
+    ]
+    other_chat = (
+        "insert into public.conversations (id, business_id, snapshot_id, channel) "
+        f"values (gen_random_uuid(), '{business_a}', '{business_a}', 'playground') "
+        "returning id"
+    )
+    (chat,) = target.sql(other_chat)
+    for table, sql in INBOX_WRITES.items():
+        # The control, in a rolled-back trial: the owner writes one.
+        assert await trial(factory, user_a.id, sql, id=business_a, conv=chat) == (
+            None,
+            None,
+            1,
+        ), table
+        # Every member reads the rows.
+        assert await read_ids(
+            factory,
+            user_b.id,
+            f"select business_id from {table} where business_id = :id",
+            id=business_a,
+        ) == [business_a], table
+        written = await trial(factory, user_b.id, sql, id=business_a, conv=chat)
+        if role == "administrator":
+            assert written == (None, None, 1), table
+        else:
+            assert written.sqlstate == "42501", table
+            assert written.message is not None
+            assert "row-level security" in written.message, table
+    # Nobody, the owner included, writes as another user.
+    forged = {
+        "public.staff_replies": INBOX_WRITES["public.staff_replies"]
+        .replace("client_key)", "client_key, author_id)")
+        .replace("gen_random_uuid())", f"gen_random_uuid(), '{user_b.id}')"),
+        "public.conversation_resumes": INBOX_WRITES["public.conversation_resumes"]
+        .replace("conversation_id)", "conversation_id, resumed_by)")
+        .replace(":conv)", f":conv, '{user_b.id}')"),
+    }
+    for table, sql in forged.items():
+        refused = await trial(factory, user_a.id, sql, id=business_a, conv=chat)
+        assert refused.sqlstate == "42501", table
+        assert refused.message is not None
+        assert "row-level security" in refused.message, table
+    # No role changes or removes a row.
+    for table in INBOX_WRITES:
+        for sql in (
+            f"update {table} set business_id = business_id where business_id = :id",
+            f"delete from {table} where business_id = :id",
+        ):
+            assert (await trial(factory, user_a.id, sql, id=business_a)).sqlstate == (
+                "42501"
+            ), (table, sql)
+    assert [
+        target.sql(
+            f"select md5(t::text) from {table} t where business_id = '{business_a}'"
+        )
+        for table in INBOX_WRITES
+    ] == before
+
+
 # T452 (criteria 1 and 2): every member reads the subscription and its items, but the
 # billing details (a tax id, an address) are an owner's or an administrator's alone, and
 # nobody writes a subscription or an item as a user, the owner included: no member
@@ -1181,12 +1288,15 @@ async def test_only_an_owner_or_an_administrator_reads_adjustments_and_statement
 
 # Cases that are not per table: the route walk's cases and the closed id oracle.
 NOT_PER_TABLE = {
+    "test_only_an_owner_or_an_administrator_writes_a_staff_reply_or_a_resume",
     "test_only_an_owner_or_an_administrator_reads_adjustments_and_statements",
     "test_a_viewer_or_operator_cannot_read_or_write_the_billing_details",
     "test_a_viewer_or_operator_cannot_take_or_settle_a_booking_claim",
     "test_a_viewer_or_operator_of_a_cannot_read_its_calendar_secret_or_write_it",
     "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_chat_routes_as_for_a_missing_one",
+    "test_b_gets_the_same_404_on_the_inbox_routes_as_for_a_missing_one",
+    "test_a_customer_of_b_with_a_s_bsuid_never_appears_in_a_s_list",
     "test_b_gets_the_same_404_on_the_interview_send_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_upload_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_website_as_for_a_missing_one",
@@ -1270,6 +1380,9 @@ class RouteCase(NamedTuple):
     upload: bool = False
     google: bool = False
     simulation: bool = False
+    # T309: "שיחות". A real WhatsApp chat of A's (paused, or live for the take-over), a
+    # job queue and the two tables of the inbox: its own test below the walk.
+    inbox: bool = False
 
 
 BUSINESS = "/v1/businesses/{business_id}"
@@ -1467,6 +1580,24 @@ ROUTE_CASES: dict[str, RouteCase] = {
         {"message_key": SEND_KEY, "text": "שלום"},
         "public.conversations",
         chat=True,
+    ),
+    # T309 (ADR-042): "שיחות". `{conversation_id}` names a WhatsApp chat of A's; the
+    # attack is `test_b_gets_the_same_404_on_the_inbox_routes_as_for_a_missing_one`.
+    f"GET {BUSINESS}/conversations": RouteCase(200, inbox=True),
+    f"GET {BUSINESS}/conversations/{{conversation_id}}/inbox": RouteCase(
+        200, None, "public.conversations", inbox=True
+    ),
+    f"POST {BUSINESS}/conversations/{{conversation_id}}/replies": RouteCase(
+        201,
+        {"text": "שלום, תשובה פרטית", "client_key": "k-1"},
+        "public.conversations",
+        inbox=True,
+    ),
+    f"POST {BUSINESS}/conversations/{{conversation_id}}/resume": RouteCase(
+        200, None, "public.conversations", inbox=True
+    ),
+    f"POST {BUSINESS}/conversations/{{conversation_id}}/take-over": RouteCase(
+        201, None, "public.conversations", inbox=True
     ),
     # T303: the calendar connection. A is connected (a row with no secret, so the
     # check answers `needs_reconnect` for A without calling Google); the connect
@@ -1907,7 +2038,7 @@ def the_not_found_answer(response: httpx.Response) -> dict[str, Any]:
     sorted(
         route
         for route, case in ROUTE_CASES.items()
-        if not case.chat and not case.interview and not case.upload
+        if not case.chat and not case.interview and not case.upload and not case.inbox
     ),
 )
 async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
@@ -2420,6 +2551,154 @@ async def test_b_gets_the_same_404_on_the_interview_send_as_for_a_missing_one(
     assert len(scripted.requests) == calls
     # The control: the same call works for A.
     await real_turn(http, scripted, user_a, business_a)
+
+
+# --- "שיחות" (T309) -----------------------------------------------------------------
+#
+# A's WhatsApp chats are real rows, so a leak would show. B, on A's business, and B, on
+# B's own business with A's chat id, get what a random business or chat id gets; nothing
+# of A's moves; and the same call works for A (the control, last, because it writes).
+
+INBOX_TABLES = (
+    "public.conversations",
+    "public.channel_messages",
+    "public.staff_replies",
+    "public.conversation_resumes",
+)
+BSUID = "IL.shared-by-two-businesses"
+
+
+@pytest.fixture
+async def http_with_inbox(target: Target) -> AsyncIterator[httpx.AsyncClient]:
+    """`http`, with an in-memory queue for the channel's job: a reply reaches its 404 or
+    its 201, not a 503."""
+    app = create_app(target.settings, jobs=InMemoryJobQueue([WHATSAPP_TURN]))
+    engine = create_engine(target.settings)
+    app.state.session_factory = create_session_factory(engine)
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    try:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://t"
+        ) as client:
+            yield client
+    finally:
+        await engine.dispose()
+
+
+def whatsapp_chat(
+    target: Target, business: uuid.UUID, owner: uuid.UUID, *, paused: bool
+) -> uuid.UUID:
+    """A customer of the business (the BSUID every business shares in these tests), a
+    WhatsApp chat of hers, a message she sent a minute ago (the window is open) and,
+    when `paused`, a handoff."""
+    (snapshot,) = target.sql(
+        "insert into public.snapshots (business_id, schema_version, document, "
+        "content_hash, size_chars, published_by) values "
+        f"('{business}', 1, '{{}}'::jsonb, repeat('a', 64), 2, '{owner}') returning id"
+    )
+    (connection,) = target.sql(
+        "insert into public.channel_connections (business_id, channel, provider, "
+        f"provider_account_id) values ('{business}', 'whatsapp', 'whatsapp_cloud', "
+        f"'acc-{business}') returning id"
+    )
+    (contact,) = target.sql(
+        f"insert into public.contacts (business_id) values ('{business}') returning id"
+    )
+    (chat,) = target.sql(
+        "insert into public.contact_identities (business_id, channel, "
+        f"provider_user_id, contact_id) values ('{business}', 'whatsapp', '{BSUID}', "
+        f"'{contact}'); "
+        "insert into public.conversations (business_id, snapshot_id, channel, "
+        f"contact_id) values ('{business}', '{snapshot}', 'whatsapp', '{contact}') "
+        "returning id"
+    )
+    target.sql(
+        "insert into public.channel_messages (business_id, connection_id, "
+        "contact_id, direction, provider_message_id, kind, handled_as, body, "
+        f"provider_timestamp) values ('{business}', '{connection}', '{contact}', "
+        f"'inbound', 'wamid.{uuid.uuid4().hex}', 'text', 'turn', 'private words', "
+        "now() - interval '1 minute')"
+    )
+    if paused:
+        target.sql(
+            "insert into public.handoffs (business_id, conversation_id, reason, "
+            f"summary) values ('{business}', '{chat}', 'customer_requested', 'private')"
+        )
+    return uuid.UUID(chat)
+
+
+@pytest.mark.parametrize(
+    "route", sorted(route for route, case in ROUTE_CASES.items() if case.inbox)
+)
+async def test_b_gets_the_same_404_on_the_inbox_routes_as_for_a_missing_one(
+    route: str,
+    target: Target,
+    http_with_inbox: httpx.AsyncClient,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    tables_or_skip(target, registry_names, INBOX_TABLES)
+    http = http_with_inbox
+    method, path = route.split(" ", 1)
+    case = ROUTE_CASES[route]
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    business_b = seed_salon(target, user_b.id, "mine")
+    # The take-over needs a chat that is not paused; the others a paused one.
+    chat_a = whatsapp_chat(
+        target, business_a, user_a.id, paused=not path.endswith("/take-over")
+    )
+    whatsapp_chat(target, business_b, user_b.id, paused=True)
+
+    async def call(
+        who: AuthUser, business: uuid.UUID, conversation: uuid.UUID
+    ) -> httpx.Response:
+        url = path.format(business_id=business, conversation_id=conversation)
+        return await http.request(method, url, json=case.body, headers=bearer(who))
+
+    before = everything_of(target, registry_names, business_a)
+    foreign = await call(user_b, business_a, chat_a)
+    random_business = await call(user_b, uuid.uuid4(), chat_a)
+    assert the_not_found_answer(foreign) == the_not_found_answer(random_business)
+    if "{conversation_id}" in path:
+        # B's own business, A's chat id: what a random chat id gets there.
+        through_b = await call(user_b, business_b, chat_a)
+        random_chat = await call(user_b, business_b, uuid.uuid4())
+        assert the_not_found_answer(through_b) == the_not_found_answer(random_chat)
+    assert everything_of(target, registry_names, business_a) == before
+    own = await call(user_a, business_a, chat_a)
+    assert own.status_code == case.ok, own.text
+
+
+async def test_a_customer_of_b_with_a_s_bsuid_never_appears_in_a_s_list(
+    target: Target,
+    http_with_inbox: httpx.AsyncClient,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """The same provider user id in two businesses is two customers: each business lists
+    its own, and the detail of one never holds the other's chat."""
+    tables_or_skip(target, registry_names, INBOX_TABLES)
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    business_b = seed_salon(target, user_b.id, "mine")
+    chat_a = whatsapp_chat(target, business_a, user_a.id, paused=True)
+    chat_b = whatsapp_chat(target, business_b, user_b.id, paused=False)
+
+    async def listed(who: AuthUser, business: uuid.UUID) -> list[str]:
+        answer = await http_with_inbox.get(
+            f"/v1/businesses/{business}/conversations", headers=bearer(who)
+        )
+        assert answer.status_code == 200, answer.text
+        return [row["conversation_id"] for row in answer.json()["rows"]]
+
+    assert await listed(user_a, business_a) == [str(chat_a)]
+    assert await listed(user_b, business_b) == [str(chat_b)]
+    seen = await http_with_inbox.get(
+        f"/v1/businesses/{business_a}/conversations/{chat_a}/inbox",
+        headers=bearer(user_a),
+    )
+    assert [c["conversation_id"] for c in seen.json()["other_chats"]] == [str(chat_a)]
 
 
 @pytest.fixture

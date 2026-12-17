@@ -47,6 +47,18 @@ from aibos_api.modules.tools.contracts import (
     ToolOutcome,
     ToolResult,
 )
+from aibos_api.modules.tools.inbox_reads import (
+    BookingRecord,
+    HandoffRecord,
+    LeadRecord,
+    MessageTakenRecord,
+    chat_tool_counts_sql,
+    handed_off_sql,
+    read_chat_handoffs,
+    read_chat_leads,
+    read_chat_messages_taken,
+    read_contact_bookings,
+)
 from aibos_api.modules.tools.pinned import booking_permissions, opening_hours_of
 from aibos_api.modules.tools.policy import is_open_now
 from aibos_api.modules.tools.service import (
@@ -56,6 +68,7 @@ from aibos_api.modules.tools.service import (
     REGISTRY,
     describe_tools,
     execute,
+    record_code_handoff,
 )
 from aibos_api.modules.tools.usage_reads import confirmed_booking_keys
 from aibos_api.modules.tools.validation import (
@@ -78,6 +91,7 @@ __all__ = [
     "RECEPTIONIST_PERMISSIONS",
     "REGISTRY",
     "BookingCheck",
+    "BookingRecord",
     "CalendarDirectory",
     "CalendarEvent",
     "CalendarPort",
@@ -86,6 +100,9 @@ __all__ = [
     "CreateBookingInput",
     "EarlierBooking",
     "HandoffInput",
+    "HandoffRecord",
+    "LeadRecord",
+    "MessageTakenRecord",
     "TakeMessageInput",
     "ToolContext",
     "ToolDefinition",
@@ -97,12 +114,14 @@ __all__ = [
     "booking_permissions",
     "business_zone",
     "chat_permissions",
+    "chat_tool_counts_sql",
     "chat_tools",
     "confirmed_booking_keys",
     "describe_booking_tools",
     "describe_tools",
     "execute",
     "execute_calendar_tool",
+    "handed_off_sql",
     "is_open_now",
     "is_unsafe_character",
     "listed_bookings",
@@ -111,6 +130,11 @@ __all__ = [
     "phone_in_texts",
     "phone_written",
     "read_back",
+    "read_chat_handoffs",
+    "read_chat_leads",
+    "read_chat_messages_taken",
+    "read_contact_bookings",
+    "record_code_handoff",
     "strip_invisible",
     "upcoming_bookings",
 ]

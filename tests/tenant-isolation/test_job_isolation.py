@@ -124,6 +124,10 @@ JOB_HOLDS: dict[str, set[str]] = {
     "public.billing_accounts": {"SELECT"},
     "public.billing_payment_methods": {"SELECT", "INSERT", "UPDATE"},
     "public.billing_charges": {"SELECT", "INSERT", "UPDATE"},
+    # T309 (ADR-042): the worker sends a person's reply and the turn reads the resumes;
+    # it writes neither table.
+    "public.staff_replies": {"SELECT"},
+    "public.conversation_resumes": {"SELECT"},
 }
 # What T457's migration added, by table.
 T457_ADDS: dict[str, set[str]] = {

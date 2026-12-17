@@ -1,0 +1,541 @@
+// The screen of "שיחות" (T309, criterion 18): every state it draws, in both languages, for the owner who writes and for a
+// viewer who only reads. The app has no DOM test environment, so what is drawn is checked from the markup (as
+// `simulation-screen.test.tsx` does); the forms' answers are in `conversations/actions.test.ts`, the real browser at 375
+// and 1440 px in `tests/e2e/conversations.spec.ts`.
+import { describe, expect, it, vi } from "vitest";
+import { catalogues, esc, html, ID } from "../test-support/businesses";
+
+const form = vi.hoisted(() => ({ state: { status: "idle" } as unknown }));
+vi.mock("react", async (original) => ({
+  ...(await original<typeof import("react")>()),
+  useActionState: (action: unknown) => [form.state, action, false],
+}));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }),
+}));
+vi.mock("../conversations/actions", () => ({
+  replyAction: "REPLY",
+  resumeAction: "RESUME",
+  takeOverAction: "TAKE_OVER",
+}));
+
+import { CHAT_REFUSAL_OF } from "../chat/failure";
+import type { InboxDetail, InboxPage, InboxRow } from "../api/conversations";
+import { NON_TEXT_MARKER, WINDOW_CLOSED_MARKER } from "../conversations/view";
+import { ConversationsScreen, type ConversationsScreenProps } from "./conversations-screen";
+
+const CHAT = "55555555-5555-4555-8555-555555555555";
+const OLD = "77777777-7777-4777-8777-777777777777";
+const CONTACT = "88888888-8888-4888-8888-888888888888";
+const COUNTS = {
+  chats: 1,
+  bookings: 0,
+  messages_taken: 0,
+  leads: 0,
+  handoffs: 1,
+  unanswered: 0,
+  failed_turns: 0,
+  refused_tools: 0,
+};
+
+const row = (over: Record<string, unknown> = {}): InboxRow =>
+  ({
+    contact_id: CONTACT,
+    conversation_id: CHAT,
+    cost_usd: 0.0123,
+    counts: COUNTS,
+    last_message_at: "2026-12-17T10:05:00Z",
+    last_message_kind: "text",
+    last_message_preview: "יש מישהו שיכול לענות לי?",
+    outcome: "paused",
+    paused: true,
+    phone_last4: "2231",
+    started_at: "2026-12-17T10:00:00Z",
+    ...over,
+  }) as InboxRow;
+const page = (rows: InboxRow[], over: Record<string, unknown> = {}): InboxPage =>
+  ({
+    rows,
+    next_cursor: null,
+    totals: { contacts: rows.length, waiting: rows.filter((r) => r.paused).length, unanswered: 0 },
+    ...over,
+  }) as InboxPage;
+
+const turn = (n: number, over: Record<string, unknown> = {}) => ({
+  turn: n,
+  at: `2026-12-17T10:0${n}:00Z`,
+  customer_text: "אני רוצה לדבר עם בן אדם",
+  state: "replied",
+  failure_code: null,
+  actions: [],
+  reply: {
+    outcome: "handed_off",
+    parts: [{ type: "text", text: "העברתי לצוות" }],
+    facts: [],
+    dropped_facts: 0,
+    held_back: 0,
+  },
+  ...over,
+});
+const staff = (status: string, over: Record<string, unknown> = {}) => ({
+  id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  author_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  conversation_id: CHAT,
+  created_at: "2026-12-17T10:01:30Z",
+  text: "היי, כאן הצוות. איך אפשר לעזור?",
+  delivery_status: status,
+  delivery_status_at: "2026-12-17T10:03:40Z",
+  delivery_error_code: null,
+  ...over,
+});
+const detail = (over: Record<string, unknown> = {}): InboxDetail =>
+  ({
+    bookings: [],
+    contact_id: CONTACT,
+    conversation_id: CHAT,
+    cost_usd: 0.0123,
+    handoffs: [
+      {
+        id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        reason: "customer_requested",
+        summary: "בקשה לדבר עם אדם",
+        created_at: "2026-12-17T10:01:00Z",
+      },
+    ],
+    leads: [],
+    live: true,
+    messages_taken: [],
+    other_chats: [
+      {
+        conversation_id: CHAT,
+        started_at: "2026-12-17T10:00:00Z",
+        outcome: "paused",
+        current: true,
+      },
+    ],
+    outcome: "paused",
+    paused: true,
+    phone_last4: "2231",
+    resumed: false,
+    staff_replies: [],
+    started_at: "2026-12-17T10:00:00Z",
+    turns: [
+      turn(1),
+      turn(2, {
+        customer_text: "יש מישהו?",
+        state: "failed",
+        failure_code: "paused",
+        reply: null,
+      }),
+      turn(3, {
+        customer_text: NON_TEXT_MARKER,
+        state: "failed",
+        failure_code: "paused",
+        reply: null,
+      }),
+    ],
+    version: 12,
+    window_closes_at: "2026-12-18T10:04:00Z",
+    window_open: true,
+    ...over,
+  }) as InboxDetail;
+
+const props = (over: Partial<ConversationsScreenProps> = {}): ConversationsScreenProps => ({
+  businessId: ID,
+  timeZone: "Asia/Jerusalem",
+  manage: true,
+  page: page([row()]),
+  query: { filter: "all", cursor: null },
+  explicit: false,
+  chosen: CHAT,
+  detail: detail(),
+  detailProblem: null,
+  ...over,
+});
+
+const draw = (
+  locale: "he" | "en",
+  p: ConversationsScreenProps,
+  state: unknown = { status: "idle" },
+) => {
+  form.state = state;
+  return html(locale, <ConversationsScreen {...p} />);
+};
+const LOCALES = ["he", "en"] as const;
+const prefix = (locale: "he" | "en") => (locale === "he" ? "" : "/en");
+
+// The words on the page: the markup without its tags, its attributes and its entities.
+const wordsOf = (out: string) =>
+  out
+    .replace(/<script[\s\S]*?<\/script>/g, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replaceAll("&#x27;", "'")
+    .replace(/&[a-z]+;/g, " ");
+
+describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
+  const t = catalogues[locale].Conversations;
+
+  it("a paused chat for an owner: the list marks it, the banner says so, the transcript marks the silent records, the box and the two buttons", () => {
+    const out = draw(locale, props());
+    expect(out).toContain(`>${esc(t.title)}</h1>`);
+    // The list: the chosen row is current, marked as waiting, with the masked number and the cost.
+    expect(out).toMatch(/<a [^>]*aria-current="true"[^>]*data-paused="true"/);
+    expect(out).toContain(`href="${prefix(locale)}/businesses/${ID}/conversations?chat=${CHAT}"`);
+    expect(out).toContain(`${esc(t.list.waitingBadge)}</span>`);
+    expect(out).toContain("•••-2231");
+    expect(out).toContain(
+      `${esc(t.detail.title)} <bdi dir="ltr" class="tabular-nums">•••-2231</bdi>`,
+    );
+    expect(out).toContain(esc(t.cost.replace("{cost}", "0.0123")));
+    expect(out).toContain("יש מישהו שיכול לענות לי?");
+    // The filters: three tabs with their counts, the one shown current.
+    expect(out).toContain(`aria-label="${esc(t.list.filtersLabel)}"`);
+    expect(out).toContain(`href="${prefix(locale)}/businesses/${ID}/conversations?filter=paused"`);
+    expect(out).toContain(
+      `href="${prefix(locale)}/businesses/${ID}/conversations?filter=unanswered"`,
+    );
+    // The banner and the window.
+    expect(out).toContain(`data-banner="paused"`);
+    expect(out).toContain(esc(t.banner.pausedTitle));
+    // The transcript: her handoff reply, two silent records (one a voice note), each marked.
+    expect(out).toContain("העברתי לצוות");
+    expect(out.match(/data-silent="true"/g)).toHaveLength(2);
+    expect(out).toContain(esc(t.chat.silent));
+    expect(out).toContain(esc(t.chat.nonText));
+    expect(out).not.toContain(NON_TEXT_MARKER);
+    // The controls of an owner on a paused chat with an open window.
+    expect(out).toContain("data-conversation-reply");
+    expect(out).toContain(`>${esc(t.reply.label)}</label>`);
+    expect(out).toContain(`maxLength="4096"`);
+    expect(out).toContain("data-conversation-resume");
+    expect(out).toContain(esc(t.resume.button));
+    expect(out).not.toContain("data-conversation-takeover");
+    // The outcome card: the handoff's reason and its summary, the version and the cost.
+    expect(out).toContain(esc(t.outcomeCard.reason.customer_requested));
+    expect(out).toContain("בקשה לדבר עם אדם");
+    expect(out).toContain(esc(t.outcomeCard.versionValue.replace("{version}", "12")));
+  });
+
+  it("a viewer sees the same chat and no control at all: no box, no resume, no take-over, and a line that says why", () => {
+    const out = draw(locale, props({ manage: false }));
+    expect(out).toContain(esc(t.viewerOnly));
+    expect(out).toContain(esc(t.banner.viewerNote));
+    expect(out).toContain("העברתי לצוות");
+    expect(out).not.toContain("<form");
+    expect(out).not.toContain("<textarea");
+    expect(out).not.toContain(esc(t.resume.button));
+    expect(out).not.toContain(esc(t.takeOver.button));
+    // And not on a chat that could be taken over either.
+    const free = draw(
+      locale,
+      props({ manage: false, detail: detail({ paused: false, outcome: "answered" }) }),
+    );
+    expect(free).not.toContain("<form");
+    expect(free).not.toContain(esc(t.takeOver.button));
+  });
+
+  it("every delivery status of a staff reply has its words, and a reply the window stopped says so", () => {
+    for (const status of [
+      "queued",
+      "pending",
+      "sent",
+      "delivered",
+      "read",
+      "failed",
+      "unknown",
+    ] as const) {
+      const out = draw(locale, props({ detail: detail({ staff_replies: [staff(status)] }) }));
+      expect(out).toContain(`data-delivery="${status}"`);
+      expect(out).toContain(`>${esc(t.delivery[status])}</span>`);
+      expect(out).toContain("היי, כאן הצוות. איך אפשר לעזור?");
+      expect(out).toContain(esc(t.chat.staff));
+    }
+    const closed = draw(
+      locale,
+      props({
+        detail: detail({
+          staff_replies: [staff("failed", { delivery_error_code: "window_closed_at_send" })],
+        }),
+      }),
+    );
+    expect(closed).toContain(`data-delivery="windowClosedAtSend"`);
+    expect(closed).toContain(esc(t.delivery.windowClosedAtSend));
+  });
+
+  it("the team's reply sits between the turns by time", () => {
+    const out = draw(locale, props({ detail: detail({ staff_replies: [staff("sent")] }) }));
+    const at = (text: string) => out.indexOf(text);
+    expect(at("העברתי לצוות")).toBeLessThan(at("היי, כאן הצוות"));
+    expect(at("היי, כאן הצוות")).toBeLessThan(at("יש מישהו?"));
+  });
+
+  it("a paused chat whose window has closed: the notice in place of the box, and the way to give it back", () => {
+    const out = draw(
+      locale,
+      props({ detail: detail({ window_open: false, window_closes_at: null }) }),
+    );
+    expect(out).toContain(esc(t.banner.windowClosedTitle));
+    expect(out).not.toContain("data-conversation-reply");
+    expect(out).not.toContain("<textarea");
+    expect(out).toContain("data-conversation-resume");
+  });
+
+  it("an active chat with its window open offers the take-over, and nothing else", () => {
+    const out = draw(
+      locale,
+      props({ detail: detail({ paused: false, outcome: "answered", handoffs: [] }) }),
+    );
+    expect(out).toContain("data-conversation-takeover");
+    expect(out).toContain(esc(t.takeOver.button));
+    expect(out).not.toContain("data-conversation-resume");
+    expect(out).not.toContain("data-conversation-reply");
+    expect(out).not.toContain(`data-banner="paused"`);
+    expect(out).toContain(esc(t.outcomeCard.noHandoff));
+  });
+
+  it("a chat given back says the next message starts a new one, and offers no control; one that is over offers none either", () => {
+    const resumed = draw(
+      locale,
+      props({
+        detail: detail({ paused: false, resumed: true, live: false, outcome: "handed_off" }),
+      }),
+    );
+    expect(resumed).toContain(`data-banner="resumed"`);
+    expect(resumed).toContain(esc(t.banner.resumed));
+    expect(resumed).not.toContain("<form");
+    const over = draw(locale, props({ detail: detail({ paused: false, live: false }) }));
+    expect(over).not.toContain("<form");
+  });
+
+  it("a message after the window and a customer with no number are said in words", () => {
+    const out = draw(
+      locale,
+      props({
+        page: page([
+          row({ phone_last4: null, last_message_preview: null, last_message_kind: "audio" }),
+        ]),
+        detail: detail({
+          phone_last4: null,
+          turns: [
+            turn(1, {
+              customer_text: WINDOW_CLOSED_MARKER,
+              state: "failed",
+              failure_code: "paused",
+              reply: null,
+            }),
+          ],
+        }),
+      }),
+    );
+    expect(out).toContain(esc(t.list.noNumber));
+    expect(out).toContain(esc(t.kind.audio));
+    expect(out).toContain(esc(t.chat.lateText));
+    expect(out).not.toContain(WINDOW_CLOSED_MARKER);
+  });
+
+  it("the outcome card holds the messages taken, the leads, the bookings and the other chats, each a link or text", () => {
+    const out = draw(
+      locale,
+      props({
+        detail: detail({
+          messages_taken: [
+            {
+              id: "m1",
+              customer_name: "דנה",
+              phone: "0541234567",
+              message: "תחזרו אליי",
+              created_at: "2026-12-17T10:02:00Z",
+            },
+          ],
+          leads: [
+            {
+              id: "l1",
+              customer_name: "רוני",
+              phone: "0527654321",
+              service_name: "תספורת",
+              note: "מעוניינת בתור",
+              created_at: "2026-12-17T10:02:00Z",
+            },
+          ],
+          bookings: [
+            {
+              id: "b1",
+              conversation_id: CHAT,
+              service_name: "צבע",
+              starts_at: "2026-12-20T08:00:00Z",
+              ends_at: "2026-12-20T09:00:00Z",
+              customer_name: "דנה",
+              created_at: "2026-12-17T10:02:00Z",
+            },
+          ],
+          other_chats: [
+            {
+              conversation_id: CHAT,
+              started_at: "2026-12-17T10:00:00Z",
+              outcome: "paused",
+              current: true,
+            },
+            {
+              conversation_id: OLD,
+              started_at: "2026-12-10T10:00:00Z",
+              outcome: "booked",
+              current: false,
+            },
+          ],
+        }),
+      }),
+    );
+    expect(out).toContain(esc(t.outcomeCard.messagesTaken));
+    expect(out).toContain("תחזרו אליי");
+    expect(out).toContain(esc(t.outcomeCard.leads));
+    expect(out).toContain("מעוניינת בתור");
+    expect(out).toContain(esc(t.outcomeCard.bookings));
+    expect(out).toContain("צבע");
+    expect(out).toContain(`href="${prefix(locale)}/businesses/${ID}/conversations?chat=${OLD}"`);
+    expect(out).toContain(esc(t.outcome.booked));
+  });
+
+  it("a page with a next page links to it, and a later page links back to the start", () => {
+    const first = draw(locale, props({ page: page([row()], { next_cursor: "abc_-123" }) }));
+    expect(first).toContain(`conversations?cursor=abc_-123`);
+    expect(first).toContain(esc(t.list.next));
+    expect(first).not.toContain(esc(t.list.first));
+    const later = draw(locale, props({ query: { filter: "paused", cursor: "abc_-123" } }));
+    expect(later).toContain(esc(t.list.first));
+  });
+
+  it("the counts of a customer are written as words, only the ones that are not zero", () => {
+    const out = draw(
+      locale,
+      props({
+        page: page([
+          row({
+            paused: false,
+            outcome: "booked",
+            counts: { ...COUNTS, chats: 3, bookings: 2, handoffs: 0, unanswered: 1 },
+          }),
+        ]),
+      }),
+    );
+    expect(out).toContain(locale === "he" ? "3 שיחות" : "3 chats");
+    expect(out).toContain(locale === "he" ? "2 תורים" : "2 appointments");
+    expect(out).toContain(locale === "he" ? "שאלה אחת ללא מענה" : "1 unanswered question");
+    expect(out).not.toContain(locale === "he" ? "0 תקלות" : "0 problems");
+    expect(out).toContain(esc(t.outcome.booked));
+    expect(out).not.toContain(`data-paused="true"`);
+  });
+
+  it("empty: no customer yet, no customer of the filter, and a chat that is gone or cannot be read", () => {
+    const none = draw(locale, props({ page: page([]), chosen: null, detail: null }));
+    expect(none).toContain(esc(t.list.emptyTitle));
+    expect(none).toContain(esc(t.detail.none));
+    const filtered = draw(
+      locale,
+      props({
+        page: page([]),
+        query: { filter: "paused", cursor: null },
+        chosen: null,
+        detail: null,
+      }),
+    );
+    expect(filtered).toContain(esc(t.list.emptyFilteredTitle));
+    const gone = draw(locale, props({ chosen: OLD, detail: null, detailProblem: "gone" }));
+    expect(gone).toContain(esc(t.detail.gone));
+    expect(gone).toContain(esc(t.list.title));
+    const broken = draw(locale, props({ detail: null, detailProblem: "error" }));
+    expect(broken).toContain(esc(t.detail.error));
+    expect(broken).toMatch(/role="alert"/);
+  });
+
+  it("answers of the forms: each refusal and failure has its own words, and the box keeps what was typed", () => {
+    for (const code of ["not_paused", "window_closed"] as const) {
+      const out = draw(locale, props(), { status: "refused", code });
+      expect(out).toContain(esc(t.refusal[CHAT_REFUSAL_OF[code]]));
+    }
+    expect(draw(locale, props(), { status: "invalid" })).toContain(
+      esc(t.refusal.invalid.split("{max}")[0]!),
+    );
+    expect(draw(locale, props(), { status: "unavailable" })).toContain(
+      esc(t.refusal.replyUnavailable),
+    );
+    expect(draw(locale, props(), { status: "sent" })).toContain(esc(t.reply.sent));
+    // The same words for the two other forms.
+    const takeOver = draw(locale, props({ detail: detail({ paused: false, handoffs: [] }) }), {
+      status: "refused",
+      code: "chat_over",
+    });
+    expect(takeOver).toContain(esc(t.refusal.chatOver));
+    const resumeFailed = draw(locale, props(), { status: "unavailable" });
+    expect(resumeFailed).toContain(esc(t.refusal.unavailable));
+  });
+
+  it("announces what changes (review M7, UX): the banner is a status region that is always in the page, so is each delivery status, and the stalled hint", () => {
+    const region = /<div[^>]*data-slot="chat-banner"[^>]*>/;
+    for (const given of [
+      props(),
+      props({ detail: detail({ paused: false, resumed: true, live: false }) }),
+      props({ detail: detail({ paused: false, live: true, handoffs: [] }) }), // no banner: the region is still there
+    ]) {
+      const out = draw(locale, given);
+      expect(out).toMatch(region);
+      expect(out.match(region)![0]).toContain('role="status"');
+      expect(out.match(region)![0]).toContain('tabindex="-1"');
+    }
+    const quiet = draw(locale, props({ detail: detail({ paused: false, handoffs: [] }) }));
+    expect(quiet).not.toContain("data-banner=");
+    const replied = draw(locale, props({ detail: detail({ staff_replies: [staff("sent")] }) }));
+    expect(replied).toMatch(/<p[^>]*role="status"[^>]*>\s*<span[^>]*data-delivery="sent"/);
+    // The hint that the status no longer moves is drawn by the screen's state, not by the page: not at first.
+    expect(
+      draw(locale, props({ detail: detail({ staff_replies: [staff("queued")] }) })),
+    ).not.toContain(esc(t.detail.stalled));
+  });
+
+  it("ties a refusal to the box (review UX): described by the hint and the error, and invalid only while there is one", () => {
+    const calm = draw(locale, props());
+    const box = calm.match(/<textarea[^>]*>/)![0];
+    expect(box).toMatch(/aria-describedby="[^" ]+-hint [^" ]+-error"/);
+    expect(box).not.toContain(' aria-invalid="');
+    const refused = draw(locale, props(), { status: "invalid" });
+    const refusedBox = refused.match(/<textarea[^>]*>/)![0];
+    expect(refusedBox).toContain('aria-invalid="true"');
+    const errorId = /aria-describedby="[^" ]+ ([^"]+-error)"/.exec(refusedBox)![1]!;
+    expect(refused).toContain(`id="${errorId}"`);
+  });
+
+  it("is laid out for a phone and for a wide screen: one column that turns into two from lg, sticky chat, no physical sides", () => {
+    const out = draw(locale, props());
+    const grid = /<div class="([^"]*grid[^"]*)"><section/.exec(out);
+    expect(grid).not.toBeNull();
+    expect(grid![1]).toContain("lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]");
+    expect(grid![1]!.split(" ")).not.toContain("grid-cols-2");
+    const region = /<section tabindex="0" aria-label="([^"]*)" class="([^"]*)"/.exec(out);
+    expect(region![1]).toBe(esc(t.detail.label));
+    expect(region![2]).toContain("lg:sticky");
+    expect(region![2]).toContain("min-w-0");
+    expect(out).not.toMatch(/class="[^"]*\b(?:ml|mr|pl|pr|left|right|text-left|text-right)-/);
+    // A customer's words and numbers are isolated, so they read right in a right-to-left line.
+    expect(out).toContain('dir="auto"');
+    expect(out).toContain('<bdi dir="ltr"');
+  });
+
+  it("holds no string of its own: every word is the catalogue's or the data's", () => {
+    const out = draw(locale, props({ detail: detail({ staff_replies: [staff("sent")] }) }));
+    const words = wordsOf(out);
+    if (locale === "en") {
+      // English words only, but for what the customers and the team wrote (the Hebrew data).
+      const own = words.replaceAll(/[֐-׿][֐-׿\s".,?!:'-]*/g, " ").match(/[A-Za-z]{3,}/g);
+      expect(own?.length).toBeGreaterThan(0);
+      for (const word of own ?? []) {
+        const known = JSON.stringify(catalogues.en).toLowerCase();
+        expect(known, word).toContain(word.toLowerCase());
+      }
+    } else {
+      // No Latin word on the Hebrew page at all, apart from the two units a number carries.
+      expect(
+        (words.match(/[A-Za-z]{2,}/g) ?? []).filter((word) => !["USD"].includes(word)),
+      ).toEqual([]);
+    }
+  });
+});

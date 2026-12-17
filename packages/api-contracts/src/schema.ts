@@ -522,7 +522,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Conversations
+         * @description The customers who wrote on WhatsApp, one row each: paused first, then the newest
+         *     message. A page is `INBOX_PAGE_SIZE` rows; `next_cursor` asks for the next one.
+         *     Playground chats and simulations are never listed. Any member.
+         */
+        get: operations["list_conversations"];
         put?: never;
         /**
          * Start Chat
@@ -556,6 +562,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/conversations/{conversation_id}/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Conversation Inbox
+         * @description One WhatsApp chat as the owner reads it: its turns (a `paused` ending is a silent
+         *     record), what staff wrote and how far its delivery is, the handoff, the messages
+         *     taken, the leads, the customer's bookings, her other chats and the chat's model
+         *     cost.
+         *     Any member.
+         */
+        get: operations["get_conversation_inbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/conversations/{conversation_id}/messages": {
         parameters: {
             query?: never;
@@ -570,6 +600,75 @@ export interface paths {
          * @description One customer message, answered as an event stream (see `events.py`).
          */
         post: operations["send_chat_message"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/conversations/{conversation_id}/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Staff Reply
+         * @description Write to the customer of a PAUSED chat whose last message is under 24 hours old.
+         *     201 with the stored reply (`delivery_status` `queued`: the worker sends it); the
+         *     same
+         *     `client_key` again is 200 with the same reply and sends nothing more. 409
+         *     `not_paused` or `window_closed`; 503 `unavailable` when the job queue is down.
+         *     Owner or administrator only.
+         */
+        post: operations["create_staff_reply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/conversations/{conversation_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume Conversation
+         * @description Give a paused chat back to the receptionist; the customer's next message starts a
+         *     new chat. Again: 200 with `repeat` true and nothing changed. 409 `not_paused`.
+         *     Owner or administrator only.
+         */
+        post: operations["resume_conversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/conversations/{conversation_id}/take-over": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take Over Conversation
+         * @description Pause the receptionist on a chat whose window is open (a handoff with the reason
+         *     `owner_took_over`); a turn already running finishes and is sent. Owner or
+         *     administrator only.
+         */
+        post: operations["take_over_conversation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1530,6 +1629,38 @@ export interface components {
             placeholder_prices: boolean;
             subscription: components["schemas"]["SubscriptionView"] | null;
         };
+        /** BookingView */
+        BookingView: {
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Customer Name */
+            customer_name: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Service Name */
+            service_name: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+        };
         /**
          * BrainView
          * @description What `GET /brain` answers: the Brain, and what is behind booking (T301). The
@@ -1783,6 +1914,26 @@ export interface components {
          *     the body of `text/event-stream`).
          */
         ChatEvent: components["schemas"]["PartialEvent"] | components["schemas"]["ActionEvent"] | components["schemas"]["DoneEvent"] | components["schemas"]["FailedEvent"];
+        /** ChatSummary */
+        ChatSummary: {
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /** Current */
+            current: boolean;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "paused" | "handed_off" | "booked" | "message_taken" | "lead" | "unanswered" | "failed" | "answered";
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        };
         /**
          * CheckResult
          * @description After "בדיקת חיבור": the connection's status and what the check found (`ok`;
@@ -2103,7 +2254,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -2258,6 +2409,23 @@ export interface components {
             action: components["schemas"]["RuleAction"];
             condition: components["schemas"]["HandoffCondition"];
         };
+        /** HandoffView */
+        HandoffView: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Reason */
+            reason: string;
+            /** Summary */
+            summary: string;
+        };
         /** HealthResponse */
         HealthResponse: {
             /**
@@ -2367,6 +2535,163 @@ export interface components {
             updated_at: string;
             /** Weekday */
             weekday?: number | null;
+        };
+        /** InboxCounts */
+        InboxCounts: {
+            /** Bookings */
+            bookings: number;
+            /** Chats */
+            chats: number;
+            /** Failed Turns */
+            failed_turns: number;
+            /** Handoffs */
+            handoffs: number;
+            /** Leads */
+            leads: number;
+            /** Messages Taken */
+            messages_taken: number;
+            /** Refused Tools */
+            refused_tools: number;
+            /** Unanswered */
+            unanswered: number;
+        };
+        /** InboxDetail */
+        InboxDetail: {
+            /** Bookings */
+            bookings: components["schemas"]["BookingView"][];
+            /**
+             * Contact Id
+             * Format: uuid
+             */
+            contact_id: string;
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Handoffs */
+            handoffs: components["schemas"]["HandoffView"][];
+            /** Leads */
+            leads: components["schemas"]["LeadView"][];
+            /** Live */
+            live: boolean;
+            /** Messages Taken */
+            messages_taken: components["schemas"]["MessageTakenView"][];
+            /** Other Chats */
+            other_chats: components["schemas"]["ChatSummary"][];
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "paused" | "handed_off" | "booked" | "message_taken" | "lead" | "unanswered" | "failed" | "answered";
+            /** Paused */
+            paused: boolean;
+            /** Phone Last4 */
+            phone_last4: string | null;
+            /** Resumed */
+            resumed: boolean;
+            /** Staff Replies */
+            staff_replies: components["schemas"]["StaffReplyView"][];
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Turns */
+            turns: components["schemas"]["InboxTurn"][];
+            /** Version */
+            version: number | null;
+            /** Window Closes At */
+            window_closes_at: string | null;
+            /** Window Open */
+            window_open: boolean;
+        };
+        /** InboxPage */
+        InboxPage: {
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Rows */
+            rows: components["schemas"]["InboxRow"][];
+            totals: components["schemas"]["InboxTotals"];
+        };
+        /**
+         * InboxRow
+         * @description One customer. `conversation_id` is her newest chat (the detail's key).
+         */
+        InboxRow: {
+            /**
+             * Contact Id
+             * Format: uuid
+             */
+            contact_id: string;
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /** Cost Usd */
+            cost_usd: number;
+            counts: components["schemas"]["InboxCounts"];
+            /**
+             * Last Message At
+             * Format: date-time
+             */
+            last_message_at: string;
+            /** Last Message Kind */
+            last_message_kind: string | null;
+            /** Last Message Preview */
+            last_message_preview: string | null;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "paused" | "handed_off" | "booked" | "message_taken" | "lead" | "unanswered" | "failed" | "answered";
+            /** Paused */
+            paused: boolean;
+            /** Phone Last4 */
+            phone_last4: string | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        };
+        /** InboxTotals */
+        InboxTotals: {
+            /** Contacts */
+            contacts: number;
+            /** Unanswered */
+            unanswered: number;
+            /** Waiting */
+            waiting: number;
+        };
+        /**
+         * InboxTurn
+         * @description A turn as the owner reads it. A turn whose `failure_code` is `paused` is a silent
+         *     record: she did not answer it, the customer wrote while she was paused.
+         */
+        InboxTurn: {
+            /** Actions */
+            actions: components["schemas"]["ActionRecord"][];
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Customer Text */
+            customer_text: string;
+            /** Failure Code */
+            failure_code: ("model_overloaded" | "model_timeout" | "model_rate_limited" | "model_refused" | "model_truncated" | "model_invalid_output" | "model_unavailable" | "budget_exhausted" | "contact_budget" | "contact_parts" | "contact_cap" | "duplicate" | "paused" | "model_error" | "turn_timeout" | "too_many_steps" | "unconfirmed_action" | "interrupted" | "internal_error") | null;
+            reply: components["schemas"]["StoredReply"] | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "replied" | "failed";
+            /** Turn */
+            turn: number;
         };
         /**
          * IntegrationsView
@@ -2547,6 +2872,27 @@ export interface components {
             /** Quantity */
             quantity: number;
         };
+        /** LeadView */
+        LeadView: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Customer Name */
+            customer_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string;
+            /** Phone */
+            phone: string;
+            /** Service Name */
+            service_name: string | null;
+        };
         /**
          * LineView
          * @description One line of a statement: a charge (a price, and for an overage its metric) or an
@@ -2675,6 +3021,25 @@ export interface components {
              * Format: uuid
              */
             id: string;
+        };
+        /** MessageTakenView */
+        MessageTakenView: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Customer Name */
+            customer_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Message */
+            message: string;
+            /** Phone */
+            phone: string;
         };
         /** MissingRequirement */
         MissingRequirement: {
@@ -3315,6 +3680,32 @@ export interface components {
          */
         ReplyLength: "short" | "balanced" | "detailed";
         /**
+         * ReplyRequest
+         * @description `client_key` is the caller's idempotency key (1 to 64 letters, digits, `_` or
+         *     `-`,
+         *     one per chat). A browser makes one per reply it sends and uses it again for a
+         *     retry.
+         */
+        ReplyRequest: {
+            /** Client Key */
+            client_key: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * ResumeView
+         * @description `repeat`: the chat had been given back already; nothing changed.
+         */
+        ResumeView: {
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /** Repeat */
+            repeat: boolean;
+        };
+        /**
          * ReviewKind
          * @description The kinds a suggestion, an origin or the setup interview can be about:
          *     `EntryKind` without `OWNER_ONLY`. A wire model that can never hold the
@@ -3753,6 +4144,44 @@ export interface components {
             has_sources: boolean;
         };
         /**
+         * StaffReplyView
+         * @description What a person of the business wrote, and how far its delivery is: `queued` until
+         *     the worker has a row for it, then the provider's status, forward only.
+         */
+        StaffReplyView: {
+            /**
+             * Author Id
+             * Format: uuid
+             */
+            author_id: string;
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Delivery Error Code */
+            delivery_error_code: string | null;
+            /**
+             * Delivery Status
+             * @enum {string}
+             */
+            delivery_status: "queued" | "pending" | "sent" | "unknown" | "failed" | "delivered" | "read";
+            /** Delivery Status At */
+            delivery_status_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Text */
+            text: string;
+        };
+        /**
          * StartConversationRequest
          * @description `version` None means the live one.
          */
@@ -3872,6 +4301,19 @@ export interface components {
             /** Usage */
             usage: components["schemas"]["UsageLine"][];
         };
+        /** TakeOverView */
+        TakeOverView: {
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /**
+             * Handoff Id
+             * Format: uuid
+             */
+            handoff_id: string;
+        };
         /** TextPart */
         TextPart: {
             /** Text */
@@ -3915,7 +4357,7 @@ export interface components {
             /** Facts Used */
             facts_used?: components["schemas"]["FactView"][];
             /** Failure Code */
-            failure_code?: ("model_overloaded" | "model_timeout" | "model_rate_limited" | "model_refused" | "model_truncated" | "model_invalid_output" | "model_unavailable" | "budget_exhausted" | "contact_budget" | "contact_parts" | "contact_cap" | "duplicate" | "model_error" | "turn_timeout" | "too_many_steps" | "unconfirmed_action" | "interrupted" | "internal_error") | null;
+            failure_code?: ("model_overloaded" | "model_timeout" | "model_rate_limited" | "model_refused" | "model_truncated" | "model_invalid_output" | "model_unavailable" | "budget_exhausted" | "contact_budget" | "contact_parts" | "contact_cap" | "duplicate" | "paused" | "model_error" | "turn_timeout" | "too_many_steps" | "unconfirmed_action" | "interrupted" | "internal_error") | null;
             reply?: components["schemas"]["StoredReply"] | null;
             /**
              * State
@@ -6727,6 +7169,77 @@ export interface operations {
             };
         };
     };
+    list_conversations: {
+        parameters: {
+            query?: {
+                /** @description `paused`, `unanswered` or `all`. */
+                filter?: "all" | "paused" | "unanswered";
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxPage"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     start_chat: {
         parameters: {
             query?: never;
@@ -6875,6 +7388,74 @@ export interface operations {
             };
         };
     };
+    get_conversation_inbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxDetail"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     send_chat_message: {
         parameters: {
             query?: never;
@@ -6946,6 +7527,277 @@ export interface operations {
                 };
             };
             /** @description error.code is model_unavailable (no model is wired into this process), auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_staff_reply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplyRequest"];
+            };
+        };
+        responses: {
+            /** @description The same client key again: the reply stored the first time. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffReplyView"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffReplyView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description not_paused: the chat is not paused; window_closed: the customer's last message is over 24 hours old. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    resume_conversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumeView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description not_paused: the chat is not paused; window_closed: the customer's last message is over 24 hours old. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    take_over_conversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakeOverView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description already_paused, chat_over (not her live chat) or window_closed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

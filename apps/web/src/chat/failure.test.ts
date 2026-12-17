@@ -65,6 +65,8 @@ describe("what each code means to the owner", () => {
       contact_cap: "budget",
       // T320: the same text again, not answered on purpose.
       duplicate: "refused",
+      // T309: a paused WhatsApp chat's silent record.
+      paused: "paused",
       model_error: "error",
       turn_timeout: "slow",
       too_many_steps: "tooManySteps",
@@ -120,6 +122,10 @@ describe("what each code means to the owner", () => {
       simulation_not_ready: "unavailable",
       simulation_cap_reached: "unavailable",
       billing_not_rateable: "unavailable",
+      not_paused: "notPaused",
+      window_closed: "windowClosed",
+      already_paused: "alreadyPaused",
+      chat_over: "chatOver",
       forbidden_origin: "unavailable",
       unsupported_media_type: "unavailable",
       api_unreachable: "unavailable",

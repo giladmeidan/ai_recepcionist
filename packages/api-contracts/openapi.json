@@ -261,6 +261,55 @@
         "title": "BillingView",
         "type": "object"
       },
+      "BookingView": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "service_name": {
+            "title": "Service Name",
+            "type": "string"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "conversation_id",
+          "service_name",
+          "starts_at",
+          "ends_at",
+          "customer_name",
+          "created_at"
+        ],
+        "title": "BookingView",
+        "type": "object"
+      },
       "BrainView": {
         "additionalProperties": false,
         "description": "What `GET /brain` answers: the Brain, and what is behind booking (T301). The\ncalendar is not part of the Brain and is never stored or published: it names the\ncalendar the business has: its Google Calendar connection (`\"google\"`, or\n`\"needs_reconnect\"` when Google refused its token: she takes messages until the\nowner reconnects; T303), else the local demo calendar (`\"demo\"`), else `\"none\"`, so\nthe settings screen can say whether the receptionist can book. A snapshot compiles\nfrom `Brain`, never from this.",
@@ -935,6 +984,47 @@
           }
         ],
         "title": "ChatEvent"
+      },
+      "ChatSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "outcome": {
+            "enum": [
+              "paused",
+              "handed_off",
+              "booked",
+              "message_taken",
+              "lead",
+              "unanswered",
+              "failed",
+              "answered"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "started_at",
+          "outcome",
+          "current"
+        ],
+        "title": "ChatSummary",
+        "type": "object"
       },
       "CheckResult": {
         "additionalProperties": false,
@@ -1658,7 +1748,11 @@
           "simulation_running",
           "simulation_not_ready",
           "simulation_cap_reached",
-          "billing_not_rateable"
+          "billing_not_rateable",
+          "not_paused",
+          "window_closed",
+          "already_paused",
+          "chat_over"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -2068,6 +2162,37 @@
         "title": "HandoffRule",
         "type": "object"
       },
+      "HandoffView": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason",
+          "summary",
+          "created_at"
+        ],
+        "title": "HandoffView",
+        "type": "object"
+      },
       "HealthResponse": {
         "properties": {
           "database": {
@@ -2411,6 +2536,459 @@
           "updated_at"
         ],
         "title": "HoursEntry",
+        "type": "object"
+      },
+      "InboxCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "bookings": {
+            "title": "Bookings",
+            "type": "integer"
+          },
+          "chats": {
+            "title": "Chats",
+            "type": "integer"
+          },
+          "failed_turns": {
+            "title": "Failed Turns",
+            "type": "integer"
+          },
+          "handoffs": {
+            "title": "Handoffs",
+            "type": "integer"
+          },
+          "leads": {
+            "title": "Leads",
+            "type": "integer"
+          },
+          "messages_taken": {
+            "title": "Messages Taken",
+            "type": "integer"
+          },
+          "refused_tools": {
+            "title": "Refused Tools",
+            "type": "integer"
+          },
+          "unanswered": {
+            "title": "Unanswered",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chats",
+          "handoffs",
+          "bookings",
+          "messages_taken",
+          "leads",
+          "unanswered",
+          "failed_turns",
+          "refused_tools"
+        ],
+        "title": "InboxCounts",
+        "type": "object"
+      },
+      "InboxDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "bookings": {
+            "items": {
+              "$ref": "#/components/schemas/BookingView"
+            },
+            "title": "Bookings",
+            "type": "array"
+          },
+          "contact_id": {
+            "format": "uuid",
+            "title": "Contact Id",
+            "type": "string"
+          },
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "handoffs": {
+            "items": {
+              "$ref": "#/components/schemas/HandoffView"
+            },
+            "title": "Handoffs",
+            "type": "array"
+          },
+          "leads": {
+            "items": {
+              "$ref": "#/components/schemas/LeadView"
+            },
+            "title": "Leads",
+            "type": "array"
+          },
+          "live": {
+            "title": "Live",
+            "type": "boolean"
+          },
+          "messages_taken": {
+            "items": {
+              "$ref": "#/components/schemas/MessageTakenView"
+            },
+            "title": "Messages Taken",
+            "type": "array"
+          },
+          "other_chats": {
+            "items": {
+              "$ref": "#/components/schemas/ChatSummary"
+            },
+            "title": "Other Chats",
+            "type": "array"
+          },
+          "outcome": {
+            "enum": [
+              "paused",
+              "handed_off",
+              "booked",
+              "message_taken",
+              "lead",
+              "unanswered",
+              "failed",
+              "answered"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "phone_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Last4"
+          },
+          "resumed": {
+            "title": "Resumed",
+            "type": "boolean"
+          },
+          "staff_replies": {
+            "items": {
+              "$ref": "#/components/schemas/StaffReplyView"
+            },
+            "title": "Staff Replies",
+            "type": "array"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "turns": {
+            "items": {
+              "$ref": "#/components/schemas/InboxTurn"
+            },
+            "title": "Turns",
+            "type": "array"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "window_closes_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Closes At"
+          },
+          "window_open": {
+            "title": "Window Open",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "contact_id",
+          "phone_last4",
+          "started_at",
+          "version",
+          "outcome",
+          "paused",
+          "resumed",
+          "live",
+          "window_open",
+          "window_closes_at",
+          "turns",
+          "staff_replies",
+          "handoffs",
+          "messages_taken",
+          "leads",
+          "bookings",
+          "other_chats",
+          "cost_usd"
+        ],
+        "title": "InboxDetail",
+        "type": "object"
+      },
+      "InboxPage": {
+        "additionalProperties": false,
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/InboxRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/InboxTotals"
+          }
+        },
+        "required": [
+          "rows",
+          "next_cursor",
+          "totals"
+        ],
+        "title": "InboxPage",
+        "type": "object"
+      },
+      "InboxRow": {
+        "additionalProperties": false,
+        "description": "One customer. `conversation_id` is her newest chat (the detail's key).",
+        "properties": {
+          "contact_id": {
+            "format": "uuid",
+            "title": "Contact Id",
+            "type": "string"
+          },
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/InboxCounts"
+          },
+          "last_message_at": {
+            "format": "date-time",
+            "title": "Last Message At",
+            "type": "string"
+          },
+          "last_message_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Message Kind"
+          },
+          "last_message_preview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Message Preview"
+          },
+          "outcome": {
+            "enum": [
+              "paused",
+              "handed_off",
+              "booked",
+              "message_taken",
+              "lead",
+              "unanswered",
+              "failed",
+              "answered"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "phone_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Last4"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contact_id",
+          "conversation_id",
+          "phone_last4",
+          "started_at",
+          "last_message_at",
+          "last_message_kind",
+          "last_message_preview",
+          "outcome",
+          "paused",
+          "counts",
+          "cost_usd"
+        ],
+        "title": "InboxRow",
+        "type": "object"
+      },
+      "InboxTotals": {
+        "additionalProperties": false,
+        "properties": {
+          "contacts": {
+            "title": "Contacts",
+            "type": "integer"
+          },
+          "unanswered": {
+            "title": "Unanswered",
+            "type": "integer"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "contacts",
+          "waiting",
+          "unanswered"
+        ],
+        "title": "InboxTotals",
+        "type": "object"
+      },
+      "InboxTurn": {
+        "additionalProperties": false,
+        "description": "A turn as the owner reads it. A turn whose `failure_code` is `paused` is a silent\nrecord: she did not answer it, the customer wrote while she was paused.",
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/ActionRecord"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "customer_text": {
+            "title": "Customer Text",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "model_overloaded",
+                  "model_timeout",
+                  "model_rate_limited",
+                  "model_refused",
+                  "model_truncated",
+                  "model_invalid_output",
+                  "model_unavailable",
+                  "budget_exhausted",
+                  "contact_budget",
+                  "contact_parts",
+                  "contact_cap",
+                  "duplicate",
+                  "paused",
+                  "model_error",
+                  "turn_timeout",
+                  "too_many_steps",
+                  "unconfirmed_action",
+                  "interrupted",
+                  "internal_error"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "reply": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoredReply"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "enum": [
+              "running",
+              "replied",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turn",
+          "at",
+          "customer_text",
+          "state",
+          "reply",
+          "failure_code",
+          "actions"
+        ],
+        "title": "InboxTurn",
         "type": "object"
       },
       "IntegrationsView": {
@@ -2820,6 +3398,54 @@
         "title": "ItemView",
         "type": "object"
       },
+      "LeadView": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "phone": {
+            "title": "Phone",
+            "type": "string"
+          },
+          "service_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service Name"
+          }
+        },
+        "required": [
+          "id",
+          "customer_name",
+          "phone",
+          "service_name",
+          "note",
+          "created_at"
+        ],
+        "title": "LeadView",
+        "type": "object"
+      },
       "LineView": {
         "additionalProperties": false,
         "description": "One line of a statement: a charge (a price, and for an overage its metric) or an\nadjustment (negative, with its reason). `amount_minor` is before VAT.",
@@ -3225,6 +3851,42 @@
           "email"
         ],
         "title": "MeResponse",
+        "type": "object"
+      },
+      "MessageTakenView": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "phone": {
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "customer_name",
+          "phone",
+          "message",
+          "created_at"
+        ],
+        "title": "MessageTakenView",
         "type": "object"
       },
       "MissingRequirement": {
@@ -4925,6 +5587,48 @@
         "title": "ReplyLength",
         "type": "string"
       },
+      "ReplyRequest": {
+        "additionalProperties": false,
+        "description": "`client_key` is the caller's idempotency key (1 to 64 letters, digits, `_` or\n`-`,\none per chat). A browser makes one per reply it sends and uses it again for a\nretry.",
+        "properties": {
+          "client_key": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Client Key",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "client_key"
+        ],
+        "title": "ReplyRequest",
+        "type": "object"
+      },
+      "ResumeView": {
+        "additionalProperties": false,
+        "description": "`repeat`: the chat had been given back already; nothing changed.",
+        "properties": {
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "repeat": {
+            "title": "Repeat",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "repeat"
+        ],
+        "title": "ResumeView",
+        "type": "object"
+      },
       "ReviewKind": {
         "description": "The kinds a suggestion, an origin or the setup interview can be about:\n`EntryKind` without `OWNER_ONLY`. A wire model that can never hold the\nconfiguration says so with this type, so the screens' types leave it out too (a\ntest keeps the two lists the same).",
         "enum": [
@@ -6007,6 +6711,84 @@
         "title": "SourcesAnswer",
         "type": "object"
       },
+      "StaffReplyView": {
+        "additionalProperties": false,
+        "description": "What a person of the business wrote, and how far its delivery is: `queued` until\nthe worker has a row for it, then the provider's status, forward only.",
+        "properties": {
+          "author_id": {
+            "format": "uuid",
+            "title": "Author Id",
+            "type": "string"
+          },
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "delivery_error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Error Code"
+          },
+          "delivery_status": {
+            "enum": [
+              "queued",
+              "pending",
+              "sent",
+              "unknown",
+              "failed",
+              "delivered",
+              "read"
+            ],
+            "title": "Delivery Status",
+            "type": "string"
+          },
+          "delivery_status_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Status At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "conversation_id",
+          "created_at",
+          "text",
+          "author_id",
+          "delivery_status",
+          "delivery_status_at",
+          "delivery_error_code"
+        ],
+        "title": "StaffReplyView",
+        "type": "object"
+      },
       "StartConversationRequest": {
         "additionalProperties": false,
         "description": "`version` None means the live one.",
@@ -6327,6 +7109,27 @@
         "title": "SubscriptionView",
         "type": "object"
       },
+      "TakeOverView": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "handoff_id": {
+            "format": "uuid",
+            "title": "Handoff Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "handoff_id"
+        ],
+        "title": "TakeOverView",
+        "type": "object"
+      },
       "TextPart": {
         "additionalProperties": false,
         "properties": {
@@ -6418,6 +7221,7 @@
                   "contact_parts",
                   "contact_cap",
                   "duplicate",
+                  "paused",
                   "model_error",
                   "turn_timeout",
                   "too_many_steps",
@@ -11226,6 +12030,127 @@
       }
     },
     "/v1/businesses/{business_id}/conversations": {
+      "get": {
+        "description": "The customers who wrote on WhatsApp, one row each: paused first, then the newest\nmessage. A page is `INBOX_PAGE_SIZE` rows; `next_cursor` asks for the next one.\nPlayground chats and simulations are never listed. Any member.",
+        "operationId": "list_conversations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`paused`, `unanswered` or `all`.",
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "description": "`paused`, `unanswered` or `all`.",
+              "enum": [
+                "all",
+                "paused",
+                "unanswered"
+              ],
+              "title": "Filter",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Conversations",
+        "tags": [
+          "conversations"
+        ]
+      },
       "post": {
         "description": "Start a chat with the receptionist, on the live version or on `version`.",
         "operationId": "start_chat",
@@ -11440,6 +12365,105 @@
         ]
       }
     },
+    "/v1/businesses/{business_id}/conversations/{conversation_id}/inbox": {
+      "get": {
+        "description": "One WhatsApp chat as the owner reads it: its turns (a `paused` ending is a silent\nrecord), what staff wrote and how far its delivery is, the handoff, the messages\ntaken, the leads, the customer's bookings, her other chats and the chat's model\ncost.\nAny member.",
+        "operationId": "get_conversation_inbox",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Conversation Inbox",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
     "/v1/businesses/{business_id}/conversations/{conversation_id}/messages": {
       "post": {
         "description": "One customer message, answered as an event stream (see `events.py`).",
@@ -11566,6 +12590,383 @@
         "summary": "Send Chat Message",
         "tags": [
           "receptionist"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/conversations/{conversation_id}/replies": {
+      "post": {
+        "description": "Write to the customer of a PAUSED chat whose last message is under 24 hours old.\n201 with the stored reply (`delivery_status` `queued`: the worker sends it); the\nsame\n`client_key` again is 200 with the same reply and sends nothing more. 409\n`not_paused` or `window_closed`; 503 `unavailable` when the job queue is down.\nOwner or administrator only.",
+        "operationId": "create_staff_reply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffReplyView"
+                }
+              }
+            },
+            "description": "The same client key again: the reply stored the first time."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffReplyView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "not_paused: the chat is not paused; window_closed: the customer's last message is over 24 hours old."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Staff Reply",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/conversations/{conversation_id}/resume": {
+      "post": {
+        "description": "Give a paused chat back to the receptionist; the customer's next message starts a\nnew chat. Again: 200 with `repeat` true and nothing changed. 409 `not_paused`.\nOwner or administrator only.",
+        "operationId": "resume_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "not_paused: the chat is not paused; window_closed: the customer's last message is over 24 hours old."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resume Conversation",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/conversations/{conversation_id}/take-over": {
+      "post": {
+        "description": "Pause the receptionist on a chat whose window is open (a handoff with the reason\n`owner_took_over`); a turn already running finishes and is sent. Owner or\nadministrator only.",
+        "operationId": "take_over_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakeOverView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "already_paused, chat_over (not her live chat) or window_closed."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Take Over Conversation",
+        "tags": [
+          "conversations"
         ]
       }
     },

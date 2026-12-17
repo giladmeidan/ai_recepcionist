@@ -25,6 +25,8 @@ export const FAILURE_WORDS = {
   contact_parts: "budget",
   contact_cap: "budget",
   duplicate: "refused",
+  // T309: a WhatsApp chat paused by a handoff takes her messages as silent records; the words say a person has it.
+  paused: "paused",
   model_error: "error",
   turn_timeout: "slow",
   too_many_steps: "tooManySteps",
@@ -53,7 +55,22 @@ export type RefusalKind =
   | "signedOut"
   | "invalidText"
   | "overloaded"
+  // T309: "שיחות" words these four itself (`Conversations.refusal.*`); a send in the playground never meets them.
+  | "notPaused"
+  | "windowClosed"
+  | "alreadyPaused"
+  | "chatOver"
   | "unavailable";
+
+// T309: the four refusals of a write to a WhatsApp chat in "שיחות" (the chat is not paused, its 24-hour window is closed,
+// it is paused already, or it is over: given back, or her newest is another). Nothing was stored. The screen words them
+// itself (`Conversations.refusal.*`); a send in the playground never meets them.
+export const CHAT_REFUSAL_OF = {
+  not_paused: "notPaused",
+  window_closed: "windowClosed",
+  already_paused: "alreadyPaused",
+  chat_over: "chatOver",
+} as const satisfies Partial<Record<ApiErrorCode, RefusalKind>>;
 
 export const REFUSAL_OF: Record<ApiErrorCode | RelayErrorCode, RefusalKind> = {
   not_found: "gone",
@@ -108,6 +125,7 @@ export const REFUSAL_OF: Record<ApiErrorCode | RelayErrorCode, RefusalKind> = {
   simulation_cap_reached: "unavailable",
   // T455: the billing preview's own code; a send in the playground never meets it.
   billing_not_rateable: "unavailable",
+  ...CHAT_REFUSAL_OF,
   forbidden_origin: "unavailable",
   unsupported_media_type: "unavailable",
   api_unreachable: "unavailable",

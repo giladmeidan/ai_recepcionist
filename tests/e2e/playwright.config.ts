@@ -47,6 +47,15 @@ const googleFake = [
   `GOOGLE_CALENDAR_REDIRECT_URI=http://127.0.0.1:${ports.web}/auth/google-calendar`,
 ].join(" ");
 
+// T309: the API's WhatsApp webhook, on for the first API only, with the two committed TEST values (the same as `make start`
+// gives it, never a real secret): `support/whatsapp_customer.py` signs a customer's message with the app secret and posts
+// it, as the simulator's window does, so a spec seeds a chat by the real path (webhook, job, scripted receptionist).
+const whatsappTest = [
+  "WHATSAPP_WEBHOOK_ENABLED=1",
+  "WHATSAPP_APP_SECRET=local-test-app-secret",
+  "WHATSAPP_VERIFY_TOKEN=local-test-verify-token",
+].join(" ");
+
 // API_BASE_URL is set explicitly: the root .env points at `make start`'s API.
 const startWeb = (port: number) =>
   `env ${unsetSecrets} ${[...PNPM, "--fail-if-no-match", "run", "start", "-p", String(port)].join(" ")}`;
@@ -109,7 +118,7 @@ export default defineConfig({
       // also taken out of this process's environment, like the web servers' (nothing here reads it). The setup agent's
       // flag is pinned off: a `SETUP_AGENT_V2=1` in the root `.env` or the shell must not turn every v1 spec into a
       // v2 run (the `chromium` project proves the flag-off path).
-      command: `env -u ANTHROPIC_API_KEY ${googleFake} SETUP_AGENT_V2=0 uv run --locked --all-packages uvicorn --app-dir tests/e2e/support --factory chat_api:build_app --host 127.0.0.1 --port ${ports.api} --timeout-graceful-shutdown 2`,
+      command: `env -u ANTHROPIC_API_KEY ${googleFake} ${whatsappTest} SETUP_AGENT_V2=0 uv run --locked --all-packages uvicorn --app-dir tests/e2e/support --factory chat_api:build_app --host 127.0.0.1 --port ${ports.api} --timeout-graceful-shutdown 2`,
       url: `${api}/health`,
     },
     {
@@ -125,7 +134,7 @@ export default defineConfig({
       // `WEBSITE_DEMO_SITES=1` give it the invented `.example` sites, read from files with no network (a worker
       // without them reads websites through the guarded fetcher, which a test must never do).
       command:
-        "env -u ANTHROPIC_API_KEY APP_ENV=local WEBSITE_DEMO_SITES=1 uv run --locked --all-packages python tests/e2e/support/e2e_worker.py",
+        "env -u ANTHROPIC_API_KEY APP_ENV=local WEBSITE_DEMO_SITES=1 WHATSAPP_QUIET_GAP_SECONDS=0 uv run --locked --all-packages python tests/e2e/support/e2e_worker.py",
       wait: { stdout: /worker started/ },
     },
     {

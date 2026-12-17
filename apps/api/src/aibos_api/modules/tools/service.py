@@ -520,3 +520,40 @@ async def execute(
         },
     )
     return _success(definition, result_id, repeat=False, context=context)
+
+
+async def record_code_handoff(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    *,
+    reason: str,
+    summary: str,
+) -> uuid.UUID:
+    """A handoff that CODE asks for, not the model (T309, ADR-042): the contact-limit
+    line (`contact_limit`) and the owner's take-over (`owner_took_over`). The row and
+    its `handoff.requested` audit event are written in the caller's transaction, so
+    there is never one without the other. `reason` is a code and `summary` a fixed
+    sentence the caller owns: never the customer's words or the model's. The audit
+    payload is the reason and `source: code` (a tool's carries `tool` and its version):
+    no text, no phone. The chat is paused from this row on (`channels.turn`)."""
+    handoff_id = (
+        await session.execute(
+            text(HANDOFF_TO_HUMAN.insert_sql),
+            {
+                "business_id": business_id,
+                "conversation_id": conversation_id,
+                "reason": reason,
+                "summary": summary,
+            },
+        )
+    ).scalar_one()
+    await record(
+        session,
+        business_id=business_id,
+        action=AuditAction.HANDOFF_REQUESTED,
+        target_type=AuditTarget.HANDOFF,
+        target_id=handoff_id,
+        payload={"reason": reason, "source": "code"},
+    )
+    return handoff_id  # type: ignore[no-any-return]

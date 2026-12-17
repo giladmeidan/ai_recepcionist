@@ -42,6 +42,7 @@ __all__ = [
     "CONTACT_CODES",
     "DUPLICATE",
     "NOT_ANSWERED",
+    "PAUSED",
     "Allow",
     "ContactCounts",
     "Decision",
@@ -60,10 +61,20 @@ CONTACT_PARTS: Final = "contact_parts"
 CONTACT_CAP: Final = "contact_cap"
 CONTACT_THROTTLED: Final = "contact_throttled"
 DUPLICATE: Final = "duplicate"
+# T309 (ADR-042): the chat is paused (a handoff and no resume); the batch is taken as a
+# silent record. Not a limit, and decided before every limit, but it is an ending that
+# did not answer, so it is counted with the others here.
+PAUSED: Final = "paused"
 # The stops that carry the contact line, and every ending that is not an answer (the
 # short window and the replies' count look at turns that answered).
 CONTACT_CODES: Final = (CONTACT_BUDGET, CONTACT_PARTS, CONTACT_CAP)
-NOT_ANSWERED: Final = ("interrupted", DUPLICATE, BUDGET_EXHAUSTED, *CONTACT_CODES)
+NOT_ANSWERED: Final = (
+    "interrupted",
+    DUPLICATE,
+    PAUSED,
+    BUDGET_EXHAUSTED,
+    *CONTACT_CODES,
+)
 # A wait is never shorter than this: the job comes back after it, so zero would spin.
 # (An implementation detail of the wait, not a protection limit.)
 _MIN_WAIT_SECONDS: Final = 1.0

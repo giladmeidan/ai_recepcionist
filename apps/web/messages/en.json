@@ -227,6 +227,7 @@
     "navLabel": "Main navigation",
     "groupDaily": "Daily operations",
     "overview": "Overview",
+    "conversations": "Conversations",
     "allBusinesses": "All businesses",
     "menu": "Menu",
     "groupSetup": "Setup and settings",
@@ -869,7 +870,11 @@
       "unavailable": "The message wasn't sent. Try again in a moment.",
       "overloaded": "The receptionist is handling many chats right now, so the message wasn't sent. Try again in a moment.",
       "inField": "Your message is still in the message box.",
-      "inButton": "Your message wasn't lost: the “Try again” button sends it."
+      "inButton": "Your message wasn't lost: the “Try again” button sends it.",
+      "notPaused": "This conversation isn't paused.",
+      "windowClosed": "WhatsApp's 24-hour window has closed.",
+      "alreadyPaused": "This conversation is already paused.",
+      "chatOver": "This conversation is over."
     },
     "failure": {
       "busy": "The receptionist is busy right now, so no answer came. You can try again in a moment.",
@@ -882,7 +887,8 @@
       "error": "Something went wrong and no answer came. You can try again.",
       "tooManySteps": "The receptionist tried too many actions and didn't finish. You can try again.",
       "unconfirmedAction": "The receptionist said she did something that wasn't recorded, so her answer wasn't shown. You can try again.",
-      "interrupted": "The answer was cut off before it finished. You can try again."
+      "interrupted": "The answer was cut off before it finished. You can try again.",
+      "paused": "The chat is with the team, so the receptionist did not answer this message."
     },
     "notice": {
       "lost": "The connection broke for a moment. Checking whether the answer was saved…",
@@ -1200,7 +1206,8 @@
       "error": "Something went wrong and no answer came. You can try again.",
       "tooManySteps": "The setup agent didn't finish. You can try again.",
       "unconfirmedAction": "The answer wasn't shown. You can try again.",
-      "interrupted": "The answer was cut off before it finished. You can try again."
+      "interrupted": "The answer was cut off before it finished. You can try again.",
+      "paused": "The chat is paused, so there is no answer. Your message was kept."
     },
     "refusal": {
       "gone": "This business wasn't found. Reload the page.",
@@ -1213,7 +1220,11 @@
       "unavailable": "The message wasn't sent. Try again in a moment.",
       "overloaded": "There is a lot going on right now, so the message wasn't sent. Try again in a moment.",
       "inField": "What you wrote is still in the message box.",
-      "inButton": "What you wrote wasn't lost: the “Try again” button sends it."
+      "inButton": "What you wrote wasn't lost: the “Try again” button sends it.",
+      "notPaused": "This conversation isn't paused.",
+      "windowClosed": "WhatsApp's 24-hour window has closed.",
+      "alreadyPaused": "This conversation is already paused.",
+      "chatOver": "This conversation is over."
     },
     "notice": {
       "lost": "The connection dropped for a moment. Checking whether the answer was saved…",
@@ -2501,6 +2512,151 @@
       "price": "The plan's price: {amount} {per}, before VAT.",
       "needCard": "We need a saved card to charge. You cannot add one on this screen yet, so contact us.",
       "ready": "A card is saved, and there is nothing to do."
+    }
+  },
+  "Conversations": {
+    "pageTitle": "Conversations – AI Business OS",
+    "title": "Conversations",
+    "lead": "The customers who wrote on WhatsApp, and what happened in each chat. When the receptionist hands a chat to the team she stops answering it, and you answer the customer.",
+    "loadError": "We couldn't load the conversations. You can try again.",
+    "viewerOnly": "You can read the conversations. Only owners and administrators can answer customers.",
+    "list": {
+      "title": "Customers",
+      "label": "The customers",
+      "filtersLabel": "Filter the list",
+      "all": "All",
+      "paused": "Waiting for you",
+      "unanswered": "Unanswered question",
+      "next": "More customers",
+      "first": "Back to the start",
+      "noNumber": "No number",
+      "waitingBadge": "Waiting for you",
+      "emptyTitle": "Nobody has written on WhatsApp yet",
+      "emptyText": "When customers write to the business's number they will show up here. Test chats from “Try the receptionist” are not listed.",
+      "emptyFilteredTitle": "No conversations of this kind",
+      "emptyFilteredText": "You can go back to all customers."
+    },
+    "kind": {
+      "audio": "Voice note",
+      "image": "Picture",
+      "other": "Message that is not text"
+    },
+    "outcome": {
+      "paused": "Waiting for you",
+      "handed_off": "Handed to the team",
+      "booked": "Appointment booked",
+      "message_taken": "Message taken",
+      "lead": "Lead saved",
+      "unanswered": "Unanswered question",
+      "failed": "Had a problem",
+      "answered": "Answered"
+    },
+    "counts": {
+      "label": "What happened with the customer",
+      "chats": "{count, plural, one {1 chat} other {# chats}}",
+      "bookings": "{count, plural, one {1 appointment} other {# appointments}}",
+      "messagesTaken": "{count, plural, one {1 message taken} other {# messages taken}}",
+      "leads": "{count, plural, one {1 lead} other {# leads}}",
+      "handoffs": "{count, plural, one {1 handoff to the team} other {# handoffs to the team}}",
+      "unanswered": "{count, plural, one {1 unanswered question} other {# unanswered questions}}",
+      "failedTurns": "{count, plural, one {1 problem} other {# problems}}",
+      "refusedTools": "{count, plural, one {1 action not done} other {# actions not done}}"
+    },
+    "cost": "{cost} USD",
+    "detail": {
+      "label": "The chosen conversation",
+      "title": "Conversation with",
+      "started": "Started {time}",
+      "transcript": "The conversation",
+      "noTurns": "There are no messages in this conversation yet.",
+      "gone": "This conversation wasn't found. You can choose another from the list.",
+      "error": "We couldn't load the conversation. You can reload the page and try again.",
+      "none": "There is no conversation to open yet.",
+      "stalled": "The message status no longer updates by itself. Reload the page to check it."
+    },
+    "banner": {
+      "pausedTitle": "The receptionist is paused in this conversation",
+      "pausedText": "She doesn't answer the customer until you give the conversation back. What the customer writes is kept here.",
+      "windowOpen": "You can write to the customer until {time}.",
+      "windowClosedTitle": "You can't write to the customer now",
+      "windowClosedText": "WhatsApp allows replies only within 24 hours of the customer's last message, and that window has closed. You can give the conversation back to the receptionist, and she answers when the customer writes again.",
+      "resumed": "The conversation was given back to the receptionist. The customer's next message starts a new conversation, and she won't see what was written during the pause.",
+      "viewerNote": "Only owners and administrators can answer the customer and give the conversation back."
+    },
+    "chat": {
+      "nonText": "The customer sent a message that is not text (a voice note or a picture). The receptionist doesn't read those.",
+      "lateText": "The message arrived after the 24-hour window had closed.",
+      "silent": "The receptionist didn't answer here: the conversation is paused and in your hands.",
+      "running": "The receptionist is answering now…",
+      "offered": "What the receptionist offered the customer",
+      "staff": "The team",
+      "notAnswered": "The receptionist didn't answer this message.",
+      "budget": "The receptionist didn't answer because the usage allowance ran out.",
+      "failed": "The receptionist couldn't answer because of a problem."
+    },
+    "delivery": {
+      "label": "Message status",
+      "queued": "Waiting to be sent",
+      "pending": "Sending",
+      "sent": "Sent",
+      "delivered": "Delivered",
+      "read": "Read",
+      "failed": "Not sent",
+      "windowClosedAtSend": "Not sent: the 24-hour window closed",
+      "unknown": "Not sure it was sent"
+    },
+    "reply": {
+      "label": "Message to the customer",
+      "hint": "The message goes out on WhatsApp from the business's number, and only within 24 hours of the customer's last message.",
+      "counter": "{count}/{max}",
+      "send": "Send to the customer",
+      "sending": "Sending…",
+      "sent": "The message was saved and will be sent in a moment. Its delivery status shows in the conversation."
+    },
+    "resume": {
+      "button": "Give the conversation back to the receptionist",
+      "pending": "Giving back…",
+      "hint": "The customer's next message starts a new conversation with the receptionist, and she won't see what was written during the pause.",
+      "done": "The conversation was given back to the receptionist."
+    },
+    "takeOver": {
+      "button": "Take over",
+      "pending": "Taking over…",
+      "hint": "The receptionist stops answering the customer in this conversation and you answer, up to 24 hours after the customer's last message. You can give it back at any time.",
+      "done": "The receptionist is paused in this conversation. You can write to the customer now."
+    },
+    "refusal": {
+      "notPaused": "The conversation is no longer paused, so you can't write in it. The page was updated.",
+      "windowClosed": "WhatsApp's 24-hour window has closed, and you can't write to the customer until she writes again.",
+      "alreadyPaused": "The receptionist is already paused in this conversation.",
+      "chatOver": "This conversation is over, so you can't take it over. The customer's next message starts a new one.",
+      "invalid": "This message can't be sent. It can't be empty, and it can have up to {max} characters, with no control characters.",
+      "forbidden": "Only owners and administrators can answer customers.",
+      "gone": "The conversation wasn't found.",
+      "replyUnavailable": "We aren't sure the message was saved. You can press send again: it won't be sent twice.",
+      "unavailable": "The action wasn't completed. You can try again in a moment.",
+      "error": "Something went wrong and the action wasn't completed. You can try again."
+    },
+    "outcomeCard": {
+      "title": "What happened",
+      "handoffs": "Handoff to the team",
+      "reason": {
+        "customer_requested": "The customer asked for a person",
+        "complaint": "A complaint",
+        "cannot_answer": "The receptionist couldn't answer",
+        "other": "Another reason",
+        "contact_limit": "The customer reached the message limit",
+        "owner_took_over": "You took over the conversation"
+      },
+      "noHandoff": "The conversation wasn't handed to the team.",
+      "messagesTaken": "Messages taken",
+      "leads": "Leads saved",
+      "bookings": "The customer's appointments",
+      "otherChats": "The customer's other conversations",
+      "current": "Open now",
+      "version": "Version",
+      "versionValue": "Version {version}",
+      "cost": "Model cost of the conversation"
     }
   }
 }

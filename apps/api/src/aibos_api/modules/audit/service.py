@@ -111,6 +111,10 @@ class AuditAction(StrEnum):
     # would have limited (a reason, a metric, counts and the chat's id; never a phone,
     # a contact id, a name or text). The job principal writes it, with no actor.
     BILLING_ENTITLEMENT_WOULD_LIMIT = "billing_entitlement.would_limit"
+    # T309 (ADR-042): an owner or administrator wrote to a customer from "שיחות" (the
+    # chat's id only: never the text) and gave a paused chat back to the receptionist.
+    STAFF_REPLY_CREATED = "staff_reply.created"
+    CONVERSATION_RESUMED = "conversation.resumed"
     ONBOARDING_STARTED = "onboarding.started"
     ONBOARDING_STATE_MOVED = "onboarding.state_moved"
     ONBOARDING_SOURCES_SAID = "onboarding.sources_said"
@@ -153,6 +157,8 @@ class AuditTarget(StrEnum):
     BILLING_STATEMENT = "billing_statement"  # a row of `billing_statements`
     BILLING_PAYMENT_METHOD = "billing_payment_method"  # `billing_payment_methods`
     BILLING_CHARGE = "billing_charge"  # a row of `billing_charges`
+    STAFF_REPLY = "staff_reply"  # a row of `staff_replies` (T309)
+    CONVERSATION = "conversation"  # a row of `conversations` (T309)
 
 
 AuditValue = str | int | bool | None

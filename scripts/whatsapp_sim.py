@@ -833,11 +833,11 @@ select
   (select count(*) from (select distinct m.conversation_id, m.turn
      from public.channel_messages m
     where m.business_id = :'business' and m.direction = 'outbound'
-      and m.delivery_status <> 'failed'
+      and m.turn is not null and m.delivery_status <> 'failed'
       and m.contact_id in (select contact_id from who)) r),
   (select count(*) from public.channel_messages m
     where m.business_id = :'business' and m.direction = 'outbound'
-      and m.delivery_status <> 'failed'
+      and m.turn is not null and m.delivery_status <> 'failed'
       and m.contact_id in (select contact_id from who)),
   (select coalesce(sum(l.cost_usd), 0) from public.llm_calls l
      join public.conversations c

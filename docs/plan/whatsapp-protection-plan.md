@@ -135,7 +135,7 @@ Intended behaviour: **a fast, legitimate customer is not slowed; a flood is slow
 
 Notes:
 - "The contact line" is one new fixed Hebrew sentence, a draft for the owner (O3 in section 5), sent once per 24 h; it
-  does not say the customer is limited. With T309 it is also a handoff, so the owner sees it (O2).
+  does not say the customer is limited. With T309 it is also a handoff, so the owner sees it (O2). (Changed 2026-12-17 by T309, Q4: it is a handoff that also pauses her in that chat, so she answers again only after the owner gives the chat back or it goes quiet for 24 hours; ADR-042.)
 - Every stop and every wait writes the existing audit action with the code, and a stop writes the chat's `turn_failed`
   with the code: ids, counts and codes only, never the text (the document's section 9).
 - The defaults are settings (`WHATSAPP_CONTACT_*`), not owner controls, until pilot data says what they should be.
@@ -231,7 +231,7 @@ T322:
 | # | Question | Recommendation |
 |---|---|---|
 | O1 | Add T320–T323 to the board? | **Yes. T320 and T323 in Phase 3**, now and next: T320 closes a real hole (one customer stops the salon's receptionist for a day) and T323 another (one salon stops every salon), neither needs a migration. **T321 and T322 at the start of Phase 4**, before the first real salon: in Phase 3 only you and up to 5 test phones can write to the test number, and the real `pricing` object only arrives with T318. T322's step 0 can run any time |
-| O2 | When a contact reaches a daily cap (checks 3, 4 or 5): what happens? | **One polite line, then silence until the 24 h roll; once T309 exists, also a handoff** so you see it in "שיחות" and can answer yourself. Rejected: silence with no line (a real customer would think she is broken); a handoff only (no reply at all until you act) |
+| O2 | When a contact reaches a daily cap (checks 3, 4 or 5): what happens? | **One polite line, then silence until the 24 h roll; once T309 exists, also a handoff** so you see it in "שיחות" and can answer yourself. Rejected: silence with no line (a real customer would think she is broken); a handoff only (no reply at all until you act). **Changed 2026-12-17 (T309, Q4, owner approved):** the handoff also pauses her in that chat, so the silence lasts until the owner resumes or the chat is quiet for 24 hours, not until the 24 h roll |
 | O3 | The contact line's Hebrew | A draft for your edit: "קיבלתי את ההודעות שלך ואעביר אותן לצוות. נחזור אלייך בהקדם." (no word about a limit) |
 | O4 | A blocked contact's messages: keep or drop? | **Keep them, unanswered**, so you can read what was sent and unblock if it was a mistake. They are deleted with the business's other messages when retention lands (pilot) |
 | O5 | The defaults in section 3 (25 % of the cap, 60 parts, 40 replies, 12 turns in 10 minutes, a 4-part ceiling to be confirmed from the cassettes) | Approve them as starting values; T320 makes each a setting, and the pilot measures them |

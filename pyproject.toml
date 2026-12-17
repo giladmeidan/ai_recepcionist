@@ -354,7 +354,7 @@ broken_contract_guidance = "Allowed imports: the may-import table, docs/architec
 
 [[tool.importlinter.contracts]]
 id = "module-channels"
-name = "channels may import only identity, audit, integrations, receptionist, billing (usage) (overview §3)"
+name = "channels may import only identity, audit, integrations, receptionist, tools, billing (usage) (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.channels"]
 forbidden_modules = [
@@ -364,7 +364,6 @@ forbidden_modules = [
   "aibos_api.modules.sources",
   "aibos_api.modules.onboarding",
   "aibos_api.modules.snapshots",
-  "aibos_api.modules.tools",
   "aibos_api.modules.simulation",
 ]
 allow_indirect_imports = true
@@ -498,6 +497,7 @@ name = "router.py files are imported only by aibos_api.app"
 type = "protected"
 protected_modules = [
   "aibos_api.modules.brain.router",
+  "aibos_api.modules.channels.inbox_routes",
   "aibos_api.modules.identity.router",
   "aibos_api.modules.onboarding.router",
   "aibos_api.modules.proposals.router",

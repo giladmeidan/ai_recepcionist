@@ -1,0 +1,110 @@
+"use server";
+
+import { refresh } from "next/cache";
+import { resumeChat, sendReply, takeOverChat, type RefusalCode } from "../api/conversations";
+import { redirectToSignIn } from "../auth/session";
+import { openAction } from "../business/action-context";
+import { parseBusinessId } from "../business/id";
+import { REPLY_MAX_CHARS } from "./constants";
+import { conversationsPath } from "./params";
+
+const pathOf = (id: string) => conversationsPath(id);
+
+// What the screen shows after a button of a chat. The words are the screen's, from the code; nothing the API said and
+// nothing the person wrote comes back.
+export type ChatActionState =
+  | { status: "idle" }
+  // The reply was stored (the worker sends it); the box is empty again.
+  | { status: "sent" }
+  // Resume / take over done.
+  | { status: "resumed" | "took_over" }
+  // The API refused and wrote nothing.
+  | { status: "refused"; code: RefusalCode }
+  | { status: "invalid" | "forbidden" | "gone" | "unavailable" | "error" };
+
+type Failure = { status: string; code?: RefusalCode };
+
+function failed(result: Failure): ChatActionState {
+  switch (result.status) {
+    case "refused":
+      return { status: "refused", code: result.code as RefusalCode };
+    case "invalid":
+    case "forbidden":
+    case "unavailable":
+      return { status: result.status };
+    case "not_found":
+      return { status: "gone" };
+    default:
+      return { status: "error" };
+  }
+}
+
+const KEY = /^[A-Za-z0-9_-]{1,64}$/;
+
+// The reply box. The form holds `locale`, `business`, `conversation`, `client_key` (made in the browser, one per reply and
+// the same for a retry) and `text`. The text is checked here for the limits the API checks again.
+export async function replyAction(
+  _previous: ChatActionState,
+  formData: FormData,
+): Promise<ChatActionState> {
+  const conversation = parseBusinessId(formData.get("conversation"));
+  const key = formData.get("client_key");
+  const text = formData.get("text");
+  if (conversation === null || typeof key !== "string" || !KEY.test(key))
+    return { status: "error" };
+  if (typeof text !== "string" || text.trim() === "" || text.length > REPLY_MAX_CHARS) {
+    return { status: "invalid" };
+  }
+  const context = await openAction(formData, pathOf);
+  if (context.status !== "ok") return context;
+  const result = await sendReply(context.accessToken, context.businessId, conversation, {
+    text,
+    clientKey: key,
+  });
+  if (result.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
+  if (result.status !== "ok") {
+    // A refusal says the chat is not what the page showed: draw it again.
+    if (result.status === "refused") refresh();
+    return failed(result);
+  }
+  refresh();
+  return { status: "sent" };
+}
+
+// "החזרת השיחה למזכירה".
+export async function resumeAction(
+  _previous: ChatActionState,
+  formData: FormData,
+): Promise<ChatActionState> {
+  const conversation = parseBusinessId(formData.get("conversation"));
+  if (conversation === null) return { status: "error" };
+  const context = await openAction(formData, pathOf);
+  if (context.status !== "ok") return context;
+  const result = await resumeChat(context.accessToken, context.businessId, conversation);
+  if (result.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
+  if (result.status !== "ok") {
+    if (result.status === "refused") refresh();
+    return failed(result);
+  }
+  refresh();
+  return { status: "resumed" };
+}
+
+// "השתלטות".
+export async function takeOverAction(
+  _previous: ChatActionState,
+  formData: FormData,
+): Promise<ChatActionState> {
+  const conversation = parseBusinessId(formData.get("conversation"));
+  if (conversation === null) return { status: "error" };
+  const context = await openAction(formData, pathOf);
+  if (context.status !== "ok") return context;
+  const result = await takeOverChat(context.accessToken, context.businessId, conversation);
+  if (result.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
+  if (result.status !== "ok") {
+    if (result.status === "refused") refresh();
+    return failed(result);
+  }
+  refresh();
+  return { status: "took_over" };
+}

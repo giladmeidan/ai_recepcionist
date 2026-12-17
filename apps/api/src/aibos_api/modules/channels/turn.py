@@ -29,6 +29,32 @@ THE ROUND. For the contact the job names, until nothing is left (at most `MAX_RO
 After `MAX_ROUNDS` turns in one job the job schedules itself again at once, so one
 chatty customer never keeps the worker from another business.
 
+THE PAUSE (T309, ADR-042), decided here and nowhere else: a WhatsApp chat is paused when
+it has a `handoffs` row (the model's, the contact-limit line's or the owner's take-over)
+and no `conversation_resumes` row. It is read under the contact's lock, after the
+open-turn wait, the quiet gap and the choice of the chat and BEFORE every guard below:
+the batch is taken as ONE silent closed turn with the code `paused` (no model call, no
+fixed line, no cap or contact line, no apology, no audit), whatever it holds. The
+handoff turn's own reply still goes out: that is the one time she tells the customer.
+A paused chat is never left for a new one because of its 40 turns (silent records do
+not end it, up to the log's own bound); it ends only when she has written nothing for
+24 hours (the chat choice below), or when the owner resumes it. The 24 hours are
+measured from the customer's last message: her silent `paused` records are events of
+the chat and each restarts them. After a resume the chat is over: a message the job has
+not claimed yet (it reads the pause under the contact's lock, after the resume) is
+answered by her in a NEW chat on the live version, and one claimed before it is already
+a silent record of the old chat. Nothing written during the pause is ever read by
+her.
+
+THE OWNER'S REPLIES (T309, ADR-042 decision 4): before each claim the job sends the
+contact's staff replies that have no outbound row yet (`_staff_round`), oldest first,
+each as one text, at most once (`outbox.send_staff_replies`). They are not hers: no
+protection count, no turn, no model. Nothing goes ahead of a reply in flight, so the
+job waits (like for a running turn) while any recent turn of the chat (not only the
+last: a silent `paused` record can follow a handoff turn that is still sending) has
+parts not all out (a reply goes between no two parts of hers), while an earlier staff
+reply may still be sending, and while the last turn runs.
+
 THE GUARDS, in the order they apply, each leaving a record:
 - the 24-hour window: a message older than the window (a 7-day retry) is not answered
   and no model is asked: it is TAKEN ONCE, listed in the `sources` of the turn that
@@ -96,13 +122,21 @@ from aibos_api.modules.channels.inbox import (
     typed_by_hand,
 )
 from aibos_api.modules.channels.jobs import RECOVER_AFTER_SECONDS, WhatsappTurnPayload
-from aibos_api.modules.channels.outbox import Destination, SendReport, send_outgoing
+from aibos_api.modules.channels.outbox import (
+    Destination,
+    SendReport,
+    send_outgoing,
+    send_staff_replies,
+    settle_staff_rows,
+    unsent_staff_replies,
+)
 from aibos_api.modules.channels.port import MessagingCapabilities, MessagingPort
 from aibos_api.modules.channels.protect import (
     BUDGET_EXHAUSTED,
     CONTACT_CODES,
     DUPLICATE,
     NOT_ANSWERED,
+    PAUSED,
     ContactCounts,
     Duplicate,
     ProtectionLimits,
@@ -140,9 +174,11 @@ from aibos_api.modules.receptionist.conversations import (
     ending_of,
     message_of,
 )
-from aibos_api.modules.receptionist.models import MAX_TURNS, TextPart
+from aibos_api.modules.receptionist.models import MAX_LOGGED_TURNS, MAX_TURNS, TextPart
+from aibos_api.modules.tools import handed_off_sql, record_code_handoff
 
 __all__ = [
+    "CONTACT_LIMIT_SUMMARY",
     "MAX_ROUNDS",
     "RECOVER_AFTER_SECONDS",
     "SOURCES_PER_TURN",
@@ -165,6 +201,12 @@ IDLE_SECONDS: Final = 24 * 3600.0
 # practice 60).
 MAX_ROUNDS: Final = 5
 SOURCES_PER_TURN: Final = 100
+# The summary of the handoff the contact-limit line writes (T309, Q4): fixed, from code,
+# never the customer's words or the model's. The owner words it (drafted here).
+CONTACT_LIMIT_SUMMARY: Final = (
+    "הלקוח הגיע למגבלת ההודעות האוטומטית, והמזכירה הפסיקה לענות בשיחה הזאת. "
+    "היא ממתינה לתשובה מהצוות."
+)
 # `RECOVER_AFTER_SECONDS` (`jobs.py`): a turn that ended less ago may still be sending.
 # A messaging adapter's own timeout must stay under it; the job's retry waits over it.
 _KEY_NAMESPACE: Final = uuid.UUID("7d2c1a5e-4b3f-4f0e-9a1c-2b6e5d8f9a10")
@@ -260,6 +302,11 @@ async def _rounds(
     checked: list[Destination],
 ) -> None:
     for _ in range(MAX_ROUNDS):
+        waited = await _staff_round(deps, business_id, payload, report)
+        if waited is not None:
+            report.deferred_seconds = waited.seconds
+            await deps.defer(waited.seconds)
+            return
         claim = await _claim(deps, business_id, payload)
         if claim is None:
             return
@@ -290,6 +337,134 @@ def _add(total: SendReport, more: SendReport) -> None:
     total.skipped += more.skipped
 
 
+# --- the owner's replies (T309) ----------------------------------------------------
+
+_PARTS_OUT = text(
+    "select m.delivery_status from public.channel_messages m "
+    "where m.business_id = :b and m.conversation_id = :c and m.turn = :turn "
+    "and m.direction = 'outbound'"
+)
+
+
+async def _reply_in_flight(
+    deps: TurnDeps,
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    rows: list[EventRow],
+) -> bool:
+    """Whether a turn of the chat ended a moment ago with parts still to go out (or one
+    being sent): another process of this contact is between its parts, and an owner's
+    text must not land between them. Every recent turn is looked at, newest first, not
+    only the last: a silent `paused` record (nothing to send) can follow a handoff turn
+    that is still sending. A turn older than `RECOVER_AFTER_SECONDS` is `recover`'s
+    (already tried at the start of the job), and so is every turn before it; a part that
+    failed or may have gone out ends that reply: nothing more of it is sent. A chat with
+    no event (the claim made it and stopped) has nothing in flight."""
+    if not rows:
+        return False
+    for turn in sorted({r.turn for r in rows}, reverse=True):
+        ending = ending_of(rows, turn)
+        if ending is None:
+            continue  # still running: `settle_open_turn` decides that, not this
+        if ending.age_seconds >= RECOVER_AFTER_SECONDS:
+            return False  # and every earlier turn ended even longer ago
+        outgoing, _ = _outgoing(
+            ending,
+            turn,
+            deps.messaging.capabilities,
+            _chat_texts(rows),
+            deps.limits.reply_max_parts,
+            cap_told=await cap_line_told(
+                session, business_id, conversation_id, deps.limits.day_seconds, turn
+            ),
+        )
+        states = [
+            r.delivery_status
+            for r in await session.execute(
+                _PARTS_OUT, {"b": business_id, "c": conversation_id, "turn": turn}
+            )
+        ]
+        if any(s in ("failed", "unknown") for s in states):
+            continue
+        if len(states) < len(outgoing) or "pending" in states:
+            return True
+    return False
+
+
+async def _staff_round(
+    deps: TurnDeps,
+    business_id: uuid.UUID,
+    payload: WhatsappTurnPayload,
+    report: TurnReport,
+) -> _Wait | None:
+    """Send the contact's unsent staff replies (nothing, when there are none). A `_Wait`
+    when one must go after something still in flight; the job schedules itself again."""
+    async with deps.side() as session:
+        await session.execute(
+            text(
+                "select pg_advisory_xact_lock(hashtext('channels.contact'), "
+                "hashtext(:c))"
+            ),
+            {"c": str(payload.contact_id)},
+        )
+        unsent = await unsent_staff_replies(session, business_id, payload.contact_id)
+        in_flight = await settle_staff_rows(
+            session, business_id, payload.contact_id, RECOVER_AFTER_SECONDS
+        )
+        if not unsent:
+            return None
+        row = (
+            await session.execute(
+                _LOAD,
+                {
+                    "b": business_id,
+                    "contact": payload.contact_id,
+                    "connection": payload.connection_id,
+                },
+            )
+        ).first()
+        if row is None or row.status != "active":
+            return None
+        chat = await latest_contact_chat(
+            session, business_id, payload.contact_id, CHANNEL
+        )
+        if in_flight or (
+            chat is not None
+            and (
+                await settle_open_turn(session, business_id, chat.conversation_id)
+                or await _reply_in_flight(
+                    deps,
+                    session,
+                    business_id,
+                    chat.conversation_id,
+                    await read_events(session, business_id, chat.conversation_id),
+                )
+            )
+        ):
+            return _Wait(deps.poll_seconds)
+    destination = Destination(
+        business_id=business_id,
+        connection_id=payload.connection_id,
+        contact_id=payload.contact_id,
+        conversation_id=unsent[0].conversation_id,
+        turn=0,
+        account_id=row.provider_account_id,
+        to=row.provider_user_id,
+    )
+    _add(
+        report.sent,
+        await send_staff_replies(
+            deps.side,
+            deps.messaging,
+            destination,
+            unsent,
+            window_hours=deps.messaging.capabilities.window_hours,
+        ),
+    )
+    return None
+
+
 # --- the claim ---------------------------------------------------------------------
 
 _LOAD = text(
@@ -317,9 +492,11 @@ _SPENT = text(
 # or a stop that carries its line) and have no outbound row yet: another worker is
 # between the ending and the send, so `read_contact_counts` reserves a reply's most
 # parts for each (S1: two jobs of one contact cannot both pass the parts limit).
+# A staff reply (T309: an outbound row with no turn) is a person's, not a part or a
+# reply of hers: it counts toward none of the limits.
 _OUTBOUND = (
     "m.business_id = :b and m.contact_id = :c and m.direction = 'outbound' "
-    "and m.delivery_status <> 'failed' "
+    "and m.turn is not null and m.delivery_status <> 'failed' "
     "and m.received_at > now() - make_interval(secs => :day)"
 )
 _COUNTS = text(
@@ -380,7 +557,7 @@ _LAST_REPLIES = text(
     "and e.conversation_id = m.conversation_id and e.turn = m.turn "
     "and e.kind = 'customer_message' "
     "where m.business_id = :b and m.contact_id = :c and m.direction = 'outbound' "
-    "and m.delivery_status in ('sent', 'delivered', 'read') "
+    "and m.turn is not null and m.delivery_status in ('sent', 'delivered', 'read') "
     "and m.received_at > now() - make_interval(secs => :dup) "
     "and not exists (select 1 from public.conversation_events x "
     "where x.business_id = m.business_id and x.conversation_id = m.conversation_id "
@@ -413,6 +590,26 @@ _CAP_TOLD = text(
 )
 
 
+# Whether the chat has a handoff, and whether the owner gave it back (T309, ADR-042).
+_PAUSE = text(
+    f"select {handed_off_sql(':b', ':c')} as handed, "
+    "exists (select 1 from public.conversation_resumes r where r.business_id = :b "
+    "and r.conversation_id = :c) as resumed"
+)
+
+
+async def _pause_state(
+    session: AsyncSession, business_id: uuid.UUID, conversation_id: uuid.UUID
+) -> tuple[bool, bool]:
+    """(paused, resumed) of one chat: paused is a handoff and no resume. Under the
+    contact's lock, which a resume takes too, so a message is taken silently before the
+    resume or answered after it, never lost or taken twice."""
+    row = (
+        await session.execute(_PAUSE, {"b": business_id, "c": conversation_id})
+    ).one()
+    return bool(row.handed) and not row.resumed, bool(row.resumed)
+
+
 async def cap_line_told(
     session: AsyncSession,
     business_id: uuid.UUID,
@@ -441,11 +638,17 @@ def window_open(now: datetime, sent_at: datetime) -> bool:
     return now - sent_at <= WINDOW
 
 
-def chat_reusable(chat: ContactChat | None) -> bool:
-    """The contact's last chat goes on unless it is idle over 24 hours or full."""
+def chat_reusable(
+    chat: ContactChat | None, *, paused: bool = False, resumed: bool = False
+) -> bool:
+    """The contact's last chat goes on unless it is idle over 24 hours or full. A chat
+    the owner gave back (`resumed`) is over: her next message starts a new one on the
+    version live then. A PAUSED chat is never full (its silent records do not end it,
+    T309) and ends only by the 24 hours (Q3)."""
     return (
         chat is not None
-        and chat.turns < MAX_TURNS
+        and not resumed
+        and (paused or chat.turns < MAX_TURNS)
         and chat.idle_seconds <= IDLE_SECONDS
     )
 
@@ -544,7 +747,7 @@ async def read_contact_counts(
                 "stopped": list(CONTACT_CODES),
                 "uncounted": list(NOT_ANSWERED),
                 "recover": RECOVER_AFTER_SECONDS,
-                "silent": ["interrupted", DUPLICATE],
+                "silent": ["interrupted", DUPLICATE, PAUSED],
                 "notified": [BUDGET_EXHAUSTED, *CONTACT_CODES],
             },
         )
@@ -662,7 +865,14 @@ async def _claim(
         )
 
         rows: list[EventRow] = []
-        if chat is not None and chat_reusable(chat):
+        paused = resumed = False
+        if chat is not None:
+            paused, resumed = await _pause_state(
+                session, business_id, chat.conversation_id
+            )
+        reusable = chat_reusable(chat, paused=paused, resumed=resumed)
+        held = paused and reusable  # a paused chat idle for a day is over (Q3)
+        if chat is not None and reusable:
             conversation = chat.conversation_id
             rows = await read_events(session, business_id, conversation)
         else:
@@ -696,6 +906,7 @@ async def _claim(
             ending: dict[str, object],
             *,
             silent: bool = False,
+            max_turns: int = MAX_TURNS,
         ) -> _Claim | None:
             inbound = Inbound(
                 conversation_id=conversation,
@@ -706,12 +917,31 @@ async def _claim(
                 sources=sources,
             )
             begun = await write_closed_turn(
-                session, business_id, conversation, inbound, kind, ending
+                session,
+                business_id,
+                conversation,
+                inbound,
+                kind,
+                ending,
+                max_turns=max_turns,
             )
             if begun is None:
                 return None
             return _Claim(_with_turn(destination, begun.turn), None, None, silent)
 
+        if held:
+            # The chat is paused (T309): ALL these messages, the late ones too, are
+            # taken as one silent record. Before the window skip and every limit, so
+            # nothing is said, counted against her or audited. Never a new chat for
+            # its 40 turns: only the log's own bound ends the records.
+            return await closed(
+                folded.text
+                or (texts.NON_TEXT_MARKER if batch else texts.WINDOW_CLOSED_MARKER),
+                "turn_failed",
+                {"code": PAUSED},
+                silent=True,
+                max_turns=MAX_LOGGED_TURNS,
+            )
         if not batch:
             # Only messages past the window: a record that they were taken, no answer.
             if late:
@@ -751,12 +981,29 @@ async def _claim(
             await _audit_limit(
                 session, business_id, payload.contact_id, decision.code, counts
             )
-            return await closed(
+            stopped = await closed(
                 folded.text or texts.NON_TEXT_MARKER,
                 "turn_failed",
                 {"code": decision.code, "notify": decision.notify},
                 silent=not decision.notify,
             )
+            if (
+                stopped is not None
+                and decision.notify
+                and decision.code in CONTACT_CODES
+            ):
+                # The line that tells her goes out once per roll, and a person is asked
+                # in the same transaction (T309, Q4): the chat is paused from here, so
+                # the owner can answer. Not for the business's own cap, and never for a
+                # chat that is paused already (it never reaches a limit: `held`).
+                await record_code_handoff(
+                    session,
+                    business_id,
+                    conversation,
+                    reason="contact_limit",
+                    summary=CONTACT_LIMIT_SUMMARY,
+                )
+            return stopped
         if isinstance(decision, Duplicate):
             await _audit_limit(
                 session, business_id, payload.contact_id, decision.code, counts
@@ -1049,6 +1296,8 @@ def _outgoing(
         return render_reply([TextPart(text=line)], turn, caps, language), None
     if code == "duplicate":
         return [], None  # the same words again: no answer, on purpose
+    if code == PAUSED:
+        return [], None  # a person has the chat (T309): never a line, never an apology
     if code in CONTACT_CODES:
         # One polite line per roll (`notify`), then silence.
         if not ending.payload.get("notify", False):
