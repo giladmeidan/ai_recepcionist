@@ -84,7 +84,7 @@ Blocking by a typed phone number, or a contact that never wrote; a reputation ac
 - Read first: plan §2–§4 and O4; T309's and T320's briefs and build logs; ADR-019, 020, 022, 031 (3, 4), 032 (3, 6), 042; the docstrings of `channels/{webhook,inbox,turn,chat_state,staff}.py`; `.claude/skills/db-migration/SKILL.md`, `.claude/rules/database.md`; `docs/process/gotchas.md`; `docs/design/README.md` ("שיחות as built"; no screen file covers blocking), `docs/design/screens/Calls.dc.html`, `docs/design-system.md`.
 
 ### Owner approval
-Needed: tagged `schema` and `security`; Q1 changes the agreed S3 wording and Q2–Q4 set policy · Given on: —
+Needed: tagged `schema` and `security`; Q1 changes the agreed S3 wording and Q2–Q4 set policy · Given on: 2026-12-17 (relayed by the orchestrator): approved as written with every recommendation (Q1 WhatsApp chats only, the playground keeps any member; Q2 only under "חסומים"; Q3–Q6 as recommended), every Hebrew draft as written, the trigger deviation (column grant + policy, ADR-043) accepted, the additive edits to `core/errors.py` and `messages/{he,en}.json` accepted (T051 also edits the messages files; the orchestrator merges both sides).
 
 ---
 
