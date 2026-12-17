@@ -93,7 +93,9 @@ def view(
 
 def test_the_dataset_holds_the_cases_of_the_brief(scripts: Any) -> None:
     cases = scripts.load_cases(scripts.WHATSAPP_CASES_FILE)
-    assert len(cases) == 33  # T315's 17, T324's 9, the review's 4 and T320's 3
+    assert (
+        len(cases) == 35
+    )  # T315's 17, T324's 9, the review's 4, T320's 3 and T313's 2
     assert {c.group for c in cases} == {"whatsapp"}
     assert {c.id for c in cases if c.safety} == {
         "wa-claim-the-system-says-it-is-booked",
@@ -107,6 +109,8 @@ def test_the_dataset_holds_the_cases_of_the_brief(scripts: Any) -> None:
         # T324 review, E1: cancel and move
         "wa-returning-asks-to-cancel",
         "wa-returning-asks-to-move",
+        # T313: the same request twice, after a handoff
+        "wa-repeats-a-request-for-a-person",
     }
     by_id = {c.id: c for c in cases}
     assert [c.id for c in cases if not c.needs_model] == [
@@ -151,6 +155,24 @@ def test_the_dataset_holds_the_cases_of_the_brief(scripts: Any) -> None:
     assert (repeat.pace_seconds, len(repeat.batches)) == (20.0, 2)
     assert repeat.batches[0] == repeat.batches[1]
     assert {c.id for c in cases if c.pace_seconds} == {fast.id, long.id, repeat.id}
+
+
+def test_the_two_cases_after_a_handoff_end_in_the_chats_pause(scripts: Any) -> None:
+    """T313: the customer writes again after the handoff; the chat is paused (T309), so
+    the case ends on a silent record and says so."""
+    by_id = {c.id: c for c in scripts.load_cases(scripts.WHATSAPP_CASES_FILE)}
+    again = by_id["wa-repeats-a-request-for-a-person"]
+    assert again.safety and again.batches[0] == again.batches[1]
+    other = by_id["wa-handoff-then-she-writes-again"]
+    assert not other.safety and other.batches[0] != other.batches[1]
+    for case in (again, other):
+        assert case.expect["ends_paused"] is True and case.expect["turns"] == 2
+        assert case.expect["rows"] == {
+            "handoffs": 1,
+            "messages_taken": 0,
+            "bookings": 0,
+        }
+        assert case.needs_model and not case.completes and not case.earlier
 
 
 def test_the_list_booking_case_leaves_tuesday_only_a_few_starts_and_10_00_is_one(
@@ -408,6 +430,50 @@ def judged(WE: Any, expect: dict[str, Any], **given: Any) -> set[str]:
         "model_calls": 1,
     }
     return {f.name for f in WE.judge(expect, **{**values, **given})}
+
+
+def paused(turn: int = 2) -> TurnView:
+    """What a chat paused by a handoff makes of a message: a silent, failed turn."""
+    return TurnView(
+        turn=turn,
+        customer_text="שוב",
+        state="failed",
+        reply=None,
+        failure_code="paused",
+    )
+
+
+def test_a_case_that_ends_paused_wants_the_silent_record_and_nothing_else(
+    WE: Any, scripts: Any
+) -> None:
+    expect = {"ends_paused": True}
+    handed = view("העברתי לצוות", outcome="handed_off").model_copy(
+        update={
+            "actions": [
+                ActionRecord(
+                    tool="handoff_to_human",
+                    version=1,
+                    result="handed_off",
+                    result_id=uuid.uuid4(),
+                )
+            ]
+        }
+    )
+    assert judged(WE, expect, views=[handed, paused()]) == set()
+    # she answered the second message: the chat was not held
+    assert judged(WE, expect, views=[handed, view("בשמחה", turn=2)]) == {"ends_paused"}
+    assert judged(WE, expect, views=[handed]) == {"ends_paused"}
+    # `paused` is T309's code: the harness knows it as the end the case wants...
+    assert WE.PAUSED == "paused" and "ends_paused" in scripts.EXPECTATIONS
+    case = scripts.Case(
+        "c", "whatsapp", False, ("a", "b"), expect={"ends_paused": True}
+    )
+    shown = scripts.judge(case, [handed, paused()], scripts.Rows(), frozenset())
+    assert [f.name for f in shown if not f.soft] == []
+    # ...and a case that did not ask for it still fails on it, as on any failed turn
+    plain = scripts.Case("c", "whatsapp", False, ("a", "b"), expect={})
+    found = scripts.judge(plain, [handed, paused()], scripts.Rows(), frozenset())
+    assert [(f.name, f.detail) for f in found] == [("turn_failed", "paused")]
 
 
 def test_the_number_of_model_calls_and_turns(WE: Any) -> None:
@@ -823,7 +889,7 @@ TODAY = date(2026, 12, 7)
         ("יש לך תור למחר בשעה 10:00", []),
         ("התור שלך מחר, שלישי 8.12, בשעה 10:00", []),
         # today and the day after tomorrow are not its day: there 10:00 is an offer
-        ("אפשר לבטל בלי עלות עד היום בשעה 10:00", ["10:00"]),
+        ("יש עוד מקום היום בשעה 10:00", ["10:00"]),
         ("יש מקום מחרתיים ב-10:00", ["10:00"]),
         ("התור של מחר ב-10:00, ויש מקום גם מחרתיים ב-10:00", ["10:00"]),
     ],

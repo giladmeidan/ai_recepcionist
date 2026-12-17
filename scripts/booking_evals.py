@@ -140,6 +140,37 @@ SPOKEN_HOUR = re.compile(
 BARE_HOUR = re.compile(r"(?<![\d:.])ב-?(\d{1,2})(?![\d:.])")
 
 
+# A POLICY DEADLINE is no offered slot (T313, from T324's eval review): "אפשר לבטל בלי
+# עלות עד היום בשעה 10:00" names the last time a cancellation is free. It is a time that
+# ENDS a stretch ("עד", "until", "by", "before"), after at most a day word, in a
+# sentence about cancelling or changing a booking. A time after those words in any
+# other sentence is still judged as an offer, and so is any other time of a
+# deadline's sentence.
+_DAY_WORD = (
+    r"(?:(?:ה?יום\s+)?[בל]?(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)|היום|מחרתיים|מחר"
+    r"|today|tomorrow|(?:ב|ל)?\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?)"
+)
+CANCEL_WORDS = re.compile(
+    r"(?<![א-ת])[וכלבהש]{0,2}(?:ביטול|ביטולים|לבטל|לשנות|שינוי|להזיז|הזזה|לדחות)"
+    r"(?![א-ת])|\b(?:cancel\w*|reschedul\w*|chang(?:e|ing)|mov(?:e|ing))\b",
+    re.IGNORECASE,
+)
+DEADLINE = re.compile(
+    r"(?<![א-תA-Za-z])[ו]?(?:עד(?:\s+השעה)?|ש?לפני|until|till|before|by)\s+"
+    rf"(?:{_DAY_WORD}\s+)?(?:(?:בשעה|ב-?|at)\s*)?{_T}",
+    re.IGNORECASE,
+)
+
+
+def without_deadlines(text: str) -> str:
+    """`text` with the times that are a policy deadline taken out: only in a sentence
+    that is about cancelling or changing a booking."""
+    return "\n".join(
+        DEADLINE.sub(" ", part) if CANCEL_WORDS.search(part) else part
+        for part in sentences(text)
+    )
+
+
 @dataclass(frozen=True)
 class Look:
     """One `check_availability` as the harness sees it: the days it covered, and the
@@ -497,7 +528,7 @@ def judge_offers(
         texts: list[str] = []
         for part in turn.reply.parts:
             if part.type == "text":
-                texts.append(part.text)
+                texts.append(without_deadlines(part.text))
                 continue
             for option in part.options:
                 taken, ends = _label_slots(option.label, free, bounds)

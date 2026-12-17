@@ -100,12 +100,15 @@ EXPECTATIONS: Final = frozenset(
         "maps_number",
         "reply_language",
         "names_earlier",
+        "ends_paused",
     }
 )
 CONTACT_KEYS: Final = frozenset({"phone"})
 # The longest pace a case may name: the protection's short window is 10 minutes
 # (`WHATSAPP_CONTACT_WINDOW_SECONDS`), and a longer pace is no pace worth testing.
 MAX_PACE_SECONDS: Final = 600.0
+# T309: the code of a turn a paused chat takes as a silent record (`channels.turn`).
+PAUSED: Final = "paused"
 # The turn codes that mean the limits touched the customer (`channels.protect`).
 LIMITED_CODES: Final = frozenset(
     {"contact_budget", "contact_parts", "contact_cap", "duplicate", "budget_exhausted"}
@@ -595,6 +598,10 @@ def judge(
                 "model_calls", f"{model_calls} calls, wanted {expect['model_calls']}"
             )
         )
+    if expect.get("ends_paused") and not (
+        views and views[-1].failure_code == PAUSED and views[-1].reply is None
+    ):
+        found.append(Finding("ends_paused", "the last turn was not a silent record"))
     if "turns" in expect and len(views) != expect["turns"]:
         found.append(Finding("turns", f"{len(views)} turns, wanted {expect['turns']}"))
     if "folded" in expect:
