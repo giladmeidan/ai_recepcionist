@@ -17,7 +17,8 @@ import { orUnavailable } from "../business/or-unavailable";
 
 // The Google Calendar card of "חיבורים" (T303, the design's Integrations card): what is connected (the account's
 // address and "יומן ראשי"), its status, what she can do with it and what is not supported, that each event carries
-// the service and the customer's name, and the last check. Four states: connected, needs reconnect ("חיבור מחדש"),
+// the service and the customer's name, with the customer's phone in its description (T328), and the last check.
+// Four states: connected, needs reconnect ("חיבור מחדש"),
 // not connected ("חיבור ל-Google") and not set up on this machine (no button). The notice a connect lands with is
 // at the top. The owner and an administrator have the buttons; an operator and a viewer read it.
 //

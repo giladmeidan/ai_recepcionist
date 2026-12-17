@@ -34,6 +34,8 @@ from enum import StrEnum
 from typing import Protocol
 
 __all__ = [
+    "MAX_DESCRIPTION_CHARS",
+    "MAX_SUMMARY_CHARS",
     "BusyInterval",
     "CalendarCapabilities",
     "CalendarCode",
@@ -46,6 +48,10 @@ __all__ = [
 
 _EVENT_ID = re.compile(r"[a-v0-9]{5,1024}")
 MAX_SUMMARY_CHARS = 200
+# The bound on an event's description (T328). A bound on the port's input, like the
+# summary's and the id's, not a behaviour threshold: the text is built by code (a label
+# and a phone, about 25 characters), so there is nothing for the owner to tune.
+MAX_DESCRIPTION_CHARS = 500
 
 
 class CalendarCode(StrEnum):
@@ -81,6 +87,7 @@ class CalendarEvent:
     start: datetime
     end: datetime
     summary: str
+    description: str = ""
 
 
 @dataclass(frozen=True)
@@ -111,9 +118,17 @@ class CalendarPort(Protocol):
         ...
 
     async def create_event(
-        self, *, event_id: str, start: datetime, end: datetime, summary: str
+        self,
+        *,
+        event_id: str,
+        start: datetime,
+        end: datetime,
+        summary: str,
+        description: str | None = None,
     ) -> CalendarEvent:
-        """Create one event. Raises `CalendarError`: `DUPLICATE_ID` when the id exists,
+        """Create one event. `description` is text the caller's code built (never model
+        text), at most `MAX_DESCRIPTION_CHARS`; none or empty sends no description.
+        Raises `CalendarError`: `DUPLICATE_ID` when the id exists,
         `SLOT_TAKEN` when an adapter that checks finds the time busy, `BAD_REQUEST`,
         `TIMEOUT` or `UNAVAILABLE` (the event may or may not exist)."""
         ...

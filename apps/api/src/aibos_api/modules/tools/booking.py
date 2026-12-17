@@ -122,6 +122,8 @@ from aibos_api.modules.tools.service import (
     schema_for_model,
     succeeded_count,
 )
+from aibos_api.modules.tools.texts import EVENT_PHONE_LINE_HE
+from aibos_api.modules.tools.validation import display_phone
 
 __all__ = [
     "CALENDAR_TOOLS",
@@ -489,6 +491,16 @@ async def _not_bookable(plan: _Plan) -> _Verdict:
     return _Verdict(code="slot_taken", slots=await _alternatives(plan))
 
 
+def event_description(phone: str) -> str | None:
+    """The description of a booking's calendar event (T328): the customer's phone as the
+    owner dials it, on one line, or none when there is no phone. `phone` is
+    `resolve_phone`'s (a verified contact's or one the customer wrote), never the
+    model's own. Only a fixed label and digits go in: Google renders HTML."""
+    if not phone:
+        return None
+    return EVENT_PHONE_LINE_HE.format(phone=display_phone(phone))
+
+
 async def _confirm(plan: _Plan, name: str) -> _Verdict:
     """Steps B of `create_booking`: the calendar, with no transaction open."""
     assert plan.start is not None and plan.end is not None
@@ -522,6 +534,7 @@ async def _confirm(plan: _Plan, name: str) -> _Verdict:
         return await _not_bookable(plan)
     # 3. The event, under the id made from the key.
     summary = (plan.service.name + _SUMMARY_SEPARATOR + name)[:200]
+    description = event_description(plan.phone)
     try:
         event = await _call(
             calendar.create_event(
@@ -529,6 +542,7 @@ async def _confirm(plan: _Plan, name: str) -> _Verdict:
                 start=plan.start,
                 end=plan.end,
                 summary=summary,
+                description=description,
             )
         )
     except CalendarError as error:

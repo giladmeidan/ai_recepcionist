@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from aibos_api.core.settings import Settings
 from aibos_api.modules.integrations.calendar_port import (
+    MAX_DESCRIPTION_CHARS,
     BusyInterval,
     CalendarCode,
     CalendarError,
@@ -126,6 +127,37 @@ async def test_fake_refuses_what_google_refuses() -> None:
             await fake.create_event(**kwargs)  # type: ignore[arg-type]
         assert caught.value.code is CalendarCode.BAD_REQUEST
     assert fake.events == {}
+
+
+async def test_fake_keeps_the_description_and_refuses_one_over_the_bound() -> None:
+    fake = FakeCalendar()
+    made = await fake.create_event(
+        event_id=EVENT, start=START, end=END, summary="a", description="טלפון: 050"
+    )
+    assert made.description == "טלפון: 050"
+    assert (await fake.get_event(EVENT)) == made
+    bare = await fake.create_event(
+        event_id=event_id_from_key("bare"), start=at(2), end=at(3), summary="a"
+    )
+    assert bare.description == ""  # no description is the empty one
+    exact = "x" * MAX_DESCRIPTION_CHARS
+    await fake.create_event(
+        event_id=event_id_from_key("exact"),
+        start=at(4),
+        end=at(5),
+        summary="a",
+        description=exact,
+    )
+    with pytest.raises(CalendarError) as caught:
+        await fake.create_event(
+            event_id=event_id_from_key("long"),
+            start=at(6),
+            end=at(7),
+            summary="a",
+            description=exact + "x",
+        )
+    assert caught.value.code is CalendarCode.BAD_REQUEST
+    assert len(fake.events) == 3  # the long one wrote nothing
 
 
 async def test_fake_a_scripted_failure_happens_once_and_writes_nothing() -> None:
@@ -415,6 +447,23 @@ async def test_a_demo_calendar_is_seeded_once_from_its_own_booking_rows(
         end=start + timedelta(minutes=30),
         summary="b",
     )
+
+
+async def test_following_calendar_forwards_the_description() -> None:
+    inner = DemoCalendar(lambda: START)
+
+    async def load() -> list[CalendarEvent]:
+        return []
+
+    start = START + timedelta(days=2)  # a day with none of the demo's busy times
+    await FollowingCalendar(inner, load).create_event(
+        event_id=EVENT,
+        start=start,
+        end=start + timedelta(minutes=30),
+        summary="a",
+        description="טלפון: 050-123-4567",
+    )
+    assert inner.events[EVENT].description == "טלפון: 050-123-4567"
 
 
 # --- the demo calendar that follows the booking rows (T315 review QA 10) ---

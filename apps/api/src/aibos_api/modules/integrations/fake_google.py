@@ -87,6 +87,7 @@ class FakeEvent:
     end: datetime
     summary: str
     time_zone: str
+    description: str = ""
 
 
 @dataclass
@@ -367,12 +368,14 @@ class FakeGoogle:
         if event_id in self.events:
             return _calendar_error(409, "duplicate")
         summary = body.get("summary")
+        description = body.get("description")
         event = FakeEvent(
             event_id,
             start.astimezone(UTC),
             end.astimezone(UTC),
             summary if isinstance(summary, str) else "",
             zone_name,
+            description if isinstance(description, str) else "",
         )
         self.events[event_id] = event
         return httpx.Response(200, json=_event_json(event))
@@ -491,7 +494,11 @@ def _rfc3339(moment: datetime, zone: ZoneInfo) -> str:
 
 def _event_json(event: FakeEvent) -> dict[str, Any]:
     zone = business_zone(event.time_zone)
+    shown: dict[str, Any] = (
+        {"description": event.description} if event.description else {}
+    )
     return {
+        **shown,
         "kind": "calendar#event",
         "id": event.event_id,
         "status": "confirmed",

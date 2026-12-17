@@ -1082,6 +1082,32 @@ async def test_a_chat_keeps_at_most_three_leads(world: World) -> None:
 # --- everything code refuses: a code, nothing written, no calendar asked ------------
 
 
+async def test_the_event_carries_the_customers_phone_in_local_form_and_the_title_stays(
+    world: World,
+) -> None:
+    """T328 criteria 1 and 2: the description is code-built from the phone the booking
+    row holds, written as the owner dials it; the model's number never reaches it."""
+    conversation = await world.conversation()
+    outcome = await world.book(conversation)
+    (event,) = world.calendar.events.values()
+    assert event.description == "טלפון: 050-123-4567"
+    assert event.summary == f"תספורת אישה · {NAME}"
+    assert "050-123-4567" not in outcome.content  # the model never reads it back
+    # A channel's verified number wins over what the model passed (`resolve_phone`).
+    other = await world.conversation()
+    context = world.context(other, contact_phone="+972521112233")
+    booked = await world.book(
+        other, start=at(TUESDAY, 14), phone="052-9999999", context=context
+    )
+    assert booked.outcome == "booked", booked.content
+    made = [e for e in world.calendar.events.values() if e is not event]
+    assert [e.description for e in made] == ["טלפון: 052-111-2233"]
+    stored = world.target.sql(
+        f"select phone from public.bookings where id = '{booked.result_id}'"
+    )
+    assert stored == ["+972521112233"]
+
+
 async def test_what_code_refuses_is_a_code_and_writes_no_booking_and_asks_no_calendar(
     world: World,
 ) -> None:
@@ -1104,6 +1130,11 @@ async def test_what_code_refuses_is_a_code_and_writes_no_booking_and_asks_no_cal
         ("service_not_bookable", {"service": EXTENSIONS}),
         ("phone_unverified", {"phone": "052-9999999"}),
         ("phone_missing", {"phone": None}),
+        ("phone_invalid", {"phone": "not a number"}),
+        (
+            "not_confirmed",
+            {"context": ctx(conversation, previous_reply="שלום, מה שלומך?")},
+        ),
         ("invalid_input", {"name": ""}),
         ("too_far", {"start": at(TUESDAY + timedelta(days=60), 10)}),
     ]
@@ -1118,7 +1149,7 @@ async def test_what_code_refuses_is_a_code_and_writes_no_booking_and_asks_no_cal
     assert (world.count("bookings"), len(world.calendar.events)) == (0, 0)
     assert world.target.sql(
         "select count(*) from public.tool_invocations where status = 'refused'"
-    ) == [str(len(cases) + 6 + 1)]
+    ) == [str(len(cases) + 8 + 1)]
     assert world.target.sql(
         "select count(*) from public.audit_events where action = 'booking.created'"
     ) == ["0"]
@@ -1261,7 +1292,16 @@ async def test_no_name_phone_or_note_is_in_the_audit_the_invocations_or_the_logs
     await world.lead(conversation)
     world.calendar.fail("get_event", CalendarCode.UNAVAILABLE)
     await world.book(conversation, start=at(TUESDAY, 14))  # a calendar failure
-    secrets = [NAME, "כהן", PHONE, PHONE_WRITTEN, "0501234567", NOTE, "צבע אחרי"]
+    secrets = [
+        NAME,
+        "כהן",
+        PHONE,
+        PHONE_WRITTEN,
+        "0501234567",
+        "050-123-4567",  # the form the calendar event shows (T328)
+        NOTE,
+        "צבע אחרי",
+    ]
     audit = " ".join(world.target.sql("select payload::text from public.audit_events"))
     invocations = " ".join(
         world.target.sql("select row_to_json(t)::text from public.tool_invocations t")

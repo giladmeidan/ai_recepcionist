@@ -14,6 +14,7 @@ import pytest
 from aibos_api.app import create_app
 from aibos_api.core.settings import Settings
 from aibos_api.modules.integrations.calendar_port import (
+    MAX_DESCRIPTION_CHARS,
     CalendarCode,
     CalendarError,
     event_id_from_key,
@@ -222,6 +223,75 @@ async def test_a_rate_limit_that_lasts_is_unavailable_within_one_calls_bound(
     bound = sum(BACKOFF_SECONDS) + JITTER_SECONDS * len(BACKOFF_SECONDS)
     assert sum(rig.slept) <= bound < CALENDAR_CALL_SECONDS
     assert EVENT not in rig.fake.events
+
+
+async def test_the_description_is_sent_when_there_is_one_and_read_back(
+    rig: Rig,
+) -> None:
+    calendar = rig.calendar()
+    start = local(2027, 6, 1, 10, 0)
+    made = await calendar.create_event(
+        event_id=EVENT,
+        start=start,
+        end=start + timedelta(hours=1),
+        summary="תספורת · דנה כהן",
+        description="טלפון: 050-123-4567",
+    )
+    (insert,) = rig.fake.inserts
+    assert insert["body"]["description"] == "טלפון: 050-123-4567"
+    assert insert["body"]["summary"] == "תספורת · דנה כהן"  # the title is unchanged
+    assert insert["query"] == {"sendUpdates": "none"}
+    assert "attendees" not in insert["body"]
+    assert made.description == "טלפון: 050-123-4567"
+    assert (await calendar.get_event(EVENT)) == made
+    assert rig.fake.problems == []
+
+
+async def test_a_description_at_the_bound_is_sent(rig: Rig) -> None:
+    start = local(2027, 6, 1, 10, 0)
+    made = await rig.calendar().create_event(
+        event_id=EVENT,
+        start=start,
+        end=start + timedelta(hours=1),
+        summary="x",
+        description="x" * MAX_DESCRIPTION_CHARS,
+    )
+    (insert,) = rig.fake.inserts
+    assert insert["body"]["description"] == "x" * MAX_DESCRIPTION_CHARS
+    assert made.description == "x" * MAX_DESCRIPTION_CHARS
+
+
+@pytest.mark.parametrize("description", [None, ""])
+async def test_no_description_is_no_key_never_an_empty_string(
+    rig: Rig, description: str | None
+) -> None:
+    start = local(2027, 6, 1, 10, 0)
+    made = await rig.calendar().create_event(
+        event_id=EVENT,
+        start=start,
+        end=start + timedelta(hours=1),
+        summary="x",
+        description=description,
+    )
+    (insert,) = rig.fake.inserts
+    assert "description" not in insert["body"]
+    assert made.description == ""
+
+
+async def test_a_description_over_the_bound_is_refused_before_any_request(
+    rig: Rig,
+) -> None:
+    start = local(2027, 6, 1, 10, 0)
+    with pytest.raises(CalendarError) as error:
+        await rig.calendar().create_event(
+            event_id=EVENT,
+            start=start,
+            end=start + timedelta(hours=1),
+            summary="x",
+            description="x" * (MAX_DESCRIPTION_CHARS + 1),
+        )
+    assert error.value.code is CalendarCode.BAD_REQUEST
+    assert rig.fake.calls == [] and rig.fake.inserts == []
 
 
 @pytest.mark.parametrize(

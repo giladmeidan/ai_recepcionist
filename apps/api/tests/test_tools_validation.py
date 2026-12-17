@@ -16,7 +16,8 @@ from aibos_api.modules.tools import (
     normalize_phone,
     phone_in_texts,
 )
-from aibos_api.modules.tools.validation import clean_text
+from aibos_api.modules.tools.booking import event_description
+from aibos_api.modules.tools.validation import clean_text, display_phone
 from pydantic import ValidationError
 
 # --- text ---------------------------------------------------------------------------
@@ -130,6 +131,27 @@ def test_a_phone_is_read_to_e164(written: str, e164: str) -> None:
 )
 def test_a_text_that_is_not_one_phone_is_refused(written: str) -> None:
     assert normalize_phone(written) is None
+
+
+@pytest.mark.parametrize(
+    ("e164", "shown"),
+    [
+        ("+972501234567", "050-123-4567"),  # a 9-digit national number: 0NN-NNN-NNNN
+        ("+972771234567", "077-123-4567"),
+        ("+97231234567", "03-123-4567"),  # an 8-digit one: 0N-NNN-NNNN
+        ("+972721234567", "072-123-4567"),
+        ("+14155550123", "+14155550123"),  # any other number, as stored
+        ("+442071234567", "+442071234567"),
+    ],
+)
+def test_a_phone_is_shown_as_the_owner_dials_it(e164: str, shown: str) -> None:
+    assert display_phone(e164) == shown
+
+
+def test_the_event_description_is_the_phone_line_or_none() -> None:
+    assert event_description("+972501234567") == "טלפון: 050-123-4567"
+    assert event_description("+14155550123") == "טלפון: +14155550123"
+    assert event_description("") is None
 
 
 def test_the_phone_must_be_in_the_customers_own_messages() -> None:
