@@ -118,3 +118,110 @@ export const reasonWord = (reason: string): (typeof HANDOFF_REASONS)[number] =>
   HANDOFF_REASONS.find((known) => known === reason) ?? "other";
 
 export type CountKey = keyof InboxRow["counts"];
+
+// ---- the details panel (T325) -----------------------------------------------------------------------------------
+// What the panel beside the chat reads out of the chat the API already returned: no call of its own.
+
+// The newest moment in the chat: her last turn or the team's last reply, else when it started.
+export function lastActivity(
+  detail: Pick<InboxDetail, "turns" | "staff_replies" | "started_at">,
+): string {
+  let latest = detail.started_at;
+  for (const at of [
+    ...detail.turns.map((turn) => turn.at),
+    ...detail.staff_replies.map((reply) => reply.created_at),
+  ]) {
+    if (Date.parse(at) > Date.parse(latest)) latest = at;
+  }
+  return latest;
+}
+
+const unique = (words: readonly string[]) => [
+  ...new Set(words.map((word) => word.trim()).filter((word) => word !== "")),
+];
+
+// The names the customer gave when she booked, left a message or a lead: only what she wrote, never a guess.
+export function namesGiven(
+  detail: Pick<InboxDetail, "bookings" | "messages_taken" | "leads">,
+): string[] {
+  return unique([
+    ...detail.bookings.map((booking) => booking.customer_name),
+    ...detail.messages_taken.map((taken) => taken.customer_name),
+    ...detail.leads.map((lead) => lead.customer_name),
+  ]);
+}
+
+// The services that came up: those she booked and those a lead names.
+export function servicesNamed(detail: Pick<InboxDetail, "bookings" | "leads">): string[] {
+  return unique([
+    ...detail.bookings.map((booking) => booking.service_name),
+    ...detail.leads.flatMap((lead) => (lead.service_name === null ? [] : [lead.service_name])),
+  ]);
+}
+
+// The customer's counts: the list's own when her row is on this page, else what this chat's detail holds (her bookings,
+// messages, leads and other chats are hers; the handoffs and the failures are this chat's).
+export function countsOf(
+  detail: Pick<
+    InboxDetail,
+    "contact_id" | "bookings" | "messages_taken" | "leads" | "handoffs" | "other_chats" | "turns"
+  >,
+  rows: readonly InboxRow[],
+): InboxRow["counts"] {
+  const row = rows.find((one) => one.contact_id === detail.contact_id);
+  if (row !== undefined) return row.counts;
+  return {
+    chats: Math.max(detail.other_chats.length, 1),
+    bookings: detail.bookings.length,
+    messages_taken: detail.messages_taken.length,
+    leads: detail.leads.length,
+    handoffs: detail.handoffs.length,
+    unanswered: 0,
+    failed_turns: detail.turns.filter(
+      (turn) => turn.state === "failed" && turn.failure_code !== "paused",
+    ).length,
+    refused_tools: 0,
+  };
+}
+
+// The newest handoff of the chat (the reason it waits), or none.
+export function latestHandoff<T extends { created_at: string }>(handoffs: readonly T[]): T | null {
+  let latest: T | null = null;
+  for (const handoff of handoffs) {
+    if (latest === null || Date.parse(handoff.created_at) >= Date.parse(latest.created_at)) {
+      latest = handoff;
+    }
+  }
+  return latest;
+}
+
+// What the person can do next with the chat, as a key of `Conversations.details.next`: the one control in the chat's
+// header says the same; a viewer is told only what is going on.
+export type NextStep =
+  | "answerThenResume"
+  | "windowClosedResume"
+  | "waitingForTeam"
+  | "canTakeOver"
+  | "receptionistAnswers"
+  | "resumed"
+  | "over";
+
+export function nextStep(
+  detail: Pick<InboxDetail, "paused" | "window_open" | "live" | "resumed">,
+  manage: boolean,
+): NextStep {
+  if (detail.paused) {
+    if (!manage) return "waitingForTeam";
+    return detail.window_open ? "answerThenResume" : "windowClosedResume";
+  }
+  if (detail.resumed) return "resumed";
+  if (!detail.live) return "over";
+  return manage && detail.window_open ? "canTakeOver" : "receptionistAnswers";
+}
+
+// The one control of the chat's header: give it back when paused, take it over when it may be, else none.
+export function headerControl(controls: Controls): "resume" | "takeOver" | null {
+  if (controls.resume) return "resume";
+  if (controls.takeOver) return "takeOver";
+  return null;
+}

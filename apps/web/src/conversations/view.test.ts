@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
+import type { InboxDetail, InboxRow } from "../api/conversations";
 import {
   controlsOf,
+  countsOf,
   deliveryTone,
   deliveryWord,
+  headerControl,
   kindWord,
+  lastActivity,
+  latestHandoff,
+  namesGiven,
+  nextStep,
   NON_TEXT_MARKER,
   reasonWord,
+  servicesNamed,
   timeline,
   whatSaid,
   WINDOW_CLOSED_MARKER,
@@ -134,5 +142,115 @@ describe("the address", () => {
     expect(chosenChat([{ conversation_id: "a" }, { conversation_id: "b" }], null)).toBe("a");
     expect(chosenChat([{ conversation_id: "a" }], "z")).toBe("z");
     expect(chosenChat([], null)).toBeNull();
+  });
+});
+
+// ---- T325: what the details panel and the chat's header read ---------------------------------------------------------
+describe("the details panel's readings (T325)", () => {
+  const base = {
+    contact_id: "c1",
+    started_at: "2026-12-17T10:00:00Z",
+    turns: [] as InboxDetail["turns"],
+    staff_replies: [] as InboxDetail["staff_replies"],
+    bookings: [] as InboxDetail["bookings"],
+    messages_taken: [] as InboxDetail["messages_taken"],
+    leads: [] as InboxDetail["leads"],
+    handoffs: [] as InboxDetail["handoffs"],
+    other_chats: [] as InboxDetail["other_chats"],
+  };
+  const booking = (name: string, service: string) =>
+    ({ customer_name: name, service_name: service }) as InboxDetail["bookings"][number];
+  const lead = (name: string, service: string | null) =>
+    ({ customer_name: name, service_name: service }) as InboxDetail["leads"][number];
+
+  it("the last activity is the newest turn or staff reply, else when the chat started", () => {
+    expect(lastActivity(base)).toBe("2026-12-17T10:00:00Z");
+    expect(
+      lastActivity({
+        ...base,
+        turns: [{ at: "2026-12-17T10:05:00Z" }] as InboxDetail["turns"],
+        staff_replies: [{ created_at: "2026-12-17T10:07:00Z" }] as InboxDetail["staff_replies"],
+      }),
+    ).toBe("2026-12-17T10:07:00Z");
+  });
+
+  it("names and services come only from what she gave, once each, never empty", () => {
+    const detail = {
+      ...base,
+      bookings: [booking("דנה", "צבע"), booking(" דנה ", "צבע")],
+      messages_taken: [{ customer_name: "" }] as InboxDetail["messages_taken"],
+      leads: [lead("דנה לוי", null), lead("דנה לוי", "תספורת")],
+    };
+    expect(namesGiven(detail)).toEqual(["דנה", "דנה לוי"]);
+    expect(servicesNamed(detail)).toEqual(["צבע", "תספורת"]);
+    expect(namesGiven(base)).toEqual([]);
+  });
+
+  it("the counts are the list row's when her row is on the page, else what the chat holds", () => {
+    const counts = {
+      chats: 4,
+      bookings: 2,
+      messages_taken: 0,
+      leads: 0,
+      handoffs: 1,
+      unanswered: 3,
+      failed_turns: 0,
+      refused_tools: 0,
+    };
+    expect(countsOf(base, [{ contact_id: "c1", counts } as InboxRow])).toBe(counts);
+    const fallback = countsOf(
+      {
+        ...base,
+        bookings: [booking("a", "b")],
+        turns: [
+          { state: "failed", failure_code: "model_timeout" },
+          { state: "failed", failure_code: "paused" },
+        ] as InboxDetail["turns"],
+      },
+      [{ contact_id: "other", counts } as InboxRow],
+    );
+    expect(fallback).toMatchObject({ chats: 1, bookings: 1, failed_turns: 1, unanswered: 0 });
+  });
+
+  it("the latest handoff is the newest by time", () => {
+    expect(latestHandoff([])).toBeNull();
+    expect(
+      latestHandoff([
+        { id: "a", created_at: "2026-12-17T10:05:00Z" },
+        { id: "b", created_at: "2026-12-17T10:09:00Z" },
+        { id: "c", created_at: "2026-12-17T10:01:00Z" },
+      ])?.id,
+    ).toBe("b");
+  });
+
+  it("the next step follows the chat's state and who reads it", () => {
+    const chat = { paused: false, window_open: true, live: true, resumed: false };
+    expect(nextStep({ ...chat, paused: true }, true)).toBe("answerThenResume");
+    expect(nextStep({ ...chat, paused: true, window_open: false }, true)).toBe(
+      "windowClosedResume",
+    );
+    expect(nextStep({ ...chat, paused: true }, false)).toBe("waitingForTeam");
+    expect(nextStep(chat, true)).toBe("canTakeOver");
+    expect(nextStep(chat, false)).toBe("receptionistAnswers");
+    expect(nextStep({ ...chat, window_open: false }, true)).toBe("receptionistAnswers");
+    expect(nextStep({ ...chat, resumed: true }, true)).toBe("resumed");
+    expect(nextStep({ ...chat, live: false }, true)).toBe("over");
+  });
+
+  it("the header has one control at most, the same as the controls allow", () => {
+    for (const paused of [true, false]) {
+      for (const window_open of [true, false]) {
+        for (const live of [true, false]) {
+          for (const manage of [true, false]) {
+            const controls = controlsOf({ paused, window_open, live }, manage);
+            const one = headerControl(controls);
+            if (controls.resume) expect(one).toBe("resume");
+            else if (controls.takeOver) expect(one).toBe("takeOver");
+            else expect(one).toBeNull();
+            expect(controls.resume && controls.takeOver).toBe(false);
+          }
+        }
+      }
+    }
   });
 });

@@ -2616,11 +2616,9 @@
   "Conversations": {
     "pageTitle": "Conversations – AI Business OS",
     "title": "Conversations",
-    "lead": "The customers who wrote on WhatsApp, and what happened in each chat. When the receptionist hands a chat to the team she stops answering it, and you answer the customer.",
     "loadError": "We couldn't load the conversations. You can try again.",
     "viewerOnly": "You can read the conversations. Only owners and administrators can answer customers.",
     "list": {
-      "title": "Customers",
       "label": "The customers",
       "filtersLabel": "Filter the list",
       "all": "All",
@@ -2633,7 +2631,10 @@
       "emptyTitle": "Nobody has written on WhatsApp yet",
       "emptyText": "When customers write to the business's number they will show up here. Test chats from “Try the receptionist” are not listed.",
       "emptyFilteredTitle": "No conversations of this kind",
-      "emptyFilteredText": "You can go back to all customers."
+      "emptyFilteredText": "You can go back to all customers.",
+      "search": "Search the conversations on this page",
+      "searchPlaceholder": "Search by number or message…",
+      "searchEmpty": "No conversation on this page matches the search."
     },
     "kind": {
       "audio": "Voice note",
@@ -2710,7 +2711,9 @@
       "counter": "{count}/{max}",
       "send": "Send to the customer",
       "sending": "Sending…",
-      "sent": "The message was saved and will be sent in a moment. Its delivery status shows in the conversation."
+      "sent": "The message was saved and will be sent in a moment. Its delivery status shows in the conversation.",
+      "placeholder": "Type a message…",
+      "takeOverFirst": "The receptionist is answering this conversation. To write to the customer yourself, press \"Take over\"."
     },
     "resume": {
       "button": "Give the conversation back to the receptionist",
@@ -2737,8 +2740,6 @@
       "error": "Something went wrong and the action wasn't completed. You can try again."
     },
     "outcomeCard": {
-      "title": "What happened",
-      "handoffs": "Handoff to the team",
       "reason": {
         "customer_requested": "The customer asked for a person",
         "complaint": "A complaint",
@@ -2756,6 +2757,45 @@
       "version": "Version",
       "versionValue": "Version {version}",
       "cost": "Model cost of the conversation"
+    },
+    "chatHeader": {
+      "lastActivity": "Last activity {time}"
+    },
+    "details": {
+      "title": "Conversation details",
+      "close": "Close",
+      "none": "Choose a conversation from the list to see its details.",
+      "status": "Conversation status",
+      "interventionTitle": "Needs you",
+      "interventionText": "The receptionist handed this conversation to the team and is waiting for your answer.",
+      "receptionistActive": "The receptionist is answering this conversation",
+      "receptionistIdle": "The receptionist is not active in this conversation",
+      "reason": "Why it was handed over",
+      "nextTitle": "Next step",
+      "next": {
+        "answerThenResume": "Answer the customer, then give the conversation back to the receptionist.",
+        "windowClosedResume": "The 24-hour window has closed and you cannot write to the customer. You can give the conversation back to the receptionist.",
+        "waitingForTeam": "The conversation is waiting for an owner or an administrator to answer.",
+        "canTakeOver": "The receptionist is answering. You can take over the conversation and answer yourself.",
+        "receptionistAnswers": "The receptionist is answering the customer.",
+        "resumed": "The conversation was given back to the receptionist. The customer's next message starts a new conversation.",
+        "over": "The conversation has ended. The customer's next message starts a new conversation."
+      },
+      "customer": "Customer",
+      "phone": "Phone",
+      "names": "Name given",
+      "noNames": "The customer did not give a name.",
+      "activity": "Activity",
+      "lastActivity": "Last activity",
+      "noActivity": "Nothing out of the ordinary",
+      "bookings": "Appointments",
+      "noBookings": "No appointments",
+      "context": "Business context",
+      "services": "Services mentioned",
+      "noServices": "No particular service came up",
+      "handoffs": "Handoff history",
+      "cost": "Cost",
+      "started": "Conversation started"
     }
   }
 }

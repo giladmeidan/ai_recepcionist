@@ -110,6 +110,7 @@ builds on it.
 |---|---|---|---|---|---|---|
 | [T318](T318-whatsapp-phone.md) | Connect the WhatsApp test number and chat from your own phone through a tunnel; the booking lands in Google Calendar | full | `security` `ui` `owner` `schema` | T315, T303, the owner's Meta app (exists, 2026-12-11) | `supabase/migrations`, `apps/api` (channels, snapshots), `apps/workers`, `apps/web`, `packages/api-contracts`, `docs/runbooks`, `scripts`, `Makefile`, `tests` (incl. e2e) | planned (owner approved 2026-12-17) |
 | T313 | Judge it and run the MVP demo: `--set all` against the marks (booking ≥ 98%), the screen and security reviews, `docs/runbooks/demo-phase-3.md`, a booking from your phone (was T311 marks, T312, T313) | full | `ai` `security` `owner` | all | `packages/eval-datasets`, `scripts`, `Makefile`, `docs/runbooks`, `apps/web`, `tasks/evidence` | todo |
+| [T325](T325-conversations-workspace.md) | "שיחות" as a three-panel workspace after the owner's plan and picture: the customers, "פרטי שיחה" (status, why it waits, next step, customer, activity, appointments, context, handoffs, cost) and the chat, the widest, with ONE control in its header and the box across it; no attachment; a dialog for the details below 1360 px | fast | `ui` | T309 | web, messages, design docs | in progress |
 
 Order: T301 beside T307 → T315 → T303 → T306 → T309, one migration at a time; T318 beside any of them once T303 and
 T315 are merged and the Meta app exists; T313 last. Added 2026-12-14 (owner, [WhatsApp protection plan](../docs/plan/whatsapp-protection-plan.md)):
