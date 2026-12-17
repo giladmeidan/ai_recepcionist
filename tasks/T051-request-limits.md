@@ -113,6 +113,31 @@ Needed: yes (`security`; Q1–Q5) · Given on: 2026-12-17, via the orchestrator:
 
 ## Build log — written by `builder`
 
+**Steps 1-3 (first builder; steps 4-6 are the second builder's).** Commits `T051 step 1/2/3` on the branch.
+- Step 1: codes `request_too_large`, `rate_limited`, `business_limit_reached`; eight bounded settings (in `.env.example`);
+  `cap_details` in `core/errors.py` (50 items + the `too_many_errors` marker, texts cut to 200); `core/body_limit.py`, a pure ASGI
+  middleware added before `RequestContextMiddleware` so a 413 has the request id. A declared length over the cap is refused with
+  no byte pulled; a chunked body is counted as pulled and the one that crosses is answered at once (the app is then handed
+  `http.disconnect` and what it says after is dropped). `Connection: close` on the 413. `EXEMPT` = the upload and the webhook, matched
+  on method and the whole path template.
+- Step 2: `core/rate_limit.py` (`SlidingWindow`, `RequestLimits`, injected clock = `app.state.clock`), `identity/limits.py`
+  (`brain_write_limit`, `publish_limit`), declared as ROUTE dependencies so they run after sign-in and before the user transaction.
+  `brain_router` carries it for every route; in `router` of proposals, bulk-approve, approve, reject, link AND the six per-kind
+  `approve/{kind}` routes (deviation: the brief says four; the edited approvals write the Brain, so I counted them). Added 429 to the
+  routes' `responses` (`RATE_LIMIT_RESPONSES`).
+- Step 3: `businesses.require_room_for_one_more` (advisory lock per user, `count(*)` where `created_by = auth.uid()`), called by the
+  route before `create_business`, which is unchanged (scripts and tests call it directly, so the cap is not inside it).
+- Environment: uv in this sandbox is 0.11, the repo pins 0.12.16; I ran `pip install uv==0.12.16` into a scratch venv outside the repo. No Docker.
+- Ran: `ruff format --check`, `ruff check`, `mypy` (all PY_PATHS), `lint-imports` (26 kept, 0 broken): clean. `pytest apps/api`: 5108 passed,
+  1 failed (`llm/test_llm_guards.py::test_the_guard_fires_even_when_the_sdk_wraps_the_error`: the sandbox's proxy blocks `example.invalid`;
+  not my change). `apps/workers` has 2 timing failures in `test_worker_process.py` (11.7 s against an 8+3 s bound) on this machine; not run again after.
+  eslint/prettier/vitest not run (no web change yet). Integration tests written and only collected: `tests/integration/test_request_limits.py`
+  (rest group) and `test_business_cap.py` (rest group), not run (no stack): the first CI run is their first run.
+- Left for steps 4-6: web (`errorLimit`, `REFUSAL_OF`), sources (1) and (2), `make contracts` (the committed contracts are stale until then, so
+  `make contract-check` will fail on this branch), docs/rules/gotchas, `tests/integration/test_sources_routes.py` 1 MB upload, e2e.
+- Open: the test for "a 1 MB TXT upload (201)" and "webhook a signed 1 MB body" (criterion 2) is not written yet; the exemption itself is
+  unit-tested over raw ASGI at 3 x the cap.
+
 ---
 
 ## Review — one round

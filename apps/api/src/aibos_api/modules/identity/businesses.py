@@ -192,6 +192,42 @@ def _view(row: Any) -> BusinessView:
     )
 
 
+async def require_room_for_one_more(
+    session: AsyncSession, user: UserContext, most: int
+) -> None:
+    """T051: one account creates at most `most` businesses (409
+    `business_limit_reached`, nothing written). Called first by `POST /v1/businesses`,
+    in its transaction.
+
+    An advisory lock for the user comes first and is held until the transaction ends, so
+    the count and the insert that follows it are one step: two creates at once with one
+    place left give one 201 and one 409. The count is in the caller's own Row-Level
+    Security (no definer function, no service role): the businesses THEY created
+    (`created_by`), never the ones they are only a member of, and there is no delete
+    path, so every business ever created counts."""
+    await session.execute(
+        text(
+            "select pg_advisory_xact_lock(hashtext('identity.businesses'), "
+            "hashtext(:user_id))"
+        ),
+        {"user_id": str(user.user_id)},
+    )
+    created = (
+        await session.execute(
+            text(
+                "select count(*) from public.businesses "
+                "where created_by = (select auth.uid())"
+            )
+        )
+    ).scalar_one()
+    if created >= most:
+        raise AppError(
+            ErrorCode.BUSINESS_LIMIT_REACHED,
+            409,
+            "This account has reached the most businesses it can create.",
+        )
+
+
 async def create_business(
     session: AsyncSession, user: UserContext, data: CreateBusinessRequest
 ) -> BusinessView:

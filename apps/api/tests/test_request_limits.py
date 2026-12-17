@@ -5,6 +5,7 @@ import json
 from collections.abc import Callable, Iterator, MutableMapping
 from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -14,6 +15,7 @@ from aibos_api.core.body_limit import EXEMPT, BodyLimitMiddleware, is_exempt
 from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.core.rate_limit import SlidingWindow
 from aibos_api.core.settings import ENV_FILE, Settings
+from aibos_api.modules.identity.businesses import require_room_for_one_more
 from aibos_api.modules.identity.limits import brain_write_limit, publish_limit
 from aibos_api.modules.identity.service import UserContext, get_current_user
 from fastapi import FastAPI, Request
@@ -505,3 +507,53 @@ def test_rate_route_table_limits_every_write_of_the_brain_and_no_read(
         p.startswith((f"{prefix}/brain/", f"{prefix}/proposals/"))
         for _, p in brain_writes
     )
+
+
+# --- the business cap (step 3) --------------------------------------------------------
+
+
+class CountingSession:
+    """Answers the count of what the caller created; records each statement."""
+
+    def __init__(self, created: int) -> None:
+        self.created = created
+        self.statements: list[tuple[str, dict[str, Any]]] = []
+
+    async def execute(
+        self, statement: Any, params: dict[str, Any] | None = None
+    ) -> Any:
+        self.statements.append((str(statement).lower(), dict(params or {})))
+        return SimpleNamespace(scalar_one=lambda: self.created)
+
+
+@pytest.mark.anyio
+async def test_cap_takes_the_users_lock_then_counts_what_they_created() -> None:
+    user = UserContext(user_id=UUID(USER_A))
+    session = CountingSession(created=9)
+    await require_room_for_one_more(session, user, 10)  # type: ignore[arg-type]
+    lock, count = session.statements
+    assert "pg_advisory_xact_lock" in lock[0] and lock[1] == {"user_id": USER_A}
+    # The caller's own rows, by creator: membership of another's is not counted.
+    assert "from public.businesses" in count[0]
+    assert "created_by = (select auth.uid())" in count[0]
+    assert "business_members" not in count[0]
+
+
+@pytest.mark.anyio
+async def test_cap_at_the_limit_is_409_business_limit_reached() -> None:
+    user = UserContext(user_id=UUID(USER_A))
+    for most, created, refused in (
+        (10, 10, True),
+        (10, 11, True),
+        (10, 9, False),
+        (2, 2, True),
+        (2, 1, False),
+    ):
+        session = CountingSession(created)
+        if refused:
+            with pytest.raises(AppError) as caught:
+                await require_room_for_one_more(session, user, most)  # type: ignore[arg-type]
+            assert caught.value.status_code == 409
+            assert caught.value.code == ErrorCode.BUSINESS_LIMIT_REACHED
+        else:
+            await require_room_for_one_more(session, user, most)  # type: ignore[arg-type]
