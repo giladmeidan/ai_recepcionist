@@ -107,12 +107,23 @@ async def test_a_typing_call_that_fails_does_not_change_her_reply(
     assert chat.outbound()[0].startswith("1.1:sent:")
 
 
-async def test_the_port_s_own_scripted_refusal_is_the_same(chat: Chat) -> None:
-    chat.port.fail_next(MessagingCode.UNKNOWN)  # the first call is the typing one
+async def test_the_ports_own_typing_failure_is_the_same(chat: Chat) -> None:
+    chat.port.fail_typing_next(MessagingCode.UNKNOWN)
     chat.inbound("שלום")
     chat.model.queue.append(said("שלום לך"))
     await chat.run()
     assert chat.bodies() == ["שלום לך"] and chat.port.typing == []
+
+
+async def test_a_scripted_send_failure_is_still_the_sends_not_the_typing_calls(
+    chat: Chat,
+) -> None:
+    chat.port.fail_next(MessagingCode.REFUSED)
+    chat.inbound("שלום")
+    chat.model.queue.append(said("שלום לך"))
+    await chat.run()
+    assert len(chat.port.typing) == 1 and chat.port.sent == []
+    assert chat.outbound() == ["1.1:failed:"]
 
 
 # --- criterion 3 --------------------------------------------------------------------

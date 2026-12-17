@@ -789,3 +789,9 @@ async def test_a_typing_call_has_its_own_timeout() -> None:
     with pytest.raises(MessagingError):
         await port.show_typing(NUMBER, WAMID)
     assert asyncio.get_running_loop().time() - started < 2.0
+
+
+async def test_a_text_that_mentions_status_is_still_a_send_not_a_typing_call() -> None:
+    graph, port = world()
+    await port.send_text(NUMBER, BSUID, TextMessage('מה ה"status"'), phone=PHONE)
+    assert len(graph.sent) == 1 and graph.typing == [] and graph.problems == []

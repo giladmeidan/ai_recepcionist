@@ -197,11 +197,17 @@ async def test_the_reply_goes_through_graph_with_that_connections_token_and_phon
     chat: Chat, worker: Worker, graph: FakeGraph, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    chat.inbound("שלום, כמה עולה תספורת?")
+    asked_by = chat.inbound("שלום, כמה עולה תספורת?")
     chat.model.queue.append(said("תספורת אישה עולה 120 שקלים", outcome="answered"))
 
     await worker.run()
 
+    # T326: before the model, her typing indicator for the customer's message, with
+    # the same connection's token, as the first call and before the send.
+    (typing,) = graph.typing
+    assert (typing.number_id, typing.bearer) == (NUMBER, TOKEN)
+    assert typing.message_id == asked_by
+    assert graph.calls == ["typing", "send"]
     (one,) = graph.sent
     assert (one.number_id, one.bearer) == (NUMBER, TOKEN)
     assert (one.to, one.recipient) == (VERIFIED_PHONE, None)  # the verified phone
@@ -209,7 +215,8 @@ async def test_the_reply_goes_through_graph_with_that_connections_token_and_phon
     assert graph.problems == []
     assert chat.port.sent == []  # the simulator's port was never used
     assert delivery_of(chat) == [f"1.1:sent::{one.message_id}"]
-    assert worker.opened == 1  # opened for the one send, under the job principal
+    # opened for the typing call and for the one send, each under the job principal
+    assert worker.opened == 2
     assert TOKEN not in caplog.text
 
 
@@ -273,10 +280,10 @@ async def test_a_definite_refusal_is_failed_and_a_retry_does_not_send_it_again(
 
     await worker.run()
     assert delivery_of(chat) == ["1.1:failed:refused:"]
-    assert graph.calls == ["send"] and graph.sent == []
+    assert graph.calls == ["typing", "send"] and graph.sent == []
 
     await worker.run()  # the job retried: the row exists, nothing is sent again
-    assert graph.calls == ["send"] and graph.sent == []
+    assert graph.calls == ["typing", "send"] and graph.sent == []
     assert delivery_of(chat) == ["1.1:failed:refused:"]
 
 
@@ -304,7 +311,8 @@ async def test_a_timeout_or_a_5xx_is_unknown_and_never_sent_again(
 
     await worker.run()
     await worker.run()
-    assert graph.calls == ["send"]  # one attempt in all, whatever retried
+    # one attempt of each in all, whatever retried
+    assert graph.calls == ["typing", "send"]
     assert len(graph.sent) == int(reached)
     assert delivery_of(chat) == ["1.1:unknown:unknown:"]
 

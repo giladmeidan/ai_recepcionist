@@ -155,7 +155,7 @@ class FakeGraph:
             raise httpx.ConnectError("fake: only https://graph.facebook.com")
         path = request.url.path
         if request.method == "POST" and (found := _SEND.fullmatch(path)):
-            if b'"status"' in request.content:
+            if _is_typing(request):
                 return await self._typing(request, found.group(1), found.group(2))
             return await self._send(request, found.group(1), found.group(2))
         if request.method == "GET" and (found := _READ.fullmatch(path)):
@@ -317,6 +317,15 @@ class FakeGraph:
 
 # These kinds record the send first and fail after it; the others fail before it.
 _AFTER = frozenset({"timeout_after", "reset", "unreadable_200", "no_id_200"})
+
+
+def _is_typing(request: httpx.Request) -> bool:
+    """A body with a `status` is Meta's typing call, whatever a message's text says."""
+    try:
+        body = json.loads(request.content)
+    except ValueError:
+        return False
+    return isinstance(body, dict) and "status" in body
 
 
 def _error(

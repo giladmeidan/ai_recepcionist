@@ -97,6 +97,15 @@ NOT RUN: `make integration` (criteria 1 to 3 in `tests/integration/test_whatsapp
 `make setup` fails; these tests pass `mypy` and `ruff` and are for CI. `make contracts`: no route changed. Not done: criterion 6
 (the owner's phone run).
 
+Fix pass (after the review): R1 `FakeMessaging.fail_typing_next` is the typing call's own failure queue, `fail_next` is again
+only the sends' (a test guards it). R2 `test_whatsapp_graph.py`: `opened == 2`, `calls == ["typing", "send"]` (three places), and
+the first Graph turn test asserts the typing call (number, token, the customer's message id). R3 the simulator's `show_typing`
+does nothing. R4 the fake Graph parses the JSON to tell a typing call (a unit test: a text with `"status"` is a send). R5 `turn.py`
+reads one row (`_NEWEST_SOURCE`: the turn's first event's `sources` joined to the messages, newest sent first), and the docstring
+says what is unbounded. Also checked by grep: no other test counts the Graph port's calls or the token opens during a model
+turn (`SecondFails`, `HookedPort`, `fail_next` users and `worker.opened` readers do not see the new call). Still not run here:
+`make integration` (no stack); the SQL of `_NEWEST_SOURCE` is run only by CI.
+
 ## Review — written by `reviewer`
 
 ### Code — `reviewer`
