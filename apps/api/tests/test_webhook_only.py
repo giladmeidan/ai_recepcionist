@@ -16,6 +16,7 @@ from aibos_api.core.settings import (
     LOCAL_TEST_APP_SECRET,
     LOCAL_TEST_VERIFY_TOKEN,
     Settings,
+    WorkerDatabaseUrlMissing,
 )
 from aibos_api.core.webhook_only import WHATSAPP_WEBHOOK_PATH, WebhookOnly
 from aibos_api.modules.channels import WHATSAPP_TURN, PayloadBuilder
@@ -303,6 +304,23 @@ def test_the_listener_refuses_the_public_test_values_whatever_app_env_says(
         listener_with(monkeypatch, make_settings, **values)
 
 
+def test_the_listener_refuses_to_start_without_the_workers_login(
+    monkeypatch: pytest.MonkeyPatch, make_settings: Callable[..., Settings]
+) -> None:
+    """T043: its door logs in as the worker; without `WORKER_DATABASE_URL` there is no
+    listener, with a fixed line (no URL) and no fall back to `DATABASE_URL`."""
+    with pytest.raises(WorkerDatabaseUrlMissing) as raised:
+        listener_with(
+            monkeypatch,
+            make_settings,
+            whatsapp_app_secret=SecretStr(SECRET),
+            whatsapp_verify_token=SecretStr(TOKEN),
+        )
+    assert "WORKER_DATABASE_URL" in str(raised.value)
+    assert "postgresql" not in str(raised.value)
+    assert "pw-sentinel" not in str(raised.value)
+
+
 def test_the_listener_refuses_an_empty_secret_or_token_when_settings_allow_it(
     monkeypatch: pytest.MonkeyPatch, make_settings: Callable[..., Settings]
 ) -> None:
@@ -336,6 +354,7 @@ def test_the_listener_starts_on_real_values_and_with_the_three_secrets_blank(
     monkeypatch.setenv("WHATSAPP_APP_SECRET", SECRET)
     monkeypatch.setenv("WHATSAPP_VERIFY_TOKEN", TOKEN)
     monkeypatch.setenv("DATABASE_URL", "postgresql://u:pw@127.0.0.1:1/db")
+    monkeypatch.setenv("WORKER_DATABASE_URL", "postgresql://w:pw@127.0.0.1:1/db")
     monkeypatch.setenv("SUPABASE_URL", "http://127.0.0.1:54321")
     settings = Settings(_env_file=None)
     assert settings.connection_credentials_key.get_secret_value() == ""

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 import httpx
 from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aibos_api.core import health
 from aibos_api.core.body_limit import BodyLimitMiddleware
@@ -83,20 +84,39 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = create_engine(app.state.settings)
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine)
-    if app.state.webhook_door is None:
-        # The webhook's two doors on the one engine (T315, ADR-032): nothing connects
-        # until a webhook arrives.
-        app.state.webhook_door = DatabaseDoor(engine)
+    # T043 (ADR-044 decision 2): the webhook door is the one part of the API that opens
+    # a job scope, which the API's own login cannot do. Where the webhook is on and no
+    # door was handed over, the door gets an engine of its own on the worker's login,
+    # used by nothing else; with the webhook off no such engine exists, even where
+    # `.env` holds the worker's URL. A missing `WORKER_DATABASE_URL` stops the start
+    # (fixed text), never a fall back to the API's login. Residual, recorded on
+    # purpose: a process that serves the webhook (this one under `make start` and in
+    # e2e, the listener under `make start-live`) reaches what the worker login reaches.
+    door_engine: AsyncEngine | None = None
     try:
+        if (
+            app.state.webhook_door is None
+            and app.state.settings.whatsapp_webhook_enabled
+        ):
+            door_engine = create_engine(app.state.settings, login="worker")
+            # The webhook's two doors on the door's own engine (T315, ADR-032):
+            # nothing connects until a webhook arrives.
+            app.state.webhook_door = DatabaseDoor(door_engine)
         # A reachable database whose login can bypass RLS stops the app here. An
         # unreachable one does not: every later connection is checked as it is made.
+        # Each engine is checked by its own rule: the API's login must not be able to
+        # become the job or queue role, the door's must not be able to become a user.
         await check_role_at_startup(engine)
+        if door_engine is not None:
+            await check_role_at_startup(door_engine, "worker")
         yield
     finally:
         # Turns that are running get a moment to finish, then end `interrupted`; the
         # engine is still there for them to write it.
         await app.state.turn_runner.shutdown()
         await engine.dispose()
+        if door_engine is not None:
+            await door_engine.dispose()
         if app.state.owns_google_http:
             await app.state.google_http.aclose()
         if app.state.owns_graph_http:
@@ -256,7 +276,9 @@ def create_webhook_listener() -> WebhookOnly:
     repository. `uvicorn --factory aibos_api.app:create_webhook_listener`; `make
     start-live` runs it on its own port beside the normal API, with the model key, the
     credentials key and the Google client secret blanked on its command line (it needs
-    none of them)."""
+    none of them). It holds the worker's login (`WORKER_DATABASE_URL`) for its door and
+    refuses to start without it; under `make start-live` the normal API has the webhook
+    off and holds none."""
     settings = load_settings()
     if not settings.whatsapp_webhook_enabled:
         raise RuntimeError(
@@ -275,4 +297,8 @@ def create_webhook_listener() -> WebhookOnly:
             "the repository's public test app secret or verify token, whatever "
             "APP_ENV is: put Meta's real values in .env."
         )
+    # T043 (ADR-044 decision 2): the door logs in as the worker, and this is the process
+    # that serves the webhook under `make start-live`. Without `WORKER_DATABASE_URL` it
+    # does not start, with the settings' fixed line (no URL); never the API's login.
+    _ = settings.worker_engine_url
     return WebhookOnly(create_app())

@@ -2,9 +2,10 @@
 account id to the business and the connection, before any business is known.
 
 It calls `private.channel_connection_for_webhook`, a definer function that returns the
-two ids of an ACTIVE connection and nothing else. It runs on the API's own login
-(`aibos_api`, the only role that may execute it), never as a user and never with the
-service-role key. What happens after it, under the business's job principal, is the
+two ids of an ACTIVE connection and nothing else. It runs on the worker's login
+(`aibos_worker`, the only role that may execute it since T043, ADR-044 decision 5),
+which the webhook door holds on an engine of its own; never as a user and never with
+the service-role key. What happens after it, under the business's job principal, is the
 webhook's (step 3)."""
 
 import uuid
