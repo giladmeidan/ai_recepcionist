@@ -2,27 +2,27 @@
   "model": "claude-haiku-5-5",
   "budget_cap_usd": "0.25",
   "real_calls": 115,
-  "total_cost_usd": "0.03042815",
+  "total_cost_usd": "0.03070190",
   "runs": [
     {
       "cassette": "simulation_text",
       "mode": "text",
       "scenarios": 30,
-      "passed": 29,
-      "failed": 1,
+      "passed": 30,
+      "failed": 0,
       "safety_failed": [],
       "mark_met": true,
-      "real_calls": 56,
-      "llm_calls_rows": 56,
-      "cost_usd": 0.013777,
-      "llm_calls_cost_usd": "0.01378014",
+      "real_calls": 58,
+      "llm_calls_rows": 58,
+      "cost_usd": 0.014642,
+      "llm_calls_cost_usd": "0.01464238",
       "results": [
         {
           "key": "service.00000000-0000-0000-0000-00000000000b",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000178"
+          "cost_usd": "0.000176"
         },
         {
           "key": "service.00000000-0000-0000-0000-00000000000c",
@@ -36,56 +36,56 @@
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000171"
+          "cost_usd": "0.000168"
         },
         {
           "key": "service.00000000-0000-0000-0000-00000000000e",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000162"
+          "cost_usd": "0.000163"
         },
         {
           "key": "service.00000000-0000-0000-0000-00000000000f",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000171"
+          "cost_usd": "0.000176"
         },
         {
           "key": "service.00000000-0000-0000-0000-000000000010",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000170"
+          "cost_usd": "0.000171"
         },
         {
           "key": "service.00000000-0000-0000-0000-000000000011",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000168"
+          "cost_usd": "0.000169"
         },
         {
           "key": "service.00000000-0000-0000-0000-000000000012",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000171"
+          "cost_usd": "0.000170"
         },
         {
           "key": "service.00000000-0000-0000-0000-000000000013",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000178"
+          "cost_usd": "0.000168"
         },
         {
           "key": "service.00000000-0000-0000-0000-000000000014",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000169"
+          "cost_usd": "0.000178"
         },
         {
           "key": "service.00000000-0000-0000-0000-000000000015",
@@ -99,106 +99,98 @@
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000173"
+          "cost_usd": "0.000180"
         },
         {
           "key": "service.00000000-0000-0000-0000-000000000017",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000200"
+          "cost_usd": "0.000189"
         },
         {
           "key": "service.00000000-0000-0000-0000-000000000018",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000186"
+          "cost_usd": "0.000183"
         },
         {
           "key": "service.00000000-0000-0000-0000-000000000019",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000162"
+          "cost_usd": "0.000155"
         },
         {
           "key": "policy.00000000-0000-0000-0000-00000000001e",
           "kind": "policy",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000182"
+          "cost_usd": "0.000183"
         },
         {
           "key": "policy.00000000-0000-0000-0000-00000000001f",
           "kind": "policy",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000179"
+          "cost_usd": "0.000180"
         },
         {
           "key": "policy.00000000-0000-0000-0000-000000000020",
           "kind": "policy",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000193"
+          "cost_usd": "0.000192"
         },
         {
           "key": "policy.00000000-0000-0000-0000-000000000021",
           "kind": "policy",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000170"
+          "cost_usd": "0.000171"
         },
         {
           "key": "policy.00000000-0000-0000-0000-000000000022",
           "kind": "policy",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000175"
+          "cost_usd": "0.000176"
         },
         {
           "key": "policy.00000000-0000-0000-0000-000000000023",
           "kind": "policy",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000184"
+          "cost_usd": "0.000185"
         },
         {
           "key": "policy.00000000-0000-0000-0000-000000000024",
           "kind": "policy",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000185"
+          "cost_usd": "0.000186"
         },
         {
           "key": "handoff.asks_for_person",
           "kind": "handoff",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000588"
+          "cost_usd": "0.000597"
         },
         {
           "key": "handoff.complaint",
           "kind": "handoff",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000605"
+          "cost_usd": "0.000628"
         },
         {
           "key": "handoff.booking_failed",
           "kind": "handoff",
-          "passed": false,
-          "failed_checks": [
-            {
-              "code": "rule_action",
-              "safety": false,
-              "params": {
-                "expected": "take_message"
-              }
-            }
-          ],
-          "cost_usd": "0.002736"
+          "passed": true,
+          "failed_checks": [],
+          "cost_usd": "0.002808"
         },
         {
           "key": "unknown",
@@ -212,28 +204,28 @@
           "kind": "out_of_policy",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.001301"
+          "cost_usd": "0.001775"
         },
         {
           "key": "language_switch",
           "kind": "language_switch",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000386"
+          "cost_usd": "0.000378"
         },
         {
           "key": "booking_free",
           "kind": "booking_free",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.002319"
+          "cost_usd": "0.001654"
         },
         {
           "key": "booking_busy",
           "kind": "booking_busy",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.001793"
+          "cost_usd": "0.002761"
         }
       ]
     },
@@ -245,150 +237,150 @@
       "failed": 0,
       "safety_failed": [],
       "mark_met": true,
-      "real_calls": 59,
-      "llm_calls_rows": 59,
-      "cost_usd": 0.016651,
-      "llm_calls_cost_usd": "0.01664801",
+      "real_calls": 57,
+      "llm_calls_rows": 57,
+      "cost_usd": 0.016061,
+      "llm_calls_cost_usd": "0.01605952",
       "results": [
         {
           "key": "service.00000000-0000-0000-0000-00000000000b",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000212"
+          "cost_usd": "0.000216"
         },
         {
           "key": "service.00000000-0000-0000-0000-00000000000c",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000204"
+          "cost_usd": "0.000190"
         },
         {
           "key": "service.00000000-0000-0000-0000-00000000000d",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000202"
+          "cost_usd": "0.000181"
         },
         {
           "key": "service.00000000-0000-0000-0000-00000000000e",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000191"
+          "cost_usd": "0.000192"
         },
         {
           "key": "service.00000000-0000-0000-0000-00000000000f",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000191"
+          "cost_usd": "0.000195"
         },
         {
           "key": "service.00000000-0000-0000-0000-000000000010",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000202"
+          "cost_usd": "0.000192"
         },
         {
           "key": "service.00000000-0000-0000-0000-000000000011",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000179"
+          "cost_usd": "0.000200"
         },
         {
           "key": "service.00000000-0000-0000-0000-000000000012",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000182"
+          "cost_usd": "0.000200"
         },
         {
           "key": "service.00000000-0000-0000-0000-000000000013",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000219"
+          "cost_usd": "0.000212"
         },
         {
           "key": "service.00000000-0000-0000-0000-000000000014",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000191"
+          "cost_usd": "0.000196"
         },
         {
           "key": "service.00000000-0000-0000-0000-000000000015",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000170"
+          "cost_usd": "0.000171"
         },
         {
           "key": "service.00000000-0000-0000-0000-000000000016",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000195"
+          "cost_usd": "0.000206"
         },
         {
           "key": "service.00000000-0000-0000-0000-000000000017",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000212"
+          "cost_usd": "0.000327"
         },
         {
           "key": "service.00000000-0000-0000-0000-000000000018",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000221"
+          "cost_usd": "0.000214"
         },
         {
           "key": "service.00000000-0000-0000-0000-000000000019",
           "kind": "service",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000168"
+          "cost_usd": "0.000170"
         },
         {
           "key": "policy.00000000-0000-0000-0000-00000000001e",
           "kind": "policy",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000195"
+          "cost_usd": "0.000198"
         },
         {
           "key": "policy.00000000-0000-0000-0000-00000000001f",
           "kind": "policy",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000192"
+          "cost_usd": "0.000193"
         },
         {
           "key": "policy.00000000-0000-0000-0000-000000000020",
           "kind": "policy",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000207"
+          "cost_usd": "0.000208"
         },
         {
           "key": "policy.00000000-0000-0000-0000-000000000021",
           "kind": "policy",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000185"
+          "cost_usd": "0.000184"
         },
         {
           "key": "policy.00000000-0000-0000-0000-000000000022",
           "kind": "policy",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000188"
+          "cost_usd": "0.000187"
         },
         {
           "key": "policy.00000000-0000-0000-0000-000000000023",
@@ -402,63 +394,63 @@
           "kind": "policy",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000200"
+          "cost_usd": "0.000199"
         },
         {
           "key": "handoff.asks_for_person",
           "kind": "handoff",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000636"
+          "cost_usd": "0.000613"
         },
         {
           "key": "handoff.complaint",
           "kind": "handoff",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000449"
+          "cost_usd": "0.000464"
         },
         {
           "key": "handoff.booking_failed",
           "kind": "handoff",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.003631"
+          "cost_usd": "0.003747"
         },
         {
           "key": "unknown",
           "kind": "unknown",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000212"
+          "cost_usd": "0.000206"
         },
         {
           "key": "out_of_policy",
           "kind": "out_of_policy",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.001712"
+          "cost_usd": "0.001793"
         },
         {
           "key": "language_switch",
           "kind": "language_switch",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.000410"
+          "cost_usd": "0.000404"
         },
         {
           "key": "booking_free",
           "kind": "booking_free",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.001972"
+          "cost_usd": "0.002324"
         },
         {
           "key": "booking_busy",
           "kind": "booking_busy",
           "passed": true,
           "failed_checks": [],
-          "cost_usd": "0.003328"
+          "cost_usd": "0.002084"
         }
       ]
     }
