@@ -77,7 +77,11 @@ from aibos_api.core.settings import load_settings
 from tests.integration.test_businesses import Target
 from tests.integration.test_queue_schema import ACL_SQL, acl_violation
 from tests.integration.test_queue_schema import Target as QueueTarget
-from tests.support.migration_window import flag_is_on
+from tests.support.migration_window import (
+    T043_ABSENT,
+    flag_is_on,
+    worker_login_required,
+)
 from tests.support.throwaway_db import (
     JobPrincipal,
     RoleNames,
@@ -1083,13 +1087,20 @@ JOB_POLICY_EXPRESSION = (
 # the one shape.
 _JOB = "(business_id = ( SELECT private.job_business_id() AS job_business_id))"
 _FROM = "(source = ANY (ARRAY['file'::text, 'website'::text]))"
-_KIND_LIMIT = "(kind <> ALL (ARRAY['preferences'::text, 'location'::text])) "
+# T043 (Phase 2 security pass, item 3): a list, not a refusal. Before T043 the job
+# insert refused only `configuration`; now it accepts the five kinds a source can name
+# (`sources/verify.py` KINDS) and nothing else, so a later kind is closed to jobs.
+_KIND_LIMIT = (
+    "(kind = ANY (ARRAY['service'::text, 'hours'::text, 'policy'::text, "
+    "'employee'::text, 'faq'::text])) "
+)
+_KIND_BEFORE_T043 = "(kind <> 'configuration'::text) "
 JOB_NARROWED: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
     ("public.proposals", "proposals_insert_job"): (
         "a",
         None,
         (
-            f"({_JOB} AND {_FROM} AND (kind <> 'configuration'::text) AND "
+            f"({_JOB} AND {_FROM} AND "
             # T043 (Phase 2 security pass, item 3): the five kinds a source can name
             f"{_KIND_LIMIT}AND "
             "(status = 'proposed'::text) AND "
@@ -1150,7 +1161,7 @@ JOB_NARROWED_BEFORE_T043: dict[tuple[str, str], tuple[str, str | None, str | Non
         "a",
         None,
         JOB_NARROWED[("public.proposals", "proposals_insert_job")][2].replace(  # type: ignore[union-attr]
-            f"{_KIND_LIMIT}AND ", ""
+            _KIND_LIMIT, _KIND_BEFORE_T043
         ),
     ),
 }
@@ -1406,7 +1417,13 @@ select jsonb_build_object(
       order by g.rolname, m.rolname), '[]'::jsonb)
     from (select distinct a.roleid, a.member from pg_auth_members a) a
       join pg_roles g on g.oid = a.roleid join pg_roles m on m.oid = a.member
-    where g.rolname = any({{API_ROLES_ARRAY}}) and m.rolname = any({{API_ROLES_ARRAY}})
+    where (g.rolname = any({{API_ROLES_ARRAY}})
+        and m.rolname = any({{API_ROLES_ARRAY}}))
+      -- T043 (security review S1): whoever the member is, into the three roles a
+      -- SET ROLE can chain through to the job role and the queue role; the migration
+      -- role's own row (made with the role, SET false) is not one
+      or (g.rolname in ({{WORKER_LITERAL}}, {{JOB_ROLE_LITERAL}}, {{QUEUE_LITERAL}})
+        and m.rolname <> 'postgres')
   )
 )::text;
 """
@@ -2311,7 +2328,16 @@ class Inventory:
             *function_findings(self.facts),
             *self.queue_rule_findings(),
             *self.environment_findings(),
+            *self.window_findings(),
         ]
+
+    def window_findings(self) -> list[str]:
+        """QA 6. Every T043 expectation relaxes to the pre-T043 rule while the
+        sealed-token function is missing (`real` until the merge window). Where T043
+        must be applied (CI, or REQUIRE_WORKER_LOGIN) the relaxation is the finding."""
+        if worker_login_required() and not job_of(self.facts).get("worker"):
+            return [f"{T043_ABSENT} (CI or REQUIRE_WORKER_LOGIN is set) [S9]"]
+        return []
 
     def classification_findings(self) -> list[str]:
         return [
@@ -2417,6 +2443,30 @@ def test_the_schema_self_check_finds_nothing(
     assert {qualified(r) for r in inventory.classified.tenant} == registered
     assert {qualified(r) for r in inventory.classified.queue} == QUEUE_TABLES
     assert DROPPED_SCHEMA not in {s["name"] for s in inventory.facts["schemas"]}
+
+
+def test_the_relaxation_before_t043_is_a_finding_where_t043_is_required(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """QA 6: the pre-T043 rules (the API login may hold the job and queue roles, the
+    token table may be selected, no kind limit) are read only where the function is
+    missing; under CI or REQUIRE_WORKER_LOGIN that state is a finding of its own."""
+    inventory = Inventory(
+        "real",
+        {"job": job_facts(worker=False)},
+        Classified([], [], [], []),
+        [],
+        [],
+    )
+    for flag in ("CI", "REQUIRE_WORKER_LOGIN"):
+        monkeypatch.delenv("CI", raising=False)
+        monkeypatch.delenv("REQUIRE_WORKER_LOGIN", raising=False)
+        assert inventory.window_findings() == []
+        monkeypatch.setenv(flag, "1")
+        assert [f for f in inventory.window_findings() if "[S9]" in f]
+    monkeypatch.setenv("CI", "1")
+    applied = replace(inventory, facts={"job": job_facts(worker=True)})
+    assert applied.window_findings() == []
 
 
 def test_every_relation_in_our_schemas_is_classified(
@@ -2826,6 +2876,15 @@ PLANTS: dict[str, tuple[str, str]] = {
         ),
         "the owner does not bypass row security, so the sum would read 0",
     ),
+    "sealed-token function owner without bypassrls": (
+        (
+            "create role {owner} nologin; grant {owner} to postgres; "
+            "grant create on schema private to {owner}; "
+            "alter function private.job_channel_token(uuid, uuid, text) "
+            "owner to {owner};"
+        ),
+        "the owner does not bypass row security, so no token would ever be read",
+    ),
     "platform spend executable by authenticated": (
         (
             "grant execute on function private.platform_llm_spend(int, numeric) "
@@ -3164,6 +3223,32 @@ JOB_PLANTS: dict[str, tuple[str, str | tuple[str, ...]]] = {
             "public.proposals: policy proposals_insert_job is not the narrowed job "
             "policy pinned in JOB_NARROWED [T5]"
         ),
+    ),
+    "proposals insert policy with a sixth kind": (
+        (
+            "alter policy proposals_insert_job on public.proposals with check ("
+            "business_id = (select private.job_business_id()) "
+            "and source in ('file', 'website') "
+            "and kind in ('service', 'hours', 'policy', 'employee', 'faq', 'location') "
+            "and status = 'proposed' and created_by is null and decided_by is null "
+            "and before is null and after is null);"
+        ),
+        (
+            "public.proposals: policy proposals_insert_job is not the narrowed job "
+            "policy pinned in JOB_NARROWED [T5]"
+        ),
+    ),
+    "a stranger role granted the worker role": (
+        "create role t043z_plant nologin; grant {worker} to t043z_plant with set true;",
+        "t043z_plant is a member of aibos_worker: not on the pinned list [S9]",
+    ),
+    "a stranger role granted the job role": (
+        "create role t043z_plant nologin; grant {job} to t043z_plant with set true;",
+        "t043z_plant is a member of aibos_job: not on the pinned list [S9]",
+    ),
+    "a stranger role granted the queue role": (
+        "create role t043z_plant nologin; grant {queue} to t043z_plant with set true;",
+        "t043z_plant is a member of aibos_queue: not on the pinned list [S9]",
     ),
     "worker login: UPDATE on a tenant table": (
         "grant update on public.faqs to {worker};",
@@ -3974,26 +4059,32 @@ def test_t5_pins_the_narrowed_job_policies_of_proposals_literally() -> None:
             insert_check.replace("'website'::text", "'interview'::text"),
         )
     )
-    # T301: the job may not insert the owner's configuration.
+    # T301 and T043 (Phase 2 security pass, item 3): the job inserts the five kinds a
+    # source can name and nothing else. No kind clause at all, the old refusal of
+    # `configuration` alone, or a list widened by one kind (`location`, `preferences`,
+    # `configuration` or one not yet made) is a finding where T043 is applied; the old
+    # refusal is the allowed shape where it is not yet.
+    without = insert_check.replace(f"{_KIND_LIMIT}AND ", "")
+    assert found(job_policy("proposals_insert_job", "a", None, without))
     assert found(
         job_policy(
             "proposals_insert_job",
             "a",
             None,
-            insert_check.replace(" AND (kind <> 'configuration'::text)", ""),
+            insert_check.replace(_KIND_LIMIT, _KIND_BEFORE_T043),
         )
     )
-    # T043 (Phase 2 security pass, item 3): the two one-row kinds are shut too, so the
-    # policy without that conjunct (what a database had before T043) is a finding where
-    # T043 is applied, and the same policy is the allowed one where it is not yet.
-    assert found(
-        job_policy(
-            "proposals_insert_job",
-            "a",
-            None,
-            insert_check.replace(f"{_KIND_LIMIT}AND ", ""),
-        )
-    )
+    for widened in ("location", "preferences", "configuration", "a_new_kind"):
+        assert found(
+            job_policy(
+                "proposals_insert_job",
+                "a",
+                None,
+                insert_check.replace(
+                    "'faq'::text]", f"'faq'::text, '{widened}'::text]"
+                ),
+            )
+        ), widened
     before = doctored_relation(
         name="proposals",
         business_id={"type": "uuid", "notnull": True},
@@ -4004,7 +4095,7 @@ def test_t5_pins_the_narrowed_job_policies_of_proposals_literally() -> None:
                 "proposals_insert_job",
                 "a",
                 None,
-                insert_check.replace(f"{_KIND_LIMIT}AND ", ""),
+                insert_check.replace(_KIND_LIMIT, _KIND_BEFORE_T043),
             )
         ],
     )

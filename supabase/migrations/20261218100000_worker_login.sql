@@ -70,7 +70,8 @@ revoke aibos_job from aibos_api;
 --    `SET ROLE aibos_job` and read what it may read. The members of each are exactly
 --    `aibos_worker` and the migration role itself, which Postgres makes a member of a role
 --    it creates. A grant by another grantor is not removed by the revokes above, so it
---    shows here too.
+--    shows here too. The same for `aibos_worker` itself: SET ROLE follows a chain, so a
+--    role granted the worker can become the job role and the queue role through it.
 do $$
 begin
   if exists (
@@ -99,6 +100,15 @@ begin
       and m.roleid not in ('aibos_job'::regrole, 'aibos_queue'::regrole)
   ) then
     raise exception 'role aibos_worker is a member of a role other than aibos_job and aibos_queue';
+  end if;
+  if exists (
+    select from pg_auth_members m
+    where m.roleid = 'aibos_worker'::regrole
+      and m.member not in (
+        (select r.oid from pg_roles r where r.rolname = current_user)
+      )
+  ) then
+    raise exception 'role aibos_worker has a member other than the migration role';
   end if;
 end
 $$;

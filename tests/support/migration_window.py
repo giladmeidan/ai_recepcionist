@@ -316,7 +316,7 @@ def _t043_parts(names: RoleNames) -> tuple[tuple[str, str], ...]:
             (
                 "exists (select from pg_policies where schemaname = 'public' and "
                 "tablename = 'proposals' and policyname = 'proposals_insert_job' and "
-                "with_check like '%location%')"
+                "with_check like '%faq%')"
             ),
         ),
     )

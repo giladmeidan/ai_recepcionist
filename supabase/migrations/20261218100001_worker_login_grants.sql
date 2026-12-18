@@ -80,3 +80,16 @@ comment on function private.job_channel_token(
   'The sealed token (key id, nonce, ciphertext) of one connection of the business in the job''s own scope (T043, ADR-044 decision 7); no row for any other business. Executable by the job role only; the job role has no SELECT on channel_credentials.';
 comment on table public.channel_credentials is
   'A channel connection''s secret sealed with AES-256-GCM (T318, ADR-033): key id, nonce and ciphertext, bound in code to business, connection and purpose (whatsapp.access_token). Readable only by owner and administrator members; the job role reaches one business''s ciphertext only through private.job_channel_token (T043). Deleted with its connection.';
+
+-- The four lookups said "Executable by aibos_api only" in the comments of the migrations
+-- that made them (never edited). Those lines are stale: the three lookups moved to the
+-- worker login (decision 5) and the spend number is read by both logins. The catalog
+-- comment is what a person reads in psql, so it says what is true now.
+comment on function private.channel_connection_for_webhook(pg_catalog.text, pg_catalog.text) is
+  'The webhook''s one lookup (T315, ADR-032): the business and connection ids of an active connection, nothing else. Executable by aibos_worker only since T043 (ADR-044 decision 5).';
+comment on function private.billing_due_businesses(pg_catalog.int4) is
+  'The period close''s one lookup (T455, ADR-040): the ids of businesses whose oldest unclosed period has ended, at most max (1 to 1000). Ids only. Executable by aibos_worker only since T043 (ADR-044 decision 5).';
+comment on function private.billing_collect_due(pg_catalog.int4) is
+  'The collection''s one lookup (T457, ADR-041): the ids of businesses whose next_collect_at has passed, at most max (1 to 1000). Ids only. Executable by aibos_worker only since T043 (ADR-044 decision 5).';
+comment on function private.platform_llm_spend(pg_catalog.int4, pg_catalog.numeric) is
+  'The platform''s model spend over a rolling window, one number (T323, ADR-039): the sum of every business''s llm_calls.cost_usd, each business capped at the ceiling passed in. Executable by aibos_api (the gate) and aibos_worker (the turn) only since T043 (ADR-044 decision 5); the cap is compared in code.';

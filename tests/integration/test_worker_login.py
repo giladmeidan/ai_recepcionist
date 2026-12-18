@@ -32,6 +32,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from aibos_api.modules.sources.verify import KINDS
 
 from tests.integration.test_job_role import ACL_ENTRIES_SQL, statements
 from tests.support import migration_window as window
@@ -103,7 +104,11 @@ ROLE_STATEMENTS = [
         "exists ( select from pg_auth_members m where m.member = "
         "'aibos_worker'::regrole and m.roleid not in ('aibos_job'::regrole, "
         "'aibos_queue'::regrole) ) then raise exception 'role aibos_worker is a "
-        "member of a role other than aibos_job and aibos_queue'; end if; end $$"
+        "member of a role other than aibos_job and aibos_queue'; end if; if exists ( "
+        "select from pg_auth_members m where m.roleid = 'aibos_worker'::regrole and "
+        "m.member not in ( (select r.oid from pg_roles r where r.rolname = "
+        "current_user) ) ) then raise exception 'role aibos_worker has a member other "
+        "than the migration role'; end if; end $$"
     ),
 ]
 
@@ -289,39 +294,53 @@ def test_a_worker_made_beforehand_with_other_attributes_ends_as_the_design_says(
         ) == ["t|f|f|f"]
 
 
-@pytest.mark.parametrize("which", ["job", "queue"])
-def test_an_extra_member_of_the_job_or_queue_role_makes_the_run_fail_and_leaves_nothing(
+@pytest.mark.parametrize("which", ["job", "queue", "worker"])
+def test_an_extra_member_of_the_job_queue_or_worker_role_makes_the_run_fail(
     which: str,
 ) -> None:
     """Criterion 3, second half: a member other than the worker and the migration role
-    (a SET-only grant is enough to read what the role reads) is refused. The file runs
-    in one transaction, so its other statements are rolled back too."""
+    (a SET-only grant is enough to read what the role reads) is refused; for the worker
+    role itself no member but the migration role is allowed (security review S1: SET
+    ROLE follows a chain, so a member of the worker can become both roles). The file
+    runs in one transaction, so its other statements are rolled back too."""
     with h43_roles() as names:
         stranger = f"t043x_{names.api.removeprefix('t043a_')}"
-        group = names.job if which == "job" else names.queue
+        group = {"job": names.job, "queue": names.queue, "worker": names.worker}[which]
+        expected = (
+            f"role {names.worker} has a member other than the migration role"
+            if which == "worker"
+            else f"role {group} has a member other than {names.worker}"
+        )
         try:
             with fixture.cluster_lock():
                 fixture.apply_migration(
                     "postgres",
-                    f"create role {stranger} nologin;"
+                    (
+                        f"create role {names.worker} login noinherit;"
+                        if which == "worker"
+                        else ""
+                    )
+                    + f"create role {stranger} nologin;"
                     f"grant {group} to {stranger} with set true;",
                 )
             before = role_rows(names)
-            with pytest.raises(
-                AssertionError,
-                match=f"role {group} has a member other than {names.worker}",
-            ):
+            with pytest.raises(AssertionError, match=expected):
                 run_role_file(names)
             assert [r for r in role_rows(names) if stranger not in r] == [
                 r for r in before if stranger not in r
             ]
-            assert (
-                psql(
-                    "postgres",
-                    f"select rolname from pg_roles where rolname = '{names.worker}'",
-                )
-                == []
-            )  # the worker was never made: nothing is left behind
+            if which != "worker":
+                assert (
+                    psql(
+                        "postgres",
+                        "select rolname from pg_roles "
+                        f"where rolname = '{names.worker}'",
+                    )
+                    == []
+                )  # the worker was never made: nothing is left behind
+            assert [m for m in members_of(names.job) if stranger not in m] == [
+                f"{names.api}|true|false|false"
+            ]
         finally:
             fixture.run_psql("postgres", f"drop role if exists {stranger}")
         assert fixture.roles_on_cluster((stranger,)) == set()
@@ -455,6 +474,13 @@ def test_mode_b_builds_with_four_stand_ins_and_leaves_the_cluster_as_it_found_it
         assert fixture.roles_on_cluster(names) == set(names)
         assert real_rows() == before_real  # the real four were not touched
         assert window.t043_state(database, names) == "applied"
+        # security review S5: both logins stop working an hour after the run began
+        assert psql(
+            "postgres",
+            "select rolname, rolvaliduntil > now() "
+            "and rolvaliduntil <= now() + interval '3601 seconds' from pg_roles "
+            f"where rolname in ('{names.api}', '{names.worker}') order by 1",
+        ) == sorted([f"{names.api}|t", f"{names.worker}|t"])
         # the job principal works: the worker logs in and becomes the job role
         with login_connection(database, principal) as connection:
             assert connection.execute("select current_user").fetchone() == (
@@ -470,6 +496,38 @@ def test_mode_b_builds_with_four_stand_ins_and_leaves_the_cluster_as_it_found_it
     assert real_rows() == before_real
     with fixture.cluster_lock():
         assert fixture.cluster_snapshot().text == before.text
+
+
+def test_the_sweep_drops_the_stand_ins_of_a_killed_run_and_only_those() -> None:
+    """Security review S5: a run killed before its cleanup leaves four stand-ins; its
+    two logins expired after an hour, and the next mode-B run drops that tag. A tag
+    whose logins have not expired (a run in progress) and a role that merely looks
+    alike are left alone."""
+    dead = stand_in_names(secrets.token_hex(4))
+    alive = stand_in_names(secrets.token_hex(4))
+    lookalike = f"t043a_{secrets.token_hex(4)}z"  # not eight hex digits: not a stand-in
+    try:
+        with fixture.cluster_lock():
+            for names, until in ((dead, "2000-01-01"), (alive, "2099-01-01")):
+                fixture.apply_migration(
+                    "postgres",
+                    f"create role {names.api} login valid until '{until}';"
+                    f"create role {names.worker} login valid until '{until}';"
+                    f"create role {names.job} nologin;"
+                    f"create role {names.queue} nologin;",
+                )
+            fixture.apply_migration("postgres", f"create role {lookalike} login;")
+        dropped = fixture.sweep_stale_stand_in_roles()
+        assert dead.api[6:] in dropped
+        assert alive.api[6:] not in dropped
+        assert fixture.roles_on_cluster(dead) == set()
+        assert fixture.roles_on_cluster(alive) == set(alive)
+        assert fixture.roles_on_cluster((lookalike,)) == {lookalike}
+    finally:
+        fixture.drop_stand_in_roles(dead)
+        fixture.drop_stand_in_roles(alive)
+        with fixture.cluster_lock():
+            fixture.apply_migration("postgres", f"drop role if exists {lookalike};")
 
 
 @pytest.mark.parametrize("flag", ["CI", "REQUIRE_WORKER_LOGIN"])
@@ -814,6 +872,31 @@ def test_the_window_gate_knows_applied_absent_and_partly_applied(
         window.t043_state(database, names._replace(api=names.worker, worker=names.api))
 
 
+@pytest.mark.parametrize("which", ["job", "queue"])
+def test_the_window_gate_fails_while_the_api_login_still_holds_a_role(
+    build: tuple[str, JobPrincipal], which: str
+) -> None:
+    """QA 3: the worker holds both roles, so only the `not member(job|queue, api)` term
+    can tell. The API stand-in is granted the role (cluster-wide, but all four are this
+    run's own) and the gate must say the memberships are not as designed; revoked again,
+    it says applied."""
+    database, principal = build
+    names = principal.names
+    role = names.job if which == "job" else names.queue
+    assert window.t043_state(database, names) == "applied"
+    try:
+        with fixture.cluster_lock():
+            fixture.apply_migration(
+                "postgres", f"grant {role} to {names.api} with set true;"
+            )
+        with pytest.raises(pytest.fail.Exception, match="the memberships=f"):
+            window.t043_state(database, names)
+    finally:
+        with fixture.cluster_lock():
+            fixture.apply_migration("postgres", f"revoke {role} from {names.api};")
+    assert window.t043_state(database, names) == "applied"
+
+
 def test_the_worker_files_are_applied_in_one_transaction_each_on_a_fresh_database(
     build: tuple[str, JobPrincipal],
 ) -> None:
@@ -830,7 +913,21 @@ def test_the_worker_files_are_applied_in_one_transaction_each_on_a_fresh_databas
         database,
         "select with_check from pg_policies where policyname = 'proposals_insert_job'",
     )[0]
-    assert "location" in check and "preferences" in check and "configuration" in check
+    listed = set(
+        re.findall(r"'(\w+)'::text", check.split("kind = ANY")[1].split("]")[0])
+    )
+    assert listed == set(KINDS)
+    assert "<>" not in check.split("kind = ANY")[0][-5:]  # a list, not a refusal
+
+
+def test_the_job_policys_kinds_are_the_kinds_a_source_can_name() -> None:
+    """Security review S2: the list in the policy file is `sources/verify.py` KINDS, so
+    widening one without the other goes red here (the self-check pins the clause)."""
+    text = POLICY_FILE.read_text(encoding="utf-8")
+    listed = re.search(r"kind in \(([^)]*)\)", fixture.normalize_sql(text))
+    assert listed is not None
+    assert set(re.findall(r"'(\w+)'", listed[1])) == set(KINDS)
+    assert "<> 'configuration'" not in text.replace("\n", " ").split("alter policy")[1]
 
 
 # --- the real database, after the window ---------------------------------------------

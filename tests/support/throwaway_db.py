@@ -86,6 +86,7 @@ refuses.
 
 import atexit
 import contextlib
+import datetime
 import fcntl
 import hashlib
 import os
@@ -130,7 +131,7 @@ CLUSTER_WIDE_PINS: dict[str, str] = {
     # T043: the role `aibos_worker`, its two memberships, and the API login's loss of
     # its two. Pinned on purpose, like the T047 file.
     "20261218100000_worker_login.sql": (
-        "e8eae7f218e4cefd2f6f166338e1c1bc7cc1331b87a4e5a217eaed23f64bcc33"
+        "4493ab1b8bbabcfd0447d5e65e1036274df46b2e0754a6f6c035ecf2e21ae2af"
     ),
 }
 
@@ -182,6 +183,10 @@ class RoleNames(NamedTuple):
 # T043 mode B: one stand-in per role, each tagged with the run's own random tag. The tag
 # prefixes match `EXCLUDED_ROLE`, so the before/after cluster snapshot is equal.
 STAND_IN_PREFIXES = RoleNames("t043a_", "t043w_", "t043j_", "t043q_")
+# A mode-B login stops working this long after its run began (security review S5): the
+# API stand-in may become `authenticated` in the shared `postgres` database, so a run
+# killed before its cleanup must not leave it for good. The next run sweeps the expired.
+STAND_IN_LOGIN_SECONDS = 3600
 
 
 # --- the admin path to any database of the local cluster --------------------------
@@ -1008,10 +1013,21 @@ def throwaway_login_sql(login: str) -> str:
     )
 
 
-def set_login_password(database: str, login: str, password: str) -> None:
+def set_login_password(
+    database: str, login: str, password: str, *, valid_for_seconds: int | None = None
+) -> None:
     """`alter role ... password`, in a call of its own: if psql fails, its stderr (which
-    quotes the statement, so the password) never reaches an error message."""
-    sql = f"alter role {login} password '{password}';"
+    quotes the statement, so the password) never reaches an error message. With
+    `valid_for_seconds` the login stops working after that long (T043 mode B: a run
+    killed before its cleanup leaves a login that expires by itself, security review
+    S5)."""
+    until = ""
+    if valid_for_seconds is not None:
+        stop = datetime.datetime.now(datetime.UTC) + datetime.timedelta(
+            seconds=valid_for_seconds
+        )
+        until = f" valid until '{stop.isoformat()}'"
+    sql = f"alter role {login} password '{password}'{until};"
     result = run_psql(database, sql, single_transaction=True)
     if result.returncode != 0:
         raise AssertionError(
@@ -1066,10 +1082,45 @@ def worker_password_from_environment(env_file: Path | None = None) -> str:
     return password
 
 
+def sweep_stale_stand_in_roles() -> list[str]:
+    """Drop the stand-in roles of earlier runs whose two logins have expired (a run that
+    was killed before its cleanup), by exact tag; returns the tags dropped. It holds the
+    cluster lock, so a run that is still building (its logins have no expiry yet) is
+    never seen half made. A tag whose roles still own something in a database that is
+    left (another suite's) is skipped: its logins are expired and harmless, and the next
+    sweep tries again."""
+    dropped: list[str] = []
+    with cluster_lock():
+        tags: dict[str, int] = {}
+        for line in psql(
+            "postgres",
+            "select substr(rolname, 7) || '|' || "
+            "coalesce(rolvaliduntil < now(), false)::text "
+            "from pg_roles where rolname ~ '^t043[aw]_[0-9a-f]{8}$' and rolcanlogin",
+        ):
+            tag, expired = line.split("|")
+            tags[tag] = tags.get(tag, 0) + (1 if expired == "true" else 0)
+        for tag, expired in tags.items():
+            if expired < 2:  # a live run's logins, or one login only: not ours to drop
+                continue
+            try:
+                drop_stand_in_roles_locked(stand_in_names(tag))
+            except AssertionError:
+                continue
+            dropped.append(tag)
+    return dropped
+
+
 def drop_stand_in_roles(names: RoleNames) -> None:
     """Drop the run's four mode-B stand-ins (the database is gone, so nothing depends on
     them). Only a name that carries a stand-in prefix: never a real role, never another
     run's."""
+    with cluster_lock():
+        drop_stand_in_roles_locked(names)
+
+
+def drop_stand_in_roles_locked(names: RoleNames) -> None:
+    """`drop_stand_in_roles` for a caller that already holds the cluster lock."""
     ordered = (names.worker, names.api, names.job, names.queue)
     for name, prefix in zip(
         ordered,
@@ -1082,10 +1133,9 @@ def drop_stand_in_roles(names: RoleNames) -> None:
         strict=True,
     ):
         assert re.fullmatch(rf"{prefix}[0-9a-f]{{8}}", name), name
-    with cluster_lock():
-        for name in ordered:
-            apply_migration("postgres", f"drop role if exists {name};")
-        assert roles_on_cluster(ordered) == set()
+    for name in ordered:
+        apply_migration("postgres", f"drop role if exists {name};")
+    assert roles_on_cluster(ordered) == set()
 
 
 @contextlib.contextmanager
@@ -1215,6 +1265,8 @@ def throwaway_database_with_principal(
                     "A", job_role, WORKER_LOGIN if has_worker else JOB_LOGIN, None
                 )
     sweep_stale_databases(prefix)
+    if stand_in:
+        sweep_stale_stand_in_roles()
     name = f"{prefix}{int(time.time())}_{secrets.token_hex(4)}"
     assert name_pattern(prefix).match(name)
     made_roles = False
@@ -1289,8 +1341,18 @@ def throwaway_database_with_principal(
             if stand_in and principal is not None:
                 assert principal.password is not None
                 assert principal.api_password is not None
-                set_login_password(name, principal.login, principal.password)
-                set_login_password(name, principal.api_login, principal.api_password)
+                set_login_password(
+                    name,
+                    principal.login,
+                    principal.password,
+                    valid_for_seconds=STAND_IN_LOGIN_SECONDS,
+                )
+                set_login_password(
+                    name,
+                    principal.api_login,
+                    principal.api_password,
+                    valid_for_seconds=STAND_IN_LOGIN_SECONDS,
+                )
             if stand_in and principal is not None:
                 assert principal.api_password is not None
                 API_LOGIN_OF[name] = (principal.api_login, principal.api_password)

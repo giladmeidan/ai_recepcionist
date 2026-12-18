@@ -48,6 +48,11 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 - A new tenant table is registered in `REGISTRY` (`tests/tenant-isolation/conftest.py`). `absent_on` there means
   "must be absent", not "may be": remove it in the change the merge window applies.
 - A migration that creates or alters a role pins its file in `CLUSTER_WIDE_PINS` (`tests/support/throwaway_db.py`).
+- After T043 (ADR-044) the older role files (`queue_role`, `job_role`) cannot be replayed on a cluster where `aibos_worker`
+  exists: they grant `aibos_api` the job and queue roles again, and their own member checks refuse the worker as a member.
+  Roles outlive a database, so a `supabase db reset` on that cluster fails at those files. Do nothing (the shared stack is
+  never reset), or start from a new cluster (a new Docker volume, `make down` then a fresh `make up`). The test fixture
+  already leaves both files out where `aibos_worker` exists (`SUPERSEDED_ROLE_FILES`).
 - The tests' `psql(database, sql)` (T239) is not psql: it cuts the script at `;` and sends each statement over a
   connection kept per database, so a psql backslash command, `COPY` or a `begin atomic` body raises; use `run_psql` (docker
   exec) for those, for `-1` and for `\warn`. Session state (`set`, temp tables, an open `begin`) is reset after each call.

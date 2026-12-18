@@ -48,7 +48,6 @@ from tests.integration.test_businesses import AuthUsers, Seed, Target, seed, sta
 from tests.support.booking_sql import booking_sql
 from tests.support.migration_window import (
     T324_ABSENT,
-    t043_applied,
     t207_applied,
     t324_applied,
 )
@@ -936,24 +935,26 @@ def test_the_job_roles_writes_stay_inside_its_business_and_its_columns(
             )
             assert job(sql) == ([], "42501"), source
         # T043 (Phase 2 security pass, item 3): a job suggests only the five kinds a
-        # source can name (`sources/verify.py` KINDS). The two one-row kinds are shut by
-        # the policy too, whatever the source; the five are accepted.
-        if t043_applied(target.database):
-            for kind in ("location", "preferences"):
-                for source in ("file", "website"):
-                    sql = (
-                        "insert into public.proposals (business_id, kind, source, "
-                        f"suggested, match_key) values (%(a)s, '{kind}', '{source}', "
-                        "cast('{\"name\": \"n\"}' as jsonb), 'n')"
-                    )
-                    assert job(sql) == ([], "42501"), (kind, source)
-            for kind in ("service", "hours", "policy", "employee", "faq"):
+        # source can name (`sources/verify.py` KINDS), by a list: the two one-row kinds
+        # are shut by the policy too, whatever the source; the five are accepted. Not
+        # conditional: this test is the throwaway (every file applied) or `real` after
+        # `require_t043` (before the window it skips, under CI it fails).
+        for kind in ("location", "preferences"):
+            for source in ("file", "website"):
                 sql = (
                     "insert into public.proposals (business_id, kind, source, "
-                    f"suggested, match_key) values (%(a)s, '{kind}', 'file', "
+                    f"suggested, match_key) values (%(a)s, '{kind}', '{source}', "
                     "cast('{\"name\": \"n\"}' as jsonb), 'n')"
                 )
-                assert job(sql) == ([], None), kind
+                assert job(sql) == ([], "42501"), (kind, source)
+        for kind in ("service", "hours", "policy", "employee", "faq"):
+            for source in ("file", "website"):
+                sql = (
+                    "insert into public.proposals (business_id, kind, source, "
+                    f"suggested, match_key) values (%(a)s, '{kind}', '{source}', "
+                    "cast('{\"name\": \"n\"}' as jsonb), 'n')"
+                )
+                assert job(sql) == ([], None), (kind, source)
         for column in ("status", "decided_by", "decided_at", "before", "after"):
             sql = (
                 f"insert into public.proposals (business_id, kind, source, suggested, "
