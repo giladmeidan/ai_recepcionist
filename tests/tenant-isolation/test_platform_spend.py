@@ -187,8 +187,10 @@ async def test_each_business_adds_at_most_the_ceiling_so_a_forged_row_cannot_sto
     assert await spend(api_session, DAY, Decimal(0)) == Decimal(0)
 
 
-def can_execute(database: str, principal: JobPrincipal, role: str) -> bool:
-    with login_connection(database, principal) as connection:
+def can_execute(
+    database: str, principal: JobPrincipal, role: str, *, api: bool = False
+) -> bool:
+    with login_connection(database, principal, api=api) as connection:
         try:
             connection.execute(f"set local role {role}")
             connection.execute("select private.platform_llm_spend(86400, 5)")
@@ -199,12 +201,15 @@ def can_execute(database: str, principal: JobPrincipal, role: str) -> bool:
             connection.rollback()
 
 
-def test_only_the_api_login_may_execute_it(
+def test_only_the_api_login_and_the_worker_login_may_execute_it(
     world: World, built: tuple[str, JobPrincipal]
 ) -> None:
+    """ADR-039, then ADR-044 (T043): both processes read the platform's spend (the API
+    gate, the worker's turn), so the function is executable by the two logins and by no
+    role either can become."""
     database, principal = built
-    assert can_execute(database, principal, principal.login)
-    assert not can_execute(database, principal, "authenticated")
+    assert can_execute(database, principal, principal.api_login, api=True)
+    assert not can_execute(database, principal, "authenticated", api=True)
     assert not can_execute(database, principal, principal.role)
     # The catalog, for the roles this login cannot become: the ACL is the owner and the
     # login, no one else, so `anon`, `service_role`, the queue role and `public` hold
@@ -215,7 +220,11 @@ def test_only_the_api_login_may_execute_it(
         "from aclexplode((select proacl from pg_proc where oid = "
         "'private.platform_llm_spend(integer, numeric)'::regprocedure))"
     )
-    assert set(owners[0].split(",")) == {"postgres", principal.login}
+    assert set(owners[0].split(",")) == {
+        "postgres",
+        principal.api_login,
+        principal.login,
+    }
     holders = world.target.sql(
         "select r.rolname from pg_roles r where r.rolname in "
         "('anon', 'authenticated', 'service_role', 'aibos_queue', 'authenticator') "

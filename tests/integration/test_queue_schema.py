@@ -423,8 +423,11 @@ async def test_the_queue_role_is_narrow(engine: AsyncEngine, target: Target) -> 
 async def test_the_api_login_may_set_role_to_the_queue_role_and_nothing_more(
     engine: AsyncEngine, target: Target
 ) -> None:
-    """AC 7. For `real` this is the real `aibos_api` membership: a window test."""
-    from tests.support.migration_window import job_role_required
+    """AC 7. For `real` this is the real `aibos_api` membership: a window test. T043
+    (ADR-044) ends it: where `aibos_worker` exists the API login holds `authenticated`
+    only, and the queue role's members are the worker login and the migration role (the
+    throwaway seam's login still plays the old API login of its own seam)."""
+    from tests.support.migration_window import job_role_required, worker_login_required
 
     async with session_scope(create_session_factory(engine)) as session:
         grants = await rows(
@@ -445,10 +448,23 @@ async def test_the_api_login_may_set_role_to_the_queue_role_and_nothing_more(
             if target.kind == "real"
             else []
         )
+        worker_role = (
+            await rows(session, "select 1 from pg_roles where rolname = 'aibos_worker'")
+            if target.kind == "real"
+            else []
+        )
     # T047: the real login has a third membership, `aibos_job` (SET only), once that
     # migration is applied. The throwaway login plays the login of the queue seam only.
     if target.kind == "real" and not job_role and job_role_required():
         pytest.fail("the aibos_job role is missing: apply T047's migrations")
+    if target.kind == "real" and not worker_role and worker_login_required():
+        pytest.fail("the aibos_worker role is missing: apply T043's migrations")
+    if worker_role:
+        assert sorted(tuple(g) for g in grants) == [
+            ("authenticated", True, False, False)
+        ]
+        assert {m[0] for m in members} - {"postgres"} == {"aibos_worker"}
+        return
     expected = [
         (target.queue_role, True, False, False),
         ("authenticated", True, False, False),

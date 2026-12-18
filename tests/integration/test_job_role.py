@@ -56,7 +56,9 @@ from tests.support.migration_window import (
     flag_is_on,
     job_role_required,
     real_database,
+    require_t043,
     require_t047,
+    t043_applied,
     t047_state,
     t206_applied,
     t207_applied,
@@ -532,7 +534,10 @@ def test_the_role_file_is_pinned_and_a_changed_byte_is_refused(tmp_path: Path) -
     Neither of the other two files is pinned."""
     path = migration_named("_job_role.sql")
     assert CLUSTER_WIDE_PINS[path.name] == hashlib.sha256(path.read_bytes()).hexdigest()
-    assert PINNED_ROLES == {path.name: ("aibos_job",)}
+    assert PINNED_ROLES == {
+        path.name: ("aibos_job",),
+        "20261218100000_worker_login.sql": ("aibos_worker",),  # T043's own file
+    }
     for suffix in ("_job_principal.sql", "_procrastinate_enqueue_task_prefix.sql"):
         assert migration_named(suffix).name not in CLUSTER_WIDE_PINS
     shutil.copy(path, tmp_path / path.name)
@@ -705,6 +710,17 @@ TENANT_TABLES = ("public.businesses", "public.business_members", "public.audit_e
 def real_job_role_before() -> int:
     return int(
         psql("postgres", "select count(*) from pg_roles where rolname = 'aibos_job'")[0]
+    )
+
+
+@pytest.fixture(scope="module")
+def real_worker_role_before() -> int:
+    """1 where `aibos_worker` is on the cluster (CI, the shared stack after T043's
+    window), 0 before: the fixture's mode (A or B) follows this role, T043."""
+    return int(
+        psql(
+            "postgres", "select count(*) from pg_roles where rolname = 'aibos_worker'"
+        )[0]
     )
 
 
@@ -1376,7 +1392,12 @@ def expected_job_acl(database: str) -> list[str]:
         if t309_applied(database)
         else []
     )
-    token_relations = [f"relation public.{table} SELECT" for table in T318_SELECT]
+    # T043 (the owner's D7): the job role reads no token table; it calls a definer.
+    token_relations = (
+        ["function private.job_channel_token EXECUTE"]
+        if t043_applied(database)
+        else [f"relation public.{table} SELECT" for table in T318_SELECT]
+    )
     block_relations = (
         [f"relation public.{table} SELECT" for table in T321_SELECT]
         if t321_applied(database)
@@ -1545,6 +1566,12 @@ T047_SUFFIXES = (
     "_job_role.sql",
     "_job_principal.sql",
     "_procrastinate_enqueue_task_prefix.sql",
+    # T043's three files change the job role's memberships, grants and one policy, so a
+    # database "as it was before T047" is built without them too (and they need the
+    # roles that file makes).
+    "_worker_login.sql",
+    "_worker_login_grants.sql",
+    "_proposals_job_policy.sql",
 )
 
 
@@ -1708,7 +1735,7 @@ def test_the_enqueue_function_keeps_the_acl_of_the_first_version(
     assert sorted(acl.strip("{}").split(",")) == sorted(
         [
             "postgres=X/postgres",
-            "aibos_api=X/postgres",
+            f"{principal.api_login}=X/postgres",  # a user route enqueues (T043 D5)
             f"{principal.role}=X/postgres",
         ]
     )
@@ -1729,20 +1756,27 @@ def real_role_count() -> str:
 
 
 def test_the_real_migrations_build_a_faithful_database_and_never_make_the_real_role(
-    principal_db: tuple[str, JobPrincipal], real_job_role_before: int
+    principal_db: tuple[str, JobPrincipal],
+    real_job_role_before: int,
+    real_worker_role_before: int,
 ) -> None:
-    """AC 5 on the real files. Where `aibos_job` is absent (any checkout before the
-    window) the build is mode B and the shared cluster still has no `aibos_job` while
-    the throwaway database exists and after it; where it exists (CI, after the window)
-    it is mode A and the principal is the real pair."""
+    """AC 5 on the real files. Where `aibos_worker` is absent (any checkout before
+    T043's window) the build is mode B with the run's four stand-ins, and the shared
+    cluster still has the roles it had while the throwaway database exists and after
+    it; where it exists (CI, after the window) it is mode A and the principal is the
+    real worker login with the real job role."""
     database, principal = principal_db
     assert int(real_role_count()) == real_job_role_before
-    if real_job_role_before == 0:
+    if real_worker_role_before == 0:
         assert principal.mode == "B"
-        assert re.fullmatch(r"t047j_[0-9a-f]{8}", principal.role)
+        assert re.fullmatch(r"t043j_[0-9a-f]{8}", principal.role)
+        assert re.fullmatch(r"t043w_[0-9a-f]{8}", principal.login)
+        assert re.fullmatch(r"t043a_[0-9a-f]{8}", principal.api_login)
+        assert re.fullmatch(r"t043q_[0-9a-f]{8}", principal.queue_role)
     else:
         assert (principal.mode, principal.role) == ("A", "aibos_job")
-        assert principal.login == "aibos_api"
+        assert principal.login == "aibos_worker"
+        assert principal.api_login == "aibos_api"
     assert psql(
         database,
         f"select has_table_privilege('{principal.role}', 'public.businesses', "
@@ -1793,20 +1827,29 @@ def check_role_shape(database: str, principal: JobPrincipal) -> None:
 
 
 def check_login_memberships(database: str, principal: JobPrincipal) -> None:
-    """The login's memberships, each SET only: `authenticated` and the job role, and
-    for the real `aibos_api` `aibos_queue` too (three in all)."""
-    expected = ["authenticated|t|f|f", f"{principal.role}|t|f|f"]
-    if principal.mode == "A":
-        expected.append("aibos_queue|t|f|f")
-    assert sorted(
-        psql(
-            database,
-            "select g.rolname, m.set_option, m.inherit_option, m.admin_option "
-            "from pg_auth_members m join pg_roles g on g.oid = m.roleid "
-            "join pg_roles r on r.oid = m.member "
-            f"where r.rolname = '{principal.login}'",
+    """T043: the worker login's memberships are the queue role and the job role, each
+    SET only (no inherit, no admin), and nothing else; the API login's is
+    `authenticated` alone, SET only."""
+
+    def memberships(login: str) -> list[str]:
+        return sorted(
+            psql(
+                database,
+                "select g.rolname || '|' || m.set_option || '|' || m.inherit_option "
+                "|| '|' || m.admin_option "
+                "from pg_auth_members m join pg_roles g on g.oid = m.roleid "
+                "join pg_roles r on r.oid = m.member "
+                f"where r.rolname = '{login}'",
+            )
         )
-    ) == sorted(expected)
+
+    assert memberships(principal.login) == sorted(
+        [
+            f"{principal.role}|true|false|false",
+            f"{principal.queue_role}|true|false|false",
+        ]
+    )
+    assert memberships(principal.api_login) == ["authenticated|true|false|false"]
 
 
 def check_login_finds_no_bypass(database: str, principal: JobPrincipal) -> None:
@@ -1816,14 +1859,27 @@ def check_login_finds_no_bypass(database: str, principal: JobPrincipal) -> None:
         row = connection.execute(_ROLE_QUERY).fetchone()
         connection.rollback()
     assert row == (principal.login, False, False, False)
+    with login_connection(database, principal, api=True) as connection:
+        row = connection.execute(_ROLE_QUERY).fetchone()
+        connection.rollback()
+    assert row == (principal.api_login, False, False, False)
 
 
 def check_builtin_refused(database: str, principal: JobPrincipal) -> None:
+    """The enqueue function refuses the library's own task names to both ways in: the
+    job role (the worker login's transaction) and the API login itself."""
     with login_connection(database, principal) as connection:
-        roles = [principal.role] + ([principal.login] if principal.mode == "A" else [])
-        for role in roles:
-            for name in REFUSED_NAMES:
-                assert enqueue_outcome(connection, role, name) == (None, "22023")
+        for name in REFUSED_NAMES:
+            assert enqueue_outcome(connection, principal.role, name) == (
+                None,
+                "22023",
+            )
+    with login_connection(database, principal, api=True) as connection:
+        for name in REFUSED_NAMES:
+            assert enqueue_outcome(connection, principal.api_login, name) == (
+                None,
+                "22023",
+            )
 
 
 def test_the_job_role_has_the_attributes_and_the_members_of_the_design(
@@ -1870,15 +1926,16 @@ def test_the_builtin_task_name_is_refused_to_the_job_role(
     check_builtin_refused(*principal_db)
 
 
-REAL_PRINCIPAL = JobPrincipal("A", "aibos_job", "aibos_api", None)
+REAL_PRINCIPAL = JobPrincipal("A", "aibos_job", "aibos_worker", None)
 
 
 @pytest.fixture
 def real() -> str:
-    """The shared database, when T047's migrations are applied there: otherwise this
-    skips with the T047 text, and fails under CI or REQUIRE_JOB_ROLE."""
+    """The shared database, when T043's migrations (and so T047's) are applied there:
+    otherwise this skips with the T043 text, and fails under CI or
+    REQUIRE_WORKER_LOGIN."""
     database = real_database()
-    require_t047(database)
+    require_t043(database)
     return database
 
 
@@ -1888,7 +1945,7 @@ def test_real_the_job_role_has_the_attributes_and_the_members_of_the_design(
     check_role_shape(real, REAL_PRINCIPAL)
 
 
-def test_real_the_api_login_has_exactly_three_memberships(real: str) -> None:
+def test_real_the_logins_have_exactly_the_memberships_of_the_design(real: str) -> None:
     check_login_memberships(real, REAL_PRINCIPAL)
 
 
@@ -1900,7 +1957,7 @@ def test_real_the_helper_the_grants_and_the_policy_are_as_in_the_design(
     real: str,
 ) -> None:
     check_helper_catalog(real, "aibos_job")
-    check_grants_and_policy(real, "aibos_job", "aibos_api")
+    check_grants_and_policy(real, "aibos_job", "aibos_worker")
 
 
 def test_real_the_builtin_task_name_is_refused(real: str) -> None:

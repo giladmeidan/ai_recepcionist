@@ -67,7 +67,7 @@ import re
 import secrets
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -80,6 +80,7 @@ from tests.integration.test_queue_schema import Target as QueueTarget
 from tests.support.migration_window import flag_is_on
 from tests.support.throwaway_db import (
     JobPrincipal,
+    RoleNames,
     name_pattern,
     psql,
     run_psql,
@@ -586,7 +587,20 @@ MANAGED_ALLOWED_THROWAWAY = frozenset(
 PUBLICATIONS_ALLOWED = frozenset({"supabase_realtime"})
 # Role memberships among the API-reachable roles (S9): (role, member). Read on the
 # shared database; anything else, such as `grant authenticated to anon`, is a finding.
+# T043 (ADR-044 decision 1): the worker logs in as `aibos_worker`, the member of the two
+# roles it switches to; the API login is a member of `authenticated` only. Before the
+# window (`job["worker"]` false: `real` until then) the older two rows stand instead.
 MEMBERSHIPS_ALLOWED = frozenset(
+    {
+        ("aibos_job", "aibos_worker"),
+        ("aibos_queue", "aibos_worker"),
+        ("anon", "authenticator"),
+        ("authenticated", "aibos_api"),
+        ("authenticated", "authenticator"),
+        ("service_role", "authenticator"),
+    }
+)
+MEMBERSHIPS_BEFORE_T043 = frozenset(
     {
         ("aibos_job", "aibos_api"),
         ("aibos_queue", "aibos_api"),
@@ -596,12 +610,18 @@ MEMBERSHIPS_ALLOWED = frozenset(
         ("service_role", "authenticator"),
     }
 )
+# What must be there where T043 is applied: a worker that cannot become the job role or
+# the queue role is a broken install, not a safe one.
+MEMBERSHIPS_REQUIRED_T043 = frozenset(
+    {("aibos_job", "aibos_worker"), ("aibos_queue", "aibos_worker")}
+)
 # Schema ACLs (S4): the grantees allowed besides the owner, USAGE only, for `public`.
 PUBLIC_SCHEMA_GRANTEES = frozenset(
     {"PUBLIC", "postgres", "anon", "authenticated", "service_role"}
 )
 API_REACHABLE = (
     "aibos_api",
+    "aibos_worker",
     "aibos_job",
     "authenticated",
     "anon",
@@ -619,13 +639,19 @@ DEFINERS_BASE = {
     "private.is_business_member(uuid)": "authenticated",
     "procrastinate.aibos_enqueue_v1(text, jsonb)": "aibos_api",
 }
-# T315 (ADR-032 decision 1): the webhook's lookup, executable by `aibos_api` only.
-# Expected where `job["channels"]` (the migration is applied); allowed nowhere else.
+# T315 (ADR-032 decision 1): the webhook's lookup, executable by `aibos_api` only until
+# T043 moved it to `aibos_worker` (ADR-044 decision 5; the API login is no longer the
+# worker's). Expected where `job["channels"]` (the migration is applied); allowed
+# nowhere else.
 LOOKUP_SIG = "private.channel_connection_for_webhook(text, text)"
 # T315 fix pass (ADR-032 decision 6): the delayed, deduplicated enqueue, executable by
 # the JOB role only (its name differs per target: the value here is the marker `job`).
 ENQUEUE_ONCE_SIG = "procrastinate.aibos_enqueue_v2(text, jsonb, text, double precision)"
 DEFINERS = {**DEFINERS_BASE, LOOKUP_SIG: "aibos_api", ENQUEUE_ONCE_SIG: "job"}
+# T043 (ADR-044 decision 7): the sealed WhatsApp token of one connection of the business
+# in the job's own scope, executable by the job role only (the marker `job`). Expected
+# where `job["worker"]` (T043's grants file is applied); allowed nowhere else.
+TOKEN_SIG = "private.job_channel_token(uuid, uuid, text)"
 # T323 (ADR-039): the platform's model spend as one number, executable by `aibos_api`
 # only.
 # Expected where `job["spend"]` (the migration is applied); allowed nowhere else.
@@ -638,7 +664,7 @@ DUE_SIG = "private.billing_due_businesses(integer)"
 # `job["payments"]`.
 COLLECT_SIG = "private.billing_collect_due(integer)"
 TOLERATED_SCHEMA = re.compile(r"^aibos_jobs_test_[0-9a-f]{32}$")
-SETTING_ROLES = ("aibos_api", "aibos_queue", "aibos_job")
+SETTING_ROLES = ("aibos_api", "aibos_worker", "aibos_queue", "aibos_job")
 JOB_ROLE = "aibos_job"
 HELPER_SIG = "private.job_business_id()"
 # T4 for the job role: the privileges it may hold on each tenant table, and (where
@@ -1057,12 +1083,15 @@ JOB_POLICY_EXPRESSION = (
 # the one shape.
 _JOB = "(business_id = ( SELECT private.job_business_id() AS job_business_id))"
 _FROM = "(source = ANY (ARRAY['file'::text, 'website'::text]))"
+_KIND_LIMIT = "(kind <> ALL (ARRAY['preferences'::text, 'location'::text])) "
 JOB_NARROWED: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
     ("public.proposals", "proposals_insert_job"): (
         "a",
         None,
         (
             f"({_JOB} AND {_FROM} AND (kind <> 'configuration'::text) AND "
+            # T043 (Phase 2 security pass, item 3): the five kinds a source can name
+            f"{_KIND_LIMIT}AND "
             "(status = 'proposed'::text) AND "
             "(created_by IS NULL) AND (decided_by IS NULL) AND (before IS NULL) AND "
             "(after IS NULL))"
@@ -1114,6 +1143,17 @@ JOB_NARROWED: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
         _JOB,
     ),
 }
+# What the same policy is on a database before T043's migrations (`real` until the
+# window): without the kind limit. Read only where `job["worker"]` is false.
+JOB_NARROWED_BEFORE_T043: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
+    ("public.proposals", "proposals_insert_job"): (
+        "a",
+        None,
+        JOB_NARROWED[("public.proposals", "proposals_insert_job")][2].replace(  # type: ignore[union-attr]
+            f"{_KIND_LIMIT}AND ", ""
+        ),
+    ),
+}
 # This run's throwaway role names carry a token, so a run that overlaps another one
 # (two shells) never sees the other's roles in its leftovers check.
 RUN = secrets.token_hex(4)
@@ -1150,9 +1190,16 @@ def acl_sql(acl: str, kind: str, owner: str) -> str:
     )
 
 
-def api_reachable(job_role: str) -> tuple[str, ...]:
-    """The API-reachable roles, with the job role under its name on this database."""
-    return tuple(job_role if r == JOB_ROLE else r for r in API_REACHABLE)
+def api_reachable(names: RoleNames) -> tuple[str, ...]:
+    """The API-reachable roles, each under its name on this database (T043: the four
+    roles of the design are stand-ins in mode B)."""
+    mapping = {
+        JOB_ROLE: names.job,
+        "aibos_api": names.api,
+        "aibos_worker": names.worker,
+        "aibos_queue": names.queue,
+    }
+    return tuple(mapping.get(r, r) for r in API_REACHABLE)
 
 
 def array_of(names: tuple[str, ...]) -> str:
@@ -1169,14 +1216,19 @@ BUSINESS_ID_ATTNUM = (
 )
 
 
-def facts_sql(job_role: str) -> str:
-    """The catalog query, with the job role under its name on this database
-    (`aibos_job`, or a throwaway name in the fixture's mode B)."""
-    reachable = api_reachable(job_role)
+def facts_sql(job_role: str, names: RoleNames | None = None) -> str:
+    """The catalog query, with the four roles under their names on this database (the
+    real ones, or the run's stand-ins in the fixture's mode B). `job_role` alone names
+    the job role and leaves the other three real (a database before T043)."""
+    names = (names or RoleNames())._replace(job=job_role)
+    reachable = api_reachable(names)
     return (
         _FACTS_TEMPLATE.replace("{API_ROLES_ARRAY}", array_of(reachable))
         .replace("{OWNED_BY_US}", array_of(("postgres", *reachable)))
         .replace("{JOB_ROLE_LITERAL}", sql_literal(job_role))
+        .replace("{API_LITERAL}", sql_literal(names.api))
+        .replace("{WORKER_LITERAL}", sql_literal(names.worker))
+        .replace("{QUEUE_LITERAL}", sql_literal(names.queue))
     )
 
 
@@ -1184,8 +1236,13 @@ _FACTS_TEMPLATE = f"""
 select jsonb_build_object(
   'job', jsonb_build_object(
     'role', {{JOB_ROLE_LITERAL}},
+    'names', jsonb_build_object(
+      'api', {{API_LITERAL}}, 'worker', {{WORKER_LITERAL}},
+      'job', {{JOB_ROLE_LITERAL}}, 'queue', {{QUEUE_LITERAL}}),
     'exists', exists (select from pg_roles where rolname = {{JOB_ROLE_LITERAL}}),
     'applied', to_regprocedure('private.job_business_id()') is not null,
+    'worker', to_regprocedure('private.job_channel_token(uuid, uuid, text)')
+      is not null,
     'sources', to_regclass('public.knowledge_sources') is not null,
     'channels', to_regclass('public.channel_connections') is not null,
     'spend', to_regprocedure(
@@ -1363,11 +1420,18 @@ QUEUE_ACL_QUERY = (
 )
 
 
-def load_facts(database: str, plant: str = "", job_role: str = JOB_ROLE) -> Facts:
+def load_facts(
+    database: str,
+    plant: str = "",
+    job_role: str = JOB_ROLE,
+    names: RoleNames | None = None,
+) -> Facts:
     """The inventory of `database`. With `plant`, the SQL runs first in a transaction
     that is rolled back after the inventory was read, so the planted violation is seen
-    and never kept. `job_role` is the job role's name there."""
-    script = f"begin;\n{plant}\n{facts_sql(job_role)}\n{QUEUE_ACL_QUERY}\nrollback;\n"
+    and never kept. `job_role` is the job role's name there, `names` the four roles'
+    (T043)."""
+    sql = facts_sql(job_role, names)
+    script = f"begin;\n{plant}\n{sql}\n{QUEUE_ACL_QUERY}\nrollback;\n"
     result = run_psql(database, script)
     assert result.returncode == 0, result.stderr
     lines = result.stdout.splitlines()
@@ -1415,18 +1479,57 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "inbox": False,
         "channel_token": False,
         "blocks": False,
+        "worker": False,
     }
 
 
-def wanted_definers(job: Mapping[str, Any]) -> dict[str, str]:
-    """The SECURITY DEFINER functions this database must hold, by migration applied."""
-    wanted = dict(DEFINERS if job.get("channels") else DEFINERS_BASE)
+def names_of(job: Mapping[str, Any]) -> RoleNames:
+    """The four roles' names on this database (T043): the facts carry them; facts built
+    by hand name only the job role, and the other three are the real ones."""
+    given = job.get("names")
+    if given:
+        return RoleNames(given["api"], given["worker"], given["job"], given["queue"])
+    return RoleNames()._replace(job=job["role"])
+
+
+def canonical_role(name: str, job: Mapping[str, Any]) -> str:
+    """`name` as the real role it stands for on this database (a stand-in's real name,
+    anything else as it is)."""
+    return names_of(job).canonical().get(name, name)
+
+
+def actual_role(real: str, job: Mapping[str, Any]) -> str:
+    """The name the real role `real` has on this database."""
+    names = names_of(job)
+    return {
+        "aibos_api": names.api,
+        "aibos_worker": names.worker,
+        JOB_ROLE: names.job,
+        "aibos_queue": names.queue,
+    }.get(real, real)
+
+
+def wanted_definers(job: Mapping[str, Any]) -> dict[str, str | tuple[str, ...]]:
+    """The SECURITY DEFINER functions this database must hold, by migration applied,
+    with who may execute each (a real role name, or the marker `job`). T043 (decision
+    5): the three lookups moved from the API login to the worker login, and the spend
+    number is the one both processes call."""
+    worker = bool(job.get("worker"))
+    wanted: dict[str, str | tuple[str, ...]] = dict(
+        DEFINERS if job.get("channels") else DEFINERS_BASE
+    )
+    if job.get("channels") and worker:
+        wanted[LOOKUP_SIG] = "aibos_worker"
     if job.get("spend"):
-        wanted[PLATFORM_SPEND_SIG] = "aibos_api"
+        wanted[PLATFORM_SPEND_SIG] = (
+            ("aibos_api", "aibos_worker") if worker else "aibos_api"
+        )
     if job.get("statements"):
-        wanted[DUE_SIG] = "aibos_api"
+        wanted[DUE_SIG] = "aibos_worker" if worker else "aibos_api"
     if job.get("payments"):
-        wanted[COLLECT_SIG] = "aibos_api"
+        wanted[COLLECT_SIG] = "aibos_worker" if worker else "aibos_api"
+    if worker:
+        wanted[TOKEN_SIG] = "job"
     return wanted
 
 
@@ -1488,7 +1591,7 @@ def managed_findings(facts: Facts, target_name: str) -> list[str]:
             found.append(
                 f"{name}: has a business_id column in a schema that is not ours"
             )
-        owners = (OWNER, *api_reachable(job_of(facts)["role"]))
+        owners = (OWNER, *api_reachable(names_of(job_of(facts))))
         if name not in allowed and rel["owner"] in owners:
             found.append(
                 f"{name}: owned by {rel['owner']} in a Supabase-managed schema [S1]"
@@ -1726,6 +1829,16 @@ def policy_has_the_expected_shape(table: str, policy: Mapping[str, Any]) -> bool
     return bool(clauses) and all(clause == MEMBERSHIP for clause in clauses)
 
 
+def job_allowed(name: str, job: Mapping[str, Any]) -> set[str]:
+    """The privileges the job role may hold on `name`: `JOB_GRANTS`, less what T043 took
+    away where its migrations are applied (the owner's D7: the sealed-token table is
+    reached through `private.job_channel_token`, never read by the job role)."""
+    allowed = set(JOB_GRANTS.get(name, ()))
+    if job.get("worker"):
+        allowed -= set(JOB_GRANTS_T318.get(name, ()))
+    return allowed
+
+
 def tenant_findings(
     rel: Mapping[str, Any], job: Mapping[str, Any] | None = None
 ) -> list[str]:
@@ -1770,7 +1883,7 @@ def tenant_findings(
         if grantee == rel["owner"] or grantee == OWNER:
             continue
         if grantee == job_role:
-            if privilege not in JOB_GRANTS.get(name, ()):
+            if privilege not in job_allowed(name, job):
                 found.append(f"{name}: {grantee} holds {privilege} [T4]")
         elif grantee != "authenticated":
             found.append(f"{name}: {grantee} holds {privilege} [T4]")
@@ -1800,7 +1913,11 @@ def tenant_findings(
                 | set(JOB_GRANTS_T455.get(name, ()) if job.get("statements") else ())
                 | set(JOB_GRANTS_T457.get(name, ()) if job.get("payments") else ())
                 | set(JOB_GRANTS_T309.get(name, ()) if job.get("inbox") else ())
-                | set(JOB_GRANTS_T318.get(name, ()) if job.get("channel_token") else ())
+                | set(
+                    JOB_GRANTS_T318.get(name, ())
+                    if job.get("channel_token") and not job.get("worker")
+                    else ()
+                )
                 | set(JOB_GRANTS_T321.get(name, ()) if job.get("blocks") else ())
             )
             if privilege not in held
@@ -1846,7 +1963,11 @@ def tenant_findings(
             # A job policy has exactly one shape: nothing else is read as a job's
             # business (no auth.uid(), no request.jwt, no raw aibos.job_ setting).
             shape = JOB_POLICY_EXPRESSION.format(key=key)
-            narrowed = JOB_NARROWED.get((name, policy["name"]))
+            narrowed = (
+                JOB_NARROWED
+                if job.get("worker")
+                else {**JOB_NARROWED, **JOB_NARROWED_BEFORE_T043}
+            ).get((name, policy["name"]))
             if narrowed is not None:
                 if (
                     policy.get("cmd"),
@@ -2004,8 +2125,19 @@ def function_findings(facts: Facts) -> list[str]:
                 f"{sig}: the owner does not bypass row security, so the sum would "
                 "read 0 and the platform cap never trip [F2]"
             )
-        grantee = job["role"] if wanted[sig] == "job" else wanted[sig]
-        expected = {(OWNER, "EXECUTE"), (grantee, "EXECUTE")}
+        if sig == TOKEN_SIG and not function["owner_bypasses_rls"]:
+            # the table is forced; an owner that does not bypass would answer no row
+            # for every business and the worker would send nothing, silently (T043)
+            found.append(
+                f"{sig}: the owner does not bypass row security, so no token would "
+                "ever be read [F2]"
+            )
+        who = wanted[sig]
+        grantees = (who,) if isinstance(who, str) else who
+        expected = {(OWNER, "EXECUTE")} | {
+            (job["role"] if g == "job" else actual_role(g, job), "EXECUTE")
+            for g in grantees
+        }
         if job["applied"] and sig == "procrastinate.aibos_enqueue_v1(text, jsonb)":
             expected.add((job["role"], "EXECUTE"))  # T047, owner decision Q5
         entries = {(e[0], e[1]) for e in function["acl"]}
@@ -2060,7 +2192,11 @@ def schema_acl_findings(facts: Facts) -> list[str]:
             if job_of(facts)["applied"]:
                 expected.add((job_of(facts)["role"], "USAGE"))  # T047: the helper
             if job_of(facts).get("channels"):
-                expected.add(("aibos_api", "USAGE"))  # T315: the webhook's lookup
+                # T315: the webhook's lookup, and T323's spend number: the API login
+                expected.add((actual_role("aibos_api", job_of(facts)), "USAGE"))
+            if job_of(facts).get("worker"):
+                # T043: the worker's own lookups run as the login, before a role switch
+                expected.add((actual_role("aibos_worker", job_of(facts)), "USAGE"))
             if owned != expected:
                 found.append(f"schema private: ACL is {sorted(owned)} [F3]")
         elif name == "public":
@@ -2097,25 +2233,36 @@ def publication_findings(facts: Facts) -> list[str]:
 
 def membership_findings(facts: Facts) -> list[str]:
     """S9. `grant authenticated to anon` gives `anon` everything `authenticated` has.
-    The job role is read under its canonical name, `aibos_job`, whatever it is called on
-    this database."""
-    name = job_of(facts)["role"]
-
-    def canonical(role: str) -> str:
-        return JOB_ROLE if role == name else role
-
-    return [
-        f"{canonical(member)} is a member of {canonical(role)}: not on the pinned "
-        "list [S9]"
-        for role, member in sorted(map(tuple, facts["memberships"]))
-        if (canonical(role), canonical(member)) not in MEMBERSHIPS_ALLOWED
+    The four roles of the design are read under their canonical names, whatever they are
+    called on this database (a stand-in in mode B). T043: where its migrations are
+    applied the API login holds `authenticated` and nothing else, and the worker login
+    holds exactly the job role and the queue role (all three must be there); before,
+    the API login held the two."""
+    job = job_of(facts)
+    allowed = MEMBERSHIPS_ALLOWED if job.get("worker") else MEMBERSHIPS_BEFORE_T043
+    seen = {
+        (canonical_role(role, job), canonical_role(member, job))
+        for role, member in map(tuple, facts["memberships"])
+    }
+    found = [
+        f"{member} is a member of {role}: not on the pinned list [S9]"
+        for role, member in sorted(seen)
+        if (role, member) not in allowed
     ]
+    if job.get("worker"):
+        found += [
+            f"{member} is not a member of {role}: required [S9]"
+            for role, member in sorted(MEMBERSHIPS_REQUIRED_T043 - seen)
+        ]
+    return found
 
 
 # --- queue rule Q -------------------------------------------------------------------
 
 
 def queue_findings(facts: Facts, queue_target: QueueTarget) -> list[str]:
+    """Rule Q. The queue's ACL is read against the role names on this database: the
+    queue role and the API login (T043: stand-ins in mode B)."""
     found: list[str] = []
     tables = {
         qualified(r)
@@ -2135,11 +2282,12 @@ def queue_findings(facts: Facts, queue_target: QueueTarget) -> list[str]:
         for role, privilege in rel["queue_forbidden"]:
             found.append(f"{qualified(rel)}: {role} holds {privilege} [Q]")
     job_role = job_of(facts)["role"]
+    names = names_of(job_of(facts))
+    target = replace(queue_target, queue_role=names.queue, api_role=names.api)
     found += [
         f"{violation} [Q]"
         for entry in facts["queue_acl"]
-        if (violation := acl_violation(queue_target, *entry, job_role=job_role))
-        is not None
+        if (violation := acl_violation(target, *entry, job_role=job_role)) is not None
     ]
     return found
 
@@ -2230,10 +2378,13 @@ def inventory_from(target_name: str, facts: Facts) -> Inventory:
 
 
 def take_inventory(
-    target: Target, job_role: str = JOB_ROLE, plant: str = ""
+    target: Target,
+    job_role: str = JOB_ROLE,
+    plant: str = "",
+    names: RoleNames | None = None,
 ) -> Inventory:
     return inventory_from(
-        target.name, load_facts(target.database, plant, job_role=job_role)
+        target.name, load_facts(target.database, plant, job_role=job_role, names=names)
     )
 
 
@@ -2241,9 +2392,12 @@ def take_inventory(
 
 
 def test_the_schema_self_check_finds_nothing(
-    target: Target, registry_names: dict[str, frozenset[str]], job_role: str
+    target: Target,
+    registry_names: dict[str, frozenset[str]],
+    job_role: str,
+    role_names: RoleNames,
 ) -> None:
-    inventory = take_inventory(target, job_role)
+    inventory = take_inventory(target, job_role, names=role_names)
     print(inventory.report())
     assert inventory.findings(registry_names) == []
     # The tenant tables are whatever the registry says (a new tenant table needs only
@@ -2266,24 +2420,27 @@ def test_the_schema_self_check_finds_nothing(
 
 
 def test_every_relation_in_our_schemas_is_classified(
-    target: Target, job_role: str
+    target: Target, job_role: str, role_names: RoleNames
 ) -> None:
-    inventory = take_inventory(target, job_role)
+    inventory = take_inventory(target, job_role, names=role_names)
     assert inventory.classification_findings() == []
 
 
 def test_every_tenant_table_follows_the_tenant_rules(
-    target: Target, job_role: str
+    target: Target, job_role: str, role_names: RoleNames
 ) -> None:
-    inventory = take_inventory(target, job_role)
+    inventory = take_inventory(target, job_role, names=role_names)
     assert inventory.classified.tenant, "no tenant table found: the classifier is blind"
     assert inventory.tenant_rule_findings() == []
 
 
 def test_every_tenant_table_has_an_isolation_case(
-    target: Target, registry_names: dict[str, frozenset[str]], job_role: str
+    target: Target,
+    registry_names: dict[str, frozenset[str]],
+    job_role: str,
+    role_names: RoleNames,
 ) -> None:
-    inventory = take_inventory(target, job_role)
+    inventory = take_inventory(target, job_role, names=role_names)
     assert inventory.registry_findings(registry_names) == []
 
 
@@ -2307,9 +2464,9 @@ def test_the_registry_check_reports_a_missing_and_a_stale_entry() -> None:
 
 
 def test_the_definer_functions_are_exactly_the_expected(
-    target: Target, job_role: str
+    target: Target, job_role: str, role_names: RoleNames
 ) -> None:
-    facts = take_inventory(target, job_role).facts
+    facts = take_inventory(target, job_role, names=role_names).facts
     definers = sorted(f["sig"] for f in facts["functions"] if f["definer"])
     wanted = wanted_definers(facts["job"])
     assert definers == sorted(wanted)
@@ -2317,9 +2474,9 @@ def test_the_definer_functions_are_exactly_the_expected(
 
 
 def test_public_and_private_hold_no_other_function(
-    target: Target, job_role: str
+    target: Target, job_role: str, role_names: RoleNames
 ) -> None:
-    facts = take_inventory(target, job_role).facts
+    facts = take_inventory(target, job_role, names=role_names).facts
     found = {(f["schema"], f["sig"]) for f in facts["functions"]}
     assert not [s for s, _ in found if s == "public"]
     # The membership helper, and (where T047 is applied) the job helper.
@@ -2334,19 +2491,24 @@ def test_public_and_private_hold_no_other_function(
         expected.add(DUE_SIG)
     if facts["job"].get("payments"):
         expected.add(COLLECT_SIG)
+    if facts["job"].get("worker"):
+        expected.add(TOKEN_SIG)  # T043: the job role's sealed-token read
     assert {sig for s, sig in found if s == "private"} == expected
     assert [f for f in function_findings(facts) if "[F3]" in f] == []
 
 
 def test_the_queue_schema_is_not_tenant_data_and_its_acls_match_t019(
-    target: Target, job_role: str
+    target: Target, job_role: str, role_names: RoleNames
 ) -> None:
-    inventory = take_inventory(target, job_role)
+    inventory = take_inventory(target, job_role, names=role_names)
     assert {qualified(r) for r in inventory.classified.queue} == QUEUE_TABLES
     assert inventory.queue_rule_findings() == []
     # Not vacuous: the ACL query saw the real grants of the queue roles.
     grantees = {entry[2] for entry in inventory.facts["queue_acl"]}
-    assert {"aibos_queue", "aibos_api"} <= grantees
+    assert {role_names.queue, role_names.api} <= grantees
+    # T043: the worker login holds nothing of its own here; it reaches the queue as the
+    # queue role it may become.
+    assert role_names.worker not in grantees
 
 
 def test_no_role_setting_for_aibos_api_aibos_queue_or_aibos_job() -> None:
@@ -2462,12 +2624,20 @@ def test_a_postgres_owned_table_beside_the_cli_tables_is_a_finding() -> None:
 
 
 def test_the_throwaway_target_tolerates_nothing(
-    monkeypatch: pytest.MonkeyPatch, throwaway_db: str
+    monkeypatch: pytest.MonkeyPatch,
+    throwaway_db: str,
+    throwaway_principal: JobPrincipal,
 ) -> None:
     monkeypatch.delenv("CI", raising=False)
     name = f"aibos_jobs_test_{uuid.uuid4().hex}"
     found = inventory_from(
-        "throwaway", load_facts(throwaway_db, f"create schema {name};")
+        "throwaway",
+        load_facts(
+            throwaway_db,
+            f"create schema {name};",
+            throwaway_principal.role,
+            throwaway_principal.names,
+        ),
     )
     assert [f for f in found.classification_findings() if name in f]
 
@@ -2699,10 +2869,9 @@ PLANTS: dict[str, tuple[str, str]] = {
             "grant create on schema public to authenticated; "
             "alter table public.business_members owner to authenticated;"
         ),
-        (
-            "public.business_members: aibos_api, authenticated, authenticator can "
-            "act as its owner [T2]"
-        ),
+        # the API login is `aibos_api`, or the run's stand-in (T043 mode B): the two
+        # always-real members are the stable part of the line
+        "authenticated, authenticator",
     ),
     "root primary key moved off id": (
         (
@@ -2871,7 +3040,7 @@ JOB_PLANTS: dict[str, tuple[str, str | tuple[str, ...]]] = {
         "grant select on public.business_members to {job};",
         "public.business_members: {job} holds SELECT [T4]",
     ),
-    "login: SELECT on businesses": (
+    "worker login: SELECT on businesses": (
         "grant select on public.businesses to {login};",
         "public.businesses: {login} holds SELECT [T4]",
     ),
@@ -2980,6 +3149,142 @@ JOB_PLANTS: dict[str, tuple[str, str | tuple[str, ...]]] = {
     "job role made a member of authenticated": (
         "grant authenticated to {job};",
         "aibos_job is a member of authenticated: not on the pinned list [S9]",
+    ),
+    # --- T043 (ADR-044, criterion 4): the worker login, the API login's loss of the
+    # --- switch and of the three lookups, and the sealed-token function (owner's D7)
+    "proposals insert policy without the kind limit": (
+        (
+            "alter policy proposals_insert_job on public.proposals with check ("
+            "business_id = (select private.job_business_id()) "
+            "and source in ('file', 'website') and kind <> 'configuration' "
+            "and status = 'proposed' and created_by is null and decided_by is null "
+            "and before is null and after is null);"
+        ),
+        (
+            "public.proposals: policy proposals_insert_job is not the narrowed job "
+            "policy pinned in JOB_NARROWED [T5]"
+        ),
+    ),
+    "worker login: UPDATE on a tenant table": (
+        "grant update on public.faqs to {worker};",
+        "public.faqs: {worker} holds UPDATE [T4]",
+    ),
+    "API login: SELECT on businesses": (
+        "grant select on public.businesses to {api};",
+        "public.businesses: {api} holds SELECT [T4]",
+    ),
+    "API login may become the job role": (
+        "grant {job} to {api} with set true;",
+        "aibos_api is a member of aibos_job: not on the pinned list [S9]",
+    ),
+    "API login may become the queue role": (
+        "grant {queue} to {api} with set true;",
+        "aibos_api is a member of aibos_queue: not on the pinned list [S9]",
+    ),
+    "worker login made a member of authenticated": (
+        "grant authenticated to {worker};",
+        "aibos_worker is a member of authenticated: not on the pinned list [S9]",
+    ),
+    "worker login lost the queue role": (
+        "revoke {queue} from {worker};",
+        "aibos_worker is not a member of aibos_queue: required [S9]",
+    ),
+    "worker login lost the job role": (
+        "revoke {job} from {worker};",
+        "aibos_worker is not a member of aibos_job: required [S9]",
+    ),
+    "API login regained the period close's lookup": (
+        "grant execute on function private.billing_due_businesses(integer) to {api};",
+        "private.billing_due_businesses(integer): ACL is",
+    ),
+    "API login regained the webhook's lookup": (
+        (
+            "grant execute on function private.channel_connection_for_webhook("
+            "text, text) to {api};"
+        ),
+        "private.channel_connection_for_webhook(text, text): ACL is",
+    ),
+    "worker login lost the collection's lookup": (
+        (
+            "revoke execute on function private.billing_collect_due(integer) "
+            "from {worker};"
+        ),
+        "private.billing_collect_due(integer): ACL is",
+    ),
+    "API login lost the spend number": (
+        (
+            "revoke execute on function private.platform_llm_spend(integer, numeric) "
+            "from {api};"
+        ),
+        "private.platform_llm_spend(integer, numeric): ACL is",
+    ),
+    "worker login lost the spend number": (
+        (
+            "revoke execute on function private.platform_llm_spend(integer, numeric) "
+            "from {worker};"
+        ),
+        "private.platform_llm_spend(integer, numeric): ACL is",
+    ),
+    "worker login lost USAGE on private": (
+        "revoke usage on schema private from {worker};",
+        "schema private: ACL is",
+    ),
+    "API login lost the enqueue function": (
+        (
+            "revoke execute on function procrastinate.aibos_enqueue_v1(text, jsonb) "
+            "from {api};"
+        ),
+        "procrastinate.aibos_enqueue_v1(text, jsonb): ACL is",
+    ),
+    "worker login may enqueue as itself": (
+        (
+            "grant execute on function procrastinate.aibos_enqueue_v1(text, jsonb) "
+            "to {worker};"
+        ),
+        (
+            "procrastinate.aibos_enqueue_v1(text, jsonb): ACL is",
+            "{worker} holds EXECUTE on function aibos_enqueue_v1 [Q]",
+        ),
+    ),
+    "worker login may read a queue table": (
+        "grant select on procrastinate.procrastinate_jobs to {worker};",
+        "{worker} holds SELECT on table procrastinate_jobs [Q]",
+    ),
+    "the job role reads the sealed-token table again": (
+        "grant select on public.channel_credentials to {job};",
+        "public.channel_credentials: {job} holds SELECT [T4]",
+    ),
+    "sealed-token function executable by the API login": (
+        (
+            "grant execute on function private.job_channel_token(uuid, uuid, text) "
+            "to {api};"
+        ),
+        "private.job_channel_token(uuid, uuid, text): ACL is",
+    ),
+    "sealed-token function executable by the worker login": (
+        (
+            "grant execute on function private.job_channel_token(uuid, uuid, text) "
+            "to {worker};"
+        ),
+        "private.job_channel_token(uuid, uuid, text): ACL is",
+    ),
+    "sealed-token function executable by PUBLIC": (
+        (
+            "grant execute on function private.job_channel_token(uuid, uuid, text) "
+            "to public;"
+        ),
+        "private.job_channel_token(uuid, uuid, text): ACL is",
+    ),
+    "sealed-token function with a search path": (
+        (
+            "alter function private.job_channel_token(uuid, uuid, text) "
+            "set search_path = public;"
+        ),
+        "private.job_channel_token(uuid, uuid, text): search_path is",
+    ),
+    "sealed-token function not a definer": (
+        "alter function private.job_channel_token(uuid, uuid, text) security invoker;",
+        "private.job_channel_token(uuid, uuid, text): the expected SECURITY DEFINER",
     ),
 }
 
@@ -3180,7 +3485,9 @@ def test_each_shape_and_append_only_plant_gives_exactly_its_own_finding(
     monkeypatch.delenv("CI", raising=False)
     sql, expected = SHAPE_PLANTS[plant]
     sql = sql.replace("{job}", throwaway_principal.role)
-    facts = load_facts(throwaway_db, sql, throwaway_principal.role)
+    facts = load_facts(
+        throwaway_db, sql, throwaway_principal.role, throwaway_principal.names
+    )
     found = inventory_from("throwaway", facts).findings(registry_names)
     assert_exactly(found, expected)
 
@@ -3196,7 +3503,9 @@ def test_a_column_level_update_grant_on_an_append_only_table_is_found_by_t4a(
 ) -> None:
     monkeypatch.delenv("CI", raising=False)
     sql, expected = COLUMN_UPDATE_PLANTS[table]
-    facts = load_facts(throwaway_db, sql, throwaway_principal.role)
+    facts = load_facts(
+        throwaway_db, sql, throwaway_principal.role, throwaway_principal.names
+    )
     found = inventory_from("throwaway", facts).findings(registry_names)
     assert_exactly(found, expected)
 
@@ -3251,7 +3560,9 @@ def test_each_t318_rule_finds_its_own_plant(
     monkeypatch.delenv("CI", raising=False)
     sql, expected = T318_PLANTS[plant]
     sql = sql.replace("{job}", throwaway_principal.role)
-    facts = load_facts(throwaway_db, sql, throwaway_principal.role)
+    facts = load_facts(
+        throwaway_db, sql, throwaway_principal.role, throwaway_principal.names
+    )
     found = inventory_from("throwaway", facts).findings(registry_names)
     wanted = (expected,) if isinstance(expected, str) else expected
     assert_exactly(
@@ -3287,13 +3598,22 @@ def test_the_allowed_shapes_are_not_a_finding(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("CI", raising=False)
-    facts = load_facts(throwaway_db, CONTROL_PLANTS[plant], throwaway_principal.role)
+    facts = load_facts(
+        throwaway_db,
+        CONTROL_PLANTS[plant],
+        throwaway_principal.role,
+        throwaway_principal.names,
+    )
     assert inventory_from("throwaway", facts).findings(registry_names) == []
 
 
 @pytest.fixture(scope="module")
 def baseline_facts(throwaway_db: str, throwaway_principal: JobPrincipal) -> Facts:
-    return load_facts(throwaway_db, job_role=throwaway_principal.role)
+    return load_facts(
+        throwaway_db,
+        job_role=throwaway_principal.role,
+        names=throwaway_principal.names,
+    )
 
 
 @pytest.mark.parametrize("plant", sorted(PLANTS))
@@ -3308,7 +3628,9 @@ def test_each_planted_violation_is_found(
     monkeypatch.delenv("CI", raising=False)
     owner = f"t009o_{RUN}_{secrets.token_hex(3)}"
     sql, expected = (text.replace("{owner}", owner) for text in PLANTS[plant])
-    facts = load_facts(throwaway_db, sql, throwaway_principal.role)
+    facts = load_facts(
+        throwaway_db, sql, throwaway_principal.role, throwaway_principal.names
+    )
     found = inventory_from("throwaway", facts).findings(registry_names)
     assert any(expected in finding for finding in found), (expected, found)
 
@@ -3326,15 +3648,22 @@ def test_each_job_plant_gives_exactly_its_own_finding(
     and no other: the baseline has none, so the findings are the plant's own."""
     monkeypatch.delenv("CI", raising=False)
     job, login = throwaway_principal.role, throwaway_principal.login
+    names = throwaway_principal.names
 
     def fill(text: str) -> str:
-        return text.replace("{job}", job).replace("{login}", login)
+        return (
+            text.replace("{job}", job)
+            .replace("{login}", login)
+            .replace("{worker}", names.worker)
+            .replace("{api}", names.api)
+            .replace("{queue}", names.queue)
+        )
 
     sql, wanted = JOB_PLANTS[plant]
     expected = (
         fill(wanted) if isinstance(wanted, str) else tuple(fill(t) for t in wanted)
     )
-    facts = load_facts(throwaway_db, fill(sql), job)
+    facts = load_facts(throwaway_db, fill(sql), job, throwaway_principal.names)
     found = inventory_from("throwaway", facts).findings(registry_names)
     assert_exactly(found, expected)
 
@@ -3348,7 +3677,11 @@ def test_the_plants_left_nothing_behind(
     # The plants are rolled-back transactions: the inventory is what it was before the
     # first one ran (`baseline_facts` is read before any plant of this module), and
     # nothing this run created is left. Vacuous when run alone, exact after the plants.
-    after = load_facts(throwaway_db, job_role=throwaway_principal.role)
+    after = load_facts(
+        throwaway_db,
+        job_role=throwaway_principal.role,
+        names=throwaway_principal.names,
+    )
     assert after == baseline_facts
     assert inventory_from("throwaway", after).findings(registry_names) == []
     roles = psql(
@@ -3377,6 +3710,9 @@ def test_the_plants_left_nothing_behind(
 # --- T047: the job rules on doctored facts --------------------------------------
 
 
+WORKER_MEMBERSHIPS = [("aibos_job", "aibos_worker"), ("aibos_queue", "aibos_worker")]
+
+
 @pytest.mark.parametrize(
     ("memberships", "count"),
     [
@@ -3390,8 +3726,76 @@ def test_the_plants_left_nothing_behind(
 def test_membership_findings_know_the_job_role(
     memberships: list[tuple[str, str]], count: int
 ) -> None:
-    """Criterion 9, last paragraph: only `aibos_job` held by `aibos_api` is allowed."""
+    """Criterion 9, last paragraph: before T043 only `aibos_job` held by `aibos_api` is
+    allowed (facts built by hand name no worker, so this is a database before it)."""
     assert len(membership_findings({"memberships": memberships})) == count
+
+
+@pytest.mark.parametrize(
+    ("memberships", "expected"),
+    [
+        # the design: the worker holds the two, the API login holds authenticated only
+        ([*WORKER_MEMBERSHIPS, ("authenticated", "aibos_api")], []),
+        # the API login holding either is no longer allowed (the point of T043)
+        (
+            [*WORKER_MEMBERSHIPS, ("aibos_job", "aibos_api")],
+            ["aibos_api is a member of aibos_job: not on the pinned list [S9]"],
+        ),
+        (
+            [*WORKER_MEMBERSHIPS, ("aibos_queue", "aibos_api")],
+            ["aibos_api is a member of aibos_queue: not on the pinned list [S9]"],
+        ),
+        # the worker holding anything else
+        (
+            [*WORKER_MEMBERSHIPS, ("authenticated", "aibos_worker")],
+            ["aibos_worker is a member of authenticated: not on the pinned list [S9]"],
+        ),
+        # a worker that cannot become one of the two is a broken install
+        (
+            [("aibos_job", "aibos_worker")],
+            ["aibos_worker is not a member of aibos_queue: required [S9]"],
+        ),
+        (
+            [],
+            [
+                "aibos_worker is not a member of aibos_job: required [S9]",
+                "aibos_worker is not a member of aibos_queue: required [S9]",
+            ],
+        ),
+    ],
+)
+def test_membership_findings_know_the_worker_login_where_t043_is_applied(
+    memberships: list[tuple[str, str]], expected: list[str]
+) -> None:
+    facts = {
+        "job": {"role": "aibos_job", "exists": True, "applied": True, "worker": True},
+        "memberships": memberships,
+    }
+    assert membership_findings(facts) == expected
+
+
+def test_membership_findings_read_stand_ins_under_their_real_names() -> None:
+    """Mode B (T043): the four roles carry the run's tag; the findings and the allowed
+    list speak of the real names."""
+    names = RoleNames("t043a_ab", "t043w_ab", "t043j_ab", "t043q_ab")
+    facts = {
+        "job": {
+            "role": names.job,
+            "names": names._asdict(),
+            "exists": True,
+            "applied": True,
+            "worker": True,
+        },
+        "memberships": [
+            (names.job, names.worker),
+            (names.queue, names.worker),
+            ("authenticated", names.api),
+            (names.job, names.api),
+        ],
+    }
+    assert membership_findings(facts) == [
+        "aibos_api is a member of aibos_job: not on the pinned list [S9]"
+    ]
 
 
 def test_membership_findings_read_a_throwaway_job_role_under_its_canonical_name() -> (
@@ -3431,6 +3835,7 @@ def job_facts(
     sources: bool = False,
     websites: bool = False,
     channels: bool = False,
+    worker: bool = False,
 ) -> dict[str, Any]:
     return {
         "role": "aibos_job",
@@ -3439,6 +3844,7 @@ def job_facts(
         "sources": sources,
         "websites": websites,
         "channels": channels,
+        "worker": worker,
     }
 
 
@@ -3537,7 +3943,9 @@ def test_t5_pins_the_narrowed_job_policies_of_proposals_literally() -> None:
             index_first=True,
             policies=list(policies),
         )
-        return [f for f in tenant_findings(relation, job_facts()) if "[T5]" in f]
+        return [
+            f for f in tenant_findings(relation, job_facts(worker=True)) if "[T5]" in f
+        ]
 
     def job_policy(name: str, cmd: str, qual: str | None, check: str | None) -> Any:
         return {
@@ -3575,6 +3983,32 @@ def test_t5_pins_the_narrowed_job_policies_of_proposals_literally() -> None:
             insert_check.replace(" AND (kind <> 'configuration'::text)", ""),
         )
     )
+    # T043 (Phase 2 security pass, item 3): the two one-row kinds are shut too, so the
+    # policy without that conjunct (what a database had before T043) is a finding where
+    # T043 is applied, and the same policy is the allowed one where it is not yet.
+    assert found(
+        job_policy(
+            "proposals_insert_job",
+            "a",
+            None,
+            insert_check.replace(f"{_KIND_LIMIT}AND ", ""),
+        )
+    )
+    before = doctored_relation(
+        name="proposals",
+        business_id={"type": "uuid", "notnull": True},
+        fk_to_businesses=True,
+        index_first=True,
+        policies=[
+            job_policy(
+                "proposals_insert_job",
+                "a",
+                None,
+                insert_check.replace(f"{_KIND_LIMIT}AND ", ""),
+            )
+        ],
+    )
+    assert [f for f in tenant_findings(before, job_facts()) if "[T5]" in f] == []
     assert found(
         job_policy("proposals_update_job", "w", plain, update_check)
     )  # no `status = 'proposed'` in using: a decided row could be reached

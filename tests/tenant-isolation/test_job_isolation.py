@@ -48,6 +48,7 @@ from tests.integration.test_businesses import AuthUsers, Seed, Target, seed, sta
 from tests.support.booking_sql import booking_sql
 from tests.support.migration_window import (
     T324_ABSENT,
+    t043_applied,
     t207_applied,
     t324_applied,
 )
@@ -132,9 +133,10 @@ JOB_HOLDS: dict[str, set[str]] = {
     # it writes neither table.
     "public.staff_replies": {"SELECT"},
     "public.conversation_resumes": {"SELECT"},
-    # T318 (the owner's Q1, 2026-12-17; ADR-033): the worker opens the WhatsApp token to
-    # send; it never writes or deletes one.
-    "public.channel_credentials": {"SELECT"},
+    # T318 (the owner's Q1, 2026-12-17; ADR-033) gave the worker a SELECT on the
+    # WhatsApp token table. T043 (the owner's D7, 2026-12-18) took it away: the worker
+    # opens the token through `private.job_channel_token`, which answers the business of
+    # its own scope only (`test_the_job_role_reads_only_its_business_s_whatsapp...`).
     # T321 (ADR-043): the webhook and the worker read whether a contact is blocked; a
     # block is the owner's act, so the job role writes none.
     "public.contact_blocks": {"SELECT"},
@@ -933,6 +935,25 @@ def test_the_job_roles_writes_stay_inside_its_business_and_its_columns(
                 "cast('{\"book\": true}' as jsonb), 'configuration')"
             )
             assert job(sql) == ([], "42501"), source
+        # T043 (Phase 2 security pass, item 3): a job suggests only the five kinds a
+        # source can name (`sources/verify.py` KINDS). The two one-row kinds are shut by
+        # the policy too, whatever the source; the five are accepted.
+        if t043_applied(target.database):
+            for kind in ("location", "preferences"):
+                for source in ("file", "website"):
+                    sql = (
+                        "insert into public.proposals (business_id, kind, source, "
+                        f"suggested, match_key) values (%(a)s, '{kind}', '{source}', "
+                        "cast('{\"name\": \"n\"}' as jsonb), 'n')"
+                    )
+                    assert job(sql) == ([], "42501"), (kind, source)
+            for kind in ("service", "hours", "policy", "employee", "faq"):
+                sql = (
+                    "insert into public.proposals (business_id, kind, source, "
+                    f"suggested, match_key) values (%(a)s, '{kind}', 'file', "
+                    "cast('{\"name\": \"n\"}' as jsonb), 'n')"
+                )
+                assert job(sql) == ([], None), kind
         for column in ("status", "decided_by", "decided_at", "before", "after"):
             sql = (
                 f"insert into public.proposals (business_id, kind, source, suggested, "
@@ -1471,12 +1492,21 @@ def test_the_job_roles_calendar_writes_stay_inside_its_business(
 # --- T318: the job role and a WhatsApp connection's sealed token (2026-12-17) ---
 
 
+TOKEN_CALL = (
+    "select key_id, nonce, ciphertext from private.job_channel_token("
+    "%(business)s, %(connection)s, 'whatsapp.access_token')"
+)
+
+
 def test_the_job_role_reads_only_its_business_s_whatsapp_token_and_writes_nothing(
     target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
 ) -> None:
-    """The worker opens the token to send (ADR-033): a job for A reads A's sealed row
-    and not B's, and can insert, update and delete nothing, on the token or on the
-    connection (a dead token is marked by the owner's check, not by the worker)."""
+    """The worker opens the token to send (ADR-033) through `private.job_channel_token`
+    (T043, the owner's D7 of 2026-12-18): a job for A gets A's sealed row (key id,
+    nonce, ciphertext and nothing else) and nothing for B's business or B's connection,
+    for no business, or for a marker that is not this transaction's; the token table
+    itself is closed to the job role for every verb (42501), and the function to every
+    other role, the worker login and the API login included."""
     user_a, user_b = auth_users
     a, b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
     for business in (a, b):
@@ -1498,16 +1528,39 @@ def test_the_job_role_reads_only_its_business_s_whatsapp_token_and_writes_nothin
         return run_as_job(connection, job_principal, a, sql, params)
 
     with login_connection(target.database, job_principal) as connection:
-        assert job("select business_id from public.channel_credentials") == (
-            [(a,)],
+        # the function: the scope's own business, and exactly the ciphertext columns
+        rows, error = job(TOKEN_CALL, business=a, connection=a)
+        assert error is None
+        assert [(k, bytes(n), bytes(c)) for k, n, c in rows] == [
+            ("k1", bytes(12), bytes.fromhex("ab" * 32))
+        ]
+        assert job(TOKEN_CALL, business=b, connection=b) == ([], None)  # B's, A's scope
+        assert job(TOKEN_CALL, business=a, connection=b) == ([], None)  # B's connection
+        assert job(TOKEN_CALL, business=b, connection=a) == ([], None)
+        # no business in the scope, and a marker that is not this transaction's
+        assert run_as_job(
+            connection,
+            job_principal,
             None,
-        )
-        assert job(
-            "select business_id from public.channel_credentials "
-            "where business_id = %(b)s",
-            b=b,
+            TOKEN_CALL,
+            {"business": a, "connection": a},
         ) == ([], None)
+        assert run_as_job(
+            connection,
+            job_principal,
+            a,
+            TOKEN_CALL,
+            {"business": a, "connection": a},
+            marker="0",
+        ) == ([], None)
+        # the table itself: closed to the job role, every verb
         for statement in (
+            "select business_id from public.channel_credentials",
+            (
+                "select business_id from public.channel_credentials "
+                "where business_id = %(b)s"
+            ),
+            "select key_id from public.channel_credentials",
             (
                 "insert into public.channel_credentials (business_id, connection_id, "
                 "purpose, key_id, nonce, ciphertext) values (%(a)s, %(a)s, "
@@ -1520,7 +1573,17 @@ def test_the_job_role_reads_only_its_business_s_whatsapp_token_and_writes_nothin
             "update public.channel_connections set last_check_code = 'ok'",
             "delete from public.channel_connections",
         ):
-            assert job(statement, a=a) == ([], "42501"), statement
+            assert job(statement, a=a, b=b) == ([], "42501"), statement
+        # the function is the job role's alone: the login itself is refused
+        assert (
+            run_as_login(connection, TOKEN_CALL, {"business": a, "connection": a})
+            == "42501"
+        )
+    with login_connection(target.database, job_principal, api=True) as connection:
+        assert (
+            run_as_login(connection, TOKEN_CALL, {"business": a, "connection": a})
+            == "42501"
+        )
     assert (
         target.sql(
             "select md5(t::text) from public.channel_credentials t "

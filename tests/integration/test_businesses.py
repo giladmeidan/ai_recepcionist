@@ -63,14 +63,18 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from tests.support.migration_window import flag_is_on, require_t052, t315_applied
 from tests.support.throwaway_db import (
+    API_LOGIN_OF,
     MIGRATIONS,
     STALE_SECONDS,
+    JobPrincipal,
+    WorkerLoginUnavailable,
     name_pattern,
     psql,
     sql_literal,
     sqlstates,
     sweep_stale_databases,
     throwaway_database,
+    worker_password_from_environment,
 )
 
 pytestmark = pytest.mark.anyio
@@ -137,6 +141,27 @@ class Target:
 
 def settings_for(settings: Settings, database: str) -> Settings:
     url = settings.engine_url.set(database=database)
+    if database in API_LOGIN_OF:  # T043 mode B: the stand-in API login of this database
+        login, password = API_LOGIN_OF[database]
+        url = url.set(username=login, password=password)
+    value = SecretStr(url.render_as_string(hide_password=False))
+    return settings.model_copy(update={"database_url": value})
+
+
+def worker_settings(
+    settings: Settings, database: str, principal: JobPrincipal
+) -> Settings:
+    """`settings` on the WORKER login (T043): the engine a test builds when it opens a
+    job scope, which the API login can no longer do. Mode B: the stand-in worker and its
+    random password; mode A: the real `aibos_worker`, with the password of the process's
+    `WORKER_DATABASE_URL` (T043 step 2: until then such a test SKIPS, naming it)."""
+    try:
+        password = principal.password or worker_password_from_environment()
+    except WorkerLoginUnavailable as unavailable:
+        pytest.skip(str(unavailable))
+    url = settings.engine_url.set(
+        database=database, username=principal.login, password=password
+    )
     value = SecretStr(url.render_as_string(hide_password=False))
     return settings.model_copy(update={"database_url": value})
 
