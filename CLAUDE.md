@@ -18,6 +18,7 @@ Start a session with the `continue-from-handoff` skill; end it with `create-hand
 | The order we build it in | `docs/plan/mvp_dev_plan.md` |
 | How screens look: layout and screen map (canvas); colours, type, kit (built) | `docs/design/README.md`; `docs/design-system.md` |
 | System shape, module map, invariants, glossary | `docs/architecture/overview.md` |
+| Where the platform is heading (more kinds of business, domain modules, entitlements) and what of it a task keeps today; direction, not scope | `docs/architecture/modular-business-os.md` |
 | Why a decision was made | `docs/decisions/` (ADRs) |
 | How a task moves from idea to merged | `docs/process/workflow.md` |
 | Who the agents are and which skills exist | `docs/process/agents.md` |
@@ -61,7 +62,8 @@ Not in use before Phase 4 (Pilot): Temporal, LangGraph, Redis, AWS, Terraform, A
 ```
 apps/web            Next.js app (owner dashboard, setup chat, playground, customer chat)
 apps/api            FastAPI modular monolith: identity, brain, proposals, sources, onboarding,
-                    snapshots, receptionist, tools, integrations, simulation, audit, llm
+                    snapshots, receptionist, tools, integrations, simulation, audit, llm,
+                    channels, billing
 apps/workers        Job-queue worker (crawl, extract, simulate)
 apps/voice-agent    LiveKit runtime — Phase 5 (Voice), empty until then
 packages/           api-contracts (generated types), domain-schemas (snapshot + tool schemas),
