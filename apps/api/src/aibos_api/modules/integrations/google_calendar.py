@@ -2,14 +2,18 @@
 
 One adapter per connection and turn, made by `connections.GoogleCalendars`: free/busy on
 `primary`, `events.insert` under the id made from the booking key with
-`sendUpdates=none` and no attendees, `events.get` for the read-back. Every time is sent
-as RFC3339 in the business's IANA zone WITH that zone's offset, and the zone's name goes
-with it (`timeZone`), so both clock changes of a year come out right (criterion 15).
-Facts: `docs/references/google-calendar.md` (verified 2026-12-12).
+`sendUpdates=none` and no attendees, `events.get` for the read-back, and (T331)
+`events.delete` with `sendUpdates=none` for the one caller that removes an orphan event
+(`tools.claims`). Every time is sent as RFC3339 in the business's IANA zone WITH that
+zone's offset, and the zone's name goes with it (`timeZone`), so both clock changes of a
+year come out right (criterion 15). Facts: `docs/references/google-calendar.md`
+(verified 2026-12-12).
 
 WHAT GOOGLE'S ANSWERS MEAN HERE:
 
 - 409 on insert: `DUPLICATE_ID` (the caller reads the event back by its id);
+- delete: 200 or 204 is removed (`True`); 404 and 410 ("already deleted: no further
+  action is necessary", Google's errors page) is gone (`False`), the same end state;
 - 403 or 429 with a rate-limit reason: wait and try again (`BACKOFF_SECONDS`, plus a
   little jitter, inside the 10 s one call has in `tools.booking`, ADR-030), then
   `UNAVAILABLE`;
@@ -271,6 +275,22 @@ class GoogleCalendar:
         if event is None:
             raise CalendarError(CalendarCode.UNAVAILABLE)
         return event
+
+    async def delete_event(self, event_id: str) -> bool:
+        if not valid_event_id(event_id):
+            raise CalendarError(CalendarCode.BAD_REQUEST)
+        answer = await self._send(
+            "DELETE",
+            f"{CALENDAR_API}/calendars/{CALENDAR_ID}/events/{quote(event_id)}",
+            params={"sendUpdates": "none"},
+        )
+        if answer.status_code in (404, 410):
+            return False
+        if answer.status_code == 400:
+            raise CalendarError(CalendarCode.BAD_REQUEST)
+        if answer.status_code not in (200, 204):
+            raise CalendarError(CalendarCode.UNAVAILABLE)
+        return True
 
     # --- inside ---
 

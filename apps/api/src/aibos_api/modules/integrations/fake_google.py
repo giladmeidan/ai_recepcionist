@@ -1,8 +1,8 @@
 """A fake Google (T303): OAuth (authorize, token, revoke) and Calendar (freeBusy,
-events.insert, events.get) behind an `httpx.MockTransport`, so every test runs the
-real adapter (`google_calendar.py`, `google_oauth.py`) with no network. The API and
-the worker use it only with `GOOGLE_CALENDAR_FAKE=1` and an explicit `APP_ENV=local`
-(`Settings` refuses it otherwise), for the e2e test.
+events.insert, events.get, events.delete) behind an `httpx.MockTransport`, so every
+test runs the real adapter (`google_calendar.py`, `google_oauth.py`) with no network.
+The API and the worker use it only with `GOOGLE_CALENDAR_FAKE=1` and an explicit
+`APP_ENV=local` (`Settings` refuses it otherwise), for the e2e test.
 
 IT CHECKS WHAT GOOGLE WOULD, AND A LITTLE MORE. The authorization address (client,
 redirect, both scopes, offline, consent, S256, no `include_granted_scopes`); the code
@@ -24,18 +24,19 @@ is accepted in any process until revoked; an access token is valid only in the p
 that issued it (each process refreshes on its own, as with Google).
 
 SCRIPTED FAILURES (`fail`): per operation (`token`, `refresh`, `free_busy`, `insert`,
-`get`, `revoke`), the next `times` calls answer `invalid_grant`, `conflict` (409),
-`rate_limit` (429), `rate_limit_403`, `server_error` (500), `unauthorized` (401),
+`get`, `delete`, `revoke`), the next `times` calls answer `invalid_grant`, `conflict`
+(409), `rate_limit` (429), `rate_limit_403`, `server_error` (500), `unauthorized` (401),
 `timeout` (raised before anything happens), `timeout_after` (an insert that stored its
-event, then timed out) or `calendar_errors` (free/busy answers 200 with
-`calendars.primary.errors` and no busy times, as Google does when it could not read the
-calendar). Revoking a refresh token ends the access tokens issued with it; revoking a
-token it does not know, or no longer, answers 400 `invalid_token`. With `redirect_uri`
-set, an exchange naming another one is refused (`redirect_uri_mismatch`), as Google
-refuses an unregistered one. Grants: `full`, `partial` (no `calendar.events.owned`),
-`partial_freebusy` (no `calendar.events.freebusy`), `norefresh`. `before`, when set, is
-awaited at the start of each operation with its name (a test looks at the world while a
-call is in flight, or slows one down).
+event, or a delete that removed it, then timed out) or `calendar_errors` (free/busy
+answers 200 with `calendars.primary.errors` and no busy times, as Google does when it
+could not read the calendar). Revoking a refresh token ends the access tokens issued
+with it; revoking a token it does not know, or no longer, answers 400 `invalid_token`.
+With `redirect_uri` set, an exchange naming another one is refused
+(`redirect_uri_mismatch`), as Google refuses an unregistered one. Grants: `full`,
+`partial` (no `calendar.events.owned`), `partial_freebusy` (no
+`calendar.events.freebusy`), `norefresh`. `before`, when set, is awaited at the start of
+each operation with its name (a test looks at the world while a call is in flight, or
+slows one down).
 """
 
 import json
@@ -88,6 +89,9 @@ class FakeEvent:
     summary: str
     time_zone: str
     description: str = ""
+    # Deleted (T331): Google keeps the event as `status: cancelled`; a get still
+    # answers it, a delete says 410, and it no longer takes its time.
+    cancelled: bool = False
 
 
 @dataclass
@@ -103,6 +107,8 @@ class FakeGoogle:
     problems: list[str] = field(default_factory=list)
     # Every insert's query and body as received (no token), for a test to read.
     inserts: list[dict[str, Any]] = field(default_factory=list)
+    # Every delete's query and event id as received (no token).
+    deletes: list[dict[str, Any]] = field(default_factory=list)
     revoked: set[str] = field(default_factory=set, repr=False)
     # The registered redirect URI; None accepts any non-empty one.
     redirect_uri: str | None = None
@@ -186,6 +192,8 @@ class FakeGoogle:
             return await self._calendar("insert", request, self._insert)
         if request.method == "GET" and url.startswith(_EVENTS + "/"):
             return await self._calendar("get", request, self._get)
+        if request.method == "DELETE" and url.startswith(_EVENTS + "/"):
+            return await self._calendar("delete", request, self._delete)
         return httpx.Response(404, json={"error": {"code": 404}})
 
     async def _begin(self, operation: str) -> httpx.Response | None:
@@ -313,7 +321,11 @@ class FakeGoogle:
             return _calendar_error(400, "badRequest")
         taken = [
             *self.busy,
-            *((event.start, event.end) for event in self.events.values()),
+            *(
+                (event.start, event.end)
+                for event in self.events.values()
+                if not event.cancelled
+            ),
         ]
         busy = sorted((s, e) for s, e in taken if s < end.astimezone(UTC) and e > start)
         return httpx.Response(
@@ -386,6 +398,27 @@ class FakeGoogle:
         if event is None:
             return _calendar_error(404, "notFound")
         return httpx.Response(200, json=_event_json(event))
+
+    def _delete(self, request: httpx.Request) -> httpx.Response:
+        event_id = str(request.url.path).rsplit("/", 1)[-1]
+        query = dict(request.url.params)
+        self.deletes.append({"query": query, "id": event_id})
+        if query.get("sendUpdates") != "none":
+            self.problems.append("sendUpdates")
+            return _calendar_error(400, "badRequest")
+        if request.content:
+            self.problems.append("delete_body")
+            return _calendar_error(400, "badRequest")
+        if not valid_event_id(event_id):
+            self.problems.append("id")
+            return _calendar_error(400, "invalid")
+        event = self.events.get(event_id)
+        if event is None:
+            return _calendar_error(404, "notFound")
+        if event.cancelled:
+            return _calendar_error(410, "deleted")
+        event.cancelled = True
+        return httpx.Response(204)
 
     def _zone(self, name: object) -> ZoneInfo | None:
         if not isinstance(name, str):
@@ -493,6 +526,8 @@ def _rfc3339(moment: datetime, zone: ZoneInfo) -> str:
 
 
 def _event_json(event: FakeEvent) -> dict[str, Any]:
+    if event.cancelled:  # what Google returns for a deleted event: no times, no text
+        return {"kind": "calendar#event", "id": event.event_id, "status": "cancelled"}
     zone = business_zone(event.time_zone)
     shown: dict[str, Any] = (
         {"description": event.description} if event.description else {}

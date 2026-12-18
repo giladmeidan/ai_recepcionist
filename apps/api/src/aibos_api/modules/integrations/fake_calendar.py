@@ -85,9 +85,10 @@ class FakeCalendar:
         times: int = 1,
         after_effect: bool = False,
     ) -> None:
-        """Make the next `times` calls of `operation` (`free_busy`, `create_event` or
-        `get_event`) raise `code`. With `after_effect` a `create_event` first stores the
-        event and then fails: a timeout whose result the caller cannot know."""
+        """Make the next `times` calls of `operation` (`free_busy`, `create_event`,
+        `get_event` or `delete_event`) raise `code`. With `after_effect` a
+        `create_event` first stores the event, and a `delete_event` first removes it,
+        and then fails: a timeout whose result the caller cannot know."""
         self._failures.setdefault(operation, []).append(
             _Failure(code, after_effect, times)
         )
@@ -139,6 +140,17 @@ class FakeCalendar:
         await self._begin("get_event")
         return self.events.get(event_id)
 
+    async def delete_event(self, event_id: str) -> bool:
+        failure = await self._begin("delete_event")
+        if not valid_event_id(event_id):
+            raise CalendarError(CalendarCode.BAD_REQUEST)
+        if failure is not None and not failure.after_effect:
+            raise CalendarError(failure.code)
+        removed = self.events.pop(event_id, None) is not None
+        if failure is not None:
+            raise CalendarError(failure.code)
+        return removed
+
     # --- inside ---
 
     def _all_busy(self) -> list[BusyInterval]:
@@ -150,7 +162,8 @@ class FakeCalendar:
     async def _begin(self, operation: str) -> _Failure | None:
         """Record the call, let the hook look, and take the next scripted failure. A
         failure that is not `after_effect` is raised here, except for `create_event`,
-        which raises it after the id checks so a duplicate is still a duplicate."""
+        which raises it after the id checks so a duplicate is still a duplicate (and
+        `delete_event`, so a bad id is still a bad id)."""
         self.calls.append(operation)
         if self.before_call is not None:
             await self.before_call(operation)
@@ -161,7 +174,7 @@ class FakeCalendar:
         failure.times -= 1
         if failure.times <= 0:
             queue.pop(0)
-        if operation == "create_event":
+        if operation in ("create_event", "delete_event"):
             return failure
         raise CalendarError(failure.code)
 

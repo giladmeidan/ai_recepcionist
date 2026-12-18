@@ -461,3 +461,89 @@ async def test_the_api_reaches_the_fake_google_only_when_it_is_turned_on(
     await fake.state.google_http.aclose()
     with pytest.raises(ValidationError):
         make_settings(google_calendar_fake=True)  # APP_ENV not said: refused
+
+
+# --- delete_event (T331) ---
+
+
+async def test_a_delete_is_sent_without_notices_and_frees_the_slot(rig: Rig) -> None:
+    calendar = rig.calendar()
+    start = local(2027, 6, 1, 10, 0)
+    end = start + timedelta(hours=1)
+    await calendar.create_event(event_id=EVENT, start=start, end=end, summary="x")
+    assert await calendar.free_busy(start, end) != []
+    assert await calendar.delete_event(EVENT) is True
+    assert rig.fake.deletes == [{"query": {"sendUpdates": "none"}, "id": EVENT}]
+    assert await calendar.free_busy(start, end) == []
+    # Google keeps the deleted event: a get answers `cancelled`, which is no event.
+    assert EVENT in rig.fake.events and rig.fake.events[EVENT].cancelled
+    assert await calendar.get_event(EVENT) is None
+    # The same slot can be taken by another id.
+    await calendar.create_event(event_id=OTHER, start=start, end=end, summary="y")
+    assert rig.fake.problems == []
+
+
+async def test_deleting_what_is_gone_is_false_never_an_error(rig: Rig) -> None:
+    calendar = rig.calendar()
+    assert await calendar.delete_event(EVENT) is False  # never existed: 404
+    start = local(2027, 6, 1, 10, 0)
+    await calendar.create_event(
+        event_id=EVENT, start=start, end=start + timedelta(hours=1), summary="x"
+    )
+    assert await calendar.delete_event(EVENT) is True
+    assert await calendar.delete_event(EVENT) is False  # already deleted: 410
+    assert rig.fake.problems == []
+
+
+@pytest.mark.parametrize(
+    ("kind", "code"),
+    [
+        ("server_error", CalendarCode.UNAVAILABLE),
+        ("timeout", CalendarCode.TIMEOUT),
+        ("rate_limit", CalendarCode.UNAVAILABLE),
+    ],
+)
+async def test_a_delete_with_no_answer_is_never_gone(
+    rig: Rig, kind: str, code: CalendarCode
+) -> None:
+    start = local(2027, 6, 1, 10, 0)
+    await rig.calendar().create_event(
+        event_id=EVENT, start=start, end=start + timedelta(hours=1), summary="x"
+    )
+    rig.fake.fail("delete", kind, times=10)
+    with pytest.raises(CalendarError) as error:
+        await rig.calendar().delete_event(EVENT)
+    assert error.value.code is code
+    assert not rig.fake.events[EVENT].cancelled
+
+
+async def test_a_delete_that_timed_out_after_it_was_made_is_read_back_as_gone(
+    rig: Rig,
+) -> None:
+    calendar = rig.calendar()
+    start = local(2027, 6, 1, 10, 0)
+    await calendar.create_event(
+        event_id=EVENT, start=start, end=start + timedelta(hours=1), summary="x"
+    )
+    rig.fake.fail("delete", "timeout_after")
+    with pytest.raises(CalendarError) as error:
+        await calendar.delete_event(EVENT)
+    assert error.value.code is CalendarCode.TIMEOUT
+    assert await calendar.get_event(EVENT) is None  # the caller can find out
+
+
+async def test_a_bad_id_is_refused_before_any_request(rig: Rig) -> None:
+    with pytest.raises(CalendarError) as error:
+        await rig.calendar().delete_event("NOT/an id")
+    assert error.value.code is CalendarCode.BAD_REQUEST
+    assert rig.fake.calls == []
+
+
+async def test_a_delete_after_invalid_grant_marks_the_connection_and_fails(
+    rig: Rig,
+) -> None:
+    rig.fake.revoked.add(rig.connection.refresh_token.get_secret_value())
+    with pytest.raises(CalendarError) as error:
+        await rig.calendar().delete_event(EVENT)
+    assert error.value.code is CalendarCode.UNAVAILABLE
+    assert rig.marks == 1 and "delete" not in rig.fake.calls

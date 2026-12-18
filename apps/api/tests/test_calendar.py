@@ -493,3 +493,63 @@ async def test_a_demo_calendar_that_cannot_read_the_rows_is_unavailable() -> Non
     assert EVENT not in demo.events  # nothing was created behind the failed read
     broken = False  # and when the rows can be read again, it works
     assert await following.free_busy(START, END) == await demo.free_busy(START, END)
+
+
+# --- delete_event (T331) ---
+
+
+async def test_the_fake_deletes_an_event_and_frees_its_slot() -> None:
+    fake = FakeCalendar()
+    await fake.create_event(event_id=EVENT, start=START, end=END, summary="x")
+    assert await fake.free_busy(START, END) != []
+    assert await fake.delete_event(EVENT) is True
+    assert await fake.get_event(EVENT) is None
+    assert await fake.free_busy(START, END) == []
+    assert await fake.delete_event(EVENT) is False  # gone
+    assert await fake.delete_event(event_id_from_key("never")) is False
+    assert fake.calls.count("delete_event") == 3
+    await fake.create_event(
+        event_id=event_id_from_key("other"), start=START, end=END, summary="y"
+    )
+
+
+async def test_the_fake_refuses_a_bad_id_and_scripts_failures() -> None:
+    fake = FakeCalendar()
+    with pytest.raises(CalendarError) as bad:
+        await fake.delete_event("NOT an id")
+    assert bad.value.code is CalendarCode.BAD_REQUEST
+    await fake.create_event(event_id=EVENT, start=START, end=END, summary="x")
+    fake.fail("delete_event", CalendarCode.TIMEOUT)
+    with pytest.raises(CalendarError) as timeout:
+        await fake.delete_event(EVENT)
+    assert timeout.value.code is CalendarCode.TIMEOUT
+    assert EVENT in fake.events  # nothing was removed
+    assert await fake.delete_event(EVENT) is True
+
+
+async def test_the_fake_can_delete_then_fail_like_a_timeout_after_the_effect() -> None:
+    fake = FakeCalendar()
+    await fake.create_event(event_id=EVENT, start=START, end=END, summary="x")
+    fake.fail("delete_event", CalendarCode.TIMEOUT, after_effect=True)
+    with pytest.raises(CalendarError):
+        await fake.delete_event(EVENT)
+    assert await fake.get_event(EVENT) is None
+
+
+async def test_following_calendar_takes_in_the_rows_then_deletes() -> None:
+    demo = DemoCalendar(lambda: START)
+    start = START + timedelta(days=2)
+    await demo.create_event(
+        event_id=EVENT, start=start, end=start + timedelta(minutes=30), summary="a"
+    )
+    rows = 0
+
+    async def load() -> list[CalendarEvent]:
+        nonlocal rows
+        rows += 1
+        return []
+
+    following = FollowingCalendar(demo, load)
+    assert await following.delete_event(EVENT) is True
+    assert rows == 1 and EVENT not in demo.events
+    assert await following.delete_event(EVENT) is False

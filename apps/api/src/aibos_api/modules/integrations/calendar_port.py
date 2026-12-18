@@ -1,9 +1,11 @@
 """`CalendarPort`: how application code reads and writes a business's calendar (T301,
 ADR-014, ADR-008, product plan IN-1 and IN-2).
 
-Three operations, and no more than booking needs: free/busy over a range, create an
-event under an id the caller chose, read an event back by that id. Cancel, move and edit
-are not here on purpose (ADR-014).
+Four operations, and no more than booking needs: free/busy over a range, create an
+event under an id the caller chose, read an event back by that id, and (T331) delete an
+event by that id. `delete_event` is for ONE caller, the reconciler that removes an event
+our own create left behind with no booking row (`tools.claims`); it is no tool of the
+receptionist, so a customer can never cancel, move or edit anything (ADR-014).
 
 THE EVENT ID IS THE IDEMPOTENCY KEY. The caller makes it from the booking key with
 `event_id_from_key` (never from model text), so a retry after a timeout asks for the
@@ -134,7 +136,15 @@ class CalendarPort(Protocol):
         ...
 
     async def get_event(self, event_id: str) -> CalendarEvent | None:
-        """The event with this id, or `None` when there is none."""
+        """The event with this id, or `None` when there is none (or it was deleted)."""
+        ...
+
+    async def delete_event(self, event_id: str) -> bool:
+        """Delete the event with this id, sending no notice to anyone. `True`: it was
+        removed by this call. `False`: it is gone already (never existed, or deleted
+        before): the same end state, so a retry is safe. Raises `CalendarError`:
+        `BAD_REQUEST` for an id the port refuses (no call is made), `TIMEOUT` or
+        `UNAVAILABLE` (the event may or may not be gone: read it back)."""
         ...
 
 
