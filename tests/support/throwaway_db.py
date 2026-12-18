@@ -1100,8 +1100,8 @@ def sweep_stale_stand_in_roles() -> list[str]:
         ):
             tag, expired = line.split("|")
             tags[tag] = tags.get(tag, 0) + (1 if expired == "true" else 0)
-        for tag, expired in tags.items():
-            if expired < 2:  # a live run's logins, or one login only: not ours to drop
+        for tag, expired_logins in tags.items():
+            if expired_logins < 2:  # a live run, or one login only: not ours to drop
                 continue
             try:
                 drop_stand_in_roles_locked(stand_in_names(tag))
