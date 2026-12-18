@@ -212,6 +212,9 @@ async def test_closing_closes_the_real_port() -> None:
 
 def settings(**values: Any) -> Settings:
     values.setdefault("database_url", SecretStr("postgresql://u:p@127.0.0.1:5432/d"))
+    values.setdefault(
+        "worker_database_url", SecretStr("postgresql://w:p@127.0.0.1:5432/d")
+    )
     values.setdefault("supabase_url", "http://127.0.0.1:54321")
     return Settings(**values)
 

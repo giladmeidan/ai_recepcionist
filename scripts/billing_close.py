@@ -123,6 +123,9 @@ async def command(
 ) -> None:
     demo = demo_salon.load_demo()
     engine = create_engine(settings)
+    # T043: the job scope (and the billing lookup) run on the worker's login, never the
+    # API's; the demo account's own reads stay on the API engine.
+    jobs_engine = demo_salon.worker_engine(settings)
     try:
         factory = create_session_factory(engine)
         term.say("Checking the local database ...")
@@ -131,7 +134,7 @@ async def command(
         business = await demo_salon.find_salon(factory, user, demo.business.name)
         if business is None:
             raise CloseError(demo_salon.NO_SALON)
-        scope = business_scope(engine, job_role=JOB_ROLE)
+        scope = business_scope(jobs_engine, job_role=JOB_ROLE)
         async with scope(business.id) as session:
             live = await read_live(session, business.id)
         if live is None:
@@ -162,7 +165,7 @@ async def command(
         term.say(
             "Asking which businesses have a period to close (the worker's tick) ..."
         )
-        async with session_scope(factory) as session:
+        async with session_scope(create_session_factory(jobs_engine)) as session:
             due = await due_businesses(session)
         if business.id not in due:
             term.say("The demo salon has no period to close now. Nothing was written.")
@@ -179,6 +182,7 @@ async def command(
             (statement,) = await list_statements(session, business.id, limit=1)
     finally:
         await engine.dispose()
+        await jobs_engine.dispose()
     term.say()
     term.say(
         f"STATEMENT {statement.period_number}: {statement.period_first_day} to "

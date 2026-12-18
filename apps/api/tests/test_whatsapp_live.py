@@ -224,6 +224,30 @@ def test_the_listener_gets_the_webhook_on_and_no_secret_on_a_command_line() -> N
     }
 
 
+def test_only_the_listener_and_the_worker_hold_the_workers_login_in_live_mode() -> None:
+    """T043 (ADR-044 decision 2): `make up` writes WORKER_DATABASE_URL into `.env`, and
+    every process reads `.env`. In live mode the main API has the webhook off and must
+    not hold the worker's login, so its command line blanks it (the environment wins
+    over the file); the worker and the listener keep it. Plain `make start` blanks
+    nothing: the simulator's webhook runs in the main API (the recorded residual)."""
+    script = start_sh()
+    assert re.search(
+        r'^API_LOGINS=\n\[ -n "\$LIVE" \] && API_LOGINS="WORKER_DATABASE_URL="$',
+        script,
+        re.MULTILINE,
+    )
+    api = re.search(r"^env APP_ENV=local \$DEMO_CALENDAR [^\n]*$", script, re.MULTILINE)
+    assert api is not None and "$API_LOGINS" in api.group(0)
+    assert "uvicorn --factory aibos_api.app:create_app" in api.group(0)
+    worker = re.search(
+        r"^env APP_ENV=local WEBSITE_DEMO_SITES=1[^\n]*\n[^\n]*\n[^\n]*aibos_workers",
+        script,
+        re.MULTILINE,
+    )
+    assert worker is not None and "API_LOGINS" not in worker.group(0)
+    assert "WORKER_DATABASE_URL" not in script.split("create_webhook_listener")[1]
+
+
 def test_the_check_runs_before_the_stack_starts() -> None:
     script = start_sh()
     assert script.index("whatsapp_live.py check") < script.index("scripts/stack.sh up")

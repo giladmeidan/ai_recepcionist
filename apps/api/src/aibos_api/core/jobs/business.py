@@ -40,8 +40,10 @@ A handler that changes them, acts, and puts them back is NOT: the writes it made
 switched commit with the job, including an enqueue for another business and, once a
 later task grants the job role a write, that write. Its reads while switched are
 likewise unseen. That is a recorded residual of the same class as ADR-018 Decision 5
-and ADR-017's, open until the worker has a login of its own (T043); ADR-020 Decision 6
-says when to revisit it, and a test pins it so the claim cannot drift.
+and ADR-017's. Since T043 the worker has a login of its own, so the API login can no
+longer switch role at all; what remains is the worker login's trust boundary (code on it
+can name another business mid-transaction; ADR-044 decision 6 accepts it), and a test
+pins it so the claim cannot drift.
 
 The session a handler is given refuses `commit`, `rollback`, `close`, `reset` and its
 connection's commit and rollback (`HandlerSessionMisuse`): the methods are overridden,
@@ -355,15 +357,19 @@ def business_scope(engine: AsyncEngine, *, job_role: str) -> JobScope:
     if the transaction id moved), must not switch its role, and must use a savepoint
     (`begin_nested`) around a statement whose failure it wants to survive.
 
-    Refuses an engine that does not carry the bypass guard (`db.create_engine` adds it):
-    a login that could bypass Row-Level Security must never serve a job. Raises
-    `ValueError` here, before any connection (the check runs at construction only).
+    Refuses an engine that does not carry the bypass guard (`db.create_engine` adds it,
+    the worker login's stricter one included, T043): a login that could bypass
+    Row-Level Security must never serve a job. Raises `ValueError` here, before any
+    connection (the check runs at construction only).
     Pass the engine itself, not an `execution_options` copy of it. The caller owns the
     engine (and disposes it).
     """
     if not isinstance(job_role, str) or not _IDENTIFIER.fullmatch(job_role):
         raise ValueError("job_role must be a plain lower-case identifier")
-    if not event.contains(engine.sync_engine, "connect", db.refuse_bypass_role):
+    if not any(
+        event.contains(engine.sync_engine, "connect", guard)
+        for guard in (db.refuse_bypass_role, db.refuse_bypass_or_user_role)
+    ):
         raise ValueError(
             "the business scope needs an engine from db.create_engine, which refuses "
             "a database login that can bypass Row-Level Security"
@@ -409,8 +415,10 @@ async def open_business_scope(
 ) -> AsyncIterator[BusinessScope]:
     """The business scope on an engine this function makes and disposes (T034).
 
-    The worker process's one door to the database: `db.create_engine(settings)` (the
-    engine that refuses a login which can bypass RLS), `business_scope` on that very
+    The worker process's one door to the database: `db.create_engine(settings,
+    login="worker")` (the engine on `WORKER_DATABASE_URL`, T043, that refuses a login
+    which can bypass RLS or become `authenticated`, and raises
+    `WorkerDatabaseUrlMissing` without one), `business_scope` on that very
     engine, and `engine.dispose()` on the way out, after a normal exit or an exception.
     Both properties hold by construction: the engine is never an `execution_options`
     copy (that would drop the bypass guard, T033 O4), and it is never left undisposed.
@@ -421,7 +429,7 @@ async def open_business_scope(
     Only the worker process calls this (`aibos_workers.worker`); a test fails on any
     other caller, so a handler or a route cannot open a scope of its own.
     """
-    engine = db.create_engine(settings)
+    engine = db.create_engine(settings, login="worker")
     try:
         yield business_scope(engine, job_role=job_role)
     finally:

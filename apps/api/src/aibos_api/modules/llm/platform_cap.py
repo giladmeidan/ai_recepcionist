@@ -39,6 +39,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aibos_api.core.db import (
+    Login,
     create_engine,
     create_session_factory,
     transaction_deadline,
@@ -193,8 +194,12 @@ class PlatformSpendGate:
             self._released += reservation.amount
 
 
-def build_platform_gate(settings: Settings) -> PlatformSpendGate:
-    """The real process's gate, from its settings, on an engine of its own. Raises
+def build_platform_gate(
+    settings: Settings, *, login: Login = "api"
+) -> PlatformSpendGate:
+    """The real process's gate, from its settings, on an engine of its own: the API's
+    login by default, `login="worker"` for the worker process (T043, ADR-044: it never
+    uses `DATABASE_URL`; `private.platform_llm_spend` is executable by both). Raises
     `ValueError` (naming `LLM_PLATFORM_DAILY_CAP_USD`) when the cap is not set outside
     an explicit `APP_ENV=local`, or (naming the ceiling's variable) when the ceiling is
     above it: the API and the worker call this at start."""
@@ -202,7 +207,7 @@ def build_platform_gate(settings: Settings) -> PlatformSpendGate:
     ceiling = settings.platform_per_business_ceiling_usd()
     return PlatformSpendGate(
         DatabasePlatformSpend(
-            create_engine(settings),
+            create_engine(settings, login=login),
             per_business_ceiling_usd=ceiling,
             deadline_seconds=settings.llm_spend_read_deadline_seconds,
         ),

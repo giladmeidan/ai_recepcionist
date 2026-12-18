@@ -1,11 +1,14 @@
 """A WhatsApp connection's sealed access token, read and opened for ONE send (T318,
 ADR-033).
 
-The token lives in `public.channel_credentials` (purpose `whatsapp.access_token`),
-sealed with `core/credentials.py` and bound to the business, the connection and the
-purpose, so a ciphertext moved to another row does not open. The owner or an
-administrator writes it (connect, reconnect; step 4); the job role may only SELECT it
-(ADR-020's residual, until T043), and that is what this file does.
+The token lives in the table of the sealed connection credentials (purpose
+`whatsapp.access_token`), sealed with `core/credentials.py` and bound to the business,
+the connection and the purpose, so a ciphertext moved to another row does not open. The
+owner or an administrator writes it (connect, reconnect). Since T043 (ADR-044 decision
+7) the job role has no SELECT on that table: it reads the ciphertext through
+`private.job_channel_token(business, connection, purpose)`, a definer function that
+answers only for the business of the job's own scope, and that is the one read this file
+does (`tests/test_channels_token.py` fails if it goes back to the table).
 
 `open_whatsapp_token` is what the worker hands the Graph adapter as its `TokenSource`: a
 short transaction of the job principal for the one business reads the row and closes
@@ -35,8 +38,7 @@ __all__ = ["WHATSAPP_TOKEN_PURPOSE", "open_whatsapp_token"]
 WHATSAPP_TOKEN_PURPOSE: Final = "whatsapp.access_token"
 
 _SEALED = text(
-    "select key_id, nonce, ciphertext from public.channel_credentials "
-    "where business_id = :b and connection_id = :c and purpose = :p"
+    "select key_id, nonce, ciphertext from private.job_channel_token(:b, :c, :p)"
 )
 
 

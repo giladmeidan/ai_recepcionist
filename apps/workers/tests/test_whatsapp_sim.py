@@ -55,6 +55,7 @@ def test_the_worker_starts_with_the_simulators_adapter_only_when_the_flag_is_on(
         whatsapp_sim=flag,
         whatsapp_app_secret=SecretStr("s"),
         database_url=SecretStr("postgresql://u:pw@127.0.0.1:1/db"),
+        worker_database_url=SecretStr("postgresql://w:pw@127.0.0.1:1/db"),
         supabase_url="http://127.0.0.1:54321",
     )
     seen: list[object] = []

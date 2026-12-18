@@ -22,8 +22,13 @@ Two sides, and an API process uses only the first:
   that the queue is installed, each with one plain message, before the pool opens.
 
 The queue connection is cross-tenant by nature (it fetches every business's jobs), so
-only a worker may open it. It logs in with `DATABASE_URL` (`aibos_api`) and switches
-role; code running as `aibos_api` could switch the same way (ADR-018, residual).
+only a worker may open it. The worker builds it with `login="worker"`: the pool and the
+LISTEN connection log in with `WORKER_DATABASE_URL` (`aibos_worker`, T043, ADR-044), the
+one login that may switch to `aibos_queue`, and refuse a login that may become
+`authenticated`. The API builds the same class to enqueue only (a user's own
+transaction, `aibos_enqueue_v1`): it never opens the pool and holds no queue membership,
+so code running as `aibos_api` can no longer switch to the queue role (ADR-018's
+residual, closed).
 
 T053: a failure while the worker runs (a side task that fails, a fetch that fails, a
 login refused at its next new connection) ends `run_worker` with one of our own errors
@@ -277,6 +282,7 @@ class ProcrastinateJobQueue:
         schema: str = DEFAULT_SCHEMA,
         queue_role: str = QUEUE_ROLE,
         clock: Callable[[], datetime] = utc_now,
+        login: db.Login = "api",
     ) -> None:
         _check_schema(schema)
         _check_role(queue_role)
@@ -286,8 +292,14 @@ class ProcrastinateJobQueue:
         # The role the worker's connections switch to (tests use a throwaway one).
         self._queue_role = queue_role
         self._known = {d.name: d for d in definitions}
-        # Held only here, and never in `repr`.
-        self._connect_args = build_connect_kwargs(settings.engine_url, schema=schema)
+        # Held only here, and never in `repr`. The worker side (`open`, `preflight`)
+        # uses the URL of `login`; with `login="worker"` and no `WORKER_DATABASE_URL`
+        # this raises `WorkerDatabaseUrlMissing` (fixed text). The API's enqueue side
+        # never opens it and never needs the worker's URL.
+        self._connect_args = build_connect_kwargs(
+            settings.worker_engine_url if login == "worker" else settings.engine_url,
+            schema=schema,
+        )
         # `schema` passed `_check_schema` above: a lower-case identifier, safe to quote.
         self._enqueue_sql = text(
             f'select "{schema}".aibos_enqueue_v1(:task_name, cast(:payload as jsonb))'
