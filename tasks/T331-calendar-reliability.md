@@ -118,6 +118,31 @@ T043 merged (then one `git merge origin/main`).
 
 ## Build log — written by `builder`
 
+**Steps 1 and 2 of 4 (2026-12-18). Steps 3 and 4 are NOT built** (they wait for T043 and the migration slot).
+- Step 1: `CalendarPort.delete_event(id) -> bool` in the port, the Google adapter (`DELETE .../primary/events/{id}?sendUpdates=none`;
+  200/204 True, 404/410 False, 400 `BAD_REQUEST`, bad id refused before any call, else `UNAVAILABLE`/`TIMEOUT`), `FakeCalendar`
+  (so the demo and simulation calendars; `fail("delete_event", ..., after_effect=True)` removes then fails), `FollowingCalendar`,
+  `FakeGoogle` (a deleted event stays as `status: cancelled`: get -> `get_event` None, second delete 410, slot freed; a delete
+  without `sendUpdates=none` or with a body is a 400 in `problems`). Reference: `events.delete`, scopes (no new scope), 404/410,
+  `events.get` returns cancelled, `events.list` unused and why, all read from Google's pages on 2026-12-18.
+- Step 2: `modules/tools/claims.py`: `reconcile_business(business_id, calendar, store, policy=, clock=)` and `ClaimStore`, the narrow
+  seam (sweep, candidates, key_state, hold, release, finish: each one short transaction; step 3 implements it on the job principal,
+  with the DELETEs, the `reconcile:<key>` insert and the audit). `CREATE_BOOKING_KEY_PREFIX` is now a constant in `booking.py`.
+  Decisions in code: the four conditions (row, young claim read twice: before holding and right before the delete; exact times;
+  own claim held before the first calendar call); only a `google`, non-simulated calendar is touched (else `unreached`); a calendar
+  error ends the run (the claim stays, the reconciler's own is released); other errors release then raise; one key once per run;
+  `ReconcilePolicy` refuses grace <= `BOOKING_SECONDS`, `keep_age` <= grace, `max_claims` < 1.
+- Decisions: the `calendar reconcile ran` summary line is left to the worker (step 4; it reads `ReconcileResult`); `moved` is logged
+  here with the business id only. The audit action `calendar_event.removed` / target `booking_claim` are NOT added to
+  `audit/service.py` yet (the store writes them; step 3). The fake store lives in the test file; no SQL store was written.
+- Not tested here, needs step 3: a retry's claim refused (`slot_taken`) while the reconciler's claim is held, the exclusion
+  constraint, grants, RLS, `private.calendar_claims_due`, AC 6's end-to-end, AC 9's pool proof on a real session.
+- Mutation check by hand: dropping each of the four conditions, the second look, the key-prefix filter or the provider guard
+  makes at least one test in `test_calendar_claims.py` fail.
+- Commands (no stack; `make lint`'s eslint step could not run, the worktree has no `node_modules`): `uv run ... ruff check .` and
+  `ruff format --check .` clean; `mypy` (the Makefile's paths) 395 files clean; `lint-imports` 26 kept, 0 broken;
+  `pytest apps/api/tests/test_calendar.py test_google_calendar.py` 66 passed (step 1), `test_calendar_claims.py` 40 passed; the whole `apps/api/tests` 5196 passed, 1 skipped.
+
 ---
 
 ## Review — one round

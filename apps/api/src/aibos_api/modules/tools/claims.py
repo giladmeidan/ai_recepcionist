@@ -1,0 +1,326 @@
+"""The calendar reconciler's decisions (T331, ADR-030 "Bad", ADR-034 decision 12).
+
+WHAT IT FIXES. `create_booking` takes a claim in phase A, creates the Google event in
+B and writes the `bookings` row in C. A process that dies between B and C, or a create
+that timed out and was never read back, leaves an event in the owner's calendar with no
+booking behind it: the customer was told it failed, and the slot is busy for nobody.
+The worker's job, per business, REMOVES such an event and deletes old claims. It never
+records one: "booked" is said only after C commits the row (invariant 8), and the claim
+holds a key and times only (no contact, service, name or phone), so a row made from it
+would be a booking nobody agreed to.
+
+"OURS" IS PROVEN BY OUR OWN CLAIM ROW, NOT BY LISTING. The event id has no prefix (it is
+`event_id_from_key`: 52 base32hex characters, any app's shape), and `events.list` cannot
+tell our events from the owner's. Every Google create follows a claim committed in phase
+A that holds the key, so the reconciler reads only
+`get_event(event_id_from_key(claim.booking_key))`, for a claim whose key starts with
+`CREATE_BOOKING_KEY_PREFIX` and is older than the grace. An event the owner made, and an
+event with another id, are never read.
+
+AN EVENT IS REMOVED ONLY IF ALL FOUR HOLD (each has a test in which it alone fails):
+
+1. no `bookings` row for (business, key), read before holding and again right before
+   the delete (a late create's own call may reach phase C in between);
+2. no claim of the same key within the grace (a retry may be booking now), read at the
+   same two moments; the grace is more than `BOOKING_SECONDS`, the bound of B and C;
+3. the event at the derived id has the claim's exact start and end (the owner moved or
+   edited it: it is hers now, the claims go, the event stays: `moved`);
+4. the reconciler's OWN claim (`reconcile:<key>`) on the slot was inserted. The database
+   refuses it while another booking's live claim overlaps (skip), and refuses a retry's
+   new claim while it is held (`slot_taken`, never "booked"), so no booking can start
+   between the second look and the delete.
+
+Whenever it is unsure it does nothing: a refused hold, a row, a young claim, a calendar
+that answered nothing, a calendar that is not Google's (a demo or a simulated one has no
+claims and no event of the owner's to remove).
+
+ONE FAILED CALENDAR CALL ENDS THE BUSINESS'S RUN: that claim stays, the reconciler's own
+claim is released, and the next tick tries again. Any other error is raised after the
+release. A KEY IS HANDLED ONCE PER RUN, and at most `max_claims` of them.
+
+NO TRANSACTION IS OPEN DURING A CALENDAR CALL (ADR-030 decision 6). This module opens
+none: `ClaimStore` is the seam, each of its methods is one short transaction of its own
+(step 3 implements it on the job principal's session; the DELETEs, the reconciler's
+claim and the audit event live there, so this file holds only the decisions). Times come
+from an injected clock; the grace, the claims per run and the keep age are the caller's
+arguments (settings, bounded; step 4), checked here only for what the logic needs.
+
+Logs carry the business id and counts, never a key, a time, an event id or text. The
+run's one summary line (`calendar reconcile ran`) is the worker's, from the result."""
+
+import logging
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from enum import StrEnum
+from typing import Protocol
+
+from aibos_api.modules.integrations.calendar_port import (
+    CalendarError,
+    CalendarEvent,
+    CalendarPort,
+    event_id_from_key,
+)
+from aibos_api.modules.tools.booking import BOOKING_SECONDS, CREATE_BOOKING_KEY_PREFIX
+
+__all__ = [
+    "RECONCILE_KEY_PREFIX",
+    "REMOVABLE_PROVIDER",
+    "ClaimStore",
+    "DueClaim",
+    "Held",
+    "KeyState",
+    "ReconcilePolicy",
+    "ReconcileResult",
+    "reconcile_business",
+]
+
+# The key of the reconciler's own claim on a slot: `reconcile:` + the booking key. The
+# claim table's key column allows 128 characters; this is at most 10 + 15 + 64.
+RECONCILE_KEY_PREFIX = "reconcile:"
+# The only provider an event is ever removed from. The demo and simulated calendars take
+# no claims (ADR-036) and a test's fake says what it is.
+REMOVABLE_PROVIDER = "google"
+
+_log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class ReconcilePolicy:
+    """What a run is allowed, from the settings (step 4): the grace a claim must be
+    older than, the keys one run handles, and the age past which a claim is deleted."""
+
+    grace: timedelta
+    max_claims: int
+    keep_age: timedelta
+
+    def __post_init__(self) -> None:
+        # B and C of a booking are bounded by `BOOKING_SECONDS`: a reconciler that
+        # waited no longer could race a booking that is still writing its row.
+        if self.grace <= timedelta(seconds=BOOKING_SECONDS):
+            raise ValueError("grace must be longer than the bound of a booking")
+        if self.max_claims < 1:
+            raise ValueError("max_claims must be at least 1")
+        if self.keep_age <= self.grace:
+            raise ValueError("keep_age must be longer than the grace")
+
+
+@dataclass(frozen=True)
+class DueClaim:
+    """One claim the store found old enough, as it is in the table."""
+
+    id: uuid.UUID
+    booking_key: str
+    starts_at: datetime
+    ends_at: datetime
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class KeyState:
+    """What the database says about one booking key right now."""
+
+    booked: bool  # a `bookings` row for (business, key)
+    recent_claim: bool  # a claim of exactly this key created at or after the cutoff
+
+
+@dataclass(frozen=True)
+class Held:
+    """The reconciler's own claim (`reconcile:<key>`) on the slot."""
+
+    id: uuid.UUID
+
+
+class ClaimStore(Protocol):
+    """One business's claims and booking rows, as the job principal sees them. Every
+    method is ONE short transaction, committed before it returns: the reconciler holds
+    none while it waits for the calendar. `*_cutoff` are instants the reconciler
+    computed from its clock; a claim is "older" when `created_at` is before one."""
+
+    async def sweep(
+        self, *, grace_cutoff: datetime, keep_cutoff: datetime, limit: int
+    ) -> int:
+        """Delete, with no calendar call, at most `limit` claims that are: older than
+        `grace_cutoff` and whose key has a `bookings` row; older than `grace_cutoff`
+        and keyed `reconcile:` (leftovers); or older than `keep_cutoff` (any). Returns
+        how many."""
+        ...
+
+    async def candidates(self, *, grace_cutoff: datetime, limit: int) -> list[DueClaim]:
+        """At most `limit` claims, oldest first, keyed `create_booking:`, older than
+        `grace_cutoff`, whose key has no `bookings` row."""
+        ...
+
+    async def key_state(self, key: str, *, grace_cutoff: datetime) -> KeyState: ...
+
+    async def hold(self, claim: DueClaim) -> Held | None:
+        """Insert the reconciler's claim on the slot of `claim`. `None` when the
+        database refuses it (another booking's live claim overlaps)."""
+        ...
+
+    async def release(self, held: Held) -> None:
+        """Delete the reconciler's own claim; the booking claims stay."""
+        ...
+
+    async def finish(
+        self, claim: DueClaim, held: Held, *, grace_cutoff: datetime, audit: bool
+    ) -> None:
+        """In one transaction: delete the key's claims older than `grace_cutoff` and
+        the reconciler's own, and, with `audit`, write one `calendar_event.removed`
+        audit event (target `booking_claim`; payload `reason: orphan`,
+        `provider: google`, nothing else)."""
+        ...
+
+
+@dataclass
+class ReconcileResult:
+    """What one run did, in counts (nothing else is logged)."""
+
+    business_id: uuid.UUID
+    swept: int = 0  # claims deleted with no calendar call
+    removed: int = 0  # events this run deleted
+    gone: int = 0  # the event was matched, then gone before our delete
+    no_event: int = 0  # no event at the derived id: claims deleted, no audit
+    moved: int = 0  # times differ: the owner's now; claims deleted
+    skipped_booked: int = 0  # a row appeared: the booking is real
+    skipped_young: int = 0  # a claim of the key within the grace
+    skipped_live: int = 0  # the database refused the reconciler's claim
+    unreached: int = 0  # no Google calendar: no call; claims wait for the keep age
+    stopped: str | None = None  # the code of the calendar error that ended the run
+
+
+class _Verdict(StrEnum):
+    REMOVED = "removed"
+    GONE = "gone"
+    NO_EVENT = "no_event"
+    MOVED = "moved"
+    BOOKED = "skipped_booked"
+    YOUNG = "skipped_young"
+    LIVE = "skipped_live"
+
+
+async def reconcile_business(
+    business_id: uuid.UUID,
+    calendar: CalendarPort | None,
+    store: ClaimStore,
+    *,
+    policy: ReconcilePolicy,
+    clock: Callable[[], datetime],
+) -> ReconcileResult:
+    """One run for one business: sweep, then reconcile what is due. `calendar` is the
+    business's Google calendar for the job principal, or `None`."""
+    now = clock()
+    grace_cutoff = now - policy.grace
+    keep_cutoff = now - policy.keep_age
+    result = ReconcileResult(business_id)
+    result.swept = await store.sweep(
+        grace_cutoff=grace_cutoff, keep_cutoff=keep_cutoff, limit=policy.max_claims
+    )
+    due = _once_per_key(
+        await store.candidates(grace_cutoff=grace_cutoff, limit=policy.max_claims)
+    )
+    if not _may_remove_from(calendar):
+        result.unreached = len(due)
+        return result
+    assert calendar is not None
+    for claim in due:
+        try:
+            verdict = await _handle(business_id, claim, calendar, store, grace_cutoff)
+        except CalendarError as error:
+            result.stopped = error.code.value
+            break
+        setattr(result, verdict.value, getattr(result, verdict.value) + 1)
+    return result
+
+
+def _may_remove_from(calendar: CalendarPort | None) -> bool:
+    """Only a real Google calendar: never the demo, a simulation's, or none."""
+    if calendar is None:
+        return False
+    capabilities = calendar.capabilities
+    return capabilities.provider == REMOVABLE_PROVIDER and not capabilities.simulated
+
+
+def _once_per_key(claims: list[DueClaim]) -> list[DueClaim]:
+    """Only claims of a booking's own key shape, one per key, in the order given. The
+    store filters too; this is the check that matters before a calendar call."""
+    seen: set[str] = set()
+    kept = []
+    for claim in claims:
+        key = claim.booking_key
+        if not key.startswith(CREATE_BOOKING_KEY_PREFIX) or key in seen:
+            continue
+        seen.add(key)
+        kept.append(claim)
+    return kept
+
+
+async def _handle(
+    business_id: uuid.UUID,
+    claim: DueClaim,
+    calendar: CalendarPort,
+    store: ClaimStore,
+    grace_cutoff: datetime,
+) -> _Verdict:
+    key = claim.booking_key
+    # 1 and 2, first look.
+    if (refused := await _refusal(store, key, grace_cutoff)) is not None:
+        return refused
+    # 4: our own claim, before the calendar is asked anything.
+    held = await store.hold(claim)
+    if held is None:
+        return _Verdict.LIVE
+    finished = False
+    try:
+        event_id = event_id_from_key(key)
+        found = await calendar.get_event(event_id)
+        if found is None:
+            await store.finish(claim, held, grace_cutoff=grace_cutoff, audit=False)
+            finished = True
+            return _Verdict.NO_EVENT
+        if not _same_times(found, claim):  # 3
+            await store.finish(claim, held, grace_cutoff=grace_cutoff, audit=False)
+            finished = True
+            _log.info(
+                "calendar reconcile left an event the owner moved",
+                extra={"fields": {"business_id": str(business_id)}},
+            )
+            return _Verdict.MOVED
+        # 1 and 2, second look, right before the delete.
+        if (refused := await _refusal(store, key, grace_cutoff)) is not None:
+            return refused
+        removed = await calendar.delete_event(event_id)
+        await store.finish(claim, held, grace_cutoff=grace_cutoff, audit=True)
+        finished = True
+        return _Verdict.REMOVED if removed else _Verdict.GONE
+    finally:
+        if not finished:
+            await _release_quietly(store, held)
+
+
+async def _refusal(
+    store: ClaimStore, key: str, grace_cutoff: datetime
+) -> _Verdict | None:
+    state = await store.key_state(key, grace_cutoff=grace_cutoff)
+    if state.booked:
+        return _Verdict.BOOKED
+    if state.recent_claim:
+        return _Verdict.YOUNG
+    return None
+
+
+def _same_times(event: CalendarEvent, claim: DueClaim) -> bool:
+    return event.start == claim.starts_at and event.end == claim.ends_at
+
+
+async def _release_quietly(store: ClaimStore, held: Held) -> None:
+    """Best effort: the claim's lease ends by itself, and the sweep takes leftovers. A
+    failure here never hides the error that got us here."""
+    try:
+        await store.release(held)
+    except Exception as error:  # noqa: BLE001 - the first error is the one that matters
+        _log.warning(
+            "calendar reconcile did not release its claim",
+            extra={"fields": {"error": type(error).__name__}},
+        )
