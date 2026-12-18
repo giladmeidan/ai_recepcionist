@@ -107,7 +107,12 @@ real calendar); `qa-reviewer` (`security`, `schema`: the races and unhappy paths
 - Q2: DELETE on `booking_claims` for the job role and a lookup function for the worker's login (step 3, after T043).
 
 ### Owner approval
-Needed: yes (`security`, `schema`, a job-role write grant, events removed from the owner's calendar) · Given on: —
+Needed: yes (`security`, `schema`, a job-role write grant, events removed from the owner's calendar) · Given on:
+2026-12-18, approved by the orchestrator, within the owner's 2026-12-18 scope. Q1: remove only, never record (the customer
+was told it failed; the claim lacks her details, so a row would be a booking nobody agreed to; say so in ADR-030's note).
+Q2: DELETE on `booking_claims` for the job role and a bounded lookup for the worker's login, granted to the job role as
+on `main` after T043 and tested on T043's `aibos_worker` login. Steps 1–2 now; 3–4 only after the orchestrator says
+T043 merged (then one `git merge origin/main`).
 
 ---
 
