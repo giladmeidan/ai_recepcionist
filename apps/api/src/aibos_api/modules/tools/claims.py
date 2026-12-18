@@ -30,6 +30,17 @@ AN EVENT IS REMOVED ONLY IF ALL FOUR HOLD (each has a test in which it alone fai
    new claim while it is held (`slot_taken`, never "booked"), so no booking can start
    between the second look and the delete.
 
+THE RECONCILER'S OWN CLAIM IS A LEASE of at most `BOOKING_SECONDS` (the table's
+`booking_claims_lease_check`), and only while it runs does a same-key retry get
+`slot_taken`. Once it has run out, a retry could take a new claim, meet `DUPLICATE_ID`,
+read the event back, write its row and say "booked": deleting the event then would leave
+a booking with no event. So the delete is made only while the lease has at least
+`policy.delete_margin` left, read from the clock right before the second look, and the
+margin covers the second look and one delete call (each calendar call is bounded by
+`CALENDAR_CALL_SECONDS`, and the policy refuses a margin shorter than that). Past it the
+run releases its claim, keeps the key's claims and counts `late`; the next tick tries
+again.
+
 Whenever it is unsure it does nothing: a refused hold, a row, a young claim, a calendar
 that answered nothing, a calendar that is not Google's (a demo or a simulated one has no
 claims and no event of the owner's to remove).
@@ -48,21 +59,27 @@ arguments (settings, bounded; step 4), checked here only for what the logic need
 Logs carry the business id and counts, never a key, a time, an event id or text. The
 run's one summary line (`calendar reconcile ran`) is the worker's, from the result."""
 
+import asyncio
 import logging
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Protocol
 
 from aibos_api.modules.integrations.calendar_port import (
+    CalendarCode,
     CalendarError,
     CalendarEvent,
     CalendarPort,
     event_id_from_key,
 )
-from aibos_api.modules.tools.booking import BOOKING_SECONDS, CREATE_BOOKING_KEY_PREFIX
+from aibos_api.modules.tools.booking import (
+    BOOKING_SECONDS,
+    CALENDAR_CALL_SECONDS,
+    CREATE_BOOKING_KEY_PREFIX,
+)
 
 __all__ = [
     "RECONCILE_KEY_PREFIX",
@@ -89,11 +106,14 @@ _log = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class ReconcilePolicy:
     """What a run is allowed, from the settings (step 4): the grace a claim must be
-    older than, the keys one run handles, and the age past which a claim is deleted."""
+    older than, the keys one run handles, the age past which a claim is deleted, and
+    the time that must be left of the reconciler's own claim (its lease) for a delete
+    to start: at least one calendar call, and less than the lease."""
 
     grace: timedelta
     max_claims: int
     keep_age: timedelta
+    delete_margin: timedelta
 
     def __post_init__(self) -> None:
         # B and C of a booking are bounded by `BOOKING_SECONDS`: a reconciler that
@@ -104,6 +124,14 @@ class ReconcilePolicy:
             raise ValueError("max_claims must be at least 1")
         if self.keep_age <= self.grace:
             raise ValueError("keep_age must be longer than the grace")
+        if not (
+            timedelta(seconds=CALENDAR_CALL_SECONDS)
+            <= self.delete_margin
+            < timedelta(seconds=BOOKING_SECONDS)
+        ):
+            raise ValueError(
+                "delete_margin must cover a calendar call and be shorter than the lease"
+            )
 
 
 @dataclass(frozen=True)
@@ -127,9 +155,11 @@ class KeyState:
 
 @dataclass(frozen=True)
 class Held:
-    """The reconciler's own claim (`reconcile:<key>`) on the slot."""
+    """The reconciler's own claim (`reconcile:<key>`) on the slot, and when its lease
+    ends (the insert's `lease_ends_at`): after that a retry may take the slot."""
 
     id: uuid.UUID
+    lease_ends_at: datetime
 
 
 class ClaimStore(Protocol):
@@ -155,8 +185,9 @@ class ClaimStore(Protocol):
     async def key_state(self, key: str, *, grace_cutoff: datetime) -> KeyState: ...
 
     async def hold(self, claim: DueClaim) -> Held | None:
-        """Insert the reconciler's claim on the slot of `claim`. `None` when the
-        database refuses it (another booking's live claim overlaps)."""
+        """Insert the reconciler's claim on the slot of `claim` and return it with the
+        lease the row got (`returning lease_ends_at`). `None` when the database
+        refuses it (another booking's live claim overlaps)."""
         ...
 
     async def release(self, held: Held) -> None:
@@ -186,6 +217,7 @@ class ReconcileResult:
     skipped_booked: int = 0  # a row appeared: the booking is real
     skipped_young: int = 0  # a claim of the key within the grace
     skipped_live: int = 0  # the database refused the reconciler's claim
+    late: int = 0  # too little of the reconciler's lease left to delete: next tick
     unreached: int = 0  # no Google calendar: no call; claims wait for the keep age
     stopped: str | None = None  # the code of the calendar error that ended the run
 
@@ -198,6 +230,7 @@ class _Verdict(StrEnum):
     BOOKED = "skipped_booked"
     YOUNG = "skipped_young"
     LIVE = "skipped_live"
+    LATE = "late"
 
 
 async def reconcile_business(
@@ -226,7 +259,9 @@ async def reconcile_business(
     assert calendar is not None
     for claim in due:
         try:
-            verdict = await _handle(business_id, claim, calendar, store, grace_cutoff)
+            verdict = await _handle(
+                business_id, claim, calendar, store, policy, grace_cutoff, clock
+            )
         except CalendarError as error:
             result.stopped = error.code.value
             break
@@ -261,7 +296,9 @@ async def _handle(
     claim: DueClaim,
     calendar: CalendarPort,
     store: ClaimStore,
+    policy: ReconcilePolicy,
     grace_cutoff: datetime,
+    clock: Callable[[], datetime],
 ) -> _Verdict:
     key = claim.booking_key
     # 1 and 2, first look.
@@ -274,7 +311,7 @@ async def _handle(
     finished = False
     try:
         event_id = event_id_from_key(key)
-        found = await calendar.get_event(event_id)
+        found = await _bounded(calendar.get_event(event_id))
         if found is None:
             await store.finish(claim, held, grace_cutoff=grace_cutoff, audit=False)
             finished = True
@@ -287,16 +324,29 @@ async def _handle(
                 extra={"fields": {"business_id": str(business_id)}},
             )
             return _Verdict.MOVED
-        # 1 and 2, second look, right before the delete.
+        # The lease first: past it a retry may be booking, and a delete would leave a
+        # booking with no event. Then the second look (1 and 2), then the delete.
+        if clock() >= held.lease_ends_at - policy.delete_margin:
+            return _Verdict.LATE
         if (refused := await _refusal(store, key, grace_cutoff)) is not None:
             return refused
-        removed = await calendar.delete_event(event_id)
+        removed = await _bounded(calendar.delete_event(event_id))
         await store.finish(claim, held, grace_cutoff=grace_cutoff, audit=True)
         finished = True
         return _Verdict.REMOVED if removed else _Verdict.GONE
     finally:
         if not finished:
             await _release_quietly(store, held)
+
+
+async def _bounded[T](awaited: Awaitable[T]) -> T:
+    """One calendar call, bounded as in `create_booking`: no answer in time is a
+    timeout, whose result is unknown (`CalendarError`)."""
+    try:
+        async with asyncio.timeout(CALENDAR_CALL_SECONDS):
+            return await awaited
+    except TimeoutError:
+        raise CalendarError(CalendarCode.TIMEOUT) from None
 
 
 async def _refusal(

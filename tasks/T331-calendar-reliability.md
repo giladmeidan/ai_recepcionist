@@ -132,6 +132,10 @@ T043 merged (then one `git merge origin/main`).
   own claim held before the first calendar call); only a `google`, non-simulated calendar is touched (else `unreached`); a calendar
   error ends the run (the claim stays, the reconciler's own is released); other errors release then raise; one key once per run;
   `ReconcilePolicy` refuses grace <= `BOOKING_SECONDS`, `keep_age` <= grace, `max_claims` < 1.
+  Step 2 fix (the lease hazard): `Held` carries the reconciler's own lease end (step 3: `returning lease_ends_at`); `delete_event` is
+  called only if `clock()` is before lease end minus `policy.delete_margin` (a required field, no default: at least one calendar call
+  `CALENDAR_CALL_SECONDS`, below the lease), checked BEFORE the second look; else our claim is released, the key's kept, `late` counted.
+  Each reconciler calendar call is now bounded by `CALENDAR_CALL_SECONDS` (timeout = `TIMEOUT`), so the margin means something.
 - Decisions: the `calendar reconcile ran` summary line is left to the worker (step 4; it reads `ReconcileResult`); `moved` is logged
   here with the business id only. The audit action `calendar_event.removed` / target `booking_claim` are NOT added to
   `audit/service.py` yet (the store writes them; step 3). The fake store lives in the test file; no SQL store was written.
@@ -141,7 +145,7 @@ T043 merged (then one `git merge origin/main`).
   makes at least one test in `test_calendar_claims.py` fail.
 - Commands (no stack; `make lint`'s eslint step could not run, the worktree has no `node_modules`): `uv run ... ruff check .` and
   `ruff format --check .` clean; `mypy` (the Makefile's paths) 395 files clean; `lint-imports` 26 kept, 0 broken;
-  `pytest apps/api/tests/test_calendar.py test_google_calendar.py` 66 passed (step 1), `test_calendar_claims.py` 40 passed; the whole `apps/api/tests` 5196 passed, 1 skipped.
+  `pytest apps/api/tests/test_calendar.py test_google_calendar.py` 66 passed (step 1), `test_calendar_claims.py` 51 passed (after the lease fix); `apps/api/tests` 5196 passed, 1 skipped before it.
 
 ---
 

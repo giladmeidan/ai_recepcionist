@@ -7,6 +7,7 @@ fails if that one condition is dropped. The database's own part (the exclusion
 constraint that refuses a retry while the reconciler's claim is held, the grants, RLS)
 is step 3's integration tests."""
 
+import asyncio
 import logging
 import uuid
 from dataclasses import dataclass, field
@@ -20,7 +21,11 @@ from aibos_api.modules.integrations.calendar_port import (
     event_id_from_key,
 )
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
-from aibos_api.modules.tools.booking import BOOKING_SECONDS, CREATE_BOOKING_KEY_PREFIX
+from aibos_api.modules.tools.booking import (
+    BOOKING_SECONDS,
+    CALENDAR_CALL_SECONDS,
+    CREATE_BOOKING_KEY_PREFIX,
+)
 from aibos_api.modules.tools.claims import (
     RECONCILE_KEY_PREFIX,
     DueClaim,
@@ -37,7 +42,10 @@ BUSINESS = uuid.UUID(int=1)
 NOW = datetime(2027, 6, 1, 12, 0, tzinfo=UTC)
 GRACE = timedelta(seconds=600)
 KEEP = timedelta(days=30)
-POLICY = ReconcilePolicy(grace=GRACE, max_claims=20, keep_age=KEEP)
+MARGIN = timedelta(seconds=20)
+POLICY = ReconcilePolicy(
+    grace=GRACE, max_claims=20, keep_age=KEEP, delete_margin=MARGIN
+)
 SLOT = (NOW + timedelta(days=2), NOW + timedelta(days=2, hours=1))
 GOOGLE = CalendarCapabilities(provider="google", refuses_overlap=False)
 
@@ -163,7 +171,7 @@ class Store:
             timedelta(0),
             slot=(claim.starts_at, claim.ends_at),
         )
-        return Held(row.id)
+        return Held(row.id, row.lease_ends_at)
 
     async def release(self, held: Held) -> None:
         self.calls.append("release")
@@ -466,7 +474,9 @@ async def test_a_key_is_handled_once_per_run(rig: Rig) -> None:
 async def test_claims_per_run_is_a_bound(rig: Rig) -> None:
     for n in range(1, 6):
         await rig.orphan(n, age=timedelta(minutes=30 + n))
-    done = await rig.run(policy=ReconcilePolicy(GRACE, max_claims=2, keep_age=KEEP))
+    done = await rig.run(
+        policy=ReconcilePolicy(GRACE, max_claims=2, keep_age=KEEP, delete_margin=MARGIN)
+    )
     assert done.removed == 2 and len(rig.calendar.events) == 3
     assert len(rig.store.claims) == 3
     assert (await rig.run()).removed == 3  # the next tick takes the rest
@@ -636,23 +646,137 @@ def test_a_grace_that_does_not_clear_a_bookings_own_bound_is_refused() -> None:
     """A claim is live for `BOOKING_SECONDS`, and B and C of a booking are bounded by
     it: a reconciler that waited less could race a booking still writing its row."""
     with pytest.raises(ValueError, match="grace"):
-        ReconcilePolicy(timedelta(seconds=BOOKING_SECONDS), max_claims=1, keep_age=KEEP)
-    ReconcilePolicy(timedelta(seconds=BOOKING_SECONDS + 1), max_claims=1, keep_age=KEEP)
+        ReconcilePolicy(
+            timedelta(seconds=BOOKING_SECONDS),
+            max_claims=1,
+            keep_age=KEEP,
+            delete_margin=MARGIN,
+        )
+    ReconcilePolicy(
+        timedelta(seconds=BOOKING_SECONDS + 1),
+        max_claims=1,
+        keep_age=KEEP,
+        delete_margin=MARGIN,
+    )
 
 
 @pytest.mark.parametrize(
-    ("grace", "claims", "keep"),
+    ("grace", "claims", "keep", "margin"),
     [
-        (GRACE, 0, KEEP),
-        (GRACE, 1, GRACE),
-        (GRACE, 1, GRACE - timedelta(seconds=1)),
+        (GRACE, 0, KEEP, MARGIN),
+        (GRACE, 1, GRACE, MARGIN),
+        (GRACE, 1, GRACE - timedelta(seconds=1), MARGIN),
+        # The margin covers one calendar call and is shorter than the lease.
+        (
+            GRACE,
+            1,
+            KEEP,
+            timedelta(seconds=CALENDAR_CALL_SECONDS) - timedelta(seconds=1),
+        ),
+        (GRACE, 1, KEEP, timedelta(seconds=BOOKING_SECONDS)),
+        (GRACE, 1, KEEP, timedelta(0)),
     ],
 )
 def test_the_policy_refuses_nonsense(
-    grace: timedelta, claims: int, keep: timedelta
+    grace: timedelta, claims: int, keep: timedelta, margin: timedelta
 ) -> None:
     with pytest.raises(ValueError):
-        ReconcilePolicy(grace, max_claims=claims, keep_age=keep)
+        ReconcilePolicy(grace, max_claims=claims, keep_age=keep, delete_margin=margin)
+
+
+def test_the_margin_may_be_exactly_one_calendar_call() -> None:
+    ReconcilePolicy(
+        GRACE,
+        max_claims=1,
+        keep_age=KEEP,
+        delete_margin=timedelta(seconds=CALENDAR_CALL_SECONDS),
+    )
+
+
+# --- the reconciler's own lease (the coordinator's hazard) ---
+
+
+def slow(rig: Rig, operation: str, seconds: float) -> None:
+    """The clock moves while `operation` is in flight: a slow call."""
+    rig.then[operation] = lambda: setattr(
+        rig.store, "now", rig.store.now + timedelta(seconds=seconds)
+    )
+
+
+LEASE = timedelta(seconds=60)
+
+
+async def test_a_slow_read_that_eats_the_lease_means_no_delete(rig: Rig) -> None:
+    """After the lease a same-key retry may book (DUPLICATE_ID, read back, row,
+    "booked"): deleting then would leave a booking with no event. So: release our
+    claim, keep the key's, and try again next tick."""
+    key = await rig.orphan(1)
+    slow(rig, "get_event", 45)  # 60 s lease - 20 s margin = 40 s: past it
+    done = await rig.run()
+    assert done.late == 1 and done.removed == 0 and done.stopped is None
+    assert rig.calendar.calls == ["get_event"]  # no delete_event
+    assert key_event(key) in rig.calendar.events and rig.store.audits == []
+    assert rig.store.claim_keys() == [key]  # the key's claim kept, ours released
+    assert rig.store.calls.count("key_state") == 1  # no second look: the lease is first
+    again = await rig.run()  # the next tick, with a fresh lease
+    assert again.removed == 1 and rig.store.claims == []
+
+
+async def test_a_read_that_leaves_the_margin_still_deletes(rig: Rig) -> None:
+    await rig.orphan(1)
+    slow(rig, "get_event", 39)  # 21 s of lease left, a margin of 20
+    done = await rig.run()
+    assert done.removed == 1 and done.late == 0
+    assert rig.calendar.calls == ["get_event", "delete_event"]
+
+
+async def test_exactly_the_margin_left_is_too_late(rig: Rig) -> None:
+    key = await rig.orphan(1)
+    slow(rig, "get_event", 40)  # the lease has exactly the margin left
+    done = await rig.run()
+    assert done.late == 1 and "delete_event" not in rig.calendar.calls
+    assert key_event(key) in rig.calendar.events
+
+
+async def test_a_fast_run_deletes_with_the_lease_far_from_its_end(rig: Rig) -> None:
+    await rig.orphan(1)
+    slow(rig, "get_event", 1)
+    assert (await rig.run()).removed == 1
+
+
+async def test_the_lease_is_the_claims_own_not_a_fixed_guess(rig: Rig) -> None:
+    """`Held.lease_ends_at` decides: a store saying the lease ends sooner is obeyed."""
+    key = await rig.orphan(1)
+    original = rig.store.hold
+
+    async def short(claim: DueClaim) -> Held | None:
+        held = await original(claim)
+        assert held is not None
+        return Held(held.id, held.lease_ends_at - timedelta(seconds=30))
+
+    rig.store.hold = short  # type: ignore[method-assign]
+    slow(rig, "get_event", 11)  # 60 - 30 - 20 = 10 s of room, 11 s used
+    done = await rig.run()
+    assert done.late == 1 and key_event(key) in rig.calendar.events
+
+
+@pytest.mark.parametrize("operation", ["get_event", "delete_event"])
+async def test_a_calendar_call_that_does_not_answer_is_a_timeout(
+    rig: Rig, operation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The margin is only worth anything if one call cannot outlast it."""
+    monkeypatch.setattr("aibos_api.modules.tools.claims.CALENDAR_CALL_SECONDS", 0.05)
+    key = await rig.orphan(1)
+
+    async def hang(called: str) -> None:
+        if called == operation:
+            await asyncio.sleep(5)
+
+    rig.calendar.before_call = hang
+    done = await rig.run()
+    assert done.stopped == "timeout" and done.removed == 0
+    assert key_event(key) in rig.calendar.events and rig.store.audits == []
+    assert rig.store.claim_keys() == [key]
 
 
 # --- logs say counts and ids of the business only ---
