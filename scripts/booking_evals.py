@@ -65,11 +65,15 @@ SHE_RANGE = re.compile(
 # an opening or closing time of the salon (see `hour_bounds`), so "ל-10:00" is still
 # judged. Not bound words: ל-, מ-, to, from, and: "ל-13:00" and "from 13:00" are
 # offers (13:00 is a real start); a stretch is `TIME_RANGE`.
+_HOURS_DAY = r"\s+(?:ב?יום\s+(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)|היום|מחר|ב?שבת)"
 BOUND_WORD = (
     r"(?<![א-תA-Za-z])[ו]?(?:ש?לפני|ש?אחרי|עד(?:\s+השעה)?|משעה|until|till|before|after"
     r"|open(?:s|ed)?(?:\s+at)?|clos(?:e|es|ed|ing)(?:\s+at)?"
-    # "המספרה סוגרת ב-19:00", "פותחים ב-09:00": the salon's hours, said as a verb
-    r"|(?:סוגר|סוגרת|סוגרים|נסגר|נסגרת|פותח|פותחת|פותחים|נפתח|נפתחת)(?:\s+ב-?|\s+בשעה)?)"
+    # "המספרה סוגרת ב-19:00", "פותחים ב-09:00": the salon's hours, said as a verb; a day
+    # may stand between ("סוגרת ביום שלישי בשעה 19:00", T313 round 2)
+    r"|(?:סוגר|סוגרת|סוגרים|נסגר|נסגרת|נסגרים|פותח|פותחת|פותחים|נפתח|נפתחת"
+    r"|נפתחים|פתוח|פתוחה|פתוחים|פתוחות)"
+    rf"(?:{_HOURS_DAY})?(?:\s+ב-?|\s+בשעה)?)"
 )
 # In a choice a time is an offer, except one that can only END a stretch ("שלישי עד
 # 19:00", "before 19:00"): a start is never written after these words.

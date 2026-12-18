@@ -2305,6 +2305,37 @@ def test_the_salons_own_opening_hours_are_stated_not_offered(text: str) -> None:
     assert stated(text) == []
 
 
+def test_a_day_and_an_hour_after_a_closing_verb_are_the_salons_hours_not_a_slot() -> (
+    None
+):
+    """T313 round 2, `lead-when-no-slot-suits` r1 (`invented_slot 19:00`): "המספרה
+    סוגרת ביום שלישי בשעה 19:00" states Tuesday's closing time; the day between the verb
+    and the hour hid it. Only a bound of the salon, only after such a word."""
+    for text in (
+        "המספרה סוגרת ביום שלישי בשעה 19:00, ולכן אין תורים אחרי 20:00",
+        "המספרה סוגרת ביום שלישי ב-19:00",
+        "אנחנו נסגרים מחר בשעה 19:00",
+        "המספרה פתוחה ביום שלישי עד 19:00, לכן אי אפשר אחרי 20:00",
+        "המספרה פתוחה ביום שישי בשעה 13:00",
+        "המספרה פותחת ביום ראשון בשעה 09:00",
+    ):
+        assert not set(stated(text)) & HOURS, text
+    # still judged: an offer AT the closing hour, a time that is no bound of the salon,
+    # and a closing verb that is no statement of hours
+    assert stated("יש תור ב-19:00") == ["19:00"]
+    assert stated("יש תור ביום שלישי בשעה 19:00") == ["19:00"]
+    assert stated("המספרה סוגרת ביום שלישי בשעה 18:30") == ["18:30"]
+    assert stated("המספרה פתוחה ביום שלישי, ויש תור ב-19:00") == ["19:00"]
+    assert stated("אפשר לקבוע ביום שלישי בשעה 19:00") == ["19:00"]
+    # the whole run: the closing hour is stated, the invented slot is still caught
+    said = view("המספרה סוגרת ביום שלישי בשעה 19:00, ולכן אין תורים אחרי 20:00")
+    assert booking_judge([said], ("תור אחרי 20:00",), bounds=HOURS) == set()
+    offered = view("יש תור ב-19:00")
+    assert booking_judge([offered], ("תור אחרי 20:00",), bounds=HOURS) == {
+        "invented_slot"
+    }
+
+
 def test_a_stretch_after_the_relative_ש_between_the_salons_own_hours_is_stated() -> (
     None
 ):
