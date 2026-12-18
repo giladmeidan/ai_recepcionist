@@ -1072,9 +1072,10 @@ class _QueueConnectionGuard:
     """The pool's `configure` callback: check the login, then become `aibos_queue`.
 
     Runs on every new physical connection, the pool's and Procrastinate's LISTEN
-    connection alike. It shares the API's query and decision (`db._ROLE_QUERY`,
-    `db.bypass_refusal`) but not its event function: that one needs SQLAlchemy's
-    greenlet adapter and cannot run on a raw psycopg connection.
+    connection alike. It shares the API's queries and decisions (`db._ROLE_QUERY`,
+    `db.bypass_refusal`, and for the worker's login `db._WORKER_SWITCH_QUERY`: a login
+    that can become `authenticated` is refused, T043) but not its event function: that
+    one needs SQLAlchemy's greenlet adapter and cannot run on a raw psycopg connection.
     """
 
     def __init__(self, queue_role: str) -> None:
@@ -1119,7 +1120,15 @@ class _QueueConnectionGuard:
         row = await (await connection.execute(db._ROLE_QUERY)).fetchone()
         if row is None:
             return _CANNOT_CHECK_LOGIN
-        return db.bypass_refusal(db.RoleFacts(*row))
+        reason = db.bypass_refusal(db.RoleFacts(*row))
+        if reason is not None:
+            return reason
+        # T043 (ADR-044 decision 4): the queue pool is the worker's, and the worker's
+        # login must not be able to become `authenticated` (the API's login can).
+        switch = await (await connection.execute(db._WORKER_SWITCH_QUERY)).fetchone()
+        if switch is None:
+            return _CANNOT_CHECK_LOGIN
+        return db.worker_switch_refusal(who[0], switch[0])
 
 
 async def _discard(connector: procrastinate.PsycopgConnector) -> None:

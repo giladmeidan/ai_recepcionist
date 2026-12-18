@@ -67,7 +67,6 @@ from tests.support.throwaway_db import (
     MIGRATIONS,
     STALE_SECONDS,
     JobPrincipal,
-    WorkerLoginUnavailable,
     name_pattern,
     psql,
     sql_literal,
@@ -153,17 +152,21 @@ def worker_settings(
 ) -> Settings:
     """`settings` on the WORKER login (T043): the engine a test builds when it opens a
     job scope, which the API login can no longer do. Mode B: the stand-in worker and its
-    random password; mode A: the real `aibos_worker`, with the password of the process's
-    `WORKER_DATABASE_URL` (T043 step 2: until then such a test SKIPS, naming it)."""
-    try:
-        password = principal.password or worker_password_from_environment()
-    except WorkerLoginUnavailable as unavailable:
-        pytest.skip(str(unavailable))
+    random password; mode A (the real `aibos_worker` exists): the password of
+    `WORKER_DATABASE_URL`, from the environment or the root `.env` that `make up`
+    writes. A missing one FAILS the test (a broken stack, not a skip: CI could not
+    tell); the only declared skip is the pre-window `T043_ABSENT` one, from
+    `require_t043`. Both URL settings carry the worker login: `database_url` for the
+    engines the tests still build the old way, `worker_database_url` for
+    `create_engine(login="worker")`."""
+    password = principal.password or worker_password_from_environment()
     url = settings.engine_url.set(
         database=database, username=principal.login, password=password
     )
     value = SecretStr(url.render_as_string(hide_password=False))
-    return settings.model_copy(update={"database_url": value})
+    return settings.model_copy(
+        update={"database_url": value, "worker_database_url": value}
+    )
 
 
 @pytest.fixture(params=["throwaway", "real"])

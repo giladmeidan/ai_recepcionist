@@ -17,9 +17,9 @@ role), and drops only its own, by exact name, in a `finally`:
 - the catalog cases read the database of `build`: mode B before the window, mode A (the
   real roles) in CI and after the window.
 
-What waits for T043's step 2 (a password for the real `aibos_worker`,
-`WORKER_DATABASE_URL`): a connection as the real worker login. Those cases skip in
-mode A, naming it; in mode B the fixture's random password serves.
+A connection as the real worker login needs its password, `WORKER_DATABASE_URL` in the
+environment or the root `.env` (`make up` writes it, T043 step 2). In mode A its absence
+fails the case (a broken stack); in mode B the fixture's random password serves.
 """
 
 import contextlib
@@ -43,7 +43,6 @@ from tests.support.throwaway_db import (
     WORKER_LOGIN_FILE,
     JobPrincipal,
     RoleNames,
-    WorkerLoginUnavailable,
     login_connection,
     psql,
     rename_roles,
@@ -523,6 +522,33 @@ def test_a_failed_mode_b_build_drops_its_four_stand_ins(
     assert fixture.roles_on_cluster(shown.groups()) == set()
 
 
+# --- the real worker's password: the environment, else the root .env (T043 QA) --
+
+
+def test_the_real_workers_password_is_read_from_the_root_env_and_never_skips(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`make up` writes `WORKER_DATABASE_URL` into `.env`, and nothing exports `.env`
+    into pytest: the lookup reads the file as `conftest.stack_value` does. The process's
+    environment wins over the file. A missing value is an `AssertionError` saying to run
+    make up, never a skip (CI could not tell a skip from a pass)."""
+    monkeypatch.delenv("WORKER_DATABASE_URL", raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text("DATABASE_URL=postgresql://a:api-pw@h:1/d\n")
+    with pytest.raises(AssertionError, match="make up"):
+        fixture.worker_password_from_environment(env_file)
+    env_file.write_text(
+        "DATABASE_URL=postgresql://a:api-pw@h:1/d\n"
+        "WORKER_DATABASE_URL=postgresql://aibos_worker:file-pw@h:1/d\n"
+    )
+    assert fixture.worker_password_from_environment(env_file) == "file-pw"
+    monkeypatch.setenv("WORKER_DATABASE_URL", "postgresql://aibos_worker:env-pw@h:1/d")
+    assert fixture.worker_password_from_environment(env_file) == "env-pw"
+    monkeypatch.delenv("WORKER_DATABASE_URL")
+    with pytest.raises(AssertionError, match="make up"):
+        fixture.worker_password_from_environment(tmp_path / "missing.env")
+
+
 # --- the catalog of a built database (criteria 1 and 2): mode B here, mode A in CI ---
 
 
@@ -536,18 +562,10 @@ def build() -> Iterator[tuple[str, JobPrincipal]]:
 
 
 def worker_connection(database: str, principal: JobPrincipal):  # type: ignore[no-untyped-def]
-    """A connection as the worker login; skips (naming step 2) where only the real
-    login's missing password stops it."""
-
-    @contextlib.contextmanager
-    def connect() -> Iterator[psycopg.Connection[tuple[object, ...]]]:
-        try:
-            with login_connection(database, principal) as connection:
-                yield connection
-        except WorkerLoginUnavailable as unavailable:
-            pytest.skip(str(unavailable))
-
-    return connect()
+    """A connection as the worker login. Mode B always has the fixture's password;
+    mode A (the real `aibos_worker`) reads `WORKER_DATABASE_URL`, and a missing one
+    FAILS (run make up): the only skip is the pre-window one, behind `require_t043`."""
+    return login_connection(database, principal)
 
 
 def test_the_worker_login_has_the_attributes_and_exactly_the_memberships_of_the_design(

@@ -465,10 +465,11 @@ async def test_the_api_login_may_set_role_to_the_queue_role_and_nothing_more(
         ]
         assert {m[0] for m in members} - {"postgres"} == {"aibos_worker"}
         return
-    expected = [
-        (target.queue_role, True, False, False),
-        ("authenticated", True, False, False),
-    ]
+    # The throwaway login plays the worker's login (T043: `create_queue_roles` gives it
+    # the queue role only); the real pre-window `aibos_api` also holds `authenticated`.
+    expected = [(target.queue_role, True, False, False)]
+    if target.kind == "real":
+        expected.append(("authenticated", True, False, False))
     if job_role:
         expected.append(("aibos_job", True, False, False))
     assert sorted(tuple(g) for g in grants) == sorted(expected)

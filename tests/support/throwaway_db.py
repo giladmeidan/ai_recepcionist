@@ -1038,24 +1038,31 @@ def drop_throwaway_job_roles(principal: JobPrincipal) -> None:
         assert roles_on_cluster((principal.login, principal.role)) == set()
 
 
-class WorkerLoginUnavailable(Exception):
-    """Mode A (the real `aibos_worker`) with no password to log in with: T043's step 2
-    puts `WORKER_DATABASE_URL` in `.env` and `Settings`; until then only mode B (the
-    stand-in login, whose random password the fixture set) can open a job scope."""
+WORKER_URL_MISSING = (
+    "no WORKER_DATABASE_URL (process environment or the root .env), so the real worker "
+    "login cannot be used. Run make up: it writes the value once T043's role file is "
+    "applied on this stack"
+)
 
 
-def worker_password_from_environment() -> str:
-    """The real worker login's password, from the process's `WORKER_DATABASE_URL`
-    (T043 step 2 makes `make up` write it to `.env` and `Settings` read it)."""
+def worker_password_from_environment(env_file: Path | None = None) -> str:
+    """The real worker login's password: `WORKER_DATABASE_URL` from the process's
+    environment, else from the root `.env` that `make up` writes (read the way
+    `conftest.stack_value` reads its values: nothing exports `.env` into pytest).
+
+    Only mode A asks for it, and mode A means the real `aibos_worker` exists (before the
+    merge window the fixture is in mode B with its own random password, and a `real`
+    case waits behind `require_t043`'s declared skip). So a missing value is a broken
+    stack, never a skip: raises `AssertionError` saying to run make up (T043 QA)."""
+    from dotenv import dotenv_values
     from sqlalchemy.engine import make_url
 
-    value = os.environ.get("WORKER_DATABASE_URL", "")
-    password = make_url(value).password if value else None
-    if not password:
-        raise WorkerLoginUnavailable(
-            "no WORKER_DATABASE_URL in the environment: the real worker login cannot "
-            "be used until T043's step 2 (make up writes it)"
-        )
+    source = REPO_ROOT / ".env" if env_file is None else env_file
+    raw = os.environ.get("WORKER_DATABASE_URL") or dotenv_values(source).get(
+        "WORKER_DATABASE_URL"
+    )
+    password = make_url(raw).password if raw else None
+    assert password, WORKER_URL_MISSING
     return password
 
 

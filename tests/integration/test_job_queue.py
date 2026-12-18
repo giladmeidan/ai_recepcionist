@@ -243,18 +243,16 @@ class QueueRoles:
 
 
 def create_queue_roles(admin_sql: Callable[[str], list[str]]) -> QueueRoles:
-    """Make the throwaway login (like `aibos_api`: it may SET ROLE `authenticated`),
-    then run the role migration's own text for the throwaway names. That creates the
-    queue role and grants it to the login with SET only."""
+    """Make the throwaway login (T043: it plays the WORKER's login, so it may not SET
+    ROLE `authenticated`: the worker side refuses a login that can), then run the role
+    migration's own text for the throwaway names. That creates the queue role and grants
+    it to the login with SET only."""
     tag = secrets.token_hex(5)
     roles = QueueRoles(f"t019q_{tag}", f"t019l_{tag}", secrets.token_hex(16))
     try:
         admin_sql(
             f"create role {roles.login} login nosuperuser nobypassrls nocreatedb"
             f" nocreaterole noreplication noinherit password '{roles.password}';\n"
-            f"grant authenticated to {roles.login} with inherit false;\n"
-            f"grant authenticated to {roles.login} with set true;\n"
-            f"grant authenticated to {roles.login} with admin false;\n"
             + switch_names(
                 role_migration_text(),
                 queue_role=roles.queue_role,
@@ -829,8 +827,24 @@ async def test_an_enqueue_for_another_business_than_the_one_set_is_refused(
     assert await count_jobs(engine, queue_schema) == 0
 
 
+@pytest.fixture
+def login_may_be_a_user(
+    admin_sql: Callable[[str], list[str]], queue_roles: QueueRoles
+) -> Iterator[None]:
+    """The throwaway login plays the worker's (T043: no `authenticated`); a test that
+    needs a user session on its engine lends it the right, and takes it back."""
+    admin_sql(f"grant authenticated to {queue_roles.login} with set true")
+    try:
+        yield
+    finally:
+        admin_sql(f"revoke authenticated from {queue_roles.login}")
+
+
 async def test_an_enqueue_inside_a_user_session_is_refused_even_with_the_setting_set(
-    engine: AsyncEngine, queue_schema: QueueSchema, make_queue: Callable[..., Any]
+    engine: AsyncEngine,
+    queue_schema: QueueSchema,
+    make_queue: Callable[..., Any],
+    login_may_be_a_user: None,
 ) -> None:
     enqueue_only = make_queue(ALL_JOBS)
     context = UserContext(user_id=uuid.uuid4())

@@ -11,10 +11,11 @@ from aibos_api.app import create_app
 from aibos_api.core import db
 from aibos_api.core.db import SessionDep, get_session
 from aibos_api.core.errors import AppError, ErrorCode
-from aibos_api.core.settings import Settings
+from aibos_api.core.settings import Settings, WorkerDatabaseUrlMissing
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from psycopg import errors as pg_errors
+from pydantic import SecretStr
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -390,3 +391,68 @@ def test_db_database_unavailable_classifier(
     build: Callable[[], BaseException], expected: bool
 ) -> None:
     assert db.is_database_unavailable(build()) is expected
+
+
+# --- T043: the two logins' switch rules (ADR-044 decision 4) -----------------------
+
+
+def test_switch_guard_the_api_login_is_refused_for_another_role_only() -> None:
+    assert db.api_switch_refusal("aibos_api", None) is None
+    message = db.api_switch_refusal("some_login", "some_job_role")
+    assert message is not None
+    assert "some_login" in message and "some_job_role" in message
+    assert "make up" in message
+
+
+def test_switch_guard_the_worker_login_is_refused_only_when_it_can_become_a_user() -> (
+    None
+):
+    assert db.worker_switch_refusal("aibos_worker", False) is None
+    message = db.worker_switch_refusal("some_login", True)
+    assert message is not None
+    assert "some_login" in message and "authenticated" in message
+    assert "WORKER_DATABASE_URL" in message
+
+
+def test_switch_guard_a_worker_engine_checks_its_connections_further_than_the_api() -> (
+    None
+):
+    log: list[str] = []
+
+    class Cursor(_FakeCursor):
+        def fetchone(self) -> tuple[Any, ...] | None:
+            if self._last == db._WORKER_SWITCH_QUERY:
+                return (True,)  # this login can become `authenticated`
+            return super().fetchone()
+
+    class Connection(_FakeDbapiConnection):
+        def cursor(self) -> _FakeCursor:
+            return Cursor(self.login_row, self.row, log)
+
+    plain = ("aibos_api", False, False, False)
+    # The API's check never asks the worker question; the worker's does, and refuses.
+    db.refuse_bypass_role(Connection(plain), None)
+    assert log == ["execute", "execute", "cursor-close"]
+    log.clear()
+    with pytest.raises(db.UnsafeDatabaseRole, match="authenticated"):
+        db.refuse_bypass_or_user_role(Connection(plain), None)
+    assert log[:3] == ["execute", "execute", "execute"]
+
+
+def test_switch_guard_a_worker_engine_has_its_own_connect_check_and_url(
+    make_settings: Callable[..., Settings],
+) -> None:
+    worker = SecretStr("postgresql://aibos_worker:pw@127.0.0.1:1/db")
+    engine = db.create_engine(make_settings(worker_database_url=worker), login="worker")
+    assert engine.url.username == "aibos_worker"
+    assert event.contains(engine.sync_engine, "connect", db.refuse_bypass_or_user_role)
+    assert not event.contains(engine.sync_engine, "connect", db.refuse_bypass_role)
+    api = db.create_engine(make_settings())
+    assert not event.contains(api.sync_engine, "connect", db.refuse_bypass_or_user_role)
+
+
+def test_switch_guard_a_worker_engine_without_the_url_fails_with_fixed_text(
+    make_settings: Callable[..., Settings],
+) -> None:
+    with pytest.raises(WorkerDatabaseUrlMissing, match="WORKER_DATABASE_URL"):
+        db.create_engine(make_settings(), login="worker")
