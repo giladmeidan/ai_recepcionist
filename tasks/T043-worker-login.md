@@ -86,7 +86,7 @@ Invariants 1–3 (§6) and "no user request uses the service-role key": a wrong 
 Work can start on step 1 at once; steps 4 and 6 wait for answers 2 and 1.
 
 ### Owner approval
-Needed: yes (`schema`, `security`; D2, D6, D7 are the owner's) · Given on: 2026-12-18, by the orchestrator within the owner's approved scope: D1, D3, D4, D5, D8, D9, steps, criteria and panel approved; Q1 edit `scripts/run_evals.py` here, engine lines only (resolved at merge against #177/T330); Q5 window as written, whichever of T043/T331 merges second converts the other's job-scope tests. D2, D6, D7: with the owner; steps 4 and 6 wait.
+Needed: yes (`schema`, `security`; D2, D6, D7 are the owner's) · Given on: 2026-12-18, by the orchestrator within the owner's approved scope: D1, D3, D4, D5, D8, D9, steps, criteria and panel approved; Q1 edit `scripts/run_evals.py` here, engine lines only (resolved at merge against #177/T330); Q5 window as written, whichever of T043/T331 merges second converts the other's job-scope tests. Owner, typed in the orchestrator session 2026-12-18: D2 **W1** (record the `make start`/e2e residual in ADR-044); D6 **accept** the narrowed residual as the worker login's trust boundary, pinned test on the worker login; D7 **narrow** (against the recommendation): a definer function returns the scope's business's sealed token only, the job role's table SELECT revoked, pinned in `DEFINERS`, tested to refuse another business and return ciphertext only; `integration_credentials` unchanged, named in ADR-044 as a candidate.
 
 ---
 
