@@ -86,7 +86,7 @@ Invariants 1–3 (§6) and "no user request uses the service-role key": a wrong 
 Work can start on step 1 at once; steps 4 and 6 wait for answers 2 and 1.
 
 ### Owner approval
-Needed: yes (`schema`, `security`; D2, D6, D7 are the owner's) · Given on: —
+Needed: yes (`schema`, `security`; D2, D6, D7 are the owner's) · Given on: 2026-12-18, by the orchestrator within the owner's approved scope: D1, D3, D4, D5, D8, D9, steps, criteria and panel approved; Q1 edit `scripts/run_evals.py` here, engine lines only (resolved at merge against #177/T330); Q5 window as written, whichever of T043/T331 merges second converts the other's job-scope tests. D2, D6, D7: with the owner; steps 4 and 6 wait.
 
 ---
 
