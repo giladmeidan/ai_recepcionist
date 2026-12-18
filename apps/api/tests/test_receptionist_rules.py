@@ -136,7 +136,7 @@ def test_no_line_of_the_rules_is_said_twice_and_the_text_is_short() -> None:
     # 3,200 characters before T108's rules, 6,100 in v3; v4 adds booking, leads and the
     # confirmation; v7 adds the conditional wish (the cap was 10,000, v6 had 9,976); v9
     # (T313, the owner's yes of 2026-12-17) adds two lines for faults the evals found;
-    # round 2 of the same task (the owner raised the cap) words three of them again
+    # round 2 of the same task (review fixes, the orchestrator's call) words three again
     # (the handoff clause, "נקבע" as a future, a name and "בהקדם" after a handoff).
     # Every sentence is a decision a test below pins: do not grow it.
     assert len(RULES) < 11_300
