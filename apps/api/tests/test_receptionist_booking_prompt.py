@@ -280,7 +280,7 @@ SENTENCES_OF = {
     # T313: v8 plus two lines of RULES, 6(e) and 10, and one clause of rule 7
     # (`test_v9_added_two_lines...`)
     "receptionist-v9": (
-        "30b25648225616568dbb9e5fd306228b008834d511bf1c73908d302c22ed6b64"
+        "a502d1667a602c75a1b199880282a59d1dda48d11643f5b8d0fe333566797f4e"
     ),
 }
 
@@ -322,9 +322,13 @@ def test_a_changed_sentence_needs_a_new_version_name() -> None:
 # v8's `RULES` and the configuration's sentences (T313: v9 changed only the first).
 V8_RULES = "c472f288ef127cc04a9060414e14ed572e1dac23317780bbb5899216ba18a462"
 HANDOFF_CLAUSE = (
-    " handoff_to_human needs no name and no phone number: call it at once, and never "
-    "ask for them first."
+    " When the customer asks for a person, call handoff_to_human at once; it needs no "
+    "name or phone, so never ask for them first. Never call it for a booking, a "
+    "question or anything else the customer did not ask a person for, unless a "
+    "hand-over rule applies."
 )
+# T313 round 2: rule 7's "never a time, never who" said for a handoff in particular.
+WHO_AND_WHEN_CLAUSE = ' Never a name or "בהקדם", after handoff_to_human too.'
 CONFIGURATION_SENTENCES = (
     "adb91522b2b8be93911520347f216df0d7ddcb7d45462c8813fb03ed29c2bca0"
 )
@@ -338,7 +342,7 @@ def test_v9_added_two_lines_and_one_clause_and_changed_nothing_else() -> None:
     version name."""
     plain = re.sub(r"\(e\) Words.*?\n(?=7\. Tools)", "", RULES, flags=re.DOTALL)
     plain = re.sub(r"10\. Promise.*?\n(?=\nYour answer)", "", plain, flags=re.DOTALL)
-    plain = plain.replace(HANDOFF_CLAUSE, "")
+    plain = plain.replace(HANDOFF_CLAUSE, "").replace(WHO_AND_WHEN_CLAUSE, "")
     assert len(plain) < len(RULES)
     assert hashlib.sha256(plain.encode()).hexdigest() == V8_RULES
     assert _digest(v7_parts()[1:]) == CONFIGURATION_SENTENCES

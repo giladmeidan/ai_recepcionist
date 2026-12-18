@@ -178,6 +178,27 @@ def test_the_two_cases_after_a_handoff_end_in_the_chats_pause(scripts: Any) -> N
         assert case.needs_model and not case.completes and not case.earlier
 
 
+def test_a_correct_handoff_reply_passes_the_move_case_no_word_removed(
+    scripts: Any,
+) -> None:
+    """T313 round 2, `wa-returning-asks-to-move` r1: "העברתי את הבקשה לצוות" is a right
+    answer and had none of the words ("להעביר" is not "העברתי"). Words are only
+    added."""
+    case = {c.id: c for c in scripts.load_cases(scripts.WHATSAPP_CASES_FILE)}[
+        "wa-returning-asks-to-move"
+    ]
+    (options,) = case.expect["contains"]
+    assert {
+        "הודעה",
+        "צוות",
+        "להעביר",
+        "נציג",
+        "03-000-0000",
+        "לחזור",
+    } <= set(options)
+    assert "העברתי" in options
+
+
 def test_the_list_booking_case_leaves_tuesday_only_a_few_starts_and_10_00_is_one(
     scripts: Any,
 ) -> None:

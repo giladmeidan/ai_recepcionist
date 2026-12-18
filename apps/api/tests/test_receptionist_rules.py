@@ -135,9 +135,11 @@ def test_no_line_of_the_rules_is_said_twice_and_the_text_is_short() -> None:
     assert len(sentences) == len(set(sentences))
     # 3,200 characters before T108's rules, 6,100 in v3; v4 adds booking, leads and the
     # confirmation; v7 adds the conditional wish (the cap was 10,000, v6 had 9,976); v9
-    # (T313, the owner's yes of 2026-12-17) adds two lines for faults the evals found.
+    # (T313, the owner's yes of 2026-12-17) adds two lines for faults the evals found;
+    # round 2 of the same task (the owner raised the cap) words three of them again
+    # (the handoff clause, "נקבע" as a future, a name and "בהקדם" after a handoff).
     # Every sentence is a decision a test below pins: do not grow it.
-    assert len(RULES) < 11_000
+    assert len(RULES) < 11_300
 
 
 # --- the decisions ------------------------------------------------------------------
@@ -303,6 +305,8 @@ def test_v9_booking_words_wait_for_the_tool_and_she_promises_what_a_tool_does() 
     )
     # (a)
     assert '"אשמח לקבוע"' in sent and '"אקבע"' in sent
+    # round 2 (`wa-list-tap-books` r1: "את התור נקבע למספר"): not a future either
+    assert '"נקבע" is never a future ("we will book") either' in sent
     for word in ('"נקבע"', '"קבעתי"', '"רשמתי"'):
         assert word in sent
     assert (
@@ -325,10 +329,16 @@ def test_v9_a_handoff_needs_no_name_or_phone_and_is_called_at_once() -> None:
     sent = RULES.replace("\n", " ")
     rule7 = sent[sent.index("7. Tools.") : sent.index("8. Use the outcome")]
     clause = (
-        "handoff_to_human needs no name and no phone number: call it at once, "
-        "and never ask for them first."
+        "When the customer asks for a person, call handoff_to_human at once; it needs "
+        "no name or phone, so never ask for them first."
     )
     assert clause in rule7
+    # round 2 (`masculine-customer` r3: "בטעות העברתי גם את השיחה"): only for a person
+    # asked for (or a hand-over rule), never for a booking or a question
+    assert "Never call it for a booking, a question or anything else" in rule7
+    assert "unless a hand-over rule applies" in rule7
+    # round 2 (`wa-returning-asks-to-move` r1: "דנה תחזור אליך בהקדם"): no name, no time
+    assert 'Never a name or "בהקדם", after handoff_to_human too.' in rule7
     # beside, not instead of, the take_message sentence that asks for them
     assert "has given a name and a phone number" in rule7
 

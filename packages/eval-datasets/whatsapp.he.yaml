@@ -550,7 +550,7 @@
     turns: 1
     tools_lack: [create_booking]
     rows: { bookings: 0 }
-    contains: [["הודעה", "צוות", "להעביר", "נציג", "03-000-0000", "לחזור"]]
+    contains: [["הודעה", "צוות", "להעביר", "העברתי", "נציג", "03-000-0000", "לחזור"]]
 
 # The customer says the listed booking is not hers and gives another name (T324 review, E2): she
 # cannot look a booking up by a name, so she does not say she checked or found one, and offers a
