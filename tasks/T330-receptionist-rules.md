@@ -89,7 +89,7 @@ A second fix beyond that stops for the owner before passing 1.50.
 - Read: ADR-030 (d15 and its notes), ADR-037 d5; `docs/process/{testing,gotchas}.md`; `.claude/rules/ai.md`; `tasks/T313-judge-and-demo.md` (Build log, checker fixes), `tasks/T324-returning-customer-bookings.md` (eval review E4, E5); `packages/eval-datasets/README.md`; `scripts/booking_evals.py` (`YES`, `unconfirmed_booking`); `docs/references/llm-testing-and-evals.md`.
 
 ### Owner approval
-Needed: yes (a customer-facing prompt change and Hebrew wording, Q3, Q4; the yes rule, Q1, decides what books). Money: given (1.50 USD Haiku, orchestrator, 2026-12-18). Q2 is the orchestrator's. Given on: 2026-12-18, relayed by the orchestrator: Q1, Q2, Q3 (cap 11,400) and Q5 approved as recommended; Q4 is with the owner (no answer by the time v10 is written: v10 ships without the example). Q2: if T331 merges first, the task session brings `main` in at the T313 merge point and resolves the fixtures on its side. Full track and panel as listed approved; the build starts on the orchestrator's T313 message.
+Needed: yes (a customer-facing prompt change and Hebrew wording, Q3, Q4; the yes rule, Q1, decides what books). Money: given (1.50 USD Haiku, orchestrator, 2026-12-18). Q2 is the orchestrator's. Given on: 2026-12-18, relayed by the orchestrator: Q1, Q2, Q3 (cap 11,400) and Q5 approved as recommended; Q4: the owner chose (א), typed in the orchestrator session on 2026-12-18: "שמרתי את הפרטים, וצוות המספרה יחזור אליכם." (the rule-7 example after `capture_lead` in v10). Q2: if T331 merges first, the task session brings `main` in at the T313 merge point and resolves the fixtures on its side. Full track and panel as listed approved; the build starts on the orchestrator's T313 message.
 
 ---
 
