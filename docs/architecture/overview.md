@@ -8,6 +8,8 @@ Scope: M0 Foundation, M1 Brain demo, M2 Receptionist that books, on WhatsApp (M1
 locally and free except LLM usage. M3 Pilot and M4 Voice are paid and not built yet. Channels:
 ADR-011 and ADR-021 (WhatsApp first; voice is a later channel on the same core).
 Details marked "to be confirmed in Phase 0" are decided by spikes at the start of the project.
+Where the platform is heading (a shared core, domain modules a business turns on, entitlements) and what of it a
+task keeps today: `docs/architecture/modular-business-os.md`. That page is direction, not scope.
 
 ## 1. Runtime diagram
 
@@ -22,11 +24,12 @@ Details marked "to be confirmed in Phase 0" are decided by spikes at the start o
        | sign-in       | HTTPS + SSE (Supabase JWT, or conversation token)
        v               v
 +-------------+  +--------------------------------------------------------+
-| Supabase    |  | apps/api  FastAPI (one process, 12 modules)            |
+| Supabase    |  | apps/api  FastAPI (one process, 14 modules)            |
 | Auth        |  |                                                        |
 +-------------+  |  identity   brain      proposals   sources             |
                  |  onboarding snapshots  receptionist tools              |
                  |  integrations simulation audit      llm                |
+                 |  channels   billing                                    |
                  |                                                        |
                  |  ports: LLMPort StoragePort JobQueuePort CalendarPort  |
                  +--+------------+--------------+------------+-----------+
@@ -103,6 +106,27 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 this table or analysed by `make imports`: it calls the `identity`, `brain`, `proposals` and `snapshots` services as the
 demo user, through `user_session_scope`, like a route would, and only on a local stack. Its data is
 `packages/domain-schemas/demo-salon.he.json`, and `demo-suggestions.he.json` for the sample suggestions.
+
+**Imports are checked; SQL is not** (audit of 2026-12-18). `make imports` holds the rule above for imports. No check
+reads the table names inside SQL strings, and code reads another module's tables there in 58 places in 19 files. No
+write across modules was found. This is the list as built; do not add to it (call the owning module's service, or a
+named read file such as `tools/inbox_reads.py`; `docs/architecture/modular-business-os.md`, section 4, rule 4):
+
+- `channels` reads the receptionist's `conversations`, `conversation_events`, `contacts` and `contact_identities`
+  (`chat_state.py`, `inbox.py`, `inbox_reads.py`, `outbox.py`, `turn.py`, `usage_reads.py`), `llm_calls`
+  (`inbox_reads.py`, `turn.py`) and `snapshots` (`inbox_reads.py`).
+- `tools` reads `conversations` (`booking.py`, `contact_bookings.py`, `usage_reads.py`).
+- `billing` reads `conversations` (`usage.py`, `entitlements.py`: the chat's channel) and `businesses`
+  (`subscriptions.py`). Its import contract allows `identity` and `audit` only, so the first is a dependency no
+  contract shows.
+- `simulation` reads the tools' `bookings`, `handoffs`, `leads` and `messages_taken` (`runner.py`), `llm_calls`
+  (`jobs.py`, `runner.py`), `conversations` (`jobs.py`) and `snapshots` (`service.py`).
+- `receptionist` reads `llm_calls` (`spend.py`).
+- `sources` (`service.py`), `onboarding` (`preferences.py`) and `integrations` (`connections.py`) read `businesses`;
+  `sources` also counts rows of `audit_events`.
+
+Tables of different modules are tied by composite foreign keys on `(business_id, id)` (a booking to its chat and its
+contact, a chat to its snapshot, a channel message to its contact), so a row cannot point across businesses.
 
 ## 4. Ports
 
@@ -360,5 +384,9 @@ Each is testable, and a violating change must fail CI or a named test.
 | Port | An interface the application depends on for an external capability, such as `CalendarPort`. |
 | Adapter | An implementation of a port for one provider, or a fake for tests. |
 | Tenant | One business and all rows carrying its `business_id`. |
+| Code module | One of the 14 packages under `aibos_api/modules`, with its tables and an import contract (section 3). |
+| Domain module | A business capability an owner would turn on (appointments, orders): the owner's direction, `docs/architecture/modular-business-os.md`. None exists as a unit yet; booking is spread over `tools`, `brain`, `integrations` and `receptionist`. |
+| Entitlement | What a business's plan includes: the features and allowances of its subscription items, from the billing catalog (ADR-038). Decided by `billing/entitlements.py`, in shadow only: nothing is refused or hidden by it. Not the same as what the owner switched on (the configuration in the snapshot) or what is connected (a calendar). |
+| Vertical template | The data file that says what the Brain of one kind of business should know (`salon-template.json`, the only one); see Requirement catalog. |
 | Scenario | A generated test conversation with assertions on tool calls and final state. |
 | Eval | A measured run of a dataset of cases against real models, with scores and cost. |
