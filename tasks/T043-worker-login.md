@@ -92,6 +92,18 @@ Needed: yes (`schema`, `security`; D2, D6, D7 are the owner's) · Given on: 2026
 
 ## Build log — written by `builder`
 
+**Step 1 of 7 (migrations, throwaway mode B, window gate, self-check, ADR-044 draft).** Branch `task/T043-worker-login`, nothing pushed, nothing applied to the shared database.
+- Built: the role file `20261218100000_worker_login.sql` (D1, pinned by name and hash), the grants file (D5, plus the D7 function `private.job_channel_token` and the dropped `channel_credentials_select_job`), the `proposals_insert_job` kind limit; mode B in `throwaway_db.py` with four tagged stand-ins; `t043_state` in `migration_window.py`; the self-check (memberships, API-reachable set, definers, T4 for the worker, `JOB_NARROWED`) with one plant per new finding; `tests/integration/test_worker_login.py`; `docs/decisions/ADR-044-worker-login.md` (D2, D6, D7 marked decided, owner, 2026-12-18).
+- D7 as the owner narrowed it: a definer function bound to `private.job_business_id()`, EXECUTE for the job role only; the job role's direct SELECT is gone. Tests: other business, no scope and a stale marker give no row; ciphertext only; direct SELECT, INSERT, UPDATE and DELETE give 42501. `integration_credentials` unchanged, named in ADR-044 as the next candidate.
+- Deviation 1: the Python caller `modules/channels/token.py` is NOT switched to the function here. The shared stack lacks the function until the window, so switching would turn the token tests red; it is step 3's (one line: `select key_id, nonce, ciphertext from private.job_channel_token(:b, :c, :p)`).
+- Deviation 2: in mode B the one real role touched is `grant authenticated to t043a_...` (the app role file does it; precedent `t047l_`). A stand-in API login must be able to become `authenticated`. Nothing real is granted the other way. Brief's D9 wording says "never grant a real role to a stand-in": this is the one exception, flagged for the reviewer.
+- Deviation 3: `JobPrincipal.login` is now the worker login (`api_login` is the API's), so the existing job-scope tests run on the worker login without edits. In mode A the real worker has no password until step 2: tests that connect as it skip with a message naming step 2 (`WorkerLoginUnavailable`).
+- Deviation 4: in mode A the fixture leaves out the two older role files (`SUPERSEDED_ROLE_FILES`): they grant `aibos_api` both roles again and their member checks refuse the worker.
+- Also changed (membership expectations): `test_job_role.py`, `test_auth_context.py`, `test_queue_schema.py`, `tenant-isolation/conftest.py`, `test_job_isolation.py` (token reads through the function; kind cases), `test_schema_self_check.py`.
+- Commands (all targeted): `pytest tests/integration/test_worker_login.py` 21 passed, 2 skipped (the two `real_*` cases, before the window); `pytest tests/tenant-isolation/test_schema_self_check.py` 189 passed; `pytest tests/integration/test_job_role.py` 46 passed, 5 skipped; `pytest tests/tenant-isolation/test_job_isolation.py` 317 passed, 315 skipped (real-target cases, declared skips before the window); `test_queue_role_guard.py`, `test_auth_context.py`, `test_throwaway_db.py`, `test_queue_schema.py` pass. `make lint`, `make typecheck`, `make imports`: see report.
+- Proven only in mode A or CI: the `real` cases (shared database after the window), a connection as the real `aibos_worker` (needs step 2), the fixture's refusal under real `CI`.
+- Open: (1) CI is red between step 1 and steps 2 and 5 for what needs the real worker password; (2) `kind not in ('preferences','location')` was chosen over a positive list so a new kind is allowed by default: reviewer to judge.
+
 ---
 
 ## Review — one round
