@@ -214,7 +214,7 @@ async def test_a_scripted_conversation_runs_through_webhook_worker_adapter_and_w
         offering("שלום! כאן הקבלה של מספרת דנה. במה אפשר לעזור?", SERVICES),
         said("בשמחה. איזה יום נוח לך?"),
         offering("יש לי כמה שעות פנויות ביום שלישי:", HOURS),
-        said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00?"),
+        said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן?"),
         asking(booking()),
         said("התור נקבע: שלישי 1.6 בשעה 10:00.", outcome="booked"),
         said("סבבה, אני על זה."),  # the burst

@@ -97,7 +97,9 @@ async def book_on_whatsapp(chat: Chat) -> None:
     await read_back_and_yes(chat)
     chat.model.queue += [
         asking(booking()),
-        said("התור נקבע: שלישי 1.6 בשעה 10:00.", outcome="booked"),
+        said(
+            "התור נקבע: תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן.", outcome="booked"
+        ),
     ]
     await chat.run()
     assert chat.number("select count(*) from public.bookings") == 1
@@ -240,7 +242,9 @@ async def book_in_playground(chat: Chat) -> None:
             calendar=FakeCalendar(),
         )
 
-    chat.model.queue.append(said("לאשר שלישי 1.6 בשעה 10:00? 050-1234567"))
+    chat.model.queue.append(
+        said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן, 050-1234567?")
+    )
     await says("תספורת אישה בעשר, דנה כהן 050-1234567")
     chat.model.queue += [
         asking(booking("050-1234567")),
@@ -293,7 +297,9 @@ async def test_a_simulated_chat_records_nothing_not_even_a_simulated_booking(
             as_job=True,
         )
 
-    chat.model.queue.append(said("לאשר שלישי 1.6 בשעה 10:00? 050-1234567"))
+    chat.model.queue.append(
+        said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן, 050-1234567?")
+    )
     await says("תספורת אישה בעשר, דנה כהן 050-1234567")
     chat.model.queue += [
         asking(booking("050-1234567")),
@@ -419,7 +425,10 @@ async def test_a_one_shot_failure_after_the_ledger_write_keeps_the_booking_once(
 ) -> None:
     await read_back_and_yes(chat)
     fail_after_writing(monkeypatch, "tools.booking.record_chat_usage_kept", times=1)
-    chat.model.queue += [asking(booking()), said("לא הצלחתי לקבוע.")]
+    chat.model.queue += [
+        asking(booking()),
+        said("לא הצלחתי לקבוע. לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן?"),
+    ]
     await chat.run()
     # The first transaction rolled back with its usage row; the kept-row transaction
     # made the booking and recorded it: one booking, one usage row, one calendar event.
@@ -442,7 +451,9 @@ async def test_a_ledger_fault_never_loses_a_booking_the_calendar_confirmed(
     usage_fault(monkeypatch)
     chat.model.queue += [
         asking(booking()),
-        said("התור נקבע: שלישי 1.6 בשעה 10:00.", outcome="booked"),
+        said(
+            "התור נקבע: תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן.", outcome="booked"
+        ),
     ]
     await chat.run()
     # Only the usage row rolled back (its savepoint): the calendar event, the booking

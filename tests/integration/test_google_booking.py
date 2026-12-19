@@ -1186,7 +1186,9 @@ async def test_an_event_the_owner_added_after_the_offer_is_slot_taken_at_the_yes
 ) -> None:
     """Review M2: the slot was free when offered; the owner then put her own event on
     it in Google. At the yes the re-read sees it: `slot_taken`, other times, no insert,
-    and the claim is released at once."""
+    and the claim is released at once.
+    T330: the v10 prompt tells her to call create_booking on a clear yes with no second
+    look, because this refusal is what answers a slot that went in between."""
     await google.connect()
     calendar = await google.calendar()
     assert calendar is not None

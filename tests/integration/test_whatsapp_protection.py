@@ -284,7 +284,7 @@ async def test_a_fast_booking_of_twelve_turns_is_never_slowed_and_books(
     script += [
         (
             "אפשר תספורת אישה ביום שלישי בעשר?",
-            said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00?"),
+            said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן?"),
             {},
         ),
         ("כן, קבעי", asking(booking("050-9999999")), {}),

@@ -105,7 +105,8 @@ external system confirmed it, and invariant 4 says the model proposes and code d
     can be read back (Unicode letters; a name with no letter is looked for as written); an English reply (more Latin than
     Hebrew letters) is not checked for a Hebrew service name. Limits that stay: a reply that also names another service
     passes; a reply that names a second time besides the booked one passes; a number word alone ("ארבע") is not read as a time (it may be
-    a count); the yes list is vocabulary and is not a limit. Not decided here: the judge's copy of the yes list
+    a count); the customer's messages since her last reply that got no reply (a turn that failed, paused or was limited) are
+    read with the yes (`ToolContext.unanswered_texts`, filled from the chat's events in `receptionist/loop.py`): one that holds a no, a doubt, a deferral, a question or another time, day, part of the day or service than the booking's is `not_a_yes`, while "תודה", her name and phone or an earlier "כן" are harmless; the yes list is vocabulary and is not a limit. Not decided here: the judge's copy of the yes list
     (`scripts/booking_evals.py`) and the prompt (T330 steps 2 and 3).*
 
 ## Consequences

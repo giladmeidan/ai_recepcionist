@@ -136,6 +136,12 @@ Needed: yes (a customer-facing prompt change and Hebrew wording, Q3, Q4; the yes
 - False refusals: "כן?", a two-letter name with a prefix, "אחת" or a number in a yes. False passes: a reply that also names another
   service or time, a customer named like another word of her reply, "היום" when the start is today.
 
+**Part A (builder, 2026-12-19; no stack, no integration test run).**
+- `ToolContext.unanswered_texts`, filled by `loop.unanswered_texts(rows, turn)` from `payload["text"]` of the customer messages after her last reply and before this turn (never `greeting`). `confirmation._unchanged` is the one place of the no/change rules: `said_yes` (current message) and `keeps_booking` (each unanswered one, no yes needed) both use it; any unanswered one that changes the booking is `not_a_yes`.
+- Tests: unit (`test_tools_confirmation.py`, 306 pass) for the rows, the guard and the greeting; integration in `test_receptionist_booking.py` for AC 7 (yes books once; "לא, רגע"; each refusal x (a) and (b) within 4 calls; an unanswered "לא, ביום רביעי" books nothing, "תודה" books once) and AC 13 (slot taken at the yes, no look). The "לא, ביום רביעי" test fails without the change because the old guard read only "כן" against a complete read-back. Checked offline against the real guard and `correction`; the integration tests are NOT run.
+- Scripted read-backs edited (text only; each pair checked offline): `test_whatsapp_turn`, `_returning_customer`, `test_billing_usage` and `_shadow` (the booked reply that a repeated yes follows now names service and name, so the guard passes and the key's `already_done` is still what answers), `test_receptionist_routes`, `test_simulation_runs`, `_safety_gate`, plus not on the list `test_simulation_whatsapp`, `test_worker_google`, `test_whatsapp_protection`, `test_whatsapp_sim`. Not changed (guard passes offline): `test_whatsapp_evals`, `tests/e2e/support/chat_api.py`, `test_evals`, `test_whatsapp_greeting`.
+- Residuals (not widened): (1) a reply stored but never delivered (WhatsApp send failed, or `reply_too_many_parts` where the customer got the apology): the event rows cannot tell (delivery is in `channel_messages`), so her "yes" can agree to a read-back she never saw; (2) an unanswered message is read once, whole: a "no" the customer later retracted in another unanswered message still refuses (safe side, one more read-back).
+
 ---
 
 ## Review — one round

@@ -200,12 +200,17 @@ async def ask_a_question(
 async def book(chat: Chat, hour: int, question: str, **deps: Any) -> None:
     """One booking on WhatsApp: the read-back, then the yes that books `hour`."""
     chat.inbound(question)
-    chat.model.queue.append(said(f"לאשר תספורת אישה, שלישי 1.6 בשעה {hour}:00?"))
+    chat.model.queue.append(
+        said(f"לאשר תספורת אישה, שלישי 1.6 בשעה {hour}:00, דנה כהן?")
+    )
     await chat.run(**deps)
     chat.inbound(f"כן, קבעי את זה ({hour})")
     chat.model.queue += [
         asking(booking(start=at(TUESDAY, hour).isoformat())),
-        said(f"התור נקבע: שלישי 1.6 בשעה {hour}:00.", outcome="booked"),
+        said(
+            f"התור נקבע: תספורת אישה, שלישי 1.6 בשעה {hour}:00, דנה כהן.",
+            outcome="booked",
+        ),
     ]
     await chat.run(**deps)
 
@@ -820,7 +825,11 @@ async def test_of_two_bookings_in_one_turn_only_the_one_past_the_allowance_is_li
     await book(chat, 9, "תור אחד?", **SHADOW)  # one of two, nothing limited
     assert limits(chat) == []
     chat.inbound("ועוד שניים, לי ולבת שלי?")
-    chat.model.queue.append(said("לאשר שני תורים: בשעה 10:00 ובשעה 11:00?"))
+    chat.model.queue.append(
+        said(
+            "לאשר שני תורים של תספורת אישה, שלישי 1.6, בשעה 10:00 ובשעה 11:00, דנה כהן?"
+        )
+    )
     await chat.run(**SHADOW)
     chat.inbound("כן, קבעי את שניהם")
     chat.model.queue += [

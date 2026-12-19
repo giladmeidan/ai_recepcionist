@@ -402,6 +402,8 @@ async def test_the_same_slot_from_another_chat_is_refused_with_other_times(
 async def test_a_slot_taken_between_the_offer_and_the_confirmation_is_refused(
     world: World,
 ) -> None:
+    # T330: the v10 prompt (rule 6(b)) tells her to call create_booking on a clear yes
+    # with no second look, because this refusal, with other times, is what answers it.
     conversation = await world.conversation()
     offered = body(await world.look(conversation))["slots"]
     assert "2027-06-01T10:00:00+03:00" in offered
@@ -410,6 +412,8 @@ async def test_a_slot_taken_between_the_offer_and_the_confirmation_is_refused(
         conversation, start=datetime.fromisoformat("2027-06-01T10:00:00+03:00")
     )
     assert refused.error_code == "slot_taken"
+    other_times = body(refused)["slots"]
+    assert other_times and "2027-06-01T10:00:00+03:00" not in other_times
     assert world.count("bookings") == 0 and world.calendar.events == {}
 
 
