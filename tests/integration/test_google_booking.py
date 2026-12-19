@@ -1313,7 +1313,9 @@ async def test_a_token_google_refused_mid_chat_is_never_booked_and_reconnect_res
     await google.connect()
     chat = Chat(google)
     conversation = await google.world.conversation()
-    chat.model.queue.append(said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00?"))
+    chat.model.queue.append(
+        said(f"לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, {NAME}, {PHONE_WRITTEN}?")
+    )
     await chat.say(conversation, f"{NAME}, {PHONE_WRITTEN}")
     # The owner removed the app at Google: the token held in memory stops working too,
     # so the booking's call gets a 401, refreshes, and Google says `invalid_grant`.

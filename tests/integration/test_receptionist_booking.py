@@ -436,7 +436,7 @@ async def test_no_connection_is_held_while_the_calendar_is_called_on_the_turn_pa
         asking(look()),
         scripted_reply(
             answer(
-                "יש מקום ביום שלישי ב-10:00. לאשר?",
+                f"לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, {NAME}, {PHONE_WRITTEN}?",
                 outcome="clarify",
                 facts=("services/1",),
             )

@@ -76,12 +76,21 @@ pytestmark = pytest.mark.anyio
 DB_PREFIX = "t301t_"
 NAME, PHONE_WRITTEN, PHONE = "דנה כהן", "050-1234567", "+972501234567"
 NOTE = "רוצה צבע אחרי הצהריים"
-SAID = (f"קוראים לי {NAME}", f"הטלפון שלי {PHONE_WRITTEN}")
-# Her previous reply, which names every minute of the day: the confirmation guard
-# (`not_confirmed`, ADR-030) is proven in `test_receptionist_booking.py`, through a real
-# turn; here it must not stop what these tests are about.
-READ_BACK = "לאשר? " + " ".join(
-    f"{hour:02d}:{minute:02d}" for hour in range(24) for minute in range(60)
+YES = "כן, תקבעי"
+SAID = (f"קוראים לי {NAME}", f"הטלפון שלי {PHONE_WRITTEN}", YES)
+# Her previous reply, which reads back every part of every booking these tests make
+# (both services, every day of the week around TUESDAY, every minute of the day, the
+# name and the phone): the confirmation guard (`not_confirmed`, `read_back_incomplete`,
+# `not_a_yes`, ADR-030 decision 15, T330) is proven in `test_receptionist_booking.py`,
+# through a real turn; here it must not stop what these tests are about.
+READ_BACK = (
+    "לאשר? תספורת אישה, צבע, "
+    + ", ".join(
+        f"{(TUESDAY + timedelta(days=n)).day}.{(TUESDAY + timedelta(days=n)).month}"
+        for n in range(-7, 8)
+    )
+    + f", {NAME}, {PHONE_WRITTEN}: "
+    + " ".join(f"{hour:02d}:{minute:02d}" for hour in range(24) for minute in range(60))
 )
 ALL = RECEPTIONIST_PERMISSIONS | {PERMISSION_BOOK, PERMISSION_CAPTURE_LEAD}
 
