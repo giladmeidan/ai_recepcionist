@@ -352,6 +352,45 @@ changes needed. Four blockers (CI red in 4 legs, same root: mode A was never run
 
 ## Verification — written by `verifier`
 
+Head `cd6a2dfd`. Method: CI run 50427509414 (all ten legs and `verify` success; logs read with `gh run view --job`) is the proof of **mode A** (fresh stack, real `aibos_worker`, migrations applied by `make up`: log lines `Applying migration 20261218100000_worker_login.sql` / `..._grants.sql`, then `ok worker-env .env WORKER_DATABASE_URL written (not printed)`). Local runs are **mode B** only (throwaway databases, stand-in roles), `APP_ENV=local`, shared stack untouched: no migration, no real role, no `make up/down/start/verify/e2e`. CI prints dots, not test ids, so "CI" evidence below is the file's dot line in the named leg plus the leg totals. Skips in CI: only `test_llm_replay.py:407` (opt-in `LLM_RECORD`), `*_cassettes.py` re-record opt-ins, and 5 Playwright skips (names not in the log; none a T043 `real_*` case). Zero `real_*`/`T043_ABSENT` skips in CI: `test_worker_login.py` 30 dots, no `s`. Leg totals: checks 5461 passed 2 skipped; e2e 108 passed 5 skipped; isolation-matrix 866 passed; isolation-rest 1144 passed; integration-worker 162; -setup 547 (2 skipped); -sources 425 (2 skipped); -receptionist 608 (3 skipped); -timeouts 68; -rest 1734 (1 skipped). Nothing failed.
+
+Local mode B: `test_worker_login.py` + `test_throwaway_db.py` + `test_queue_role_guard.py` 149 passed, 2 skipped (the two `real_*` cases: "T043 migrations are not applied to this database"). `test_job_role.py` + `test_stack_script.py` + `test_login_guards.py` + `test_worker_process.py` all pass; `test_auth_context.py` 40 failed, all `UnsafeDatabaseRole: The database login 'aibos_api' is a member of the role 'aibos_job'` (the expected pre-window refusal, not evidence against). `tests/tenant-isolation/{test_schema_self_check,test_job_isolation,test_webhook_isolation}.py` 518 passed, 315 skipped (declared real-target cases). `test_job_principal.py` 34 passed. Unit: `apps/api/tests/test_webhook_engine.py`, `apps/workers/tests/test_worker_process.py` 42 passed (with `APP_ENV` unset; one case fails if `APP_ENV=local` is exported, by design). `make lint`, `make typecheck`, `make imports` ("Contracts: 26 kept, 0 broken") pass.
+
+1. Catalog. Mode A: CI `integration-worker` `test_job_role.py` (dots to 91%, leg 162 passed), `integration-rest` `test_auth_context.py`, `test_queue_role_guard.py`, `test_worker_login.py`, `isolation-rest` `test_schema_self_check.py`. Mode B: `test_worker_login.py` 28 passed. **Met in CI** (real catalog after the window: see checklist).
+2. API login cannot SET ROLE job/queue (42501). `test_worker_login.py` mode A, 30 dots in `integration-rest`; mode B 28 passed. **Met in CI.**
+3. Role file twice, extra member plants. `test_job_role.py` (parametrised job/queue/worker) CI `integration-worker`; mode B pass. **Met.**
+4. Self-check, one plant per finding. `test_schema_self_check.py` in CI `isolation-rest` (leg 1144 passed, 0 skipped); mode B local part of 518 passed. **Met in CI.**
+5. Job matrix on the worker login. `test_job_isolation.py` CI `isolation-rest`, no skips; mode B passed (315 skips are the real-target twins, run in CI). **Met in CI.**
+6. Every job path. All six integration legs, `isolation-matrix` and `isolation-rest` green (totals above). Includes `test_billing_scripts.py`, `test_demo_salon.py` (CI `integration-rest`), `test_whatsapp_webhook.py` (`integration-receptionist`). **Met in CI.**
+7. A user route enqueues with no queue role for the API login. `test_sources_routes.py::test_a_user_route_enqueues_with_no_queue_or_job_role_for_the_api_login`: CI `integration-sources` (real `aibos_api`); mode B local 2 passed (`-k enqueues`). **Met.**
+8. Worker refusals. Unit `test_worker_process.py` 42 passed; integration `test_worker_process.py` CI `integration-worker` 31 dots + local pass. **Met.**
+9. API refuses a login that may SET ROLE job/queue. `test_login_guards.py` CI `integration-rest` and local pass; the same guard fired live on the real `aibos_api` locally (the 40 `UnsafeDatabaseRole` above), which shows it works on a real membership. **Met.**
+10. Webhook W1. Unit `test_webhook_engine.py` 6 passed (checks leg); `test_whatsapp_webhook.py` 27 dots CI `integration-receptionist`; `test_webhook_isolation.py` 6 passed CI and local; listener refusal in `test_webhook_only.py` (checks leg). **Met.**
+11. `proposals_insert_job` kinds. Job matrix cases run unconditionally (isolation-rest, mode B). **Met.**
+12. Tamper-and-restore. `test_job_principal.py::test_tamper_and_restore_commits_the_recorded_residual`, D6 docstring read; 34 passed locally in mode B, CI `integration-rest`; API-login refusal at the switch is criteria 2 and 12 in `test_worker_login.py`. **Met in CI.**
+13. `make up` and the worker URL. CI logs: `note created /home/runner/.config/aibos/worker-ai_recepcionist.env (mode 600)`, `ok worker-env .env WORKER_DATABASE_URL written (not printed)`; before the role exists `WARN worker ... password not made yet` and `make setup` prints one `note`, exit 0. `test_stack_script.py` pass locally and in `integration-rest`. Not run: `make status` / `make doctor` on the real stack. **Met in CI.**
+14. Mode B fixture. `test_throwaway_db.py` 111 passed locally (twice); `test_worker_login.py` builds and drops four stand-ins per run; CI refusal under `CI` is the absence of any skip in CI. **Met.** See observation 1 on leftovers.
+15. After the window. e2e leg 108 passed (CI proves e2e on a fresh stack; script tests in CI). `make whatsapp-sim`, `pg_stat_activity`, `billing-close`, `demo-salon`, eval case on the shared stack: **to run in the window.**
+16. `make verify` green in CI: yes (`verify` success, ten legs). Zero-skip suite with `REQUIRE_WORKER_LOGIN=1` on the shared stack: **to run in the window.**
+17. Docs. `grep -n T043 docs/decisions` hits ADR-017, 018, 020, 026, 027, 032, 033, 036, 038, 039, 040, 041, 042, 043 (the nine required plus five) and ADR-044 exists, listed in the README. **Met.**
+
+Unlisted tries. (a) Re-ran the stand-in sweep after the old tags expired: it did not drop them (observation 1). (b) Ran `test_worker_process.py` unit with `APP_ENV=local` exported: one case fails, the test asks for it unset; it passes unset (a trap for a local runner, already in the builder's notes).
+
+Observations (no criterion fails).
+1. Stand-in roles are still on the cluster: 35 `t043` roles (9 tags: `t043a_` x9, `t043w_` x8, `t043j_`, `t043q_` x9), logins expired 02:01-02:03 UTC. `sweep_stale_stand_in_roles` correctly skips them: `pg_shdepend` shows each still owns or has ACL rows in other tasks' throwaway databases (`t203i/c/e`, `t233v/c/e`, `t237c`, `t235c`, `t234c`), which I must not touch. The tags clear when those databases are swept. Tag `1b18f45d` has `a`, `j`, `q` and no `w` login and no expiry: a run still building, or one killed mid-build; not mine (my runs finished and dropped their own). The question for the orchestrator is why other suites' databases depend on `t043` stand-ins at all (likely their replay of the role files while T043's stand-ins were on the cluster).
+2. GitGuardian red: known, not mine.
+3. Local shared-stack runs of anything starting the API on the real `DATABASE_URL` fail with `UnsafeDatabaseRole` until the window, as briefed.
+
+Definition of done: tests green in CI, no skipped T043 case in CI, lint/types/imports clean, docs and ADR-044 in the PR: met. Not met until the window: criteria 15 and 16 (shared-stack parts), and the real-catalog (`real`) cases after `migration up`.
+
+Window checklist (run in order, after `pnpm exec supabase --agent no migration up`, then `make up`):
+1. `make up` (writes `WORKER_DATABASE_URL`, password file mode 600); `make status` and `make doctor` show it.
+2. `REQUIRE_WORKER_LOGIN=1 make integration` and `REQUIRE_WORKER_LOGIN=1 make tenant-isolation` (zero skips; the two `real_*` in `test_worker_login.py` and the `real` job-matrix cases must run).
+3. `make start`, then `make whatsapp-sim` with "שלום" answered; in psql: `select usename, count(*) from pg_stat_activity where usename in ('aibos_worker','aibos_api') group by 1` and none of the `aibos_api` rows running as `aibos_queue`/`aibos_job` (`select ... where usename='aibos_api' and application_name ...`/`current_user` check as the test does).
+4. `make e2e`.
+5. `make demo-salon`, `make billing-close`, `make eval EVAL_ARGS="--set whatsapp --case wa-voice-note-no-model-call"`.
+6. Final: no `t043` roles beyond live runs.
+
 ---
 
 ## Outcome — written by the orchestrator
