@@ -73,7 +73,7 @@ from aibos_api.modules.receptionist.prompt import entry_index
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from tests.integration.test_businesses import AuthUsers, Target
+from tests.integration.test_businesses import AuthUsers, Target, worker_engine
 from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
 from tests.integration.test_receptionist_cassettes import (
     Salon,
@@ -199,8 +199,11 @@ class Rig:
 
 
 @pytest.fixture
-async def engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
-    made = create_engine(throwaway.settings)
+async def engine(
+    throwaway: Target, built: tuple[str, JobPrincipal]
+) -> AsyncIterator[AsyncEngine]:
+    """The job scope's engine, on the worker login (T043)."""
+    made = worker_engine(throwaway.settings, built[0], built[1])
     try:
         yield made
     finally:
@@ -208,8 +211,13 @@ async def engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
 
 
 @pytest.fixture
-def sessions(engine: AsyncEngine) -> SessionFactory:
-    return create_session_factory(engine)
+async def sessions(throwaway: Target) -> AsyncIterator[SessionFactory]:
+    """The owner's sessions, on the API login."""
+    made = create_engine(throwaway.settings)
+    try:
+        yield create_session_factory(made)
+    finally:
+        await made.dispose()
 
 
 @pytest.fixture

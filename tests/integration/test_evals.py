@@ -16,6 +16,7 @@ import re
 import secrets
 import sys
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from pathlib import Path
@@ -62,6 +63,7 @@ from aibos_api.modules.receptionist.models import (
 from pydantic import SecretStr
 
 from tests.integration.conftest import AdminSql
+from tests.support.migration_window import require_real_worker_role
 
 ROOT = Path(__file__).resolve().parents[2]
 DEMO_EMAIL = "demo-salon@example.com"
@@ -780,6 +782,24 @@ def test_a_case_with_an_unknown_expectation_or_group_is_refused(
 # --- refusals: before any call ------------------------------------------------------
 
 
+@contextlib.contextmanager
+def on_the_stack() -> Iterator[None]:
+    """The run opens the worker's job scope as the real `aibos_job` on
+    `WORKER_DATABASE_URL` (T043, `scripts/run_evals.py`): the tests that reach it are a
+    declared skip before the window (a refusal before any call needs none)."""
+    real_run_all = RE.run_all
+
+    async def gated(*args: Any, **kwargs: Any) -> None:
+        require_real_worker_role()
+        await real_run_all(*args, **kwargs)
+
+    RE.run_all = gated
+    try:
+        yield
+    finally:
+        RE.run_all = real_run_all
+
+
 def run(
     argv: list[str] | None = None,
     env: dict[str, str] | None = None,
@@ -792,9 +812,10 @@ def run(
         made.append(ScriptedLLM(script or [], budget=budget, default_model=model))
         return made[0]
 
-    code = RE.main(
-        argv or [], env=ENV if env is None else env, make_port=make_port, **options
-    )
+    with on_the_stack():
+        code = RE.main(
+            argv or [], env=ENV if env is None else env, make_port=make_port, **options
+        )
     return code, made
 
 
@@ -1164,9 +1185,10 @@ def test_ctrl_c_in_the_second_turn_keeps_both_calls_in_the_results(
         ported.append(port)
         return port
 
-    code = RE.main(
-        ["--case", "two"], env=ENV, make_port=make_port, **two_turns(tmp_path)
-    )
+    with on_the_stack():
+        code = RE.main(
+            ["--case", "two"], env=ENV, make_port=make_port, **two_turns(tmp_path)
+        )
     assert code == 1
     data = saved(tmp_path)
     assert data["status"] == "interrupted"
@@ -1907,9 +1929,10 @@ def test_every_set_gets_a_port_of_its_own_over_the_one_budget_and_spends_it(
         budgets.append(budget)
         return CallRunner(backends[-1], default_model=model, budget=budget)
 
-    code = RE.main(
-        ["--set", "all"], env=ENV, make_port=make_port, results_dir=tmp_path / "out"
-    )
+    with on_the_stack():
+        code = RE.main(
+            ["--set", "all"], env=ENV, make_port=make_port, results_dir=tmp_path / "out"
+        )
     out = capsys.readouterr().out
     assert code == 1  # the replies are not what any set asks for
     assert sum(b.foreign for b in backends) == 0, "a port was used from a second loop"
