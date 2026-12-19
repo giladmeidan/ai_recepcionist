@@ -840,6 +840,60 @@ def _other_service_named(
     return any(_has_word(words, t) for t in theirs)
 
 
+def _unchanged(
+    norm: str,
+    start: datetime.datetime,
+    today: datetime.date,
+    *,
+    service_name: str | None,
+    name: str | None,
+    other_services: Iterable[str],
+) -> str | None:
+    """None when the (normalised) message holds a no, a doubt, a deferral, a change, a
+    question, or another time, day, part of the day or service than the booking's;
+    else what is left of it once its hours are taken out. The one place those rules
+    are written: `said_yes` (the current message) and `keeps_booking` (the unanswered
+    ones) both read through it."""
+    if _NOT_A_YES.search(norm):
+        return None
+    this = {(start.hour, start.minute)}
+    loose, rest = _loose_hours(norm, start.hour)
+    if named_times(norm, start.hour) - this or loose - this:
+        return None
+    if _names_other_day(days_in(norm, strict=True), start.date(), today):
+        return None
+    if not all(_fits(p, start.hour) for p in _parts_of_day(norm)):
+        return None
+    if _other_service_named(_words(norm), service_name, other_services, name):
+        return None
+    return rest
+
+
+def keeps_booking(
+    message: str,
+    start: datetime.datetime,
+    today: datetime.date,
+    *,
+    service_name: str | None = None,
+    name: str | None = None,
+    other_services: Iterable[str] = (),
+) -> bool:
+    """Whether a message the customer wrote earlier, which got no reply, leaves THIS
+    booking as it was read back: no no, doubt, deferral, question, or other time, day,
+    part of the day or service. It needs no yes: "תודה", her name and phone pass."""
+    return (
+        _unchanged(
+            normalised(message),
+            start,
+            today,
+            service_name=service_name,
+            name=name,
+            other_services=other_services,
+        )
+        is not None
+    )
+
+
 def said_yes(
     message: str,
     start: datetime.datetime,
@@ -856,19 +910,17 @@ def said_yes(
     other service names; without them a weak yes accepts only neutral words."""
     norm = normalised(message)
     strong = bool(_YES.search(norm))
-    if not norm or _NOT_A_YES.search(norm):
+    if not norm or (not strong and not _WEAK_YES.search(norm)):
         return False
-    if not strong and not _WEAK_YES.search(norm):
-        return False
-    this = {(start.hour, start.minute)}
-    loose, rest = _loose_hours(norm, start.hour)
-    if named_times(norm, start.hour) - this or loose - this:
-        return False
-    if _names_other_day(days_in(norm, strict=True), start.date(), today):
-        return False
-    if not all(_fits(p, start.hour) for p in _parts_of_day(norm)):
-        return False
-    if _other_service_named(_words(norm), service_name, other_services, name):
+    rest = _unchanged(
+        norm,
+        start,
+        today,
+        service_name=service_name,
+        name=name,
+        other_services=other_services,
+    )
+    if rest is None:
         return False
     return strong or _plain_agreement(rest, service_name, name)
 
@@ -1021,6 +1073,16 @@ def require_read_back(
         service_name=service.name,
         name=given.name,
         other_services=others,
+    ) or not all(
+        keeps_booking(
+            earlier,
+            start,
+            today,
+            service_name=service.name,
+            name=given.name,
+            other_services=others,
+        )
+        for earlier in context.unanswered_texts
     ):
         raise ToolRefusal("not_a_yes")
     missing = missing_parts(

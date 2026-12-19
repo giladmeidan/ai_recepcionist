@@ -294,6 +294,11 @@ class ToolContext:
     # last reply before the current turn; its text parts, never its choices), None on
     # the first turn. `create_booking` is refused unless it names the time booked.
     previous_reply: str | None = None
+    # T330: the customer's messages written after that reply and before the current one,
+    # in order: turns that ended with no reply (failed, paused, limited) leave them
+    # unanswered, and the guard reads them with the yes so that an earlier "לא, ביום
+    # רביעי" is not lost under a later "כן". Empty when there are none.
+    unanswered_texts: tuple[str, ...] = ()
     # T315: where the chat is (`playground`, `simulation`, `whatsapp`), for the few
     # results that say something only some channels need.
     channel: str | None = None

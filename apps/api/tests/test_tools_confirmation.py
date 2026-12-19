@@ -9,13 +9,18 @@ import importlib
 import json
 import re
 import uuid
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pytest
-from aibos_api.modules.receptionist.conversations import EventRow
-from aibos_api.modules.receptionist.loop import previous_reply_text
+from aibos_api.modules.receptionist.conversations import BegunTurn, EventRow
+from aibos_api.modules.receptionist.loop import (
+    _context,
+    previous_reply_text,
+    unanswered_texts,
+)
 from aibos_api.modules.tools import HINTS, ToolContext
 from aibos_api.modules.tools.confirmation import (
     NEUTRAL_WORDS,
@@ -119,6 +124,84 @@ def test_a_failed_turn_has_no_reply_and_the_one_before_it_stays() -> None:
         row(3, "customer_message", {"text": "כן"}),
     ]
     assert previous_reply_text(rows, 3) == "ב-10:00?"
+
+
+def test_the_unanswered_texts_are_those_since_her_last_reply_before_this_turn() -> None:
+    rows = [
+        row(1, "customer_message", {"text": "היי"}),
+        row(1, "reply", reply({"type": "text", "text": "ראשונה"})),
+        row(2, "customer_message", {"text": "ב-10"}),
+        row(2, "reply", reply(TEXT)),
+        row(3, "customer_message", {"text": "לא, ביום רביעי"}),
+        row(3, "turn_failed", {"code": "model_unavailable"}),
+        row(4, "customer_message", {"text": "תודה"}),
+        row(4, "action", {"tool": "check_availability"}),
+        row(4, "turn_failed", {"code": "interrupted"}),
+        row(5, "customer_message", {"text": "כן"}),
+    ]
+    # two turns ended with no reply, and a turn of another kind lies between them
+    assert unanswered_texts(rows, 5) == ("לא, ביום רביעי", "תודה")
+    assert unanswered_texts(rows, 4) == ("לא, ביום רביעי",)
+    assert unanswered_texts(rows, 3) == ()  # her reply came right before this turn
+    assert unanswered_texts(rows, 1) == ()  # no reply yet and no earlier message
+
+
+def test_before_her_first_reply_every_earlier_message_is_unanswered() -> None:
+    rows = [
+        row(1, "customer_message", {"text": "היי"}),
+        row(1, "turn_failed", {"code": "interrupted"}),
+        row(2, "customer_message", {"text": "ב-10"}),
+    ]
+    assert unanswered_texts(rows, 2) == ("היי",)
+
+
+def test_a_message_of_a_later_turn_is_never_unanswered() -> None:
+    rows = [
+        row(1, "reply", reply(TEXT)),
+        row(2, "customer_message", {"text": "כן"}),
+        row(3, "customer_message", {"text": "אחר כך"}),
+    ]
+    assert unanswered_texts(rows, 2) == ()
+
+
+def test_the_whatsapp_greeting_never_reaches_the_booking_guard() -> None:
+    # T313: the salon's greeting is stored with the turn's first message and added when
+    # it is sent. It names a day and an hour that are not the booking's.
+    greeting = "שלום! פתוחים ביום רביעי עד 19:00"
+    rows = [
+        row(
+            1,
+            "customer_message",
+            {"text": "תור לתספורת ביום שלישי ב-10", "greeting": greeting},
+        ),
+        row(1, "reply", reply({"type": "text", "text": FULL})),
+        row(2, "customer_message", {"text": "כן"}),
+    ]
+    turn = BegunTurn(
+        business_id=uuid.UUID(int=2),
+        conversation_id=uuid.UUID(int=1),
+        turn=2,
+        snapshot_id=uuid.UUID(int=3),
+        channel="whatsapp",
+        text="כן",
+        contact_phone=None,
+        contact_name=None,
+    )
+    context = _context(turn, rows, frozenset(), None)
+    assert context.previous_reply == FULL
+    assert context.customer_texts == ("תור לתספורת ביום שלישי ב-10", "כן")
+    assert context.unanswered_texts == ()
+    assert greeting not in context.customer_texts
+    context = replace(context, document=document(), now=MONDAY_MORNING)
+    given = CreateBookingInput.model_validate(
+        {
+            "service_id": str(HAIRCUT),
+            "start": START.isoformat(),
+            "name": "דנה",
+            "phone": "050-1234567",
+        }
+    )
+    require_read_back(context, given, SERVICE, START.tzinfo)  # type: ignore[arg-type]
 
 
 # --- time words (T330) ----------------------------------------------------------------
@@ -682,6 +765,7 @@ def test_a_word_inside_another_word_is_no_yes_and_no_no() -> None:
 
 
 def ask(previous: str | None, *texts: str, **more: Any) -> ToolRefusal | None:
+    unanswered = more.pop("unanswered", ())
     context = ToolContext(
         business_id=uuid.UUID(int=2),
         conversation_id=uuid.UUID(int=1),
@@ -691,6 +775,7 @@ def ask(previous: str | None, *texts: str, **more: Any) -> ToolRefusal | None:
         document=document(),
         now=MONDAY_MORNING,
         previous_reply=previous,
+        unanswered_texts=unanswered,
         **more,
     )
     given = CreateBookingInput.model_validate(
@@ -741,6 +826,44 @@ def test_a_yes_to_an_incomplete_read_back_lists_exactly_what_was_left_out() -> N
     assert refusal is not None and refusal.extra == {
         "missing": ["service", "day", "name", "phone"]
     }
+
+
+@pytest.mark.parametrize(
+    "unanswered",
+    [
+        "לא, ביום רביעי",
+        "רגע, בעצם ב-11:00",
+        "אולי עדיף אחר הצהריים",
+        "כמה זה עולה?",
+        "אחשוב על זה",
+        "תקבעי לי תור לצבע",
+    ],
+)
+def test_an_unanswered_message_with_a_no_a_change_or_a_question_stops_the_booking(
+    unanswered: str,
+) -> None:
+    assert code_of(FULL, "כן", "כן", unanswered=(unanswered,)) == "not_a_yes"
+    assert code_of(FULL, "כן", unanswered=("תודה", unanswered, "כן")) == "not_a_yes"
+
+
+@pytest.mark.parametrize(
+    "unanswered",
+    ["תודה", "קוראים לי דנה, 050-1234567", "כן", "כן, תקבעי", "מעולה, תודה רבה", ""],
+)
+def test_a_harmless_unanswered_message_does_not_stop_the_booking(
+    unanswered: str,
+) -> None:
+    assert code_of(FULL, "כן", unanswered=(unanswered,)) is None
+
+
+def test_the_current_message_must_still_be_a_yes_whatever_was_unanswered() -> None:
+    assert code_of(FULL, "תודה", unanswered=("כן",)) == "not_a_yes"
+    assert code_of(FULL, "לא, רגע", unanswered=("תודה",)) == "not_a_yes"
+
+
+def test_an_unanswered_message_of_the_same_booking_is_not_another_time_or_day() -> None:
+    assert code_of(FULL, "כן", unanswered=("שלישי ב-10:00 מתאים",)) is None
+    assert code_of(FULL, "כן", unanswered=("ב-11:00 מתאים",)) == "not_a_yes"
 
 
 def test_a_verified_contact_phone_is_not_asked_for_in_the_read_back() -> None:
