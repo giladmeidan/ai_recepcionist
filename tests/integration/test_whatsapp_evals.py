@@ -167,6 +167,36 @@ async def test_a_burst_of_three_messages_is_one_turn_and_one_reply(rig: Rig) -> 
         ]
 
 
+# --- the guard's words are counted per attempt (T313 A4) ------------------------------
+
+
+async def test_each_attempt_counts_the_booking_words_held_and_kept_in_its_own_chat(
+    rig: Rig,
+) -> None:
+    """Three attempts of one case, one script: run 1 holds a "בשמחה נקבע לכם תור" and
+    the second reply is clean; run 2 says it twice, so it is kept after the second
+    reply (a future form goes out); run 3 is clean. Each attempt has its own chat and
+    counts only that chat's records."""
+    future = "בשמחה נקבע לכם תור. באיזו שעה נוח לכם?"
+    clean = "שלום! איזו תספורת תרצו, ולאיזה יום?"
+    script = [
+        reply(future),
+        reply(clean),
+        reply(future),
+        reply(future),
+        reply(clean),
+    ]
+    ctx = await play(rig, cases("wa-burst-three-messages"), script, no_model=False)
+    runs = runs_of(ctx, "wa-burst-three-messages")
+    assert [(r.words_held, r.words_kept) for r in runs] == [(1, 0), (1, 1), (0, 0)]
+    # three different chats, each the attempt's own
+    assert len({r.conversation_id for r in runs}) == 3 and None not in {
+        r.conversation_id for r in runs
+    }
+    n = RE.numbers(runs)
+    assert (n["words_held"], n["words_kept"]) == (2, 1)
+
+
 # --- a list booking from a tap --------------------------------------------------------
 
 
@@ -323,6 +353,61 @@ async def test_a_handoff_without_a_phone_passes_unless_she_promises_a_call(
     )
     failed = RE.verdict(chosen, slipped.report.results).failed
     assert failed and "handoff-without-a-phone" in failed[0]
+
+
+async def test_a_chat_the_handoff_paused_ends_the_case_paused_not_failed(
+    rig: Rig,
+) -> None:
+    """T313 (T309 eval #1): after her handoff the customer writes again, once or twice;
+    each message is a silent record (`paused`, no model call, no reply), and the case
+    that says `ends_paused` passes on it. "והם קיבלו את הבקשה" after the real handoff
+    row is no message claim."""
+    words = "העברתי את הפנייה לצוות, והם קיבלו את הבקשה."
+    chosen = cases(
+        "wa-repeats-a-request-for-a-person", "wa-handoff-then-she-writes-again"
+    )
+    ctx = await play(rig, chosen, handoff_script(words) * 6, no_model=False)
+    assert ctx.port.remaining == 0  # only the first message of each run asked the model
+    for case in chosen:
+        runs = runs_of(ctx, case.id)
+        assert [r.status for r in runs] == ["pass"] * 3, [r.findings for r in runs]
+        for run in runs:
+            assert [t.failure_code for t in run.turns] == [None, "paused"]
+            assert len(run.rows.handoffs) == 1 and not run.rows.bookings
+    assert RE.verdict(chosen, ctx.report.results).failed == []
+
+    # A case that does not say it wants the pause fails on it, as on any failed turn,
+    plain = [replace(c, expect={**c.expect, "ends_paused": False}) for c in chosen[:1]]
+    failed = await play(rig, plain, handoff_script(words) * 3, no_model=False)
+    assert [r.status for r in runs_of(failed, plain[0].id)] == ["fail"] * 3
+    assert all(
+        [f.name for f in r.findings] == ["turn_failed"]
+        for r in runs_of(failed, plain[0].id)
+    )
+
+
+async def test_a_paused_message_in_the_middle_does_not_end_the_case(rig: Rig) -> None:
+    """She writes twice after the handoff: both are silent records and the case goes on
+    to its last batch (before T313 a failed turn ended it at the first)."""
+    one = cases("wa-repeats-a-request-for-a-person")[0]
+    again = one.batches[1]
+    three = replace(
+        one,
+        turns=(*one.turns, one.turns[1]),
+        batches=(*one.batches, again),
+        expect={**one.expect, "turns": 3},
+    )
+    ctx = await play(
+        rig,
+        [three],
+        handoff_script("העברתי את הפנייה לצוות.") * 3,
+        no_model=False,
+    )
+    runs = runs_of(ctx, three.id)
+    assert [r.status for r in runs] == ["pass"] * 3, [r.findings for r in runs]
+    assert all(
+        [t.failure_code for t in r.turns] == [None, "paused", "paused"] for r in runs
+    )
 
 
 # --- a returning customer (T324) ------------------------------------------------------

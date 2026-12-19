@@ -107,7 +107,9 @@ describe.each(["he", "en"] as const)("the WhatsApp card in %s", (locale) => {
     const out = draw({ card: NUMBER });
     expect(out).toContain('data-whatsapp-state="connected"');
     // The number is isolated left to right inside the page, grouped as people read it.
-    expect(out).toContain('<bdi dir="ltr" class="whitespace-nowrap">+972 50-123-4567</bdi>');
+    expect(out).toContain(
+      '<bdi dir="ltr" class="self-start whitespace-nowrap">+972 50-123-4567</bdi>',
+    );
     expect(out).not.toContain("972501234567");
     expect(out).toContain("מספרת דנה");
     expect(out).toContain('data-capabilities="now"');

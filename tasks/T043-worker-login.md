@@ -395,10 +395,11 @@ Window checklist (run in order, after `pnpm exec supabase --agent no migration u
 
 ## Outcome — written by the orchestrator
 
-*Draft, the orchestrator finalises.*
-- Pull request: #179. Board Done row: "T043 The worker's own login: `aibos_worker` is the only login that can become the job and queue roles; `aibos_api` holds `authenticated` only; the sealed WhatsApp token is read through one function (ADR-044)."
-- `BEFORE_PILOT.md`: remove the T043 entry, Phase 2 security pass (3), the T318 `channel_credentials` entry, and re-trigger T321 to "if the Data API is ever turned on". Add: the webhook in its own process with its own login before the first hosted deploy (W2/W1b, ADR-044 D2; today under `make start` and e2e the main API holds both logins and `CONNECTION_CREDENTIALS_KEY`, S8); `integration_credentials` as a candidate for D7's definer-function treatment.
-- `HANDOFF.md`: T043 merged; the roles moved at the window (older checkouts bring `main` in); `make up` writes `WORKER_DATABASE_URL`; `make eval` needs it in `.env`; open residuals: tamper-and-restore on the worker login (D6), the webhook inside the main API under `make start` and e2e (D2).
-- Doc lines for files this task did not touch: `CLAUDE.md`, the `make up` line, add "and a fifth, `WORKER_DATABASE_URL` (T043, the worker's own login)", and `make eval` "needs it in `.env`"; `docs/architecture/overview.md` §2, the worker: "logs in as `aibos_worker` (`WORKER_DATABASE_URL`); `aibos_api` cannot become the job or queue role (ADR-044)".
-- Docs, rules or skills changed because of what we learned: `.claude/rules/database.md` and `db-migration` (who gets a grant; secrets by definer function), `testing.md`, `gotchas.md`.
-- For the orchestrator: GitGuardian incident 43551138 is a false positive (placeholder login pairs in commits `7cfa8153`, `f4e678a3`, `afb28d9d`, since cleaned) and needs clearing in the dashboard. A killed mode-B run left 9 throwaway databases (`t203c/e/i_*`, `t233c/e/v_*`, `t234c_*`, `t235c_*`, `t237c_*`, timestamps 1797642116–213) and 35 expired `t043[awjq]_*` roles; dropping them from this session was refused by the permission check. The fixtures' hourly sweep drops the databases when those suites next run; the roles need `drop role` once their databases are gone (window checklist item 6, in Verification).
+- Pull request: #179. `main` with T313 (#177) brought in before the merge: one import conflict in `test_evals.py`, and T313's new
+  `test_whatsapp_greeting.py` takes the `api_engine` fixture.
+- The merge window's results (checklist above): in the pull request.
+- Added to `BEFORE_PILOT.md`: what T043 leaves for the first hosted deploy (the webhook beside the API, the Google token's read, decision 6).
+  Closed there: T043's own entry, Phase 2 security pass (3), T318's token entry; T321 waits for the Data API.
+- Docs, rules or skills changed because of what we learned: `.claude/rules/database.md` and `db-migration` (who gets a grant; secrets by a
+  definer function), `testing.md`, `gotchas.md`, `CLAUDE.md` and the overview (the fifth `.env` value, the worker's login).
+- GitGuardian incident 43551138 is a false positive (made-up login names in a test), for the owner to clear in the dashboard.

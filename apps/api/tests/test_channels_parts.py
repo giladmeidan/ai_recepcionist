@@ -8,6 +8,7 @@ line the worker appends.
 """
 
 import json
+import re
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -91,8 +92,26 @@ def _parts(output: TurnOutput, *, with_non_text_line: bool, language: str) -> in
     )
 
 
+def _cassettes_are_pending() -> bool:
+    """A cassette set is named in the `PENDING_RECORDING` of its own test while a change
+    of the RULES has deleted it and it is not recorded again."""
+    for name in SETS:
+        source = (CASSETTES.parent / f"test_{name}_cassettes.py").read_text(
+            encoding="utf-8"
+        )
+        line = re.search(r"^PENDING_RECORDING[^=]*=\s*(.*)$", source, re.MULTILINE)
+        assert line is not None, name
+        if "frozenset()" not in line.group(1):
+            return True
+    return False
+
+
 def test_every_recorded_reply_fits_the_ceiling() -> None:
     outputs = recorded_outputs()
+    if not outputs and _cassettes_are_pending():
+        # T313: a change of the RULES deleted the cassettes until the orchestrator
+        # records them again: only that marker excuses an absence.
+        pytest.skip("the cassettes are pending re-recording")
     # 100 final answers are recorded; 5 have an empty text (held back, asked again) and
     # are left out: 95 replies. A recording added later only adds to it.
     assert len(outputs) >= 95
@@ -117,13 +136,22 @@ def test_every_recorded_reply_fits_the_ceiling() -> None:
 
 def test_the_structural_maximum_is_under_the_ceiling() -> None:
     """A text over 1,024 characters, choices that need a list, and the non-text line:
-    the most one reply can ever take (3), whatever the model writes."""
+    the most one reply can ever take (3), whatever the model writes. The longest
+    greeting before the longest reply (T313) takes no more, even when every character
+    counts two."""
     long_text = ("שלום " * 300).strip()  # 1,499 characters
     output = TurnOutput(
         outcome="answered", text=long_text, choices=["א", "ב"], facts=[]
     )
     assert _parts(output, with_non_text_line=True, language="he") == 3
     assert 3 < CEILING
+    for choices in ([], ["א", "ב"], ["🙂" * 40, "ב"]):
+        longest = TurnOutput(
+            outcome="answered", text="🙂" * 2000, choices=choices, facts=[]
+        )
+        reply, _ = build_reply(longest, {})
+        parts = [*reply.parts, TextPart(text=texts.NON_TEXT["en"])]
+        assert len(render_reply(parts, 1, CAPS, "he", greeting="🙂" * 300)) <= 3
 
 
 @pytest.mark.parametrize("language", ["he", "en"])

@@ -220,7 +220,9 @@ async def test_the_reply_goes_through_graph_with_that_connections_token_and_phon
     (one,) = graph.sent
     assert (one.number_id, one.bearer) == (NUMBER, TOKEN)
     assert (one.to, one.recipient) == (VERIFIED_PHONE, None)  # the verified phone
-    assert one.body["text"] == {"body": "תספורת אישה עולה 120 שקלים"}
+    assert one.body["text"] == {
+        "body": f"{chat.greeting}\n\nתספורת אישה עולה 120 שקלים"
+    }
     assert graph.problems == []
     assert chat.port.sent == []  # the simulator's port was never used
     assert delivery_of(chat) == [f"1.1:sent::{one.message_id}"]
@@ -252,7 +254,7 @@ async def test_a_recovered_reply_goes_to_the_verified_phone_too(
 
     (one,) = graph.sent
     assert (one.to, one.recipient) == (VERIFIED_PHONE, None)
-    assert one.body["text"] == {"body": "שלום! איך אפשר לעזור?"}
+    assert one.body["text"] == {"body": f"{chat.greeting}\n\nשלום! איך אפשר לעזור?"}
     assert delivery_of(chat) == [f"1.1:sent::{one.message_id}"]
 
 

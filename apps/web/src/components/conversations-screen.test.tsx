@@ -75,6 +75,7 @@ const turn = (n: number, over: Record<string, unknown> = {}) => ({
   turn: n,
   at: `2026-12-17T10:0${n}:00Z`,
   customer_text: "אני רוצה לדבר עם בן אדם",
+  greeting: null,
   state: "replied",
   failure_code: null,
   actions: [],
@@ -301,6 +302,29 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
     );
     expect(closed).toContain(`data-delivery="windowClosedAtSend"`);
     expect(closed).toContain(esc(t.delivery.windowClosedAtSend));
+  });
+
+  it("the greeting the customer got is drawn before the reply or the failure that followed it, and only there", () => {
+    const greeting = "שלום, אני המזכירה הדיגיטלית של מספרת דנה.";
+    const count = (out: string) => out.split(greeting).length - 1;
+    const replied = draw(
+      locale,
+      props({ detail: detail({ turns: [turn(1, { greeting }), turn(2, { greeting: null })] }) }),
+    );
+    expect(count(replied)).toBe(1);
+    expect(replied.indexOf(greeting)).toBeLessThan(replied.indexOf("העברתי לצוות"));
+    const failed = draw(
+      locale,
+      props({
+        detail: detail({
+          turns: [
+            turn(1, { greeting, state: "failed", failure_code: "model_timeout", reply: null }),
+          ],
+        }),
+      }),
+    );
+    expect(count(failed)).toBe(1);
+    expect(failed.indexOf(greeting)).toBeLessThan(failed.indexOf(esc(t.chat.failed)));
   });
 
   it("the team's reply sits between the turns by time", () => {

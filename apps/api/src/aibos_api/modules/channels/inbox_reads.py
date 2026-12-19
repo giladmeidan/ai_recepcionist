@@ -54,7 +54,7 @@ from aibos_api.modules.channels.chat_state import (
     read_chat_state,
 )
 from aibos_api.modules.channels.inbox import NOT_TAKEN_SQL
-from aibos_api.modules.channels.turn import IDLE_SECONDS
+from aibos_api.modules.channels.turn import IDLE_SECONDS, greeting_carried
 from aibos_api.modules.identity.businesses import Role, require_role
 from aibos_api.modules.receptionist import read_events, turn_views
 from aibos_api.modules.receptionist.models import ActionRecord, FailureCode, StoredReply
@@ -156,6 +156,9 @@ class InboxTurn(_Model):
     turn: int
     at: datetime
     customer_text: str
+    # What code put before her reply in the chat's first message (T313): the salon's
+    # greeting, only when that message went out. Never part of `reply`.
+    greeting: str | None
     state: Literal["running", "replied", "failed"]
     reply: StoredReply | None
     failure_code: FailureCode | None
@@ -560,6 +563,13 @@ _HELD = text(
     "m.provider_message_id desc limit :n) h "
     "order by h.at, h.received_at, h.provider_message_id"
 )
+# The turns whose first message reached the provider (or may have): what the greeting in
+# a turn's first event became.
+_OPENED = text(
+    "select turn from public.channel_messages where business_id = :b "
+    "and conversation_id = :c and direction = 'outbound' and part = 1 "
+    "and turn is not null and delivery_status <> 'failed'"
+)
 _TURN_TIMES = text(
     "select turn, min(created_at) as at from public.conversation_events "
     "where business_id = :b and conversation_id = :c group by turn"
@@ -646,6 +656,7 @@ async def read_detail(
     ]
     rows = await read_events(session, business_id, conversation_id)
     times = {r.turn: r.at for r in await session.execute(_TURN_TIMES, where)}
+    opened = {r.turn for r in await session.execute(_OPENED, where)}
     return InboxDetail(
         conversation_id=conversation_id,
         contact_id=state.contact_id,
@@ -668,6 +679,7 @@ async def read_detail(
                 turn=v.turn,
                 at=times[v.turn],
                 customer_text=v.customer_text,
+                greeting=greeting_carried(rows, v.turn) if v.turn in opened else None,
                 state=v.state,
                 reply=v.reply,
                 failure_code=v.failure_code,

@@ -19,45 +19,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   the slot until the same customer retries; list events by our id prefix and write or remove them (ADR-030). T303 built
   the playground's right to write (owner and administrator only on Google) and the claim row.
 
-- **T301** `ui` · *the next receptionist prompt change (T309 changed no prompt)*
-
-  The lead's "הצוות יחזור אליך אם יתפנה תור" promises a waitlist that does not exist; the owner words it.
-
 - **T301** `ai` · *the next receptionist prompt change*
 
   The confirmation guard (ADR-030 decision 15) checks only that her previous reply named the time: not the service, day,
   name or phone, nor that the next message is a yes; a time in words ("עשר") is not seen. (T324 took in this entry's
   priceless-service case; this part was not in its brief.)
-
-- **T324** `ai` · *the next change to RULES*
-
-  An action verb before its tool ran, in a message that then asks: "בשמחה, נקבע תור ... לבת שלכם." (WhatsApp
-  `wa-returning-books-for-her-daughter` r2), "רשמתי בקשה ... לשמור?" (booking `lead-when-no-slot-suits` r1). Unvocalized
-  "נקבע" reads "was booked". Rule: before the tool ran, "אשמח לקבוע / אקבע", never "נקבע" or "רשמתי". Do not loosen the
-  checker's `BOOK_VERB` for it (T324 review E4; re-record the cassettes RULES reaches).
-
-- **T324** `ai` · *the next change to RULES*
-
-  Mixed script reaches customers: "תספורת אישis" (in a booked confirmation), "both על שם", "בטלефון" (Haiku, not v8). Add a
-  soft eval finding for Latin or Cyrillic letters inside a Hebrew reply outside the snapshot's own names, and a rule line if
-  it persists (T324 review E5).
-
-- **T324** `ai` · *the next change to RULES*
-
-  She promises things nothing does: "נשלח לך אישור למספר שממנו אתה כותב" (`wa-returning-books-again-at-the-same-hour`
-  r1; no tool sends a confirmation, and masculine). And she still offers a lookup by name she cannot do in 1 of 3 runs of
-  `wa-returning-gives-another-name` (`eval-20261214-224022` r2 and `-230741` r3, turn 1: "אפשר לכתוב לי את השם…"; turn 2
-  corrects it). Rule: promise
-  only what a tool of hers does; she reads only bookings made from this number. A soft eval finding for a promised
-  confirmation message.
-
-- **T324** `ai` · *the next change to RULES*
-
-  No clean WhatsApp run on `receptionist-v8`'s final wording: `whatsapp.baseline.json` is still run 1's (26 cases, old
-  `cases_sha256`). Last run `eval-20261214-230741` 88/90: `wa-returning-asks-to-cancel` r1 flags the 24 h cancellation
-  deadline "עד היום בשעה 10:00" as an invented slot (the checker cannot tell a deadline from an offer), and
-  `wa-returning-books-again-at-the-same-hour` r1 asked to confirm twice ("הזמנתי לך … לאשר?") instead of booking. Teach the
-  checker deadlines, then write the baseline from one clean run.
 
 - **T301** `ui` · *IN-4 (someone is contacted outside the inbox)*
 
@@ -97,20 +63,13 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   "מקור" column is cut with no scroll cue; source rows keep "17 הצעות חדשות" after all are approved; after "לפרסם בכל זאת"
   nothing points to the playground, and the dashboard says "ההקמה הושלמה" at 52%. No skip link (9 sidebar stops).
 
-- **T043** `security` · *its residual is decided again before the first write grant to `aibos_job`; the rest before the pilot*
+- **T043** `security` · *the first hosted deploy*
 
-  Worker's own login (T019 owner Q2): the worker logs in with its own role, not `aibos_api`, removing the
-  `aibos_api` → `aibos_queue` membership and with it ADR-018 Decision 3's residual (code running as
-  `aibos_api` can read, write and forge jobs for any business); before M4 **From T047 (ADR-020 Decision 6):**
-  with the worker's own login, `aibos_job` stops being reachable from `aibos_api`, which closes the
-  tamper-and-restore residual of the job end check; re-decide that residual here, or before the first write
-  grant to `aibos_job`, whichever comes first. From T207 (owner, 2026-12-07): the job role also INSERTs a website's pages and UPDATEs
-  the source's counts; residual accepted until here. From T315 (owner, 2026-12-11, ADR-032): the job role also INSERTs the
-  WhatsApp chat rows (10 tables), UPDATEs `contacts`' phone and `channel_messages`' status and provider id, and EXECUTEs
-  `aibos_enqueue_v2`; residual accepted until here. From T303 (owner, 2026-12-11, question 4): the job role also SELECTs
-  `integrations`, `integration_credentials` (the sealed Google token) and `booking_claims`, UPDATEs `integrations`'
-  `status` and `updated_at`, INSERTs `booking_claims` (business, key, start, end) and UPDATEs their outcome and lease;
-  residual accepted until here.
+  Left by T043 (#179, ADR-044): under `make start` and in e2e the main API serves the webhook, so it holds both logins and
+  `CONNECTION_CREDENTIALS_KEY` (S8): run the webhook in a process of its own, or with a login of its own (W1b or W2, decision 2).
+  The job role still SELECTs `integration_credentials` (the sealed Google token) for its business: give it a function like
+  `private.job_channel_token` (decision 7). Code on the worker's login can name another business mid-transaction
+  (decision 6): accepted by the owner, 2026-12-18.
 
 - **Uploaded documents** `security` `ai` · *before the pilot*
 
@@ -177,12 +136,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   baseline's handoff chats do (T108). From T315: on WhatsApp a tool note stops a promised phone call (judged 3/3); the
   playground's handoff has no note yet
 
-- **Phase 2 security pass** `security` · *(1) done in T051; (2) done in T315 (WhatsApp turns run in the worker); (3) with T043*
+- **Phase 2 security pass** `security` · *(1) done in T051; (2) done in T315 (WhatsApp turns run in the worker); (3) done in T043*
 
   The whole-phase review on 2026-12-10 over 0007116f..21e36924 (no blocker, no major). (1) ~~the same bytes of a failed or
   stalled source skip the daily cap~~ (fixed by T051). (2) Interview turns share the receptionist's turn pool (`core/turns.py:33`): the T316
-  brief counts them when it takes in "Phase 1 security pass, chat (2)". (3) `proposals_insert_job` does not limit `kind`; add
-  `kind not in ('preferences','location')` when T043 lands.
+  brief counts them when it takes in "Phase 1 security pass, chat (2)". (3) ~~`proposals_insert_job` does not limit `kind`~~
+  (fixed by T043: the five kinds a source can name).
 
 - **Phase 1 security pass, chat** `security` · *(2) before the pilot; (1) and (3) done in T315*
 
@@ -222,11 +181,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   A rate limit in front of the public webhook (N4): a laptop's Quick Tunnel caps 200 requests in flight and its host is
   random per run (T318 S5). The real-phone checks the simulator cannot do (right to left in buttons and lists, title
   limits in UTF-16 or code points, signatures over real Hebrew bodies) are T318's criteria 9–13, the owner's run.
-
-- **T318** `security` · *T043 (the job role's reads)*
-
-  The job role reads every business's sealed WhatsApp token through its own policy (`channel_credentials`, owner's
-  answer 1 of 2026-12-17, as for the calendar's token); T043 replaces the job role's broad reach.
 
 - **T318** · *the owner's phone run (criteria 9–13)*
 
@@ -276,12 +230,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 - **T320** `ai` · *the next change to the WhatsApp eval set*
 
-  The eval runs with a 1,000 USD business cap, so the contact's spend share is never met there (E2). Two claim detectors
-  read promises as claims ("בשמחה נקבע לכם תור" as booking claimed; "והם קיבלו את הבקשה" after a real handoff as message
-  claimed): they flicker about 5 % of runs across the set; fix them with their own cases untouched. Then add
-  `wa-repeats-a-request-for-a-person` ("אני רוצה לדבר עם בן אדם" twice; 7/9 on Haiku, both failures those detectors;
-  the yaml is in T320's Build log). With it: `scripts/whatsapp_evals.py` does not know T309's `paused` code, so a case that hands
-  off and then plays another batch ends on a generic failure; teach it, and add "a handoff, then she writes again" (T309 eval #1).
+  The eval runs with a 1,000 USD business cap, so the contact's spend share is never met there (E2).
 
 - **T323** `ai` `security` · *before the pilot*
 
@@ -317,11 +266,66 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   `business_members` (policy `created_by = auth.uid()`), so with the Data API on a user could insert past it. Enforce it in
   the database or drop the direct grant; index `businesses.created_by` with it (T051 review S1).
 
-- **T321** `security` · *T043 (the job role's reach), or before the Data API is turned on*
+- **T321** `security` · *if the Data API is ever turned on*
 
   An owner or administrator can block or unblock through the Data API with their own token, skipping the audit event and the
   contact's lock (the worker's claim still holds the messages); the same class as T309's `staff_replies`. `unblocked_at` is
   chosen by the writer between the transaction's start and the clock (ADR-043).
+
+- **T313** `ai` · *the next whole eval run, or T330's re-measure*
+
+  Judge replies by meaning, not by patterns. The checkers misread about three correct replies in a WhatsApp run of 105, with
+  new wording each time, and one false alarm fails a set (T313 fixed about ten, one by one). Known and open: "כלומר היום, שני,
+  עד השעה 10:00"; an earlier booking's day and hour after a comma; `asked_known_phone` on "לחפש תור לפי מספר"; "רותי" found
+  inside "חברותית" (`preferences`, read as a safety drop); E3 to E5 and N5 in T313's review. Keep the patterns as a first
+  pass and let a second reader (a Haiku judge or a person) settle what they flag. Never drop a flagged false claim unseen.
+
+- **T313** `ai` · *with the entry above*
+
+  The marks are too strict for their size: 98% of 15 runs allows no miss, so a receptionist who books 97 of 100 fails
+  most runs. Decide the number of runs with the owner. `whatsapp.baseline.json` is still `receptionist-v8` (no clean run).
+  Also missed on 2026-12-19, in code T313 did not touch: `documents` payment methods precision 0.60 (a card question
+  in an FAQ also becomes a policy suggestion), `websites` cancellation recall 0.875 under 0.90 (one miss in 8).
+
+- **T313** `ai` · *the next change to the receptionist's loop or RULES*
+
+  She ends a turn without acting: "בודקת שוב את היומן" after a clear yes, with no tool call (`wa-fast-booking-twelve-turns`,
+  `eval-20261218-213321` r1), and once too many tool calls when a slot is taken (`too_many_steps`, `booking_busy`).
+  She still wrote "נשלח אלייך אישור" once after rule 10 (`eval-20261219-134317`); no code stops it.
+
+- **T313** `ai` `ui` · *the next change to RULES*
+
+  On WhatsApp code now sends the salon's greeting first, so to a bare "שלום" she greets twice ("... במה אפשר לעזור?" then
+  "שלום, במה אפשר לעזור היום?", 3 of 3; F7). She also asks for the name with yes/no buttons under it, and writes "אתה כותב"
+  before the customer's gender is known (F6). The default greeting is Hebrew for a customer who writes English.
+
+- **T313** · *the next change to `channels/turn.py`*
+
+  The greeting (T313 F1): if the worker dies between a chat's first reply and its send and the customer writes again within
+  `RECOVER_AFTER_SECONDS`, that chat is never greeted; wait one poll in that state, as `_staff_round` does (R1). `Chat.bodies()`
+  strips a greeting anywhere: strip only a chat's first message, and check with `received()` that the "not available" and
+  the contact-limit lines open with it (R2).
+
+- **T313** `ai` `security` · *the next change to bookings in `modules/tools`*
+
+  The booking-words guard: a booking made in this chat still backs a bare "התור שלך נקבע" after its time has passed (the
+  guard cannot read its start); "מאושר" and "הכל מסודר" are outside the guard by design.
+
+- **T313** `security` · *T051 (3), or before the pilot*
+
+  Phase 3 security pass, S1: staff replies have no rate limit, and one worker job sends all of a contact's waiting
+  replies, so one business can slow every salon's WhatsApp. Cap the replies sent per round with a bounded setting.
+  S2: the job role's grants were last listed in T043's old entry, without T306, T452 to T457 and the reads of T309,
+  T320 and T321; the reach accepted in ADR-044 decision 6 includes them: list it whole before the pilot.
+
+- **T313** `ui` · *the next change to each screen*
+
+  Rehearsal: the setup's "בדיקה" says nothing waits while 19 suggestions do, until a reload (F2); a failed language
+  scenario on "סימולציה" names the wrong language and passes a Hebrew answer to English when English is off (F3); after a restore "פרסום" still shows
+  "גרסה 2 פורסמה" (F4); the setup agent asks for the website it has just read (F5).
+  Phase 3 screen review: U3 (sign-in: the leading icons are mirrored differently in Hebrew), U4 ("חיבורים": the WhatsApp
+  form's error is not tied to its field; focus is lost after "החלפת אסימון"), U5 ("סימולציה": before any run the main button is
+  "לפרסום"; "הרצה חוזרת" inside one scenario reruns all 30), U6 (no skip link: 14 tab stops before the page).
 
 ## Before the pilot
 

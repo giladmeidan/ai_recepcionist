@@ -59,6 +59,7 @@ from aibos_api.modules.llm import (
 )
 from aibos_api.modules.receptionist import Inbound, run_turn, start_conversation
 from aibos_api.modules.receptionist import whatsapp_texts as texts
+from aibos_api.modules.receptionist.conversations import greeting_of
 from aibos_api.modules.tools import booked_events
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -76,7 +77,7 @@ from tests.integration.test_whatsapp_webhook import (
     SECRET,
     webhook_settings,
 )
-from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at
+from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at, document
 from tests.support.throwaway_db import JobPrincipal
 
 pytestmark = pytest.mark.anyio
@@ -155,6 +156,7 @@ class Chat:
         # user side's, on the API login, for a test that also serves a signed-in owner.
         self.target, self.engine, self._api_engine = target, engine, api_engine
         self.user = users[0].id
+        self.greeting = greeting_of(document(**options))
         (self.business,) = seed(target, Seed(self.user, "A"))
         if live:
             publish(target, self.business, self.user, **options)
@@ -281,6 +283,12 @@ class Chat:
         return len(self.model.requests)
 
     def bodies(self) -> list[str]:
+        """What was sent in her own words: the salon's greeting, which code puts on a
+        new chat's first message (T313 F1, `test_whatsapp_greeting.py`), is left out."""
+        return [b.removeprefix(f"{self.greeting}\n\n") for b in self.received()]
+
+    def received(self) -> list[str]:
+        """What the customer got, word for word."""
         out: list[str] = []
         for sent in self.port.sent:
             message = sent.message

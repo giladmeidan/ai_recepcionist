@@ -53,7 +53,7 @@ and the web app are not reachable from the internet. Close the tunnel (Ctrl-C) w
 
 ## The phone chat (criteria 9 to 13)
 
-From your phone, write **"שלום"** to the test number. Within a few seconds she answers in Hebrew (a few model calls, cents).
+From your phone, write **"שלום"** to the test number. Within a few seconds she answers in Hebrew, her first message opening with your greeting (a few model calls, cents).
 While she works your phone shows "typing…" and your message turns blue-ticked (T326; if not, her reply still arrives and
 the worker's terminal says `typing indicator not shown` with Meta's code).
 Then:

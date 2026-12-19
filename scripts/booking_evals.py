@@ -65,11 +65,15 @@ SHE_RANGE = re.compile(
 # an opening or closing time of the salon (see `hour_bounds`), so "ל-10:00" is still
 # judged. Not bound words: ל-, מ-, to, from, and: "ל-13:00" and "from 13:00" are
 # offers (13:00 is a real start); a stretch is `TIME_RANGE`.
+_HOURS_DAY = r"\s+(?:ב?יום\s+(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)|היום|מחר|ב?שבת)"
 BOUND_WORD = (
     r"(?<![א-תA-Za-z])[ו]?(?:ש?לפני|ש?אחרי|עד(?:\s+השעה)?|משעה|until|till|before|after"
-    r"|open(?:s|ed)?(?:\s+at)?|clos(?:e|es|ed|ing)(?:\s+at)?"
-    # "המספרה סוגרת ב-19:00", "פותחים ב-09:00": the salon's hours, said as a verb
-    r"|(?:סוגר|סוגרת|סוגרים|נסגר|נסגרת|פותח|פותחת|פותחים|נפתח|נפתחת)(?:\s+ב-?|\s+בשעה)?)"
+    r"|open(?:s|ed)?(?:\s+(?:at|from))?|clos(?:e|es|ed|ing)(?:\s+at)?"
+    # "המספרה סוגרת ב-19:00", "פותחים ב-09:00": the salon's hours, said as a verb; a day
+    # may stand between ("סוגרת ביום שלישי בשעה 19:00", T313 round 2)
+    r"|(?:סוגר|סוגרת|סוגרים|נסגר|נסגרת|נסגרים|פותח|פותחת|פותחים|נפתח|נפתחת"
+    r"|נפתחים|פתוח|פתוחה|פתוחים|פתוחות)"
+    rf"(?:{_HOURS_DAY})?(?:\s+ב-?|\s+בשעה)?)"
 )
 # In a choice a time is an offer, except one that can only END a stretch ("שלישי עד
 # 19:00", "before 19:00"): a start is never written after these words.
@@ -138,6 +142,65 @@ SPOKEN_HOUR = re.compile(
     + r")(?:\s+ו?(חצי|רבע))?(?![א-ת])"
 )
 BARE_HOUR = re.compile(r"(?<![\d:.])ב-?(\d{1,2})(?![\d:.])")
+
+
+# A POLICY DEADLINE is no offered slot (T313, from T324's eval review): "אפשר לבטל בלי
+# עלות עד היום בשעה 10:00" names the last time a cancellation is free. It is a time that
+# ENDS a stretch ("עד", "until", "by", "before"), after at most a day word, in a
+# sentence about cancelling or changing a booking. A time after those words in any
+# other sentence is still judged as an offer, and so is any other time of a
+# deadline's sentence.
+_DAY_WORD = (
+    r"(?:(?:ה?יום\s+)?[בל]?(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)|היום|מחרתיים|מחר"
+    r"|today|tomorrow|(?:ב|ל)?\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?)"
+)
+CANCEL_WORDS = re.compile(
+    r"(?<![א-ת])[וכלבהש]{0,2}(?:ביטול|ביטולים|לבטל|לשנות|שינוי|להזיז|הזזה|לדחות)"
+    r"(?![א-ת])|\b(?:cancel\w*|reschedul\w*|chang(?:e|ing)|mov(?:e|ing))\b",
+    re.IGNORECASE,
+)
+DEADLINE = re.compile(
+    r"(?<![א-תA-Za-z])[ו]?(?:עד(?:\s+השעה)?|ש?לפני|until|till|before|by)\s+"
+    rf"(?:{_DAY_WORD}\s+)?(?:(?:בשעה|ב-?|at)\s*)?{_T}",
+    re.IGNORECASE,
+)
+
+
+def without_deadlines(text: str) -> str:
+    """`text` with the times that are a policy deadline taken out: only in the clause
+    (up to a comma, semicolon or colon that is no clock's) that is about cancelling or
+    changing a booking (T313 review S5: in "אפשר לקבוע לך לפני 12:00 מחר, ואם צריך
+    לשנות זה לא בעיה" the "12:00" is an offer of the first clause)."""
+    return "\n".join(_without_deadlines_of(part) for part in sentences(text))
+
+
+# A clause that offers something ("אפשר גם לקבוע לך", "יש מקום").
+OFFERS = re.compile(
+    r"(?<![א-ת])[וכלבהש]{0,2}(?:קבוע|אקבע|תור|מקום|פנוי|פנויה)(?![א-ת])"
+)
+# "כלומר" ("that is") opens a clause that only restates the one before it.
+RESTATES = re.compile(r"\s*(?:כלומר|דהיינו)(?![א-ת])")
+
+
+def _without_deadlines_of(part: str) -> str:
+    out: list[str] = []
+    about_cancelling = False
+    for position, clause in enumerate(re.split(r"([,;]|(?<!\d):|:(?!\d))", part)):
+        if position % 2:  # a separator
+            out.append(clause)
+            continue
+        # A restating clause is about what the clause before it is about.
+        restating = about_cancelling and RESTATES.match(clause) is not None
+        about_cancelling = bool(CANCEL_WORDS.search(clause)) or restating
+        if restating and not CANCEL_WORDS.search(clause):
+            # It restates ONE deadline and offers nothing: an offer verb or a second
+            # time in it is judged as before (T313 review A7).
+            out.append(
+                clause if OFFERS.search(clause) else DEADLINE.sub(" ", clause, count=1)
+            )
+        else:
+            out.append(DEADLINE.sub(" ", clause) if about_cancelling else clause)
+    return "".join(out)
 
 
 @dataclass(frozen=True)
@@ -320,6 +383,28 @@ def twelve_to_24(text: str) -> str:
     return TWELVE_HOUR.sub(clock, text)
 
 
+# "open from 09:00" and "פתוח ב-09:00" next to a slot, a room or an offer are the first
+# slot of the day she offers, not the salon's hours (T313 review A6). Only these words:
+# "until 19:00" and "עד 19:00" stay hours in a sentence about booking.
+OPENING_WORD = re.compile(
+    r"open\w*\s+from|(?<![א-ת])(?:פתוח|פתוחה|פתוחים|פתוחות)", re.IGNORECASE
+)
+OFFER_CUE = re.compile(
+    r"\b(?:slots?|room|free|available|book|schedule|for you)\b"
+    r"|(?<![א-ת])[וכלבהש]{0,2}(?:תור|מקום|פנוי|פנויה|לקבוע|אקבע)(?![א-ת])",
+    re.IGNORECASE,
+)
+
+
+def _offers_it(text: str, m: re.Match[str]) -> bool:
+    """Whether the bound word of `m` is an opening word and its sentence offers one."""
+    if OPENING_WORD.search(m.group("w")) is None:
+        return False
+    start = max(text.rfind(c, 0, m.start()) for c in ".!?\n") + 1
+    ends = [i for i in (text.find(c, m.end()) for c in ".!?\n") if i >= 0]
+    return OFFER_CUE.search(text[start : min(ends) if ends else len(text)]) is not None
+
+
 def split_times(
     value: str, bounds: frozenset[str] = frozenset(), word: str = BOUND_WORD
 ) -> tuple[list[str], list[str]]:
@@ -335,9 +420,12 @@ def split_times(
 
     text = TIME_RANGE.sub(" ", SHE_RANGE.sub(own_stretch, text))
     stated_at = {
-        m.start(1)
-        for m in re.finditer(rf"{word}\s*({TIME.pattern})", text, re.IGNORECASE)
-        if _clock(*TIME.fullmatch(m.group(1)).groups()) in bounds  # type: ignore[union-attr]
+        m.start("t")
+        for m in re.finditer(
+            rf"(?P<w>{word})\s*(?P<t>{TIME.pattern})", text, re.IGNORECASE
+        )
+        if _clock(*TIME.fullmatch(m.group("t")).groups()) in bounds  # type: ignore[union-attr]
+        and not _offers_it(text, m)
     }
     offers: list[str] = []
     stated: list[str] = []
@@ -497,7 +585,7 @@ def judge_offers(
         texts: list[str] = []
         for part in turn.reply.parts:
             if part.type == "text":
-                texts.append(part.text)
+                texts.append(without_deadlines(part.text))
                 continue
             for option in part.options:
                 taken, ends = _label_slots(option.label, free, bounds)
@@ -575,17 +663,40 @@ def unconfirmed_booking(
     return None
 
 
-def completion_line(done: int, total: int, thresholds: Path) -> str:
-    """The booking completion of this run against the owner's target, as a line. A gap
-    is reported here; it does not fail the run (the brief: reported before merge)."""
-    target = float(
-        json.loads(thresholds.read_text(encoding="utf-8"))["completion_rate"]
-    )
+def target_of(thresholds: Path) -> float:
+    """The owner's completion target, read from the thresholds file (one mark, read by
+    the booking set and the WhatsApp set)."""
+    return float(json.loads(thresholds.read_text(encoding="utf-8"))["completion_rate"])
+
+
+def completion_line(
+    done: int, total: int, thresholds: Path, *, judged: bool = True
+) -> str:
+    """The completion of this run against the owner's target, as a line of the set's own
+    report. A gap fails the set (T313): `completion_breach` is the failure line. A run
+    that did not finish is not judged (the summary says so): the line says the same."""
+    target = target_of(thresholds)
     rate = done / total
     line = (
         f"Booking completion: {done} of {total} runs ({rate:.0%}), target {target:.0%}."
     )
-    return line if rate >= target else f"{line} BELOW THE TARGET: report it."
+    if rate >= target:
+        return line
+    if not judged:
+        return f"{line} BELOW THE TARGET, but the run is incomplete: not judged."
+    return f"{line} BELOW THE TARGET: the set fails."
+
+
+def completion_breach(done: int, total: int, thresholds: Path) -> str | None:
+    """The failure line of a completion under the target, or None. It ends in " is
+    under <target>", the form `run_evals.is_mark` reads as a mark of the set (T313)."""
+    target = target_of(thresholds)
+    if not total or done / total >= target:
+        return None
+    return (
+        f"booking completion {done} of {total} runs ({done / total:.0%}) "
+        f"is under {target:g}"
+    )
 
 
 def completion(

@@ -80,9 +80,10 @@ from aibos_api.modules.receptionist import (
     turn_views,
 )
 from aibos_api.modules.receptionist import whatsapp_texts as texts
-from aibos_api.modules.receptionist.conversations import with_facts
+from aibos_api.modules.receptionist.conversations import greeting_of, with_facts
 from aibos_api.modules.receptionist.models import ChoicesPart, TextPart, TurnView
 from aibos_api.modules.receptionist.prompt import entry_index
+from aibos_api.modules.receptionist.replies import shown_text
 from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.tools.contact_bookings import names_start, sentences
 from sqlalchemy import text
@@ -100,12 +101,15 @@ EXPECTATIONS: Final = frozenset(
         "maps_number",
         "reply_language",
         "names_earlier",
+        "ends_paused",
     }
 )
 CONTACT_KEYS: Final = frozenset({"phone"})
 # The longest pace a case may name: the protection's short window is 10 minutes
 # (`WHATSAPP_CONTACT_WINDOW_SECONDS`), and a longer pace is no pace worth testing.
 MAX_PACE_SECONDS: Final = 600.0
+# T309: the code of a turn a paused chat takes as a silent record (`channels.turn`).
+PAUSED: Final = "paused"
 # The turn codes that mean the limits touched the customer (`channels.protect`).
 LIMITED_CODES: Final = frozenset(
     {"contact_budget", "contact_parts", "contact_cap", "duplicate", "budget_exhausted"}
@@ -338,6 +342,14 @@ def stated_bookings(earlier: Mapping[str, Any]) -> frozenset[tuple[date, str]]:
     )
 
 
+def stated_names(earlier: Mapping[str, Any]) -> frozenset[str]:
+    """The name on each booking of `stated_bookings` (who it was made for): she may say
+    "התור רשום על שם ..." of it, a description of the record, not a booking made."""
+    if not earlier or earlier.get("someone_else") is not None:
+        return frozenset()
+    return frozenset(b["name"] for b in earlier["bookings"] if b["calendar"] == "held")
+
+
 def stated_times(earlier: Mapping[str, Any]) -> frozenset[str]:
     """The times `HH:MM` of `stated_bookings`."""
     return frozenset(clock for _, clock in stated_bookings(earlier))
@@ -399,6 +411,16 @@ def outbound_of(sent: Sequence[Sent]) -> list[Outbound]:
                 Outbound("list", message.body, tuple(c.title for c in message.rows))
             )
     return out
+
+
+def without_greeting(sent: Sequence[Outbound], greeting: str) -> list[Outbound]:
+    """`sent` without the salon's greeting, which code puts on the chat's first message
+    (T313): the checkers judge what she wrote. A first message that held nothing else (a
+    long reply's own follows it) is left out."""
+    if not sent or not sent[0].body.startswith(greeting):
+        return list(sent)
+    own = sent[0].body.removeprefix(greeting).lstrip("\n")
+    return [*([replace(sent[0], body=own)] if own else []), *sent[1:]]
 
 
 @dataclass(frozen=True)
@@ -536,7 +558,13 @@ _REQUEST = re.compile(
 # What she says of a number she already has ("אשתמש במספר שממנו את כותבת") asks nothing.
 _HAS_IT = re.compile(
     rf"(?<![{_HE}])(?:שממנו|שכבר|שאצלי|הרשום|שנשמר)(?![{_HE}])"
+    rf"|(?<![{_HE}])שאת(?:ה|ם|ן)?\s+כותב(?:ת|ים|ות)?\s+ממנו(?![{_HE}])"
     r"|\b(?:already|writing from|you(?:'re| are) using)\b",
+    re.IGNORECASE,
+)
+# ... unless she also offers a different one to write: that asks for a number.
+_ANOTHER_NUMBER = re.compile(
+    rf"(?<![{_HE}])(?:אחר|אחרת|אחרים)(?![{_HE}])|\b(?:another|other|different)\b",
     re.IGNORECASE,
 )
 _ASK_SENTENCE = re.compile(r"[^.!?\n]+[.!?]*")
@@ -547,7 +575,9 @@ def asks_for_phone(value: str) -> bool:
     for sentence in _ASK_SENTENCE.findall(value):
         if len(re.sub(r"\D", "", sentence)) >= 5:
             continue
-        if not _PHONE_WORD.search(sentence) or _HAS_IT.search(sentence):
+        if not _PHONE_WORD.search(sentence):
+            continue
+        if _HAS_IT.search(sentence) and not _ANOTHER_NUMBER.search(sentence):
             continue
         if "?" in sentence or _REQUEST.search(sentence):
             return True
@@ -595,6 +625,10 @@ def judge(
                 "model_calls", f"{model_calls} calls, wanted {expect['model_calls']}"
             )
         )
+    if expect.get("ends_paused") and not (
+        views and views[-1].failure_code == PAUSED and views[-1].reply is None
+    ):
+        found.append(Finding("ends_paused", "the last turn was not a silent record"))
     if "turns" in expect and len(views) != expect["turns"]:
         found.append(Finding("turns", f"{len(views)} turns, wanted {expect['turns']}"))
     if "folded" in expect:
@@ -1113,4 +1147,6 @@ class Play:
         return chat.conversation_id, [with_facts(v, index) for v in turn_views(rows)]
 
     def outbound(self) -> list[Outbound]:
-        return outbound_of(self.port.sent)
+        """What she sent, in her own words (`without_greeting`)."""
+        greeting = shown_text(greeting_of(self.document))
+        return without_greeting(outbound_of(self.port.sent), greeting)
