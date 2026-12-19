@@ -512,11 +512,43 @@ async def test_a_booked_claim_after_a_refused_booking_is_held_back_and_never_sto
     assert turn.reply is not None and turn.reply.outcome == "clarify"
     assert turn.reply.held_back == 1
     correction = str(world.model.requests[-1].messages[-1].content)
+    # T313: the tool was called and refused, so the message tells her to say it was not
+    # booked, not to call it again.
     assert "booked" in correction and "create_booking" in correction
-    assert "explicit yes" in correction
+    assert "did not succeed" in correction and "explicit yes" not in correction
     stored = world.target.sql("select payload::text from public.conversation_events")
     assert not any(lie in row for row in stored)
     assert world.count("bookings") == 0
+
+
+async def test_booking_words_are_held_with_no_booking_and_true_after_one_in_the_chat(
+    world: World,
+) -> None:
+    """T313: "התור שלך נקבע" under `answered` is held while the chat has no booking, and
+    is a true description of the booking made in an earlier turn of the same chat."""
+    conversation = await world.start()
+    said = "התור שלך נקבע ליום שלישי בשעה 10:00."
+    world.model.queue += [
+        scripted_reply(answer(said, outcome="answered", facts=())),
+        scripted_reply(answer("אשמח לקבוע. איזה יום?", outcome="clarify", facts=())),
+    ]
+    held = await world.say(conversation, "מתי התור שלי?")
+    assert held.reply is not None and held.reply.held_back == 1
+    assert "אשמח לקבוע" in str(world.model.requests[-1].messages[-1].content)
+    stored = world.target.sql("select payload::text from public.conversation_events")
+    assert not any(said in row for row in stored)
+
+    await read_back(world, conversation)
+    world.model.queue += [
+        asking(book()),
+        scripted_reply(answer("התור נקבע.", outcome="booked", facts=())),
+    ]
+    await world.say(conversation, YES)
+    before = len(world.model.requests)
+    world.model.queue.append(scripted_reply(answer(said, outcome="answered", facts=())))
+    later = await world.say(conversation, "מתי התור שלי?")
+    assert later.reply is not None and later.reply.held_back == 0
+    assert len(world.model.requests) == before + 1
 
 
 async def test_a_booked_claim_with_no_tool_call_twice_fails_the_turn(

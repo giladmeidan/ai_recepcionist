@@ -242,6 +242,8 @@ async def _ask(
         permissions=granted,
         sink=sink,
         world=Surroundings(document, clock, calendar),
+        booked_before=bool(earlier.bookings)
+        or any(a.tool == "create_booking" for v in context.history for a in v.actions),
     )
     reply, found = build_reply(answer.output, prompt.index)
     reply = reply.model_copy(update={"held_back": answer.held_back})

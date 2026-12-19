@@ -12,18 +12,28 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from aibos_api.modules.llm import InvalidOutput, LLMRequest, ScriptedLLM, scripted_reply
+from aibos_api.modules.llm import (
+    InvalidOutput,
+    LLMRequest,
+    ScriptedLLM,
+    ToolCall,
+    scripted_reply,
+)
+from aibos_api.modules.receptionist import loop
 from aibos_api.modules.receptionist.conversations import BegunTurn
 from aibos_api.modules.receptionist.loop import (
+    MAX_MODEL_CALLS,
     ReplyStreamer,
     UnconfirmedAction,
     converse,
+    correction,
 )
-from aibos_api.modules.receptionist.models import ActionRecord
+from aibos_api.modules.receptionist.models import ActionRecord, TurnOutput
 from aibos_api.modules.receptionist.prompt import build_prompt
 from aibos_api.modules.receptionist.replies import strip_markdown
 from aibos_api.modules.receptionist.turn import failure_code
 from aibos_api.modules.snapshots.document import SnapshotDocument
+from aibos_api.modules.tools import ToolOutcome
 
 pytestmark = pytest.mark.anyio
 
@@ -401,3 +411,340 @@ async def test_the_assistant_message_keeps_the_order_the_model_sent_its_blocks_i
         TextBlock(text="x"),
         think_2,
     )
+
+
+# --- the guard on booking words (T313, the owner's yes 2026-12-19) --------------------
+#
+# A reply whose text says an appointment was or is being made, while no booking backs
+# it, is held back and asked about again with a fixed message; what is true is never
+# held; the turn still ends with a real reply within `MAX_MODEL_CALLS`; and a held text
+# is never streamed. The scripted model and a fake `run_tool_call`: no database, no
+# network. The tool loop with the real tools and database is
+# `tests/integration/test_receptionist_booking.py`.
+
+FUTURE = "בשמחה נקבע לכם תור. באיזו שעה נוח לכם?"
+PAST = "התור שלך נקבע ליום שלישי ב-10:00."
+HONEST = "אשמח לקבוע לכם תור. באיזה יום ובאיזו שעה נוח לכם?"
+READ_BACK = "תספורת אישה ביום שלישי ב-10:00 על שם דנה, לאשר?"
+
+
+def say(text: str, outcome: str = "clarify") -> Any:
+    return scripted_reply(reply_json(text, outcome, ()))
+
+
+def output(text: str, outcome: str = "clarify") -> TurnOutput:
+    return TurnOutput(outcome=outcome, text=text, choices=[], facts=[])  # type: ignore[arg-type]
+
+
+def call(name: str, id: str = "t1") -> ToolCall:
+    return ToolCall(id=id, name=name, input={})
+
+
+def asking(*calls: ToolCall) -> Any:
+    return scripted_reply(tool_calls=calls, stop_reason="tool_use")
+
+
+class Tools:
+    """What `run_tool_call` answers, by tool name and call number."""
+
+    def __init__(self, *results: str) -> None:
+        self.results = list(results)
+        self.called: list[str] = []
+
+    async def __call__(self, scope: Any, turn: Any, call: ToolCall, *_: Any) -> Any:
+        self.called.append(call.name)
+        kind = self.results.pop(0)
+        if kind == "looked":
+            return ToolOutcome(
+                status="succeeded", content='{"slots": []}', is_error=False
+            )
+        if kind == "booked":
+            return ToolOutcome(
+                status="succeeded",
+                content='{"status": "booked"}',
+                is_error=False,
+                outcome="booked",
+            )
+        return ToolOutcome(
+            status="refused",
+            content='{"status": "error", "error": "slot_taken", "hint": "other times"}',
+            is_error=True,
+            error_code="slot_taken",
+        )
+
+
+def prompt() -> Any:
+    return build_prompt(document(), [], "כן, קבעי", now=NOW)
+
+
+async def run(
+    replies: list[Any],
+    *,
+    tools: Tools | None = None,
+    booked_before: bool = False,
+    sink: Heard | None = None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[Any, ScriptedLLM]:
+    fake = ScriptedLLM(replies)
+    monkeypatch.setattr(loop, "run_tool_call", tools or Tools())
+    answer = await converse(
+        no_scope,
+        fake,
+        begun(),
+        prompt(),
+        permissions=frozenset(),
+        sink=sink,
+        booked_before=booked_before,
+    )
+    return answer, fake
+
+
+# --- what is held, and what the fixed message says -----------------------------------
+
+
+@pytest.mark.parametrize("text", [FUTURE, PAST])
+async def test_booking_words_with_no_booking_are_held_and_asked_about_again(
+    text: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    heard = Heard()
+    answer, fake = await run(
+        [say(text), say(HONEST)], sink=heard, monkeypatch=monkeypatch
+    )
+    assert answer.held_back == 1 and answer.output.text == HONEST
+    asked = str(fake.requests[1].messages[-1].content)
+    assert asked.startswith("Our system check.")
+    assert "אשמח לקבוע" in asked and "אקבע" in asked
+    assert "call create_booking now" in asked and "did not succeed" not in asked
+    # Nothing of the held reply was ever streamed; the second one was.
+    assert heard.texts and all("נקבע" not in t for t in heard.texts)
+    assert heard.texts[-1] == HONEST
+
+
+async def test_the_message_is_written_by_code_and_holds_none_of_her_words(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    secret = "דנה כהן 050-1234567"
+    _, fake = await run(
+        [say(f"{secret} {FUTURE}"), say(HONEST)], monkeypatch=monkeypatch
+    )
+    assert secret not in str(fake.requests[1].messages[-1].content)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        READ_BACK,  # g: a plain read-back that asks is never held
+        "המחיר נקבע אחרי בדיקה.",
+        "עוד לא קבעתי תור. אפשר לקבוע ליום שלישי?",
+        "רשמתי את ההודעה שלך והצוות יחזור אליך.",
+        "מתי נקבע לך התור?",
+    ],
+)
+async def test_what_is_true_or_only_asks_is_never_held(
+    text: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    heard = Heard()
+    answer, fake = await run([say(text)], sink=heard, monkeypatch=monkeypatch)
+    assert answer.held_back == 0 and len(fake.requests) == 1
+    assert heard.texts[-1] == text
+
+
+async def test_words_about_a_booking_the_customer_already_has_are_true(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Made earlier in this chat, or in `<earlier_bookings>` (`booked_before`)."""
+    heard = Heard()
+    answer, fake = await run(
+        [say(PAST, "answered")],
+        booked_before=True,
+        sink=heard,
+        monkeypatch=monkeypatch,
+    )
+    assert answer.held_back == 0 and len(fake.requests) == 1
+    assert heard.texts[-1] == PAST
+
+
+async def test_the_words_are_true_once_create_booking_said_booked_in_this_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tools = Tools("looked", "booked")
+    heard = Heard()
+    answer, fake = await run(
+        [
+            asking(call("check_availability")),
+            asking(call("create_booking")),
+            say(PAST, "booked"),
+        ],
+        tools=tools,
+        sink=heard,
+        monkeypatch=monkeypatch,
+    )
+    assert answer.held_back == 0 and len(fake.requests) == 3
+    assert tools.called == ["check_availability", "create_booking"]
+    assert heard.texts[-1] == PAST  # a true claim is streamed
+
+
+# --- the words with no outcome claim, after a refused booking (f) ---------------------
+
+
+async def test_after_a_refused_booking_the_message_says_so_and_the_turn_ends_in_a_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tools = Tools("looked", "refused")
+    plain = "הזמן הזה נתפס. אפשר ליום שלישי ב-11:00?"
+    answer, fake = await run(
+        [
+            asking(call("check_availability")),
+            asking(call("create_booking")),
+            say(FUTURE),  # held
+            say(plain),
+        ],
+        tools=tools,
+        monkeypatch=monkeypatch,
+    )
+    assert answer.output.text == plain and answer.held_back == 1
+    assert len(fake.requests) == 4 == MAX_MODEL_CALLS
+    asked = str(fake.requests[3].messages[-1].content)
+    assert "did not succeed" in asked and "nothing was booked" in asked
+    assert "call create_booking now" not in asked
+    assert "explicit yes" not in asked
+
+
+async def test_a_false_booked_outcome_after_a_refused_booking_is_told_the_same(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tools = Tools("refused")
+    plain = "לא הצלחתי לקבוע. אפשר הודעה?"
+    _, fake = await run(
+        [asking(call("create_booking")), say(PAST, "booked"), say(plain)],
+        tools=tools,
+        monkeypatch=monkeypatch,
+    )
+    asked = str(fake.requests[2].messages[-1].content)
+    assert "create_booking was called in this turn and did not succeed" in asked
+    assert "call create_booking now" not in asked and "explicit yes" not in asked
+
+
+def test_a_tool_that_was_never_called_is_still_asked_for() -> None:
+    asked = correction(output(PAST, "booked"), set())
+    assert asked is not None and "call create_booking now" in asked
+    assert "explicit yes" in asked
+    # The claim part already names the tool: the words are not said a second time.
+    assert "אשמח לקבוע" not in asked
+
+
+def test_the_words_message_keys_on_the_tool_not_on_a_code() -> None:
+    called = correction(output(FUTURE), set(), failed=frozenset({"create_booking"}))
+    never = correction(output(FUTURE), set())
+    assert called is not None and "did not succeed" in called
+    assert never is not None and "did not succeed" not in never
+
+
+# --- after the second bad reply (b) ---------------------------------------------------
+
+
+async def test_a_past_claim_twice_fails_the_turn_and_never_reaches_the_customer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    heard = Heard()
+    with pytest.raises(UnconfirmedAction):
+        await run([say(FUTURE), say(PAST)], sink=heard, monkeypatch=monkeypatch)
+    # Only what came before the verb was on the page ("התור שלך"); the `failed` event
+    # replaces it.
+    assert all("נקבע" not in t for t in heard.texts)
+
+
+async def test_an_ambiguous_future_form_twice_goes_out_rather_than_fail_the_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    heard = Heard()
+    answer, fake = await run(
+        [say(FUTURE), say(FUTURE)], sink=heard, monkeypatch=monkeypatch
+    )
+    assert len(fake.requests) == 2 and answer.held_back == 1
+    assert answer.output.text == FUTURE
+    # Withheld from the stream whole: the page shows it from the `done` event only.
+    assert heard.texts == []
+
+
+async def test_a_past_claim_on_the_last_call_has_no_call_left_and_fails() -> None:
+    fake = ScriptedLLM([say(PAST)])
+    with pytest.raises(UnconfirmedAction):
+        # One call only: the guard cannot ask again.
+        await _converse_with_calls_left(fake, 1)
+
+
+async def _converse_with_calls_left(fake: ScriptedLLM, calls: int) -> Any:
+    original = loop.MAX_MODEL_CALLS
+    loop.MAX_MODEL_CALLS = calls
+    try:
+        return await converse(
+            no_scope, fake, begun(), prompt(), permissions=frozenset()
+        )
+    finally:
+        loop.MAX_MODEL_CALLS = original
+
+
+async def test_an_empty_text_after_a_words_correction_is_still_invalid_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(InvalidOutput):
+        await run([say(PAST), say("")], monkeypatch=monkeypatch)
+
+
+# --- MAX_MODEL_CALLS (d) --------------------------------------------------------------
+
+
+async def test_a_normal_booking_turn_and_one_held_reply_fit_the_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A look, the booking, the reply are three calls; one held reply is the fourth. The
+    held reply may come before the tools or after them."""
+    tools = Tools("looked", "booked")
+    answer, fake = await run(
+        [
+            say(FUTURE),  # held: the customer's yes was already there
+            asking(call("check_availability")),
+            asking(call("create_booking")),
+            say(PAST, "booked"),
+        ],
+        tools=tools,
+        monkeypatch=monkeypatch,
+    )
+    assert len(fake.requests) == MAX_MODEL_CALLS == 4
+    assert answer.output.outcome == "booked" and answer.held_back == 1
+
+
+# --- the stream (c) -------------------------------------------------------------------
+
+
+async def test_the_stream_withholds_a_claim_and_what_came_before_it_is_no_claim() -> (
+    None
+):
+    heard = Heard()
+    await feed(ReplyStreamer(heard, set()), reply_json(FUTURE, "clarify", ()), 3)
+    assert all("נקבע" not in t for t in heard.texts)
+    assert not heard.texts or "בשמחה" in heard.texts[-1]
+
+
+async def test_the_stream_sends_the_same_text_once_a_booking_backs_it() -> None:
+    for streamer_args in ((set(), True), ({"booked"}, False)):
+        heard = Heard()
+        streamer = ReplyStreamer(heard, *streamer_args)
+        await feed(streamer, reply_json(PAST, "answered", ()), 3)
+        assert heard.texts[-1] == PAST
+
+
+async def test_the_stream_waits_on_a_verb_and_then_sends_a_true_text() -> None:
+    heard = Heard()
+    text = "רשמתי את ההודעה שלך והצוות יחזור אליך."
+    await feed(
+        ReplyStreamer(heard, {"message_taken"}),
+        reply_json(text, "message_taken", ()),
+        3,
+    )
+    assert heard.texts[-1] == text
+    heard = Heard()
+    price = "המחיר נקבע אחרי בדיקה מקצועית של השיער."
+    await feed(ReplyStreamer(heard, set()), reply_json(price, "answered", ()), 3)
+    assert heard.texts[-1] == price

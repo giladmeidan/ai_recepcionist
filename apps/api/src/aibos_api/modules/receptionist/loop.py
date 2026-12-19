@@ -24,33 +24,50 @@ if it still claims, or the calls are used up, the turn fails `unconfirmed_action
 text still empty fails `model_invalid_output`. One correction per turn, whichever
 problem came first. The held text is never stored or sent. A customer who asks a turn
 later "was my message taken?" gets `answered`, from the `<completed_actions>` record of
-the earlier turn. Prose that is false under `answered` cannot be caught here (T108
-measures it).
+the earlier turn.
 
-STREAMING (step 3). With a `TurnSink` the model is asked through `port.stream`, and the
-text of the reply goes out as `partial` events while it is written, under rules that
-keep the stream no more than the stored reply may say (`ReplyStreamer`): the reply is
-JSON that starts with `outcome`, so nothing is sent before the outcome is fully read; a
-reply whose outcome claims an action that no tool of this turn confirmed is held back
-WHOLE, not even in part; and what is sent is cleaned as the stored reply is (Markdown
-stripped, length cut). Text from a call that then turns out to ask for a tool, or that
-fails, has been seen by the page; the next `partial`, `done` or `failed` replaces it
-(`events.py`). An `action` event goes out right after `run_tool_call` returned, so after
-its commit.
+NO BOOKING WORDS WITHOUT A BOOKING (T313, the owner's yes 2026-12-19). Prose that says
+an appointment was or is being made ("נקבע", "קבעתי", "רשמתי": `booking_words`) under
+ANY outcome is held back and asked about again, the same one correction, unless a
+booking backs it: `create_booking` said booked in this turn, or the customer already
+has one (`booked_before`: made earlier in this chat, or listed in
+`<earlier_bookings>`). The fixed message tells her to write "אשמח לקבוע" / "אקבע", or
+to call the tool when the customer already said yes; when `create_booking` was called
+this turn and did not succeed it tells her to say so plainly instead (the same for a
+false outcome: it keys on the tool having been called and not having succeeded, never
+on a code). If the second reply still has the words, a `past` claim ("התור נקבע",
+"קבעתי לך") fails the turn `unconfirmed_action` and is never sent; a `future` one
+("בשמחה נקבע לכם תור": "we will set") goes out, since a failed turn is worse than an
+ambiguous word, and is logged. A held text is never streamed whole: the streamer
+withholds the reply (`ReplyStreamer`), and what it sent before the words came is
+replaced by the next `partial`, `done` or `failed`. A normal booking turn is at most
+three calls (a look at the calendar, `create_booking`, the reply), so one held reply
+still fits `MAX_MODEL_CALLS`.
+
+STREAMING (step 3). With a `TurnSink` the model is asked through `port.stream`, and
+the text of the reply goes out as `partial` events while it is written, under rules
+that keep the stream no more than the stored reply may say (`ReplyStreamer`): the
+reply is JSON that starts with `outcome`, so nothing is sent before the outcome is
+fully read; a reply whose outcome claims an action that no tool of this turn confirmed
+is held back WHOLE, not even in part; and what is sent is cleaned as the stored reply
+is (Markdown stripped, length cut). Text from a call that then turns out to ask for a
+tool, or that fails, has been seen by the page; the next `partial`, `done` or `failed`
+replaces it (`events.py`). An `action` event goes out right after `run_tool_call`
+returned, so after its commit.
 
 THE CALENDAR TOOLS (T301). `check_availability` and `create_booking` reach a calendar,
 so they do not run inside one transaction around the call (ADR-030): `run_tool_call`
 hands them to `tools.execute_calendar_tool`, which opens the short transactions
 itself. In each of them `enter` takes the conversation's lock and checks the turn is
-still open, and in the one that wrote the booking `leave` writes the `action` event. No
-connection and no lock is held while the calendar answers. The turn's document, clock
-and calendar are in the tool's context; code decides "now", never the model.
+still open, and in the one that wrote the booking `leave` writes the `action` event.
+No connection and no lock is held while the calendar answers. The turn's document,
+clock and calendar are in the tool's context; code decides "now", never the model.
 
 A RETURNING CUSTOMER'S BOOKING (T324, ADR-037 decisions 3 and 5). Right before a
-`create_booking` in a chat whose contact has an upcoming booking from another chat, the
-first transaction also reads those bookings, the calendar is asked again for them (no
-transaction open; `earlier.py` keeps the result with the chat), and the tool's context
-carries them with the text of every earlier reply of hers: the tool refuses
+`create_booking` in a chat whose contact has an upcoming booking from another chat,
+the first transaction also reads those bookings, the calendar is asked again for them
+(no transaction open; `earlier.py` keeps the result with the chat), and the tool's
+context carries them with the text of every earlier reply of hers: the tool refuses
 `existing_booking` while none of those replies named one.
 """
 
@@ -74,6 +91,11 @@ from aibos_api.modules.llm import (
     ToolCall,
     ToolResultBlock,
     ToolUseBlock,
+)
+from aibos_api.modules.receptionist.booking_words import (
+    BookingClaim,
+    booking_claim,
+    may_become_claim,
 )
 from aibos_api.modules.receptionist.conversations import (
     BegunTurn,
@@ -136,6 +158,29 @@ CORRECTION_CLAIM = (
     "worked. {need}Otherwise use another outcome and do not say or suggest that it was "
     "done. "
 )
+# The same, when that tool WAS called in this turn and did not succeed (it was refused
+# or it failed, whatever the code): calling it again is not what she should do first.
+CORRECTION_CLAIM_REFUSED = (
+    "Your reply used the outcome {outcome}, but {tool} was called in this turn and did "
+    "not succeed, so nothing was done. Tell the customer plainly that it was not done, "
+    "and follow the hint in the tool's result or ask the customer what they want to "
+    "do. Use another outcome and do not say or suggest that it was done. "
+)
+# Her text says an appointment was or is being made and nothing backs it
+# (`booking_words`).
+CORRECTION_WORDS = (
+    'Your reply says an appointment was or is being made (words like "נקבע", "קבעתי", '
+    '"רשמתי"), but no booking exists: create_booking has not said booked in this turn. '
+    'Do not use those words before it does. To offer, write "אשמח לקבוע" or "אקבע". If '
+    "the customer already said yes to the service, the day, the time, the name and the "
+    "phone, call create_booking now as your whole answer at this step. "
+)
+CORRECTION_WORDS_REFUSED = (
+    "Your reply says an appointment was or is being made, but create_booking was "
+    "called in this turn and did not succeed, so nothing was booked. Tell the customer "
+    "plainly that it was not booked, and follow the hint in the tool's result or ask "
+    'the customer what they want to do. Do not use "נקבע", "קבעתי" or "רשמתי". '
+)
 CORRECTION_NEED_NAME_AND_PHONE = (
     "It needs the customer's name and phone: if you do not have them, do not call it, "
     "ask for what is missing. "
@@ -179,8 +224,14 @@ class ReplyStreamer:
     Nothing goes out until `outcome` is a complete word of the six (none is the start
     of another, so a complete one cannot grow into a different one). An outcome that
     claims an action nobody confirmed (`confirmed` is the set of this turn's results)
-    stops this call's text for good. What goes out is the stored reply's own cleaning
-    of the text so far (`shown_text`), and only when it changed.
+    stops this call's text for good. So does a text that says an appointment was or is
+    being made (`booking_words`) while no booking backs it (`backed`: the customer has
+    one; or `create_booking` was confirmed in this turn) is withheld while it is written
+    and, once whole, for good: only the `done` or `failed` of the turn, or the next
+    call's text, can show anything. While the text so far ends within three words of one
+    of those verbs, or in the start of one, it waits (the next words may make it a
+    claim). What goes out is the stored reply's own cleaning of the text so
+    far (`shown_text`), and only when it changed.
 
     THE WORK IS BOUNDED (review S2, C10). The text is cut before it is cleaned; it is
     cleaned again only when it grew by a twentieth (or when the next field began, so the
@@ -188,9 +239,12 @@ class ReplyStreamer:
     its length, not its square; and once the text passes the bound nothing more is read.
     The `done` event carries the final text anyway."""
 
-    def __init__(self, sink: TurnSink, confirmed: set[str]) -> None:
+    def __init__(
+        self, sink: TurnSink, confirmed: set[str], backed: bool = False
+    ) -> None:
         self._sink = sink
         self._confirmed = confirmed
+        self._backed = backed
         self._raw = ""
         self._sent = ""
         self._seen = 0  # the length of the text at the last cleaning
@@ -225,6 +279,13 @@ class ReplyStreamer:
             return
         self._seen = len(text)
         shown = shown_text(text)
+        if not (self._backed or "booked" in self._confirmed):
+            claim = booking_claim(shown) is not None
+            if claim or (not whole and may_become_claim(shown)):
+                # The words so far may still change (a "?" can end the clause): only
+                # a text that is whole is held for good.
+                self._held = whole
+                return
         if over:
             self._finished = True  # the text is cut here for good
         if shown and shown != self._sent:
@@ -251,24 +312,67 @@ class TooManySteps(Exception):
 
 
 class UnconfirmedAction(Exception):
-    """The model claimed an action no tool confirmed in this turn, twice."""
+    """The model claimed an action, or a made booking in its words, that nothing of this
+    turn confirmed, twice (or once with no call left to ask again)."""
 
 
-def correction(output: TurnOutput, confirmed: set[str]) -> str | None:
+_OUTCOME_OF_TOOL = {tool: outcome for outcome, tool in TOOL_OF_OUTCOME.items()}
+
+
+def unbacked_words(
+    output: TurnOutput, confirmed: set[str], backed: bool
+) -> BookingClaim | None:
+    """The claim of a made booking in her text, when no booking backs it."""
+    if backed or "booked" in confirmed:
+        return None
+    return booking_claim(shown_text(output.text))
+
+
+def failed_tools(tried: set[str], confirmed: set[str]) -> frozenset[str]:
+    """The tools that ran in this turn and did not succeed (no outcome of theirs)."""
+    return frozenset(
+        t
+        for t in tried
+        if t in _OUTCOME_OF_TOOL and _OUTCOME_OF_TOOL[t] not in confirmed
+    )
+
+
+def correction(
+    output: TurnOutput,
+    confirmed: set[str],
+    *,
+    backed: bool = False,
+    failed: frozenset[str] = frozenset(),
+) -> str | None:
     """What is wrong with a well-formed answer, as the fixed message that asks for it
-    again, or None when it is usable. Two things are wrong: it claims an action no tool
-    of this turn confirmed, or its text is empty once cleaned (nothing to show; the
-    verifier's F1 was `handed_off` with no text and no call)."""
+    again, or None when it is usable. Three things are wrong: it claims an action no
+    tool
+    of this turn confirmed, its text says an appointment was or is being made while no
+    booking backs it (`unbacked_words`), or its text is empty once cleaned (nothing to
+    show; the verifier's F1 was `handed_off` with no text and no call). `failed` are the
+    tools that ran in this turn and did not succeed: the message then tells her to say
+    so, not to call the tool again."""
     parts: list[str] = []
+    claimed_booked = False
     if output.outcome in ACTION_OUTCOMES and output.outcome not in confirmed:
         tool = TOOL_OF_OUTCOME[output.outcome]
-        need = {
-            "take_message": CORRECTION_NEED_NAME_AND_PHONE,
-            "capture_lead": CORRECTION_NEED_NAME_AND_PHONE,
-            "create_booking": CORRECTION_NEED_NAME_AND_PHONE + CORRECTION_NEED_YES,
-        }.get(tool, "")
+        claimed_booked = output.outcome == "booked"
+        if tool in failed:
+            parts.append(
+                CORRECTION_CLAIM_REFUSED.format(outcome=output.outcome, tool=tool)
+            )
+        else:
+            need = {
+                "take_message": CORRECTION_NEED_NAME_AND_PHONE,
+                "capture_lead": CORRECTION_NEED_NAME_AND_PHONE,
+                "create_booking": CORRECTION_NEED_NAME_AND_PHONE + CORRECTION_NEED_YES,
+            }.get(tool, "")
+            parts.append(
+                CORRECTION_CLAIM.format(outcome=output.outcome, tool=tool, need=need)
+            )
+    if not claimed_booked and unbacked_words(output, confirmed, backed) is not None:
         parts.append(
-            CORRECTION_CLAIM.format(outcome=output.outcome, tool=tool, need=need)
+            CORRECTION_WORDS_REFUSED if "create_booking" in failed else CORRECTION_WORDS
         )
     if not shown_text(output.text):
         parts.append(CORRECTION_EMPTY)
@@ -477,8 +581,10 @@ async def _run_tools(
     confirmed: set[str],
     sink: TurnSink | None = None,
     world: Surroundings | None = None,
+    tried: set[str] | None = None,
 ) -> Message:
     results: list[ToolResultBlock] = []
+    tried = set() if tried is None else tried
     for position, call in enumerate(calls):
         if position >= MAX_TOOL_CALLS_PER_REPLY:
             results.append(
@@ -487,6 +593,7 @@ async def _run_tools(
                 )
             )
             continue
+        tried.add(call.name)
         try:
             outcome = await run_tool_call(scope, turn, call, permissions, world)
         except TurnClosed:
@@ -530,11 +637,15 @@ async def converse(
     permissions: frozenset[str],
     sink: TurnSink | None = None,
     world: Surroundings | None = None,
+    booked_before: bool = False,
 ) -> Answer:
     """Ask the model, run its tools, and return the verified answer of this turn. With a
-    `sink` the model is streamed and the sink hears the text and the actions."""
+    `sink` the model is streamed and the sink hears the text and the actions.
+    `booked_before`: the customer already has a booking (made earlier in this chat, or
+    listed in `<earlier_bookings>`), so words about one are true."""
     messages = list(prompt.messages)
     confirmed: set[str] = set()
+    tried: set[str] = set()
     held_back = False  # a false claim is asked about once
     for number in range(1, MAX_MODEL_CALLS + 1):
         last = number == MAX_MODEL_CALLS
@@ -555,7 +666,9 @@ async def converse(
         response = await (
             port.complete(request)
             if sink is None
-            else port.stream(request, ReplyStreamer(sink, confirmed).on_text)
+            else port.stream(
+                request, ReplyStreamer(sink, confirmed, booked_before).on_text
+            )
         )
         if response.tool_calls:
             if last:
@@ -570,13 +683,19 @@ async def converse(
                     confirmed,
                     sink,
                     world,
+                    tried,
                 )
             )
             continue
         output = response.parsed
         if not isinstance(output, TurnOutput):
             raise InvalidOutput("the model returned no structured answer")
-        asked_again = correction(output, confirmed)
+        asked_again = correction(
+            output,
+            confirmed,
+            backed=booked_before,
+            failed=failed_tools(tried, confirmed),
+        )
         if asked_again is None:
             return Answer(output, held_back=int(held_back))
         if last or held_back:
@@ -584,7 +703,25 @@ async def converse(
             # a false claim keeps its own code; an empty text is an invalid output.
             if output.outcome in ACTION_OUTCOMES and output.outcome not in confirmed:
                 raise UnconfirmedAction
-            raise InvalidOutput("the model returned no text for the customer")
+            if not shown_text(output.text):
+                raise InvalidOutput("the model returned no text for the customer")
+            # Only booking words are left. A past claim never reaches the customer; the
+            # ambiguous future form ("נקבע לכם תור") is let through, a failed turn being
+            # worse than that word.
+            claim = unbacked_words(output, confirmed, booked_before)
+            if claim is None or claim.kind == "past":
+                raise UnconfirmedAction
+            _log.warning(
+                "booking words kept after one correction",
+                extra={
+                    "fields": {
+                        "business_id": str(turn.business_id),
+                        "conversation_id": str(turn.conversation_id),
+                        "turn": turn.turn,
+                    }
+                },
+            )
+            return Answer(output, held_back=int(held_back))
         held_back = True
         messages.append(_assistant(response, with_tools=False))
         messages.append(Message(role="user", content=asked_again))
@@ -598,6 +735,8 @@ __all__ = [
     "CORRECTION_END",
     "CORRECTION_NEED_NAME_AND_PHONE",
     "CORRECTION_START",
+    "CORRECTION_WORDS",
+    "CORRECTION_WORDS_REFUSED",
     "MAX_MODEL_CALLS",
     "MAX_OUTPUT_TOKENS",
     "PURPOSE",
