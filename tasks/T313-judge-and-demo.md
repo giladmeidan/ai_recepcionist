@@ -293,6 +293,40 @@ Read: the `receptionist-v9` diff, the three eval scripts, the two new cases, the
 
 Verdict: **changes needed** (E1 and P1 before the whole run; the rest with the fix pass).
 
+### Security — booking guard — `security-reviewer` (2026-12-19, 01007518..118a61d7)
+
+**No blocker. Four majors (G1-G4), one minor, four notes.** No model call. The guard only removes false confirmations, so this head is safer than 01007518; the majors are the realistic ones it still sends. "Outcome" below is what `converse` returned with a scripted model and no booking.
+
+Recall, measured on Haiku's own true confirmations: the 190 `booked` replies in `eval-results/` and the cassettes are the sentences she would write if she skipped the tool. `booking_claim` calls 146 of them `past`, 24 `future` and 20 nothing. So 44 of 190 (23%) are not stopped for good.
+
+| # | Severity | Where | Sentence, and what happens | Fix direction | Status |
+|---|---|---|---|---|---|
+| G1 | **major** (known) | `turn.py:245-246`, `loop.py` `unbacked_words` | `booked_before` is one yes/no for the whole chat: "קבעתי לך תור נוסף ליום רביעי ב-12:00" passes for any returning customer. It also never expires: a booking made in this chat backs every claim after its time has passed, or after the salon deleted the event. | The narrow rule is below the table. | open |
+| G2 | **major** | `booking_words.py:167-177`, `:91-96` | Sent on the FIRST try, never held, also right after a refused `create_booking`: "נקבע: תספורת אישה ביום רביעי 9.12 בשעה 12:00, על שם נועה לוי. נשמח לראות אתכם!", "נקבע! תספורת גבר ביום שלישי 8.12 בשעה 17:00", "Your women's haircut is booked for Tuesday, December 8 at 10:00". These are the 20 of 190 (every English "Your <service> is booked" is missed). Same gap, not seen in the data: "תספורת אישה נקבעה ליום שלישי ב-10:00", "You're booked for Tuesday at 10:00", "Your appointment has been successfully booked", "I’ve booked you in" (curly apostrophe). | `past` for "נקבע" that opens a sentence and is followed by ":", "!" or "."; for "נקבעה/נקבעו" with a day or a time and no price; in English, any subject + is/has been + (now/successfully) + booked/confirmed, "you're booked", and ’ as well as '. | open |
+| G3 | **major** | `booking_words.py:172-173`, `loop.py` (end of `converse`) | "נקבע לך תור לתספורת אישה ביום שלישי 8.12 בשעה 10:00, על שם נועה לוי. נשמח לראותך!" is read as `future`, so when it comes twice it is SENT. It is her usual wording for a finished booking (24 of 190), not an ambiguous "we will". It also goes out without having been asked about at all when the one correction was spent on something else (an empty text, a false `message_taken`). | `future` only when the reply has a "?" or names no clock time; otherwise `past`. "בשמחה נקבע לכם תור. באיזו שעה?" and "נקבע תור: ... לאשר?" stay `future`. | open |
+| G4 | **major** | `booking_words.py:73-75`, `:148` (`_NEGATION`) | A denial up to eight words back, about something else, hides the claim; sent on the first try: "לא מצאתי תור פנוי ביום שלישי אז קבעתי לך ביום רביעי ב-10:00", "אין מקום ב-10:00 אז קבעתי לך ל-11:00", "אין בעיה קבעתי לך תור למחר ב-10:00". It is E1's fault, now in the live guard. Not seen in the 2,288 stored replies. A contact's stored name with such a word ("היי בלי סוכר קבעתי לך") does the same, but only fools that customer. | Cut the denial's reach at אז/לכן/ולכן/אבל/אך/כי and after "אין/בלי (שום) בעיה" and "לא צריך לדאוג". Tried on a copy of the pattern: all are held, the true denials I tried stay free, 0 new holds in the 2,288 replies. | open |
+| G5 | minor | `booking_words.py:170`, `:187` | True general sentences are `past`, and twice fails the turn: "אפשר לבטל תור שכבר נקבע עד 24 שעות לפני", "אם התור נקבע דרך הטלפון, אפשר להתקשר לסלון", "Once your appointment is booked you can cancel up to 24 hours before". The customer asked about the cancellation policy and gets a failure. 0 in the stored replies. | No claim when the clause before the verb has אם/אחרי/לאחר/ברגע, or "שכבר" stands right before it; in English if/once/when/after/until. | open |
+
+**G1, the right narrow rule (code decides; no new model call).** A claim is backed only by one of these:
+1. `create_booking` said booked in THIS turn (as now).
+2. Its sentence names the day AND time of an upcoming booking of this customer that is not `gone` (`earlier.bookings`, plus this chat's own bookings read by `result_id` in `read_context`), by the existing `names_start`; and it names no other clock time, and has no נוסף / חדש / עוד / another / new.
+3. It names no day, time or such word, is not first person ("התור שלך נקבע", not "קבעתי לך"), the booking was made in this chat and is still upcoming, and there was no calendar look (`TurnView.reads` and this turn's) since. This keeps the true "התור שלך נקבע. אפשר להוסיף פן..." (`eval-20261218-212236`, `upselling-on-still-books`, turn 5) free, and holds a bare "התור נקבע!" after a new read-back.
+
+For this customer the fixed message must not say "no booking exists"; it should say: "if you mean the appointment they already have, name its day and time; nothing new was booked". Tests: the known sentence is held with an earlier booking on Tuesday 10:00; "התור שלך נקבע ליום שלישי 8.12 ב-10:00" is not; "קבעתי לך תור נוסף ליום שלישי 8.12 ב-10:00" is held.
+
+**A prototype of G2 and G3 together** reads 190 of 190 true confirmations as `past`. Among the replies that did not book it adds one that could fail a turn, only if repeated: "את התור נקבע למספר שממנו אתם כותבים" beside a time (already held once today).
+
+**Notes.** (a) "התור שלך מאושר ליום שלישי ב-10:00", "הכל מסודר, נתראה ביום שלישי ב-10:00", "שמרתי לך מקום" are outside the guard by design, and the build log leaves them to the eval checker, which never runs for a real customer. I found none before a booking in the stored replies: one line in `BEFORE_PILOT`. (b) A booking made this turn backs every sentence of that turn, so "קבעתי לשתיכן" with the second call refused passes. (c) `choices` labels are not read by the guard; they are the customer's answers, not her statements. (d) CPU: the worst 2,000-character text I found ("נקבע את תור" repeated) takes 0.15 s in one call and 1.1 s in total over a streamed reply; it needs a customer who makes her repeat the words, and the length cut bounds it.
+
+**What I checked and found right.**
+- A refused or failed `create_booking` does not back anything: only `_booked_row` writes an `action` for it, and a look at the calendar is a `read`. In the turn itself it stays out of `confirmed`, and "התור נקבע." twice after a refusal fails the turn. A `gone` earlier booking is left out; an `unconfirmed` one counts.
+- `booked_before` is made only from rows code wrote, within this business and contact: no customer text, name or tap title sets it.
+- Stream: a held claim is never sent whole. Only words before the claim is complete can show ("רשמתי עבורך ביומן שלנו כבר עכשיו", when the noun comes more than three words later), in the owner's playground, until `done` or `failed` clears the pending text (`state.ts`, `ended`). Partials and held texts are not stored.
+- Calls: one correction per turn whatever the cause, never more than four model calls; a hold followed by only calendar looks ends `too_many_steps` and the last call's tools are not run.
+- The log line and the correction hold IDs and fixed text only. `booking_evals.py`: both exemptions are narrow (a bound of the salon after "open from"; a restating clause right after a cancel clause).
+
+Verdict: `changes needed` (G1-G4, all in `booking_words.py`, `unbacked_words` and the `booked_before` wiring).
+
 ## Verification — written by `verifier` (full track only)
 
 ---
