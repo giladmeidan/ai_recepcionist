@@ -118,36 +118,35 @@ T043 merged (then one `git merge origin/main`).
 
 ## Build log — written by `builder`
 
-**Steps 1 to 3 of 4 built (2026-12-18/20). Step 4 (settings, worker tick, ADRs, runbook) is NOT built.**
-- Step 1: `CalendarPort.delete_event(id) -> bool` (Google adapter `DELETE .../events/{id}?sendUpdates=none`; 404/410 False; bad id
-  refused before a call), `FakeCalendar`, `FollowingCalendar`, `FakeGoogle` (a deleted event stays `cancelled`). Read from Google's docs.
+**All 4 steps built (2026-12-18/20). Steps 3 and 4 are UNPROVEN until CI: nothing ran against a database (the shared stack was off limits).**
+- Step 1: `CalendarPort.delete_event(id) -> bool` (Google `DELETE .../events/{id}?sendUpdates=none`; 404/410 False; bad id refused
+  before a call), `FakeCalendar`, `FollowingCalendar`, `FakeGoogle` (a deleted event stays `cancelled`). Read from Google's docs.
 - Step 2: `tools/claims.py`: `reconcile_business` over the `ClaimStore` seam; the four conditions, the second look, one failed
   calendar call ends the run, `ReconcilePolicy` bounds, every call bounded by `CALENDAR_CALL_SECONDS`, the lease margin before a delete.
-- Step 3: `20261219100000_booking_claims_sweep.sql` (job DELETE policy + grant, `created_at` index, `private.calendar_claims_due`,
-  worker login only); `tools/claims_store.py` (`SqlClaimStore` on the job principal, one short side transaction per call);
-  audit action `calendar_event.removed` / target `booking_claim`; self-check, job-role, worker-login and job-isolation pins;
-  `tests/integration/test_google_reconcile.py` (38 tests). `claims_store.py` is a file beyond the brief's list (the store).
-- Clocks: no clock of this process is compared with the database's. Ages (grace, keep age) are cut in SQL with `now()`; the lease is
-  the database's remaining interval (RETURNING `lease_ends_at - clock_timestamp()`), counted from a monotonic reading taken BEFORE
-  the insert (an error only shortens it); `Held.lease_until` is a monotonic instant; the reconciler compares `monotonic()`.
-- Starvation: `calendar_claims_due` is oldest-claim-first with `limit max`; a business whose claims cannot be worked (no connected
-  Google) is due only past the keep age, so it cannot sit at the head of the list tick after tick.
-- Decisions: only an exclusion violation of `booking_claims_no_overlap` (`23P01` AND that constraint) means refused; any other
-  DB error raises. `finish` deletes the claims and writes the audit in one transaction (payload `reason: orphan`, `provider: google`).
-- **Deviations from the brief:** (1) `calendar_claims_due(min_age_seconds, keep_age_seconds, max)` has THREE bounded arguments, not
-  two: the keep age is a third (AC 10 says two). (2) AC 7 says the reconciler's claim is "released or deleted": once `delete_event`
-  has been CALLED it is neither released on error nor on cancellation (coordinator's finding): a delete that timed out may still be
-  executed, and a same-key retry that took the slot would book on the event and then lose it. The claim keeps its lease (<= 60 s) and
-  the sweep takes it after the grace. Residual: a delete Google runs later than that lease. A failed `get_event` still releases.
-- Residuals, stated: a delete that happened but timed out leaves no audit event (the next run reads a cancelled event and cannot tell
-  it from one that never existed; the calendar is clean). Two reconcilers for one business at once are NOT excluded by the table
-  (`reconcile:<key>` rows share a key); step 4's queueing lock `calendar-reconcile` must exclude them.
-- **UNPROVEN until CI: all SQL** (the migration, the store's statements, the due function, grants, RLS) and every integration and
-  isolation test; the shared stack was off limits, nothing ran against a database. Only unit tests, ruff, mypy, lint-imports ran.
-- Commands: `ruff check` and `ruff format --check` clean; `mypy` (Makefile paths, and `tests/integration tests/tenant-isolation`)
-  clean; `lint-imports` 26 kept, 0 broken; `pytest apps/api/tests` 5465 passed, 1 skipped; `pytest tests/test_calendar_claims.py tests/test_calendar_claims_store.py tests/test_audit.py`
-  108 passed (before the delete-fate fix; 54 in `test_calendar_claims.py` after); `pytest --collect-only` collects the integration and
-  isolation files. `make lint`'s eslint step cannot run (no `node_modules`). No `make verify`, `integration`, `tenant-isolation`.
+- Step 3: migration `20261219100000_booking_claims_sweep.sql` (job DELETE policy + grant, `created_at` index,
+  `private.calendar_claims_due`, worker login only); `tools/claims_store.py` (`SqlClaimStore`, one short side transaction per call);
+  audit `calendar_event.removed` / `booking_claim`; self-check and isolation pins; `tests/integration/test_google_reconcile.py`.
+- Step 4: six bounded settings + `.env.example` (tick 300, grace 600 >= 120, claims/run 20, businesses/tick 100, keep 30 days >= 16,
+  delete margin 30 s in 15..45, all inside `ReconcilePolicy` and the SQL's bounds; tests pin it); `workers/calendar_reconcile.py`
+  (job on side transactions only, log line with the business id, counts and the stop code); `worker.py`: its own tick loop, serving
+  only; `claims_store.calendar_due_businesses`; ADR-030 and ADR-034 notes, runbook, overview, job-queue line, stale comments.
+- Clocks: no clock of this process is compared with the database's: ages are cut in SQL with `now()`; the lease is the database's
+  remaining interval counted from a monotonic reading taken BEFORE the insert (an error only shortens it).
+- **Locks, read in the code:** the queueing lock is scoped BY BUSINESS in `aibos_enqueue_v2` (one `todo` job per business and name), so
+  the one name `calendar-reconcile` queues every due business; a RUNNING job does not hold it. There is NO per-business `lock`
+  (the adapter registers none; `core/jobs` is forbidden): runs of one business are apart only by `WORKER_CONCURRENCY = 1`. Two worker
+  processes could overlap; safety rests on the claim lease, the worst effect is one duplicate audit event. A transaction advisory lock
+  would hold a transaction during calendar calls (AC 9). No job timeout exists; `max_attempts = 1` (the tick is the retry).
+- Starvation: `calendar_claims_due` is oldest-first with `limit max`; a business with no connected Google is due only past the keep age.
+- **Deviations:** (1) `calendar_claims_due` has THREE bounded arguments (the keep age), AC 10 says two. (2) Once `delete_event` was
+  CALLED the reconciler's claim is neither released on error nor on cancel (AC 7): its lease (<= 60 s) runs out, the sweep takes it.
+  (3) The per-business `lock` of the brief does not exist (above). (4) `claims_store.py`, `worker.py` edits beyond the list; four
+  existing worker tests changed (handler table, a stub's return value). Left to the orchestrator: BEFORE_PILOT rows (T301 orphans; item 2).
+- Residuals: a delete that happened but timed out leaves no audit event; a delete Google runs later than the lease; the calendar
+  lookup refreshes a Google token once per due business per tick. `make start` needs no change: AC 14 uses `.env` (runbook).
+- Commands: `ruff check`/`format --check` clean; `mypy` (Makefile paths, `tests/integration`, `tests/tenant-isolation`) clean;
+  `lint-imports` 26 kept, 0 broken; `pytest apps/api/tests` 5473 passed, 1 skipped; `pytest apps/workers/tests` 259 passed;
+  `--collect-only tests/integration tests/tenant-isolation` 5649 collected. Not run: `make verify`, `integration`, `tenant-isolation`.
 
 ---
 

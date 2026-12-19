@@ -240,7 +240,8 @@ later table grants more.
   needs no membership (`core/jobs/user.py`). `WORKER_DATABASE_URL` is written by `make up` once; the worker, the
   webhook listener and the demo scripts (`billing_*`, `demo_salon`, the eval runner) use it for the job scope and the
   lookups that run before a business is chosen (`billing_due_businesses`, `billing_collect_due`,
-  `channel_connection_for_webhook`, `platform_llm_spend`). A job reads the sealed WhatsApp token only through
+  `calendar_claims_due` (T331: the calendar reconciler's tick, ids only), `channel_connection_for_webhook`,
+  `platform_llm_spend`). A job reads the sealed WhatsApp token only through
   `private.job_channel_token` (ADR-044 D7); a new secret read for jobs takes that shape, never a SELECT policy.
   To see it work: `pg_stat_activity` shows the worker's connections as `usename = 'aibos_worker'`.
 - **Residuals** (ADR-020 Decision 6, accepted again by the owner on 2026-12-18, ADR-044 D6): code on the
