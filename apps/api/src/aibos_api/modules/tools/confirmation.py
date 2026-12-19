@@ -61,7 +61,10 @@ if TYPE_CHECKING:
 
 __all__ = [
     "MIN_PREFIXED_WORD",
+    "NEUTRAL_WORDS",
     "PHONE_TAIL_DIGITS",
+    "WEAK_YES_WORDS",
+    "YES_EMOJI",
     "YES_WORDS",
     "missing_parts",
     "named_times",
@@ -388,9 +391,10 @@ _BARE_HOUR_WORD = re.compile(_fin(r"(?<![א-ת])[ובלכ]{0,2}" + _HOUR))
 _RUN = re.compile(r"[0-9][0-9 ()+.\-]*")
 
 
-def _loose_hours(norm: str, hour: int) -> set[tuple[int, int]]:
+def _loose_hours(norm: str, hour: int) -> tuple[set[tuple[int, int]], str]:
     """Every hour a customer's message may name, bare or not, read in the half of the
-    day `hour` is in. A phone number, a date and a price are not hours."""
+    day `hour` is in, and the text with those taken out. A phone number, a date and a
+    price are not hours."""
     _, rest = _read_times(norm, hour)
     rest = _TWENTY_FOUR_HOUR.sub(" ", _TWELVE_HOUR.sub(" ", rest))
     for pattern in (_ISO_DATE, _DAY_MONTH, _MONTH_DAY, _DATE):
@@ -400,13 +404,20 @@ def _loose_hours(norm: str, hour: int) -> set[tuple[int, int]]:
         rest,
     )
     found: set[tuple[int, int]] = set()
-    for m in _BARE_NUMBER.finditer(rest):
+
+    def number(m: re.Match[str]) -> str:
         n = int(m["n"])
-        if n <= 23 and not _NOT_AN_HOUR.match(rest, m.end()):
-            found.add((n, 0) if n == 0 or n > 12 else _clock(n, 0, hour))
-    for m in _BARE_HOUR_WORD.finditer(rest):
+        if n > 23 or _NOT_AN_HOUR.match(m.string, m.end()):
+            return m[0]
+        found.add((n, 0) if n == 0 or n > 12 else _clock(n, 0, hour))
+        return " "
+
+    def word(m: re.Match[str]) -> str:
         found.add(_clock(_HOUR_WORDS[_key(m["h"])], 0, hour))
-    return found
+        return " "
+
+    rest = _BARE_NUMBER.sub(number, rest)
+    return found, _BARE_HOUR_WORD.sub(word, rest)
 
 
 # --- days ---------------------------------------------------------------------------
@@ -648,17 +659,144 @@ _NOT_A_YES = re.compile(
 )
 
 
-def said_yes(message: str, start: datetime.datetime, today: datetime.date) -> bool:
+# THE WEAK YES (T330): "תקבעי" and "מתאים" are a plain agreement only when nothing else
+# is in the message ("מתאים לשיער ארוך" asks, "תקבעי לבעלי" is another booking).
+# The eval judge keeps its own copy, which must learn the same distinction.
+WEAK_YES_WORDS = ("תקבע", "תקבעי", "תקבעו", "מתאים")
+# What may stand beside a weak yes: neutral words. Matching vocabulary, never shown.
+NEUTRAL_WORDS = (
+    "לי",
+    "לנו",
+    "את",
+    "התור",
+    "הזה",
+    "זה",
+    "בבקשה",
+    "תודה",
+    "רבה",
+    "מאוד",
+    "אז",
+    "היי",
+)
+_WEAK_YES = re.compile(
+    _fin(r"(?<![א-תa-z0-9])(?:" + "|".join(WEAK_YES_WORDS) + r")(?![א-תa-z0-9])")
+)
+# What is left of a message once its times and days (checked against the booking's) are
+# taken out: a weekday, a relative day, "יום", "שעה", a part of the day.
+_DAYISH = re.compile(
+    _fin(
+        r"(?<![א-ת])[ובלמה]{0,2}(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת|יום|שעה|מחר|"
+        r"מחרתיים|מחרתים|היום)(?![א-ת])"
+        r"|(?<![a-z])(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|"
+        r"tomorrow|in\s+the|at)(?![a-z])"
+    )
+)
+
+# The parts of the day a customer may name and the start hours each could fit, from the
+# hour it begins to the hour it ends (night wraps past midnight). A matching rule for
+# "could this fit the start", not a limit of the product: when one could fit, it passes.
+PARTS_OF_DAY = {
+    "dawn": (3, 8),
+    "morning": (5, 12),
+    "noon": (11, 15),
+    "afternoon": (12, 19),
+    "evening": (17, 24),
+    "night": (21, 29),
+}
+_PART_PATTERNS = {
+    "afternoon": r"אחר\s+הצהריים|אחרי\s+הצהריים|אחר\s+הצהרים|afternoon",
+    "dawn": r"לפנות\s+בוקר",
+    "morning": r"לפני\s+הצהריים|בבוקר|בוקר|morning",
+    "noon": r"בצהריים|צהריים|בצהרים|צהרים|noon|midday",
+    "evening": r"בערב|ערב|evening",
+    "night": r"בלילה|לילה|night",
+}
+_PARTS = [
+    (name, re.compile(_fin(r"(?<![א-תa-z])(?:" + pattern + r")(?![א-תa-z])")))
+    for name, pattern in _PART_PATTERNS.items()
+]
+
+
+def _parts_of_day(norm: str) -> set[str]:
+    """The parts of the day a text names; the longer phrases first and taken out
+    ("אחר הצהריים" is not also noon)."""
+    found: set[str] = set()
+    for name, pattern in _PARTS:
+        if pattern.search(norm):
+            found.add(name)
+            norm = pattern.sub(" ", norm)
+    return found
+
+
+def _fits(part: str, hour: int) -> bool:
+    low, high = PARTS_OF_DAY[part]
+    return low <= hour < high or low <= hour + 24 < high
+
+
+def _plain_agreement(rest: str, service_name: str | None, name: str | None) -> bool:
+    """Whether every word left of a weak yes is neutral or is this booking's own
+    service or customer."""
+    own = [*_significant(service_name or ""), *_words(normalised(name or ""))]
+    allowed = {normalised(w) for w in (*WEAK_YES_WORDS, *NEUTRAL_WORDS)}
+    rest = _DAYISH.sub(" ", rest)
+    for _, pattern in _PARTS:  # a part of the day is checked against the start apart
+        rest = pattern.sub(" ", rest)
+    for word in _words(rest):
+        if len(word) <= 1 or word in allowed:
+            continue
+        if any(_is_word(word, t) for t in (*own, *allowed) if len(t) > 1):
+            continue
+        return False
+    return True
+
+
+def _other_service_named(
+    words: list[str], service_name: str | None, others: Iterable[str]
+) -> bool:
+    """Whether a message holds a word of another service of the salon that is not a
+    word of the booked one (or a yes or a neutral word)."""
+    mine = set(_significant(service_name or ""))
+    common = {normalised(w) for w in (*YES_WORDS, *WEAK_YES_WORDS, *NEUTRAL_WORDS)}
+    theirs = {
+        t
+        for other in others
+        for t in _significant(other)
+        if len(t) > 1 and t not in mine and t not in common
+    }
+    return any(_has_word(words, t) for t in theirs)
+
+
+def said_yes(
+    message: str,
+    start: datetime.datetime,
+    today: datetime.date,
+    *,
+    service_name: str | None = None,
+    name: str | None = None,
+    other_services: Iterable[str] = (),
+) -> bool:
     """Whether the customer's message is a yes to THIS booking (`start` in the salon's
-    zone): a word of the yes list, no no, doubt, change or question, and no other time
-    or day than the start's."""
+    zone): a word of the yes list (or a weak yes standing alone), no no, doubt, change
+    or question, no other time, day, part of the day or service than the booking's.
+    `service_name`, `name` and `other_services` are the booking's own and the salon's
+    other service names; without them a weak yes accepts only neutral words."""
     norm = normalised(message)
-    if not norm or not _YES.search(norm) or _NOT_A_YES.search(norm):
+    strong = bool(_YES.search(norm))
+    if not norm or _NOT_A_YES.search(norm):
+        return False
+    if not strong and not _WEAK_YES.search(norm):
         return False
     this = {(start.hour, start.minute)}
-    if named_times(norm, start.hour) - this or _loose_hours(norm, start.hour) - this:
+    loose, rest = _loose_hours(norm, start.hour)
+    if named_times(norm, start.hour) - this or loose - this:
         return False
-    return not _names_other_day(days_in(norm, strict=True), start.date(), today)
+    if _names_other_day(days_in(norm, strict=True), start.date(), today):
+        return False
+    if not all(_fits(p, start.hour) for p in _parts_of_day(norm)):
+        return False
+    if _other_service_named(_words(norm), service_name, other_services):
+        return False
+    return strong or _plain_agreement(rest, service_name, name)
 
 
 # --- what the read-back has to hold ---------------------------------------------------
@@ -796,9 +934,21 @@ def require_read_back(
         raise ToolRefusal("not_confirmed")
     today = now.astimezone(zone).date()
     texts = context.customer_texts
-    if not said_yes(texts[-1] if texts else "", start, today):
-        raise ToolRefusal("not_a_yes")
     document = context.document
+    others = (
+        []
+        if document is None
+        else [s.name for s in document.services if s.id != service.id]
+    )
+    if not said_yes(
+        texts[-1] if texts else "",
+        start,
+        today,
+        service_name=service.name,
+        name=given.name,
+        other_services=others,
+    ):
+        raise ToolRefusal("not_a_yes")
     missing = missing_parts(
         reply,
         service=service,
@@ -807,9 +957,7 @@ def require_read_back(
         start=start,
         today=today,
         business_name=None if document is None else document.business.name,
-        other_services=()
-        if document is None
-        else [s.name for s in document.services if s.id != service.id],
+        other_services=others,
     )
     if missing:
         raise ToolRefusal("read_back_incomplete", extra={"missing": missing})

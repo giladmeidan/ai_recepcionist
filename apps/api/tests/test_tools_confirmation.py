@@ -18,6 +18,8 @@ from aibos_api.modules.receptionist.conversations import EventRow
 from aibos_api.modules.receptionist.loop import previous_reply_text
 from aibos_api.modules.tools import HINTS, ToolContext
 from aibos_api.modules.tools.confirmation import (
+    NEUTRAL_WORDS,
+    WEAK_YES_WORDS,
     YES_EMOJI,
     YES_WORDS,
     missing_parts,
@@ -423,7 +425,6 @@ def test_a_yes_passes(message: str) -> None:
         "ולא",
         "תודה",
         "מה השעה?",
-        "תקבעי",  # not a word of the list
         # a deferral
         "אוקיי, אני אחשוב על זה",
         "בסדר, אבדוק ואחזור אליכם",
@@ -456,6 +457,137 @@ def test_a_yes_passes(message: str) -> None:
 )
 def test_anything_but_a_plain_yes_is_not_a_yes(message: str) -> None:
     assert not said_yes(message, START, TODAY)
+
+
+def plain(message: str, start: Any = START) -> bool:
+    return said_yes(
+        message,
+        start,
+        TODAY,
+        service_name="תספורת אישה",
+        name="דנה כהן",
+        other_services=["צבע"],
+    )
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "תקבעי",
+        "תקבע",
+        "תקבעו",
+        "תקבעי לי",
+        "תקבעי לי את התור",
+        "תקבעי לי את התור הזה בבקשה",
+        "מתאים",
+        "מתאים לי",
+        "זה מתאים, תודה",
+        "תודה רבה, מתאים מאוד",
+        "היי, תקבעי",
+        "תקבעי לי ליום שלישי בעשר",  # the booking's own day and time
+        "תקבעי לי תספורת אישה",  # the booking's own service
+        "תקבעי ל-10",
+        "תקבעי לדנה",  # the booking's own customer
+        "מעולה, תקבעי",  # a strong yes
+    ],
+)
+def test_a_weak_yes_alone_is_a_plain_agreement(message: str) -> None:
+    assert plain(message)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "זה מתאים לשיער ארוך?",
+        "זה מתאים לשיער ארוך",
+        "מתאים לי יותר בערב",
+        "מתאים לי יותר",
+        "תקבעי לי משהו אחר",
+        "תקבעי גם לבת שלי",
+        "תקבעי לבעלי",
+        "לא מתאים",
+        "תקבעי לי צבע",  # another service
+        "תקבעי לי עוד אחד",
+        "תקבעי לי תזכורת",
+        "תקבעי לי ליום רביעי",
+        "תקבעי ל-11",
+        "תקבעי לי תור לחברה",
+        "מתאים, 30 דקות",
+    ],
+)
+def test_a_weak_yes_with_anything_else_is_not_a_yes(message: str) -> None:
+    assert not plain(message)
+
+
+def test_the_weak_words_are_apart_from_the_yes_words_and_not_empty() -> None:
+    assert not set(WEAK_YES_WORDS) & set(YES_WORDS)
+    assert set(WEAK_YES_WORDS) == {"תקבע", "תקבעי", "תקבעו", "מתאים"}
+    assert all(normalised(w) for w in (*WEAK_YES_WORDS, *NEUTRAL_WORDS))
+    assert "לי" in NEUTRAL_WORDS and "תודה" in NEUTRAL_WORDS
+
+
+@pytest.mark.parametrize(
+    ("message", "hour", "ok"),
+    [
+        ("כן, בבוקר", 10, True),
+        ("כן, בעשר בבוקר", 10, True),
+        ("כן, לפני הצהריים", 10, True),
+        ("כן, בערב", 10, False),
+        ("כן, אחר הצהריים", 10, False),
+        ("כן, אחרי הצהריים", 10, False),
+        ("כן, בלילה", 10, False),
+        ("כן, ב-10 בערב", 10, False),
+        ("yes, in the evening", 10, False),
+        ("yes, in the afternoon", 10, False),
+        ("yes, in the morning", 10, True),
+        ("כן, בערב", 18, True),
+        ("כן, בצהריים", 12, True),
+        ("כן, בצהריים", 18, False),
+        ("כן, אחר הצהריים", 15, True),
+        ("כן, אחר הצהריים", 12, True),  # could fit: the afternoon starts at noon
+        ("כן, בבוקר", 15, False),
+        ("כן, בלילה", 22, True),
+    ],
+)
+def test_a_part_of_the_day_must_fit_the_start(
+    message: str, hour: int, ok: bool
+) -> None:
+    assert plain(message, at(TUESDAY, hour)) is ok
+
+
+@pytest.mark.parametrize(
+    ("message", "ok"),
+    [
+        ("כן, תקבעי לי צבע", False),
+        ("כן, צבע", False),
+        ("כן, בצבע", False),
+        ("yes, book the צבע", False),
+        ("כן, תספורת אישה", True),
+        ("כן, תקבעי את התספורת", True),
+        ("כן, תקבעי לי תספורת", True),
+    ],
+)
+def test_another_service_of_the_document_is_not_this_booking(
+    message: str, ok: bool
+) -> None:
+    assert plain(message) is ok
+
+
+def test_a_word_both_services_share_is_no_other_service() -> None:
+    assert said_yes(
+        "כן, אישה",
+        START,
+        TODAY,
+        service_name="תספורת אישה",
+        other_services=["צבע אישה"],
+    )
+    assert not said_yes(
+        "כן, צבע",
+        START,
+        TODAY,
+        service_name="תספורת אישה",
+        other_services=["צבע אישה"],
+    )
 
 
 def test_after_noon_is_not_a_change_for_an_afternoon_booking() -> None:
@@ -575,6 +707,14 @@ def test_the_other_services_of_the_pinned_document_tell_a_service_apart() -> Non
     with pytest.raises(ToolRefusal) as caught:  # the long one was read back
         require_read_back(context, given, services[0], START.tzinfo)  # type: ignore[arg-type]
     assert caught.value.extra == {"missing": ["service"]}
+
+
+def test_the_entry_point_passes_the_booking_and_the_other_services_to_the_yes() -> None:
+    assert code_of(FULL, "תקבעי לי") is None
+    assert code_of(FULL, "תקבעי לי משהו אחר") == "not_a_yes"
+    assert code_of(FULL, "כן, תקבעי לי צבע") == "not_a_yes"  # the document has "צבע"
+    assert code_of(FULL, "כן, בערב") == "not_a_yes"
+    assert code_of(FULL, "מתאים") is None
 
 
 def test_no_clock_is_refused_not_confirmed() -> None:

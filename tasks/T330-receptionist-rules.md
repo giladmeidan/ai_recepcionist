@@ -107,9 +107,13 @@ Needed: yes (a customer-facing prompt change and Hebrew wording, Q3, Q4; the yes
   their first words are told apart (more words, or the longer name's extra words must not all be there). The customer's message is read
   strictly: deferrals, changes, and any bare or ל-hour or weekday that is not the booking's refuse; phones, dates, prices, "שבת שלום" do
   not. Her reply is still read leniently ("ארבע תספורות" is no time). Windows and `match(pos)` replace text copies: linear on 100k chars.
+  Last addition: `WEAK_YES_WORDS` (תקבע/י/ו, מתאים; exported with `NEUTRAL_WORDS`, apart from `YES_WORDS`) are a yes only alone or beside
+  neutral words and this booking's day, hour, service words and customer; any yes refuses a part of the day that cannot fit the start
+  (`PARTS_OF_DAY`, "could it fit" ranges) and a word of another service not in the booked one. `said_yes` takes `service_name`, `name`,
+  `other_services` (optional, so judge-style callers work); a strong yes with other words ("כן, תקבעי גם לבת שלי") is not weak-checked.
 - Interpretations: a bare number word ("ארבע") in HER reply is no time; "ה" before a weekday counts only after "יום" or before a date;
   any "?" refuses; named numbers: 7 phone digits, prefixes of at most 3 letters on words of 3 or more, 2 service words, 12-character window.
-- Commands: pytest on the three tools files + rules, prompt and import-boundary tests 485 passed (earlier wider unit run 618); `ruff
+- Commands: pytest on the three tools files + rules, prompt and import-boundary tests 543 passed (earlier wider unit run 618); `ruff
   check`, `ruff format --check`, `mypy` (apps, scripts, 3 integration files) clean; `make imports` 26 kept. Not run: eslint, prettier,
   vitest (no `node_modules`), the stack, `make verify`. First pass: with the old guard 17 tests failed; fix pass: 41 new cases failed
   before the code, pass after.
