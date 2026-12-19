@@ -189,10 +189,10 @@ _UNCHECKABLE = (
 # T043 (ADR-044 decision 4): which roles a login is a member of at all (the catalog's
 # `pg_has_role(..., 'MEMBER')`: any membership, whatever its SET or INHERIT options
 # say). A grant with `inherit true, set false` gives the login the other role's table
-# rights and its Row-Level Security policies with no SET ROLE, so asking only "may it
-# SET ROLE" would let it pass (S6). The role named `authenticated` is Supabase's own and
-# exists everywhere; nothing else here is named, so a test's stand-in logins and roles
-# are judged by what they are members of.
+# rights and its Row-Level Security policies without any role switch, so asking only
+# "may it switch to the role" would let it pass (S6). The role named `authenticated` is
+# Supabase's own and exists everywhere; nothing else here is named, so a test's
+# stand-in logins and roles are judged by what they are members of.
 USER_ROLE = "authenticated"
 
 # The API login's rule: a member of no role but `authenticated` (and itself). One row:
