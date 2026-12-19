@@ -932,8 +932,7 @@ def said_yes(
 # --- what the read-back has to hold ---------------------------------------------------
 
 
-# Why 2: the first two words of a service name are what AC 1 asks a read-back to hold;
-# more only when another service of the salon shares them (`_service_named`).
+# Why 2: AC 1 asks a read-back to hold a service's first two words.
 SERVICE_WORDS_CHECKED = 2
 
 
