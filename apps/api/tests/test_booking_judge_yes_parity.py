@@ -1,11 +1,10 @@
 """The eval judge's yes and the guard's yes (T330, AC 6), hermetic.
 
-The judge (`scripts/booking_evals.py`) is independent of the app: it keeps its own
-copy of the yes words and of the weak yes, and never imports the guard's lists. These
-tests are where the two are compared: every word and emoji the guard takes as a yes,
-the judge takes; and on the weak-yes forms ("תקבעי", "מתאים") both say the same, for
-the forms that pass and for the ones that must refuse. And what the judge took before
-T330 it still takes (nothing is refused that was accepted).
+The judge (`scripts/booking_evals.py`) is independent of the app: it keeps its own copy
+of the yes words and the harmless words, and never imports the guard's. Both hold one
+rule: a yes word and nothing but harmless words or the booking's own details. Here the
+two are compared: whatever the guard takes as a yes the judge takes (or a right booking
+would fail its case), and both refuse the same changes.
 """
 
 import datetime
@@ -18,13 +17,17 @@ from typing import Any
 
 import pytest
 from aibos_api.modules.tools.confirmation import (
-    NEUTRAL_WORDS as GUARD_NEUTRAL,
-)
-from aibos_api.modules.tools.confirmation import (
-    WEAK_YES_WORDS,
+    HARMLESS_WORDS,
     YES_EMOJI,
     YES_WORDS,
     said_yes,
+)
+
+from tests.support.yes_messages import (
+    ASKED_AGAIN,
+    CHATTY,
+    NEVER_HARMLESS,
+    NO_LIST_HELD,
 )
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -56,7 +59,6 @@ def the_guard(message: str) -> bool:
         TODAY,
         service_name=SERVICE,
         name=NAME,
-        other_services=["צבע"],
     )
 
 
@@ -77,15 +79,14 @@ def test_every_yes_word_of_the_judge_is_a_yes_word_of_the_guard(judge: Any) -> N
     """The other way round: a word added to the judge alone would make it call a yes
     what the guard refuses."""
     words: list[str] = []
-    for regex in (judge.YES, judge.NEW_YES):
-        group = re.search(r"\)\((?!\?)(.*?)\)\(\?!", regex.pattern)
-        assert group is not None
-        for alternative in group[1].split("|"):
-            ending = re.fullmatch(r"(.*)\[(.)(.)\]\?", alternative)
-            if ending:
-                words += [ending[1], ending[1] + ending[2], ending[1] + ending[3]]
-            else:
-                words.append(alternative)
+    group = re.search(r"\)\((?!\?)(.*?)\)\(\?!", judge.YES.pattern)
+    assert group is not None
+    for alternative in group[1].split("|"):
+        ending = re.fullmatch(r"(.*)\[(.)(.)\]\?", alternative)
+        if ending:
+            words += [ending[1], ending[1] + ending[2], ending[1] + ending[3]]
+        else:
+            words.append(alternative)
     assert len(words) > 20
     for word in words:
         assert the_guard(word), word
@@ -221,13 +222,25 @@ def test_without_the_booking_a_weak_yes_names_no_time_day_or_service(
 
 def test_the_judge_has_its_own_lists_and_they_cover_the_guards(judge: Any) -> None:
     """Not an import of the guard's (the judge must be able to disagree with it), but a
-    copy that holds every neutral word of it."""
-    assert set(GUARD_NEUTRAL) <= set(judge.NEUTRAL_WORDS)
-    assert judge.NEUTRAL_WORDS is not GUARD_NEUTRAL
-    for word in WEAK_YES_WORDS:
-        assert judge.WEAK_YES.search(word), word
+    copy that holds every harmless word of it."""
+    assert set(HARMLESS_WORDS) <= judge.HARMLESS_WORDS
+    assert judge.HARMLESS_WORDS is not HARMLESS_WORDS
+    assert not judge.HARMLESS_WORDS & set(NEVER_HARMLESS)
     source = (ROOT / "scripts" / "booking_evals.py").read_text(encoding="utf-8")
     assert "tools.confirmation" not in source
+
+
+@pytest.mark.parametrize("message", CHATTY)
+def test_both_take_an_ordinary_chatty_yes(judge: Any, message: str) -> None:
+    assert the_guard(message) and the_judge(judge, message)
+
+
+@pytest.mark.parametrize("message", [*NO_LIST_HELD, *ASKED_AGAIN])
+def test_both_refuse_a_yes_beside_a_word_nobody_listed(
+    judge: Any, message: str
+) -> None:
+    assert not the_guard(message)
+    assert not the_judge(judge, message) or message == "כן 🤔"  # the judge reads words
 
 
 def test_the_booking_row_is_read_by_the_judge_as_the_guard_reads_the_booking(

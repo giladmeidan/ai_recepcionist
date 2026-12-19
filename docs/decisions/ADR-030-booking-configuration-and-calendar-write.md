@@ -90,12 +90,11 @@ external system confirmed it, and invariant 4 says the model proposes and code d
     ("it checks the time only", "not that the customer's message is a yes", "a time in words is not recognised") are
     lifted. `tools/confirmation.py` `require_read_back` raises `ToolRefusal` before any key, row or calendar call, in this
     order: `not_confirmed` (no previous reply, or it does not name the time, in digits or in words), `not_a_yes` (the
-    customer's last message holds no word of a fixed yes list, or holds a no, a doubt, a deferral ("אחשוב"), a change
-    ("בשבוע הבא", "מאוחר יותר"), a question, or another day or hour than the booking's: her message is read strictly, so a
-    bare or ל-prefixed hour or weekday that is not the booking's refuses; a phone number, a price and "שבת שלום" are no hour
-    or day; a part of the day that cannot fit the start ("בערב" for 10:00) and a word of another service of the
-    salon (not an everyday word such as "תור" or "יום", and not the customer's own name) refuse; "תקבעי" and "מתאים" are a yes only alone or beside neutral words and this booking's own day, hour, service
-    and customer), `read_back_incomplete` (a yes, but her reply left out the service (its first two words, or as many as tell it
+    customer's last message is not a yes and nothing else: it holds no word of a fixed yes list, or any word that is neither
+    on a fixed list of harmless words (thanks, greetings, "נתראה", an agreement said again) nor the booking's own (its
+    service, day, date, hour, customer, phone). There is no list of bad words: until 20 December 2026 there was one, and it
+    always missed some ("yeah i changed my mind", "בסדר, תמחקי"). So a yes with a request beside it ("כן, תשלחו לי כתובת")
+    is asked again: one more read-back is the price, a plain "כן" then books), `read_back_incomplete` (a yes, but her reply left out the service (its first two words, or as many as tell it
     from another service of the salon that starts with the same ones), the day (a date, a weekday, "today"/"tomorrow"), the name (its first word) or, when the customer typed the
     phone, the phone (its last 7 digits); `missing` lists exactly those parts). A phone the channel verified
     (`ToolContext.contact_phone`) need not be read back. Each code has a fixed hint that says nothing was booked, not to
@@ -106,7 +105,7 @@ external system confirmed it, and invariant 4 says the model proposes and code d
     Hebrew letters) is not checked for a Hebrew service name. Limits that stay: a reply that also names another service
     passes; a reply that names a second time besides the booked one passes; a number word alone ("ארבע") is not read as a time (it may be
     a count); the customer's messages since her last reply that got no reply (a turn that failed, paused or was limited) are
-    read with the yes (`ToolContext.unanswered_texts`, filled from the chat's events in `receptionist/loop.py`): one that holds a no, a doubt, a deferral, a question or another time, day, part of the day or service than the booking's is `not_a_yes`, while "תודה", her name and phone or an earlier "כן" are harmless; the yes list is vocabulary and is not a limit; on 19 December 2026 the owner added "נכון", "מושלם", "מצוין", "אחלה", "בהחלט", "לאשר", yeah, yep, perfect, correct and book it, which never beat a no, a change or a question in the same message.*
+    read with the yes (`ToolContext.unanswered_texts`, filled from the chat's events in `receptionist/loop.py`): each must hold only harmless words and the booking's own details, else it is `not_a_yes`; "תודה", her name and phone or an earlier "כן" are harmless; the lists are vocabulary and are not a limit; on 19 December 2026 the owner added "נכון", "מושלם", "מצוין", "אחלה", "בהחלט", "לאשר", yeah, yep, perfect, correct and book it, which never beat a no, a change or a question in the same message.*
 
 ## Consequences
 

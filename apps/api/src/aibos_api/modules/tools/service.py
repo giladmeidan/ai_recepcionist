@@ -139,14 +139,15 @@ HINTS: Mapping[str, str] = {
     ),
     "not_a_yes": (
         "Nothing was booked by this call: the customer's message is not a plain yes "
-        "to what you read back (it may be a question, a change, a no or a doubt, or "
-        "an earlier message you never answered, or a tap on an older message of "
-        "yours). Do not call create_booking again in this message. First answer what "
-        "they actually said, then write the whole booking back in one message, also "
-        "when nothing changed. If they changed the day, the time or the service, call "
-        "check_availability for it first and read back only a time it returned. If "
-        "they said no, ask what to change. Ask for a yes with a yes and a no as the "
-        "choices, and call create_booking only after a message that says yes."
+        "to what you read back (it may be a question, a change, a no or a doubt, a "
+        "yes with something else beside it, an earlier message you never answered, or"
+        " a tap on an older message of yours). Do not call create_booking again in "
+        "this message. First answer what they actually said, then write the whole "
+        "booking back in one message, also when nothing changed. If they changed the "
+        "day, the time or the service, call check_availability for it first and read "
+        "back only a time it returned. If they said no, ask what to change. Ask for a"
+        " yes with a yes and a no as the choices, and call create_booking only after "
+        "a message that says yes."
     ),
     # T324 (ADR-037 decision 5).
     "existing_booking": (

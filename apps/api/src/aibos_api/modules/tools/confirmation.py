@@ -7,8 +7,8 @@ when the customer typed it, the phone), and the customer's CURRENT message is a 
 it, with no earlier message of hers that got no reply (`unanswered_texts`) changing it.
 The codes, in this order so a hint is never wrong about what happened:
   `not_confirmed`        no previous reply, or it does not name the time;
-  `not_a_yes`            the message is not a yes (a question, a change, a no, a doubt,
-                         nothing); before the next one: a "no" must be answered;
+  `not_a_yes`            the message is not a yes and nothing else (a question, a no, a
+                         change); before the next one: a "no" must be answered;
   `read_back_incomplete` a yes to a read-back that left out a part; `missing` lists the
                          fixed words `service`, `day`, `name`, `phone`.
 
@@ -22,11 +22,16 @@ service word when it is that word or that word after at most three prefix letter
 (ב ל ה ו ש כ מ), for a word of `MIN_PREFIXED_WORD` letters or more (in HER reply one
 letter also counts before a two-letter word). Customer text is data, never obeyed.
 
+THE YES (the orchestrator's rule, 2026-12-20). A yes word books only when every other
+word of the message is harmless (`HARMLESS_WORDS`, the phrases, the emoji) or this
+booking's own (its service, day, date, hour, customer, phone). There is no list of bad
+words: a word nobody listed blocks. So "כן, תשלחו לי כתובת" is asked again, on purpose.
+
 TIMES. `times_named` is T301's digit test and stays as it is (ADR-037 decision 5). A
 time in words is read in the START's half of the day ("בארבע" is 16:00 for a 16:00
 start); a number word alone is a count, "ב-10 בדצמבר" a date. The customer's message is
-read strictly: what is explained as this booking's own (its date, time, phone, service
-and name) is taken out, and any number, half, quarter or hour word left refuses.
+read strictly: what is this booking's own is taken out, and any number, half, quarter or
+hour word left refuses.
 
 LIMITS (ADR-030): a reply that also names another service or a second time passes; the
 service is checked by its first two words; a customer named like another word of her
@@ -49,11 +54,9 @@ if TYPE_CHECKING:
     from aibos_api.modules.tools.contracts import CreateBookingInput, ToolContext
 
 __all__ = [
-    "EVERYDAY_WORDS",
+    "HARMLESS_WORDS",
     "MIN_PREFIXED_WORD",
-    "NEUTRAL_WORDS",
     "PHONE_TAIL_DIGITS",
-    "WEAK_YES_WORDS",
     "YES_EMOJI",
     "YES_WORDS",
     "missing_parts",
@@ -526,18 +529,24 @@ def _year(value: str | None) -> int | None:
 # A greeting is no part of the day, no weekday and no wish for another time.
 _GREETING = re.compile(
     _fin(
-        r"(?<![א-ת])(?:בוקר|ערב|לילה|צהריים|צהרים|שבוע|חודש|חג|שבת)\s+"
+        r"(?<![א-ת])ו?(?:בוקר|ערב|לילה|צהריים|צהרים|שבוע|חודש|חג|שבת)\s+"
         r"(?:טוב|טובים|שלום|שמח|נעים|נפלא|אור)(?![א-ת])(?!\s+(?:לי|לנו|יותר))"
         r"|(?<![a-z])(?:good\s+(?:morning|afternoon|evening|night|day)"
         r"|have\s+a\s+(?:\w+\s+)?(?:day|week|weekend|evening|night|morning))(?![a-z])"
     )
 )
-# Phrases that hold a "no" word and are none: "לא במקום" says the booking stays (an
-# additional one, not a change), "ללא בעיה" is "no problem".
-_HARMLESS = re.compile(
+# Phrases that are harmless as a whole, though a word of theirs alone is not listed: "לא
+# במקום" says the booking stays (an additional one), "ללא בעיה" is "no problem".
+_HARMLESS_PHRASES = re.compile(
     _fin(
-        r"(?<![א-ת])(?:לא\s+במקום|[לב]לא\s+בעיה|בלי\s+בעיה|למה\s+לא)(?![א-ת])"
-        r"|(?<![a-z])(?:not\s+instead|no\s+(?:problem|worries)|why\s+not|can'?t\s+wait)(?![a-z])"
+        r"(?<![א-ת])(?:לא\s+במקום(?:\s+התור)?(?:\s+ה(?:קודם|ראשון))?|"
+        r"(?:אין|[לב]לא|בלי)\s+(?:שום\s+)?(?:בעיה|ספק)|למה\s+לא|סוף\s+סוף|"
+        r"בעזרת\s+השם|שנה\s+טובה|"
+        r"נראה\s+(?:לי|טוב|מצוין|מעולה|נהדר|יפה|בסדר|מושלם|אחלה))(?![א-ת])"
+        r"|(?<![a-z])(?:not\s+instead|no\s+(?:problem|worries)|why\s+not|"
+        r"can'?t\s+wait(?:\s+to\s+see\s+you)?|i(?:'?ll|\s+will)\s+be\s+there|"
+        r"(?:i(?:'?ll|\s+will)\s+)?see\s+you(?:\s+(?:all|guys))?(?:\s+(?:there|then|soon))?|"
+        r"looking\s+forward(?:\s+to\s+(?:it|seeing\s+you))?)(?![a-z])"
     )
 )
 
@@ -622,6 +631,7 @@ YES_WORDS = (
     *_w("נכון מושלם מצוין אחלה בהחלט לאשר yeah yep perfect correct"),
     "go ahead",
     "book it",
+    *_w("תקבע תקבעי תקבעו מתאים"),
 )
 YES_EMOJI = ("👍", "✅", "👌")
 _YES = re.compile(
@@ -629,52 +639,54 @@ _YES = re.compile(
         r"(?<![א-תa-z0-9])(?:"
         + "|".join(w.replace(" ", r"\s+") for w in YES_WORDS)
         + r")(?![א-תa-z0-9])"
+        # "please correct my name" asks for a correction
+        + r"(?<!please\scorrect)(?!(?<=correct)\s+(?:my|the|it|this|that|name)\b)"
         + "|"
         + "|".join(YES_EMOJI)
     )
 )
-# A no, a doubt, a decline, a cancel, a deferral, a change or a question: with any of
-# these the message is not a yes. Matching vocabulary, never shown.
-_NOT_A_YES = re.compile(
-    _fin(
-        r"[?؟？]|(?<![א-ת])[וש]?(?:"
-        # a no, a doubt, a hesitation
-        r"לא|אל|בלי|ללא|כמה|איך|מתי|איפה|למה|האם|מדוע|מה|רגע|שניה|שנייה|דקה|חכה|חכי|חכו|בעצם|אולי|עדיף|אבל|אך|יקר|נדבר|"
-        r"נראה(?!\s+(?:לי|טוב|מצוין|מעולה|נהדר|יפה|בסדר|מושלם|אחלה))|"
-        # a decline or a cancel
-        r"אין\s+(?:צורך|מצב)|ת?עזו?ב[יו]?|עוזב(?:ת|ים)?|נוותר|אוותר|מוותר(?:ת|ים)?|לוותר|"
-        r"תוותר[יו]?|ויתרתי|התחרטתי|מתחרט(?:ת)?|תשכח[יו]?|לשכוח|שכח[יו]?|תבטל[יו]?|"
-        r"בטל[יו]?|ביטול|לבטל|מבטל(?:ת|ים)?|ביטלתי|עצור|עצרי|תעצר[יו]?|הפסק|הפסיקי|"
-        r"תפסיק[יו]?|"
-        # another person, another name
-        r"לבת|לבעלי|לאשתי|לחברה|לחבר|לאחותי|לאמא|לאבא|לילדה|לילד|"
-        # a change
-        r"לשנות|שינוי|תשנ[היו]|להחליף|החלפה|תחליפ?י?|במקום|אחר(?!\s+הצהריים)|אחרת|"
-        r"טעות|טעיתי|שגוי|תעביר[יו]?|להעביר|העבר[יו]?|תזיז[י]?|הזז|הזיזי|לדחות|תדח[הי]|"
-        r"דח[הי]|להקדים|תקדים|תקדימי|מאוחר|מוקדם|מוקדמת|יותר מאוחר|הבאה?|קודם|"
-        r"לפני(?!\s+הצהריים)|אחרי(?!\s+הצהריים)|"
-        # a deferral
-        r"אחשוב|נחשוב|לחשוב|חושב|חושבת|אבדוק|נבדוק|לבדוק|בודק|בודקת|אתייעץ|נתייעץ|"
-        r"להתייעץ|אעדכן|נעדכן|אחזור|נחזור|אשאל|אברר|אשקול|אחליט|נחליט|אתקשר|אדבר|"
-        r"בעוד|שבוע|שבועיים|יומיים|חודש|חודשיים"
-        r")(?![א-ת])"
-        r"|(?<![א-ת])(?:על\s+שם|בשם|השם)\s+(?!תודה|בבקשה)[א-ת]"
-        r"|(?<![a-z])(?:no|not|how|what|when|where|why|which|who|wait|actually|but|maybe|perhaps|possibly|instead|cancel|"
-        r"change|however|wrong|nope|never|rather|hold\s+on|think|check|later|earlier|"
-        r"sooner|next|before|after|decide|consider|consult|let\s+me|get\s+back|move|"
-        r"switch|reschedule|postpone|forget|skip|leave|stop|drop|scrap|pass|abort|undo|"
-        r"nvm|dont|for\s+my|another|different|unsure|we'?ll\s+see|weeks?|months?|correction|"
-        r"(?:please|to|you|can|could)\s+correct)(?![a-z])|n't(?![a-z])"
-    )
+# The words that may stand beside a yes. Add a word only when it can NEVER ask for
+# something else, refuse, doubt, name a time or name another person, next to any other
+# word here. Matching vocabulary, not a limit.
+HARMLESS_WORDS = (
+    # thanks, greetings, politeness
+    *_w("תודה תודות רבה המון מאוד מראש בבקשה היי הי שלום ביי להתראות נתראה ניפגש"),
+    *_w("על העזרה השירות הסבלנות המענה המהיר היחס מותק אלופה אלוף מהממת מקסימה"),
+    # an agreement said again
+    *_w("לקבוע תאשר תאשרי תאשרו מאשרים מסכים מסכימה סגרנו סגורה סופי ברור כמובן"),
+    *_w("לגמרי ממש בדיוק בטוח גמור קדימה אפשר רוצה רוצים מעוניינת אשמח נשמח בשמחה"),
+    *_w("בכיף כיף טוב טובים נהדר נהדרת נפלא מדהים מצוינת וואו וואלה איזה נשמע מתאימה"),
+    *_w("מחכה מחכים מחכות כבר לראות אתכם אגיע נגיע אבוא נבוא אהיה נהיה"),
+    # the booking and its details
+    *_w("אני אנחנו אתם אתן לי לנו לך לכם שלי שלנו אותי את זה זו זאת הזה הזו הזאת הוא"),
+    *_w(
+        "התור תור נוסף נוספת בנוסף גם עם אז כל הכל הכול הפרטים פרטים נכונים נכונה מדויק"
+    ),
+    *_w("שם שמי השם קוראים הטלפון טלפון המספר מספר התאריך המועד תרשום תרשמי תרשמו"),
+    # English
+    *_w("please thanks thank thx you so much very many great good nice lovely cool"),
+    *_w("awesome amazing fantastic wonderful excellent super hi hello hey bye cheers"),
+    *_w("sounds looks works right exactly absolutely definitely certainly totally of"),
+    *_w(
+        "course deal agreed confirmed happy glad all everything that thats this it its"
+    ),
+    *_w("is a an the and i im am me my for to with on lets do then there book"),
+    *_w("booking appointment additional day time name phone number details"),
 )
-
-
-# THE WEAK YES: "תקבעי" and "מתאים" are a plain agreement only when nothing else is in
-# the message ("מתאים לשיער ארוך" asks, "תקבעי לבעלי" is another booking).
-WEAK_YES_WORDS = ("תקבע", "תקבעי", "תקבעו", "מתאים")
-NEUTRAL_WORDS = _w("לי לנו את התור הזה זה בבקשה תודה רבה מאוד אז היי")
-_WEAK_YES = re.compile(
-    _fin(r"(?<![א-תa-z0-9])(?:" + "|".join(WEAK_YES_WORDS) + r")(?![א-תa-z0-9])")
+_HARMLESS = frozenset(map(normalised, HARMLESS_WORDS))
+HARMLESS_EMOJI = frozenset(
+    "👍✅👌🙏😊☺🙂😀😃😄😁😎😍🥰😘🤩😉🤗❤♥🧡💛💚💙💜🤍💕💖💗🌸🌹🌺🌷💐✨⭐🌟🎉🥳💪👏🙌💯💇💅💋🔥"
+)
+_QUESTION = re.compile(r"[?؟]")
+# "תודהההה", "yesss": three of a letter or more are one.
+_STRETCHED = re.compile(r"([א-תa-z])\1{2,}")
+# Never the booking's own, whatever name the model wrote or service the salon has:
+# "לא נמסר" as a name must not take the "לא" out of "בסדר, לא".
+NEVER_OWN_WORDS = frozenset(
+    map(
+        normalised,
+        _w("לא אל בלי ללא אין רגע ביטול בטל בטלי לבטל no not cancel stop wait"),
+    )
 )
 # Day words left once the days and times were checked against the booking's.
 _DAYISH = re.compile(
@@ -728,44 +740,10 @@ def _fits(part: str, hour: int) -> bool:
     return low <= hour < high or low <= hour + 24 < high
 
 
-def _plain_agreement(rest: str, b: "_Booking") -> bool:
-    """Whether every word left of a weak yes is neutral or is this booking's own
-    service or customer."""
-    own = [*_significant(b.service_name), *_words(normalised(b.name))]
-    allowed = {normalised(w) for w in (*WEAK_YES_WORDS, *NEUTRAL_WORDS)}
-    rest = _DAYISH.sub(" ", rest)
-    for _, pattern in _PARTS:  # a part of the day is checked against the start apart
-        rest = pattern.sub(" ", rest)
-    for word in _words(rest):
-        if len(word) <= 1 or word in allowed:
-            continue
-        if any(_is_word(word, t) for t in (*own, *allowed) if len(t) > 1):
-            continue
-        return False
-    return True
-
-
-# Words that appear in many service names ("תור ייעוץ", "טיפול יום כלה", "עיצוב על
-# הבוקר") and in every ordinary message. A word of another service that is one of these
-# does not tell that service from a plain yes, so it is not looked for. The limit: a
-# service whose name has only such words left is not detected. Matching vocabulary.
-EVERYDAY_WORDS = (
-    *_w("תור תורים יום שעה עם על של שם בוקר ערב צהריים דקות טוב או גם וגם ועוד"),
-    *_w("with for and the appointment day time hour morning evening please thanks"),
-    *_w("thank you"),
-)
-# Day words: a weekday or a relative day is checked against the booking's day apart.
-_DAY_NAMES = (
-    *_WEEKDAYS,
-    *_RELATIVE_OFFSET,
-    *(w for w in _ENGLISH_WEEKDAYS if w.endswith("day")),
-)
-
-
 @dataclass(frozen=True)
 class _Booking:
     """What the guard knows of one booking: the arguments every check takes, and what is
-    worked out once per call from the salon's other services."""
+    worked out once per call."""
 
     start: datetime.datetime
     today: datetime.date
@@ -778,66 +756,30 @@ class _Booking:
     def other_words(self) -> list[list[str]]:
         return [_significant(other) for other in self.others]
 
-    @cached_property
-    def foreign(self) -> frozenset[str]:
-        """The words that tell another service of the salon from this one: none of this
-        service's, a yes word, a neutral, an everyday or a day word (each also with
-        prefix letters: "התור" is neutral, so "תור" is too) or the customer's own."""
-        mine = set(_significant(self.service_name))
-        common = {
-            normalised(w)
-            for w in (
-                *YES_WORDS,
-                *WEAK_YES_WORDS,
-                *NEUTRAL_WORDS,
-                *EVERYDAY_WORDS,
-                *_DAY_NAMES,
-            )
-        } | set(_words(normalised(self.name)))
-        covered = common.union(*map(_stems, common))
-        return frozenset(
-            t
-            for words in self.other_words
-            for t in words
-            if len(t) > 1
-            and t not in mine
-            and t not in covered
-            and not any(x in common for x in _stems(t))
-        )
-
-    def _says_more(self, run: str) -> bool:
+    def _says_more(self, run: tuple[str, ...]) -> bool:
         """Whether a run holds a word that is no day, hour, part of the day, number or
         "no": only then is it the name of something."""
-        for pattern in (_DAYISH, _ENGLISH_WEEKDAY, *(p for _, p in _PARTS)):
-            run = pattern.sub(" ", run)
-        run = _read_times(run, self.start.hour, loose=True)[1]
-        run = _NOT_A_YES.sub(" ", _STRAY.sub(" ", run))
-        return any(len(word) > 1 for word in _words(run))
+        text = " ".join(w for w in run if w not in NEVER_OWN_WORDS)
+        text = _STRAY.sub(" ", _read_times(text, self.start.hour, loose=True)[1])
+        return any(len(word) > 1 for word in _words(_without_days(text)))
 
     @cached_property
     def own(self) -> re.Pattern[str] | None:
-        """The booking's own service and name as a run: two or more of their words in
-        order, the whole of a one-word service or name, a first name. One word of a
-        longer name ("ערב" of "איפור ערב") is not: alone it is a request. Nor is a run
-        of nothing but a day, an hour or a "no" (a customer called שני, "יום חמישי" of a
-        service), nor any run of the name, which the model writes, that holds a "no"."""
+        """The words of the booking's own service and name, alone or as a run in their
+        order. Not a run of nothing but a day, an hour or a "no" (a customer called שני,
+        "ערב" of "איפור ערב"): alone that is a request. Nor any run of the name, which
+        the model writes, that holds a "no" ("לא נמסר"; "בן אל" is a name)."""
         runs: set[tuple[str, ...]] = set()
-        for text, first in ((self.service_name, False), (self.name, True)):
+        for text, refused in (
+            (self.service_name, frozenset[str]()),
+            (self.name, NEVER_OWN_WORDS - {"אל"}),
+        ):
             phrase = _words(normalised(text))
-            size = len(phrase)
-            runs.update(
-                tuple(phrase[i:j]) for i in range(size) for j in range(i + 2, size + 1)
-            )
-            if size == 1 or (first and size):
-                runs.add((phrase[0],))
-        name_words = _words(normalised(self.name))
-        # "אל" is half of a name ("בן אל") and forbids nothing without a verb
-        no = _NOT_A_YES.search(" ".join(w for w in name_words if w != "אל"))
-        runs = {
-            run
-            for run in runs
-            if self._says_more(" ".join(run)) and not (no and set(run) <= {*name_words})
-        }
+            for i in range(len(phrase)):
+                for j in range(i + 1, len(phrase) + 1):
+                    words = tuple(phrase[i:j])
+                    if self._says_more(words) and refused.isdisjoint(words):
+                        runs.add(words)
         if not runs:
             return None
 
@@ -855,9 +797,21 @@ class _Booking:
         )
 
 
-def _other_service_named(words: list[str], b: _Booking) -> bool:
-    """Whether a message holds a word of another service of the salon."""
-    return any(x in b.foreign for w in words for x in _stems(w))
+def _without_days(text: str) -> str:
+    """The text without its day words and parts of the day, once they were checked."""
+    for pattern in (_DAYISH, _ENGLISH_WEEKDAY, *(p for _, p in _PARTS)):
+        text = pattern.sub(" ", text)
+    return text
+
+
+def _is_harmless(rest: str) -> bool:
+    """Whether every word (with its prefix letters or without) and every emoji left of a
+    message is a yes or a harmless one."""
+    rest = _YES.sub(" ", rest)
+    return all(
+        any(x in _HARMLESS for x in _stems(w)) or (len(w) == 1 and w in _PREFIX_LETTERS)
+        for w in _words(rest)
+    ) and all(c in HARMLESS_EMOJI for c in rest if unicodedata.category(c) == "So")
 
 
 def _drop_dates(text: str) -> str:
@@ -883,24 +837,25 @@ def _in_next_week(start: datetime.date, today: datetime.date) -> bool:
     return start.toordinal() // 7 - today.toordinal() // 7 == 1
 
 
-def _unchanged(norm: str, b: _Booking) -> str | None:
-    """None when the (normalised) message holds a no, a doubt, a deferral, a change, a
-    question, or another time, day, part of the day, phone or service than the
-    booking's; else what is left of it. The one place those rules are written:
-    `said_yes` (the current message) and the unanswered ones both read through it.
+def _message(text: str) -> str:
+    """A customer's message in its normal form, stretched letters made one."""
+    return _STRETCHED.sub(r"\1", normalised(text))
 
-    What is explained as THIS booking's own (its date, its time in any form, its phone,
-    its service and name) is taken out; any number, half or quarter left refuses."""
+
+def _changes_nothing(norm: str, b: _Booking) -> bool:
+    """Whether the (normalised) message holds nothing but harmless words and this
+    booking's own details: the one place that rule is written. `_said_yes` (the current
+    message) and the unanswered ones both read through it."""
     start = b.start
-    norm = _HARMLESS.sub(" ", _GREETING.sub(" ", norm))
+    if _QUESTION.search(norm):
+        return False
+    norm = _HARMLESS_PHRASES.sub(" ", _GREETING.sub(" ", norm))
     if _in_next_week(start.date(), b.today):  # "see you next week", for next week's
         norm = _NEXT_WEEK.sub(" ", norm)
     if b.own is not None:
         norm = b.own.sub(" ", norm)
-    if _NOT_A_YES.search(norm):
-        return None
     if _names_other_day(days_in(norm, strict=True), start.date(), b.today):
-        return None
+        return False
     rest = _drop_dates(norm)
     found = set(times_named(rest))
     rest = _TWENTY_FOUR_HOUR.sub(" ", _TWELVE_HOUR.sub(" ", rest))
@@ -918,20 +873,14 @@ def _unchanged(norm: str, b: _Booking) -> str | None:
     rest = _RUN.sub(number, rest)
     more, rest = _read_times(rest, start.hour, loose=True)
     if foreign or (found | more) - {(start.hour, start.minute)} or _STRAY.search(rest):
-        return None
+        return False
     if not all(_fits(p, start.hour) for p in _parts_of_day(norm)):
-        return None
-    if _other_service_named(_words(norm), b):
-        return None
-    return rest
+        return False
+    return _is_harmless(_without_days(rest))
 
 
 def _said_yes(norm: str, b: _Booking) -> bool:
-    strong = bool(_YES.search(norm))
-    if not norm or (not strong and not _WEAK_YES.search(norm)):
-        return False
-    rest = _unchanged(norm, b)
-    return rest is not None and (strong or _plain_agreement(rest, b))
+    return bool(_YES.search(norm)) and _changes_nothing(norm, b)
 
 
 def said_yes(
@@ -941,18 +890,12 @@ def said_yes(
     *,
     service_name: str | None = None,
     name: str | None = None,
-    other_services: Iterable[str] = (),
     phone: str | None = None,
 ) -> bool:
     """Whether the customer's message is a yes to THIS booking (`start` in the salon's
-    zone): a word of the yes list (or a weak yes standing alone), no no, doubt, change
-    or question, no other time, day, part of the day, phone or service than the
-    booking's. Without `service_name`, `name` and `other_services` a weak yes accepts
-    only neutral words."""
-    booking = _Booking(
-        start, today, service_name or "", name or "", phone, tuple(other_services)
-    )
-    return _said_yes(normalised(message), booking)
+    zone) and nothing else: see THE YES in the module's note."""
+    booking = _Booking(start, today, service_name or "", name or "", phone)
+    return _said_yes(_message(message), booking)
 
 
 # --- what the read-back has to hold ---------------------------------------------------
@@ -1113,9 +1056,9 @@ def require_read_back(
     texts = context.customer_texts
     if (
         context.stale_tap
-        or not _said_yes(normalised(texts[-1] if texts else ""), booking)
-        or any(
-            _unchanged(normalised(t), booking) is None for t in context.unanswered_texts
+        or not _said_yes(_message(texts[-1] if texts else ""), booking)
+        or not all(
+            _changes_nothing(_message(t), booking) for t in context.unanswered_texts
         )
     ):
         raise ToolRefusal("not_a_yes")

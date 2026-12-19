@@ -24,8 +24,7 @@ from aibos_api.modules.receptionist.loop import (
 )
 from aibos_api.modules.tools import HINTS, ToolContext
 from aibos_api.modules.tools.confirmation import (
-    NEUTRAL_WORDS,
-    WEAK_YES_WORDS,
+    HARMLESS_WORDS,
     YES_EMOJI,
     YES_WORDS,
     missing_parts,
@@ -44,6 +43,12 @@ from tests.support.booking_world import (
     TUESDAY,
     at,
     document,
+)
+from tests.support.yes_messages import (
+    ASKED_AGAIN,
+    CHATTY,
+    NEVER_HARMLESS,
+    NO_LIST_HELD,
 )
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -333,7 +338,6 @@ def test_a_message_and_a_salon_of_any_size_are_read_in_no_time() -> None:
     kwargs: dict[str, Any] = {
         "service_name": "תספורת אישה ארוכה מאוד של בית המספרה הגדול",
         "name": "דנה בן אל כהן לוי",
-        "other_services": services,
     }
 
     def best(call: Any) -> float:
@@ -537,8 +541,8 @@ START = at(TUESDAY, 10)
         "כן, מחר",
         "כן, בשעה 10",
         "כן, 10",
-        "כן דנה כהן 050 123 45 67",  # a phone is no hour
-        "כן דנה כהן 050 12 34 567",
+        "כן, 050 123 45 67",  # a phone is no hour
+        "כן, 050 12 34 567",
         "כן, 0501234567",
         "כן, 2027-06-01",
         "כן, תודה, שבת שלום!",  # a greeting is no day
@@ -707,7 +711,8 @@ def test_the_words_the_owner_added_never_beat_a_no_a_change_or_a_question(
 
 
 @pytest.mark.parametrize(
-    "message", ["לא נכון", "not correct", "please correct my name"]
+    "message",
+    ["לא נכון", "not correct", "please correct my name", "ok, correct the name"],
 )
 def test_a_wrong_or_a_correction_is_no_yes(message: str) -> None:
     assert not said_yes(message, START, TODAY)
@@ -942,9 +947,9 @@ def test_a_prefix_of_four_letters_is_another_word_and_one_of_three_is_not() -> N
     reply = FULL.replace("תספורת אישה", "ובלהתספורת האישה")
     assert missing(reply) == ["service"]
     assert missing(FULL.replace("תספורת אישה", "ולהתספורת האישה")) == []
-    other: dict[str, Any] = {"service_name": "תספורת אישה", "other_services": ["צבע"]}
-    assert not said_yes("כן, בלהצבע", START, TODAY, **other)
-    assert said_yes("כן, ובלהצבע", START, TODAY, **other)
+    own: dict[str, Any] = {"service_name": "צבע"}
+    assert said_yes("כן, בלהצבע", START, TODAY, **own)
+    assert not said_yes("כן, ובלהצבע", START, TODAY, **own)
 
 
 def plain(message: str, start: Any = START) -> bool:
@@ -954,15 +959,34 @@ def plain(message: str, start: Any = START) -> bool:
         TODAY,
         service_name="תספורת אישה",
         name="דנה כהן",
-        other_services=["צבע"],
     )
 
 
-def test_the_weak_words_are_apart_from_the_yes_words_and_not_empty() -> None:
-    assert not set(WEAK_YES_WORDS) & set(YES_WORDS)
-    assert set(WEAK_YES_WORDS) == {"תקבע", "תקבעי", "תקבעו", "מתאים"}
-    assert all(normalised(w) for w in (*WEAK_YES_WORDS, *NEUTRAL_WORDS))
-    assert "לי" in NEUTRAL_WORDS and "תודה" in NEUTRAL_WORDS
+def test_no_word_of_a_change_a_no_a_question_or_a_person_is_harmless() -> None:
+    harmless = {normalised(w) for w in HARMLESS_WORDS}
+    assert all(harmless)
+    assert not harmless & {normalised(w) for w in NEVER_HARMLESS}
+
+
+@pytest.mark.parametrize("word", NEVER_HARMLESS)
+def test_a_yes_beside_any_of_them_books_nothing(word: str) -> None:
+    assert not plain(f"כן, {word}")
+    assert not plain(f"yes {word}")
+
+
+@pytest.mark.parametrize("message", NO_LIST_HELD)
+def test_a_yes_beside_a_word_nobody_listed_is_no_yes(message: str) -> None:
+    assert not plain(message)
+
+
+@pytest.mark.parametrize("message", CHATTY)
+def test_an_ordinary_chatty_yes_is_a_yes(message: str) -> None:
+    assert plain(message)
+
+
+@pytest.mark.parametrize("message", ASKED_AGAIN)
+def test_a_yes_with_a_request_or_a_story_is_asked_again(message: str) -> None:
+    assert not plain(message)
 
 
 @pytest.mark.parametrize(
@@ -1012,17 +1036,6 @@ def test_another_service_of_the_document_is_not_this_booking(
     assert plain(message) is ok
 
 
-SALON = [
-    "תספורת גבר",
-    "צבע",
-    "תור ייעוץ",
-    "פן עם החלקה",
-    "טיפול יום כלה",
-    "Keratin",
-    "עיצוב על הבוקר",
-]
-
-
 def of_noa(message: str) -> bool:
     return said_yes(
         message,
@@ -1030,7 +1043,6 @@ def of_noa(message: str) -> bool:
         TODAY,
         service_name="תספורת אישה",
         name="נועה כהן",
-        other_services=SALON,
     )
 
 
@@ -1049,7 +1061,7 @@ def of_noa(message: str) -> bool:
         "yes, with the appointment on the day",
     ],
 )
-def test_an_everyday_word_of_another_service_name_is_no_other_service(
+def test_an_everyday_word_beside_a_yes_is_no_other_service(
     message: str,
 ) -> None:
     assert of_noa(message)
@@ -1067,37 +1079,14 @@ def test_an_everyday_word_of_another_service_name_is_no_other_service(
         "כן, כלה",
     ],
 )
-def test_a_word_only_another_service_has_still_refuses(message: str) -> None:
+def test_the_name_of_another_service_refuses(message: str) -> None:
     assert not of_noa(message)
 
 
-def test_a_service_with_only_everyday_words_is_not_detected() -> None:
-    """The limit: "תור ייעוץ" is told by "ייעוץ", but a service named "תור" alone, or
-    "יום טוב", has no word that tells it from an ordinary yes."""
-    assert said_yes(
-        "כן, תקבעי לי תור",
-        START,
-        TODAY,
-        service_name="תספורת אישה",
-        other_services=["תור", "יום טוב"],
-    )
-
-
-def test_a_word_both_services_share_is_no_other_service() -> None:
-    assert said_yes(
-        "כן, אישה",
-        START,
-        TODAY,
-        service_name="תספורת אישה",
-        other_services=["צבע אישה"],
-    )
-    assert not said_yes(
-        "כן, צבע",
-        START,
-        TODAY,
-        service_name="תספורת אישה",
-        other_services=["צבע אישה"],
-    )
+def test_a_word_the_own_service_shares_with_another_is_the_bookings() -> None:
+    kwargs: dict[str, Any] = {"service_name": "תספורת אישה"}
+    assert said_yes("כן, אישה", START, TODAY, **kwargs)
+    assert not said_yes("כן, צבע אישה", START, TODAY, **kwargs)
 
 
 def test_after_noon_is_not_a_change_for_an_afternoon_booking() -> None:
@@ -1112,9 +1101,8 @@ def test_after_noon_is_not_a_change_for_an_afternoon_booking() -> None:
 def test_a_word_inside_another_word_is_no_yes_and_no_no() -> None:
     assert not said_yes("כנסת", START, TODAY)  # "כן" inside a word
     assert not said_yes("okapi", START, TODAY)
-    assert said_yes("כן, אולם", START, TODAY)  # "אולם" is no "אולי"
-    assert said_yes("כן, לאה", START, TODAY)  # "לאה" is no "לא"
-    assert said_yes("yes, nobody", START, TODAY)  # "no" inside "nobody"
+    assert not said_yes("כן, לאה", START, TODAY)  # another customer's name
+    assert said_yes("כן, לאה", START, TODAY, name="לאה")  # "לאה" is no "לא"
 
 
 # --- the entry point: the three codes and their order --------------------------------
@@ -1360,6 +1348,11 @@ def test_the_hint_of_a_no_makes_her_answer_before_she_asks() -> None:
 # --- every scripted yes of the eval sets passes (AC 4) --------------------------------
 
 
+def _demo_salon_services() -> list[str]:
+    path = ROOT / "packages" / "domain-schemas" / "demo-salon.he.json"
+    return [s["name"] for s in json.loads(path.read_text("utf-8"))["services"]]
+
+
 def _booking_yes_lines() -> list[tuple[str, str, Any]]:
     out: list[tuple[str, str, Any]] = []
     for name in ("booking", "whatsapp"):
@@ -1379,24 +1372,16 @@ def _booking_yes_lines() -> list[tuple[str, str, Any]]:
     return out
 
 
-def _demo_salon_services() -> list[str]:
-    path = ROOT / "packages" / "domain-schemas" / "demo-salon.he.json"
-    return [s["name"] for s in json.loads(path.read_text("utf-8"))["services"]]
-
-
 @pytest.mark.parametrize(
     ("case", "line", "booked"), _booking_yes_lines(), ids=lambda v: str(v)[:30]
 )
 def test_the_booking_yes_of_every_completing_case_passes(
     case: str, line: str, booked: Any
 ) -> None:
-    """With the demo salon's real services as the other services: its everyday words
-    ("ערב" in "תסרוקת ערב", "וניסיון") must not refuse a plain yes."""
     when, service = booked
     start = START if when is None else at(date.fromisoformat(when[:10]), 10)
     service = service or "תספורת אישה"
-    others = [n for n in _demo_salon_services() if n != service]
-    assert said_yes(line, start, TODAY, service_name=service, other_services=others), (
+    assert said_yes(line, start, TODAY, service_name=service), (
         case,
         line,
     )

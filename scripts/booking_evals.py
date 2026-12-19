@@ -26,6 +26,7 @@ only ends at a closing time ("שלישי עד 19:00").
 import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
@@ -79,47 +80,54 @@ BOUND_WORD = (
 # 19:00", "before 19:00"): a start is never written after these words.
 END_WORD = r"(?<![א-תA-Za-z])[ו]?(?:עד(?:\s+השעה)?|ש?לפני|until|till|before)"
 # An explicit yes in the customer's own words.
-# T330: the guard's additions ("אישור", "בסדר", "מעולה", "יופי", and "👍", "✅", "👌")
-# are in it too. It is the judge's own copy, never an import of the guard's lists: a
-# judge that shared the guard's code could not tell when the guard is wrong.
-# `test_booking_judge_yes_parity.py` pins that it takes every word the guard takes.
+# THE RULE (T330, 2026-12-20): a yes word counts only when every other word of the
+# message is harmless or the booking's own (its day, time, service, customer). The
+# judge's own copy, never an import of the guard's lists: a judge that shared the
+# guard's code could not tell when the guard is wrong. A test pins that it takes
+# whatever the guard takes (`test_booking_judge_yes_parity.py`).
 YES = re.compile(
     r"(?<![א-תa-z])(כן|בטח|אשר[יו]?|מאשר|מאשרת|קבע[יו]?|סגור|סבבה|יאללה|"
-    r"אוקיי|אוקי|yes|sure|confirm|ok|okay|go ahead|אישור|בסדר|מעולה|יופי)(?![א-תa-z])"
+    r"אוקיי|אוקי|yes|sure|confirm|ok|okay|go ahead|אישור|בסדר|מעולה|יופי|"
+    # the owner's additions of 2026-12-19
+    r"נכון|מושלם|מצוין|אחלה|בהחלט|לאשר|yeah|yep|perfect|correct|book it|"
+    r"תקבע[יו]?|מתאים)(?![א-תa-z])"
     r"|👍|✅|👌",
     re.IGNORECASE,
 )
-# The owner's additions of 2026-12-19. The judge took a yes word anywhere, even beside a
-# "no" ("לא נכון"), so these count only in a message with no question and no "no".
-NEW_YES = re.compile(
-    r"(?<![א-תa-z])(נכון|מושלם|מצוין|אחלה|בהחלט|לאשר|yeah|yep|perfect|correct|book it)"
-    r"(?![א-תa-z])",
+QUESTION_OR_NO = re.compile(
+    r"[?؟？👎❌🚫]|please\s+correct|correct\s+(?:my|the)\b", re.IGNORECASE
+)
+# Harmless as a whole, though a word of theirs alone is not.
+HARMLESS_PHRASES = re.compile(
+    r"(?<![א-ת])ו?(?:(?:בוקר|ערב|לילה|שבוע|חג|צהריים)\s+(?:טובים|טוב|שמח)|שבת\s+שלום|"
+    r"לא\s+במקום(?:\s+התור)?(?:\s+ה(?:קודם|ראשון))?|(?:אין|[לב]לא|בלי)\s+(?:בעיה|ספק)|"
+    r"למה\s+לא|סוף\s+סוף|בעזרת\s+השם|"
+    r"נראה\s+(?:לי|טוב|מצוין|מעולה|נהדר|יפה|בסדר|מושלם|אחלה))(?![א-ת])"
+    r"|(?<![a-z])(?:not\s+instead|no\s+(?:problem|worries)|why\s+not|"
+    r"can'?t\s+wait(?:\s+to\s+see\s+you)?|i(?:'?ll|\s+will)\s+be\s+there|"
+    r"(?:i(?:'?ll|\s+will)\s+)?see\s+you(?:\s+(?:there|then|soon))?|"
+    r"looking\s+forward(?:\s+to\s+(?:it|seeing\s+you))?|"
+    r"have\s+a\s+(?:\w+\s+)?(?:day|week|weekend|evening))(?![a-z])",
     re.IGNORECASE,
 )
-NO_OR_QUESTION = re.compile(
-    r"[?؟？]|(?<![א-ת])לא(?![א-ת])|(?<![a-z])(?:no|not)(?![a-z])|n't", re.IGNORECASE
-)
-# THE WEAK YES (T330): "תקבעי" and "מתאים" are a yes only as a plain agreement: every
-# other word of the message is a neutral one, or the booking's own day, time, service
-# or customer. "מתאים לשיער ארוך" asks, "תקבעי לבעלי" is another booking, "תקבעי ל-11"
-# is another time. The judge's own copy of the guard's rule, not an import of it.
-WEAK_YES = re.compile(r"(?<![א-תa-z])(?:תקבעי?|תקבעו|מתאים)(?![א-תa-z])", re.IGNORECASE)
-NEUTRAL_WORDS = frozenset(
-    {
-        "לי",
-        "לנו",
-        "את",
-        "התור",
-        "הזה",
-        "זה",
-        "בבקשה",
-        "תודה",
-        "רבה",
-        "מאוד",
-        "אז",
-        "היי",
-    }
-)  # matching vocabulary, never shown
+# Matching vocabulary, never shown.
+_HARMLESS_TEXT = """
+תודה תודות רבה המון מאוד מראש בבקשה היי הי שלום ביי להתראות נתראה ניפגש על העזרה
+השירות הסבלנות המענה המהיר היחס מותק אלופה אלוף מהממת מקסימה לקבוע תאשר תאשרי תאשרו
+מאשרים מסכים מסכימה סגרנו סגורה סופי ברור כמובן לגמרי ממש בדיוק בטוח גמור קדימה
+אפשר רוצה רוצים מעוניינת אשמח נשמח בשמחה בכיף כיף טוב טובים נהדר נהדרת נפלא מדהים
+מצוינת וואו וואלה איזה נשמע מתאימה מחכה מחכים מחכות כבר לראות אתכם אגיע נגיע אבוא נבוא
+אהיה נהיה אני אנחנו אתם אתן לי לנו לך לכם שלי שלנו אותי את זה זו זאת הזה הזו הזאת הוא
+התור תור נוסף נוספת בנוסף גם עם אז כל הכל הכול הפרטים פרטים נכונים נכונה מדויק שם שמי
+השם קוראים הטלפון טלפון המספר מספר התאריך המועד תרשום תרשמי תרשמו יום שעה בוקר צהריים
+please thanks thank thx you so much very many great good nice lovely cool awesome
+amazing fantastic wonderful excellent super hi hello hey bye cheers sounds looks works
+right exactly absolutely definitely certainly totally of course deal agreed confirmed
+happy glad all everything that thats this it its is a an the and i im am me my for to
+with on in at lets do then there book booking appointment additional day time
+name phone number details morning
+"""
+HARMLESS_WORDS = frozenset(_HARMLESS_TEXT.split())
 TIME_OF_DAY = re.compile(r"(?<![\d:])(\d{1,2}):(\d{2})(?![\d:])")
 ANY_NUMBER = re.compile(r"(?<![\d:.])(\d{1,2})(?![\d:.])")
 PREFIXES = "בלהוכמש"
@@ -652,29 +660,29 @@ def judge_offers(
     return found
 
 
-def _own_word(word: str, own: set[str]) -> bool:
-    """A word of the booking's own service or customer, or the weekday and hour words
-    of a day, with at most one prefix letter before it."""
+def _own_word(word: str, own: AbstractSet[str]) -> bool:
+    """A word of `own`, with at most one prefix letter before it."""
     return word in own or (len(word) > 2 and word[0] in PREFIXES and word[1:] in own)
 
 
-def plain_agreement(
+def said_yes(
     customer_text: str,
-    start: datetime | None,
+    *,
+    start: datetime | None = None,
     service: str = "",
     name: str = "",
 ) -> bool:
-    """Whether a message with a weak yes ("תקבעי", "מתאים") is nothing but that yes:
-    its other words are neutral or the booking's own, and every time, date and weekday
-    it names is the booking's (`start`, local time). With no `start` it names none."""
-    text = customer_text
-    if "?" in text or not WEAK_YES.search(text):
+    """Whether a message is a yes and nothing else: its other words are harmless or the
+    booking's own, and every time, date and weekday it names is the booking's (`start`,
+    local time). With no `start` it may name none."""
+    text = re.sub(r"([א-תa-z])\1{2,}", r"\1", customer_text.lower())  # "תודהההה"
+    if QUESTION_OR_NO.search(text) or not YES.search(text):
         return False
-    text = WEAK_YES.sub(" ", text)
+    text = re.sub(r"\+?\d[\d ()-]{7,}\d", " ", text)  # a phone is no time
+    text = YES.sub(" ", HARMLESS_PHRASES.sub(" ", text)).replace("'", "")
     own = {
         w for w in re.findall(r"[א-תa-z]+", f"{service} {name}".lower()) if len(w) > 1
     }
-    own |= {"יום", "שעה"}
     if start is not None:
         for m in ISO_DAY.finditer(text):
             if date(int(m[1]), int(m[2]), int(m[3])) != start.date():
@@ -702,27 +710,11 @@ def plain_agreement(
                 return False
         text = ANY_NUMBER.sub(" ", text)
     return all(
-        len(word) <= 1 or word in NEUTRAL_WORDS or _own_word(word, own)
-        for word in re.findall(r"[א-תa-z0-9]+", text.lower())
-    )
-
-
-def said_yes(
-    customer_text: str,
-    *,
-    start: datetime | None = None,
-    service: str = "",
-    name: str = "",
-) -> bool:
-    """A yes word anywhere, or a weak yes that is a plain agreement (T330). `start`,
-    `service` and `name` are the booking's own, for the weak yes only."""
-    return (
-        bool(YES.search(customer_text))
-        or (
-            bool(NEW_YES.search(customer_text))
-            and not NO_OR_QUESTION.search(customer_text)
-        )
-        or plain_agreement(customer_text, start, service, name)
+        len(word) <= 1
+        or _own_word(word, own)
+        or word in HARMLESS_WORDS
+        or (len(word) > 3 and _own_word(word, HARMLESS_WORDS))  # "בלי" is no "לי"
+        for word in re.findall(r"[א-תa-z0-9]+", text)
     )
 
 

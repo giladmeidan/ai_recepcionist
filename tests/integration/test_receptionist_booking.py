@@ -772,6 +772,29 @@ async def test_a_read_back_then_a_no_books_nothing_and_the_model_sees_not_a_yes(
     assert world.count("bookings") == 0 and "create_event" not in world.calendar.calls
 
 
+@pytest.mark.parametrize(
+    "chatty", [["כן, תשלחו לי כתובת"], ["כן, תשלחו לי כתובת", "כן, אני באה עם הכלב"]]
+)
+async def test_a_chatty_yes_costs_one_read_back_and_a_plain_yes_then_books(
+    world: World, chatty: list[str]
+) -> None:
+    """T330, the strict yes: a yes with a request beside it books nothing, she answers
+    and reads the booking back, and the next plain "כן" books it: no loop, however
+    many chatty ones came before."""
+    conversation = await world.start()
+    await read_back(world, conversation)
+    for message in chatty:
+        world.model.queue += [asking(book()), replying(f"בשמחה. {READ_BACK}")]
+        turn = await world.say(conversation, message)
+        assert last_result(world)["error"] == "not_a_yes"
+        assert turn.reply is not None and turn.reply.outcome == "clarify"
+        assert world.count("bookings") == 0
+    world.model.queue += booked()
+    done = await world.say(conversation, "כן")
+    assert done.reply is not None and done.reply.outcome == "booked"
+    assert world.count("bookings") == 1 and len(world.calendar.events) == 1
+
+
 def repeated(world: World) -> dict[str, Any]:
     """The result of the repeat's call, as the model saw it."""
     return last_result(world)
