@@ -76,7 +76,8 @@ class Store:
     real store reads: a claim is live while its lease runs; the reconciler's claim is
     refused when another key's live claim overlaps the slot."""
 
-    now: datetime = NOW
+    now: datetime = NOW  # the DATABASE's clock in this fake
+    mono: float = 1000.0  # the process's monotonic clock; it moves with `now`
     claims: list[Row] = field(default_factory=list)
     bookings: set[str] = field(default_factory=set)
     audits: list[dict[str, str]] = field(default_factory=list)
@@ -103,10 +104,13 @@ class Store:
 
     # --- the seam ---
 
-    async def sweep(
-        self, *, grace_cutoff: datetime, keep_cutoff: datetime, limit: int
-    ) -> int:
+    def pass_time(self, seconds: float) -> None:
+        self.now += timedelta(seconds=seconds)
+        self.mono += seconds
+
+    async def sweep(self, *, grace: timedelta, keep_age: timedelta, limit: int) -> int:
         self.calls.append("sweep")
+        grace_cutoff, keep_cutoff = self.now - grace, self.now - keep_age
         self.open_transactions += 1
         try:
             doomed = [
@@ -127,8 +131,9 @@ class Store:
         finally:
             self.open_transactions -= 1
 
-    async def candidates(self, *, grace_cutoff: datetime, limit: int) -> list[DueClaim]:
+    async def candidates(self, *, grace: timedelta, limit: int) -> list[DueClaim]:
         self.calls.append("candidates")
+        grace_cutoff = self.now - grace
         rows = sorted(
             (
                 row
@@ -146,8 +151,9 @@ class Store:
         self.bookings |= self.booked_after_candidates
         return found
 
-    async def key_state(self, key: str, *, grace_cutoff: datetime) -> KeyState:
+    async def key_state(self, key: str, *, grace: timedelta) -> KeyState:
         self.calls.append("key_state")
+        grace_cutoff = self.now - grace
         return KeyState(
             booked=key in self.bookings,
             recent_claim=any(
@@ -171,7 +177,7 @@ class Store:
             timedelta(0),
             slot=(claim.starts_at, claim.ends_at),
         )
-        return Held(row.id, row.lease_ends_at)
+        return Held(row.id, self.mono + (row.lease_ends_at - self.now).total_seconds())
 
     async def release(self, held: Held) -> None:
         self.calls.append("release")
@@ -182,10 +188,11 @@ class Store:
         claim: DueClaim,
         held: Held,
         *,
-        grace_cutoff: datetime,
+        grace: timedelta,
         audit: bool,
     ) -> None:
         self.calls.append("finish")
+        grace_cutoff = self.now - grace
         self.claims = [
             row
             for row in self.claims
@@ -246,7 +253,7 @@ class Rig:
             calendar,
             self.store,
             policy=policy,
-            clock=lambda: self.store.now,
+            monotonic=lambda: self.store.mono,
         )
 
 
@@ -435,7 +442,7 @@ async def test_only_create_booking_keys_are_ever_reconciled(rig: Rig, key: str) 
     # A store that returned it anyway (a bug there) must not make a call here.
     original = rig.store.candidates
 
-    async def everything(*, grace_cutoff: datetime, limit: int) -> list[DueClaim]:
+    async def everything(*, grace: timedelta, limit: int) -> list[DueClaim]:
         return [
             DueClaim(r.id, r.key, r.starts_at, r.ends_at, r.created_at)
             for r in rig.store.claims
@@ -496,15 +503,72 @@ async def test_a_failed_calendar_call_ends_the_run_and_keeps_the_claim(
     done = await rig.run()
     assert done.stopped == code.value and done.removed == 0
     assert len(rig.calendar.calls) == (1 if operation == "get_event" else 2)  # one only
-    assert rig.store.claim_keys() == [
-        first,
-        key_of(2),
-    ]  # theirs kept; the reconciler's gone
+    # Theirs kept. The reconciler's own claim is released after a failed READ, and
+    # still held after a failed DELETE (Google may yet carry it out).
+    held = [] if operation == "get_event" else [RECONCILE_KEY_PREFIX + first]
+    assert rig.store.claim_keys() == [first, key_of(2), *held]
+    assert ("release" in rig.store.calls) is (operation == "get_event")
     assert rig.store.audits == []
     assert key_event(first) in rig.calendar.events
-    # The next tick retries and gets both.
+    # The next tick retries (its own claim is not blocked by the leftover: the same
+    # key) and gets both.
     again = await rig.run()
-    assert again.removed == 2 and rig.store.claims == []
+    assert again.removed == 2 and again.stopped is None
+    assert rig.store.claim_keys() == held
+
+
+async def test_a_delete_whose_fate_is_unknown_keeps_the_claim_so_a_retry_is_refused(
+    rig: Rig,
+) -> None:
+    """The delete timed out: Google may still execute it. If our claim were released
+    at once, a same-key retry could take the slot, read the event back, write its row,
+    say "booked", and the late delete would land. So the claim keeps its lease (the
+    database refuses a retry's claim on the slot while it runs) and the sweep takes
+    it after the grace."""
+    key = await rig.orphan(1)
+    rig.calendar.fail("delete_event", CalendarCode.TIMEOUT)
+    await rig.run()
+    (leftover,) = [
+        r for r in rig.store.claims if r.key.startswith(RECONCILE_KEY_PREFIX)
+    ]
+    assert leftover.key == RECONCILE_KEY_PREFIX + key
+    assert (
+        leftover.lease_ends_at > rig.store.now
+    )  # live: another key's claim is refused
+    # Gone with the sweep once it is older than the grace.
+    rig.store.now += GRACE + timedelta(seconds=1)
+    swept = await rig.run()
+    assert swept.swept == 1 and not any(
+        r.key.startswith(RECONCILE_KEY_PREFIX) for r in rig.store.claims
+    )
+
+
+async def test_a_cancelled_delete_keeps_the_claim_too(rig: Rig) -> None:
+    """A draining worker cancels the run in the middle of the delete."""
+    key = await rig.orphan(1)
+
+    def cancelled() -> None:
+        raise asyncio.CancelledError
+
+    rig.then["delete_event"] = cancelled
+    with pytest.raises(asyncio.CancelledError):
+        await rig.run()
+    assert RECONCILE_KEY_PREFIX + key in rig.store.claim_keys()
+    assert "release" not in rig.store.calls
+
+
+async def test_a_finish_that_fails_after_the_delete_keeps_the_claim(rig: Rig) -> None:
+    key = await rig.orphan(1)
+
+    async def broken(*_a: object, **_k: object) -> None:
+        raise RuntimeError("the database is gone")
+
+    rig.store.finish = broken  # type: ignore[method-assign]
+    with pytest.raises(RuntimeError):
+        await rig.run()
+    assert key_event(key) not in rig.calendar.events  # the delete went through
+    assert RECONCILE_KEY_PREFIX + key in rig.store.claim_keys()
+    assert "release" not in rig.store.calls
 
 
 async def test_a_delete_that_timed_out_after_it_was_made_is_found_gone_next_tick(
@@ -516,7 +580,11 @@ async def test_a_delete_that_timed_out_after_it_was_made_is_found_gone_next_tick
     assert first.stopped == "timeout" and rig.store.audits == []
     assert key in rig.store.claim_keys()
     second = await rig.run()
-    assert second.no_event == 1 and rig.store.claims == []
+    assert second.no_event == 1 and rig.store.audits == []
+    # Only the first run's own claim is left (never released); the sweep takes it.
+    assert rig.store.claim_keys() == [RECONCILE_KEY_PREFIX + key]
+    rig.store.now += GRACE + timedelta(seconds=1)
+    assert (await rig.run()).swept == 1 and rig.store.claims == []
 
 
 async def test_an_unexpected_error_releases_the_claim_and_is_raised(rig: Rig) -> None:
@@ -698,9 +766,7 @@ def test_the_margin_may_be_exactly_one_calendar_call() -> None:
 
 def slow(rig: Rig, operation: str, seconds: float) -> None:
     """The clock moves while `operation` is in flight: a slow call."""
-    rig.then[operation] = lambda: setattr(
-        rig.store, "now", rig.store.now + timedelta(seconds=seconds)
-    )
+    rig.then[operation] = lambda: rig.store.pass_time(seconds)
 
 
 LEASE = timedelta(seconds=60)
@@ -745,14 +811,14 @@ async def test_a_fast_run_deletes_with_the_lease_far_from_its_end(rig: Rig) -> N
 
 
 async def test_the_lease_is_the_claims_own_not_a_fixed_guess(rig: Rig) -> None:
-    """`Held.lease_ends_at` decides: a store saying the lease ends sooner is obeyed."""
+    """`Held.lease_until` decides: a store saying the lease ends sooner is obeyed."""
     key = await rig.orphan(1)
     original = rig.store.hold
 
     async def short(claim: DueClaim) -> Held | None:
         held = await original(claim)
         assert held is not None
-        return Held(held.id, held.lease_ends_at - timedelta(seconds=30))
+        return Held(held.id, held.lease_until - 30)
 
     rig.store.hold = short  # type: ignore[method-assign]
     slow(rig, "get_event", 11)  # 60 - 30 - 20 = 10 s of room, 11 s used
@@ -776,7 +842,8 @@ async def test_a_calendar_call_that_does_not_answer_is_a_timeout(
     done = await rig.run()
     assert done.stopped == "timeout" and done.removed == 0
     assert key_event(key) in rig.calendar.events and rig.store.audits == []
-    assert rig.store.claim_keys() == [key]
+    held = [RECONCILE_KEY_PREFIX + key] if operation == "delete_event" else []
+    assert rig.store.claim_keys() == [key, *held]
 
 
 # --- logs say counts and ids of the business only ---

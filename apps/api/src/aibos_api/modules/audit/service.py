@@ -140,6 +140,10 @@ class AuditAction(StrEnum):
     KNOWLEDGE_SOURCE_QUEUED_AGAIN = "knowledge_source.queued_again"
     KNOWLEDGE_SOURCE_READ = "knowledge_source.read"
     KNOWLEDGE_SOURCE_FAILED = "knowledge_source.failed"
+    # T331 (ADR-030): the calendar reconciler removed an event our booking made in the
+    # owner's Google Calendar with no `bookings` row behind it (the job has no actor).
+    # `reason` and `provider` codes only: never an event id, a key, a time or text.
+    CALENDAR_EVENT_REMOVED = "calendar_event.removed"
 
 
 class AuditTarget(StrEnum):
@@ -171,6 +175,9 @@ class AuditTarget(StrEnum):
     STAFF_REPLY = "staff_reply"  # a row of `staff_replies` (T309)
     CONVERSATION = "conversation"  # a row of `conversations` (T309)
     CONTACT_BLOCK = "contact_block"  # a row of `contact_blocks` (T321)
+    BOOKING_CLAIM = (
+        "booking_claim"  # a row of `booking_claims` (T331: the orphan's claim)
+    )
 
 
 AuditValue = str | int | bool | None

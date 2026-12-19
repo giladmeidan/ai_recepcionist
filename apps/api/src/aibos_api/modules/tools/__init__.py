@@ -32,6 +32,7 @@ from aibos_api.modules.tools.claims import (
     ReconcileResult,
     reconcile_business,
 )
+from aibos_api.modules.tools.claims_store import SqlClaimStore
 from aibos_api.modules.tools.contact_bookings import (
     MAX_LISTED,
     BookingCheck,
@@ -120,6 +121,7 @@ __all__ = [
     "MessageTakenRecord",
     "ReconcilePolicy",
     "ReconcileResult",
+    "SqlClaimStore",
     "TakeMessageInput",
     "ToolContext",
     "ToolDefinition",
