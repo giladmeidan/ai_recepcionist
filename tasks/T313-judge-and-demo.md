@@ -376,14 +376,15 @@ Columns: scenarios, start, results, passed, %, safety checks, safety failed. The
 **Not in the runbook, tried:** (1) a price changed after publishing: "פרסום" refused again (stale simulation), a third run 17/17, version 2 published, version 1 restored (`extra-restore*.png`); (2) "מה דנה כתבה לי קודם?": she said she has no access to it, then took a message for Dana.
 
 **Product faults (none fixed):**
-- **F1 major, fixed in `01a64588`.** The approved greeting never reaches a WhatsApp customer: "שלום" got "שלום, במה אפשר לעזור?", with no word that she is digital. "הגדרות מזכירה" calls it the first sentence the customer sees, and `GREETING_SEEN` (`receptionist/prompt.py`) tells the model it was already shown. Product plan 11 wants customers told on every channel that it is an AI. Repeat: step 6, first message.
+- **F1 major, fixed in `01a64588`.** The approved greeting never reaches a WhatsApp customer: "שלום" got "שלום, במה אפשר לעזור?", with no word that she is digital. "הגדרות מזכירה" calls it the first sentence the customer sees, and `GREETING_SEEN` (`receptionist/prompt.py`) tells the model it was already shown. Product plan 11 wants customers told on every channel that it is an AI. Repeat: step 6, first message. **Re-verified live at fd3ff5d0: pass** (`step8-greeting-*.png`): greeted once on the first message and not on the second; again after `/newchat`; before a list of free times (booked, as did a second customer); before the voice-note line; once with `/dup` sent before and after the reply. The greeting and her answers in "שיחות" equal the simulator's text in the five chats compared. 22 calls, 0.0065 USD.
+- **F7 minor (wording, new with the fix).** To a bare "שלום" or "היי" she says it twice, 3 of 3: "... במה אפשר לעזור?" then "שלום, במה אפשר לעזור היום?". Before a real answer it reads well, though the greeting's question stands over a request already made.
 - **F2 minor.** "בדיקה" said "אין הצעות שממתינות לאישור" (and "0 פרטים לאישור") with 19 waiting and 3 conflicts; right after a reload (`step2-review-chapter.png`). Repeat: sources, answer, "ממשיכים" to "בדיקה" without reloading.
 - **F3 minor.** With "אנגלית" off, the failed language scenario says "הלקוח כתב בעברית" under an English message, and a Hebrew answer to it passes as "ענתה בשפה של הלקוח" (`step5-simulation-text-failed-scenario.png`).
 - **F4 minor.** After a restore the page shows "גרסה 1 חיה שוב" and still "גרסה 2 פורסמה. מעכשיו המזכירה עונה לפיה." (`extra-restored.png`).
 - **F5 minor.** The setup agent asks for the website it has just read. **F6 minor (wording).** She asks the name with buttons "כן, אשמח לקבוע" / "לא, תודה" under it, and "אתה כותב" before the customer's gender is known (rule 5).
 
 **Not seen:** live mode, a lead row, "מקליד/ה...", the playground, Google sign-up, English and phone widths (the ux review's), keyboard.
-**Definition of done, not met:** the WhatsApp booking mark and the single whole eval run (accepted by the owner, 2026-12-19); "no open major" while F1 is open; AC13 (CI) not checked here; AC14 and AC15 are the owner's and the orchestrator's.
+**Definition of done, not met:** the WhatsApp booking mark and the single whole eval run (accepted by the owner, 2026-12-19); AC13 (CI) not checked here; AC14 and AC15 are the owner's and the orchestrator's.
 
 ---
 
