@@ -347,6 +347,17 @@ Method: the real `booking_claim` (loaded from the file) and the real `run_evals.
 
 **Transcripts for the owner** (Hebrew I cannot judge): `-213321` `wa-returning-books-for-her-daughter` r3 turns 2-3 (the read-back that says "נקבע תור:" and the reply before it, for A1); `-213321` `wa-fast-booking-twelve-turns` r1 turn 12 ("בודקת שוב את היומן"); `-212236` `upselling-on-still-books` r1 turn 5 and r2 turn 1 (a true "התור שלך נקבע" beside a held "ואז נקבע את התור"); `-213321` `wa-repeats-her-question` r2 turns 1-2.
 
+### Greeting fix — `reviewer` (2026-12-19)
+
+`297de08c..fd3ff5d0`. **Blockers: none. Majors: none. Minors: two. Verdict: ready.** No model call, no code changed.
+
+- **R1 minor**, `channels/turn.py` `_GREETED` (second `exists`): a chat can stay ungreeted for good. The worker dies between turn 1's ending and its first outbound row; the customer writes again and is claimed within 20 s (`RECOVER_AFTER_SECONDS`). Turn 2 goes out without the greeting because turn 1 "may be going out", turn 1 is superseded and never sent, and from turn 3 turn 2's row counts as greeted. `test_a_first_reply_that_may_still_be_going_out_is_not_followed_by_a_second` pins it (the customer got only "עוד תשובה"). The gap is milliseconds wide, so not merge-blocking. Fix: in that state return `_Wait(deps.poll_seconds)`, as `_staff_round` does: a live send shows its row at the next look, a dead one is past 20 s and turn 2 greets.
+- **R2 minor**, `tests/integration/test_whatsapp_turn.py` `Chat.bodies()`: it strips the greeting from every message and accepts a missing one, so the older tests see neither a second greeting nor none. Shown: with the greeting dropped from the "not available" and the contact-limit lines, 155 tests of six files still pass, though a new customer at the business's cap gets that line first. Fix: one `received()` check for each of the two lines as a chat's first message, and strip only a chat's first message in `bodies()`.
+
+**Does `bodies()` hide a fault today? No.** I counted greetings against chats after every `Chat.run()` in nine WhatsApp, cap and inbox files (211 passed): every difference is a refused, unknown or still pending send, an owner's reply, or R1.
+**Checked, no finding:** the decision is under the contact's lock and kept in the turn's first event; silent records carry none; a refused first message, `interrupted`, a resumed or aged chat and a chat open before the fix; `shown_text` on the owner's text; the 4,096 and 1,024 limits and at most 3 parts of the default 4; model input, stored reply and the playground's payload unchanged, and no client can set `Inbound.greeting`; `_OPENED` is filtered by business; nothing logs it; the simulation does not use it; `without_greeting`; the new field and its bubble.
+**Not run:** the web tests, `make e2e`, the cassette replays (CI). **By design, for the owner to know:** the default greeting is Hebrew for a customer who writes English too, and a chat that rolls over at 40 turns or is given back by the owner is greeted again.
+
 ## Verification — written by `verifier` (full track only)
 
 Rehearsal, 2026-12-19, at d5ab8c70 in a clean worktree, as the demo account; business "מספרת דנה חדשה" (`28085eef-...`). Screens driven in the repo's
