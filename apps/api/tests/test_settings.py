@@ -759,6 +759,12 @@ def test_settings_reconcile_limits_have_their_default_and_are_bounded(
             make_settings(**{name: bad})
 
 
+def test_env_example_lists_every_reconcile_limit() -> None:
+    example = (ENV_FILE.parent / ".env.example").read_text(encoding="utf-8")
+    for name, default, *_ in _RECONCILE_LIMITS:
+        assert f"# {name.upper()}={default}\n" in example, name
+
+
 def test_the_reconcile_bounds_sit_inside_what_the_code_and_the_sql_accept() -> None:
     """A legal set of settings can never crash the job: every bound is inside what
     `ReconcilePolicy` accepts and what `private.calendar_claims_due` accepts (its bounds

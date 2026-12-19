@@ -667,9 +667,9 @@ DUE_SIG = "private.billing_due_businesses(integer)"
 # T457 (ADR-041): the collection's lookup, the same shape. Expected where
 # `job["payments"]`.
 COLLECT_SIG = "private.billing_collect_due(integer)"
-# T331 (ADR-030, ADR-046): the claims sweep's lookup of the businesses with claims to
-# reconcile or sweep, executable by the worker's login only. Expected where
-# `job["claims_sweep"]` (the migration is applied); allowed nowhere else.
+# T331 (ADR-030 note, ADR-034 decision 12): the claims sweep's lookup of the businesses
+# with claims to reconcile or sweep, executable by the worker's login only. Expected
+# where `job["claims_sweep"]` (the migration is applied); allowed nowhere else.
 CLAIMS_DUE_SIG = "private.calendar_claims_due(integer, integer, integer)"
 TOLERATED_SCHEMA = re.compile(r"^aibos_jobs_test_[0-9a-f]{32}$")
 SETTING_ROLES = ("aibos_api", "aibos_worker", "aibos_queue", "aibos_job")

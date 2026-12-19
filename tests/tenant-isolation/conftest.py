@@ -1314,7 +1314,8 @@ REGISTRY: tuple[IsolationEntry, ...] = (
     # T303 (ADR-033, ADR-034): the calendar connection (every member reads, an owner or
     # an administrator writes), its sealed secret and its connect attempts (an owner's
     # or an administrator's alone, even to read: `test_a_viewer_or_operator_...` in the
-    # matrix), and the booking claims (any member; settled by UPDATE, never deleted).
+    # matrix), and the booking claims (any member; settled by UPDATE, deleted only by
+    # the job principal's sweep, T331).
     # Absent from `real` until the merge window.
     IsolationEntry(
         "public.integrations",
