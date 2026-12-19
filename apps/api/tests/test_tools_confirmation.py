@@ -713,6 +713,28 @@ def test_a_greeting_is_no_part_of_the_day_and_noon_reaches_the_afternoon(
     assert plain(message, at(TUESDAY, hour))
 
 
+@pytest.mark.parametrize(
+    ("message", "ok"),
+    [
+        ("כן, ללא בעיה", True),
+        ("yes, no problem", True),
+        ("כן, למה לא", True),
+        ("yes! can't wait", True),
+        ("כן, על שם יעל לוי", False),  # another name
+        ("כן, גם לבת שלי", False),  # another person
+        ("yes, and one for my daughter", False),
+        ("כן, למה זה עולה כל כך הרבה", False),  # a question with no "?"
+        ("כן, כמה זה עולה", False),
+        ("yes, how much is it", False),
+        ("yes, what time do you close", False),
+    ],
+)
+def test_a_question_without_a_mark_is_not_a_yes_and_a_harmless_phrase_is(
+    message: str, ok: bool
+) -> None:
+    assert said_yes(message, START, TODAY) is ok
+
+
 def test_a_part_of_the_day_after_the_noon_hours_is_still_a_change() -> None:
     assert not plain("כן, בצהריים", at(TUESDAY, 18))
     assert not plain("כן, ערב טוב לי", at(TUESDAY, 10))  # "evening suits me"
@@ -732,6 +754,12 @@ def test_the_bookings_own_service_and_name_never_refuse_its_yes(
     message: str, service: str, name: str
 ) -> None:
     assert said_yes(message, START, TODAY, service_name=service, name=name)
+
+
+def test_the_bookings_own_name_is_a_yes_and_another_is_not() -> None:
+    kwargs: dict[str, Any] = {"name": "דנה כהן"}
+    assert said_yes("כן, על שם דנה, תודה", START, TODAY, **kwargs)
+    assert not said_yes("כן, על שם יעל", START, TODAY, **kwargs)
 
 
 def test_a_word_of_the_own_service_alone_is_no_cover_for_a_change() -> None:

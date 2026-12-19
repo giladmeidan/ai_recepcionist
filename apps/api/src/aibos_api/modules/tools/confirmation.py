@@ -272,10 +272,8 @@ _MONTHS = "|".join(n for n in _MONTH_NUMBER if not n.isascii())
 _MONTHS_EN = "|".join(
     sorted((n for n in _MONTH_NUMBER if n.isascii()), key=len, reverse=True)
 )
-# "10 במרץ" is a month, not "מרץ" as a word in a count: the number 1 to 31 before it.
 _MONTH_TAIL = r"(?:[בל]-?)?(?:" + _MONTHS + "|" + _MONTHS_EN + r")(?![א-תa-z])"
-# What follows a bare number and says it is not an hour: a price, a duration, a count,
-# a date or a day of the month.
+# What after a bare number says it is no hour: a price, a duration, a count, a date.
 _NOT_AN_HOUR = re.compile(
     _fin(
         r"\s*(?:%|₪|\$|ש\"?ח|שח|שקל|nis\b|דקות|דקה|אחוז|שעות|אנשים|תורים|לחודש|"
@@ -300,7 +298,6 @@ _SHAA_HOUR = re.compile(
     _fin(r"(?<![א-ת])(?:[בל]שעה|שעה(?!\s+אחת(?![א-ת])))\s+" + _HOUR)
 )
 _DAYPART_HOUR = re.compile(_fin(r"(?<![א-ת])" + _HOUR + r"\s+(?:" + _PART_OF_DAY + ")"))
-# A number 0 to 23 written as an hour: "בשעה 10", "ב-10", "ב10", "at 10", "10 בערב".
 _NUM = _fin(
     r"(?P<n>[0-9]{1,2})(?![0-9:])(?![.,/][0-9])(?:\s+ו-?(?P<m>חצי|רבע)(?![א-ת]))?"
 )
@@ -426,8 +423,7 @@ def named_times(text: str, hour: int) -> frozenset[tuple[int, int]]:
 
 
 _RUN = re.compile(r"[0-9][0-9 ()+.\-]*")
-# What no explained time, date or phone may leave behind in a customer's message: a
-# number, a half or a quarter.
+# What an explained time, date or phone may not leave: a number, a half, a quarter.
 _STRAY = re.compile(
     _fin(
         r"[0-9]|(?<![א-ת])[ובלכמש]{0,2}(?:רבע|חצי)(?![א-ת])"
@@ -507,8 +503,7 @@ type _Date = tuple[int, int, int | None]  # day, month, year or None
 
 @dataclass
 class _Days:
-    """The days a text names: dates as written, weekdays, and relative days (offsets
-    from today)."""
+    """The days a text names: dates, weekdays, relative days (offsets from today)."""
 
     dates: set[_Date] = field(default_factory=set)
     weekdays: set[int] = field(default_factory=set)
@@ -528,9 +523,13 @@ _GREETING = re.compile(
         r"|have\s+a\s+(?:\w+\s+)?(?:day|week|weekend|evening|night|morning))(?![a-z])"
     )
 )
-# "לא במקום" says the booking stays: an additional one, not a change.
-_NOT_INSTEAD = re.compile(
-    _fin(r"(?<![א-ת])לא\s+במקום(?![א-ת])|(?<![a-z])not\s+instead")
+# Phrases that hold a "no" word and are none: "לא במקום" says the booking stays (an
+# additional one, not a change), "ללא בעיה" is "no problem".
+_HARMLESS = re.compile(
+    _fin(
+        r"(?<![א-ת])(?:לא\s+במקום|[לב]לא\s+בעיה|בלי\s+בעיה|למה\s+לא)(?![א-ת])"
+        r"|(?<![a-z])(?:not\s+instead|no\s+(?:problem|worries)|why\s+not|can'?t\s+wait)(?![a-z])"
+    )
 )
 
 
@@ -631,13 +630,15 @@ _NOT_A_YES = re.compile(
     _fin(
         r"[?؟？]|(?<![א-ת])[וש]?(?:"
         # a no, a doubt, a hesitation
-        r"לא|אל|בלי|ללא|רגע|שניה|שנייה|דקה|חכה|חכי|חכו|בעצם|אולי|עדיף|אבל|אך|יקר|נדבר|"
+        r"לא|אל|בלי|ללא|כמה|איך|מתי|איפה|למה|האם|מדוע|מה|רגע|שניה|שנייה|דקה|חכה|חכי|חכו|בעצם|אולי|עדיף|אבל|אך|יקר|נדבר|"
         r"נראה(?!\s+(?:לי|טוב|מצוין|מעולה|נהדר|יפה|בסדר|מושלם|אחלה))|"
         # a decline or a cancel
         r"אין\s+(?:צורך|מצב)|עזו?ב[יו]?|עוזב(?:ת|ים)?|נוותר|אוותר|מוותר(?:ת|ים)?|לוותר|"
         r"תוותר[יו]?|ויתרתי|התחרטתי|מתחרט(?:ת)?|תשכח[יו]?|לשכוח|שכח[יו]?|תבטל[יו]?|"
         r"בטל[יו]?|ביטול|לבטל|מבטל(?:ת|ים)?|ביטלתי|עצור|עצרי|תעצר[יו]?|הפסק|הפסיקי|"
         r"תפסיק[יו]?|"
+        # another person, another name
+        r"לבת|לבעלי|לאשתי|לחברה|לחבר|לאחותי|לאמא|לאבא|לילדה|לילד|"
         # a change
         r"לשנות|שינוי|תשנ[היו]|להחליף|החלפה|תחליפ?י?|במקום|אחר(?!\s+הצהריים)|אחרת|"
         r"טעות|טעיתי|שגוי|תעביר[יו]?|להעביר|העבר[יו]?|תזיז[י]?|הזז|הזיזי|לדחות|תדח[הי]|"
@@ -648,11 +649,12 @@ _NOT_A_YES = re.compile(
         r"להתייעץ|אעדכן|נעדכן|אחזור|נחזור|אשאל|אברר|אשקול|אחליט|נחליט|אתקשר|אדבר|"
         r"בעוד|שבוע|שבועיים|יומיים|חודש|חודשיים"
         r")(?![א-ת])"
-        r"|(?<![a-z])(?:no|not|wait|actually|but|maybe|perhaps|possibly|instead|cancel|"
+        r"|(?<![א-ת])על\s+שם\s+(?!תודה|בבקשה)[א-ת]"
+        r"|(?<![a-z])(?:no|not|how|what|when|where|why|which|who|wait|actually|but|maybe|perhaps|possibly|instead|cancel|"
         r"change|however|wrong|nope|never|rather|hold\s+on|think|check|later|earlier|"
         r"sooner|next|before|after|decide|consider|consult|let\s+me|get\s+back|move|"
         r"switch|reschedule|postpone|forget|skip|leave|stop|drop|scrap|pass|abort|undo|"
-        r"another|different|unsure|we'?ll\s+see|weeks?|months?|correction|"
+        r"for\s+my|another|different|unsure|we'?ll\s+see|weeks?|months?|correction|"
         r"(?:please|to|you|can|could)\s+correct)(?![a-z])|n't(?![a-z])"
     )
 )
@@ -848,12 +850,9 @@ _NEXT_WEEK = re.compile(
 
 
 def _in_next_week(start: datetime.date, today: datetime.date) -> bool:
-    """Whether `start` is in the calendar week (Sunday to Saturday) after today's."""
-
-    def sunday(day: datetime.date) -> datetime.date:
-        return day - datetime.timedelta(days=(day.weekday() + 1) % 7)
-
-    return (sunday(start) - sunday(today)).days == 7
+    """Whether `start` is in the calendar week (Sunday to Saturday) after today's
+    (ordinal 7, a Sunday, begins a week)."""
+    return start.toordinal() // 7 - today.toordinal() // 7 == 1
 
 
 def _unchanged(norm: str, b: _Booking) -> str | None:
@@ -865,7 +864,7 @@ def _unchanged(norm: str, b: _Booking) -> str | None:
     What is explained as THIS booking's own (its date, its time in any form, its phone,
     its service and name) is taken out; any number, half or quarter left refuses."""
     start = b.start
-    norm = _NOT_INSTEAD.sub(" ", _GREETING.sub(" ", norm))
+    norm = _HARMLESS.sub(" ", _GREETING.sub(" ", norm))
     if _in_next_week(start.date(), b.today):  # "see you next week", for next week's
         norm = _NEXT_WEEK.sub(" ", norm)
     if b.own is not None:
