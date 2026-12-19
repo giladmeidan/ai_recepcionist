@@ -116,32 +116,37 @@ HINTS: Mapping[str, str] = {
     # booking. Each hint says nothing was booked, not to call again in this message, and
     # what to write next, so a refusal costs one message and not a turn's last calls.
     "not_confirmed": (
-        "Nothing was booked: your previous message did not read this booking back, so "
-        "the customer has not agreed to it yet. Do not call create_booking again in "
-        "this message. Write one message that reads back the service named exactly as "
-        "in the salon's data, the day, the time as digits (for example 10:00), the "
+        "Nothing was booked by this call: your previous message did not read this "
+        "booking back, so the customer has not agreed to it yet. Do not call "
+        "create_booking again in this message. If the day, the time or the service is "
+        "one you have not read back yet, call check_availability for it first and "
+        "read back only a time it returned. Write one message that reads back the "
+        "service named exactly as in the salon's data, the day, the time as digits "
+        "(for example 10:00), the customer's name exactly as you pass it to "
+        "create_booking and their phone if they typed it, ask for a yes with a yes "
+        "and a no as the choices, and call create_booking only after their next "
+        "message says yes."
+    ),
+    "read_back_incomplete": (
+        "Nothing was booked by this call: your previous message left out part of the "
+        "booking (the parts are listed in `missing`), so the customer has not agreed "
+        "to all of it. Do not call create_booking again in this message. Write one "
+        "message that reads back all of it, the service named exactly as in the "
+        "salon's data, the day, the time as digits (for example 10:00), the "
         "customer's name exactly as you pass it to create_booking and their phone if "
         "they typed it, ask for a yes with a yes and a no as the choices, and call "
         "create_booking only after their next message says yes."
     ),
-    "read_back_incomplete": (
-        "Nothing was booked: your previous message left out part of the booking (the "
-        "parts are listed in `missing`), so the customer has not agreed to all of it. "
-        "Do not call create_booking again in this message. Write one message that "
-        "reads back all of it, the service named exactly as in the salon's data, the "
-        "day, the time as digits (for example 10:00), the customer's name exactly as "
-        "you pass it to create_booking and their phone if they typed it, ask for a "
-        "yes with a yes and a no as the choices, and call create_booking only after "
-        "their next message says yes."
-    ),
     "not_a_yes": (
-        "Nothing was booked: the customer's last message is not a plain yes to what "
-        "you read back (it may be a question, a change, a no or a doubt). Do not call "
-        "create_booking again in this message. First answer what they actually said. "
-        "If they changed something, read the whole booking back again with the "
-        "change; if they asked something, answer it and ask whether to go ahead. Ask "
-        "for a yes with a yes and a no as the choices, and call create_booking only "
-        "after a message that says yes."
+        "Nothing was booked by this call: the customer's message is not a plain yes "
+        "to what you read back (it may be a question, a change, a no or a doubt, or "
+        "an earlier message you never answered, or a tap on an older message of "
+        "yours). Do not call create_booking again in this message. First answer what "
+        "they actually said, then write the whole booking back in one message, also "
+        "when nothing changed. If they changed the day, the time or the service, call "
+        "check_availability for it first and read back only a time it returned. If "
+        "they said no, ask what to change. Ask for a yes with a yes and a no as the "
+        "choices, and call create_booking only after a message that says yes."
     ),
     # T324 (ADR-037 decision 5).
     "existing_booking": (

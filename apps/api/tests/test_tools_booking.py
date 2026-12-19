@@ -456,6 +456,26 @@ def test_a_twelve_hour_read_back_of_one_in_the_afternoon_is_13_00() -> None:
     assert refusal_of(wrong) == "not_confirmed"
 
 
+def test_the_three_hints_of_the_guard_say_what_the_call_did_and_what_to_do_next() -> (
+    None
+):
+    """T330 review E1, C3, C9, S2: a booking may exist from an earlier call, so only
+    "by this call" is true; a changed time is looked up before it is read back; the
+    whole booking is read back in one message, also when nothing changed."""
+    for code in ("not_confirmed", "read_back_incomplete", "not_a_yes"):
+        assert "Nothing was booked by this call" in HINTS[code]
+        assert "Do not call create_booking again in this message" in HINTS[code]
+        assert "one message" in HINTS[code]
+    for code in ("not_confirmed", "not_a_yes"):
+        hint = HINTS[code]
+        assert hint.index("check_availability") < hint.index("read back only a time")
+    not_a_yes = HINTS["not_a_yes"]
+    assert "never answered" in not_a_yes and "older message" in not_a_yes
+    assert (
+        "also when nothing changed" in not_a_yes and "ask what to change" in not_a_yes
+    )
+
+
 # --- the booking key is made by code -------------------------------------------------
 
 
