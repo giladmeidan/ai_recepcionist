@@ -1148,6 +1148,19 @@ async def test_what_code_refuses_is_a_code_and_writes_no_booking_and_asks_no_cal
             "not_confirmed",
             {"context": ctx(conversation, previous_reply="שלום, מה שלומך?")},
         ),
+        (
+            "read_back_incomplete",
+            {
+                "context": ctx(
+                    conversation,
+                    previous_reply="לאשר תספורת אישה, שלישי 1.6 בשעה 10:00?",
+                )
+            },
+        ),
+        (
+            "not_a_yes",
+            {"context": ctx(conversation, customer_texts=(*SAID[:2], "לא, רגע"))},
+        ),
         ("invalid_input", {"name": ""}),
         ("too_far", {"start": at(TUESDAY + timedelta(days=60), 10)}),
     ]
@@ -1162,7 +1175,7 @@ async def test_what_code_refuses_is_a_code_and_writes_no_booking_and_asks_no_cal
     assert (world.count("bookings"), len(world.calendar.events)) == (0, 0)
     assert world.target.sql(
         "select count(*) from public.tool_invocations where status = 'refused'"
-    ) == [str(len(cases) + 8 + 1)]
+    ) == [str(len(cases) + 10 + 1)]
     assert world.target.sql(
         "select count(*) from public.audit_events where action = 'booking.created'"
     ) == ["0"]

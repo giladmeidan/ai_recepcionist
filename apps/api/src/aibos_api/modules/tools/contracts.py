@@ -292,7 +292,8 @@ class ToolContext:
     calendar: CalendarPort | None = None
     # T301: the text of her reply to the customer's PREVIOUS message in this chat (the
     # last reply before the current turn; its text parts, never its choices), None on
-    # the first turn. `create_booking` is refused unless it names the time booked.
+    # the first turn. The guard (`confirmation.py`) refuses `create_booking` unless it
+    # reads all five parts back and the customer's message is a yes.
     previous_reply: str | None = None
     # T330: the customer's messages written after that reply and before the current one,
     # in order: turns that ended with no reply (failed, paused, limited) leave them

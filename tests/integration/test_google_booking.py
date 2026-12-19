@@ -62,7 +62,7 @@ from aibos_api.modules.tools.booking import BOOKING_SECONDS
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from tests.integration.test_booking_tools import World, body
+from tests.integration.test_booking_tools import SAID, World, body
 from tests.integration.test_businesses import AuthUsers, Seed, Target, seed, throwaway
 from tests.integration.test_receptionist_turn import Model, answer, asking
 from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at
@@ -1023,16 +1023,22 @@ async def test_a_booking_is_one_row_and_one_event_under_the_keys_id(
 
 
 @pytest.mark.parametrize(
-    ("code", "given", "previous_reply"),
+    ("code", "given", "context"),
     [
-        ("phone_missing", {"phone": None}, ...),
-        ("phone_invalid", {"phone": "not a number"}, ...),
-        ("phone_unverified", {"phone": "052-9999999"}, ...),
-        ("not_confirmed", {}, "שלום, מה שלומך?"),
+        ("phone_missing", {"phone": None}, {}),
+        ("phone_invalid", {"phone": "not a number"}, {}),
+        ("phone_unverified", {"phone": "052-9999999"}, {}),
+        ("not_confirmed", {}, {"previous_reply": "שלום, מה שלומך?"}),
+        (
+            "read_back_incomplete",
+            {},
+            {"previous_reply": "לאשר תספורת אישה, שלישי 1.6 בשעה 10:00?"},
+        ),
+        ("not_a_yes", {}, {"customer_texts": (*SAID[:2], "לא, רגע")}),
     ],
 )
 async def test_a_refused_booking_makes_no_insert_in_google(
-    google: Google, code: str, given: dict[str, Any], previous_reply: Any
+    google: Google, code: str, given: dict[str, Any], context: dict[str, Any]
 ) -> None:
     """T328 criterion 3: a booking the code refuses sends nothing to Google, so no
     phone can reach the calendar."""
@@ -1040,10 +1046,9 @@ async def test_a_refused_booking_makes_no_insert_in_google(
     calendar = await google.calendar()
     assert isinstance(calendar, GoogleCalendar)
     conversation = await google.world.conversation()
-    more = {} if previous_reply is ... else {"previous_reply": previous_reply}
     refused = await google.world.book(
         conversation,
-        context=google.world.context(conversation, calendar=calendar, **more),
+        context=google.world.context(conversation, calendar=calendar, **context),
         **given,
     )
     assert refused.error_code == code
