@@ -222,8 +222,9 @@ Write the time at the end of each step. These are a plan, not measurements; the 
 **Proves.** For one invented salon in Hebrew, on a laptop: an owner can go from sign-up to a published receptionist with no one's help;
 she books into a calendar only after it confirmed, refuses a taken slot, hands over when a person is asked for, and is silent until the
 owner gives the chat back; and publishing waits for a simulation of the draft. In live mode also that Meta's real webhook, a real phone and
-a real Google calendar work with it. The eval sets behind it (booking, WhatsApp, the receptionist, setup) are judged by `make eval EVAL_ARGS="--set all"`
-against the marks in `packages/eval-datasets/`; the unedited report is `tasks/evidence/T313/eval-report.txt`.
+a real Google calendar work with it. The eval sets behind it were run one by one against the marks in `packages/eval-datasets/`, and not every
+mark is met: on WhatsApp 14 of 15 booking chats were booked (the mark is 98%), and the document and website sets each miss one quality
+mark. The figures and the owner's decision of 2026-12-19 are in `tasks/T313-judge-and-demo.md`.
 
 **Does not prove.**
 - A real salon: the website, the price list and the owner are invented to fit one another.
@@ -250,7 +251,7 @@ cents). A full simulation run of 30 scenarios is about 1.6 US cents (`simulation
 cent. **Expected for the whole demo, both modes: well under 0.10 USD**; the rehearsal measures the real figure from `llm_calls`
 (`tasks/evidence/T313/rehearsal/`). The app stops by itself at its caps: 5.00 USD a day for the platform, 1.00 for a business's simulations
 and 1.00 for its WhatsApp turns. Nothing else is paid: the test number, the Cloudflare quick tunnel (no account), Google's Testing mode and
-the local mail catcher are free. The evals behind the marks are the orchestrator's (Haiku, 2.00 USD for the whole task).
+the local mail catcher are free. The evals behind the marks are the orchestrator's (Haiku, a cap of 3.50 USD for the whole task).
 
 ## The open owner checks this demo also closes
 
