@@ -37,6 +37,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -60,6 +61,7 @@ from aibos_api.modules.llm import (
     SpendLimitReached,
     persisting_sinks,
 )
+from aibos_api.modules.receptionist.booking_words import Known, slot_of, slots_in
 from aibos_api.modules.receptionist.conversations import (
     BegunTurn,
     SessionScope,
@@ -99,6 +101,7 @@ from aibos_api.modules.snapshots.service import (
 from aibos_api.modules.tools import (
     BookingCheck,
     CalendarPort,
+    EarlierBooking,
     Upcoming,
     chat_permissions,
     upcoming_bookings,
@@ -194,6 +197,32 @@ async def read_context(
     )
 
 
+def known_bookings(
+    history: Sequence[TurnView], earlier: Sequence[EarlierBooking], zone: ZoneInfo
+) -> Known:
+    """What the customer already has, for the guard on booking words (`booking_words`):
+    the slots of her upcoming bookings from other chats (the stated start and the row's
+    own), the slots her own `booked` replies of this chat named, whether a booking was
+    made in this chat and whether a look at the calendar came after the last one."""
+    slots = [
+        slot_of(start.astimezone(zone))
+        for b in earlier
+        for start in (b.start, b.booked_start)
+    ]
+    own = False
+    last_booked = 0
+    for view in history:
+        if not any(a.tool == "create_booking" for a in view.actions):
+            continue
+        own, last_booked = True, view.turn
+        if view.reply is not None and view.reply.outcome == "booked":
+            for part in view.reply.parts:
+                if isinstance(part, TextPart):
+                    slots += slots_in(part.text)
+    looked = own and any(v.reads for v in history if v.turn > last_booked)
+    return Known(tuple(slots), own, looked)
+
+
 async def _ask(
     scope: SessionScope,
     llm: SinkBinder,
@@ -242,8 +271,9 @@ async def _ask(
         permissions=granted,
         sink=sink,
         world=Surroundings(document, clock, calendar),
-        booked_before=bool(earlier.bookings)
-        or any(a.tool == "create_booking" for v in context.history for a in v.actions),
+        known=known_bookings(
+            context.history, earlier.bookings, ZoneInfo(document.business.time_zone)
+        ),
     )
     reply, found = build_reply(answer.output, prompt.index)
     reply = reply.model_copy(update={"held_back": answer.held_back})
