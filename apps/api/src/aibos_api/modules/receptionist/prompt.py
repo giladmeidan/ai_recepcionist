@@ -192,8 +192,8 @@ and ask. Never book on a guess, and never more than one booking for one yes. \
 When your last message held all five and the customer's message says yes, \
 create_booking is your whole answer at this step: no check_availability first \
 (create_booking checks the calendar itself and says slot_taken if \
-the time has gone) and no second question. A yes that also answers \
-whether this is an additional booking is that same yes.
+the time has gone) and no second question. If that message also asked \
+whether this is an additional booking, the same yes answers it.
 (c) A booking exists only when create_booking's result says booked (rule 8). On \
 slot_taken, say the time was just taken and offer the other times that error lists; on \
 any other error, follow its hint, and if it leaves no way on, say plainly that it \
@@ -515,17 +515,27 @@ def actions_block(actions: Sequence[ActionRecord]) -> str:
     return "<completed_actions>\n" + "\n".join(lines) + "\n</completed_actions>"
 
 
+def _offset(moment: datetime) -> str:
+    """The UTC offset of a start as " (+02:00)": once in the day's label, not after
+    each time, so that she does not copy it to the customer. `create_booking` takes
+    the exact start and she is no longer shown it again on the yes (rule 6(b), T330
+    review E2): a summer day written with the winter offset would be an hour off. A
+    day whose offset changes is two groups."""
+    zone = moment.strftime("%z")
+    return f" ({zone[:3]}:{zone[3:]})" if zone else ""
+
+
 def checks_block(reads: Sequence[AvailabilityRead]) -> str:
     """What `check_availability` returned in a past turn, from its stored `read` events:
-    one line per look (the service, the days asked about, the free starts by day). Only
-    code's own data: the service's name is escaped like any text we did not write. An
-    empty string when the turn looked at nothing."""
+    one line per look (the service, the days asked about, the free starts by day, each
+    day with its UTC offset). Only code's own data: the service's name is escaped like
+    any text we did not write. An empty string when the turn looked at nothing."""
     lines = []
     for read in reads:
         days: dict[str, list[str]] = {}
         for slot in read.slots:
             moment = datetime.fromisoformat(slot)
-            label = f"{WEEKDAYS[moment.weekday()]} {moment:%Y-%m-%d}"
+            label = f"{WEEKDAYS[moment.weekday()]} {moment:%Y-%m-%d}{_offset(moment)}"
             days.setdefault(label, []).append(f"{moment:%H:%M}")
         found = (
             "; ".join(f"{day} {', '.join(times)}" for day, times in days.items())

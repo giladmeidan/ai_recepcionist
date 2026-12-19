@@ -891,6 +891,93 @@ async def test_the_verified_phone_is_the_one_the_booking_stores(chat: Chat) -> N
     assert chat.bodies()[-1].startswith("התור נקבע")
 
 
+ELEVEN = at(TUESDAY, 11).isoformat()
+
+
+def with_buttons(text: str) -> Any:
+    """A read-back with the two buttons she offers a yes by."""
+    return scripted_reply(
+        json.dumps(
+            {
+                "outcome": "clarify",
+                "text": text,
+                "choices": ["כן, לקבוע", "לא, שינוי"],
+                "facts": [],
+            },
+            ensure_ascii=False,
+        )
+    )
+
+
+def read_back_of(hour: int) -> str:
+    return f"לאשר תספורת אישה, שלישי 1.6 בשעה {hour}:00, {NAME}?"
+
+
+def yes_button(chat: Chat) -> Any:
+    """The "כן" button of the last message she sent."""
+    message = chat.port.sent[-1].message
+    assert isinstance(message, ButtonsMessage)
+    return message.buttons[0]
+
+
+def tap_yes(chat: Chat, button: Any) -> None:
+    chat.inbound(button.title, kind="button_reply", reply_id=button.id)
+
+
+async def test_a_tap_on_an_older_reads_back_yes_books_nothing_and_the_newest_one_does(
+    chat: Chat,
+) -> None:
+    """T330 review S3: the "כן" of the 10:00 read-back, tapped after she wrote the 11:00
+    one, is no yes to 11:00. She reads 11:00 back again; a tap on that "כן" books it."""
+    chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
+    chat.model.queue.append(with_buttons(read_back_of(10)))
+    await chat.run()
+    old_yes = yes_button(chat)
+    chat.inbound("ויש ב-11:00?")
+    chat.model.queue.append(with_buttons(read_back_of(11)))
+    await chat.run()
+    assert yes_button(chat).id != old_yes.id
+
+    tap_yes(chat, old_yes)  # the first reply's "כן", after the second read-back
+    chat.model.queue += [asking(booking(start=ELEVEN)), with_buttons(read_back_of(11))]
+    await chat.run()
+    (block,) = [
+        b
+        for b in chat.model.requests[-1].messages[-1].content
+        if isinstance(b, ToolResultBlock)
+    ]
+    assert json.loads(block.content)["error"] == "not_a_yes"
+    assert chat.number("select count(*) from public.bookings") == 0
+    assert isinstance(chat.calendar, FakeCalendar) and not chat.calendar.events
+
+    tap_yes(chat, yes_button(chat))  # the newest read-back's own "כן"
+    chat.model.queue += [
+        asking(booking(start=ELEVEN)),
+        said("התור נקבע: שלישי 1.6 בשעה 11:00.", outcome="booked"),
+    ]
+    await chat.run()
+    assert (
+        chat.number(
+            f"select count(*) from public.bookings where starts_at = '{ELEVEN}'"
+        )
+        == 1
+    )
+    assert len(chat.calendar.events) == 1
+
+
+async def test_a_tap_on_the_last_reads_back_yes_books(chat: Chat) -> None:
+    chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
+    chat.model.queue.append(with_buttons(read_back_of(10)))
+    await chat.run()
+    tap_yes(chat, yes_button(chat))
+    chat.model.queue += [
+        asking(booking()),
+        said("התור נקבע: שלישי 1.6 בשעה 10:00.", outcome="booked"),
+    ]
+    await chat.run()
+    assert chat.number("select count(*) from public.bookings") == 1
+
+
 async def test_a_contact_without_a_phone_cannot_book_with_a_number_never_written(
     throwaway: Target,
     auth_users: AuthUsers,

@@ -27,6 +27,7 @@ from aibos_api.modules.receptionist.prompt import (
     PROMPT_VERSION,
     RULES,
     build_prompt,
+    checks_block,
     customer_block,
     escape,
     render_data,
@@ -39,6 +40,7 @@ from aibos_api.modules.tools import (
     chat_permissions,
     chat_tools,
 )
+from aibos_api.modules.tools.contracts import CreateBookingInput
 
 from tests.support.booking_world import HAIRCUT, document
 
@@ -210,7 +212,7 @@ def test_what_a_past_look_found_is_shown_in_that_turns_message_from_stored_data(
     assert first.endswith(
         "<calendar_checks>\n"
         "- check_availability for תספורת אישה, 2027-06-01 to 2027-06-02: "
-        "Tuesday 2027-06-01 10:00; Wednesday 2027-06-02 09:30\n"
+        "Tuesday 2027-06-01 (+03:00) 10:00; Wednesday 2027-06-02 (+03:00) 09:30\n"
         "</calendar_checks>"
     )
     # Byte for byte the same in the next prompt, and system text and tools the same.
@@ -225,6 +227,39 @@ def test_what_a_past_look_found_is_shown_in_that_turns_message_from_stored_data(
     assert fourth.system == third.system and fourth.tools == third.tools
     # The last message (this turn) never holds one: it has not looked yet.
     assert "<calendar_checks>" not in str(third.messages[-1].content)
+
+
+def record_of(*slots: str) -> str:
+    return checks_block([looked(slots=list(slots), first_day="2026-12-09")])
+
+
+def test_the_record_gives_the_offset_once_in_the_days_label_not_after_each_time() -> (
+    None
+):
+    """T330 review E2: on the yes she books with no second look, so the record must
+    give the exact start; the offset is in the day's label so she does not say it."""
+    winter = record_of("2026-12-09T10:00:00+02:00", "2026-12-09T10:30:00+02:00")
+    assert "Wednesday 2026-12-09 (+02:00) 10:00, 10:30" in winter
+    summer = record_of("2027-07-14T10:00:00+03:00", "2027-07-14T10:30:00+03:00")
+    assert "Wednesday 2027-07-14 (+03:00) 10:00, 10:30" in summer
+    assert "10:00+" not in summer and "10:30+" not in summer
+
+
+def test_the_start_field_says_how_to_read_a_line_of_the_record() -> None:
+    """She books on the yes with no second look, so the record is where `start` comes
+    from: the field's own example is a line as the record prints it."""
+    start = "2026-12-09T10:00:00+02:00"
+    text = CreateBookingInput.model_json_schema()["properties"]["start"]["description"]
+    assert f"'Wednesday 2026-12-09 (+02:00) 10:00' is {start}" in text
+    assert "Wednesday 2026-12-09 (+02:00) 10:00" in record_of(start)
+
+
+def test_a_day_whose_offset_changes_is_two_groups() -> None:
+    # Summer time ends on Sunday 2027-10-31 at 02:00: 00:30 is +03:00, 10:00 +02:00.
+    record = record_of("2027-10-31T00:30:00+03:00", "2027-10-31T10:00:00+02:00")
+    assert (
+        "Sunday 2027-10-31 (+03:00) 00:30; Sunday 2027-10-31 (+02:00) 10:00" in record
+    )
 
 
 def test_a_look_with_no_free_time_or_more_than_it_listed_says_so() -> None:
@@ -285,7 +320,7 @@ SENTENCES_OF = {
     # T330: v9 plus the changes of `test_v10_...` below, and `EARLIER_HEAD`'s last
     # sentence (this digest covers it: it is in `sentences_digest`)
     "receptionist-v10": (
-        "50ae045ca039759c4258023edbe7d3ab26ac51348be4fe5437d534f08a923e29"
+        "14517a5fd2b5b77a3055d7dc3136bf5cc92412025adbd79d512a9c0b01a8d7f2"
     ),
 }
 
@@ -356,8 +391,8 @@ V10_6B = (
     " When your last message held all five and the customer's message says yes, "
     "create_booking is your whole answer at this step: no check_availability first "
     "(create_booking checks the calendar itself and says slot_taken if the time has "
-    "gone) and no second question. A yes that also answers whether this is an "
-    "additional booking is that same yes."
+    "gone) and no second question. If that message also asked whether this is an "
+    "additional booking, the same yes answers it."
 )
 V10_6C = (
     "on any other error, follow its hint, and if it leaves no way on, say plainly "

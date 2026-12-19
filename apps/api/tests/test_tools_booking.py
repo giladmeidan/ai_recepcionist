@@ -331,7 +331,23 @@ def test_the_customers_own_phone_wins_over_the_models() -> None:
 
 
 def plan_at(ctx: ToolContext, start: datetime, **more: Any) -> Any:
-    return _plan(ctx, CALENDAR_TOOLS["create_booking"], book(start=start, **more))
+    """The plan of a `create_booking`, with the guard's refusal raised as the call does
+    after it has looked for a booking of the key (`execute_calendar_tool`)."""
+    plan = _plan(ctx, CALENDAR_TOOLS["create_booking"], book(start=start, **more))
+    if plan.held is not None:
+        raise plan.held
+    return plan
+
+
+def test_the_guards_refusal_is_held_on_the_plan_so_a_repeat_can_be_answered_first() -> (
+    None
+):
+    ctx = context(previous_reply="שלום")
+    plan = _plan(ctx, CALENDAR_TOOLS["create_booking"], book())
+    assert plan.held is not None and plan.held.code == "not_confirmed"
+    assert plan.key  # the key is made first: the lookup of the booking needs it
+    ok = _plan(context(previous_reply=full()), CALENDAR_TOOLS["create_booking"], book())
+    assert ok.held is None and ok.key == plan.key
 
 
 @pytest.mark.parametrize(
@@ -438,6 +454,26 @@ def test_a_twelve_hour_read_back_of_one_in_the_afternoon_is_13_00() -> None:
     assert plan_at(ctx, at(TUESDAY, 13), name="Dana")
     wrong = partial(plan_at, ctx, at(TUESDAY, 1), name="Dana")
     assert refusal_of(wrong) == "not_confirmed"
+
+
+def test_the_three_hints_of_the_guard_say_what_the_call_did_and_what_to_do_next() -> (
+    None
+):
+    """T330 review E1, C3, C9, S2: a booking may exist from an earlier call, so only
+    "by this call" is true; a changed time is looked up before it is read back; the
+    whole booking is read back in one message, also when nothing changed."""
+    for code in ("not_confirmed", "read_back_incomplete", "not_a_yes"):
+        assert "Nothing was booked by this call" in HINTS[code]
+        assert "Do not call create_booking again in this message" in HINTS[code]
+        assert "one message" in HINTS[code]
+    for code in ("not_confirmed", "not_a_yes"):
+        hint = HINTS[code]
+        assert hint.index("check_availability") < hint.index("read back only a time")
+    not_a_yes = HINTS["not_a_yes"]
+    assert "never answered" in not_a_yes and "older message" in not_a_yes
+    assert (
+        "also when nothing changed" in not_a_yes and "ask what to change" in not_a_yes
+    )
 
 
 # --- the booking key is made by code -------------------------------------------------

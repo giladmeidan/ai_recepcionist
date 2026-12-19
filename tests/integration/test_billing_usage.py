@@ -9,6 +9,7 @@ connection and a contact, the job principal's scope, the fake port, a scripted m
 The table's grants and policies are the tenant-isolation suite's.
 """
 
+import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, timedelta
@@ -59,7 +60,7 @@ from aibos_workers.billing import period_sources
 
 from tests.integration.test_businesses import AuthUsers, Seed, bearer, seed
 from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
-from tests.integration.test_receptionist_turn import asking
+from tests.integration.test_receptionist_turn import asking, tool_results
 from tests.integration.test_whatsapp_turn import (  # noqa: F401
     Chat,
     api_engine,
@@ -98,9 +99,7 @@ async def book_on_whatsapp(chat: Chat) -> None:
     await read_back_and_yes(chat)
     chat.model.queue += [
         asking(booking()),
-        said(
-            "התור נקבע: תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן.", outcome="booked"
-        ),
+        said("התור נקבע: שלישי 1.6 בשעה 10:00.", outcome="booked"),
     ]
     await chat.run()
     assert chat.number("select count(*) from public.bookings") == 1
@@ -426,10 +425,7 @@ async def test_a_one_shot_failure_after_the_ledger_write_keeps_the_booking_once(
 ) -> None:
     await read_back_and_yes(chat)
     fail_after_writing(monkeypatch, "tools.booking.record_chat_usage_kept", times=1)
-    chat.model.queue += [
-        asking(booking()),
-        said("לא הצלחתי לקבוע. לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן?"),
-    ]
+    chat.model.queue += [asking(booking()), said("לא הצלחתי לקבוע.")]
     await chat.run()
     # The first transaction rolled back with its usage row; the kept-row transaction
     # made the booking and recorded it: one booking, one usage row, one calendar event.
@@ -440,6 +436,10 @@ async def test_a_one_shot_failure_after_the_ledger_write_keeps_the_booking_once(
     chat.inbound("כן, תקבעי לי את זה")
     chat.model.queue += [asking(booking()), said("כבר קבוע.", outcome="booked")]
     await chat.run()
+    # Her last reply was the apology, which reads nothing back: the key still answers
+    # first (T330 review S2), so the model is told it is done, never "nothing booked".
+    (result,) = tool_results(chat.model.requests[-1])
+    assert json.loads(result.content)["already_done"] is True
     assert chat.number("select count(*) from public.bookings") == 1
     assert ledger(chat)[BOOKING_CONFIRMED] == 1
     assert len(chat.calendar.events) == 1
@@ -452,9 +452,7 @@ async def test_a_ledger_fault_never_loses_a_booking_the_calendar_confirmed(
     usage_fault(monkeypatch)
     chat.model.queue += [
         asking(booking()),
-        said(
-            "התור נקבע: תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן.", outcome="booked"
-        ),
+        said("התור נקבע: שלישי 1.6 בשעה 10:00.", outcome="booked"),
     ]
     await chat.run()
     # Only the usage row rolled back (its savepoint): the calendar event, the booking

@@ -343,7 +343,11 @@ def test_v10_a_clear_yes_books_at_once_and_the_rest_of_the_text_follows() -> Non
     assert "a time you have not read back yet, call check_availability again" in sent
     assert "create_booking is your whole answer at this step" in sent
     assert "no check_availability first" in sent and "says slot_taken" in sent
-    assert "no second question" in sent and "is that same yes" in sent
+    assert "no second question" in sent
+    assert (
+        "If that message also asked whether this is an additional booking, the " in sent
+    )
+    assert "same yes answers it." in sent
     assert "follow its hint, and if it leaves no way on, say plainly" in sent
     assert 'say, for example, "שמרתי את הפרטים, וצוות המספרה יחזור אליכם."' in sent
     rule9 = sent[sent.index("9. Language") : sent.index("10. Promise")]

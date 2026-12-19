@@ -215,10 +215,7 @@ async def book(chat: Chat, hour: int, question: str, **deps: Any) -> None:
     chat.inbound(f"כן, קבעי את זה ({hour})")
     chat.model.queue += [
         asking(booking(start=at(TUESDAY, hour).isoformat())),
-        said(
-            f"התור נקבע: תספורת אישה, שלישי 1.6 בשעה {hour}:00, דנה כהן.",
-            outcome="booked",
-        ),
+        said(f"התור נקבע: שלישי 1.6 בשעה {hour}:00.", outcome="booked"),
     ]
     await chat.run(**deps)
 

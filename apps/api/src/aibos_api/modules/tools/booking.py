@@ -7,7 +7,8 @@ seconds, and the real one (T303) is a network call. So `execute_calendar_tool` t
 SCOPE (a function that opens a short transaction) and runs three steps:
 
   A. one short transaction: refuse what code can refuse, find a booking this call
-     already made (a retry), then commit;
+     already made (a retry, which answers before the read-back guard does), then
+     commit;
   B. NO transaction, no connection and no conversation lock: the calendar is
      called;
   C. one short transaction: write the booking, the invocation and the audit event,
@@ -252,7 +253,8 @@ def describe_booking_tools() -> list[ToolDescription]:
 
 @dataclass(frozen=True)
 class _Plan:
-    """A call that passed every check code can make. `key`, `event_id`, `phone` and
+    """A call that passed every check code can make, except that `held` may carry the
+    read-back guard's refusal (`create_booking` only). `key`, `event_id`, `phone` and
     the times are set for `create_booking`."""
 
     tool: CalendarTool
@@ -271,6 +273,7 @@ class _Plan:
     phone: str = ""
     start: datetime.datetime | None = None
     end: datetime.datetime | None = None
+    held: ToolRefusal | None = None  # the read-back guard's refusal, see `_plan`
 
 
 def _plan(
@@ -279,7 +282,7 @@ def _plan(
     given: CheckAvailabilityInput | CreateBookingInput,
 ) -> _Plan:
     """The checks code makes from the pinned document and the clock. Raises
-    `ToolRefusal`."""
+    `ToolRefusal`, except for the read-back guard's, which is returned as `held`."""
     document, calendar = context.document, context.calendar
     configuration = None if document is None else document.configuration
     if configuration is None or document is None or not configuration.book:
@@ -321,21 +324,28 @@ def _plan(
     if local_day > plan.today + datetime.timedelta(days=HORIZON_DAYS):
         raise ToolRefusal("too_far")
     phone = resolve_phone(given.phone, context)
-    # Code decides that the customer agreed to this booking (ADR-030 decision 15): her
-    # previous reply read all of it back and the customer's message is a yes. Raises
-    # `ToolRefusal` itself, before any key, row or calendar call.
-    require_read_back(context, given, service, zone)
-    # T324 (ADR-037 decision 5): a booking of this customer's from another chat that no
-    # reply of hers in this chat named. Before any key, claim or calendar call.
-    left = unnamed(context.earlier_bookings, context.replies, zone)
-    if left:
-        raise ToolRefusal("existing_booking", extra=_existing_extra(left, zone))
     start = given.start.astimezone(datetime.UTC)
     # By code, from what makes the booking this one: never from the model's words.
     wanted = f"{context.conversation_id}|{service.id}|{start.isoformat()}"
     key = "create_booking:" + hashlib.sha256(wanted.encode("utf-8")).hexdigest()
+    # Code decides that the customer agreed to this booking (ADR-030 decision 15): her
+    # previous reply read all of it back and the customer's message is a yes. Its
+    # refusal is HELD on the plan, not raised: `execute_calendar_tool` first looks for a
+    # booking of this key (a repeat of one that exists is `already_done`, T330 review
+    # S2) and refuses with it before any limit, claim or calendar call.
+    held: ToolRefusal | None = None
+    try:
+        require_read_back(context, given, service, zone)
+    except ToolRefusal as refusal:
+        held = refusal
+    # T324 (ADR-037 decision 5): a booking of this customer's from another chat that no
+    # reply of hers in this chat named. Before any key, claim or calendar call.
+    left = None if held else unnamed(context.earlier_bookings, context.replies, zone)
+    if left:
+        raise ToolRefusal("existing_booking", extra=_existing_extra(left, zone))
     return replace(
         plan,
+        held=held,
         key=key,
         event_id=event_id_from_key(key),
         phone=phone,
@@ -842,6 +852,14 @@ async def execute_calendar_tool(
             )
         if isinstance(parsed, CreateBookingInput):
             already = await _existing_booking(session, context, plan)
+            if already is None and plan.held is not None:
+                return await refuse(
+                    session,
+                    context,
+                    tool,
+                    plan.held.code,
+                    extra=plan.held.extra,
+                )
             over = already is None and (
                 await succeeded_count(session, context, tool.name, this_turn=True)
                 >= MAX_BOOKINGS_PER_TURN
