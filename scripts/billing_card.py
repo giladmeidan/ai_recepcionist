@@ -69,6 +69,9 @@ async def run(
 ) -> None:
     demo = demo_salon.load_demo()
     engine = create_engine(settings)
+    # T043: the job scope (and the billing lookup) run on the worker's login, never the
+    # API's; the demo account's own reads stay on the API engine.
+    jobs_engine = demo_salon.worker_engine(settings)
     try:
         factory = create_session_factory(engine)
         await demo_salon.check_database(factory)
@@ -77,10 +80,13 @@ async def run(
         if business is None:
             raise demo_salon.DemoError(demo_salon.NO_SALON)
         info = await DemoPayments().complete_card_setup(demo_card(outcome))
-        async with business_scope(engine, job_role=JOB_ROLE)(business.id) as session:
+        async with business_scope(jobs_engine, job_role=JOB_ROLE)(
+            business.id
+        ) as session:
             card = await save_card(session, business.id, info, "demo", keyring)
     finally:
         await engine.dispose()
+        await jobs_engine.dispose()
     term.say(
         f"Saved the demo card **** {card.last_four} ({outcome}) on the demo salon. "
         "It replaces any card on file."

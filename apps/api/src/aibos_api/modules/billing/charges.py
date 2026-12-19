@@ -463,7 +463,8 @@ async def collect_due_businesses(
     session: AsyncSession, limit: int = 1000
 ) -> list[uuid.UUID]:
     """The ids of the businesses due for collection: `private.billing_collect_due`,
-    which only `aibos_api` executes. Ids and nothing else."""
+    which only the worker's login (`aibos_worker`) executes (T043). Ids and nothing
+    else."""
     rows = (
         await session.execute(
             text("select business_id from private.billing_collect_due(:max)"),

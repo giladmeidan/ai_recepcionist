@@ -34,6 +34,19 @@ _WRONG_SCHEME = (
     "DATABASE_URL must be a postgresql:// URL; only postgresql:// and "
     "postgresql+psycopg:// are accepted."
 )
+# T043 (ADR-044 decision 3): the worker's own login. Optional here (the API never reads
+# it unless the webhook is on, step 4); the worker and the webhook door ask for it
+# through `Settings.worker_engine_url`, which fails with the fixed text below, never
+# the value.
+_WORKER_MISSING = (
+    "WORKER_DATABASE_URL is required here. Run make up (it writes the worker login "
+    "once the aibos_worker role exists, T043)."
+)
+_WORKER_MALFORMED = "WORKER_DATABASE_URL is not a valid postgresql:// URL."
+_WORKER_WRONG_SCHEME = (
+    "WORKER_DATABASE_URL must be a postgresql:// URL; only postgresql:// and "
+    "postgresql+psycopg:// are accepted."
+)
 _CALENDAR_DEMO_REFUSED = (
     "CALENDAR_DEMO is on, and the demo calendar is for a local stack that says so: "
     "it needs APP_ENV=local set explicitly."
@@ -121,6 +134,11 @@ class Settings(BaseSettings):
     # Required. The empty default exists only so a missing value reaches the validator
     # below and gets our message ("run make up") instead of "Field required".
     database_url: SecretStr = Field(default=SecretStr(""), validate_default=True)
+    # T043 (ADR-044): the worker's login (`aibos_worker`), a per-machine password
+    # written by `make up`. Empty means "not set": only the code that needs it (the job
+    # worker, the webhook door) refuses, by `worker_engine_url`. A set value is checked
+    # like DATABASE_URL, with a text that never holds it.
+    worker_database_url: SecretStr = Field(default=SecretStr(""))
     # Required, for the same reason. The address of Supabase Auth, which the API uses to
     # check access tokens. It is not a secret and holds no key (invariant 3).
     supabase_url: str = Field(default="", validate_default=True)
@@ -417,17 +435,17 @@ class Settings(BaseSettings):
         raw = value.get_secret_value().strip()
         if not raw:
             raise ValueError(_MISSING)
-        try:
-            url = make_url(raw)
-        except (ArgumentError, ValueError):
-            raise ValueError(_MALFORMED) from None
-        if url.drivername not in _ACCEPTED_DRIVERS:
-            raise ValueError(_WRONG_SCHEME)
-        if url.host is not None and not _is_host(url.host):
-            # An unencoded "@" in the password splits it; the tail becomes the "host".
-            raise ValueError(_MALFORMED)
-        normalised = url.set(drivername=ENGINE_DRIVER)
-        return SecretStr(normalised.render_as_string(hide_password=False))
+        return _normalised_url(raw, _MALFORMED, _WRONG_SCHEME)
+
+    @field_validator("worker_database_url")
+    @classmethod
+    def _check_worker_database_url(cls, value: SecretStr) -> SecretStr:
+        raw = value.get_secret_value().strip()
+        if not raw:
+            return SecretStr(
+                ""
+            )  # not set: `worker_engine_url` says so when it is needed
+        return _normalised_url(raw, _WORKER_MALFORMED, _WORKER_WRONG_SCHEME)
 
     @field_validator("supabase_url")
     @classmethod
@@ -466,6 +484,36 @@ class Settings(BaseSettings):
     def engine_url(self) -> URL:
         """The database URL as a SQLAlchemy `URL` (its `repr` hides the password)."""
         return make_url(self.database_url.get_secret_value())
+
+    @property
+    def worker_engine_url(self) -> URL:
+        """The worker's login (T043) as a SQLAlchemy `URL`. Raises
+        `WorkerDatabaseUrlMissing` (fixed text, no value) when it is not set."""
+        raw = self.worker_database_url.get_secret_value()
+        if not raw:
+            raise WorkerDatabaseUrlMissing(_WORKER_MISSING)
+        return make_url(raw)
+
+
+class WorkerDatabaseUrlMissing(RuntimeError):
+    """`WORKER_DATABASE_URL` is not set where the worker's login is needed. The message
+    is fixed text and never holds a URL."""
+
+
+def _normalised_url(raw: str, malformed: str, wrong_scheme: str) -> SecretStr:
+    """The checked database URL on the psycopg driver, or a `ValueError` with the
+    given fixed text (never the value)."""
+    try:
+        url = make_url(raw)
+    except (ArgumentError, ValueError):
+        raise ValueError(malformed) from None
+    if url.drivername not in _ACCEPTED_DRIVERS:
+        raise ValueError(wrong_scheme)
+    if url.host is not None and not _is_host(url.host):
+        # An unencoded "@" in the password splits it; the tail becomes the "host".
+        raise ValueError(malformed)
+    normalised = url.set(drivername=ENGINE_DRIVER)
+    return SecretStr(normalised.render_as_string(hide_password=False))
 
 
 def _is_host(value: str) -> bool:

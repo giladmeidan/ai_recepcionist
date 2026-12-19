@@ -47,6 +47,7 @@ from tests.support.migration_window import (
     job_role_required,
     real_database,
     require_t052,
+    worker_login_required,
 )
 
 pytestmark = pytest.mark.anyio
@@ -256,6 +257,11 @@ async def test_the_app_role_has_the_attributes_and_the_one_membership_adr_017_sa
                 text("select count(*) from pg_roles where rolname = 'aibos_job'")
             )
         ).scalar_one()
+        worker_role = (
+            await session.execute(
+                text("select count(*) from pg_roles where rolname = 'aibos_worker'")
+            )
+        ).scalar_one()
         who = (await session.execute(text("select current_user"))).scalar_one()
     assert who == APP_ROLE  # the suite really runs as the app role
     assert tuple(attrs) == (False, False, False, False, False, False, True)
@@ -284,6 +290,16 @@ async def test_the_app_role_has_the_attributes_and_the_one_membership_adr_017_sa
     )
     if job_role:
         expected.insert(0, ("aibos_job", True, False, False))
+    # T043 (ADR-044) takes the last two away again: the worker has a login of its own
+    # (`aibos_worker`, a member of both), and the API login is back to ADR-017's one
+    # membership. It follows the worker role: absent before the merge window, present in
+    # CI and after the window, where a missing one is a failure that names T043.
+    assert worker_role or not worker_login_required(), (
+        "the aibos_worker role is missing: apply T043's migrations (CI or "
+        "REQUIRE_WORKER_LOGIN is set)"
+    )
+    if worker_role:
+        expected = [("authenticated", True, False, False)]
     assert sorted(tuple(m) for m in members) == sorted(expected)
     assert tuple(owned) == (0, 0, 0)
 

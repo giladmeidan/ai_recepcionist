@@ -785,7 +785,7 @@ def run_write_credentials_env(
             f"ENV_FILE={env_file}",
             *[a.group(0) for a in assigns if a],
             'fail() { echo "fail: $1"; exit 1; }',
-            shell_functions("cred_val", "write_credentials_env"),
+            shell_functions("cred_val", "put_env_value", "write_credentials_env"),
         ]
     )
     out = subprocess.run(
@@ -799,7 +799,7 @@ def run_write_credentials_env(
     assert env_file.stat().st_mode & 0o777 == 0o600
     assert value not in out, "the key was printed"
     assert listing(tmp_path).count("root.env") == 1
-    assert not [p for p in listing(tmp_path) if ".env.creds" in p], "a temp file stayed"
+    assert not [p for p in listing(tmp_path) if ".env.put" in p], "a temp file stayed"
     return env_file.read_bytes().decode(), out  # bytes: read_text would fold the CRLF
 
 
@@ -827,3 +827,281 @@ def test_a_missing_key_line_is_appended_and_a_second_run_changes_nothing(
     same, out = run_write_credentials_env(again, text, value)
     assert same == text
     assert "up to date" in out
+
+
+# --- The worker's login (T043, ADR-044): its own password file, made once ---
+
+WORKER_VAR = "WORKER_DATABASE_URL"
+WORKER_PW_VAR = "AIBOS_WORKER_DB_PASSWORD"
+
+
+def worker_file(directory: Path) -> Path:
+    return directory / f"worker-{project_id()}.env"
+
+
+def worker_line(output: str) -> str:
+    lines = [
+        line
+        for line in output.splitlines()
+        if re.match(r"\s*(ok|WARN|FAIL)\s+worker\s", line)
+    ]
+    assert len(lines) == 1, f"no worker line (is the stack up? make up):\n{output}"
+    return lines[0]
+
+
+def test_status_warns_that_the_worker_login_is_not_made_yet_and_changes_nothing(
+    tmp_path: Path,
+) -> None:
+    s = SecretSet(tmp_path)
+    before = listing(s.dir)
+    result, env_file = run_status(tmp_path, s.dir)
+    line = worker_line(result.stdout)
+    assert re.match(r"\s*WARN\s+worker\s", line) and "run make up" in line
+    assert re.match(r"\s*ok\s+secrets\b", secrets_line(result.stdout))  # a WARN only
+    assert listing(s.dir) == before and env_file.read_text() == "KEEP=me\n"
+
+
+def test_status_says_ok_when_the_worker_password_and_env_agree_and_never_prints_it(
+    tmp_path: Path,
+) -> None:
+    s = SecretSet(tmp_path)
+    password = secrets.token_hex(32)
+    worker_file(s.dir).write_text(f"{WORKER_PW_VAR}={password}\n")
+    worker_file(s.dir).chmod(0o600)
+    url = f"postgresql://aibos_worker:{password}@127.0.0.1:1/postgres"
+    result, env_file = run_status(tmp_path, s.dir, f"KEEP=me\n{WORKER_VAR}={url}\n")
+    assert re.match(r"\s*ok\s+worker\s", worker_line(result.stdout)), result.stdout
+    assert password not in result.stdout + result.stderr
+    assert env_file.read_text() == f"KEEP=me\n{WORKER_VAR}={url}\n"
+    # The file there, .env without the line (or with another password): a WARN.
+    stale, _ = run_status(tmp_path, s.dir)
+    assert re.match(r"\s*WARN\s+worker\s", worker_line(stale.stdout))
+    assert password not in stale.stdout + stale.stderr
+
+
+def fake_docker(tmp_path: Path) -> Path:
+    """A `docker` that answers the role lookup with $FAKE_ROLE_ROW and records what the
+    password command receives on its standard input in $FAKE_STDIN."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    script = bin_dir / "docker"
+    script.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        '  *-tAc*) printf "%s\\n" "$FAKE_ROLE_ROW" ;;\n'
+        '  *) cat >"$FAKE_STDIN" ;;\n'
+        "esac\n"
+    )
+    script.chmod(0o755)
+    return bin_dir
+
+
+def run_ensure_worker(
+    tmp_path: Path, directory: Path, role_row: str, role: str = "aibos_worker"
+) -> subprocess.CompletedProcess[str]:
+    """`ensure_worker_role` alone, as `up` runs it, against a fake `docker`."""
+    text = SCRIPT.read_text()
+    assigns = [
+        re.search(rf"^{name}=.*$", text, re.MULTILINE)
+        for name in ("SEC_WORKER", "WORKER_PW_VAR", "WORKER_URL_VAR")
+    ]
+    assert all(assigns)
+    source = "\n".join(
+        [
+            f"SECRETS_DIR={directory}\nPROJECT_ID={project_id()}\nGEN_TMP=''",
+            f"TMP={tmp_path}\nENV_FILE=.env\nDB_CONTAINER=fake\nWORKER_ROLE='{role}'",
+            *[a.group(0) for a in assigns if a],
+            'fail() { echo "fail: $1"; exit 1; }',
+            function_source("run_to", "check_worker_role_name", "worker_problem"),
+            function_source("ensure_worker_password", "ensure_worker_role"),
+            shell_functions("rand_hex", "worker_val", "file_mode"),
+        ]
+    )
+    return subprocess.run(
+        ["sh", "-c", f'{source}\nensure_worker_role\necho "present=$WORKER_PRESENT"'],
+        env={
+            "PATH": f"{fake_docker(tmp_path)}:{os.environ['PATH']}",
+            "FAKE_ROLE_ROW": role_row,
+            "FAKE_STDIN": str(tmp_path / "psql.stdin"),
+        },
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+
+def test_up_with_the_worker_role_absent_makes_one_note_and_nothing_else(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "secrets"
+    directory.mkdir(mode=0o700)
+    result = run_ensure_worker(tmp_path, directory, role_row="")
+    assert result.returncode == 0, result.stdout + result.stderr
+    notes = [line for line in result.stdout.splitlines() if "note" in line]
+    assert len(notes) == 1 and "does not exist yet" in notes[0]
+    assert "present=\n" in result.stdout + "\n"
+    assert listing(directory) == [], "a password file was made for an absent role"
+    assert not (tmp_path / "psql.stdin").exists()
+
+
+def test_up_with_the_worker_role_present_makes_the_password_once_and_sets_it(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "secrets"
+    directory.mkdir(mode=0o700)
+    first = run_ensure_worker(tmp_path, directory, role_row="f")
+    assert first.returncode == 0, first.stdout + first.stderr
+    target = worker_file(directory)
+    assert target.stat().st_mode & 0o777 == 0o600
+    lines = target.read_text().splitlines()
+    assert len(lines) == 1 and re.fullmatch(
+        rf"{WORKER_PW_VAR}=[0-9a-f]{{64}}", lines[0]
+    )
+    password = lines[0].split("=", 1)[1]
+    assert "present=1" in first.stdout and "created" in first.stdout
+    assert password not in first.stdout + first.stderr
+    # psql got the password on its standard input, as the \password command: never on a
+    # command line, so never in the output either.
+    sent = (tmp_path / "psql.stdin").read_text().splitlines()
+    assert sent == ["\\password aibos_worker", password, password]
+    target.chmod(0o644)
+    again = run_ensure_worker(tmp_path, directory, role_row="f")
+    assert again.returncode == 0
+    assert target.read_text() == f"{WORKER_PW_VAR}={password}\n", (
+        "a second run rewrote it"
+    )
+    assert target.stat().st_mode & 0o777 == 0o600
+    assert "created" not in again.stdout and password not in again.stdout
+    assert listing(directory) == [target.name], "a temporary file was left"
+    # Another machine (directory) gets another password.
+    other = tmp_path / "other"
+    other.mkdir(mode=0o700)
+    run_ensure_worker(tmp_path, other, role_row="f")
+    assert worker_file(other).read_text() != target.read_text()
+
+
+def test_up_refuses_a_worker_role_that_bypasses_rls_and_a_bad_password_file(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "secrets"
+    directory.mkdir(mode=0o700)
+    bypass = run_ensure_worker(tmp_path, directory, role_row="t")
+    assert bypass.returncode == 1 and "bypasses Row-Level Security" in bypass.stdout
+    assert listing(directory) == []
+    worker_file(directory).write_text(f"{WORKER_PW_VAR}=not-a-password\n")
+    bad = run_ensure_worker(tmp_path, directory, role_row="f")
+    assert bad.returncode == 1 and "malformed" in bad.stdout
+    assert worker_file(directory).read_text() == f"{WORKER_PW_VAR}=not-a-password\n"
+    assert "not-a-password" not in bad.stdout + bad.stderr
+
+
+@pytest.mark.parametrize(
+    "role", ["postgres", "aibos_api", "aibos_worker;x", "Aibos_worker"]
+)
+def test_up_refuses_any_worker_role_name_but_aibos_worker_ones(
+    tmp_path: Path, role: str
+) -> None:
+    directory = tmp_path / "secrets"
+    directory.mkdir(mode=0o700)
+    result = run_ensure_worker(tmp_path, directory, role_row="f", role=role)
+    assert result.returncode == 1 and "is not allowed" in result.stdout, result.stdout
+    assert listing(directory) == [] and not (tmp_path / "psql.stdin").exists()
+
+
+def run_write_worker_env(
+    tmp_path: Path, existing: str, present: bool, password: str
+) -> tuple[str, str]:
+    """`write_worker_env` on a scratch .env; the CLI's DB_URL is a fixed one."""
+    env_file = tmp_path / "root.env"
+    env_file.write_bytes(existing.encode())
+    env_file.chmod(0o600)
+    text = SCRIPT.read_text()
+    assigns = [
+        re.search(rf"^{name}=.*$", text, re.MULTILINE) for name in ("WORKER_URL_VAR",)
+    ]
+    source = "\n".join(
+        [
+            f"ENV_FILE={env_file}\nGEN_TMP=''\nWORKER_ROLE=aibos_worker\nWORKER_PW={password}",
+            f"WORKER_PRESENT={'1' if present else ''}",
+            *[a.group(0) for a in assigns if a],
+            'fail() { echo "fail: $1"; exit 1; }',
+            "sval() { echo 'postgresql://postgres:postgres@127.0.0.1:54322/db'; }",
+            function_source("put_env_value", "write_worker_env"),
+        ]
+    )
+    out = subprocess.run(
+        ["sh", "-c", f"{source}\nwrite_worker_env"],
+        env={"PATH": os.environ["PATH"]},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    ).stdout
+    assert password not in out, "the password was printed"
+    assert env_file.stat().st_mode & 0o777 == 0o600
+    assert not [p for p in listing(tmp_path) if ".env.put" in p], "a temp file stayed"
+    return env_file.read_bytes().decode(), out
+
+
+def test_the_worker_url_is_written_into_env_keeping_every_other_line(
+    tmp_path: Path,
+) -> None:
+    password = secrets.token_hex(32)
+    text, out = run_write_worker_env(
+        tmp_path, f"A=1\r\nexport {WORKER_VAR}=old\r\nB=2\n", True, password
+    )
+    url = f"postgresql://aibos_worker:{password}@127.0.0.1:54322/db"
+    assert text == f"A=1\r\nexport {WORKER_VAR}={url}\r\nB=2\n"
+    assert "written" in out
+    again = tmp_path / "again"
+    again.mkdir()
+    same, out = run_write_worker_env(again, text, True, password)
+    assert same == text and "up to date" in out
+
+
+def test_without_the_role_env_is_left_byte_for_byte_as_it_was(tmp_path: Path) -> None:
+    before = f"A=1\n{WORKER_VAR}=postgresql://kept:kept@h:1/d\r\nB=2"
+    text, out = run_write_worker_env(tmp_path, before, False, secrets.token_hex(32))
+    assert text == before and out == ""
+
+
+def doctor_worker_line(tmp_path: Path, env_text: str | None) -> str:
+    env_file = tmp_path / "doctor.env"
+    env_file.unlink(missing_ok=True)
+    if env_text is not None:
+        env_file.write_text(env_text)
+    result = subprocess.run(
+        ["sh", str(REPO_ROOT / "scripts/doctor.sh")],
+        cwd=REPO_ROOT,
+        env={**os.environ, "ENV_FILE": str(env_file)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    lines = [
+        line
+        for line in result.stdout.splitlines()
+        if re.match(r"\s*(ok|note)\s+worker-login\s", line)
+    ]
+    assert len(lines) == 1, result.stdout
+    return lines[0]
+
+
+def test_doctor_shows_the_worker_login_and_never_its_value(tmp_path: Path) -> None:
+    password = secrets.token_hex(8)
+    url = f"postgresql://aibos_worker:{password}@127.0.0.1:1/postgres"
+    present = doctor_worker_line(tmp_path, f"{WORKER_VAR}={url}\n")
+    assert present.strip().startswith("ok") and password not in present
+    for text in (None, "KEEP=me\n", f"{WORKER_VAR}=\n"):
+        absent = doctor_worker_line(tmp_path, text)
+        assert absent.strip().startswith("note") and "run make up" in absent
+
+
+def test_env_example_has_the_empty_worker_line_and_the_script_writes_that_name() -> (
+    None
+):
+    assert f"{WORKER_VAR}=" in (REPO_ROOT / ".env.example").read_text().splitlines()
+    assert f"WORKER_URL_VAR={WORKER_VAR}\n" in SCRIPT.read_text()

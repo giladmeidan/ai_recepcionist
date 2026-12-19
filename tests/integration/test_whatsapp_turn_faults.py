@@ -26,6 +26,7 @@ from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
 from tests.integration.test_whatsapp_turn import (  # noqa: F401
     LIMITS,
     Chat,
+    api_engine,
     chat,
     engine,
     said,

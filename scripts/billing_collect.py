@@ -124,6 +124,9 @@ async def command(
 ) -> None:
     demo = demo_salon.load_demo()
     engine = create_engine(settings)
+    # T043: the job scope (and the billing lookup) run on the worker's login, never the
+    # API's; the demo account's own reads stay on the API engine.
+    jobs_engine = demo_salon.worker_engine(settings)
     try:
         factory = create_session_factory(engine)
         await demo_salon.check_database(factory)
@@ -131,7 +134,7 @@ async def command(
         business = await demo_salon.find_salon(factory, user, demo.business.name)
         if business is None:
             raise CollectError(demo_salon.NO_SALON)
-        scope = business_scope(engine, job_role=JOB_ROLE)
+        scope = business_scope(jobs_engine, job_role=JOB_ROLE)
         async with scope(business.id) as session:
             if await read_live(session, business.id) is None:
                 raise CollectError(
@@ -183,6 +186,7 @@ async def command(
             live = await read_live(session, business.id)
     finally:
         await engine.dispose()
+        await jobs_engine.dispose()
     term.say()
     status = "none" if live is None else live[0].status.value
     describe(rows, status, term)

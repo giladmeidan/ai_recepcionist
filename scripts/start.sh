@@ -101,8 +101,14 @@ if [ -n "$LIVE" ]; then
   WHATSAPP_ENV="WHATSAPP_WEBHOOK_ENABLED=0 WHATSAPP_SIM=0 WHATSAPP_GRAPH_FAKE=0"
   DEMO_CALENDAR="CALENDAR_DEMO=0"
 fi
+# T043 (ADR-044 decision 2): `make up` writes the worker's login (WORKER_DATABASE_URL) into `.env`, which every process reads.
+# The worker uses it, and so does whatever serves the webhook: the main API under `make start` (the simulator's webhook, a
+# recorded residual) and the listener under `make start-live`. In live mode the main API has the webhook off and never opens
+# it, so its command line blanks it (the environment wins over `.env`, as for the listener's three secrets below).
+API_LOGINS=
+[ -n "$LIVE" ] && API_LOGINS="WORKER_DATABASE_URL="
 # shellcheck disable=SC2086
-env APP_ENV=local $DEMO_CALENDAR $WHATSAPP_ENV uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app \
+env APP_ENV=local $DEMO_CALENDAR $WHATSAPP_ENV $API_LOGINS uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app \
   --host 127.0.0.1 --port "$API_PORT" --timeout-graceful-shutdown 2 &
 api_pid=$!
 pnpm --config.verify-deps-before-run=error --filter @aibos/web --fail-if-no-match run dev -p "$WEB_PORT" &
@@ -110,6 +116,7 @@ web_pid=$!
 # The worker reads uploaded documents (`sources.extract`, T206). It waits for a running
 # job up to 20 s when it stops; STOP_SECONDS is shorter, so a job still running at Ctrl-C
 # is cut off and the source shows as stalled after 15 minutes (queue it again).
+# It logs in as `aibos_worker` (WORKER_DATABASE_URL from `.env`, T043) for everything, and refuses to start without it.
 # It also reads the websites (`sources.read_website`, T207). On this local stack, and only on the worker, the
 # invented `.example` sites of the demo (`https://dana-salon.example`) are read from files with no network:
 # `WEBSITE_DEMO_SITES=1` with an explicit `APP_ENV=local` (any other APP_ENV, and the worker refuses to start).

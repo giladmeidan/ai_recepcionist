@@ -5,7 +5,9 @@ aibos_workers`) builds the Claude port from the root `.env`; this one binds the 
 job, `sources.extract`, to the same code with a model made here, so a run of `make e2e`
 can never read the key or spend, and the key is also taken out of this process's
 environment. It is the real queue, the real job role and the real transaction rules:
-only the model is scripted.
+only the model is scripted. It logs in as the worker's own login (`WORKER_DATABASE_URL`,
+T043: from the root `.env`, or from `throwaway_run.py`'s environment) and, like the real
+worker, refuses to start without it.
 
 The model reads what the page says, and answers with the owner's words as the quote:
 

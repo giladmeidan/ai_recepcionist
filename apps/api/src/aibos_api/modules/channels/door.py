@@ -2,10 +2,12 @@
 
 A webhook has no signed-in user and no business in the request, so it cannot use
 `UserSessionDep` (the user routes' door) and the service-role key is forbidden for any
-request (invariant 1). It gets exactly two things, both through the application's own
-engine, which refuses a login that can bypass Row-Level Security:
+request (invariant 1). It gets exactly two things, both through an engine of its own on
+the WORKER's login (`aibos_worker`, T043, ADR-044 decision 2: `app.py` builds it only
+where the webhook is on), which refuses a login that can bypass Row-Level Security or
+become `authenticated`. Nothing else in the API uses that engine:
 
-- `connection_for`: ONE read on the API login (`aibos_api`, the plain session) of
+- `connection_for`: ONE read on that login (the plain session, no role switch) of
   `private.channel_connection_for_webhook`, which returns the business and connection
   ids of an active connection and nothing else;
 - `business_session`: everything after it, in one transaction as the job principal
@@ -61,8 +63,10 @@ class WebhookDoor(Protocol):
 
 
 class DatabaseDoor:
-    """The real door, on the application's engine. `job_role` is `aibos_job`; a test
-    passes its throwaway role's name."""
+    """The real door. `engine` is the door's own, on the worker's login
+    (`create_engine(settings, login="worker")`), never the API's: `aibos_api` can
+    neither execute the lookup nor become the job role. `job_role` is `aibos_job`; a
+    test passes its throwaway role's name."""
 
     def __init__(self, engine: AsyncEngine, *, job_role: str = JOB_ROLE) -> None:
         self._factory = create_session_factory(engine)

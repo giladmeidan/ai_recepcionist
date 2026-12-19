@@ -4,9 +4,13 @@ This calls code from `aibos_api` and holds no business logic. It is the one modu
 `aibos_workers` that may build the database door (`open_business_scope`) and open the
 queue: a static test (`test_entrypoint.py`) keeps every other module away from both.
 
-`main` is what `python -m aibos_workers` runs. It reads settings, checks at startup that
-the database is reachable, that its login cannot bypass Row-Level Security and that the
-queue is installed (`ProcrastinateJobQueue.preflight`), then runs jobs until the first
+`main` is what `python -m aibos_workers` runs. It reads settings and refuses to start
+without `WORKER_DATABASE_URL` (T043, ADR-044: the worker logs in as `aibos_worker` for
+every engine it builds, the job scope, the queue pool and its LISTEN connection, the
+billing lookups and the platform cap, and never uses `DATABASE_URL`; one fixed line, no
+URL). It checks at startup that the database is reachable, that its login cannot bypass
+Row-Level Security nor become `authenticated` (the API's login can) and that the queue
+is installed (`ProcrastinateJobQueue.preflight`), then runs jobs until the first
 SIGINT or SIGTERM (Procrastinate's handlers), waits for the running job up to
 `SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS`, and exits 0. Every failure ends with one JSON line
 of ours at ERROR as the last line, built from our own fixed text or an exception's class
@@ -52,7 +56,7 @@ from aibos_api.core.jobs.procrastinate_adapter import (
     install_library_record_policy,
 )
 from aibos_api.core.logs import configure_logging
-from aibos_api.core.settings import Settings, load_settings
+from aibos_api.core.settings import Settings, WorkerDatabaseUrlMissing, load_settings
 from aibos_api.modules.billing.charges import collect_due_businesses
 from aibos_api.modules.billing.demo_payments import DemoPayments
 from aibos_api.modules.billing.statements import due_businesses
@@ -351,6 +355,8 @@ def run_process(
     logging.captureWarnings(True)
     install_library_record_policy()
     try:
+        # T043: the worker's own login, before anything builds an engine. Fixed text.
+        _ = settings.worker_engine_url
         # The sample is for a local stack that says so: APP_ENV defaults to "local",
         # so a hosted deployment that never set it must not pass this check.
         if options.enqueue_sample and not (
@@ -396,7 +402,7 @@ def run_process(
         # (startup), or a second Ctrl-C while it is stopping.
         logger.warning("interrupted (SIGINT)")
         return EXIT_INTERRUPTED
-    except (JobError, UnsafeDatabaseRole) as error:
+    except (JobError, UnsafeDatabaseRole, WorkerDatabaseUrlMissing) as error:
         # Our own messages: written to hold no URL, user or password.
         logger.error(str(error))
         return EXIT_FAILED
@@ -472,15 +478,15 @@ async def _run(
 ) -> None:
     definitions = tuple(binding.definition for binding in handlers)
     queue = ProcrastinateJobQueue(
-        settings, definitions, schema=schema, queue_role=queue_role
+        settings, definitions, schema=schema, queue_role=queue_role, login="worker"
     )
     await queue.preflight()
     use_queue(queue)  # T315: a WhatsApp turn that must wait schedules itself again
     use_simulation_queue(queue)  # T306: a scenario queues the next one
     # T455: the billing tick's lookup is the one call that runs on the login itself (no
-    # job role): its own engine, which refuses a login that can bypass RLS like the
-    # scope's, built here because only this file builds one.
-    lookup_engine = db.create_engine(settings)
+    # job role): its own engine on the worker login (T043), which refuses a login that
+    # can bypass RLS like the scope's, built here because only this file builds one.
+    lookup_engine = db.create_engine(settings, login="worker")
     async with open_business_scope(settings, job_role=job_role) as scope:
         sweeper: asyncio.Future[None] | None = None
         biller: asyncio.Future[None] | None = None

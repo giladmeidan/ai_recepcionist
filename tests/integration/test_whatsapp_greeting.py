@@ -30,6 +30,7 @@ from tests.integration.test_receptionist_turn import asking
 from tests.integration.test_whatsapp_pause import HANDOFF, WANT_A_PERSON
 from tests.integration.test_whatsapp_turn import (  # noqa: F401
     Chat,
+    api_engine,
     chat,
     engine,
     said,

@@ -34,7 +34,7 @@ Read these for the detail instead of repeating them here: `demo-phase-2.md` (the
 
 ### Both modes
 
-1. Docker running. The first time only: `make setup`. Then `make up` (idempotent; it writes the four local Supabase values and the
+1. Docker running. The first time only: `make setup`. Then `make up` (idempotent; it writes the four local Supabase values, the worker's login and the
    per-machine `CONNECTION_CREDENTIALS_KEY` into `.env` and prints only that they are present).
 2. Your model key in `.env`, as one line `ANTHROPIC_API_KEY=...`, written by you in the file, never in a chat. Without it nothing answers.
 3. Every migration applied to the local database. After pulling `main`, from the main checkout with Node 24:

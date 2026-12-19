@@ -25,7 +25,7 @@ from aibos_api.core.credentials import (
     CredentialsNotConfigured,
     CredentialUnreadable,
 )
-from aibos_api.core.db import create_engine, create_session_factory
+from aibos_api.core.db import create_session_factory
 from aibos_api.core.jobs.port import JobId, execute_job
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.modules.billing import statements as statements_module
@@ -75,6 +75,7 @@ from tests.integration.test_billing_close import (
     TRIAL_END,
     WaitingQueue,
     api,
+    api_engine,
     billing,
     built,
     close,
@@ -84,10 +85,16 @@ from tests.integration.test_billing_close import (
     throwaway,
 )
 from tests.integration.test_billing_subscription import Api, Billing
-from tests.integration.test_businesses import AuthUsers, Seed, Target, seed
+from tests.integration.test_businesses import (
+    AuthUsers,
+    Seed,
+    Target,
+    seed,
+    worker_engine,
+)
 from tests.support.throwaway_db import JobPrincipal, login_connection
 
-__all__ = ["api", "billing", "built", "engine", "throwaway"]
+__all__ = ["api", "api_engine", "billing", "built", "engine", "throwaway"]
 
 pytestmark = pytest.mark.anyio
 
@@ -689,7 +696,7 @@ async def test_the_lookup_gives_the_oldest_due_first_and_at_most_max(
 
 
 async def test_the_lookup_is_not_fooled_by_a_type_or_table_planted_in_pg_temp(
-    billing: Billing, throwaway: Target
+    billing: Billing, throwaway: Target, built: tuple[str, JobPrincipal]
 ) -> None:
     await ready(billing)
     throwaway.sql(
@@ -697,7 +704,7 @@ async def test_the_lookup_is_not_fooled_by_a_type_or_table_planted_in_pg_temp(
         "set next_collect_at = now() - interval '1 minute' "
         f"where business_id = '{billing.business}'"
     )
-    engine = create_engine(throwaway.settings)
+    engine = worker_engine(throwaway.settings, built[0], built[1])  # T043
     try:
         async with AsyncSession(engine) as session:
             await session.execute(text("create type pg_temp.int4 as enum ('x')"))
@@ -713,7 +720,7 @@ async def test_the_lookup_is_not_fooled_by_a_type_or_table_planted_in_pg_temp(
         await engine.dispose()
 
 
-async def test_only_the_api_login_may_execute_the_collection_lookup(
+async def test_only_the_worker_login_may_execute_the_collection_lookup(
     billing: Billing, built: tuple[str, JobPrincipal]
 ) -> None:
     database, principal = built

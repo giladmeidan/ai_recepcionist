@@ -17,7 +17,6 @@ from collections.abc import AsyncIterator, Iterator
 
 import psycopg
 import pytest
-from aibos_api.core.db import create_engine
 from aibos_api.core.jobs.business import business_scope
 from aibos_api.core.settings import Settings
 from aibos_api.modules.channels import connection_for_webhook
@@ -31,6 +30,7 @@ from tests.integration.test_businesses import (
     Target,
     seed,
     settings_for,
+    worker_engine,
 )
 from tests.integration.test_receptionist_tables import make_conversation, make_snapshot
 from tests.support.throwaway_db import (
@@ -758,9 +758,12 @@ def test_the_chat_lookups_the_inbox_and_the_pause_make_have_an_index(
 
 
 @pytest.fixture
-async def api_session(throwaway: Target) -> AsyncIterator[AsyncSession]:
-    """A session on the API's own login, no role switch: how the webhook calls it."""
-    engine = create_engine(throwaway.settings)
+async def door_session(
+    throwaway: Target, built: tuple[str, JobPrincipal]
+) -> AsyncIterator[AsyncSession]:
+    """A session on the worker's login, no role switch: how the webhook's door calls
+    the lookup (T043: the API's login no longer may)."""
+    engine = worker_engine(throwaway.settings, built[0], built[1])
     try:
         async with AsyncSession(engine) as session:
             yield session
@@ -769,13 +772,13 @@ async def api_session(throwaway: Target) -> AsyncIterator[AsyncSession]:
 
 
 async def test_the_lookup_finds_an_active_connection_and_returns_two_ids_only(
-    world: World, api_session: AsyncSession
+    world: World, door_session: AsyncSession
 ) -> None:
-    found = await connection_for_webhook(api_session, PROVIDER, "acc-a")
+    found = await connection_for_webhook(door_session, PROVIDER, "acc-a")
     assert found is not None
     assert (found.business_id, found.connection_id) == (world.a, world.connection_a)
     columns = (
-        await api_session.execute(
+        await door_session.execute(
             text("select * from private.channel_connection_for_webhook(:p, :a)"),
             {"p": PROVIDER, "a": "acc-b"},
         )
@@ -784,7 +787,7 @@ async def test_the_lookup_finds_an_active_connection_and_returns_two_ids_only(
 
 
 async def test_the_lookup_finds_nothing_for_a_disabled_wrong_or_unknown_account(
-    world: World, api_session: AsyncSession
+    world: World, door_session: AsyncSession
 ) -> None:
     world.target.sql(
         "update public.channel_connections set status = 'disabled' "
@@ -799,18 +802,18 @@ async def test_the_lookup_finds_nothing_for_a_disabled_wrong_or_unknown_account(
         (PROVIDER, "%"),  # no pattern
         (PROVIDER, ""),
     ):
-        assert await connection_for_webhook(api_session, provider, account) is None
+        assert await connection_for_webhook(door_session, provider, account) is None
     # The disabled one is found again once it is active: only `status` decides.
     world.target.sql(
         "update public.channel_connections set status = 'active' "
         f"where id = '{world.connection_b}'"
     )
-    found = await connection_for_webhook(api_session, PROVIDER, "acc-b")
+    found = await connection_for_webhook(door_session, PROVIDER, "acc-b")
     assert found is not None and found.business_id == world.b
 
 
 async def test_the_lookup_ignores_the_last_check_and_the_card(
-    world: World, api_session: AsyncSession
+    world: World, door_session: AsyncSession
 ) -> None:
     """T318: whether a connection needs a new token is its last check, not its status,
     so the lookup is unchanged: an active connection is found whatever the check says
@@ -820,10 +823,10 @@ async def test_the_lookup_ignores_the_last_check_and_the_card(
         "last_checked_at = now(), display_phone_number = '15555555555', "
         f"verified_name = 'Dana' where id = '{world.connection_b}'"
     )
-    found = await connection_for_webhook(api_session, PROVIDER, "acc-b")
+    found = await connection_for_webhook(door_session, PROVIDER, "acc-b")
     assert found is not None and found.connection_id == world.connection_b
     columns = (
-        await api_session.execute(
+        await door_session.execute(
             text("select * from private.channel_connection_for_webhook(:p, :a)"),
             {"p": PROVIDER, "a": "acc-b"},
         )
@@ -832,17 +835,17 @@ async def test_the_lookup_ignores_the_last_check_and_the_card(
 
 
 async def test_the_lookup_is_not_fooled_by_a_type_planted_in_the_callers_pg_temp(
-    world: World, api_session: AsyncSession
+    world: World, door_session: AsyncSession
 ) -> None:
     """Rule T019/T008: under `search_path = ''` the temporary schema is still searched
     first for type and relation names; every name in the body is qualified, so a planted
     `pg_temp.text`, `pg_temp.uuid` or `pg_temp.channel_connections` changes nothing."""
-    await api_session.execute(text("create type pg_temp.text as enum ('active')"))
-    await api_session.execute(text("create type pg_temp.uuid as enum ('x')"))
-    await api_session.execute(
+    await door_session.execute(text("create type pg_temp.text as enum ('active')"))
+    await door_session.execute(text("create type pg_temp.uuid as enum ('x')"))
+    await door_session.execute(
         text("create temp table channel_connections (provider int, status int)")
     )
-    found = await connection_for_webhook(api_session, PROVIDER, "acc-a")
+    found = await connection_for_webhook(door_session, PROVIDER, "acc-a")
     assert found is not None and found.business_id == world.a
 
 
@@ -860,7 +863,7 @@ def can_execute(database: str, principal: JobPrincipal, role: str) -> bool:
             connection.rollback()
 
 
-def test_only_the_api_login_may_execute_the_lookup(
+def test_only_the_worker_login_may_execute_the_lookup(
     world: World, built: tuple[str, JobPrincipal]
 ) -> None:
     database, principal = built
@@ -883,7 +886,7 @@ def test_only_the_api_login_may_execute_the_lookup(
 async def salon(
     world: World, throwaway: Target, built: tuple[str, JobPrincipal]
 ) -> AsyncIterator["Scope"]:
-    engine = create_engine(throwaway.settings)
+    engine = worker_engine(throwaway.settings, built[0], built[1])  # T043
     try:
         yield Scope(world, business_scope(engine, job_role=built[1].role))
     finally:

@@ -68,6 +68,12 @@ task tagged `schema` before you start.
 7. Update the seed data so `make demo` still works.
 8. A Procrastinate upgrade is a schema task: no `CONCURRENTLY`, re-pin the `procrastinate_*`
    functions, and grant EXECUTE on new ones to `aibos_queue` (`docs/runbooks/job-queue.md`).
+9. Who gets a grant (T043, ADR-044): a new job grant goes to `aibos_job` as before (the worker becomes it, the API
+   cannot). Nothing goes to `aibos_api` that only the worker calls: a cross-business lookup is a definer function with
+   EXECUTE for `aibos_worker` alone (like `billing_due_businesses`). A job's read of a secret is a definer function
+   bound to the job's business (`private.job_channel_token`), not a SELECT policy. Update the self-check's `DEFINERS`,
+   the API-reachable set and `JOB_NARROWED` where they apply. A new role or membership pins its file and lists its
+   throwaway stand-ins in `tests/support/throwaway_db.py` (mode B: the four `t043` names are the pattern).
 
 ## Never
 - Edit a migration that is already merged. Write a new one.

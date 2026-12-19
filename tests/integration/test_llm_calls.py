@@ -12,6 +12,7 @@ Setup and read-backs go through `throwaway.sql` (`postgres`), by business id onl
 
 import json
 import logging
+import re
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
@@ -271,9 +272,13 @@ TABLE_PRIVILEGES = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFEREN
 def test_llm_calls_grants_are_exact_and_the_job_role_may_only_insert_the_same_columns(
     throwaway: Target,
 ) -> None:
-    assert throwaway.sql(
+    # The job role is `aibos_job`, or its stand-in before T043's window (`t043j_...`).
+    acl = throwaway.sql(
         "select relacl::text from pg_class where oid = 'public.llm_calls'::regclass"
-    ) == ["{postgres=arwdDxtm/postgres,authenticated=r/postgres,aibos_job=r/postgres}"]
+    )
+    assert [re.sub(r"t04[37]j_[0-9a-f]+", "aibos_job", line) for line in acl] == [
+        "{postgres=arwdDxtm/postgres,authenticated=r/postgres,aibos_job=r/postgres}"
+    ]
     held = throwaway.sql(
         "select a.attname from pg_attribute a "
         "where a.attrelid = 'public.llm_calls'::regclass and a.attnum > 0 "
@@ -299,9 +304,12 @@ def test_llm_calls_grants_are_exact_and_the_job_role_may_only_insert_the_same_co
         "select count(*) from pg_attribute t, aclexplode(t.attacl) a "
         "where t.attrelid = 'public.llm_calls'::regclass and a.grantee = 0"
     ) == ["0"]
+    # The role this database's grant went to (T043: a stand-in before the window, and
+    # then `aibos_job` is on the cluster but holds nothing here).
     job_role = throwaway.sql(
-        "select rolname from pg_roles where rolname = 'aibos_job' "
-        "or rolname like 't047j\\_%' order by rolname limit 1"
+        "select a.grantee::regrole::text from pg_class c, aclexplode(c.relacl) a "
+        "where c.oid = 'public.llm_calls'::regclass "
+        "and a.grantee::regrole::text not in ('postgres', 'authenticated')"
     )
     for role in (*OTHER_ROLES, *job_role):
         for privilege in TABLE_PRIVILEGES:

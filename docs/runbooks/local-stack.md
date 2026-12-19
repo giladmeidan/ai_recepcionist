@@ -89,13 +89,17 @@ The CLI's built-in JWT secret, API keys, signing key and S3 keys are public, and
   - `stack-<project_id>.env`: four values: `AIBOS_STACK_JWT_SECRET`, `AIBOS_STACK_PUBLISHABLE_KEY`,
     `AIBOS_STACK_SECRET_KEY` and `AIBOS_API_DB_PASSWORD` (the `aibos_api` role, used in `DATABASE_URL`).
   - `stack-<project_id>-signing-keys.json`: one ES256 private key, the key Auth signs user tokens with.
+  - `worker-<project_id>.env` (T043, ADR-044): one value, `AIBOS_WORKER_DB_PASSWORD`, the password of the worker's own
+    login `aibos_worker`. `make up` makes it once, only when the role exists in the database (after the T043 migration
+    is applied; before it, one note and exit 0), sets it over stdin, and never rewrites it.
 - Why outside the checkout: every clone and worktree shares one stack per `project_id`, so the secrets
   are per machine. `AIBOS_SECRETS_DIR` points the script somewhere else (tests). Do not leave it set in a
   shell: `make up` would then write that directory's signing key path into `supabase/.env.local`.
 - How the stack gets them: `supabase/config.jsonc` names them with `env(...)`. `scripts/stack.sh`
   puts them in the environment of every `supabase` call. No value is ever on a command line.
 - How worktrees get them: `make up` in a worktree writes the four Supabase lines of its `.env`
-  (the keys and `DATABASE_URL`; the file is set to mode 600, with a printed note) and one line of the
+  (the keys and `DATABASE_URL`; the file is set to mode 600, with a printed note), a fifth,
+  `WORKER_DATABASE_URL` (the worker's login, T043; masked in the output, written only when the role exists), and one line of the
   git-ignored `supabase/.env.local` (the signing key path; the file is mode 600, any other line in it is
   kept, a symlink there is refused). That line is what makes a manual
   `pnpm exec supabase --agent no migration up` work. Run `make up` in every worktree. It does not
@@ -159,6 +163,16 @@ Studio and pg_meta give SQL access with no login on a published port, so they ar
 3. Use Studio at `http://127.0.0.1:54323`. Every checkout's `make status` prints `WARN studio`
    meanwhile; it does not make the stack unhealthy.
 4. Revert the line and restart again.
+
+## The worker's login (T043)
+
+`aibos_worker` is the job worker's own database login; the API's login (`aibos_api`) cannot become the job or the queue
+role. Everything that runs jobs reads `WORKER_DATABASE_URL` from `.env`: the worker, the webhook listener, `make demo-salon`,
+the billing scripts, and **`make eval`, even for a set that opens no job scope** (the eval runner builds its job engine
+first). A worktree whose `.env` lacks it needs `make up` once the T043 migration is on the database; `make doctor` and
+`make status` show whether it is set. The roles are cluster-wide: after the migration, older checkouts' workers cannot
+become the queue role (bring `main` in), and `supabase db reset` fails at the older `queue_role` and `job_role` files
+(`docs/process/gotchas.md`).
 
 ## Passwords
 

@@ -4,6 +4,8 @@
 
 Accepted, 17 December 2026 (the owner approved the six recommendations of the T309 brief). Notes in ADR-019, ADR-022, ADR-031 and ADR-032.
 
+T043, 18 December 2026 (ADR-044), the "until T043" residual (code on an `aibos_api` connection can switch to the job role and read both new tables for any business) is answered by ADR-020's note of the same date: that code can no longer become the job role. The worker login's residual stays (ADR-044 D6).
+
 ## Context
 
 T309 ("שיחות") lets the owner answer a customer after a handoff (workflow WF-3, phase plan Q5). Until now a handoff was a row nobody acts on: the receptionist kept answering the same chat. A person's words now reach a customer, so three things must be exact: when she stays silent, who may write and give the chat back, and what she knows afterwards. WhatsApp lets a business reply freely only for 24 hours after the customer's last message (ADR-031).

@@ -34,7 +34,14 @@ from aibos_api.modules.billing.subscriptions import (
 from aibos_api.modules.identity.businesses import BusinessView, Category, Role
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from tests.integration.test_businesses import AuthUsers, Seed, Target, bearer, seed
+from tests.integration.test_businesses import (
+    AuthUsers,
+    Seed,
+    Target,
+    bearer,
+    seed,
+    worker_engine,
+)
 from tests.integration.test_channel_tables import built, throwaway
 from tests.support.throwaway_db import JobPrincipal
 
@@ -49,7 +56,20 @@ TODAY = date(2027, 3, 1)
 
 
 @pytest.fixture
-async def engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
+async def engine(
+    throwaway: Target, built: tuple[str, JobPrincipal]
+) -> AsyncIterator[AsyncEngine]:
+    """The job scope's engine, on the worker login (T043)."""
+    made = worker_engine(throwaway.settings, built[0], built[1])
+    try:
+        yield made
+    finally:
+        await made.dispose()
+
+
+@pytest.fixture
+async def api_engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
+    """The routes' engine, on the API login: the owner reads as a signed-in user."""
     made = create_engine(throwaway.settings)
     try:
         yield made
@@ -67,6 +87,8 @@ class Billing:
         engine: AsyncEngine,
         job_role: str,
         role: str = "owner",
+        *,
+        api_engine: AsyncEngine,
     ) -> None:
         self.target, self.engine, self.users, self.job_role = (
             target,
@@ -74,6 +96,7 @@ class Billing:
             users,
             job_role,
         )
+        self.api_engine = api_engine
         (self.business,) = seed(target, Seed(users[0].id, "A", role=role))
         self.scope = business_scope(engine, job_role=job_role)
 
@@ -110,9 +133,10 @@ def billing(
     throwaway: Target,
     auth_users: AuthUsers,
     engine: AsyncEngine,
+    api_engine: AsyncEngine,
     built: tuple[str, JobPrincipal],
 ) -> Billing:
-    return Billing(throwaway, auth_users, engine, built[1].role)
+    return Billing(throwaway, auth_users, engine, built[1].role, api_engine=api_engine)
 
 
 # --- start_trial ------------------------------------------------------------------
@@ -253,7 +277,7 @@ class Api:
     def __init__(self, billing: Billing, throwaway: Target, member: Any) -> None:
         self.base = f"/v1/businesses/{billing.business}/billing"
         app = create_app(throwaway.settings)
-        app.state.session_factory = create_session_factory(billing.engine)
+        app.state.session_factory = create_session_factory(billing.api_engine)
         transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
         self.client = httpx.AsyncClient(transport=transport, base_url="http://t")
         self.headers = bearer(member)

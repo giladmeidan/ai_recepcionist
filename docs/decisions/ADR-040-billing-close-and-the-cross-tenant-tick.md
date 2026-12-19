@@ -4,6 +4,8 @@
 
 Accepted, 16 December 2026 (approved with the T455 brief: the job-role grants and the definer lookup).
 
+T043, 18 December 2026 (ADR-044), the "until T043" of Decision 4 and of the Bad line is answered. `private.billing_due_businesses` is executable by `aibos_worker`, no longer by `aibos_api` (ADR-044 D5, "alone" in Decision 4 now names the worker login); the close then runs as one business's job principal on the worker login. The job role's grants of this ADR are unchanged and reached by the worker login only, since the API login can no longer become the job role. The residual that stays is the worker login's (ADR-044 D6). Decision text is not edited.
+
 ## Context
 
 B5 (T455) closes a billing period: it rates the usage ledger (ADR-038, T453) into an immutable statement and starts the

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 import httpx
 from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from aibos_api.core import health
 from aibos_api.core.body_limit import BodyLimitMiddleware
@@ -79,24 +80,51 @@ GOOGLE_HTTP_SECONDS = 8.0
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Creating the engine opens no connection, so the app starts with the database down
-    # and `/health` reports it. The one engine is disposed of at shutdown.
-    engine = create_engine(app.state.settings)
-    app.state.engine = engine
-    app.state.session_factory = create_session_factory(engine)
-    if app.state.webhook_door is None:
-        # The webhook's two doors on the one engine (T315, ADR-032): nothing connects
-        # until a webhook arrives.
-        app.state.webhook_door = DatabaseDoor(engine)
+    # and `/health` reports it. The one engine is disposed of at shutdown. The webhook
+    # listener (`create_webhook_listener`) builds NO such engine (S8): its one path uses
+    # the door below, on the worker's login, and holds nothing of the API's login.
+    engine: AsyncEngine | None = None
+    if not app.state.webhook_only:
+        engine = create_engine(app.state.settings)
+        app.state.engine = engine
+        app.state.session_factory = create_session_factory(engine)
+    # T043 (ADR-044 decision 2): the webhook door is the one part of the API that opens
+    # a job scope, which the API's own login cannot do. Where the webhook is on and no
+    # door was handed over, the door gets an engine of its own on the worker's login,
+    # used by nothing else; with the webhook off no such engine exists, even where
+    # `.env` holds the worker's URL. A missing `WORKER_DATABASE_URL` stops the start
+    # (fixed text), never a fall back to the API's login. Residual, recorded on
+    # purpose: a process that serves the webhook reaches what the worker login reaches.
+    # The listener under `make start-live` holds that login and nothing of the API's;
+    # the one API process of `make start` and of e2e holds both logins.
+    door_engine: AsyncEngine | None = None
     try:
+        if (
+            app.state.webhook_door is None
+            and app.state.settings.whatsapp_webhook_enabled
+        ):
+            door_engine = create_engine(app.state.settings, login="worker")
+            # The webhook's two doors on the door's own engine (T315, ADR-032):
+            # nothing connects until a webhook arrives.
+            app.state.webhook_door = DatabaseDoor(door_engine)
         # A reachable database whose login can bypass RLS stops the app here. An
-        # unreachable one does not: every later connection is checked as it is made.
-        await check_role_at_startup(engine)
+        # unreachable one does not: every later connection is checked as it is made,
+        # by the engine's own connect event (S7). Each engine is checked by its own
+        # rule: the API's login must not be a member of the job or queue role, the
+        # door's must not be a member of `authenticated`.
+        if engine is not None:
+            await check_role_at_startup(engine)
+        if door_engine is not None:
+            await check_role_at_startup(door_engine, "worker")
         yield
     finally:
         # Turns that are running get a moment to finish, then end `interrupted`; the
         # engine is still there for them to write it.
         await app.state.turn_runner.shutdown()
-        await engine.dispose()
+        if engine is not None:
+            await engine.dispose()
+        if door_engine is not None:
+            await door_engine.dispose()
         if app.state.owns_google_http:
             await app.state.google_http.aclose()
         if app.state.owns_graph_http:
@@ -115,6 +143,7 @@ def create_app(
     webhook_door: WebhookDoor | None = None,
     google_http: httpx.AsyncClient | None = None,
     graph_http: httpx.AsyncClient | None = None,
+    webhook_only: bool = False,
 ) -> FastAPI:
     # Only the real process, `create_app()` with nothing given, builds the Claude port
     # (one client, bounded by the platform cap read from the database); an app given
@@ -137,6 +166,11 @@ def create_app(
         generate_unique_id_function=operation_id,
     )
     app.state.settings = settings
+    # The webhook listener's app (S8): no API engine on `DATABASE_URL`; only the door.
+    app.state.webhook_only = webhook_only
+    if webhook_only:
+        app.state.engine = None
+        app.state.session_factory = None
     app.state.turn_runner = TurnRunner()
     app.state.llm = (
         llm if llm is not None else (process_llm(settings) if real_process else None)
@@ -256,7 +290,9 @@ def create_webhook_listener() -> WebhookOnly:
     repository. `uvicorn --factory aibos_api.app:create_webhook_listener`; `make
     start-live` runs it on its own port beside the normal API, with the model key, the
     credentials key and the Google client secret blanked on its command line (it needs
-    none of them)."""
+    none of them). It holds the worker's login (`WORKER_DATABASE_URL`) for its door and
+    refuses to start without it, and builds no engine on the API's login; under `make
+    start-live` the normal API has the webhook off and holds none."""
     settings = load_settings()
     if not settings.whatsapp_webhook_enabled:
         raise RuntimeError(
@@ -275,4 +311,10 @@ def create_webhook_listener() -> WebhookOnly:
             "the repository's public test app secret or verify token, whatever "
             "APP_ENV is: put Meta's real values in .env."
         )
-    return WebhookOnly(create_app())
+    # T043 (ADR-044 decision 2): the door logs in as the worker, and this is the process
+    # that serves the webhook under `make start-live`. Without `WORKER_DATABASE_URL` it
+    # does not start, with the settings' fixed line (no URL); never the API's login.
+    _ = settings.worker_engine_url
+    # S8: no engine on the API's login (`DATABASE_URL`) is built or checked here; the
+    # webhook path uses the door's, on the worker's login, and nothing else.
+    return WebhookOnly(create_app(webhook_only=True))

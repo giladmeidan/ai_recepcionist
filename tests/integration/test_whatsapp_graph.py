@@ -61,6 +61,7 @@ from tests.integration.test_whatsapp_turn import (  # noqa: F401 - fixtures
     USER_ID,
     VERIFIED_PHONE,
     Chat,
+    api_engine,
     engine,
     said,
 )
@@ -82,12 +83,20 @@ def chat(
     throwaway: Target,
     auth_users: AuthUsers,
     engine: AsyncEngine,
+    api_engine: AsyncEngine,
     built: tuple[str, JobPrincipal],
 ) -> Chat:
     """A salon with a REAL connection (a number id of digits) and a contact with a
     verified phone."""
     throwaway.sql("delete from procrastinate.procrastinate_jobs")
-    return Chat(throwaway, auth_users, engine, built[1].role, account=NUMBER)
+    return Chat(
+        throwaway,
+        auth_users,
+        engine,
+        built[1].role,
+        account=NUMBER,
+        api_engine=api_engine,
+    )
 
 
 def seal(

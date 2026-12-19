@@ -6,7 +6,10 @@
 #           First run: generates this machine's own secrets in ~/.config/aibos (T020), never the
 #           CLI's built-in public defaults, and sets the aibos_api password once the running stack
 #           is the hardened one. Also makes this machine's connection credentials key once (T303,
-#           ADR-033) and writes it into .env. When `db` is the only failing check it also removes the database's
+#           ADR-033) and writes it into .env. Once the role aibos_worker exists (T043, ADR-044) it also makes the
+#           worker's login password once (its own file, mode 600), sets it, and writes WORKER_DATABASE_URL into
+#           .env (never printed); with the role absent it says so in one note and changes nothing else.
+#           When `db` is the only failing check it also removes the database's
 #           JWT secret setting and supabase_admin's default grants, with no restart (T039).
 #   down    stop this project's containers; the data volumes are kept
 #   status  the health half of `up`: starts nothing, changes nothing
@@ -27,6 +30,9 @@ ENV_FILE=${ENV_FILE:-.env}
 # name aibos_api or aibos_api_<something>: never postgres or any other existing role, because the
 # script sets this role's password and writes it into DATABASE_URL.
 APP_ROLE=${STACK_APP_ROLE:-aibos_api}
+# The worker's own login (T043, ADR-044; created by the T043 migration, never by this script). Same
+# rule as above: STACK_WORKER_ROLE may only name aibos_worker or aibos_worker_<something>.
+WORKER_ROLE=${STACK_WORKER_ROLE:-aibos_worker}
 # Containers that must not be running: the services switched off in config.jsonc. PostgREST is
 # checked by its own line (data api), Studio and pg_meta by WARN studio (a deliberate toggle).
 FORBIDDEN='realtime|edge_runtime|edge-runtime|analytics|logflare|vector|pooler|supavisor|imgproxy'
@@ -100,6 +106,16 @@ check_app_role_name() {
   esac
   case $APP_ROLE in
     *[!abcdefghijklmnopqrstuvwxyz0123456789_]*) fail "the application role '$APP_ROLE' may only use lower-case letters, digits and _." ;;
+  esac
+}
+
+check_worker_role_name() {
+  case $WORKER_ROLE in
+    aibos_worker | aibos_worker_*) ;;
+    *) fail "the worker role '$WORKER_ROLE' is not allowed: it must be aibos_worker or start with aibos_worker_." ;;
+  esac
+  case $WORKER_ROLE in
+    *[!abcdefghijklmnopqrstuvwxyz0123456789_]*) fail "the worker role '$WORKER_ROLE' may only use lower-case letters, digits and _." ;;
   esac
 }
 
@@ -314,6 +330,55 @@ load_credentials_key() {
   for _e in $(cred_val | tr ',' ' '); do printf 's/%s/.../g\n' "$_e"; done >>"$TMP/mask.sed"
 }
 
+# ---------------------------------------------------------------------------------------------
+# The worker's login (T043, ADR-044 decision 3): the password of the role aibos_worker, made once per
+# machine in its own file (ADR-033 decision 6's pattern: the T020 files and their checks stay as they
+# are, and a machine set up before T043 gains the password with no reset). One line,
+# AIBOS_WORKER_DB_PASSWORD=<64 hex>. Only `up` creates it, and only when the role exists in the database
+# (so with the role absent nothing is made); it never rewrites it. `up` sets the role's password to it
+# and writes WORKER_DATABASE_URL into .env, so the job worker (and the webhook listener) share it.
+# Never printed.
+SEC_WORKER=$SECRETS_DIR/worker-$PROJECT_ID.env
+WORKER_PW_VAR=AIBOS_WORKER_DB_PASSWORD
+WORKER_URL_VAR=WORKER_DATABASE_URL
+WORKER_PW=""
+WORKER_PRESENT=""
+
+worker_val() { [ -f "$SEC_WORKER" ] && sed -n "s/^$WORKER_PW_VAR=//p" "$SEC_WORKER" | head -1; }
+
+# Prints what is wrong with the password file (nothing when it is fine). Read-only.
+worker_problem() {
+  [ -n "$SECRETS_DIR" ] || { echo "HOME is not set, so there is nowhere to keep the password"; return; }
+  if [ -L "$SECRETS_DIR" ]; then echo "$SECRETS_DIR is a symlink"; return; fi
+  if [ -d "$SECRETS_DIR" ] && [ ! -O "$SECRETS_DIR" ]; then echo "$SECRETS_DIR is not owned by you"; return; fi
+  if [ -L "$SEC_WORKER" ]; then echo "$SEC_WORKER is a symlink"; return; fi
+  if [ ! -e "$SEC_WORKER" ]; then echo "$SEC_WORKER is missing"; return; fi
+  [ -f "$SEC_WORKER" ] || { echo "$SEC_WORKER is not a regular file"; return; }
+  [ -O "$SEC_WORKER" ] || { echo "$SEC_WORKER is not owned by you"; return; }
+  _v=$(worker_val)
+  if [ -z "$_v" ]; then echo "$SEC_WORKER has no value for $WORKER_PW_VAR"; return; fi
+  printf '%s\n' "$_v" | grep -Eq '^[0-9a-f]{64}$' || echo "$SEC_WORKER has a malformed $WORKER_PW_VAR"
+}
+
+# up only, under the lock, once the role is known to exist. Creates the file when it is missing; never
+# touches one that exists, except to tighten its mode. Puts the password into mask.sed.
+ensure_worker_password() {
+  if [ ! -e "$SEC_WORKER" ] && [ ! -L "$SEC_WORKER" ]; then
+    GEN_TMP=$(umask 077 && mktemp "$SECRETS_DIR/.gen.XXXXXX") || fail "could not write in $SECRETS_DIR."
+    printf '%s=%s\n' "$WORKER_PW_VAR" "$(rand_hex 32)" >"$GEN_TMP" && mv "$GEN_TMP" "$SEC_WORKER" || fail "could not create $SEC_WORKER."
+    GEN_TMP=""
+    echo "  note  created $SEC_WORKER (mode 600)"
+  fi
+  _p=$(worker_problem)
+  [ -z "$_p" ] || fail "$_p." "Restore the file from a backup, or delete $SEC_WORKER to have make up make a new password (it is set again on the role). $ENV_FILE was not changed."
+  if [ "$(file_mode "$SEC_WORKER")" != 600 ]; then
+    chmod 600 "$SEC_WORKER" || fail "could not tighten the mode of $SEC_WORKER."
+    echo "  note  tightened the mode of $SEC_WORKER"
+  fi
+  WORKER_PW=$(worker_val)
+  printf 's/%s/.../g\n' "$WORKER_PW" >>"$TMP/mask.sed"
+}
+
 # Puts the per-machine values into the environment of every `supabase` call below (config.jsonc
 # reads them with env()), and the literal values into mask.sed. When the files are missing or
 # bad, placeholders keep `down` and `status` working (an unset env() makes every CLI command
@@ -340,6 +405,8 @@ load_stack_env() {
   fi
   load_google_env
   load_credentials_key
+  # The worker's password, when its file is fine (hex: nothing in it means anything to sed). Never fails.
+  [ -n "$(worker_problem)" ] || printf 's/%s/.../g\n' "$(worker_val)" >>"$TMP/mask.sed"
 }
 
 # Google sign-in (T215, ADR-028). The owner's Google client id and secret sit in the root .env under
@@ -615,6 +682,19 @@ health_report() {
     printf '  WARN  %-9s %-46s %s\n' creds "$SEC_CRED" "$(credentials_problem): run make up (connecting a calendar is off until then)"
   fi
 
+  # The worker's login (T043): a WARN, never an unhealthy stack. Before T043's migration there is no role,
+  # so no password and no line in .env; the job worker is what is "not set up on this machine".
+  _wp=$(worker_problem)
+  if [ -n "$_wp" ]; then
+    if [ -e "$SEC_WORKER" ] || [ -L "$SEC_WORKER" ]; then _wp="a problem: $_wp"; else _wp="not made yet"; fi
+    printf '  WARN  %-9s %-46s %s\n' worker "$SEC_WORKER" "worker login password $_wp: run make up once T043's migration is applied (the job worker cannot start without it)"
+  else
+    case $(env_file_val "$WORKER_URL_VAR") in
+      *"://$WORKER_ROLE:$(worker_val)@"*) line_ok worker "$SEC_WORKER" "worker login password present, $WORKER_URL_VAR in $ENV_FILE uses it (not printed)" ;;
+      *) printf '  WARN  %-9s %-46s %s\n' worker "$SEC_WORKER" "$ENV_FILE has no $WORKER_URL_VAR for this machine's password yet: run make up" ;;
+    esac
+  fi
+
   m=$(missing_containers db)
   if [ -n "$m" ]; then
     line_fail postgres "127.0.0.1:$PORT_DB" "container ${m}is not running"
@@ -790,6 +870,39 @@ ensure_app_role() {
   fi
 }
 
+# The worker's login (T043): sets its per-machine password, idempotently, when the role exists. With the
+# role absent (T043's migration is not applied on this stack yet) it says so in one note and returns, so
+# `up` goes on and $ENV_FILE is otherwise as it would be (no WORKER_DATABASE_URL written, none removed).
+# Never creates the role, never applies a migration, never touches a role that bypasses RLS.
+ensure_worker_role() {
+  WORKER_PRESENT=""
+  check_worker_role_name
+  if ! run_to 10 "$TMP/wrole" docker exec "$DB_CONTAINER" psql -U postgres -d postgres -tAc "select rolsuper or rolbypassrls from pg_roles where rolname = '$WORKER_ROLE' and rolcanlogin"; then
+    fail "could not look up the worker role $WORKER_ROLE in the database." "$ENV_FILE was not changed."
+  fi
+  case $(tr -d ' \n' <"$TMP/wrole") in
+    f) ;;
+    t) fail "the worker role $WORKER_ROLE is a superuser or bypasses Row-Level Security, so I will not use it. $ENV_FILE was not changed." ;;
+    *)
+      printf '  note  the worker role %s does not exist yet (T043'"'"'s migration is not applied here), so %s was not written; the job worker needs it\n' "$WORKER_ROLE" "$WORKER_URL_VAR"
+      return 0
+      ;;
+  esac
+  ensure_worker_password
+  # Same way as the application role: \password sends only the SCRAM verifier, the clear text is in
+  # neither the server log nor any argv. The stdin file is in $TMP (mode 700).
+  RUN_IN=$TMP/worker-password.in
+  printf '\\password %s\n%s\n%s\n' "$WORKER_ROLE" "$WORKER_PW" "$WORKER_PW" >"$RUN_IN"
+  run_to 10 "$TMP/wrole" docker exec -i "$DB_CONTAINER" psql -U postgres -d postgres -X -q -v ON_ERROR_STOP=1
+  _rc=$?
+  RUN_IN=""
+  rm -f "$TMP/worker-password.in"
+  if [ "$_rc" -ne 0 ]; then
+    fail "could not set the password of the worker role $WORKER_ROLE." "$ENV_FILE was not changed."
+  fi
+  WORKER_PRESENT=1
+}
+
 # Database hardening no migration can do (`postgres` is not a superuser), run as supabase_admin over
 # the container's local socket (pg_hba: trust), SQL on stdin. Fixed statements, no value in any
 # of them, idempotent, live for new sessions with no restart (T039). Only called when `db` is the
@@ -899,40 +1012,60 @@ sync_env() {
   fi
 }
 
-# CONNECTION_CREDENTIALS_KEY into .env (T303), after sync_env (which resolved a symlinked .env into
-# ENV_FILE and made it mode 600). One line: an existing definition is replaced in place (keeping an
-# "export " prefix and a CRLF ending), a later duplicate is dropped, a missing one is appended; every
-# other byte stays. The value goes to awk through its environment, never its command line, and is
-# never printed.
-write_credentials_env() {
-  _v=$(cred_val)
-  [ -n "$_v" ] || fail "$SEC_CRED has no key." "Run: make up"
-  GEN_TMP=$(mktemp "$(dirname "$ENV_FILE")/.env.creds.XXXXXX") || fail "could not write next to $ENV_FILE."
+# NAME=VALUE into .env, after sync_env (which resolved a symlinked .env into ENV_FILE and made it mode
+# 600). One line: an existing definition is replaced in place (keeping an "export " prefix and a CRLF
+# ending), a later duplicate is dropped, a missing one is appended; every other byte stays. The value goes
+# to awk through its environment, never its command line, and is never printed. LABEL is the line's tag.
+put_env_value() {
+  _name=$1
+  _label=$3
+  GEN_TMP=$(mktemp "$(dirname "$ENV_FILE")/.env.put.XXXXXX") || fail "could not write next to $ENV_FILE."
   chmod 600 "$GEN_TMP"
-  CRED_VALUE=$_v CRED_VAR=$CRED_VAR awk '
+  PUT_VALUE=$2 PUT_NAME=$_name awk '
     {
-      k = ENVIRON["CRED_VAR"]
+      k = ENVIRON["PUT_NAME"]
       if (match($0, "^[ \t]*(export[ \t]+)?" k "=")) {
         if (!seen) {
           cr = ($0 ~ /\r$/) ? "\r" : ""
-          print substr($0, 1, RLENGTH - length(k) - 1) k "=" ENVIRON["CRED_VALUE"] cr
+          print substr($0, 1, RLENGTH - length(k) - 1) k "=" ENVIRON["PUT_VALUE"] cr
           seen = 1
         }
         next
       }
       print
     }
-    END { if (!seen) print ENVIRON["CRED_VAR"] "=" ENVIRON["CRED_VALUE"] }
+    END { if (!seen) print ENVIRON["PUT_NAME"] "=" ENVIRON["PUT_VALUE"] }
   ' "$ENV_FILE" >"$GEN_TMP" || fail "could not rewrite $ENV_FILE."
   if cmp -s "$ENV_FILE" "$GEN_TMP"; then
     rm -f "$GEN_TMP"
     GEN_TMP=""
-    printf '  ok    %-9s %-46s %s\n' creds-env "${ENV_SHOWN:-$ENV_FILE}" "$CRED_VAR up to date"
+    printf '  ok    %-9s %-46s %s\n' "$_label" "${ENV_SHOWN:-$ENV_FILE}" "$_name up to date"
   else
     mv "$GEN_TMP" "$ENV_FILE" || fail "could not replace $ENV_FILE."
     GEN_TMP=""
-    printf '  ok    %-9s %-46s %s\n' creds-env "${ENV_SHOWN:-$ENV_FILE}" "$CRED_VAR written (not printed)"
+    printf '  ok    %-9s %-46s %s\n' "$_label" "${ENV_SHOWN:-$ENV_FILE}" "$_name written (not printed)"
   fi
+}
+
+# CONNECTION_CREDENTIALS_KEY into .env (T303).
+write_credentials_env() {
+  _v=$(cred_val)
+  [ -n "$_v" ] || fail "$SEC_CRED has no key." "Run: make up"
+  put_env_value "$CRED_VAR" "$_v" creds-env
+}
+
+# WORKER_DATABASE_URL into .env (T043), when the worker role exists: the CLI's DB_URL with the worker
+# role and its password in place of the superuser's (the host, port and database stay), the same shape
+# as DATABASE_URL. Never printed.
+write_worker_env() {
+  [ -n "$WORKER_PRESENT" ] || return 0
+  _u=$(sval DB_URL | WORKER_ROLE=$WORKER_ROLE WORKER_PW=$WORKER_PW awk '
+    match($0, /^[a-z+]+:\/\/[^@\/]*@/) { i = index($0, "://") + 2; print substr($0, 1, i) ENVIRON["WORKER_ROLE"] ":" ENVIRON["WORKER_PW"] "@" substr($0, RLENGTH + 1) }')
+  _user=$(printf '%s' "$_u" | sed -n -E 's#^[a-z+]+://([^:@/]*)[:@].*#\1#p')
+  if [ -z "$_u" ] || [ "$_user" != "$WORKER_ROLE" ]; then
+    fail "$WORKER_URL_VAR would not connect as $WORKER_ROLE (the CLI's DB_URL has an unexpected shape)." "$WORKER_URL_VAR was not written."
+  fi
+  put_env_value "$WORKER_URL_VAR" "$_u" worker-env
 }
 
 # supabase/.env.local (git-ignored, mode 600): the CLI reads it for env(). A manual `supabase
@@ -1017,6 +1150,7 @@ cmd_status() {
 
 cmd_up() {
   check_app_role_name
+  check_worker_role_name
   require_docker up
   require_cli
   take_lock
@@ -1071,9 +1205,11 @@ cmd_up() {
   # between the old and the new value).
   if [ -z "$UNHEALTHY" ]; then
     ensure_app_role
+    ensure_worker_role
     write_cli_env
     sync_env
     write_credentials_env
+    write_worker_env
   fi
   final_line
 }
