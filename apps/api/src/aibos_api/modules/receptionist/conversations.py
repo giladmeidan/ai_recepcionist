@@ -394,11 +394,13 @@ class BegunTurn:
 
 def _claim_payload(inbound: Inbound) -> dict[str, Any]:
     """What a turn's first event holds: the words, the channel's ids of the messages
-    they are made of, and the greeting its reply opens with (each only when there is
-    one, so a playground turn is unchanged)."""
+    they are made of, which reply each tap answered, and the greeting its reply opens
+    with (each only when there is one, so a playground turn is unchanged)."""
     payload: dict[str, Any] = {"text": inbound.text}
     if inbound.sources:
         payload["sources"] = list(inbound.sources)
+    if inbound.tapped_turns:
+        payload["tapped_turns"] = list(inbound.tapped_turns)
     if inbound.greeting:
         payload["greeting"] = inbound.greeting
     return payload

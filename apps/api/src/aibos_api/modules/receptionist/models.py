@@ -176,6 +176,13 @@ class Inbound(_Frozen):
         tuple[Annotated[str, StringConstraints(min_length=1, max_length=256)], ...],
         Field(max_length=100),
     ] = ()
+    # T330 (review S3): one entry per tap among those messages, the turn of the reply
+    # the tap was made on (0: not one of this chat's). Stored beside `sources`, only
+    # when there is a tap; the booking guard reads a tap on an older reply as no yes.
+    # Never shown to the model.
+    tapped_turns: Annotated[
+        tuple[Annotated[int, Field(ge=0, le=1_000_000)], ...], Field(max_length=100)
+    ] = ()
     # The salon's greeting, when this turn's reply is to open with it (WhatsApp, T313:
     # no screen shows it there). Stored in the turn's first event beside `sources`,
     # apart from the reply the model wrote. Never shown to the model.

@@ -490,6 +490,24 @@ def unanswered_texts(rows: Sequence[EventRow], turn: int) -> tuple[str, ...]:
     )
 
 
+def stale_tap(rows: Sequence[EventRow], turn: int) -> bool:
+    """Does a tap in the messages the customer wrote after her last reply (this turn's
+    included) answer anything but that reply? A tap's "כן" belongs to the reply it was
+    made on (`tapped_turns` of the turn's first event, stored by the channel: the turn
+    of that reply, 0 for an id or a title that is not this chat's): a "כן" on an older
+    read-back is no yes to the newest one (T330 review S3). What the model is shown is
+    the same as before; only the booking guard reads this."""
+    answered = max(
+        (r.turn for r in rows if r.kind == "reply" and r.turn < turn), default=0
+    )
+    return any(
+        not isinstance(t, int) or t < 1 or t != answered
+        for r in rows
+        if r.kind == "customer_message" and answered < r.turn <= turn
+        for t in r.payload.get("tapped_turns", ())
+    )
+
+
 def reply_texts(rows: Sequence[EventRow], turn: int) -> tuple[str, ...]:
     """The text of every reply of hers before turn `turn`, in order (text parts only,
     never the choices): ADR-037 decision 5 reads whether one named a booking."""
@@ -527,6 +545,7 @@ def _context(
         calendar=None if world is None else world.calendar,
         previous_reply=previous_reply_text(rows, turn.turn),
         unanswered_texts=unanswered_texts(rows, turn.turn),
+        stale_tap=stale_tap(rows, turn.turn),
         channel=turn.channel,
         earlier_bookings=earlier,
         replies=reply_texts(rows, turn.turn) if earlier else (),
