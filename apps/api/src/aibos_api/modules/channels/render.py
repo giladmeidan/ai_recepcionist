@@ -176,9 +176,20 @@ def render_reply(
     turn: int,
     caps: MessagingCapabilities,
     language: str,
+    *,
+    greeting: str | None = None,
 ) -> list[Outgoing]:
     """The messages for a reply's parts, in order. Text parts before a choices part are
-    its body; text after the last choices part goes as plain messages."""
+    its body; text after the last choices part goes as plain messages. With a `greeting`
+    (a WhatsApp chat's first reply, T313) the first message opens with it and an empty
+    line; the two are one text for every limit here."""
+    if greeting and parts:
+        first = parts[0]
+        parts = (
+            [TextPart(text=f"{greeting}\n\n{first.text}"), *parts[1:]]
+            if isinstance(first, TextPart)
+            else [TextPart(text=greeting), *parts]
+        )
     out: list[Outgoing] = []
     pending: list[str] = []
     for part in parts:

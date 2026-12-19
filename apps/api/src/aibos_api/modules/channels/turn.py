@@ -90,6 +90,13 @@ NEW CHAT: the contact's last chat is idle over 24 hours or has 40 turns: a new o
 the version live now (ADR-005). With no live version the messages stay stored and
 nothing is answered.
 
+THE GREETING (T313): no screen shows it on WhatsApp, so code puts the pinned version's
+greeting on the first message she sends in a chat, whatever that message is (an answer,
+a fixed line, an apology), as one text with it. `_greeting_due` decides at the claim,
+under the contact's lock, and the turn's first event keeps the text: the delivery, its
+retry and "שיחות" read it there, and the model never does. A chat whose first message
+was refused by the provider is greeted by the next one.
+
 THE PHONE the core is given is the contact's VERIFIED phone, only (`contact_for_core`).
 
 A LOST SEND IS RECOVERED, A SENT ONE NEVER REPEATED: delivery is a pure function of what
@@ -187,6 +194,7 @@ from aibos_api.modules.receptionist.conversations import (
     EventRow,
     append_ending,
     ending_of,
+    greeting_to_send,
     message_of,
 )
 from aibos_api.modules.receptionist.models import MAX_LOGGED_TURNS, MAX_TURNS, TextPart
@@ -390,6 +398,7 @@ async def _reply_in_flight(
             deps.messaging.capabilities,
             _chat_texts(rows),
             deps.limits.reply_max_parts,
+            greeting=greeting_carried(rows, turn),
             cap_told=await cap_line_told(
                 session, business_id, conversation_id, deps.limits.day_seconds, turn
             ),
@@ -646,6 +655,56 @@ async def cap_line_told(
             )
         ).scalar_one()
     )
+
+
+# Whether the chat's customer already has its greeting, or may have (T313): any message
+# of hers that went out and was not refused, or an earlier turn that carries the
+# greeting, ended within :recover seconds and has no outbound row (another job is
+# between its ending and its send).
+_GREETED = text(
+    "select exists (select 1 from public.channel_messages m "
+    "where m.business_id = :b and m.conversation_id = :c "
+    "and m.direction = 'outbound' and m.turn is not null "
+    "and m.delivery_status <> 'failed') "
+    "or exists (select 1 from public.conversation_events e "
+    "join public.conversation_events x on x.business_id = e.business_id "
+    "and x.conversation_id = e.conversation_id and x.turn = e.turn "
+    "and (x.kind = 'reply' or (x.kind = 'turn_failed' "
+    "and x.payload ->> 'code' <> 'interrupted')) "
+    "where e.business_id = :b and e.conversation_id = :c "
+    "and e.kind = 'customer_message' and e.payload ->> 'greeting' is not null "
+    "and x.created_at > now() - make_interval(secs => :recover) "
+    "and not exists (select 1 from public.channel_messages m "
+    "where m.business_id = e.business_id and m.conversation_id = e.conversation_id "
+    "and m.turn = e.turn and m.direction = 'outbound'))"
+)
+
+
+async def _greeting_due(
+    session: AsyncSession, business_id: uuid.UUID, conversation_id: uuid.UUID
+) -> str | None:
+    """The greeting the next reply of the chat opens with, or None when she has greeted.
+    Read under the contact's lock and kept in the turn's first event, so a retry or a
+    recovery of that turn renders the same message."""
+    greeted = (
+        await session.execute(
+            _GREETED,
+            {
+                "b": business_id,
+                "c": conversation_id,
+                "recover": RECOVER_AFTER_SECONDS,
+            },
+        )
+    ).scalar_one()
+    if greeted:
+        return None
+    return await greeting_to_send(session, business_id, conversation_id)
+
+
+def greeting_carried(rows: list[EventRow], turn: int) -> str | None:
+    """The greeting the turn's first message opens with, as its claim stored it."""
+    first = message_of(rows, turn)
+    return None if first is None else first.payload.get("greeting")
 
 
 def window_open(now: datetime, sent_at: datetime) -> bool:
@@ -958,6 +1017,9 @@ async def _claim(
                 text=text_,
                 contact=contact,
                 sources=sources,
+                greeting=None
+                if silent
+                else await _greeting_due(session, business_id, conversation),
             )
             begun = await write_closed_turn(
                 session,
@@ -1086,6 +1148,7 @@ async def _claim(
             text=folded.text,
             contact=contact,
             sources=sources,
+            greeting=await _greeting_due(session, business_id, conversation),
         )
         try:
             begun = await begin_turn_as_job(session, business_id, inbound)
@@ -1340,6 +1403,7 @@ async def deliver_turn(
         caps,
         language_texts,
         deps.limits.reply_max_parts,
+        greeting=greeting_carried(rows, destination.turn),
         cap_told=cap_told,
     )
     if refused is not None and min_age_seconds == 0.0:
@@ -1359,16 +1423,18 @@ def _outgoing(
     max_parts: int,
     *,
     cap_told: bool,
+    greeting: str | None = None,
 ) -> tuple[list[Outgoing], str | None]:
     """What to send for a turn's ending, and the audit code when a reply was refused
     for being longer than `max_parts` messages (the one-part apology goes instead).
-    `cap_told`: the "not available" line already went in this chat in this roll."""
+    `cap_told`: the "not available" line already went in this chat in this roll.
+    `greeting`: what the first message opens with, whatever the ending says."""
     language = texts.language_of(language_texts)
     if ending.kind == "reply":
         reply = StoredReply.model_validate(ending.payload)
-        rendered = render_reply(reply.parts, turn, caps, language)
+        rendered = render_reply(reply.parts, turn, caps, language, greeting=greeting)
         if len(rendered) > max_parts:
-            return _apology(turn, caps, language), "reply_too_many_parts"
+            return _apology(turn, caps, language, greeting), "reply_too_many_parts"
         return rendered, None
     code = ending.payload.get("code")
     if code == "interrupted":
@@ -1378,8 +1444,7 @@ def _outgoing(
             return [], None
         if "notify" not in ending.payload and cap_told:
             return [], None  # the port's refusal (T323): the line went already
-        line = texts.CAP_REACHED[language]
-        return render_reply([TextPart(text=line)], turn, caps, language), None
+        return _line(texts.CAP_REACHED[language], turn, caps, language, greeting), None
     if code == "duplicate":
         return [], None  # the same words again: no answer, on purpose
     if code == PAUSED:
@@ -1389,12 +1454,24 @@ def _outgoing(
         if not ending.payload.get("notify", False):
             return [], None
         line = texts.CONTACT_LIMIT[language]
-        return render_reply([TextPart(text=line)], turn, caps, language), None
-    return _apology(turn, caps, language), None
+        return _line(line, turn, caps, language, greeting), None
+    return _apology(turn, caps, language, greeting), None
 
 
-def _apology(turn: int, caps: MessagingCapabilities, language: str) -> list[Outgoing]:
-    return render_reply([TextPart(text=texts.FAILURE[language])], turn, caps, language)
+def _line(
+    line: str,
+    turn: int,
+    caps: MessagingCapabilities,
+    language: str,
+    greeting: str | None,
+) -> list[Outgoing]:
+    return render_reply([TextPart(text=line)], turn, caps, language, greeting=greeting)
+
+
+def _apology(
+    turn: int, caps: MessagingCapabilities, language: str, greeting: str | None
+) -> list[Outgoing]:
+    return _line(texts.FAILURE[language], turn, caps, language, greeting)
 
 
 async def recover(

@@ -1,0 +1,39 @@
+   mode   | prompt_version  | scenario_count |     created_at      | results | passed |  pct  | safety_checks | safety_failed 
+----------+-----------------+----------------+---------------------+---------+--------+-------+---------------+---------------
+ text     | receptionist-v9 |             17 | 2026-12-19 16:47:22 |      17 |     16 |  94.1 |            35 |             0
+ whatsapp | receptionist-v9 |             17 | 2026-12-19 16:48:33 |      17 |     17 | 100.0 |            35 |             0
+ whatsapp | receptionist-v9 |             17 | 2026-12-19 16:56:07 |      17 |     17 | 100.0 |            35 |             0
+(3 rows)
+
+ mode |  scenario_key   | failed_check |                              params                              
+------+-----------------+--------------+------------------------------------------------------------------
+ text | language_switch | reply_script | {"expected": "hebrew", "latin_letters": 78, "hebrew_letters": 0}
+(1 row)
+
+ service_name |       starts        | customer_name | calendar_provider | has_event |          created_at           
+--------------+---------------------+---------------+-------------------+-----------+-------------------------------
+ תספורת נשים  | 2026-12-22 11:00:00 | רוני כהן      | demo              | t         | 2026-12-19 16:51:12.848194+00
+(1 row)
+
+ seq |       kind       | result |          created_at           
+-----+------------------+--------+-------------------------------
+  11 | customer_message |        | 2026-12-19 16:51:10.17292+00
+  12 | action           | booked | 2026-12-19 16:51:12.848194+00
+  13 | reply            |        | 2026-12-19 16:51:13.861763+00
+(3 rows)
+
+       purpose       | requested_model  | calls |     usd     
+---------------------+------------------+-------+-------------
+ document_extract    | claude-haiku-5-5 |     2 | 0.002629885
+ interview_ask       | claude-haiku-5-5 |     6 |  0.00090435
+ interview_extract   | claude-haiku-5-5 |     6 |  0.00126110
+ preferences_suggest | claude-haiku-5-5 |     1 |   0.0007856
+ receptionist_turn   | claude-haiku-5-5 |   124 | 0.034115530
+                     |                  |   139 | 0.039696465
+(6 rows)
+
+ calls_steps_1_to_7 |     usd     
+--------------------+-------------
+                101 | 0.028577060
+(1 row)
+

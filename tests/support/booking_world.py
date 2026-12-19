@@ -72,9 +72,10 @@ def document(
     version: int = 2,
     time_zone: str = "Asia/Jerusalem",
     dated: list[dict[str, Any]] | None = None,
+    greeting: str | None = None,
 ) -> SnapshotDocument:
     """The salon's document; `version=1` is one published before Phase 3 (no
-    configuration)."""
+    configuration). `greeting` is the owner's own, else the salon has set none."""
     body: dict[str, Any] = {
         "schema_version": version,
         "business": {
@@ -99,7 +100,17 @@ def document(
         "employees": [],
         "policies": [],
         "faqs": [],
-        "preferences": None,
+        "preferences": None
+        if greeting is None
+        else {
+            "source": "owner",
+            "tone": None,
+            "reply_length": None,
+            "greeting": greeting,
+            "languages": ["he"],
+            "topics_to_avoid": None,
+            "handoff_rules": None,
+        },
     }
     if version == 2:
         body["configuration"] = {

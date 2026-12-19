@@ -1,0 +1,40 @@
+     table      | simulated | rows | with_one_audit_row | without 
+----------------+-----------+------+--------------------+---------
+ bookings       | f         |    1 |                  1 |       0
+ handoffs       | f         |    1 |                  1 |       0
+ leads          | f         |    0 |                  0 |       0
+ messages_taken | f         |    1 |                  1 |       0
+ staff_replies  | f         |    1 |                  1 |       0
+ bookings       | t         |    3 |                  3 |       0
+ handoffs       | t         |    6 |                  6 |       0
+ leads          | t         |    0 |                  0 |       0
+ messages_taken | t         |    0 |                  0 |       0
+ staff_replies  | t         |    0 |                  0 |       0
+(10 rows)
+
+         action          | count 
+-------------------------+-------
+ booking.created         |     4
+ brain_entry.created     |    24
+ brain_entry.updated     |     2
+ business_member.added   |     1
+ business.created        |     1
+ channel.connected       |     1
+ conversation.resumed    |     1
+ handoff.requested       |     7
+ knowledge_source.added  |     2
+ knowledge_source.read   |     2
+ message.taken           |     1
+ onboarding.passed       |    11
+ onboarding.sources_said |     1
+ onboarding.started      |     1
+ onboarding.state_moved  |     3
+ proposal.approved       |    19
+ proposal.rejected       |     3
+ proposal.suggested      |    22
+ simulation.run_started  |     3
+ snapshot.published      |     2
+ snapshot.rolled_back    |     1
+ staff_reply.created     |     1
+(22 rows)
+

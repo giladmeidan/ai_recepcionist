@@ -234,14 +234,15 @@ export function ConversationList({
             />
           </div>
         )}
-        <TabsList aria-label={t("list.filtersLabel")}>
+        <TabsList aria-label={t("list.filtersLabel")} wrap>
           {tabs.map(([filter, count]) => (
             <TabLink
               key={filter}
               asChild
               current={query.filter === filter}
-              // Four tabs with counts in a column of 16 to 20 rem: compact, so that in Hebrew they are one row (a tab alone on
-              // a second line reads as another control); the longer English words scroll the row, as they did with three (T321, U4).
+              // Four tabs with counts in a column of 16 to 20 rem: compact, so that in Hebrew they are usually one row. The row
+              // wraps (the kit's rule for tabs with counts) and never scrolls: "חסומים" is the only way to a blocked contact and
+              // must be in view at any width and in any language (T313, U1).
               className="gap-0.5 px-1 text-caption"
             >
               <Link href={conversationsPath(businessId, { filter })}>
@@ -410,6 +411,8 @@ function TurnEntry({ turn, timeZone }: { turn: InboxDetail["turns"][number]; tim
   );
   const words = failureWords(turn.failure_code);
   const silent = turn.failure_code === "paused";
+  // The salon's greeting, which code put before her first message (T313): drawn in her bubble, as the customer got it.
+  const { greeting } = turn;
   return (
     <li className="flex flex-col gap-2" data-entry="turn" data-silent={silent ? "true" : undefined}>
       <Bubble who="customer" className="border-border bg-card">
@@ -430,7 +433,7 @@ function TurnEntry({ turn, timeZone }: { turn: InboxDetail["turns"][number]; tim
       {turn.state === "replied" && turn.reply !== null && (
         <>
           <Bubble who="receptionist" className="border border-accent-border bg-accent">
-            {texts.map((text, index) => (
+            {(greeting === null ? texts : [greeting, ...texts]).map((text, index) => (
               <Said key={index} text={text} className={index > 0 ? "mt-2" : undefined} />
             ))}
           </Bubble>
@@ -460,6 +463,11 @@ function TurnEntry({ turn, timeZone }: { turn: InboxDetail["turns"][number]; tim
       {turn.state === "running" && (
         <Bubble who="receptionist" className="text-muted-foreground">
           {t("running")}
+        </Bubble>
+      )}
+      {turn.state === "failed" && greeting !== null && (
+        <Bubble who="receptionist" className="border border-accent-border bg-accent">
+          <Said text={greeting} />
         </Bubble>
       )}
       {turn.state === "failed" &&
