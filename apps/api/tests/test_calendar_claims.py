@@ -8,16 +8,19 @@ constraint that refuses a retry while the reconciler's claim is held, the grants
 is step 3's integration tests."""
 
 import asyncio
+import dataclasses
 import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
+from typing import Any
 
 import pytest
 from aibos_api.modules.integrations.calendar_port import (
     CalendarCapabilities,
     CalendarCode,
     CalendarPort,
+    EventState,
     event_id_from_key,
 )
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
@@ -43,9 +46,23 @@ NOW = datetime(2027, 6, 1, 12, 0, tzinfo=UTC)
 GRACE = timedelta(seconds=600)
 KEEP = timedelta(days=30)
 MARGIN = timedelta(seconds=20)
+TOLERANCE = timedelta(seconds=10)
+RUN = timedelta(seconds=60)
 POLICY = ReconcilePolicy(
-    grace=GRACE, max_claims=20, keep_age=KEEP, delete_margin=MARGIN
+    grace=GRACE,
+    max_claims=20,
+    keep_age=KEEP,
+    delete_margin=MARGIN,
+    touch_tolerance=TOLERANCE,
+    max_run=RUN,
 )
+
+
+def policy(**changes: object) -> ReconcilePolicy:
+    """`POLICY` with some fields changed."""
+    return dataclasses.replace(POLICY, **changes)  # type: ignore[arg-type]
+
+
 SLOT = (NOW + timedelta(days=2), NOW + timedelta(days=2, hours=1))
 GOOGLE = CalendarCapabilities(provider="google", refuses_overlap=False)
 
@@ -140,6 +157,7 @@ class Store:
                 for row in self.claims
                 if row.key.startswith(CREATE_BOOKING_KEY_PREFIX)
                 and row.created_at < grace_cutoff
+                and row.ends_at > self.now
                 and row.key not in self.bookings
             ),
             key=lambda row: row.created_at,
@@ -158,6 +176,9 @@ class Store:
             booked=key in self.bookings,
             recent_claim=any(
                 row.key == key and row.created_at >= grace_cutoff for row in self.claims
+            ),
+            ended=any(
+                row.key == key and row.ends_at <= self.now for row in self.claims
             ),
         )
 
@@ -271,7 +292,7 @@ async def test_an_orphan_event_is_removed_and_its_claims_with_it(rig: Rig) -> No
     done = await rig.run()
     assert done.removed == 1 and done.stopped is None
     assert rig.calendar.events == {}
-    assert rig.calendar.calls == ["get_event", "delete_event"]
+    assert rig.calendar.calls == ["read_event_state", "delete_event"]
     assert rig.store.claims == []  # the key's claims and the reconciler's own
     (audit,) = rig.store.audits
     assert audit["action"] == "calendar_event.removed"
@@ -292,7 +313,10 @@ async def test_the_reconcilers_own_claim_is_held_before_the_calendar_is_read(
 
     rig.calendar.before_call = look
     await rig.run()
-    assert held_at == [True, True]  # get_event and delete_event, both under the claim
+    assert held_at == [
+        True,
+        True,
+    ]  # read_event_state and delete_event, both under the claim
 
 
 # --- the four conditions: each broken alone, nothing may be deleted ---
@@ -312,9 +336,9 @@ async def test_condition_1_a_row_written_before_the_recheck_stops_the_removal(
 ) -> None:
     """The late create's own call reaches phase C between the read and the delete."""
     key = await rig.orphan(1)
-    rig.then["get_event"] = lambda: rig.store.bookings.add(key)
+    rig.then["read_event_state"] = lambda: rig.store.bookings.add(key)
     done = await rig.run()
-    assert rig.calendar.calls == ["get_event"]  # read, not deleted
+    assert rig.calendar.calls == ["read_event_state"]  # read, not deleted
     assert key_event(key) in rig.calendar.events
     assert done.skipped_booked == 1 and done.removed == 0
     assert rig.store.audits == []
@@ -337,9 +361,9 @@ async def test_condition_2_a_retry_claim_that_appears_before_the_recheck_stops_i
     rig: Rig,
 ) -> None:
     key = await rig.orphan(1)
-    rig.then["get_event"] = lambda: rig.store.claim(key, timedelta(0))
+    rig.then["read_event_state"] = lambda: rig.store.claim(key, timedelta(0))
     done = await rig.run()
-    assert rig.calendar.calls == ["get_event"] and done.skipped_young == 1
+    assert rig.calendar.calls == ["read_event_state"] and done.skipped_young == 1
     assert key_event(key) in rig.calendar.events and rig.store.audits == []
 
 
@@ -361,9 +385,9 @@ async def test_condition_3_an_event_with_other_times_is_the_owners_not_ours(
     )
     rig.calendar.calls.clear()
     done = await rig.run()
-    assert rig.calendar.calls == ["get_event"]
+    assert rig.calendar.calls == ["read_event_state"]
     assert key_event(key) in rig.calendar.events
-    assert done.moved == 1 and done.removed == 0 and rig.store.audits == []
+    assert done.changed == 1 and done.removed == 0 and rig.store.audits == []
     assert rig.store.claims == []
 
 
@@ -408,7 +432,9 @@ async def test_the_owners_event_at_the_same_time_survives(rig: Rig) -> None:
     rig.calendar.calls.clear()
     done = await rig.run()
     assert done.no_event == 1 and done.removed == 0
-    assert rig.calendar.calls == ["get_event"]  # only the id its own claim proves
+    assert rig.calendar.calls == [
+        "read_event_state"
+    ]  # only the id its own claim proves
     assert list(rig.calendar.events) == [event_id_from_key("the owner's own")]
     assert key not in rig.store.claim_keys() and rig.store.audits == []
 
@@ -419,7 +445,7 @@ async def test_no_event_at_the_derived_id_deletes_the_claims_with_no_audit(
     await rig.orphan(1, event=False)
     done = await rig.run()
     assert done.no_event == 1 and rig.store.claims == []
-    assert rig.store.audits == [] and rig.calendar.calls == ["get_event"]
+    assert rig.store.audits == [] and rig.calendar.calls == ["read_event_state"]
 
 
 async def test_an_event_the_owner_deleted_meanwhile_is_gone_after_a_match(
@@ -474,16 +500,14 @@ async def test_a_key_is_handled_once_per_run(rig: Rig) -> None:
         rig.store.claim(key, timedelta(minutes=minutes))
     done = await rig.run()
     assert done.removed == 1 and len(rig.store.audits) == 1
-    assert rig.calendar.calls == ["get_event", "delete_event"]
+    assert rig.calendar.calls == ["read_event_state", "delete_event"]
     assert rig.store.claims == []
 
 
 async def test_claims_per_run_is_a_bound(rig: Rig) -> None:
     for n in range(1, 6):
         await rig.orphan(n, age=timedelta(minutes=30 + n))
-    done = await rig.run(
-        policy=ReconcilePolicy(GRACE, max_claims=2, keep_age=KEEP, delete_margin=MARGIN)
-    )
+    done = await rig.run(policy=policy(max_claims=2))
     assert done.removed == 2 and len(rig.calendar.events) == 3
     assert len(rig.store.claims) == 3
     assert (await rig.run()).removed == 3  # the next tick takes the rest
@@ -492,7 +516,7 @@ async def test_claims_per_run_is_a_bound(rig: Rig) -> None:
 # --- errors end the business's run ---
 
 
-@pytest.mark.parametrize("operation", ["get_event", "delete_event"])
+@pytest.mark.parametrize("operation", ["read_event_state", "delete_event"])
 @pytest.mark.parametrize("code", [CalendarCode.TIMEOUT, CalendarCode.UNAVAILABLE])
 async def test_a_failed_calendar_call_ends_the_run_and_keeps_the_claim(
     rig: Rig, operation: str, code: CalendarCode
@@ -502,12 +526,14 @@ async def test_a_failed_calendar_call_ends_the_run_and_keeps_the_claim(
     rig.calendar.fail(operation, code)
     done = await rig.run()
     assert done.stopped == code.value and done.removed == 0
-    assert len(rig.calendar.calls) == (1 if operation == "get_event" else 2)  # one only
+    assert len(rig.calendar.calls) == (
+        1 if operation == "read_event_state" else 2
+    )  # one only
     # Theirs kept. The reconciler's own claim is released after a failed READ, and
     # still held after a failed DELETE (Google may yet carry it out).
-    held = [] if operation == "get_event" else [RECONCILE_KEY_PREFIX + first]
+    held = [] if operation == "read_event_state" else [RECONCILE_KEY_PREFIX + first]
     assert rig.store.claim_keys() == [first, key_of(2), *held]
-    assert ("release" in rig.store.calls) is (operation == "get_event")
+    assert ("release" in rig.store.calls) is (operation == "read_event_state")
     assert rig.store.audits == []
     assert key_event(first) in rig.calendar.events
     # The next tick retries (its own claim is not blocked by the leftover: the same
@@ -593,16 +619,16 @@ async def test_an_unexpected_error_releases_the_claim_and_is_raised(rig: Rig) ->
     def boom() -> None:
         raise RuntimeError("the database is gone")
 
-    rig.then["get_event"] = boom
+    rig.then["read_event_state"] = boom
     with pytest.raises(RuntimeError):
         await rig.run()
     assert not any(row.key.startswith(RECONCILE_KEY_PREFIX) for row in rig.store.claims)
-    assert rig.calendar.calls == ["get_event"]
+    assert rig.calendar.calls == ["read_event_state"]
 
 
 async def test_a_release_that_fails_does_not_hide_the_first_error(rig: Rig) -> None:
     await rig.orphan(1)
-    rig.calendar.fail("get_event", CalendarCode.TIMEOUT)
+    rig.calendar.fail("read_event_state", CalendarCode.TIMEOUT)
 
     async def broken(held: Held) -> None:
         raise RuntimeError("cannot release")
@@ -714,51 +740,31 @@ def test_a_grace_that_does_not_clear_a_bookings_own_bound_is_refused() -> None:
     """A claim is live for `BOOKING_SECONDS`, and B and C of a booking are bounded by
     it: a reconciler that waited less could race a booking still writing its row."""
     with pytest.raises(ValueError, match="grace"):
-        ReconcilePolicy(
-            timedelta(seconds=BOOKING_SECONDS),
-            max_claims=1,
-            keep_age=KEEP,
-            delete_margin=MARGIN,
-        )
-    ReconcilePolicy(
-        timedelta(seconds=BOOKING_SECONDS + 1),
-        max_claims=1,
-        keep_age=KEEP,
-        delete_margin=MARGIN,
-    )
+        policy(grace=timedelta(seconds=BOOKING_SECONDS))
+    policy(grace=timedelta(seconds=BOOKING_SECONDS + 1))
 
 
 @pytest.mark.parametrize(
-    ("grace", "claims", "keep", "margin"),
+    "changes",
     [
-        (GRACE, 0, KEEP, MARGIN),
-        (GRACE, 1, GRACE, MARGIN),
-        (GRACE, 1, GRACE - timedelta(seconds=1), MARGIN),
+        {"max_claims": 0},
+        {"keep_age": GRACE},
+        {"keep_age": GRACE - timedelta(seconds=1)},
         # The margin covers one calendar call and is shorter than the lease.
-        (
-            GRACE,
-            1,
-            KEEP,
-            timedelta(seconds=CALENDAR_CALL_SECONDS) - timedelta(seconds=1),
-        ),
-        (GRACE, 1, KEEP, timedelta(seconds=BOOKING_SECONDS)),
-        (GRACE, 1, KEEP, timedelta(0)),
+        {"delete_margin": timedelta(seconds=CALENDAR_CALL_SECONDS - 1)},
+        {"delete_margin": timedelta(seconds=BOOKING_SECONDS)},
+        {"delete_margin": timedelta(0)},
+        {"touch_tolerance": timedelta(0)},
+        {"max_run": timedelta(seconds=CALENDAR_CALL_SECONDS - 1)},
     ],
 )
-def test_the_policy_refuses_nonsense(
-    grace: timedelta, claims: int, keep: timedelta, margin: timedelta
-) -> None:
+def test_the_policy_refuses_nonsense(changes: dict[str, object]) -> None:
     with pytest.raises(ValueError):
-        ReconcilePolicy(grace, max_claims=claims, keep_age=keep, delete_margin=margin)
+        policy(**changes)
 
 
 def test_the_margin_may_be_exactly_one_calendar_call() -> None:
-    ReconcilePolicy(
-        GRACE,
-        max_claims=1,
-        keep_age=KEEP,
-        delete_margin=timedelta(seconds=CALENDAR_CALL_SECONDS),
-    )
+    policy(delete_margin=timedelta(seconds=CALENDAR_CALL_SECONDS))
 
 
 # --- the reconciler's own lease (the coordinator's hazard) ---
@@ -777,28 +783,27 @@ async def test_a_slow_read_that_eats_the_lease_means_no_delete(rig: Rig) -> None
     "booked"): deleting then would leave a booking with no event. So: release our
     claim, keep the key's, and try again next tick."""
     key = await rig.orphan(1)
-    slow(rig, "get_event", 45)  # 60 s lease - 20 s margin = 40 s: past it
+    slow(rig, "read_event_state", 45)  # 60 s lease - 20 s margin = 40 s: past it
     done = await rig.run()
     assert done.late == 1 and done.removed == 0 and done.stopped is None
-    assert rig.calendar.calls == ["get_event"]  # no delete_event
+    assert rig.calendar.calls == ["read_event_state"]  # no delete_event
     assert key_event(key) in rig.calendar.events and rig.store.audits == []
     assert rig.store.claim_keys() == [key]  # the key's claim kept, ours released
-    assert rig.store.calls.count("key_state") == 1  # no second look: the lease is first
     again = await rig.run()  # the next tick, with a fresh lease
     assert again.removed == 1 and rig.store.claims == []
 
 
 async def test_a_read_that_leaves_the_margin_still_deletes(rig: Rig) -> None:
     await rig.orphan(1)
-    slow(rig, "get_event", 39)  # 21 s of lease left, a margin of 20
+    slow(rig, "read_event_state", 39)  # 21 s of lease left, a margin of 20
     done = await rig.run()
     assert done.removed == 1 and done.late == 0
-    assert rig.calendar.calls == ["get_event", "delete_event"]
+    assert rig.calendar.calls == ["read_event_state", "delete_event"]
 
 
 async def test_exactly_the_margin_left_is_too_late(rig: Rig) -> None:
     key = await rig.orphan(1)
-    slow(rig, "get_event", 40)  # the lease has exactly the margin left
+    slow(rig, "read_event_state", 40)  # the lease has exactly the margin left
     done = await rig.run()
     assert done.late == 1 and "delete_event" not in rig.calendar.calls
     assert key_event(key) in rig.calendar.events
@@ -806,7 +811,7 @@ async def test_exactly_the_margin_left_is_too_late(rig: Rig) -> None:
 
 async def test_a_fast_run_deletes_with_the_lease_far_from_its_end(rig: Rig) -> None:
     await rig.orphan(1)
-    slow(rig, "get_event", 1)
+    slow(rig, "read_event_state", 1)
     assert (await rig.run()).removed == 1
 
 
@@ -821,12 +826,12 @@ async def test_the_lease_is_the_claims_own_not_a_fixed_guess(rig: Rig) -> None:
         return Held(held.id, held.lease_until - 30)
 
     rig.store.hold = short  # type: ignore[method-assign]
-    slow(rig, "get_event", 11)  # 60 - 30 - 20 = 10 s of room, 11 s used
+    slow(rig, "read_event_state", 11)  # 60 - 30 - 20 = 10 s of room, 11 s used
     done = await rig.run()
     assert done.late == 1 and key_event(key) in rig.calendar.events
 
 
-@pytest.mark.parametrize("operation", ["get_event", "delete_event"])
+@pytest.mark.parametrize("operation", ["read_event_state", "delete_event"])
 async def test_a_calendar_call_that_does_not_answer_is_a_timeout(
     rig: Rig, operation: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -849,7 +854,7 @@ async def test_a_calendar_call_that_does_not_answer_is_a_timeout(
 # --- logs say counts and ids of the business only ---
 
 
-async def test_a_moved_event_is_logged_without_a_key_or_a_time(
+async def test_a_changed_event_is_logged_without_a_key_or_a_time(
     rig: Rig, caplog: pytest.LogCaptureFixture
 ) -> None:
     key = key_of(1)
@@ -865,10 +870,187 @@ async def test_a_moved_event_is_logged_without_a_key_or_a_time(
     logged = " ".join(
         f"{r.getMessage()} {getattr(r, 'fields', '')}" for r in caplog.records
     )
-    assert "moved" in logged and str(BUSINESS) in logged
+    assert "changed" in logged and str(BUSINESS) in logged
     assert key not in logged and event_id_from_key(key) not in logged
     assert "private" not in logged
 
 
 def key_event(key: str) -> str:
     return event_id_from_key(key)
+
+
+# --- review fixes (T331): untouched since our insert, all-day, order, past, time ---
+
+
+@pytest.mark.parametrize(
+    "touch",
+    [
+        {"summary": "Dana, deposit paid"},  # she renamed it: `updated` moved on
+        # Weekly and all-day are told apart by their own fact, not by `updated`: it
+        # reads as just made, so only the series (or the missing times) can stop it.
+        {"recurring": True, "after": timedelta(0)},
+        {"all_day": True, "after": timedelta(0)},
+    ],
+    ids=["renamed", "weekly", "all_day"],
+)
+async def test_condition_3_an_event_the_owner_touched_is_hers_even_at_the_same_times(
+    rig: Rig, touch: dict[str, object]
+) -> None:
+    key = await rig.orphan(1)
+    rig.calendar.touch(key_event(key), **touch)  # type: ignore[arg-type]
+    done = await rig.run()
+    assert rig.calendar.calls == ["read_event_state"]  # read, never deleted
+    assert key_event(key) in rig.calendar.events and rig.store.audits == []
+    assert (done.changed, done.removed, done.stopped) == (1, 0, None)
+    assert rig.store.claims == []  # the claims go, so nothing looks at it again
+
+
+@pytest.mark.parametrize(
+    ("gap", "removed"),
+    [(TOLERANCE, 1), (TOLERANCE + timedelta(seconds=1), 0), (-timedelta(seconds=1), 0)],
+    ids=["at the tolerance", "past it", "updated before created"],
+)
+async def test_condition_3_the_tolerance_is_the_edge_between_untouched_and_touched(
+    rig: Rig, gap: timedelta, removed: int
+) -> None:
+    key = await rig.orphan(1)
+    rig.calendar.touch(key_event(key), after=gap)
+    done = await rig.run()
+    assert (done.removed, done.changed) == (removed, 1 - removed)
+
+
+class Forgetful(FakeCalendar):
+    """A calendar that does not say one of the facts the reconciler needs."""
+
+    def __init__(self, missing: str, **kwargs: object) -> None:
+        super().__init__(**kwargs)  # type: ignore[arg-type]
+        self.missing = missing
+
+    async def read_event_state(self, event_id: str) -> EventState | None:
+        found = await super().read_event_state(event_id)
+        if found is None:
+            return None
+        blank: dict[str, Any] = {"version": "", "created": None, "updated": None}
+        return dataclasses.replace(found, **{self.missing: blank[self.missing]})
+
+
+@pytest.mark.parametrize("missing", ["version", "created", "updated"])
+async def test_a_fact_the_calendar_did_not_give_counts_as_touched(
+    rig: Rig, missing: str
+) -> None:
+    key = key_of(1)
+    rig.store.claim(key, timedelta(minutes=30))
+    calendar = Forgetful(missing, capabilities=GOOGLE)
+    await calendar.create_event(
+        event_id=key_event(key), start=SLOT[0], end=SLOT[1], summary="x"
+    )
+    done = await rig.run_on(calendar)
+    assert (done.changed, done.removed) == (1, 0)
+    assert key_event(key) in calendar.events
+
+
+async def test_the_delete_names_the_version_that_was_read_and_a_change_between_stops_it(
+    rig: Rig,
+) -> None:
+    """The owner edits it after our read and before our delete: the calendar refuses the
+    conditional delete (412 at Google) and nothing is lost."""
+    key = await rig.orphan(1)
+    rig.then["delete_event"] = lambda: rig.calendar.touch(
+        key_event(key), summary="hers"
+    )
+    done = await rig.run()
+    assert rig.calendar.calls == ["read_event_state", "delete_event"]
+    assert key_event(key) in rig.calendar.events and rig.store.audits == []
+    assert (done.changed, done.removed, done.stopped) == (1, 0, None)
+    assert rig.store.claims == []  # ours and the key's: the event is hers now
+
+
+async def test_an_all_day_event_does_not_stop_the_run_for_the_other_keys(
+    rig: Rig,
+) -> None:
+    """Two keys: the oldest was made all-day by the owner. It is hers (changed); the
+    run goes on and removes the other, and the next run starts at nothing."""
+    first = await rig.orphan(1, age=timedelta(minutes=40))
+    second = await rig.orphan(2, age=timedelta(minutes=30))
+    rig.calendar.touch(key_event(first), all_day=True)
+    done = await rig.run()
+    assert (done.changed, done.removed, done.stopped) == (1, 1, None)
+    assert key_event(first) in rig.calendar.events
+    assert key_event(second) not in rig.calendar.events
+    assert rig.store.claims == []
+    assert (await rig.run()).changed == 0
+
+
+async def test_a_second_look_that_stalls_past_the_lease_means_no_delete(
+    rig: Rig,
+) -> None:
+    """The lease is read after the second look, right before the delete: a look whose
+    transaction stalled for 45 s used up the lease's margin (60 - 20 = 40)."""
+    key = await rig.orphan(1)
+    real = rig.store.key_state
+    looks = 0
+
+    async def slow_second_look(k: str, *, grace: timedelta) -> KeyState:
+        nonlocal looks
+        looks += 1
+        found = await real(k, grace=grace)
+        if looks == 2:
+            rig.store.pass_time(45)
+        return found
+
+    rig.store.key_state = slow_second_look  # type: ignore[method-assign,assignment]
+    done = await rig.run()
+    assert looks == 2 and (done.late, done.removed) == (1, 0)
+    assert rig.calendar.calls == ["read_event_state"]  # never delete_event
+    assert key_event(key) in rig.calendar.events and rig.store.audits == []
+    assert rig.store.claim_keys() == [key]  # the key's claim kept, ours released
+
+
+async def test_condition_5_an_orphan_whose_slot_has_ended_is_left_alone(
+    rig: Rig,
+) -> None:
+    key = key_of(1)
+    ended = (NOW - timedelta(hours=3), NOW - timedelta(hours=2))
+    rig.store.claim(key, timedelta(minutes=30), slot=ended)
+    await rig.calendar.create_event(
+        event_id=key_event(key), start=ended[0], end=ended[1], summary="x"
+    )
+    rig.calendar.calls.clear()
+    done = await rig.run()
+    assert rig.calendar.calls == [] and done.removed == 0
+    assert key_event(key) in rig.calendar.events and rig.store.claim_keys() == [key]
+    # Its claim leaves at the keep age, with no call.
+    rig.store.pass_time(KEEP.total_seconds())
+    assert (await rig.run()).swept == 1 and rig.store.claims == []
+
+
+async def test_condition_5_a_slot_that_ends_during_the_run_stops_the_removal(
+    rig: Rig,
+) -> None:
+    """Checked again at the second look, on the database's clock."""
+    key = await rig.orphan(1)
+    rig.then["read_event_state"] = lambda: rig.store.pass_time(
+        (SLOT[0] - NOW).total_seconds() + 3600  # the slot is past, and the claim's
+    )
+    done = await rig.run()
+    assert done.skipped_past == 1 and done.removed == 0
+    assert rig.calendar.calls == ["read_event_state"]
+    assert key_event(key) in rig.calendar.events and rig.store.audits == []
+
+
+async def test_a_run_starts_no_new_key_after_its_time_and_the_next_tick_goes_on(
+    rig: Rig,
+) -> None:
+    for n in range(1, 5):
+        await rig.orphan(n, age=timedelta(minutes=30 + n))
+
+    async def slow_read(operation: str) -> None:
+        if operation == "read_event_state":
+            rig.store.pass_time(25)  # inside each call's own bound
+
+    rig.calendar.before_call = slow_read
+    done = await rig.run()  # POLICY.max_run is 60 s: keys at 0, 25 and 50 s start
+    assert (done.removed, done.deferred, done.stopped) == (3, 1, None)
+    assert len(rig.calendar.events) == 1
+    again = await rig.run()
+    assert (again.removed, again.deferred) == (1, 0)

@@ -9,8 +9,9 @@ business, and the job role's policies (`business_id = (select
 private.job_business_id())`) refuse any other.
 
 AGES ARE THE DATABASE'S. The grace and the keep age arrive as durations and are cut in
-SQL with the database's `now()`: this process's wall clock decides no age (a worker
-whose clock is wrong changes nothing).
+SQL with the database's `now()`, and so is "the slot has ended" (`ends_at <= now()`):
+this process's wall clock decides no age and no end (a worker whose clock is wrong
+changes nothing).
 
 THE LEASE IS THE DATABASE'S TOO, AND ONLY EVER SHORTENED. `hold` inserts the
 reconciler's own claim (`reconcile:<key>`); the lease is the row's `lease_ends_at`,
@@ -110,6 +111,7 @@ _CANDIDATES = text(
         and pg_catalog.starts_with(c.booking_key, :prefix)
         and pg_catalog.char_length(c.booking_key) <= :max_key
         and c.created_at < {_GRACE_AGO}
+        and c.ends_at > pg_catalog.now()
         and not {_BOOKED}
       order by c.booking_key, c.created_at desc, c.id
     ) t
@@ -125,7 +127,10 @@ _KEY_STATE = text(
               where k.business_id = :business and k.booking_key = :key),
       exists (select from public.booking_claims c
               where c.business_id = :business and c.booking_key = :key
-                and c.created_at >= {_GRACE_AGO})
+                and c.created_at >= {_GRACE_AGO}),
+      exists (select from public.booking_claims c
+              where c.business_id = :business and c.booking_key = :key
+                and c.ends_at <= pg_catalog.now())
     """
 )
 
@@ -250,7 +255,7 @@ class SqlClaimStore:
 
     async def key_state(self, key: str, *, grace: timedelta) -> KeyState:
         async with self._side() as session:
-            booked, recent = (
+            booked, recent, ended = (
                 await session.execute(
                     _KEY_STATE,
                     {
@@ -260,7 +265,9 @@ class SqlClaimStore:
                     },
                 )
             ).one()
-            return KeyState(booked=bool(booked), recent_claim=bool(recent))
+            return KeyState(
+                booked=bool(booked), recent_claim=bool(recent), ended=bool(ended)
+            )
 
     async def hold(self, claim: DueClaim) -> Held | None:
         key = RECONCILE_KEY_PREFIX + claim.booking_key

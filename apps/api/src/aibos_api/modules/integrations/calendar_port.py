@@ -1,11 +1,15 @@
 """`CalendarPort`: how application code reads and writes a business's calendar (T301,
 ADR-014, ADR-008, product plan IN-1 and IN-2).
 
-Four operations, and no more than booking needs: free/busy over a range, create an
-event under an id the caller chose, read an event back by that id, and (T331) delete an
-event by that id. `delete_event` is for ONE caller, the reconciler that removes an event
-our own create left behind with no booking row (`tools.claims`); it is no tool of the
-receptionist, so a customer can never cancel, move or edit anything (ADR-014).
+Four operations booking needs: free/busy over a range, create an event under an id the
+caller chose, read an event back by that id, and (T331) delete an event by that id; and
+one read for the same single caller. `read_event_state` and `delete_event` are for the
+reconciler that removes an event our own create left behind with no booking row
+(`tools.claims`); they are no tool of the receptionist, so a customer can never cancel,
+move or edit anything (ADR-014). The delete is CONDITIONAL: it names the version the
+reconciler read (`EventState.version`), and the calendar refuses it (`CHANGED`) if the
+event has changed since, so the owner's edit between the read and the delete is never
+lost.
 
 THE EVENT ID IS THE IDEMPOTENCY KEY. The caller makes it from the booking key with
 `event_id_from_key` (never from model text), so a retry after a timeout asks for the
@@ -44,6 +48,7 @@ __all__ = [
     "CalendarError",
     "CalendarEvent",
     "CalendarPort",
+    "EventState",
     "event_id_from_key",
     "valid_event_id",
 ]
@@ -65,6 +70,9 @@ class CalendarCode(StrEnum):
     DUPLICATE_ID = "duplicate_id"  # an event with this id exists: read it back
     NOT_FOUND = "not_found"
     BAD_REQUEST = "bad_request"  # an id, a time or a summary the port refuses
+    # A conditional delete named a version that is no longer the event's: someone
+    # changed it after it was read. Nothing was deleted (T331).
+    CHANGED = "changed"
 
 
 class CalendarError(Exception):
@@ -90,6 +98,29 @@ class CalendarEvent:
     end: datetime
     summary: str
     description: str = ""
+
+
+@dataclass(frozen=True)
+class EventState:
+    """What the reconciler needs to know about an event to decide whether it is still
+    exactly what our own create made (T331). Provider-neutral, and every fact may be
+    missing: a missing fact is never read as "untouched".
+
+    - `version`: an opaque token the calendar changes whenever the event changes; `""`
+      when unknown. `delete_event` names it.
+    - `start`, `end`: the times of a TIMED event; `None` for an event that is not one
+      (an all-day event, which has dates and no times) or whose times cannot be read.
+    - `created`, `updated`: the calendar's own times of the event's creation and last
+      change; `None` when unknown.
+    - `recurring`: the event is, or belongs to, a series."""
+
+    event_id: str
+    version: str = ""
+    start: datetime | None = None
+    end: datetime | None = None
+    created: datetime | None = None
+    updated: datetime | None = None
+    recurring: bool = False
 
 
 @dataclass(frozen=True)
@@ -139,12 +170,21 @@ class CalendarPort(Protocol):
         """The event with this id, or `None` when there is none (or it was deleted)."""
         ...
 
-    async def delete_event(self, event_id: str) -> bool:
-        """Delete the event with this id, sending no notice to anyone. `True`: it was
+    async def read_event_state(self, event_id: str) -> EventState | None:
+        """What `EventState` says about the event with this id, or `None` when there is
+        none (or it was deleted). Unlike `get_event` it answers for an event that is not
+        a timed one (an all-day event: `start` and `end` are `None`). For the
+        reconciler only; the booking's own reads keep `get_event`."""
+        ...
+
+    async def delete_event(self, event_id: str, *, version: str) -> bool:
+        """Delete the event with this id IF it is still at `version` (an
+        `EventState.version` just read), sending no notice to anyone. `True`: it was
         removed by this call. `False`: it is gone already (never existed, or deleted
         before): the same end state, so a retry is safe. Raises `CalendarError`:
-        `BAD_REQUEST` for an id the port refuses (no call is made), `TIMEOUT` or
-        `UNAVAILABLE` (the event may or may not be gone: read it back)."""
+        `CHANGED` when the event is no longer at `version` (nothing was deleted),
+        `BAD_REQUEST` for an id or a version the port refuses (no call is made),
+        `TIMEOUT` or `UNAVAILABLE` (the event may or may not be gone: read it back)."""
         ...
 
 

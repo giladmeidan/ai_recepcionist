@@ -32,18 +32,26 @@
 --      (b) older than `min_age_seconds` (the grace) AND either keyed `reconcile:` (a leftover
 --          of the reconciler's own, deleted with no call) or its key has a `bookings` row
 --          (settled and booked: deleted with no call);
---      (c) older than the grace, keyed `create_booking:`, with no `bookings` row, in a
---          business that has a CONNECTED Google Calendar (`integrations.provider =
---          'google_calendar'` and `status = 'connected'`): an orphan candidate the worker can
---          look at.
+--      (c) older than the grace, keyed `create_booking:`, with no `bookings` row, whose slot
+--          has NOT ended (`ends_at > now()`: an orphan in the past blocks nothing, so the
+--          worker leaves its event alone and its claim waits for (a)), in a business that has
+--          a CONNECTED Google Calendar (`integrations.provider = 'google_calendar'` and
+--          `status = 'connected'`): an orphan candidate the worker can look at.
 --    A business whose only claims are unreached (no Google connection, or `needs_reconnect`:
 --    no call can be made) is NOT due until its claims pass the keep age, when (a) takes them
 --    and the sweep deletes them. After a reconnect (c) holds again and the orphan check runs
---    on what is still there. A business whose Google keeps failing is due every tick (its
---    claim stays), but it cannot starve others: `max` is at most 1000 and the order is the
---    oldest due claim first, so a few stuck businesses sit at the head and the rest follow;
---    its claims leave at the keep age at the latest. The lookup reads no `outcome`: a
---    `released` claim can still have an orphan event (a create that timed out and happened).
+--    on what is still there. The lookup reads no `outcome`: a `released` claim can still
+--    have an orphan event (a create that timed out and happened).
+--
+--    WHAT THIS ORDER DOES AND DOES NOT PROMISE (T331 review S4). The order is the oldest due
+--    claim first and `max` is at most 1000, so a business whose claims the worker cannot
+--    finish stays at the head until they leave at the keep age. That is NOT starvation-proof:
+--    one user who owns many businesses (the database does not limit them) and fills each
+--    with old `reconcile:` claims (an owner may insert a claim with any key) can occupy the
+--    head and delay other businesses' cleanup by many ticks. It is a DELAY of cleanup only:
+--    nothing here deletes anything wrong, because every decision to delete an event stays
+--    with the reconciler's own conditions, per business. A fair order or a bulk sweep apart
+--    from the per-run limit is left for before the pilot (tasks/BEFORE_PILOT.md).
 --
 --    Bounds: `min_age_seconds` 61 to 86400 (more than the 60-second lease, which the table's
 --    own check pins; at most a day), `keep_age_seconds` more than `min_age_seconds` and at most
@@ -110,6 +118,7 @@ begin
           )
           or (
             pg_catalog.starts_with(c.booking_key, 'create_booking:')
+            and c.ends_at > pg_catalog.now()
             and exists (
               select
               from public.integrations i
@@ -133,6 +142,6 @@ grant execute on function private.calendar_claims_due(
 
 comment on function private.calendar_claims_due(
   pg_catalog.int4, pg_catalog.int4, pg_catalog.int4) is
-  'The calendar reconciler''s one lookup (T331, ADR-030): the ids of businesses with a booking claim the worker can act on (past the keep age; past the grace and either a reconcile leftover, settled and booked, or an orphan candidate of a connected Google calendar), at most max (1 to 1000), oldest first. Ids only. Executable by aibos_worker only.';
+  'The calendar reconciler''s one lookup (T331, ADR-030): the ids of businesses with a booking claim the worker can act on (past the keep age; past the grace and either a reconcile leftover, settled and booked, or an orphan candidate of a connected Google calendar whose slot has not ended), at most max (1 to 1000), oldest first. Ids only. Executable by aibos_worker only.';
 comment on table public.booking_claims is
   'A slot held while create_booking reaches a calendar that does not refuse overlaps (T303, ADR-030): an overlapping claim of the same business with another booking key is refused while both leases (at most 60 s) run. Settled by UPDATE (kept or released). Only the job principal deletes (T331: the worker''s sweep of old claims, scoped to its own business); an owner and an administrator never do.';

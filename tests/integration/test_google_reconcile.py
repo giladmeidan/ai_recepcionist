@@ -15,10 +15,11 @@ claim and no row is written), and a create that happened but whose read-back tim
 clock of the test.
 """
 
+import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -89,6 +90,8 @@ POLICY = ReconcilePolicy(
     max_claims=20,
     keep_age=timedelta(days=30),
     delete_margin=timedelta(seconds=CALENDAR_CALL_SECONDS * 2),
+    touch_tolerance=timedelta(seconds=10),
+    max_run=timedelta(seconds=60),
 )
 ELEVEN = at(TUESDAY, 11)
 TWELVE_THIRTY = at(TUESDAY, 12, 30)
@@ -282,6 +285,7 @@ async def test_an_orphan_of_a_process_that_died_is_removed_with_one_audit_event(
     assert not rig.has_live_event(key) and rig.event(key).cancelled
     (deleted,) = rig.google.fake.deletes
     assert deleted["query"] == {"sendUpdates": "none"}
+    assert deleted["if_match"] == '"1"'  # the version we read, never a bare delete
     assert rig.claim_keys() == []  # the key's claims and the reconciler's own are gone
     # One audit event, codes only, no actor (the job has none).
     assert rig.audits() == ["calendar_event.removed|booking_claim|orphan|google|2|null"]
@@ -334,6 +338,16 @@ async def test_the_owners_own_event_at_the_same_time_is_never_touched(
     assert rig.claim_keys() == [] and rig.audits() == []  # no event: no audit
 
 
+async def test_these_tests_use_slots_in_2027_and_stop_being_valid_after_them() -> None:
+    """The slots are fixed days of June 2027 (`booking_world`), and the reconciler
+    leaves a slot that has ended alone (the database's clock): from 2027-06-01 every
+    orphan here is in the past. Fail loudly and once, before ten confusing failures."""
+    assert datetime.now(UTC) < datetime(2027, 6, 1, tzinfo=UTC), (
+        "move TUESDAY and the claims' slots in tests/support/booking_world.py and "
+        "this file forward (T331)"
+    )
+
+
 async def test_an_event_the_owner_moved_is_hers_the_claims_go_and_it_stays(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -343,9 +357,127 @@ async def test_an_event_the_owner_moved_is_hers_the_claims_go_and_it_stays(
     moved.end += timedelta(hours=2)
     rig.age(key, 30)
     done = await rig.run()
-    assert (done.moved, done.removed) == (1, 0)
+    assert (done.changed, done.removed) == (1, 0)
     assert rig.google.fake.deletes == [] and not moved.cancelled
     assert rig.claim_keys() == [] and rig.audits() == []
+
+
+async def test_an_event_the_owner_renamed_is_hers_at_the_same_times(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """She saw "תספורת" in her calendar, phoned the customer and wrote a note in it:
+    start and end are the same, but it is hers now (Google's `updated` moved on)."""
+    key, _ = await rig.died_after_create(monkeypatch)
+    rig.event(key).edit(summary="Dana, deposit paid")
+    rig.age(key, 30)
+    done = await rig.run()
+    assert (done.changed, done.removed, done.stopped) == (1, 0, None)
+    assert rig.google.fake.deletes == [] and rig.has_live_event(key)
+    assert rig.claim_keys() == [] and rig.audits() == []
+
+
+async def test_an_event_the_owner_made_weekly_is_never_deleted_with_its_series(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key, _ = await rig.died_after_create(monkeypatch)
+    # `updated` reads as just made: only the series itself says it is hers.
+    rig.event(key).edit(recurrence=("RRULE:FREQ=WEEKLY",), after=timedelta(0))
+    rig.age(key, 30)
+    done = await rig.run()
+    assert (done.changed, done.removed) == (1, 0)
+    assert rig.google.fake.deletes == [] and rig.has_live_event(key)
+
+
+async def test_an_all_day_event_is_an_event_with_other_times_and_the_run_goes_on(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The oldest key's event became all-day (a date, no times): hers, the claims go,
+    the next key's orphan is still removed, and no run stops at it again."""
+    first, _ = await rig.died_after_create(monkeypatch, start=ELEVEN)
+    second, _ = await rig.died_after_create(monkeypatch, start=FOURTEEN)
+    rig.event(first).edit(all_day=True, after=timedelta(0))
+    rig.age(first, 40)
+    rig.age(second, 30)
+    done = await rig.run()
+    assert (done.changed, done.removed, done.stopped) == (1, 1, None)
+    assert rig.has_live_event(first) and not rig.has_live_event(second)
+    assert rig.claim_keys() == [] and len(rig.audits()) == 1
+    assert (await rig.run()).changed == 0
+
+
+async def test_a_change_between_our_read_and_our_delete_is_refused_by_google(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The owner edits it while our delete is on its way: `If-Match` no longer fits,
+    Google answers 412, nothing is deleted, and it is the same outcome as any change."""
+    key, _ = await rig.died_after_create(monkeypatch)
+    rig.age(key, 30)
+    fake = rig.google.fake
+
+    async def she_edits(operation: str) -> None:
+        if operation == "delete":
+            rig.event(key).edit(summary="hers now")
+
+    fake.before = she_edits
+    done = await rig.run()
+    fake.before = None
+    assert [d["if_match"] for d in fake.deletes] == ['"1"']  # the delete WAS sent
+    assert (done.changed, done.removed, done.stopped) == (1, 0, None)
+    assert rig.has_live_event(key) and rig.audits() == []
+    assert rig.claim_keys() == []  # the claims go; nothing looks at it again
+    assert fake.problems == []
+
+
+@pytest.mark.parametrize(("gap_seconds", "removed"), [(5, 1), (30, 0)])
+async def test_google_s_real_created_to_updated_gap_decides_nothing_unsafe(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, gap_seconds: int, removed: int
+) -> None:
+    """The real gap on a fresh insert has not been observed. Inside the tolerance (10 s)
+    the orphan goes; past it the job removes nothing (the safe failure) and the log
+    line's `changed` count is how the owner would notice."""
+    rig.google.fake.insert_gap = timedelta(seconds=gap_seconds)
+    key, _ = await rig.died_after_create(monkeypatch)
+    rig.age(key, 30)
+    done = await rig.run()
+    assert (done.removed, done.changed) == (removed, 1 - removed)
+    assert rig.has_live_event(key) is (removed == 0)
+
+
+async def test_an_orphan_whose_slot_has_ended_is_left_alone_until_the_keep_age(
+    rig: Rig,
+) -> None:
+    """Nothing is blocked by it, so nothing is removed from the owner's calendar: the
+    claim is not even a candidate (the database's clock), and leaves at the keep age."""
+    key = "create_booking:past"
+    rig.put_claim(key, minutes=30, day="2026-01-05")
+    rig.google.fake.events[event_id_from_key(key)] = FakeEvent(
+        event_id_from_key(key),
+        datetime(2026, 1, 5, 8, tzinfo=UTC),
+        datetime(2026, 1, 5, 8, 30, tzinfo=UTC),
+        "x",
+        "Asia/Jerusalem",
+    )
+    done = await rig.run()
+    assert (done.removed, done.no_event, done.skipped_past) == (0, 0, 0)
+    assert rig.google.fake.deletes == [] and rig.has_live_event(key)
+    assert rig.claim_keys() == [key]
+    rig.age(key, 31 * 24 * 60)
+    assert (await rig.run()).swept == 1 and rig.claim_keys() == []
+    assert rig.has_live_event(key)  # its event is not ours to touch without a claim
+
+
+async def test_two_old_claims_of_one_key_are_one_candidate_and_one_removal(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real `distinct on` of the store: a retry's second claim of the same key."""
+    key, _ = await rig.died_after_create(monkeypatch)
+    rig.age(key, 30)
+    rig.put_claim(key, minutes=35, day="2027-06-01", hour=8)  # same key, older
+    assert rig.claim_keys() == [key, key]
+    done = await rig.run()
+    assert (done.removed, done.skipped_young) == (1, 0)
+    assert len(rig.google.fake.deletes) == 1 and len(rig.audits()) == 1
+    assert rig.claim_keys() == []
 
 
 async def test_only_claims_older_than_the_grace_are_reconciled(
@@ -521,6 +653,8 @@ async def test_a_run_sweeps_at_most_the_claims_per_run(rig: Rig) -> None:
         max_claims=2,
         keep_age=timedelta(days=30),
         delete_margin=timedelta(seconds=20),
+        touch_tolerance=timedelta(seconds=10),
+        max_run=timedelta(seconds=60),
     )
     assert (await rig.run(None, policy)).swept == 2 and rig.claims() == 3
 
@@ -547,6 +681,30 @@ async def test_a_calendar_error_ends_the_run_keeps_the_claim_and_the_next_tick_r
     again = await rig.run(calendar)
     assert (again.removed, again.stopped) == (2, None)
     assert rig.claim_keys() == [] and len(rig.audits()) == 2
+
+
+async def test_a_cancel_during_the_read_releases_the_reconcilers_claim(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A draining worker cancels the run (after its 20 s) while Google is being read:
+    no delete was sent, so our claim is released at once (the retry is not blocked)."""
+    key, _ = await rig.died_after_create(monkeypatch)
+    rig.age(key, 30)
+    running: list[asyncio.Future[ReconcileResult]] = []
+
+    async def cancelled_here(operation: str) -> None:
+        if operation == "get":
+            running[0].cancel()
+            await asyncio.sleep(1)
+
+    rig.google.fake.before = cancelled_here
+    running.append(asyncio.ensure_future(rig.run()))
+    with pytest.raises(asyncio.CancelledError):
+        await running[0]
+    rig.google.fake.before = None
+    assert rig.own_claims() == 0 and rig.claim_keys() == [key]
+    assert rig.has_live_event(key) and rig.audits() == []
+    assert (await rig.run()).removed == 1  # the next tick
 
 
 async def test_a_delete_that_fails_keeps_the_reconcilers_claim_and_a_retry_is_refused(
@@ -839,6 +997,25 @@ async def test_the_lookup_returns_the_businesses_with_work_and_only_those(
     # Nothing is due once those are gone.
     throwaway.sql("delete from public.booking_claims")
     assert await due_businesses(job_engine) == []
+    # A past slot is nobody's work until the keep age (its event is left alone). The
+    # control first: the same candidate with a slot still to come IS due.
+    throwaway.sql("update public.integrations set status = 'connected'")
+    claim_of(a, "create_booking:future", 30, 9)
+    assert await due_businesses(job_engine) == [a]
+    throwaway.sql("delete from public.booking_claims")
+    throwaway.sql(
+        "insert into public.booking_claims (business_id, booking_key, starts_at, "
+        "ends_at, created_at, lease_ends_at) values "
+        f"('{a}', 'create_booking:past', '2026-01-05 08:00+00', '2026-01-05 08:30+00', "
+        "now() - interval '30 minutes', now() - interval '30 minutes')"
+    )
+    assert await due_businesses(job_engine) == []
+    # ... until it passes the keep age (a).
+    throwaway.sql(
+        "update public.booking_claims set created_at = now() - interval '31 days', "
+        "lease_ends_at = now() - interval '31 days'"
+    )
+    assert await due_businesses(job_engine) == [a]
 
 
 async def test_the_lookup_orders_oldest_first_and_stops_at_max(
@@ -856,6 +1033,29 @@ async def test_the_lookup_orders_oldest_first_and_stops_at_max(
         )
     assert await due_businesses(job_engine, maximum=1000) == [b, rig.business]
     assert await due_businesses(job_engine, maximum=1) == [b]
+
+
+@pytest.mark.parametrize(
+    ("minimum", "keep", "maximum"),
+    [
+        (61, 62, 1),  # the lowest grace, the narrowest keep age, the smallest answer
+        (86400, 31536000, 1000),  # the highest of each
+        (600, 2592000, 10),
+    ],
+)
+async def test_the_lookup_accepts_every_edge_of_its_bounds(
+    job_engine: AsyncEngine, minimum: int, keep: int, maximum: int
+) -> None:
+    """A setting the code accepts must never crash the tick's lookup (review Q5)."""
+    async with AsyncSession(job_engine) as session:
+        rows = await session.execute(
+            text(
+                "select * from private.calendar_claims_due("
+                "cast(:a as integer), cast(:k as integer), cast(:m as integer))"
+            ),
+            {"a": minimum, "k": keep, "m": maximum},
+        )
+        assert list(rows) == []
 
 
 @pytest.mark.parametrize(

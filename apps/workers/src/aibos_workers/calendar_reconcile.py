@@ -37,7 +37,7 @@ WHAT THE QUEUE'S TWO LOCKS REALLY GUARANTEE (read in `aibos_enqueue_v2`, the ada
   (the same key does not exclude itself); each `finish` deletes only its own claim row;
   the second's delete of an event already gone reads `False` ("gone", still audited).
   The worst overlap is one duplicate `calendar_event.removed` audit event, and only
-  between a `get_event` and a `delete_event` of the same key. A transaction-level
+  between a `read_event_state` and a `delete_event` of the same key. A transaction-level
   advisory lock would exclude them, but only by holding a transaction open during every
   calendar call, which ADR-030 decision 6 forbids, so none is used.
 
@@ -129,6 +129,10 @@ def reconcile_config(
             delete_margin=timedelta(
                 seconds=settings.calendar_reconcile_delete_margin_seconds
             ),
+            touch_tolerance=timedelta(
+                seconds=settings.calendar_reconcile_touch_tolerance_seconds
+            ),
+            max_run=timedelta(seconds=settings.calendar_reconcile_run_seconds),
         ),
     )
 
@@ -173,11 +177,13 @@ async def handle_calendar_reconcile(
                 "removed": result.removed,
                 "gone": result.gone,
                 "no_event": result.no_event,
-                "moved": result.moved,
+                "changed": result.changed,
                 "skipped_booked": result.skipped_booked,
                 "skipped_young": result.skipped_young,
                 "skipped_live": result.skipped_live,
+                "skipped_past": result.skipped_past,
                 "late": result.late,
+                "deferred": result.deferred,
                 "unreached": result.unreached,
                 "stopped": result.stopped,
             }

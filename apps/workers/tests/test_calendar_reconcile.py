@@ -11,6 +11,7 @@ import logging
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
@@ -240,6 +241,10 @@ async def _ticks(
         async def run_worker(self, handlers: Any, scope: Any, **kwargs: Any) -> None:
             if kwargs["wait"]:
                 await asyncio.wait_for(enough.wait(), 10)
+            else:
+                # A draining worker spends real time here (its queue is being run), so
+                # a tick that WAS started would land before it returns (T331 review Q2).
+                await asyncio.sleep(0.05)
 
     def create(settings: Any, *, login: str = "api") -> Any:
         assert login == "worker"
@@ -282,6 +287,74 @@ async def test_a_serving_worker_ticks_with_the_settings_and_a_draining_one_never
     }
     drained, engine = await _ticks(monkeypatch, drain=True)
     assert drained == [] and engine.disposed
+
+
+async def test_the_tick_interval_is_the_setting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With no test override the loop runs every `CALENDAR_RECONCILE_TICK_SECONDS`
+    (and billing's every `BILLING_TICK_SECONDS`): a wrong setting name would read the
+    wrong one and no other test would notice (T331 review Q2)."""
+    seen: dict[str, float] = {}
+
+    async def record(tick: Any, interval: float, *args: Any, **kwargs: Any) -> None:
+        seen[kwargs.get("what", "billing")] = interval
+
+    def create(settings: Any, *, login: str = "api") -> Any:
+        return _Engine()
+
+    monkeypatch.setattr(worker, "ProcrastinateJobQueue", _Queue)
+    monkeypatch.setattr(worker, "open_business_scope", _scope)
+    monkeypatch.setattr(db, "create_engine", create)
+    monkeypatch.setattr(db, "create_session_factory", lambda engine: object())
+    monkeypatch.setattr(worker, "tick_forever", record)
+    await worker._run(
+        _settings(calendar_reconcile_tick_seconds=47, billing_tick_seconds=91),
+        worker.Options(drain=False),
+        schema="s",
+        queue_role="q",
+        job_role="j",
+        shutdown_timeout=1,
+        handlers=worker.HANDLERS,
+        sweep_interval=100,
+    )
+    assert seen["calendar reconcile"] == 47 and seen["billing"] == 91
+
+
+def test_the_real_process_start_configures_the_reconciler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without `configure_reconcile` in `run_process` every `calendar.reconcile` job
+    fails for good and the whole task is silently off in production (T331 review Q1):
+    start the process (its serve step stubbed) and ask the job's own configuration."""
+    settings = _settings(
+        app_env="local",
+        worker_database_url=SecretStr("postgresql://w:pw@127.0.0.1:1/db"),
+        calendar_reconcile_grace_seconds=900,
+        calendar_reconcile_touch_tolerance_seconds=7,
+        calendar_reconcile_run_seconds=33,
+    )
+    directory = same_calendar_for_all(None)
+
+    async def nothing(*args: object, **kwargs: object) -> None:
+        return None
+
+    def keep(_settings: Settings, *, messaging: object = None) -> Any:
+        return SimpleNamespace(calendars=directory)
+
+    monkeypatch.setattr(worker, "load_settings", lambda: settings)
+    monkeypatch.setattr(worker, "_serve", nothing)
+    monkeypatch.setattr(worker, "configure", keep)
+    calendar_reconcile.forget()
+    try:
+        assert worker.run_process(worker.Options()) == worker.EXIT_OK
+        (config,) = calendar_reconcile._config
+        assert config.calendars is directory
+        assert config.policy.grace == timedelta(seconds=900)
+        assert config.policy.touch_tolerance == timedelta(seconds=7)
+        assert config.policy.max_run == timedelta(seconds=33)
+    finally:
+        calendar_reconcile.forget()
 
 
 async def test_a_failing_tick_is_named_and_never_ends_the_loop(
@@ -377,11 +450,13 @@ async def test_a_run_logs_one_line_with_the_business_and_counts_only(
         "removed",
         "gone",
         "no_event",
-        "moved",
+        "changed",
         "skipped_booked",
         "skipped_young",
         "skipped_live",
+        "skipped_past",
         "late",
+        "deferred",
         "unreached",
         "stopped",
     }
@@ -395,12 +470,16 @@ _EDGES: Sequence[dict[str, int]] = (
         "calendar_claims_keep_days": 16,
         "calendar_reconcile_claims_per_run": 1,
         "calendar_reconcile_delete_margin_seconds": 15,
+        "calendar_reconcile_touch_tolerance_seconds": 1,
+        "calendar_reconcile_run_seconds": 10,
     },
     {
         "calendar_reconcile_grace_seconds": 86400,
         "calendar_claims_keep_days": 365,
         "calendar_reconcile_claims_per_run": 200,
         "calendar_reconcile_delete_margin_seconds": 45,
+        "calendar_reconcile_touch_tolerance_seconds": 60,
+        "calendar_reconcile_run_seconds": 600,
     },
     {},  # the defaults
 )
@@ -425,4 +504,10 @@ def test_no_legal_set_of_settings_makes_the_policy_refuse(
     assert policy.max_claims == options.get("calendar_reconcile_claims_per_run", 20)
     assert policy.delete_margin == timedelta(
         seconds=options.get("calendar_reconcile_delete_margin_seconds", 30)
+    )
+    assert policy.touch_tolerance == timedelta(
+        seconds=options.get("calendar_reconcile_touch_tolerance_seconds", 10)
+    )
+    assert policy.max_run == timedelta(
+        seconds=options.get("calendar_reconcile_run_seconds", 60)
     )

@@ -116,6 +116,8 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "calendar_reconcile_businesses_per_tick",
         "calendar_claims_keep_days",
         "calendar_reconcile_delete_margin_seconds",
+        "calendar_reconcile_touch_tolerance_seconds",
+        "calendar_reconcile_run_seconds",
         "payments_demo",
         "billing_enforcement",
         "llm_platform_daily_cap_usd",
@@ -736,6 +738,8 @@ _RECONCILE_LIMITS = [
     ("calendar_reconcile_businesses_per_tick", 100, 1, 1000, 0, 1001),
     ("calendar_claims_keep_days", 30, 16, 365, 15, 366),
     ("calendar_reconcile_delete_margin_seconds", 30, 15, 45, 14, 46),
+    ("calendar_reconcile_touch_tolerance_seconds", 10, 1, 60, 0, 61),
+    ("calendar_reconcile_run_seconds", 60, 10, 600, 9, 601),
 ]
 
 
@@ -786,6 +790,10 @@ def test_the_reconcile_bounds_sit_inside_what_the_code_and_the_sql_accept() -> N
     assert keep_low * 86400 > grace_high
     margin_low, margin_high = edges("calendar_reconcile_delete_margin_seconds")
     assert CALENDAR_CALL_SECONDS <= margin_low and margin_high < BOOKING_SECONDS
+    tolerance_low, tolerance_high = edges("calendar_reconcile_touch_tolerance_seconds")
+    assert tolerance_low > 0 and tolerance_high < 120  # far below the grace
+    run_low, _ = edges("calendar_reconcile_run_seconds")
+    assert run_low >= CALENDAR_CALL_SECONDS  # at least one calendar call
     _, per_tick_high = edges("calendar_reconcile_businesses_per_tick")
     assert per_tick_high <= 1000
     _, per_run_high = edges("calendar_reconcile_claims_per_run")

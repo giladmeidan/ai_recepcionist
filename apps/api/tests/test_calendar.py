@@ -502,11 +502,11 @@ async def test_the_fake_deletes_an_event_and_frees_its_slot() -> None:
     fake = FakeCalendar()
     await fake.create_event(event_id=EVENT, start=START, end=END, summary="x")
     assert await fake.free_busy(START, END) != []
-    assert await fake.delete_event(EVENT) is True
+    assert await fake.delete_event(EVENT, version="1") is True
     assert await fake.get_event(EVENT) is None
     assert await fake.free_busy(START, END) == []
-    assert await fake.delete_event(EVENT) is False  # gone
-    assert await fake.delete_event(event_id_from_key("never")) is False
+    assert await fake.delete_event(EVENT, version="1") is False  # gone
+    assert await fake.delete_event(event_id_from_key("never"), version="1") is False
     assert fake.calls.count("delete_event") == 3
     await fake.create_event(
         event_id=event_id_from_key("other"), start=START, end=END, summary="y"
@@ -516,15 +516,15 @@ async def test_the_fake_deletes_an_event_and_frees_its_slot() -> None:
 async def test_the_fake_refuses_a_bad_id_and_scripts_failures() -> None:
     fake = FakeCalendar()
     with pytest.raises(CalendarError) as bad:
-        await fake.delete_event("NOT an id")
+        await fake.delete_event("NOT an id", version="1")
     assert bad.value.code is CalendarCode.BAD_REQUEST
     await fake.create_event(event_id=EVENT, start=START, end=END, summary="x")
     fake.fail("delete_event", CalendarCode.TIMEOUT)
     with pytest.raises(CalendarError) as timeout:
-        await fake.delete_event(EVENT)
+        await fake.delete_event(EVENT, version="1")
     assert timeout.value.code is CalendarCode.TIMEOUT
     assert EVENT in fake.events  # nothing was removed
-    assert await fake.delete_event(EVENT) is True
+    assert await fake.delete_event(EVENT, version="1") is True
 
 
 async def test_the_fake_can_delete_then_fail_like_a_timeout_after_the_effect() -> None:
@@ -532,7 +532,7 @@ async def test_the_fake_can_delete_then_fail_like_a_timeout_after_the_effect() -
     await fake.create_event(event_id=EVENT, start=START, end=END, summary="x")
     fake.fail("delete_event", CalendarCode.TIMEOUT, after_effect=True)
     with pytest.raises(CalendarError):
-        await fake.delete_event(EVENT)
+        await fake.delete_event(EVENT, version="1")
     assert await fake.get_event(EVENT) is None
 
 
@@ -550,6 +550,24 @@ async def test_following_calendar_takes_in_the_rows_then_deletes() -> None:
         return []
 
     following = FollowingCalendar(demo, load)
-    assert await following.delete_event(EVENT) is True
+    assert await following.delete_event(EVENT, version="1") is True
     assert rows == 1 and EVENT not in demo.events
-    assert await following.delete_event(EVENT) is False
+    assert await following.delete_event(EVENT, version="1") is False
+
+
+async def test_the_fake_reads_state_and_refuses_the_delete_of_a_changed_event() -> None:
+    fake = FakeCalendar()
+    assert await fake.read_event_state(EVENT) is None
+    await fake.create_event(event_id=EVENT, start=START, end=END, summary="x")
+    state = await fake.read_event_state(EVENT)
+    assert state is not None and state.version == "1" and not state.recurring
+    assert (state.start, state.end, state.updated) == (START, END, state.created)
+    fake.touch(EVENT, all_day=True)
+    changed = await fake.read_event_state(EVENT)
+    assert changed is not None and changed.start is None and changed.version == "2"
+    assert changed.updated != changed.created
+    with pytest.raises(CalendarError) as error:
+        await fake.delete_event(EVENT, version=state.version)  # the old version
+    assert error.value.code is CalendarCode.CHANGED
+    assert EVENT in fake.events
+    assert await fake.delete_event(EVENT, version=changed.version) is True

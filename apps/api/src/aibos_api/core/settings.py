@@ -240,6 +240,12 @@ class Settings(BaseSettings):
     # start. Every bound sits inside what `ReconcilePolicy` accepts and what
     # `private.calendar_claims_due` accepts (grace 61 to 86400, keep age above the grace
     # and at most 365 days, max 1 to 1000), so no legal set of settings crashes the job.
+    # `calendar_reconcile_touch_tolerance_seconds` is how long after an event's
+    # creation its last change (`updated`) may be and still read as untouched: Google's
+    # real gap on a fresh insert has not been observed, and if it exceeds the tolerance
+    # the job removes nothing (the safe failure; the log line's `changed` count shows
+    # it).
+    # `calendar_reconcile_run_seconds` is the time after which a run starts no new key.
     # Read by the worker; a draining worker never ticks.
     calendar_reconcile_tick_seconds: float = Field(default=300, ge=30, le=86400)
     calendar_reconcile_grace_seconds: int = Field(default=600, ge=120, le=86400)
@@ -247,6 +253,8 @@ class Settings(BaseSettings):
     calendar_reconcile_businesses_per_tick: int = Field(default=100, ge=1, le=1000)
     calendar_claims_keep_days: int = Field(default=30, ge=16, le=365)
     calendar_reconcile_delete_margin_seconds: int = Field(default=30, ge=15, le=45)
+    calendar_reconcile_touch_tolerance_seconds: int = Field(default=10, ge=1, le=60)
+    calendar_reconcile_run_seconds: int = Field(default=60, ge=10, le=600)
     # T457 (ADR-041): the demo payment gateway the worker charges on, a fake that reads
     # its outcome from the demo card (`make billing-card`). On with anything but an
     # explicit `APP_ENV=local` and the settings do not load, so the worker does not

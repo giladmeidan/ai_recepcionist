@@ -37,6 +37,7 @@ from aibos_api.modules.integrations.calendar_port import (
     CalendarError,
     CalendarEvent,
     CalendarPort,
+    EventState,
 )
 from aibos_api.modules.integrations.connections import GoogleCalendars, Scope
 from aibos_api.modules.integrations.demo_calendar import (
@@ -116,9 +117,13 @@ class FollowingCalendar:
         await self._take_in()
         return await self._calendar.get_event(event_id)
 
-    async def delete_event(self, event_id: str) -> bool:
+    async def read_event_state(self, event_id: str) -> EventState | None:
         await self._take_in()
-        return await self._calendar.delete_event(event_id)
+        return await self._calendar.read_event_state(event_id)
+
+    async def delete_event(self, event_id: str, *, version: str) -> bool:
+        await self._take_in()
+        return await self._calendar.delete_event(event_id, version=version)
 
 
 class CalendarDirectory:
