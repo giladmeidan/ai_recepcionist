@@ -24,6 +24,7 @@ from aibos_api.modules.tools.confirmation import (
 )
 
 from tests.support.yes_messages import (
+    ALMOST_HARMLESS,
     ASKED_AGAIN,
     CHATTY,
     NEVER_HARMLESS,
@@ -235,12 +236,12 @@ def test_both_take_an_ordinary_chatty_yes(judge: Any, message: str) -> None:
     assert the_guard(message) and the_judge(judge, message)
 
 
-@pytest.mark.parametrize("message", [*NO_LIST_HELD, *ASKED_AGAIN])
+@pytest.mark.parametrize("message", [*NO_LIST_HELD, *ALMOST_HARMLESS, *ASKED_AGAIN])
 def test_both_refuse_a_yes_beside_a_word_nobody_listed(
     judge: Any, message: str
 ) -> None:
     assert not the_guard(message)
-    assert not the_judge(judge, message) or message == "כן 🤔"  # the judge reads words
+    assert not the_judge(judge, message)
 
 
 def test_the_booking_row_is_read_by_the_judge_as_the_guard_reads_the_booking(

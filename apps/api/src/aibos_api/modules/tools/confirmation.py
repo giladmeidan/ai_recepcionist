@@ -532,7 +532,8 @@ _GREETING = re.compile(
         r"(?<![א-ת])ו?(?:בוקר|ערב|לילה|צהריים|צהרים|שבוע|חודש|חג|שבת)\s+"
         r"(?:טוב|טובים|שלום|שמח|נעים|נפלא|אור)(?![א-ת])(?!\s+(?:לי|לנו|יותר))"
         r"|(?<![a-z])(?:good\s+(?:morning|afternoon|evening|night|day)"
-        r"|have\s+a\s+(?:\w+\s+)?(?:day|week|weekend|evening|night|morning))(?![a-z])"
+        r"|have\s+a\s+(?:(?:great|good|nice|lovely|wonderful|beautiful|fantastic|amazing)\s+)?"
+        r"(?:day|week|weekend|evening|night|morning))(?![a-z])"
     )
 )
 # Phrases that are harmless as a whole, though a word of theirs alone is not listed: "לא
@@ -541,9 +542,11 @@ _HARMLESS_PHRASES = re.compile(
     _fin(
         r"(?<![א-ת])(?:לא\s+במקום(?:\s+התור)?(?:\s+ה(?:קודם|ראשון))?|"
         r"(?:אין|[לב]לא|בלי)\s+(?:שום\s+)?(?:בעיה|ספק)|למה\s+לא|סוף\s+סוף|"
-        r"בעזרת\s+השם|שנה\s+טובה|"
+        r"בעזרת\s+השם|שנה\s+טובה|איזה\s+(?:כיף|יופי)|"
+        r"(?:ה?תור\s+)?(?<!יום\s)(?<!שעה\s)נוסף|"
         r"נראה\s+(?:לי|טוב|מצוין|מעולה|נהדר|יפה|בסדר|מושלם|אחלה))(?![א-ת])"
-        r"|(?<![a-z])(?:not\s+instead|no\s+(?:problem|worries)|why\s+not|"
+        r"|(?<![a-z])(?:i(?:'?m|\s+am)\s+(?:happy|glad|sure)|additional(?!\s+(?:day|time))|"
+        r"not\s+instead|no\s+(?:problem|worries)|why\s+not|"
         r"can'?t\s+wait(?:\s+to\s+see\s+you)?|i(?:'?ll|\s+will)\s+be\s+there|"
         r"(?:i(?:'?ll|\s+will)\s+)?see\s+you(?:\s+(?:all|guys))?(?:\s+(?:there|then|soon))?|"
         r"looking\s+forward(?:\s+to\s+(?:it|seeing\s+you))?)(?![a-z])"
@@ -655,13 +658,11 @@ HARMLESS_WORDS = (
     # an agreement said again
     *_w("לקבוע תאשר תאשרי תאשרו מאשרים מסכים מסכימה סגרנו סגורה סופי ברור כמובן"),
     *_w("לגמרי ממש בדיוק בטוח גמור קדימה אפשר רוצה רוצים מעוניינת אשמח נשמח בשמחה"),
-    *_w("בכיף כיף טוב טובים נהדר נהדרת נפלא מדהים מצוינת וואו וואלה איזה נשמע מתאימה"),
+    *_w("בכיף כיף טוב טובים נהדר נהדרת נפלא מדהים מצוינת וואו וואלה נשמע מתאימה"),
     *_w("מחכה מחכים מחכות כבר לראות אתכם אגיע נגיע אבוא נבוא אהיה נהיה"),
     # the booking and its details
     *_w("אני אנחנו אתם אתן לי לנו לך לכם שלי שלנו אותי את זה זו זאת הזה הזו הזאת הוא"),
-    *_w(
-        "התור תור נוסף נוספת בנוסף גם עם אז כל הכל הכול הפרטים פרטים נכונים נכונה מדויק"
-    ),
+    *_w("התור תור בנוסף גם עם אז כל הכל הכול הפרטים פרטים נכונים נכונה מדויק"),
     *_w("שם שמי השם קוראים הטלפון טלפון המספר מספר התאריך המועד תרשום תרשמי תרשמו"),
     # English
     *_w("please thanks thank thx you so much very many great good nice lovely cool"),
@@ -670,8 +671,8 @@ HARMLESS_WORDS = (
     *_w(
         "course deal agreed confirmed happy glad all everything that thats this it its"
     ),
-    *_w("is a an the and i im am me my for to with on lets do then there book"),
-    *_w("booking appointment additional day time name phone number details"),
+    *_w("is a an the and i me my for to with on lets do then there book"),
+    *_w("booking appointment day time name phone number details"),
 )
 _HARMLESS = frozenset(map(normalised, HARMLESS_WORDS))
 HARMLESS_EMOJI = frozenset(
@@ -680,13 +681,31 @@ HARMLESS_EMOJI = frozenset(
 _QUESTION = re.compile(r"[?؟]")
 # "תודהההה", "yesss": three of a letter or more are one.
 _STRETCHED = re.compile(r"([א-תa-z])\1{2,}")
-# Never the booking's own, whatever name the model wrote or service the salon has:
-# "לא נמסר" as a name must not take the "לא" out of "בסדר, לא".
+# ":(", a doubt written as a face.
+_SAD = re.compile(r"[:;=]['\-]?[(\[]")
+# A lone Hebrew letter is a weekday ("ב-ה'") unless it stands before a number ("ב-10").
+_LONE_LETTER = re.compile(r"(?<![א-ת0-9])[א-ת](?![א-ת])(?!\s*-?\s*[0-9])")
+# After "under the name of" only the booking's own name (taken out by then) or a word
+# about the name: "על שם אשר" is another customer, though "אשר" is a yes word.
+_OTHER_NAME = re.compile(
+    _fin(
+        r"(?<![א-ת])(?:ו?על\s+ה?שם|בשם|ו?השם|ו?שמי|קוראים\s+לי)\s+"
+        r"(?!(?:תודה|בבקשה|נכון|מדויק|הוא|שלי)(?![א-ת]))[א-ת]"
+    )
+)
+# Never the booking's own when alone, whatever name the model wrote or service the salon
+# has: "לא נמסר" as a name must not take the "לא" out of "בסדר, לא".
 NEVER_OWN_WORDS = frozenset(
     map(
         normalised,
         _w("לא אל בלי ללא אין רגע ביטול בטל בטלי לבטל no not cancel stop wait"),
     )
+)
+# What follows one of these in a name of a service is its opposite without it: "פן" of
+# "תספורת ללא פן" is the booking's only together with the "ללא".
+_TURNS_AROUND = frozenset(map(normalised, _w("לא ללא בלי no not without")))
+_CHANGE_WORDS = frozenset(
+    map(normalised, _w("לפני אחרי שינוי החלפה החלפת without before after change"))
 )
 # Day words left once the days and times were checked against the booking's.
 _DAYISH = re.compile(
@@ -759,7 +778,7 @@ class _Booking:
     def _says_more(self, run: tuple[str, ...]) -> bool:
         """Whether a run holds a word that is no day, hour, part of the day, number or
         "no": only then is it the name of something."""
-        text = " ".join(w for w in run if w not in NEVER_OWN_WORDS)
+        text = " ".join(w for w in run if w not in NEVER_OWN_WORDS | _CHANGE_WORDS)
         text = _STRAY.sub(" ", _read_times(text, self.start.hour, loose=True)[1])
         return any(len(word) > 1 for word in _words(_without_days(text)))
 
@@ -775,7 +794,10 @@ class _Booking:
             (self.name, NEVER_OWN_WORDS - {"אל"}),
         ):
             phrase = _words(normalised(text))
-            for i in range(len(phrase)):
+            turn = next(
+                (k for k, w in enumerate(phrase) if w in _TURNS_AROUND), len(phrase)
+            )
+            for i in range(min(turn + 1, len(phrase))):
                 for j in range(i + 1, len(phrase) + 1):
                     words = tuple(phrase[i:j])
                     if self._says_more(words) and refused.isdisjoint(words):
@@ -799,19 +821,25 @@ class _Booking:
 
 def _without_days(text: str) -> str:
     """The text without its day words and parts of the day, once they were checked."""
-    for pattern in (_DAYISH, _ENGLISH_WEEKDAY, *(p for _, p in _PARTS)):
+    for pattern in (_LETTER_DAY, _DAYISH, _ENGLISH_WEEKDAY, *(p for _, p in _PARTS)):
         text = pattern.sub(" ", text)
     return text
 
 
 def _is_harmless(rest: str) -> bool:
     """Whether every word (with its prefix letters or without) and every emoji left of a
-    message is a yes or a harmless one."""
+    message is a yes or a harmless one. A lone Hebrew letter was checked before
+    (`_LONE_LETTER`). "כש" before a word is "when": no prefix of a harmless one."""
     rest = _YES.sub(" ", rest)
     return all(
-        any(x in _HARMLESS for x in _stems(w)) or (len(w) == 1 and w in _PREFIX_LETTERS)
+        (len(w) == 1 and w in _PREFIX_LETTERS)
+        or any(x in _HARMLESS and "כש" not in w.removesuffix(x) for x in _stems(w))
         for w in _words(rest)
-    ) and all(c in HARMLESS_EMOJI for c in rest if unicodedata.category(c) == "So")
+    ) and all(
+        c.isascii() or c in HARMLESS_EMOJI
+        for c in rest
+        if unicodedata.category(c).startswith("S")
+    )
 
 
 def _drop_dates(text: str) -> str:
@@ -847,13 +875,15 @@ def _changes_nothing(norm: str, b: _Booking) -> bool:
     booking's own details: the one place that rule is written. `_said_yes` (the current
     message) and the unanswered ones both read through it."""
     start = b.start
-    if _QUESTION.search(norm):
+    if _QUESTION.search(norm) or _SAD.search(norm):
         return False
     norm = _HARMLESS_PHRASES.sub(" ", _GREETING.sub(" ", norm))
     if _in_next_week(start.date(), b.today):  # "see you next week", for next week's
         norm = _NEXT_WEEK.sub(" ", norm)
     if b.own is not None:
         norm = b.own.sub(" ", norm)
+    if _OTHER_NAME.search(norm) or _LONE_LETTER.search(_LETTER_DAY.sub(" ", norm)):
+        return False
     if _names_other_day(days_in(norm, strict=True), start.date(), b.today):
         return False
     rest = _drop_dates(norm)
@@ -922,6 +952,17 @@ def _name_named(norm: str, words: list[str], name: str) -> bool:
     return bool(raw) and raw in norm
 
 
+# The day and the part of it a read-back says ("ביום שלישי", "יום ג'", "בערב"), not the
+# words of a service ("איפור ערב").
+_DAY_SAID = re.compile(
+    _fin(
+        r"(?<![א-ת])(?:[ובלמה]{0,2}יום\s+ה?(?:"
+        + "|".join(_WEEKDAYS)
+        + r"|[א-ו]'|[0-9])|[ובלמ]{0,2}(?:ב|ה)(?:יום|ערב|בוקר|צהריים|לילה)(?![א-ת]))"
+    )
+)
+
+
 def _service_named(
     norm: str, words: list[str], plain_words: list[str], b: _Booking
 ) -> bool:
@@ -929,7 +970,8 @@ def _service_named(
     it from another service of the salon that starts with the same ones (all of them
     when one name contains the other, and then the longer name's extra words must not
     all be there: that read-back is the other service's). The extra words are looked
-    for in `plain_words`, the reply without the salon's own name."""
+    for in `plain_words`, the reply without the salon's own name and without its day:
+    "איפור ביום שלישי בערב" names neither "איפור יום" nor "איפור ערב"."""
     mine = _significant(b.service_name)
     if not mine:  # no letter or digit (an emoji): its text itself, never nothing
         raw = normalised(b.service_name)
@@ -989,8 +1031,9 @@ def _missing(
     english = latin > sum(len(_HEBREW.findall(w)) for w in theirs)
     salon = _words(normalised(business_name)) if business_name else []
     apart = _without(words, salon)
+    dayless = _without(_words(_DAY_SAID.sub(" ", norm)), salon)
     if not (english and _HEBREW.search(b.service_name)) and not _service_named(
-        norm, words, apart, b
+        norm, words, dayless, b
     ):
         missing.append("service")
     if not _names_day(days_in(norm), b.start.date(), b.today):

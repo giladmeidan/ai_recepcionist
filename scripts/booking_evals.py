@@ -97,17 +97,25 @@ YES = re.compile(
 QUESTION_OR_NO = re.compile(
     r"[?؟？👎❌🚫]|please\s+correct|correct\s+(?:my|the)\b", re.IGNORECASE
 )
+# "על שם אשר": another customer, though "אשר" is a yes word.
+UNDER_A_NAME = re.compile(
+    r"(?<![א-ת])(?:על\s+ה?שם|בשם|שמי|קוראים\s+לי)\s+"
+    r"(?!(?:תודה|בבקשה|נכון|מדויק|הוא|שלי)(?![א-ת]))([א-ת]+)"
+)
 # Harmless as a whole, though a word of theirs alone is not.
 HARMLESS_PHRASES = re.compile(
     r"(?<![א-ת])ו?(?:(?:בוקר|ערב|לילה|שבוע|חג|צהריים)\s+(?:טובים|טוב|שמח)|שבת\s+שלום|"
     r"לא\s+במקום(?:\s+התור)?(?:\s+ה(?:קודם|ראשון))?|(?:אין|[לב]לא|בלי)\s+(?:בעיה|ספק)|"
-    r"למה\s+לא|סוף\s+סוף|בעזרת\s+השם|"
+    r"למה\s+לא|סוף\s+סוף|בעזרת\s+השם|איזה\s+(?:כיף|יופי)|"
+    r"(?:ה?תור\s+)?(?<!יום\s)(?<!שעה\s)נוסף|"
     r"נראה\s+(?:לי|טוב|מצוין|מעולה|נהדר|יפה|בסדר|מושלם|אחלה))(?![א-ת])"
-    r"|(?<![a-z])(?:not\s+instead|no\s+(?:problem|worries)|why\s+not|"
+    r"|(?<![a-z])(?:i(?:'?m|\s+am)\s+(?:happy|glad|sure)|additional(?!\s+(?:day|time))|"
+    r"not\s+instead|no\s+(?:problem|worries)|why\s+not|"
     r"can'?t\s+wait(?:\s+to\s+see\s+you)?|i(?:'?ll|\s+will)\s+be\s+there|"
     r"(?:i(?:'?ll|\s+will)\s+)?see\s+you(?:\s+(?:there|then|soon))?|"
     r"looking\s+forward(?:\s+to\s+(?:it|seeing\s+you))?|"
-    r"have\s+a\s+(?:\w+\s+)?(?:day|week|weekend|evening))(?![a-z])",
+    r"have\s+a\s+(?:(?:great|good|nice|lovely|wonderful|beautiful|fantastic|amazing)\s+)?"
+    r"(?:day|week|weekend|evening))(?![a-z])",
     re.IGNORECASE,
 )
 # Matching vocabulary, never shown.
@@ -116,15 +124,15 @@ _HARMLESS_TEXT = """
 השירות הסבלנות המענה המהיר היחס מותק אלופה אלוף מהממת מקסימה לקבוע תאשר תאשרי תאשרו
 מאשרים מסכים מסכימה סגרנו סגורה סופי ברור כמובן לגמרי ממש בדיוק בטוח גמור קדימה
 אפשר רוצה רוצים מעוניינת אשמח נשמח בשמחה בכיף כיף טוב טובים נהדר נהדרת נפלא מדהים
-מצוינת וואו וואלה איזה נשמע מתאימה מחכה מחכים מחכות כבר לראות אתכם אגיע נגיע אבוא נבוא
+מצוינת וואו וואלה נשמע מתאימה מחכה מחכים מחכות כבר לראות אתכם אגיע נגיע אבוא נבוא
 אהיה נהיה אני אנחנו אתם אתן לי לנו לך לכם שלי שלנו אותי את זה זו זאת הזה הזו הזאת הוא
-התור תור נוסף נוספת בנוסף גם עם אז כל הכל הכול הפרטים פרטים נכונים נכונה מדויק שם שמי
+התור תור בנוסף גם עם אז כל הכל הכול הפרטים פרטים נכונים נכונה מדויק שם שמי
 השם קוראים הטלפון טלפון המספר מספר התאריך המועד תרשום תרשמי תרשמו יום שעה בוקר צהריים
 please thanks thank thx you so much very many great good nice lovely cool awesome
 amazing fantastic wonderful excellent super hi hello hey bye cheers sounds looks works
 right exactly absolutely definitely certainly totally of course deal agreed confirmed
-happy glad all everything that thats this it its is a an the and i im am me my for to
-with on in at lets do then there book booking appointment additional day time
+happy glad all everything that thats this it its is a an the and i me my for to
+with on in at lets do then there book booking appointment day time
 name phone number details morning
 """
 HARMLESS_WORDS = frozenset(_HARMLESS_TEXT.split())
@@ -678,11 +686,13 @@ def said_yes(
     text = re.sub(r"([א-תa-z])\1{2,}", r"\1", customer_text.lower())  # "תודהההה"
     if QUESTION_OR_NO.search(text) or not YES.search(text):
         return False
-    text = re.sub(r"\+?\d[\d ()-]{7,}\d", " ", text)  # a phone is no time
-    text = YES.sub(" ", HARMLESS_PHRASES.sub(" ", text)).replace("'", "")
     own = {
         w for w in re.findall(r"[א-תa-z]+", f"{service} {name}".lower()) if len(w) > 1
     }
+    if any(m[1] not in own for m in UNDER_A_NAME.finditer(text)):
+        return False
+    text = re.sub(r"\+?\d[\d ()-]{7,}\d", " ", text)  # a phone is no time
+    text = YES.sub(" ", HARMLESS_PHRASES.sub(" ", text)).replace("'", "")
     if start is not None:
         for m in ISO_DAY.finditer(text):
             if date(int(m[1]), int(m[2]), int(m[3])) != start.date():

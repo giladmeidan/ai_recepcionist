@@ -55,7 +55,36 @@ NO_LIST_HELD = [
     "כן, עוד שעה",
     "כן, כבר יש לי תור",
     "yes i already booked",
+    "כן, לא 👍",
+]
+
+# Every word but one reads as harmless; the second re-check's finds (2026-12-20).
+ALMOST_HARMLESS = [
+    "אוקיי, באיזה שעה",
+    "בסדר, איזה יום",
+    "כן, תרשמי על שם אשר",
+    "כן, על שם שלום",
+    "כן, קוראים לי אשר",
+    "yes, lets have a different day",
+    "yes, have a wednesday evening",
+    "אשמח לאשר כשאגיע",
+    "כן, יום נוסף",
+    "כן, עם שעה נוספת",
+    "yes, additional day",
+    "yeah i'm good thanks",
+]
+
+# What the guard refuses and the judge, which reads words and whole numbers, does not.
+GUARD_ONLY = [
+    "כן, ב-ה'",
+    "כן, ב-ה׳",
+    "כן, ו'",
+    "כן, ב'",
+    "כן, ה",
+    "כן, ב-ה' ב-10:00",
+    "כן :(",
     "כן 🤔",
+    "כן 🙂‍↔️",
 ]
 
 # Ordinary chatty yeses: they book at once.
@@ -87,6 +116,15 @@ CHATTY = [
     "כן, אני רוצה",
     "כן, תרשמי אותי",
     "yes, see you there",
+    "כן, יום ג' ב-10:00",
+    "כן, ב-1.6 ב-10:00",
+    "כן, ל-10",
+    "כן, איזה כיף",
+    "כן, תור נוסף",
+    "yes, have a great day",
+    "yes i'm happy with that",
+    "כן, על שם דנה תודה",
+    "כן, השם נכון",
 ]
 
 # A yes with a request or a story beside it: it costs one more read-back, on purpose.

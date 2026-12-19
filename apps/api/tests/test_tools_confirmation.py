@@ -45,8 +45,10 @@ from tests.support.booking_world import (
     document,
 )
 from tests.support.yes_messages import (
+    ALMOST_HARMLESS,
     ASKED_AGAIN,
     CHATTY,
+    GUARD_ONLY,
     NEVER_HARMLESS,
     NO_LIST_HELD,
 )
@@ -974,9 +976,42 @@ def test_a_yes_beside_any_of_them_books_nothing(word: str) -> None:
     assert not plain(f"yes {word}")
 
 
-@pytest.mark.parametrize("message", NO_LIST_HELD)
+@pytest.mark.parametrize("message", [*NO_LIST_HELD, *ALMOST_HARMLESS, *GUARD_ONLY])
 def test_a_yes_beside_a_word_nobody_listed_is_no_yes(message: str) -> None:
     assert not plain(message)
+
+
+@pytest.mark.parametrize(
+    ("service", "change"),
+    [
+        ("תספורת ללא פן", "כן, עם פן"),
+        ("צבע בלי אמוניה", "כן, עם אמוניה"),
+        ("Haircut without blowdry", "yes with blowdry"),
+        ("תספורת לפני אירוע", "כן, לפני"),
+        ("שינוי צבע", "כן, שינוי"),
+    ],
+)
+def test_a_word_of_the_own_service_that_turns_it_around_is_no_yes(
+    service: str, change: str
+) -> None:
+    """The second re-check: "פן" of "תספורת ללא פן" is the booking's only with "ללא"."""
+    assert not said_yes(change, START, TODAY, service_name=service)
+    assert said_yes(f"כן, {service}", START, TODAY, service_name=service)
+
+
+@pytest.mark.parametrize("other", ["איפור יום", "איפור ערב"])
+def test_the_day_of_a_read_back_is_not_the_longer_service(other: str) -> None:
+    """ "איפור ביום שלישי בערב" names no "איפור יום": it was refused every time, so a
+    plain "כן" never booked."""
+    short = SERVICE.model_copy(update={"name": "איפור"})
+    evening = at(TUESDAY, 18)
+    reply = "לאשר איפור, ביום שלישי 1.6 בשעה 18:00 בערב, על שם דנה, 050-123-4567?"
+    for said in (reply, reply.replace("ביום שלישי", "יום שלישי")):
+        assert missing(said, service=short, start=evening, other_services=[other]) == []
+    longer = reply.replace("איפור,", f"{other},")
+    assert missing(longer, service=short, start=evening, other_services=[other]) == [
+        "service"
+    ]
 
 
 @pytest.mark.parametrize("message", CHATTY)
