@@ -41,8 +41,7 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 ## Next
 
 1. The owner's live demo (T313 criterion 14, guide `docs/runbooks/demo-phase-3.md`), then the verdict, the retro and the phase close
-   (criterion 15, `phase-demo`), then `plan-phase` 4. Record what Meta did (BEFORE_PILOT, T318).
-   Pre-pilot sessions T043 (#179), T330 (takes the double "לאשר?") and T331 waited for #177: one merge at a time.
+   (criterion 15, `phase-demo`), then `plan-phase` 4. Then T043 (#179), T330, T331, one merge at a time.
 2. Setup Agent v2: T236 (partial hours, checks 11–12, full track), then V5/V6 as the owner decides.
 3. Before the first real salon: T322 (WhatsApp cost), then T232 (a salon's own number, 360dialog: the owner's yes).
 4. Billing, only on the owner's word: `enforce` (its own row and yes), a real gateway (paid account: the owner's yes).
