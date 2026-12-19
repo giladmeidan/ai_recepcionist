@@ -112,12 +112,34 @@ HINTS: Mapping[str, str] = {
         "That time is no longer free. Offer the other times in this result, or call "
         "check_availability again. Do not say it is booked."
     ),
+    # T301 and T330 (ADR-030 decision 15): code decides that the customer agreed to this
+    # booking. Each hint says nothing was booked, not to call again in this message, and
+    # what to write next, so a refusal costs one message and not a turn's last calls.
     "not_confirmed": (
-        "Nothing was booked: the customer has not confirmed this time yet. Do not "
-        "call create_booking again in this message. Write all five in one message, "
-        "the service, the day, the time as digits (for example 10:00), their name and "
-        "their phone, ask for a yes with a yes and a no as the choices, and call it "
-        "only after their next message says yes."
+        "Nothing was booked: your previous message did not read this booking back, so "
+        "the customer has not agreed to it yet. Do not call create_booking again in "
+        "this message. Write one message that reads back the service, the day, the "
+        "time as digits (for example 10:00), their name and their phone if they typed "
+        "it, ask for a yes with a yes and a no as the choices, and call "
+        "create_booking only after their next message says yes."
+    ),
+    "read_back_incomplete": (
+        "Nothing was booked: your previous message left out part of the booking (the "
+        "parts are listed in `missing`), so the customer has not agreed to all of it. "
+        "Do not call create_booking again in this message. Write one message that "
+        "reads back all of it, the service, the day, the time as digits (for example "
+        "10:00), their name and their phone if they typed it, ask for a yes with a "
+        "yes and a no as the choices, and call create_booking only after their next "
+        "message says yes."
+    ),
+    "not_a_yes": (
+        "Nothing was booked: the customer's last message is not a plain yes to what "
+        "you read back (it may be a question, a change, a no or a doubt). Do not call "
+        "create_booking again in this message. First answer what they actually said. "
+        "If they changed something, read the whole booking back again with the "
+        "change; if they asked something, answer it and ask whether to go ahead. Ask "
+        "for a yes with a yes and a no as the choices, and call create_booking only "
+        "after a message that says yes."
     ),
     # T324 (ADR-037 decision 5).
     "existing_booking": (

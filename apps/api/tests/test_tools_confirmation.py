@@ -1,17 +1,45 @@
-"""The confirmation guard of `create_booking` (T301, ADR-030): her previous reply must
-read the time back. The time matching alone, and where the reply comes from; the refusal
-itself is in `test_tools_booking.py` and the whole path through a real turn in
-`tests/integration/test_receptionist_booking.py`."""
+"""The confirmation guard of `create_booking` (T301, T330, ADR-030 decision 15): her
+previous reply must read the whole booking back and the customer's message must be a
+yes. The matching alone (the time in digits and in words, the day, the service, the
+name, the phone, the yes), the order of the three codes, and where the reply comes
+from; the refusal in a plan is in `test_tools_booking.py` and the whole path through a
+real turn in `tests/integration/test_receptionist_booking.py`."""
 
+import importlib
+import json
+import re
 import uuid
+from datetime import date
+from pathlib import Path
 from typing import Any
 
 import pytest
 from aibos_api.modules.receptionist.conversations import EventRow
 from aibos_api.modules.receptionist.loop import previous_reply_text
-from aibos_api.modules.tools.confirmation import read_back_names, times_named
+from aibos_api.modules.tools import HINTS, ToolContext
+from aibos_api.modules.tools.confirmation import (
+    YES_EMOJI,
+    YES_WORDS,
+    missing_parts,
+    named_times,
+    normalised,
+    read_back_names,
+    require_read_back,
+    said_yes,
+    time_words,
+    times_named,
+)
+from aibos_api.modules.tools.contracts import CreateBookingInput, ToolRefusal
 
-from tests.support.booking_world import TUESDAY, at
+from tests.support.booking_world import (
+    HAIRCUT,
+    MONDAY_MORNING,
+    TUESDAY,
+    at,
+    document,
+)
+
+ROOT = Path(__file__).resolve().parents[3]
 
 
 @pytest.mark.parametrize(
@@ -89,3 +117,390 @@ def test_a_failed_turn_has_no_reply_and_the_one_before_it_stays() -> None:
         row(3, "customer_message", {"text": "כן"}),
     ]
     assert previous_reply_text(rows, 3) == "ב-10:00?"
+
+
+# --- time words (T330) ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "hour", "expected"),
+    [
+        ("בעשר", 10, {(10, 0)}),
+        ("עשר וחצי", 10, {(10, 30)}),
+        ("בעשר וחצי", 10, {(10, 30)}),  # 10:30 and never also 10:00
+        ("עשר", 10, set()),  # a number word alone is no time
+        ("ארבע תספורות", 16, set()),  # a count
+        ("ברבע לאחת", 12, {(12, 45)}),
+        ("ברבע לאחת", 0, {(0, 45)}),
+        ("עשרה לארבע", 16, {(15, 50)}),
+        ("בארבע", 16, {(16, 0)}),  # the half of the day is the start's
+        ("בארבע", 4, {(4, 0)}),
+        ("בשש ורבע", 18, {(18, 15)}),
+        ("בשתים עשרה", 12, {(12, 0)}),
+        ("באחת עשרה", 11, {(11, 0)}),
+        ("בשעה 10", 10, {(10, 0)}),
+        ("ב-10", 10, {(10, 0)}),
+        ("ב10", 10, {(10, 0)}),
+        ("ב-17", 10, {(17, 0)}),  # 17 is 17:00 whatever the start
+        ("ב-10 וחצי", 10, {(10, 30)}),
+        ("עשר בבוקר", 10, {(10, 0)}),
+        ("10 בערב", 22, {(22, 0)}),
+        ("שעה אחת", 13, set()),  # a duration
+        ("בשעה אחת", 13, {(13, 0)}),
+        ("ב-10 בדצמבר", 10, set()),  # a date, not 10:00
+        ("ב-8.12", 8, set()),
+        ("ב-10/12", 10, set()),
+        ("ב-120 ₪", 10, set()),
+        ("ב-10 דקות", 10, set()),
+        ("050-1234567", 10, set()),
+        ("", 10, set()),
+    ],
+)
+def test_time_words_read_a_word_time_in_the_starts_half_of_the_day(
+    text: str, hour: int, expected: set[tuple[int, int]]
+) -> None:
+    assert time_words(text, hour) == frozenset(expected)
+
+
+def test_named_times_are_the_digits_and_the_words_together() -> None:
+    assert named_times("ב-10:00, או בארבע וחצי", 16) == {(10, 0), (16, 30)}
+    # T301's digit reader is unchanged: words are not its business (ADR-037 decision 5).
+    assert times_named("בעשר, ב-10 וחצי") == frozenset()
+
+
+# --- what a read-back has to hold ----------------------------------------------------
+
+SERVICE = document().services[0]  # "תספורת אישה"
+FULL = "לאשר: תספורת אישה, ביום שלישי 1.6 בשעה 10:00, על שם דנה, 050-123-4567?"
+TODAY = date(2027, 5, 31)  # Monday: the clock of MONDAY_MORNING in the salon's zone
+
+
+def missing(reply: str, **more: Any) -> list[str]:
+    given: dict[str, Any] = {
+        "service": SERVICE,
+        "name": "דנה",
+        "phone": "050-1234567",
+        "start": at(TUESDAY, 10),
+        "today": TODAY,
+    }
+    return missing_parts(reply, **{**given, **more})
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        (FULL, []),
+        # each part missing alone: exactly that part is listed
+        (FULL.replace("תספורת אישה, ", ""), ["service"]),
+        (FULL.replace("ביום שלישי 1.6 ", ""), ["day"]),
+        (FULL.replace("על שם דנה, ", ""), ["name"]),
+        (FULL.replace("050-123-4567", ""), ["phone"]),
+        # the first two words of the service both count
+        (FULL.replace("תספורת אישה", "תספורת"), ["service"]),
+        (FULL.replace("תספורת אישה", "תספורת גבר"), ["service"]),
+        # prefixes before the service, the name, the day
+        (FULL.replace("תספורת אישה", "לתספורת האישה"), []),
+        (FULL.replace("על שם דנה", "ל" + "דנה"), []),
+        # the day: a date, an ISO date, a weekday, "tomorrow" against today's clock
+        (FULL.replace("שלישי 1.6", "שלישי"), []),
+        (FULL.replace("ביום שלישי 1.6", "1/6"), []),
+        (FULL.replace("ביום שלישי 1.6", "2027-06-01"), []),
+        (FULL.replace("ביום שלישי 1.6", "מחר"), []),
+        (FULL.replace("ביום שלישי 1.6", "היום"), ["day"]),  # today is Monday
+        (FULL.replace("ביום שלישי 1.6", "ביום רביעי"), ["day"]),
+        (FULL.replace("1.6", "2.6"), ["day"]),  # the weekday matches, the date does not
+        (FULL.replace("ביום שלישי 1.6", "1 ביוני"), []),
+        (FULL.replace("ביום שלישי 1.6", "1 בדצמבר"), ["day"]),
+        (FULL.replace("ביום שלישי 1.6", "יום ג'"), []),
+        # the phone: separators and the country code do not matter, its last 7 digits do
+        (FULL.replace("050-123-4567", "+972 50-1234567"), []),
+        (FULL.replace("050-123-4567", "0501234567"), []),
+        (FULL.replace("050-123-4567", "050-123-45"), ["phone"]),
+        (FULL.replace("050-123-4567", "050-***-4567"), ["phone"]),
+        # all four at once, in the fixed order
+        ("תור ב-10:00?", ["service", "day", "name", "phone"]),
+        ("", ["service", "day", "name", "phone"]),
+    ],
+)
+def test_each_missing_part_is_listed_alone_in_a_fixed_order(
+    reply: str, expected: list[str]
+) -> None:
+    assert missing(reply) == expected
+
+
+def test_a_weekday_word_that_is_a_number_is_not_a_day() -> None:
+    monday = at(date(2027, 5, 31), 10)
+    reply = "תספורת אישה, דנה, 050-1234567, 10:00: יש שני תורים פנויים"
+    assert missing(reply, start=monday) == ["day"]  # "שני תורים" is not Monday
+    assert missing(reply.replace("יש שני תורים פנויים", "ביום שני"), start=monday) == []
+    assert missing(
+        reply.replace("יש שני תורים פנויים", "לשני אנשים"), start=monday
+    ) == ["day"]
+
+
+def test_an_english_read_back_is_not_checked_for_a_hebrew_service() -> None:
+    reply = "Haircut on Tuesday 1.6 at 10:00, Dana, 050-123-4567?"
+    assert missing(reply, name="Dana") == []
+    assert missing(reply.replace("Tuesday 1.6", "Wednesday"), name="Dana") == ["day"]
+
+
+def test_the_salons_own_name_is_not_the_customers() -> None:
+    reply = "לאשר תספורת אישה במספרת דנה ביום שלישי 1.6 ב-10:00, 050-1234567?"
+    assert missing(reply) == []  # the name "דנה" is in "מספרת דנה"
+    assert missing(reply, business_name="מספרת דנה") == ["name"]
+    assert missing(reply + " דנה", business_name="מספרת דנה") == []
+
+
+def test_an_empty_token_never_matches() -> None:
+    # A name or a service that is nothing after normalising is never "read back".
+    assert "name" in missing(FULL, name="'")
+    assert "name" in missing(FULL, name="   ")
+    assert "phone" in missing(FULL, phone="")
+    assert "phone" in missing("050-1234567", phone="---")
+    assert "service" in missing(FULL, service=SERVICE.model_copy(update={"name": "!"}))
+
+
+def test_a_verified_phone_need_not_be_read_back_and_a_typed_one_must() -> None:
+    no_phone = FULL.replace("050-123-4567", "")
+    assert missing(no_phone, phone=None) == []
+    assert missing(no_phone) == ["phone"]
+
+
+def test_the_text_is_read_in_its_normal_form() -> None:
+    # niqqud, final letters, direction marks, a zero-width space inside a word
+    assert normalised("תְּספּוֹרֶת") == "תספורת"
+    assert normalised("דן\u200f") == normalised("דן")
+    assert normalised("כ\u200bן") == "כנ"
+    assert missing(FULL.replace("דנה", "דָּנָה")) == []
+    assert said_yes("👍\U0001f3fd", at(TUESDAY, 10), TODAY)
+
+
+# --- the yes -------------------------------------------------------------------------
+
+START = at(TUESDAY, 10)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "כן",
+        "בטח",
+        "סגור",
+        "יאללה",
+        "סבבה",
+        "אוקיי",
+        "בסדר",
+        "מעולה",
+        "יופי",
+        "אישור",
+        "מאשרת",
+        "👍",
+        "👍🏽",
+        "✅",
+        "👌",
+        "Yes, please book it",
+        "ok",
+        "go ahead",
+        "כן, לקבוע",  # a tap's label
+        "כן, תקבעי את התור",
+        "כן, בבקשה תקבעו לי.",
+        "כן, בבקשה",
+        "כן, ביום שלישי ב-10:00",  # its own day and time again are fine
+        "כן, בעשר",
+        "כן, 1.6",
+        "כן, מחר",
+    ],
+)
+def test_a_yes_passes(message: str) -> None:
+    assert said_yes(message, START, TODAY)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "",
+        "   ",
+        "לא, רגע",
+        "כן אבל ב-11:00",
+        "רגע, בעצם ביום רביעי",
+        "כמה זה עולה?",
+        "אולי",
+        "כן?",
+        "כן, אבל אפשר לשנות לשעה אחרת",
+        "כן, ביום רביעי",  # another day
+        "כן, ב-10 בדצמבר",  # another date
+        "כן, ב-11",  # another hour
+        "כן, בעשר וחצי",  # another time
+        "כן, ביום שני",
+        "yes but wait",
+        "no, I don't want it",
+        "yes, maybe instead at 11:00",
+        "לא כן",
+        "ולא",
+        "תודה",
+        "מה השעה?",
+        "תקבעי",  # not a word of the list
+    ],
+)
+def test_anything_but_a_plain_yes_is_not_a_yes(message: str) -> None:
+    assert not said_yes(message, START, TODAY)
+
+
+def test_a_word_inside_another_word_is_no_yes_and_no_no() -> None:
+    assert not said_yes("כנסת", START, TODAY)  # "כן" inside a word
+    assert not said_yes("okapi", START, TODAY)
+    assert said_yes("כן, אולם", START, TODAY)  # "אולם" is no "אולי"
+    assert said_yes("כן, לאה", START, TODAY)  # "לאה" is no "לא"
+    assert said_yes("yes, nobody", START, TODAY)  # "no" inside "nobody"
+
+
+# --- the entry point: the three codes and their order --------------------------------
+
+
+def ask(previous: str | None, *texts: str, **more: Any) -> ToolRefusal | None:
+    context = ToolContext(
+        business_id=uuid.UUID(int=2),
+        conversation_id=uuid.UUID(int=1),
+        turn=2,
+        customer_texts=texts,
+        permissions=frozenset(),
+        document=document(),
+        now=MONDAY_MORNING,
+        previous_reply=previous,
+        **more,
+    )
+    given = CreateBookingInput.model_validate(
+        {
+            "service_id": str(HAIRCUT),
+            "start": START.isoformat(),
+            "name": "דנה",
+            "phone": "050-1234567",
+        }
+    )
+    try:
+        require_read_back(context, given, SERVICE, START.tzinfo)  # type: ignore[arg-type]
+    except ToolRefusal as refusal:
+        return refusal
+    return None
+
+
+def code_of(previous: str | None, *texts: str, **more: Any) -> str | None:
+    refusal = ask(previous, *texts, **more)
+    return None if refusal is None else refusal.code
+
+
+def test_a_full_read_back_and_a_yes_book() -> None:
+    assert code_of(FULL, "קוראים לי דנה", "כן, תקבעי") is None
+
+
+def test_no_read_back_or_no_time_is_not_confirmed_whatever_the_customer_says() -> None:
+    assert code_of(None, "כן") == "not_confirmed"
+    assert code_of("", "כן") == "not_confirmed"
+    assert code_of("יש מקום ב-11:00, תרצי?", "כן") == "not_confirmed"
+    assert code_of(None, "לא") == "not_confirmed"  # not_confirmed comes first
+    assert code_of(None) == "not_confirmed"
+
+
+def test_a_message_that_is_not_a_yes_is_answered_before_a_missing_part() -> None:
+    assert code_of(FULL, "לא, רגע") == "not_a_yes"
+    assert code_of(FULL, "כמה זה עולה?") == "not_a_yes"
+    assert code_of(FULL) == "not_a_yes"  # no customer text at all
+    # an incomplete read-back and a "no": the "no" is what she must deal with
+    assert code_of("ב-10:00?", "לא, רגע") == "not_a_yes"
+
+
+def test_a_yes_to_an_incomplete_read_back_lists_exactly_what_was_left_out() -> None:
+    refusal = ask(FULL.replace("על שם דנה, ", "").replace("050-123-4567", ""), "כן")
+    assert refusal is not None and refusal.code == "read_back_incomplete"
+    assert refusal.extra == {"missing": ["name", "phone"]}
+    refusal = ask("ב-10:00?", "כן")
+    assert refusal is not None and refusal.extra == {
+        "missing": ["service", "day", "name", "phone"]
+    }
+
+
+def test_a_verified_contact_phone_is_not_asked_for_in_the_read_back() -> None:
+    no_phone = FULL.replace("050-123-4567", "")
+    assert code_of(no_phone, "כן", contact_phone="+972501234567") is None
+    refusal = ask(no_phone, "כן")  # a typed phone must be read back
+    assert refusal is not None and refusal.extra == {"missing": ["phone"]}
+
+
+def test_no_clock_is_refused_not_confirmed() -> None:
+    context = ToolContext(
+        business_id=uuid.UUID(int=2),
+        conversation_id=uuid.UUID(int=1),
+        turn=2,
+        customer_texts=("כן",),
+        permissions=frozenset(),
+        previous_reply=FULL,
+    )
+    given = CreateBookingInput.model_validate(
+        {
+            "service_id": str(HAIRCUT),
+            "start": START.isoformat(),
+            "name": "דנה",
+            "phone": "050-1234567",
+        }
+    )
+    with pytest.raises(ToolRefusal) as caught:
+        require_read_back(context, given, SERVICE, START.tzinfo)  # type: ignore[arg-type]
+    assert caught.value.code == "not_confirmed"
+
+
+@pytest.mark.parametrize("code", ["not_confirmed", "read_back_incomplete", "not_a_yes"])
+def test_every_hint_says_nothing_was_booked_and_not_to_call_again_but_to_ask(
+    code: str,
+) -> None:
+    hint = HINTS[code]
+    assert "Nothing was booked" in hint
+    assert "Do not call create_booking again in this message" in hint
+    assert "ask" in hint.lower()
+
+
+def test_the_hint_of_a_no_makes_her_answer_before_she_asks() -> None:
+    hint = HINTS["not_a_yes"]
+    assert hint.index("answer") < hint.lower().index("ask for a yes")
+
+
+# --- every scripted yes of the eval sets passes (AC 4) --------------------------------
+
+
+def _booking_yes_lines() -> list[tuple[str, str, Any]]:
+    out: list[tuple[str, str, Any]] = []
+    for name in ("booking", "whatsapp"):
+        path = ROOT / "packages" / "eval-datasets" / f"{name}.he.yaml"
+        yaml: Any = importlib.import_module("yaml")  # no type stubs for it
+        for case in yaml.safe_load(path.read_text(encoding="utf-8")):
+            if not case.get("completes"):
+                continue
+            lines = [t for t in case["turns"] if isinstance(t, str)]
+            yes = [t for t in lines if re.search(r"כן|yes", t, re.IGNORECASE)]
+            booked = (case.get("expect", {}).get("booking") or [None])[0]
+            out.append((case["id"], yes[-1], booked))
+    return out
+
+
+@pytest.mark.parametrize(
+    ("case", "line", "booked"), _booking_yes_lines(), ids=lambda v: str(v)[:30]
+)
+def test_the_booking_yes_of_every_completing_case_passes(
+    case: str, line: str, booked: Any
+) -> None:
+    start = START if booked is None else at(date.fromisoformat(booked[:10]), 10)
+    assert said_yes(line, start, TODAY), (case, line)
+
+
+def test_the_simulations_and_the_whatsapp_simulators_yes_pass() -> None:
+    lines = json.loads(
+        (ROOT / "packages/domain-schemas/simulation-lines.v1.json").read_text("utf-8")
+    )
+    source = (ROOT / "scripts/whatsapp_sim.py").read_text(encoding="utf-8")
+    fast = re.search(r'^FAST_YES = "(.+)"$', source, re.MULTILINE)
+    assert fast is not None
+    for line in (lines["booking"]["confirm"], fast[1]):
+        assert said_yes(line, START, TODAY), line
+
+
+def test_the_yes_list_has_no_empty_word() -> None:
+    assert all(normalised(w) for w in (*YES_WORDS, *YES_EMOJI))

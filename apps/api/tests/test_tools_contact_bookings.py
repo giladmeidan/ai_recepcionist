@@ -42,6 +42,8 @@ from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at, do
 
 NOW = MONDAY_MORNING
 ZONE = business_zone("Asia/Jerusalem")
+# Her read-back of the booking these tests make (T330: all of it).
+READ_BACK = "לאשר תספורת אישה ביום שלישי 1.6 ב-11:00, על שם דנה, 050-123-4567?"
 
 
 def context(**more: Any) -> ToolContext:
@@ -49,7 +51,7 @@ def context(**more: Any) -> ToolContext:
         business_id=uuid.UUID(int=2),
         conversation_id=uuid.UUID(int=1),
         turn=3,
-        customer_texts=("הטלפון 050-1234567",),
+        customer_texts=("הטלפון 050-1234567", "כן, תקבעי"),
         permissions=frozenset({PERMISSION_BOOK}),
         document=document(),
         calendar=FakeCalendar(),
@@ -291,7 +293,7 @@ def test_a_booking_after_the_autumn_clock_change_is_named_at_its_local_time() ->
 
 
 def plan_with(**more: Any) -> Any:
-    ctx: ToolContext = context(previous_reply="לאשר תספורת ביום שלישי ב-11:00?", **more)
+    ctx: ToolContext = context(previous_reply=READ_BACK, **more)
     return _plan(ctx, CALENDAR_TOOLS["create_booking"], book(start=at(TUESDAY, 11)))
 
 

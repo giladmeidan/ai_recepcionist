@@ -52,12 +52,14 @@ from tests.support.booking_world import (
 CONVERSATION = uuid.UUID(int=1)
 PHONE_TEXT = "קוראים לי דנה, הטלפון 050-1234567"
 ZONE = business_zone("Asia/Jerusalem")
-# A previous reply that names every time of the salon's day, so the tests of the other
-# refusals are not stopped by the confirmation guard (T301, `not_confirmed`); the
-# guard's own tests give their own.
-READ_BACK = "לאשר? " + " ".join(
+# A previous reply that reads back every part of any booking these tests make (both
+# services, the Tuesday, every time of the salon's day, the name and the phone) and the
+# customer's yes, so the tests of the other refusals are not stopped by the confirmation
+# guard (T301, T330); the guard's own tests give their own.
+READ_BACK = "לאשר? תספורת אישה, צבע, ביום שלישי 1.6, דנה, 050-123-4567: " + " ".join(
     f"{hour:02d}:{minute:02d}" for hour in range(8, 20) for minute in (0, 30)
 )
+YES = "כן, תקבעי"
 
 
 def context(
@@ -71,7 +73,7 @@ def context(
         business_id=more.pop("business_id", uuid.UUID(int=2)),
         conversation_id=CONVERSATION,
         turn=1,
-        customer_texts=(PHONE_TEXT,),
+        customer_texts=more.pop("customer_texts", (PHONE_TEXT, YES)),
         permissions=frozenset({PERMISSION_BOOK, PERMISSION_CAPTURE_LEAD}),
         document=document() if doc is ... else doc,
         calendar=FakeCalendar() if calendar is ... else calendar,
@@ -328,8 +330,8 @@ def test_the_customers_own_phone_wins_over_the_models() -> None:
 # --- the confirmation guard (ADR-030) -------------------------------------------------
 
 
-def plan_at(ctx: ToolContext, start: datetime) -> Any:
-    return _plan(ctx, CALENDAR_TOOLS["create_booking"], book(start=start))
+def plan_at(ctx: ToolContext, start: datetime, **more: Any) -> Any:
+    return _plan(ctx, CALENDAR_TOOLS["create_booking"], book(start=start, **more))
 
 
 @pytest.mark.parametrize(
@@ -349,14 +351,75 @@ def test_create_booking_is_refused_unless_her_previous_reply_names_the_time(
     assert code == "not_confirmed" and code in HINTS
 
 
+def full(time: str = "10:00") -> str:
+    return f"לאשר תספורת אישה ביום שלישי 1.6 בשעה {time}, על שם דנה, 050-123-4567?"
+
+
 @pytest.mark.parametrize(
-    "previous", ["לאשר תספורת ביום שלישי ב-10:00?", "Haircut Tuesday, 10 AM?", "10:00"]
+    "previous",
+    [
+        full(),
+        "Haircut Tuesday 1.6, 10 AM, Dana, 050-1234567?",  # English: no service check
+        "תספורת אישה, מחר ב-10:00, דנה, 050-1234567",  # "tomorrow" against the clock
+        "לתספורת האישה ביום ג' 1/6 בעשר וחצי, לדנה, +972 50-123-4567",
+    ],
 )
-def test_create_booking_goes_on_when_her_previous_reply_names_the_time(
+def test_create_booking_goes_on_when_her_previous_reply_reads_it_all_back(
     previous: str,
 ) -> None:
-    plan = plan_at(context(previous_reply=previous), at(TUESDAY, 10))
-    assert plan.service.id == HAIRCUT
+    start = at(TUESDAY, 10, 30) if "וחצי" in previous else at(TUESDAY, 10)
+    ctx = context(previous_reply=previous)
+    name = "Dana" if previous.startswith("Haircut") else "דנה"
+    assert plan_at(ctx, start, name=name).service.id == HAIRCUT
+
+
+@pytest.mark.parametrize(
+    ("previous", "missing"),
+    [
+        (full().replace("תספורת אישה ", ""), ["service"]),
+        (full().replace("ביום שלישי 1.6 ", ""), ["day"]),
+        (full().replace("על שם דנה, ", ""), ["name"]),
+        (full().replace("050-123-4567", ""), ["phone"]),
+        (
+            full().replace("תספורת אישה ", "").replace("050-123-4567", ""),
+            ["service", "phone"],
+        ),
+    ],
+)
+def test_a_read_back_that_leaves_a_part_out_is_refused_with_the_part(
+    previous: str, missing: list[str]
+) -> None:
+    ctx = context(previous_reply=previous)
+    with pytest.raises(ToolRefusal) as caught:
+        plan_at(ctx, at(TUESDAY, 10))
+    assert caught.value.code == "read_back_incomplete"
+    assert caught.value.extra == {"missing": missing}
+    assert "read_back_incomplete" in HINTS
+
+
+@pytest.mark.parametrize(
+    "message", ["לא, רגע", "כן אבל ב-11:00", "רגע, בעצם ביום רביעי", "כמה זה עולה?", ""]
+)
+def test_a_message_that_is_not_a_yes_does_not_book(message: str) -> None:
+    ctx = context(previous_reply=full(), customer_texts=(PHONE_TEXT, message))
+    assert refusal_of(lambda: plan_at(ctx, at(TUESDAY, 10))) == "not_a_yes"
+    assert "not_a_yes" in HINTS
+
+
+def test_the_yes_is_the_customers_last_message_not_an_earlier_one() -> None:
+    ctx = context(previous_reply=full(), customer_texts=("כן", PHONE_TEXT, "רגע, לא"))
+    assert refusal_of(lambda: plan_at(ctx, at(TUESDAY, 10))) == "not_a_yes"
+
+
+def test_a_whatsapp_chat_with_a_verified_phone_books_with_no_phone_read_back() -> None:
+    no_phone = full().replace("050-123-4567", "")
+    ctx = context(previous_reply=no_phone, contact_phone="+972501234567")
+    assert plan_at(ctx, at(TUESDAY, 10)).phone == "+972501234567"
+    # With no verified number (a bsuid, the playground) the typed phone is read back.
+    typed = context(previous_reply=no_phone)
+    with pytest.raises(ToolRefusal) as caught:
+        plan_at(typed, at(TUESDAY, 10))
+    assert caught.value.extra == {"missing": ["phone"]}
 
 
 def test_the_time_is_the_salons_wall_clock_whatever_zone_the_start_is_given_in() -> (
@@ -364,15 +427,17 @@ def test_the_time_is_the_salons_wall_clock_whatever_zone_the_start_is_given_in()
 ):
     # 10:00 in Jerusalem in June is 07:00 UTC: the customer was told 10:00.
     start = at(TUESDAY, 10).astimezone(UTC)
-    assert plan_at(context(previous_reply="ב-10:00?"), start).start == start
-    wrong = context(previous_reply="ב-07:00?")
+    assert plan_at(context(previous_reply=full()), start).start == start
+    wrong = context(previous_reply=full("07:00"))
     assert refusal_of(lambda: plan_at(wrong, start)) == "not_confirmed"
 
 
 def test_a_twelve_hour_read_back_of_one_in_the_afternoon_is_13_00() -> None:
-    ctx = context(previous_reply="Tuesday at 1:00 PM?")
-    assert plan_at(ctx, at(TUESDAY, 13))
-    assert refusal_of(lambda: plan_at(ctx, at(TUESDAY, 1))) == "not_confirmed"
+    reply = "Haircut Tuesday 1.6 at 1:00 PM, Dana, 050-123-4567?"
+    ctx = context(previous_reply=reply)
+    assert plan_at(ctx, at(TUESDAY, 13), name="Dana")
+    wrong = partial(plan_at, ctx, at(TUESDAY, 1), name="Dana")
+    assert refusal_of(wrong) == "not_confirmed"
 
 
 # --- the booking key is made by code -------------------------------------------------
