@@ -55,15 +55,19 @@ from tests.integration.test_businesses import (
 )
 from tests.support.booking_sql import booking_sql
 from tests.support.migration_window import (
+    T043_ABSENT,
     T047_ABSENT,
     job_role_required,
+    require_t043,
     require_t047,
     t206_required,
     t207_required,
+    worker_login_required,
 )
 from tests.support.throwaway_db import (
     MIGRATIONS,
     JobPrincipal,
+    RoleNames,
     throwaway_database_with_principal,
 )
 
@@ -121,15 +125,26 @@ def job_role(target: Target, throwaway_principal: JobPrincipal) -> str:
 
 
 @pytest.fixture
+def role_names(target: Target, throwaway_principal: JobPrincipal) -> RoleNames:
+    """The four roles' names on `target` (T043): the run's stand-ins on `throwaway` in
+    mode B, the real ones everywhere else."""
+    return throwaway_principal.names if target.name == "throwaway" else RoleNames()
+
+
+@pytest.fixture
 def job_principal(target: Target, throwaway_principal: JobPrincipal) -> JobPrincipal:
-    """The job principal of `target`, for the job cases. On `real` these cases wait for
-    T047's migrations (the window): until then they SKIP with the T047 text, which
-    `pytest_sessionfinish` accepts only while `job_role_required()` is false; under CI
-    or REQUIRE_JOB_ROLE they FAIL."""
+    """The job principal of `target`, for the job cases: the worker login (T043; the
+    API login can no longer become the job role) and the job role. On `real` these
+    cases wait for T043's migrations (the window, which holds T047's too): until then
+    they SKIP with the T043 text, which `pytest_sessionfinish` accepts only while
+    `worker_login_required()` is false; under CI or REQUIRE_WORKER_LOGIN they FAIL.
+    T047's gate still answers first (a database with neither is a failure under its
+    own flag)."""
     if target.name == "throwaway":
         return throwaway_principal
     require_t047(target.database)
-    return JobPrincipal("A", "aibos_job", "aibos_api", None)
+    require_t043(target.database)
+    return JobPrincipal("A", "aibos_job", "aibos_worker", None)
 
 
 DECLARED_ABSENT = "declared absent in the registry"
@@ -1638,6 +1653,8 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         # T047's job cases on `real` before the window: accepted by their exact text,
         # and only while the job role is not required (they fail instead when it is).
         and not (T047_ABSENT in str(report.longrepr) and not job_role_required())
+        # T043's, the same way, until the worker login is on the shared database.
+        and not (T043_ABSENT in str(report.longrepr) and not worker_login_required())
     ]
     if undeclared and exitstatus == 0:
         print(f"\ntenant-isolation: {len(undeclared)} undeclared skip(s) fail the run:")

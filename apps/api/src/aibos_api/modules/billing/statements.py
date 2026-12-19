@@ -268,9 +268,9 @@ async def preview(
 
 async def due_businesses(session: AsyncSession, limit: int = 1000) -> list[uuid.UUID]:
     """The ids of the businesses whose oldest unclosed period has ended, oldest first,
-    at most `limit` (1 to 1000): `private.billing_due_businesses`, which only
-    `aibos_api` executes. The one call that crosses businesses; it returns ids and
-    nothing else."""
+    at most `limit` (1 to 1000): `private.billing_due_businesses`, which only the
+    worker's login (`aibos_worker`) executes (T043). The one call that crosses
+    businesses; it returns ids and nothing else."""
     rows = (
         await session.execute(
             text("select business_id from private.billing_due_businesses(:max)"),

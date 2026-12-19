@@ -26,7 +26,7 @@ from typing import Any
 import httpx
 import pytest
 from aibos_api.app import create_app
-from aibos_api.core.db import create_engine, create_session_factory
+from aibos_api.core.db import create_engine, create_session_factory, session_scope
 from aibos_api.core.jobs.port import JobQueueUnavailable, JobRejected
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.core.jobs.user import enqueue_from_user_transaction
@@ -43,6 +43,7 @@ from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
 from aibos_api.modules.sources.parsing import ParseGate, parse_document
 from pydantic import SecretStr
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from tests.integration.test_businesses import (
     AuthUser,
@@ -236,6 +237,43 @@ async def test_an_owner_uploads_a_document_and_everything_is_there(
         f"select created_by = '{owner.id}' from public.knowledge_sources "
         f"where id = '{source_id}'"
     ) == ["t"]
+
+
+async def test_a_user_route_enqueues_with_no_queue_or_job_role_for_the_api_login(
+    stack: Stack, throwaway: Target, salon: uuid.UUID, owner: AuthUser
+) -> None:
+    """T043 criterion 7 (ADR-044): the upload route enqueues the extraction through
+    `aibos_enqueue_v1` with the API's login holding no membership of the queue role
+    or the job role. In CI (mode A) the login is the real `aibos_api`; before the
+    window, the fixture's stand-in of it. The same login, on its own connection, is
+    refused `SET ROLE` for both roles and may become no role but `authenticated`."""
+    response = await stack.upload(salon, owner, TXT)
+    assert response.status_code == 201, response.text
+    assert stack.jobs() == [
+        f"sources.extract|{salon}|{response.json()['source']['id']}"
+    ]
+    engine = create_engine(throwaway.settings)
+    factory = create_session_factory(engine)
+    try:
+        async with session_scope(factory) as session:
+            reachable = (
+                await session.execute(
+                    text(
+                        "select coalesce(string_agg(rolname::text, ',' order by "
+                        "rolname), '') from pg_roles where rolname <> current_user "
+                        "and rolname <> 'authenticated' "
+                        "and pg_has_role(current_user, oid, 'SET')"
+                    )
+                )
+            ).scalar_one()
+        assert reachable == ""
+        for role in ("aibos_queue", "aibos_job"):
+            with pytest.raises(DBAPIError) as refused:
+                async with session_scope(factory) as session:
+                    await session.execute(text(f"set local role {role}"))
+            assert getattr(refused.value.orig, "sqlstate", None) == "42501", role
+    finally:
+        await engine.dispose()
 
 
 async def test_the_audit_event_holds_codes_and_counts_only(

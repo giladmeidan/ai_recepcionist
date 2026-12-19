@@ -58,6 +58,7 @@ def test_the_port_is_built_once_and_a_missing_key_is_no_port(
 def settings_with(**values: object) -> Settings:
     return Settings(
         database_url=SecretStr("postgresql://u:p@127.0.0.1:1/x"),
+        worker_database_url=SecretStr("postgresql://w:p@127.0.0.1:1/x"),
         supabase_url="http://127.0.0.1:54321",
         **values,  # type: ignore[arg-type]
     )

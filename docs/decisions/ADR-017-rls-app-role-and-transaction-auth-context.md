@@ -10,6 +10,8 @@ T052, 29 November 2026: `rls_probe` was dropped by T052 (migration `202611291454
 
 T047, 1 December 2026: Decision 8 is confirmed for jobs by ADR-020. The job principal is the NOLOGIN role `aibos_job`, reached by the same transaction-local `set_config` pattern with a marker-checked business setting; the customer-chat principal stays proposed.
 
+T043, 18 December 2026 (ADR-044), Decision 1's membership list is back to one: ADR-044 revokes the job and queue memberships from `aibos_api` (which ADR-018 and ADR-020 had added), so `aibos_api` is a member of `authenticated` only, SET true, INHERIT false, ADMIN false, and the API refuses at startup a `DATABASE_URL` login that may SET ROLE any other role (`pg_has_role(current_user, role, 'SET')`, decided from the catalog, not from names). Decision 8's worker role was confirmed by ADR-020; the worker now has the login of its own that this decision proposed (`aibos_worker`, ADR-044 D1). The first residual of the Consequences (code running as `aibos_api` can switch role) is narrowed to `authenticated` and the API's own settings; it can no longer become the job or the queue role. Nothing in Decisions 1 to 8 is edited.
+
 ## Context
 
 ADR-003 required RLS to apply to API requests and left the mechanism to a Phase 0 spike. Facts found on the local stack: `postgres` has BYPASSRLS; `authenticator` can `SET ROLE service_role`, so it is not a safe login; `auth.uid()` reads the legacy `request.jwt.claim.sub` setting before `request.jwt.claims`; objects created in `public` were auto-granted to `anon`, `authenticated` and `service_role`, and a new function is executable by PUBLIC unless a global default says otherwise.

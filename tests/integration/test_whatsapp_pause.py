@@ -43,6 +43,7 @@ from tests.integration.test_whatsapp_turn import (  # noqa: F401 - fixtures
     LIMITS,
     PRIVATE_TEXT,
     Chat,
+    api_engine,
     chat,
     engine,
     said,
@@ -389,7 +390,7 @@ async def test_a_business_cap_stop_is_not_a_handoff(chat: Chat) -> None:
 async def test_a_handoff_in_the_playground_or_a_simulation_pauses_nothing(
     chat: Chat,
 ) -> None:
-    sessions = create_session_factory(chat.engine)
+    sessions = create_session_factory(chat.api_engine)
 
     def as_member() -> Any:
         return user_session_scope(sessions, UserContext(user_id=chat.user))

@@ -33,7 +33,13 @@ from aibos_api.modules.snapshots.service import (
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.integration.test_brain import scope
-from tests.integration.test_businesses import AuthUsers, Seed, Target, seed
+from tests.integration.test_businesses import (
+    AuthUsers,
+    Seed,
+    Target,
+    seed,
+    worker_engine,
+)
 from tests.integration.test_channel_tables import built, throwaway
 from tests.integration.test_snapshots import fill, set_price
 from tests.support.publishable import READER, publish_draft, run_on_draft
@@ -45,8 +51,11 @@ pytestmark = pytest.mark.anyio
 
 
 @pytest.fixture
-async def engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
-    made = create_engine(throwaway.settings)
+async def engine(
+    throwaway: Target, built: tuple[str, JobPrincipal]
+) -> AsyncIterator[AsyncEngine]:
+    """The job scope's engine, on the worker login (T043)."""
+    made = worker_engine(throwaway.settings, built[0], built[1])
     try:
         yield made
     finally:
@@ -54,8 +63,13 @@ async def engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
 
 
 @pytest.fixture
-def sessions(engine: AsyncEngine) -> SessionFactory:
-    return create_session_factory(engine)
+async def sessions(throwaway: Target) -> AsyncIterator[SessionFactory]:
+    """The owner's sessions, on the API login."""
+    made = create_engine(throwaway.settings)
+    try:
+        yield create_session_factory(made)
+    finally:
+        await made.dispose()
 
 
 def rows(target: Target, business: uuid.UUID) -> list[str]:

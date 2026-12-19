@@ -11,10 +11,11 @@ from aibos_api.app import create_app
 from aibos_api.core import db
 from aibos_api.core.db import SessionDep, get_session
 from aibos_api.core.errors import AppError, ErrorCode
-from aibos_api.core.settings import Settings
+from aibos_api.core.settings import Settings, WorkerDatabaseUrlMissing
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from psycopg import errors as pg_errors
+from pydantic import SecretStr
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -226,8 +227,10 @@ class _FakeCursor:
         login_row: tuple[Any, ...] | None,
         role_row: tuple[Any, ...] | None,
         log: list[str],
+        member_of: str | None = None,
     ) -> None:
         self.login_row, self.role_row, self.log = login_row, role_row, log
+        self.member_of = member_of  # a role the login is a member of (API check)
         self._last = ""
 
     def execute(self, sql: str) -> None:
@@ -235,6 +238,8 @@ class _FakeCursor:
         self.log.append("execute")
 
     def fetchone(self) -> tuple[Any, ...] | None:
+        if self._last == db._API_SWITCH_QUERY:
+            return None if self.member_of is None else (self.member_of,)
         return self.login_row if self._last == db._LOGIN_QUERY else self.role_row
 
     def close(self) -> None:
@@ -246,12 +251,13 @@ class _FakeDbapiConnection:
         self,
         row: tuple[Any, ...] | None,
         login_row: tuple[Any, ...] | None = ("aibos_api", "aibos_api"),
+        member_of: str | None = None,
     ) -> None:
-        self.row, self.login_row = row, login_row
+        self.row, self.login_row, self.member_of = row, login_row, member_of
         self.log: list[str] = []
 
     def cursor(self) -> _FakeCursor:
-        return _FakeCursor(self.login_row, self.row, self.log)
+        return _FakeCursor(self.login_row, self.row, self.log, self.member_of)
 
     def rollback(self) -> None:
         self.log.append("rollback")
@@ -263,8 +269,14 @@ class _FakeDbapiConnection:
 def test_role_guard_the_connect_check_leaves_no_transaction_open() -> None:
     connection = _FakeDbapiConnection(("aibos_api", False, False, False))
     db.refuse_bypass_role(connection, None)
-    # the login query, then the role query, on one cursor
-    assert connection.log == ["execute", "execute", "cursor-close", "rollback"]
+    # the login query, the role query and the membership query, on one cursor
+    assert connection.log == [
+        "execute",
+        "execute",
+        "execute",
+        "cursor-close",
+        "rollback",
+    ]
 
 
 def test_role_guard_the_connect_check_raises_and_closes_a_bypass_connection() -> None:
@@ -390,3 +402,100 @@ def test_db_database_unavailable_classifier(
     build: Callable[[], BaseException], expected: bool
 ) -> None:
     assert db.is_database_unavailable(build()) is expected
+
+
+# --- T043: the two logins' switch rules (ADR-044 decision 4) -----------------------
+
+
+def test_switch_guard_the_api_login_is_refused_for_another_role_only() -> None:
+    assert db.api_switch_refusal("aibos_api", None) is None
+    message = db.api_switch_refusal("some_login", "some_job_role")
+    assert message is not None
+    assert "some_login" in message and "some_job_role" in message
+    assert "make up" in message
+
+
+def test_switch_guard_the_worker_login_is_refused_only_when_it_can_become_a_user() -> (
+    None
+):
+    assert db.worker_switch_refusal("aibos_worker", False) is None
+    message = db.worker_switch_refusal("some_login", True)
+    assert message is not None
+    assert "some_login" in message and "authenticated" in message
+    assert "WORKER_DATABASE_URL" in message
+
+
+def test_switch_guard_a_worker_engine_checks_its_connections_further_than_the_api() -> (
+    None
+):
+    log: list[str] = []
+
+    class Cursor(_FakeCursor):
+        def fetchone(self) -> tuple[Any, ...] | None:
+            if self._last == db._WORKER_SWITCH_QUERY:
+                return (True,)  # this login can become `authenticated`
+            return super().fetchone()
+
+    class Connection(_FakeDbapiConnection):
+        def cursor(self) -> _FakeCursor:
+            return Cursor(self.login_row, self.row, log)
+
+    plain = ("aibos_api", False, False, False)
+    asked: list[str] = []
+
+    class Asking(Cursor):
+        def execute(self, sql: str) -> None:
+            asked.append(sql)
+            super().execute(sql)
+
+    class Watching(Connection):
+        def cursor(self) -> _FakeCursor:
+            return Asking(self.login_row, self.row, log)
+
+    # The API's check asks its own question (a membership other than `authenticated`),
+    # never the worker's; the worker's asks the worker's and refuses.
+    db.refuse_bypass_role(Watching(plain), None)
+    assert db._API_SWITCH_QUERY in asked and db._WORKER_SWITCH_QUERY not in asked
+    asked.clear()
+    with pytest.raises(db.UnsafeDatabaseRole, match="authenticated"):
+        db.refuse_bypass_or_user_role(Watching(plain), None)
+    assert db._WORKER_SWITCH_QUERY in asked and db._API_SWITCH_QUERY not in asked
+
+
+def test_switch_guard_the_api_check_refuses_a_member_of_the_job_role() -> None:
+    row = ("aibos_api", False, False, False)
+    db.refuse_bypass_role(_FakeDbapiConnection(row), None)  # a member of nothing else
+    connection = _FakeDbapiConnection(row, member_of="aibos_job")
+    with pytest.raises(db.UnsafeDatabaseRole, match="aibos_job") as refused:
+        db.refuse_bypass_role(connection, None)
+    assert "close" in connection.log  # the connection is closed, never served
+    assert "postgresql" not in str(refused.value)
+
+
+def test_switch_guard_both_questions_ask_for_a_membership_not_the_set_right() -> None:
+    """S6: a grant with `inherit true, set false` gives a login the other role's table
+    rights and policies, so each guard asks `MEMBER` (any membership), never `SET`.
+    The catalog cases with stand-in roles are in
+    `tests/integration/test_worker_login.py`
+    (`test_an_inherit_only_grant_is_refused_by_both_guards`)."""
+    for query in (db._API_SWITCH_QUERY, db._WORKER_SWITCH_QUERY):
+        assert "'MEMBER'" in query and "'SET'" not in query
+
+
+def test_switch_guard_a_worker_engine_has_its_own_connect_check_and_url(
+    make_settings: Callable[..., Settings],
+) -> None:
+    worker = SecretStr("postgresql://aibos_worker:pw@127.0.0.1:1/db")
+    engine = db.create_engine(make_settings(worker_database_url=worker), login="worker")
+    assert engine.url.username == "aibos_worker"
+    assert event.contains(engine.sync_engine, "connect", db.refuse_bypass_or_user_role)
+    assert not event.contains(engine.sync_engine, "connect", db.refuse_bypass_role)
+    api = db.create_engine(make_settings())
+    assert not event.contains(api.sync_engine, "connect", db.refuse_bypass_or_user_role)
+
+
+def test_switch_guard_a_worker_engine_without_the_url_fails_with_fixed_text(
+    make_settings: Callable[..., Settings],
+) -> None:
+    with pytest.raises(WorkerDatabaseUrlMissing, match="WORKER_DATABASE_URL"):
+        db.create_engine(make_settings(), login="worker")

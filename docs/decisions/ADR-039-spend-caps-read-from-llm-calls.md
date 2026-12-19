@@ -4,6 +4,8 @@
 
 Accepted, 16 December 2026 (approved with the T323 brief; gate G1 of the product plan).
 
+T043, 18 December 2026 (ADR-044), Decision 2's "executable by `aibos_api` only" is read as "executable by `aibos_api` and `aibos_worker`": the worker builds its platform cap on its own login (`build_platform_gate(login=)`) and calls `private.platform_llm_spend` there, so ADR-044 D5 grants EXECUTE to `aibos_worker` and keeps it for `aibos_api`, which the API's gate uses. The function and the cap are unchanged; nothing is read from a tenant table by either login. Decision text is not edited.
+
 ## Context
 
 Until T323 the API and the worker each held a lifetime `Budget(LLM_RUN_BUDGET_USD)` in memory: a

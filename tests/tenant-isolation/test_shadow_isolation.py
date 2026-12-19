@@ -20,12 +20,17 @@ from datetime import UTC, datetime
 import pytest
 from aibos_api.core.db import create_engine
 from aibos_api.core.jobs.business import business_scope
+from aibos_api.core.settings import Settings
 from aibos_api.modules.billing import entitlements, subscriptions
 from aibos_api.modules.billing.entitlements import Reason
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from tests.integration.test_businesses import AuthUsers, Target
+from tests.integration.test_businesses import (
+    AuthUsers,
+    Target,
+    worker_settings,
+)
 from tests.integration.test_channel_tables import (  # noqa: F401 - fixtures
     World,
     built,
@@ -68,8 +73,11 @@ def world(throwaway: Target, auth_users: AuthUsers) -> World:
 
 
 @pytest.fixture
-async def engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
-    made = create_engine(throwaway.settings)
+async def engine(
+    throwaway: Target, built: tuple[str, JobPrincipal], settings: Settings
+) -> AsyncIterator[AsyncEngine]:
+    """An engine on the worker login (T043): a job scope cannot open on the API's."""
+    made = create_engine(worker_settings(settings, built[0], built[1]), login="worker")
     try:
         yield made
     finally:

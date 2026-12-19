@@ -117,6 +117,13 @@ def settings(queue_roles: QueueRoles) -> Settings:
     return login_settings(load_settings(), queue_roles)
 
 
+@pytest.fixture
+async def engine(scope_engine: AsyncEngine) -> AsyncEngine:
+    """Overrides conftest's: the throwaway login is worker-shaped (T043: it holds the
+    queue role), so the engine of every case carries the worker guard."""
+    return scope_engine
+
+
 @pytest.fixture(scope="module")
 def queue_schema(
     admin_sql: AdminSql, queue_roles: QueueRoles, queue_run_tag: str
@@ -416,9 +423,9 @@ async def test_two_connections_enqueue_for_two_businesses_at_once(
     """Both transactions hold their own business at the same moment, on two
     connections; each job gets its own and nothing crosses."""
     engine = create_async_engine(
-        settings.engine_url, hide_parameters=True, pool_size=2, max_overflow=0
+        settings.worker_engine_url, hide_parameters=True, pool_size=2, max_overflow=0
     )
-    db.guard_against_bypass_role(engine)
+    db.guard_against_bypass_role(engine, "worker")  # the seam login plays the worker's
     queue = make_queue(settings, queue_schema)
     first, second = uuid.uuid4(), uuid.uuid4()
     both_set = asyncio.Barrier(2)

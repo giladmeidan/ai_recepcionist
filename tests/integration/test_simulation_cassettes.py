@@ -73,7 +73,13 @@ from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from tests.integration.test_brain import scope
-from tests.integration.test_businesses import AuthUsers, Seed, Target, seed
+from tests.integration.test_businesses import (
+    AuthUsers,
+    Seed,
+    Target,
+    seed,
+    worker_engine,
+)
 from tests.integration.test_channel_tables import built, throwaway
 from tests.integration.test_receptionist_cassettes import replay_port
 from tests.support.demo_document import demo_document
@@ -103,7 +109,8 @@ RUN_OF = {
     WHATSAPP: uuid.UUID("7e5a1c00-0000-4000-8000-000000000002"),
 }
 # The cassettes that are not recorded yet: both, until the orchestrator records them
-# (`make record-simulation`) and empties this set in the same change.
+# (`make record-simulation`) and empties this set in the same change. T313:
+# `receptionist-v9` (two lines and a clause of RULES) deleted the two of v8.
 PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 # A failure that is the machinery's, not the receptionist's behaviour.
@@ -224,8 +231,11 @@ class Rig:
 
 
 @pytest.fixture
-async def engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
-    made = create_engine(throwaway.settings)
+async def engine(
+    throwaway: Target, built: tuple[str, JobPrincipal]
+) -> AsyncIterator[AsyncEngine]:
+    """The job scope's engine, on the worker login (T043)."""
+    made = worker_engine(throwaway.settings, built[0], built[1])
     try:
         yield made
     finally:
@@ -233,8 +243,13 @@ async def engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
 
 
 @pytest.fixture
-def sessions(engine: AsyncEngine) -> SessionFactory:
-    return create_session_factory(engine)
+async def sessions(throwaway: Target) -> AsyncIterator[SessionFactory]:
+    """The owner's sessions, on the API login."""
+    made = create_engine(throwaway.settings)
+    try:
+        yield create_session_factory(made)
+    finally:
+        await made.dispose()
 
 
 @pytest.fixture

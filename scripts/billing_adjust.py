@@ -76,6 +76,9 @@ async def run(
 ) -> None:
     demo = demo_salon.load_demo()
     engine = create_engine(settings)
+    # T043: the job scope (and the billing lookup) run on the worker's login, never the
+    # API's; the demo account's own reads stay on the API engine.
+    jobs_engine = demo_salon.worker_engine(settings)
     try:
         factory = create_session_factory(engine)
         await demo_salon.check_database(factory)
@@ -83,7 +86,9 @@ async def run(
         business = await demo_salon.find_salon(factory, user, demo.business.name)
         if business is None:
             raise demo_salon.DemoError(demo_salon.NO_SALON)
-        async with business_scope(engine, job_role=JOB_ROLE)(business.id) as session:
+        async with business_scope(jobs_engine, job_role=JOB_ROLE)(
+            business.id
+        ) as session:
             await add_adjustment(
                 session,
                 business.id,
@@ -94,6 +99,7 @@ async def run(
             )
     finally:
         await engine.dispose()
+        await jobs_engine.dispose()
     if credit_minor is not None:
         term.say(f"Added a credit of {money(credit_minor, currency.upper())}.")
     else:

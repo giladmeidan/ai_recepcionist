@@ -23,6 +23,7 @@ const PNPM = ["pnpm", "--config.verify-deps-before-run=error", "--filter", "@aib
 const SECRET_NAMES = [
   "SUPABASE_SECRET_KEY",
   "DATABASE_URL",
+  "WORKER_DATABASE_URL",
   "ANTHROPIC_API_KEY",
   "GOOGLE_OAUTH_CLIENT_SECRET",
 ];

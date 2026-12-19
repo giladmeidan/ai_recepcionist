@@ -39,7 +39,7 @@ from aibos_api.modules.snapshots.document import (
     BusinessFacts,
     publish_blockers,
 )
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 from sqlalchemy.exc import OperationalError
 
 SCRIPT = Path(__file__).resolve().parents[3] / "scripts/demo_salon.py"
@@ -57,6 +57,7 @@ def load_script() -> ModuleType:
 demo_salon: Any = load_script()
 
 LOCAL_DB = "postgresql://u:pw-sentinel@127.0.0.1:1/db"
+WORKER_DB = "postgresql://w:pw-sentinel@127.0.0.1:1/db"
 HEBREW = re.compile("[א-ת]")
 
 
@@ -64,9 +65,15 @@ def settings(
     *,
     app_env: str = "local",
     database: str = LOCAL_DB,
+    worker: str = WORKER_DB,
     supabase: str = "http://127.0.0.1:54321",
 ) -> Settings:
-    return Settings(app_env=app_env, database_url=database, supabase_url=supabase)  # type: ignore[arg-type]
+    return Settings(
+        app_env=app_env,
+        database_url=SecretStr(database),
+        worker_database_url=SecretStr(worker),
+        supabase_url=supabase,
+    )
 
 
 # --- the data file (criterion 16) ----------------------------------------------------
@@ -271,6 +278,24 @@ def test_a_local_stack_is_accepted(case: Settings) -> None:
     assert demo_salon.refusal(case, {}) is None
 
 
+def test_a_worker_login_that_is_not_on_this_computer_is_refused() -> None:
+    reason = demo_salon.refusal(
+        settings(worker="postgresql://w:pw-sentinel@10.0.0.5:5432/db"), {}
+    )
+    assert reason == "The database is not on this computer."
+
+
+def test_the_job_steps_need_the_workers_login_and_say_so_without_a_url() -> None:
+    """T043: a job scope runs on `WORKER_DATABASE_URL`; without it the command stops
+    with plain words, never a URL (and never a silent fall back to the API's login)."""
+    with pytest.raises(demo_salon.DemoError) as raised:
+        demo_salon.worker_engine(settings(worker=""))
+    assert str(raised.value) == demo_salon.WORKER_LOGIN_MISSING
+    assert "postgresql" not in str(raised.value) and "pw-sentinel" not in str(
+        raised.value
+    )
+
+
 @pytest.mark.parametrize("command", ["salon", "versions", "demo", "proposals"])
 def test_a_refused_run_sends_nothing_reads_no_key_and_opens_no_connection(
     command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -353,7 +378,7 @@ def run_with(
     missing: Any,
     transport: httpx.MockTransport,
 ) -> int:
-    monkeypatch.setattr(demo_salon, "create_engine", lambda _: FakeEngine())
+    monkeypatch.setattr(demo_salon, "create_engine", lambda *_, **__: FakeEngine())
     monkeypatch.setattr(demo_salon, "create_session_factory", lambda _: None)
     monkeypatch.setattr(demo_salon, "missing_tables", missing)
     monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "test-key")

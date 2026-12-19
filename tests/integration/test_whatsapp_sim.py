@@ -58,6 +58,7 @@ from tests.integration.test_whatsapp_turn import (  # noqa: F401
     LIMITS,
     USER_ID,
     Chat,
+    api_engine,
     booking,
     engine,
     said,
@@ -185,12 +186,20 @@ def chat(
     throwaway: Target,
     auth_users: AuthUsers,
     engine: AsyncEngine,
+    api_engine: AsyncEngine,
     built: tuple[str, JobPrincipal],
 ) -> Chat:
     """The salon's connection is the SIMULATOR's (T318: the account id starts `sim.`, so
     the database marks it `simulated`): the window only ever finds that kind."""
     throwaway.sql("delete from procrastinate.procrastinate_jobs")
-    return Chat(throwaway, auth_users, engine, built[1].role, account=SIM_ACCOUNT)
+    return Chat(
+        throwaway,
+        auth_users,
+        engine,
+        built[1].role,
+        account=SIM_ACCOUNT,
+        api_engine=api_engine,
+    )
 
 
 @pytest.fixture
@@ -319,12 +328,12 @@ async def test_the_window_stops_and_says_what_to_start_when_the_api_is_not_there
 
 
 async def test_the_demo_salons_connection_is_made_once_by_an_owner_on_their_own_session(
-    throwaway: Target, auth_users: AuthUsers, engine: AsyncEngine
+    throwaway: Target, auth_users: AuthUsers, api_engine: AsyncEngine
 ) -> None:
     owner, other = auth_users[0].id, auth_users[1].id
     (mine,) = seed(throwaway, Seed(owner, "B"))
     (theirs,) = seed(throwaway, Seed(other, "V", role="viewer"))
-    factory = create_session_factory(engine)
+    factory = create_session_factory(api_engine)
 
     async def ensure(user: Any, business: Any) -> Any:
         async with user_session_scope(factory, UserContext(user_id=user)) as session:
@@ -357,7 +366,7 @@ async def test_the_demo_salons_connection_is_made_once_by_an_owner_on_their_own_
 
 
 async def test_the_simulator_never_posts_as_a_real_number_and_lives_beside_it(
-    throwaway: Target, auth_users: AuthUsers, engine: AsyncEngine
+    throwaway: Target, auth_users: AuthUsers, api_engine: AsyncEngine
 ) -> None:
     """T318: a business with an active REAL connection (a Meta number id) gets its own
     simulated one beside it, never the real one; the real one is not touched."""
@@ -368,7 +377,7 @@ async def test_the_simulator_never_posts_as_a_real_number_and_lives_beside_it(
         f"provider_account_id) values ('{mine}', 'whatsapp', 'whatsapp_cloud', "
         "'104000000000001') returning id"
     )
-    factory = create_session_factory(engine)
+    factory = create_session_factory(api_engine)
 
     async def ensure() -> Any:
         async with user_session_scope(factory, UserContext(user_id=owner)) as session:

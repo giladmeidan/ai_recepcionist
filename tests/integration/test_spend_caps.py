@@ -54,7 +54,13 @@ from tests.integration import test_website_job as sites
 from tests.integration.test_brain import scope, sessions
 from tests.integration.test_brain_routes import Salon as HttpSalon
 from tests.integration.test_brain_routes import http
-from tests.integration.test_businesses import AuthUsers, Seed, Target, seed
+from tests.integration.test_businesses import (
+    AuthUsers,
+    Seed,
+    Target,
+    seed,
+    worker_engine,
+)
 from tests.integration.test_channel_tables import built, throwaway
 from tests.integration.test_interview import PRICE, PRICE_FACT, asked, extracted
 from tests.integration.test_interview import Rig as SetupRig
@@ -85,7 +91,20 @@ WINDOW = 86400
 
 
 @pytest.fixture
-async def engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
+async def engine(
+    throwaway: Target, built: tuple[str, JobPrincipal]
+) -> AsyncIterator[AsyncEngine]:
+    """The job scope's engine and the gates', on the worker login (T043)."""
+    made = worker_engine(throwaway.settings, built[0], built[1])
+    try:
+        yield made
+    finally:
+        await made.dispose()
+
+
+@pytest.fixture
+async def api_engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
+    """The routes' engine, on the API login (the playground serves an owner)."""
     made = create_engine(throwaway.settings)
     try:
         yield made
@@ -99,7 +118,7 @@ async def engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
 def gate_over(
     engine: AsyncEngine, cap: Decimal | str, window: int = WINDOW
 ) -> PlatformSpendGate:
-    """A process's gate on the API's own login: what `build_platform_gate` makes."""
+    """A process's gate on the process's own login: what `build_platform_gate` makes."""
     return PlatformSpendGate(
         DatabasePlatformSpend(
             engine, per_business_ceiling_usd=Decimal(100), deadline_seconds=3.0
@@ -154,6 +173,7 @@ class Env:
     target: Target
     users: AuthUsers
     engine: AsyncEngine
+    api_engine: AsyncEngine
     sessions: SessionFactory
     http: httpx.AsyncClient
     job_role: str
@@ -197,7 +217,7 @@ async def whatsapp(env: Env, gate: PlatformSpendGate) -> Outcome:
 async def playground(env: Env, gate: PlatformSpendGate) -> Outcome:
     model = StreamingModel()
     model.queue.append(scripted_reply(chat_answer()))
-    rig = ChatRig(env.target, env.engine, env.users, model)
+    rig = ChatRig(env.target, env.api_engine, env.users, model)
     rig.app.state.llm = backed(model, gate)
     try:
         conversation = await rig.start()
@@ -304,12 +324,13 @@ def env(
     throwaway: Target,
     auth_users: AuthUsers,
     engine: AsyncEngine,
+    api_engine: AsyncEngine,
     sessions: SessionFactory,
     http: httpx.AsyncClient,
     built: tuple[str, JobPrincipal],
 ) -> Env:
     throwaway.sql("delete from procrastinate.procrastinate_jobs")
-    return Env(throwaway, auth_users, engine, sessions, http, built[1].role)
+    return Env(throwaway, auth_users, engine, api_engine, sessions, http, built[1].role)
 
 
 def errors(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:

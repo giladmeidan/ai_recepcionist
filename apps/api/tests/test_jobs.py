@@ -57,7 +57,7 @@ from aibos_api.core.jobs.procrastinate_adapter import (
     build_connect_kwargs,
     utc_now,
 )
-from aibos_api.core.settings import Settings
+from aibos_api.core.settings import Settings, WorkerDatabaseUrlMissing
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
@@ -484,6 +484,13 @@ async def test_a_stored_row_with_an_invalid_envelope_never_enters_the_scope(
 # S2 AC 4: the real scope refuses an engine without the bypass guard ----------------
 
 UNGUARDED_URL = "postgresql+psycopg://u:pw-sentinel@127.0.0.1:1/postgres"
+WORKER_URL = SecretStr("postgresql://w:pw@127.0.0.1:1/postgres")
+
+
+def worker_engine(make_settings: Callable[..., Settings]) -> AsyncEngine:
+    """A lazy engine on the worker's login, with the worker guard (T043): the one
+    `business_scope` accepts."""
+    return create_engine(make_settings(worker_database_url=WORKER_URL), login="worker")
 
 
 def test_the_business_scope_refuses_an_engine_without_the_bypass_guard() -> None:
@@ -493,12 +500,29 @@ def test_the_business_scope_refuses_an_engine_without_the_bypass_guard() -> None
     assert "pw-sentinel" not in str(raised.value)
 
 
-def test_the_business_scope_accepts_the_engine_the_api_builds(
+def test_the_business_scope_accepts_the_engine_the_worker_builds(
     make_settings: Callable[..., Settings],
 ) -> None:
     assert callable(
-        business_scope(create_engine(make_settings()), job_role="aibos_job")
+        business_scope(
+            create_engine(
+                make_settings(worker_database_url=WORKER_URL), login="worker"
+            ),
+            job_role="aibos_job",
+        )
     )
+
+
+def test_the_business_scope_refuses_an_engine_on_the_api_login_before_any_sql(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """T043 step 5: an engine from `create_engine(settings)` carries the API's guard,
+    not the worker's, so a scope on it fails at construction (no connection is made,
+    the engine is lazy) with the fixed text and no URL."""
+    api_engine = create_engine(make_settings())
+    with pytest.raises(ValueError, match='login="worker"') as raised:
+        business_scope(api_engine, job_role="aibos_job")
+    assert "pw-sentinel" not in str(raised.value)
 
 
 # T034 AC 2: `open_business_scope` builds the scope on its own engine, disposes it ---
@@ -513,6 +537,7 @@ class _EngineSpy:
         self.scoped_on: list[AsyncEngine] = []
         self.scoped_with: list[dict[str, object]] = []
         self.disposed: list[AsyncEngine] = []
+        self.logins: list[str] = []
 
 
 @pytest.fixture
@@ -522,8 +547,9 @@ def engine_spy(monkeypatch: pytest.MonkeyPatch) -> _EngineSpy:
     real_scope = business_module.business_scope
     real_dispose = AsyncEngine.dispose
 
-    def create(settings: Settings) -> AsyncEngine:
-        spy.engine = real_create(settings)
+    def create(settings: Settings, *, login: str = "api") -> AsyncEngine:
+        spy.logins.append(login)
+        spy.engine = real_create(settings, login=login)  # type: ignore[arg-type]
         return spy.engine
 
     def scoped(engine: AsyncEngine, **kwargs: Any) -> BusinessScope:
@@ -541,10 +567,40 @@ def engine_spy(monkeypatch: pytest.MonkeyPatch) -> _EngineSpy:
     return spy
 
 
-async def test_open_business_scope_builds_the_scope_on_the_base_engine(
-    make_settings: Callable[..., Settings], engine_spy: _EngineSpy
+@pytest.fixture
+def make_worker_settings(
+    make_settings: Callable[..., Settings],
+) -> Callable[..., Settings]:
+    """Settings that hold the worker's own login too (T043)."""
+
+    def build(**values: object) -> Settings:
+        values.setdefault(
+            "worker_database_url", SecretStr("postgresql://w:pw@127.0.0.1:1/postgres")
+        )
+        return make_settings(**values)
+
+    return build
+
+
+async def test_open_business_scope_logs_in_as_the_worker_never_the_api(
+    make_settings: Callable[..., Settings],
+    make_worker_settings: Callable[..., Settings],
+    engine_spy: _EngineSpy,
 ) -> None:
-    async with open_business_scope(make_settings()) as scope:
+    async with open_business_scope(make_worker_settings()):
+        pass
+    assert engine_spy.logins == ["worker"]
+    # With only the API's login set, there is no scope: fixed text, no URL.
+    with pytest.raises(WorkerDatabaseUrlMissing) as raised:
+        async with open_business_scope(make_settings()):
+            raise AssertionError("a scope was opened on the API's login")
+    assert "postgresql" not in str(raised.value)
+
+
+async def test_open_business_scope_builds_the_scope_on_the_base_engine(
+    make_worker_settings: Callable[..., Settings], engine_spy: _EngineSpy
+) -> None:
+    async with open_business_scope(make_worker_settings()) as scope:
         assert callable(scope)
         assert engine_spy.engine is not None
         # The engine itself, never an `execution_options` copy (T033 O4).
@@ -553,32 +609,32 @@ async def test_open_business_scope_builds_the_scope_on_the_base_engine(
 
 
 async def test_open_business_scope_disposes_the_engine_on_a_normal_exit(
-    make_settings: Callable[..., Settings], engine_spy: _EngineSpy
+    make_worker_settings: Callable[..., Settings], engine_spy: _EngineSpy
 ) -> None:
-    async with open_business_scope(make_settings()):
+    async with open_business_scope(make_worker_settings()):
         pass
     assert engine_spy.engine is not None
     assert [e is engine_spy.engine for e in engine_spy.disposed] == [True]
 
 
 async def test_open_business_scope_disposes_the_engine_when_the_body_raises(
-    make_settings: Callable[..., Settings], engine_spy: _EngineSpy
+    make_worker_settings: Callable[..., Settings], engine_spy: _EngineSpy
 ) -> None:
     with pytest.raises(RuntimeError, match="inside"):
-        async with open_business_scope(make_settings()):
+        async with open_business_scope(make_worker_settings()):
             raise RuntimeError("inside")
     assert engine_spy.engine is not None
     assert [e is engine_spy.engine for e in engine_spy.disposed] == [True]
 
 
 async def test_open_business_scope_refuses_an_unguarded_engine_and_still_disposes_it(
-    make_settings: Callable[..., Settings],
+    make_worker_settings: Callable[..., Settings],
     engine_spy: _EngineSpy,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     made: list[AsyncEngine] = []
 
-    def unguarded(settings: Settings) -> AsyncEngine:
+    def unguarded(settings: Settings, *, login: str = "api") -> AsyncEngine:
         engine = create_async_engine(UNGUARDED_URL)  # lazy: no connection is made
         made.append(engine)
         return engine
@@ -586,7 +642,7 @@ async def test_open_business_scope_refuses_an_unguarded_engine_and_still_dispose
     monkeypatch.setattr(db_module, "create_engine", unguarded)
     entered = False
     with pytest.raises(ValueError, match="bypass") as raised:
-        async with open_business_scope(make_settings()):
+        async with open_business_scope(make_worker_settings()):
             entered = True
     assert not entered  # it raised before yielding
     assert len(made) == 1
@@ -799,6 +855,28 @@ def test_the_adapter_connects_with_the_url_s_query_parameters(
     queue = ProcrastinateJobQueue(settings, [NOTE_JOB])
     assert queue._connect_args["sslmode"] == "verify-full"
     assert "pw-sentinel" not in repr(queue)
+
+
+def test_the_workers_queue_connects_as_the_worker_and_the_apis_never_does(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """T043: the pool and LISTEN log in with `WORKER_DATABASE_URL` for the worker's
+    queue; the API's queue (enqueue only) is built from `DATABASE_URL` alone, and a
+    worker queue without the worker's login raises with fixed text."""
+    settings = make_settings(
+        database_url=SecretStr("postgresql://api-user:pw@db-api:5432/postgres"),
+        worker_database_url=SecretStr(
+            "postgresql://wk-user:pw@db-worker:5433/postgres"
+        ),
+    )
+    worker = ProcrastinateJobQueue(settings, [NOTE_JOB], login="worker")
+    assert worker._connect_args["user"] == "wk-user"
+    assert worker._connect_args["host"] == "db-worker"
+    api = ProcrastinateJobQueue(settings, [NOTE_JOB])
+    assert api._connect_args["user"] == "api-user"
+    with pytest.raises(WorkerDatabaseUrlMissing) as raised:
+        ProcrastinateJobQueue(make_settings(), [NOTE_JOB], login="worker")
+    assert "postgresql" not in str(raised.value)
 
 
 @pytest.mark.parametrize(
@@ -1018,11 +1096,11 @@ async def test_any_other_database_error_is_the_queue_being_unavailable(
 
 
 async def test_open_business_scope_passes_the_job_role(
-    make_settings: Callable[..., Settings], engine_spy: _EngineSpy
+    make_worker_settings: Callable[..., Settings], engine_spy: _EngineSpy
 ) -> None:
-    async with open_business_scope(make_settings()):
+    async with open_business_scope(make_worker_settings()):
         pass
-    async with open_business_scope(make_settings(), job_role="t047j_abcd1234"):
+    async with open_business_scope(make_worker_settings(), job_role="t047j_abcd1234"):
         pass
     assert JOB_ROLE == "aibos_job"
     assert engine_spy.scoped_with == [
@@ -1038,7 +1116,7 @@ async def test_open_business_scope_passes_the_job_role(
 def test_a_job_role_that_is_not_a_plain_identifier_is_refused_before_any_connection(
     make_settings: Callable[..., Settings], bad: str
 ) -> None:
-    engine = create_engine(make_settings())
+    engine = worker_engine(make_settings)
     with pytest.raises(ValueError, match="plain lower-case identifier") as raised:
         business_scope(engine, job_role=bad)
     assert bad not in str(raised.value) or bad == ""
@@ -1059,7 +1137,7 @@ def test_the_job_role_is_a_required_keyword_with_no_default() -> None:
 def test_a_scope_without_a_job_role_is_refused_before_any_connection(
     make_settings: Callable[..., Settings],
 ) -> None:
-    engine = create_engine(make_settings())
+    engine = worker_engine(make_settings)
     with pytest.raises(TypeError, match="job_role"):
         business_scope(engine)  # type: ignore[call-arg]
     with pytest.raises(ValueError, match="plain lower-case identifier"):
@@ -1157,7 +1235,7 @@ async def test_the_principal_scope_runs_its_statements_in_order(
     make_settings: Callable[..., Settings],
     recorded: list[_RecordingHandlerSession],
 ) -> None:
-    scope = business_scope(create_engine(make_settings()), job_role="aibos_job")
+    scope = business_scope(worker_engine(make_settings), job_role="aibos_job")
     async with scope(BUSINESS) as session:
         assert isinstance(session, _RecordingHandlerSession)
         assert session.executed[2][0].count("set_config('role'") == 1
@@ -1183,7 +1261,7 @@ async def test_a_changed_role_business_or_marker_is_a_permanent_principal_error(
     make_settings: Callable[..., Settings],
     recorded: list[_RecordingHandlerSession],
 ) -> None:
-    scope = business_scope(create_engine(make_settings()), job_role="aibos_job")
+    scope = business_scope(worker_engine(make_settings), job_role="aibos_job")
     for row in [(False, True, True), (True, False, True), (True, True, False)]:
         _RecordingHandlerSession.row = row
         try:
@@ -1209,7 +1287,7 @@ async def test_a_handler_cannot_commit_roll_back_or_close_its_session(
     recorded: list[_RecordingHandlerSession],
     name: str,
 ) -> None:
-    scope = business_scope(create_engine(make_settings()), job_role="aibos_job")
+    scope = business_scope(worker_engine(make_settings), job_role="aibos_job")
     async with scope(BUSINESS) as session:
         before = len(cast(_RecordingHandlerSession, session).executed)
         with pytest.raises(HandlerSessionMisuse):
@@ -1229,7 +1307,7 @@ async def test_a_transaction_that_moved_during_the_handler_fails_the_attempt(
     try:
         with pytest.raises(HandlerSessionMisuse):
             async with business_scope(
-                create_engine(make_settings()), job_role="aibos_job"
+                worker_engine(make_settings), job_role="aibos_job"
             )(BUSINESS):
                 pass
     finally:

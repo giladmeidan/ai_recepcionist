@@ -3176,6 +3176,17 @@
             ],
             "title": "Failure Code"
           },
+          "greeting": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Greeting"
+          },
           "reply": {
             "anyOf": [
               {
@@ -3204,6 +3215,7 @@
           "turn",
           "at",
           "customer_text",
+          "greeting",
           "state",
           "reply",
           "failure_code",

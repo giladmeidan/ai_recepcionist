@@ -52,7 +52,13 @@ from tests.integration.test_whatsapp_pause import (
     paused_turns,
     spent_rows,
 )
-from tests.integration.test_whatsapp_turn import Chat, chat, engine, said  # noqa: F401
+from tests.integration.test_whatsapp_turn import (  # noqa: F401
+    Chat,
+    api_engine,
+    chat,
+    engine,
+    said,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -149,10 +155,10 @@ class Api:
 
 @pytest.fixture
 def api(
-    chat: Chat, engine: AsyncEngine, auth_users: AuthUsers, throwaway: Target
+    chat: Chat, api_engine: AsyncEngine, auth_users: AuthUsers, throwaway: Target
 ) -> Api:
     chat.table("delete from procrastinate.procrastinate_jobs")
-    return Api(chat, engine, auth_users, throwaway)
+    return Api(chat, api_engine, auth_users, throwaway)
 
 
 async def paused_chat(api: Api) -> str:

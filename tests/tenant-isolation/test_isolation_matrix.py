@@ -92,7 +92,7 @@ from tests.integration.test_businesses import (
 )
 from tests.support.migration_window import t207_applied
 from tests.support.publishable import complete_critical_facts, run_on_draft_of
-from tests.support.throwaway_db import psql, run_psql
+from tests.support.throwaway_db import API_LOGIN_OF, psql, run_psql
 
 pytestmark = pytest.mark.anyio
 
@@ -827,7 +827,9 @@ async def test_without_a_context_every_operation_is_refused(
                 )
             )
         ).one()
-    assert tuple(who) == ("aibos_api", False, False)
+    # the API login: `aibos_api`, or this run's stand-in on a mode-B throwaway (T043)
+    api_login = API_LOGIN_OF.get(target.database, ("aibos_api",))[0]
+    assert tuple(who) == (api_login, False, False)
     for statement in (
         f"select count(*) from {table}",
         f"insert into {table} default values",

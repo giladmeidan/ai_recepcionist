@@ -44,6 +44,9 @@ NEEDED = {
     "WHATSAPP_VERIFY_TOKEN": "a verify token you made, the same one you give Meta",
     "CONNECTION_CREDENTIALS_KEY": "the key that seals tokens (make up writes it)",
     "ANTHROPIC_API_KEY": "the model's key",
+    # T043: the worker and the webhook listener log in as `aibos_worker`; without it
+    # neither starts (make up writes it once the worker role exists).
+    "WORKER_DATABASE_URL": "the worker's database login (make up writes it)",
 }
 FLAGS_OFF = {
     "WHATSAPP_SIM": "the simulator sends her replies to its own window, not to Meta",

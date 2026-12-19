@@ -44,6 +44,7 @@ from tests.integration.test_businesses import (
     bearer,
     read_ids,
     seed,
+    worker_engine,
 )
 from tests.integration.test_channel_tables import built, throwaway
 from tests.integration.test_receptionist_turn import Model, answer, asking
@@ -61,8 +62,11 @@ COSTLY = Usage(input_tokens=100_000, output_tokens=0)  # $0.01 a call
 
 
 @pytest.fixture
-async def engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
-    made = create_engine(throwaway.settings)
+async def engine(
+    throwaway: Target, built: tuple[str, JobPrincipal]
+) -> AsyncIterator[AsyncEngine]:
+    """The job scope's engine, on the worker login (T043)."""
+    made = worker_engine(throwaway.settings, built[0], built[1])
     try:
         yield made
     finally:
@@ -70,8 +74,13 @@ async def engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
 
 
 @pytest.fixture
-def sessions(engine: AsyncEngine) -> SessionFactory:
-    return create_session_factory(engine)
+async def sessions(throwaway: Target) -> AsyncIterator[SessionFactory]:
+    """The owner's sessions, on the API login (a run is started by a signed-in user)."""
+    made = create_engine(throwaway.settings)
+    try:
+        yield create_session_factory(made)
+    finally:
+        await made.dispose()
 
 
 class SaysUnknown(Model):
@@ -825,7 +834,7 @@ async def test_a_viewer_and_an_operator_read_runs_results_and_the_transcript(
     salon: Salon,
     throwaway: Target,
     auth_users: AuthUsers,
-    engine: AsyncEngine,
+    sessions: SessionFactory,
     role: str,
 ) -> None:
     """Criterion 9, "any member reads", through the routes and through RLS as
@@ -843,7 +852,7 @@ async def test_a_viewer_and_an_operator_read_runs_results_and_the_transcript(
     )
     base = f"/v1/businesses/{salon.business}/simulation"
     app = create_app(throwaway.settings)
-    app.state.session_factory = create_session_factory(engine)
+    app.state.session_factory = sessions
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
     headers = bearer(member)
     async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:

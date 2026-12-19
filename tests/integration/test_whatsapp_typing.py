@@ -19,6 +19,7 @@ from tests.integration.test_whatsapp_turn import (  # noqa: F401 - fixtures
     ACCOUNT,
     LIMITS,
     Chat,
+    api_engine,
     chat,
     engine,
     said,

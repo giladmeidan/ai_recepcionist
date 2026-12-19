@@ -134,9 +134,12 @@ def test_no_line_of_the_rules_is_said_twice_and_the_text_is_short() -> None:
     ]
     assert len(sentences) == len(set(sentences))
     # 3,200 characters before T108's rules, 6,100 in v3; v4 adds booking, leads and the
-    # confirmation; v7 adds the conditional wish (the cap was 10,000, v6 had 9,976).
+    # confirmation; v7 adds the conditional wish (the cap was 10,000, v6 had 9,976); v9
+    # (T313, the owner's yes of 2026-12-17) adds two lines for faults the evals found;
+    # round 2 of the same task (review fixes, the orchestrator's call) words three again
+    # (the handoff clause, "נקבע" as a future, a name and "בהקדם" after a handoff).
     # Every sentence is a decision a test below pins: do not grow it.
-    assert len(RULES) < 10_100
+    assert len(RULES) < 11_300
 
 
 # --- the decisions ------------------------------------------------------------------
@@ -283,9 +286,61 @@ def test_v2_notes_have_no_customer_as_subject_and_a_callback_is_a_message() -> N
     )
     for text in notes:
         assert "noun phrase" in text and "no customer as its subject" in text
-    # v8 (T324) added a per-turn block only; these rules are v7's bytes
-    # (`test_receptionist_booking_prompt.py` pins that).
-    assert PROMPT_VERSION == "receptionist-v8"
+    # v8 (T324) added a per-turn block only; v9 (T313) added two lines of rules, below
+    # (`test_receptionist_booking_prompt.py` pins the whole text).
+    assert PROMPT_VERSION == "receptionist-v9"
+
+
+def test_v9_booking_words_wait_for_the_tool_and_she_promises_what_a_tool_does() -> None:
+    """T313 (a) and (b), in the text the model is sent: before `create_booking` said
+    booked she writes what she will do, never that it is done; and she promises nothing
+    no tool does (no confirmation message, no lookup by a name, no waiting list: she
+    says what she cannot do, never that the salon has none, which the data does not
+    say), and reads only the bookings made from this number."""
+    sent = (
+        build_prompt(salon(), [], "x", now=datetime(2027, 3, 1, 8, 5, tzinfo=UTC))
+        .system[0]
+        .text.replace("\n", " ")
+        .replace("\\ ", "")
+    )
+    # (a)
+    assert '"אשמח לקבוע"' in sent and '"אקבע"' in sent
+    # round 2 (`wa-list-tap-books` r1: "את התור נקבע למספר"): not a future either
+    assert '"נקבע" is never a future ("we will book") either' in sent
+    for word in ('"נקבע"', '"קבעתי"', '"רשמתי"'):
+        assert word in sent
+    assert (
+        "only in the reply you write after create_booking's result says booked" in sent
+    )
+    # (b)
+    rule10 = sent[sent.index("10. Promise only what") :]
+    assert "You send no confirmation message" in rule10 and '"נשלח לך אישור"' in rule10
+    assert "cannot look anything up by a name" in rule10
+    # what she cannot do, never a statement about the salon (P1: the data does not say)
+    assert "you cannot put anyone on a waiting list" in rule10
+    assert "the salon keeps no" not in rule10 and '"אם יתפנה תור"' in rule10
+    assert "made from this number" in rule10 and "<earlier_bookings>" in rule10
+
+
+def test_v9_a_handoff_needs_no_name_or_phone_and_is_called_at_once() -> None:
+    """T313, the WhatsApp baseline (`wa-handoff-without-a-phone`, 2 of 9 runs): the
+    take_message rule's "ask for a name and a phone" leaked into a handoff, and she
+    asked for them instead of calling handoff_to_human. Rule 7 says it needs neither."""
+    sent = RULES.replace("\n", " ")
+    rule7 = sent[sent.index("7. Tools.") : sent.index("8. Use the outcome")]
+    clause = (
+        "When the customer asks for a person, call handoff_to_human at once; it needs "
+        "no name or phone, so never ask for them first."
+    )
+    assert clause in rule7
+    # round 2 (`masculine-customer` r3: "בטעות העברתי גם את השיחה"): only for a person
+    # asked for (or a hand-over rule), never for a booking or a question
+    assert "Never call it for a booking, a question or anything else" in rule7
+    assert "unless a hand-over rule applies" in rule7
+    # round 2 (`wa-returning-asks-to-move` r1: "דנה תחזור אליך בהקדם"): no name, no time
+    assert 'Never a name or "בהקדם", after handoff_to_human too.' in rule7
+    # beside, not instead of, the take_message sentence that asks for them
+    assert "has given a name and a phone number" in rule7
 
 
 def test_a_tool_is_called_first_and_the_reply_comes_after_its_result() -> None:

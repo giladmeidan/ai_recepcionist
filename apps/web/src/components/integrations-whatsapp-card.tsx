@@ -243,7 +243,7 @@ export function WhatsappCard({
                 <span className="min-w-0 break-words">{card.verified_name}</span>
               ) : null}
               {shown ? (
-                <bdi dir="ltr" className="whitespace-nowrap">
+                <bdi dir="ltr" className="self-start whitespace-nowrap">
                   {shown}
                 </bdi>
               ) : card.verified_name ? null : (

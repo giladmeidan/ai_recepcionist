@@ -2897,6 +2897,8 @@ export interface components {
             customer_text: string;
             /** Failure Code */
             failure_code: ("model_overloaded" | "model_timeout" | "model_rate_limited" | "model_refused" | "model_truncated" | "model_invalid_output" | "model_unavailable" | "budget_exhausted" | "contact_budget" | "contact_parts" | "contact_cap" | "duplicate" | "paused" | "model_error" | "turn_timeout" | "too_many_steps" | "unconfirmed_action" | "interrupted" | "internal_error") | null;
+            /** Greeting */
+            greeting: string | null;
             reply: components["schemas"]["StoredReply"] | null;
             /**
              * State

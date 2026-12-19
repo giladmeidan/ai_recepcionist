@@ -28,7 +28,9 @@ send costs a little, and a business's WhatsApp turns stop at 1.00 USD a day (`WH
    live version).
 2. `make start` in one terminal. It runs the API and the worker with the WhatsApp webhook on, `WHATSAPP_SIM=1` and two
    local test values (an app secret and a verify token; they are in `scripts/start.sh`, not in `.env`). `WHATSAPP_SIM`
-   is accepted only with an explicit `APP_ENV=local`: with any other value the API and the worker do not start.
+   is accepted only with an explicit `APP_ENV=local`: with any other value the API and the worker do not start. Since T043 the
+   worker logs in as `aibos_worker` (`WORKER_DATABASE_URL` in `.env`, written by `make up`) and refuses to start without it;
+   here the API also serves the simulator's webhook, so it holds that login on the webhook's own engine (ADR-044 D2).
 3. `make whatsapp-sim` in a second terminal. It signs in as the demo account, makes (or reuses) the salon's simulated
    WhatsApp connection as its owner, checks that the API's webhook answers, and waits for you. The migration of
    T315 must be on the database (it is applied when the task merges); before that the window says so and does nothing.
@@ -45,7 +47,7 @@ send costs a little, and a business's WhatsApp turns stop at 1.00 USD a day (`WH
 
 | You type | What it plays | What you should see |
 |---|---|---|
-| any Hebrew | a text message | one reply, after about 3 seconds of quiet plus her thinking |
+| any Hebrew | a text message | one reply, after about 3 seconds of quiet plus her thinking; the first one of a chat opens with the salon's greeting (T313) |
 | `/tap 2` | a tap on option 2 of her last buttons or list | she goes on from that option |
 | `/dup` | the last message again, the same bytes (Meta's retry) | no second reply |
 | `/swap ראשונה \| שנייה` | two messages delivered in the wrong order | one reply that reads them in the order sent |

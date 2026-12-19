@@ -7,6 +7,8 @@ Amends ADR-005 and ADR-022 ("no status column; drafts wait for Phase 3": a draft
 "the draft is never stored". Dated notes in ADR-005, ADR-022 and ADR-030 (decision 10) point here. Built by T306 step 1: the
 migration, `store_draft`, the readers' filters, a simulation chat started on a snapshot, and decision 8; the rest by T306's later steps.
 
+T043, 18 December 2026 (ADR-044), the "T043 residual (Q4, accepted again)" of the Consequences and the Revisit line are answered. The job role keeps SELECT on `simulation_runs` and INSERT on `simulation_results`, unchanged; they are reached by the worker login only, because the API login can no longer become the job role (ADR-020's note of the same date). The residual that stays is the worker login's (ADR-044 D6).
+
 ## Context
 
 "סימולציה" runs scenarios, made by code from the owner's draft, through the real receptionist and says pass or fail with a reason.

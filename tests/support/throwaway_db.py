@@ -86,6 +86,7 @@ refuses.
 
 import atexit
 import contextlib
+import datetime
 import fcntl
 import hashlib
 import os
@@ -127,6 +128,11 @@ CLUSTER_WIDE_PINS: dict[str, str] = {
     "20261201144440_job_role.sql": (
         "b2b3a29b56524b46e2f18a376205c7069e9340ca4db61925907bb5d308c399ce"
     ),
+    # T043: the role `aibos_worker`, its two memberships, and the API login's loss of
+    # its two. Pinned on purpose, like the T047 file.
+    "20261218100000_worker_login.sql": (
+        "4493ab1b8bbabcfd0447d5e65e1036274df46b2e0754a6f6c035ecf2e21ae2af"
+    ),
 }
 
 # The pinned role files whose roles an unmerged checkout must not create on the shared
@@ -136,10 +142,51 @@ CLUSTER_WIDE_PINS: dict[str, str] = {
 # are not here: their roles exist on every cluster the tests run on.
 PINNED_ROLES: dict[str, tuple[str, ...]] = {
     "20261201144440_job_role.sql": ("aibos_job",),
+    "20261218100000_worker_login.sql": ("aibos_worker",),
 }
 
 JOB_ROLE = "aibos_job"
 JOB_LOGIN = "aibos_api"
+WORKER_LOGIN_FILE = "20261218100000_worker_login.sql"
+# T043: the two older role files that GRANT `aibos_api` the right to become the job role
+# and the queue role. Once the worker login's file has run on a cluster (the real roles
+# exist: mode A) they must not run again as written: they would give the API login both
+# back (cluster-wide, a moment before the worker file takes them away again), and their
+# member checks refuse a role the worker is a member of. The fixture leaves them out in
+# mode A; in mode B they run renamed, on stand-ins, like every other file.
+SUPERSEDED_ROLE_FILES = frozenset(
+    {"20261128164213_queue_role.sql", "20261201144440_job_role.sql"}
+)
+WORKER_LOGIN = "aibos_worker"
+QUEUE_ROLE = "aibos_queue"
+
+
+class RoleNames(NamedTuple):
+    """The four roles of the worker-login design under the names they have on one
+    database: the real ones, or (mode B, T043) the run's four stand-ins."""
+
+    api: str = JOB_LOGIN
+    worker: str = WORKER_LOGIN
+    job: str = JOB_ROLE
+    queue: str = QUEUE_ROLE
+
+    def canonical(self) -> dict[str, str]:
+        """The real name of each role, by the name it has here."""
+        return {
+            self.api: JOB_LOGIN,
+            self.worker: WORKER_LOGIN,
+            self.job: JOB_ROLE,
+            self.queue: QUEUE_ROLE,
+        }
+
+
+# T043 mode B: one stand-in per role, each tagged with the run's own random tag. The tag
+# prefixes match `EXCLUDED_ROLE`, so the before/after cluster snapshot is equal.
+STAND_IN_PREFIXES = RoleNames("t043a_", "t043w_", "t043j_", "t043q_")
+# A mode-B login stops working this long after its run began (security review S5): the
+# API stand-in may become `authenticated` in the shared `postgres` database, so a run
+# killed before its cleanup must not leave it for good. The next run sweeps the expired.
+STAND_IN_LOGIN_SECONDS = 3600
 
 
 # --- the admin path to any database of the local cluster --------------------------
@@ -892,16 +939,29 @@ class JobRoleAbsent(Exception):
 
 @dataclass(frozen=True)
 class JobPrincipal:
-    """The role a job runs as, and the login that may switch to it.
+    """The role a job runs as, and the login that opens job scopes.
 
-    Mode A: `aibos_job` and `aibos_api` (`password` is None: the login's real password
-    is the one in `DATABASE_URL`). Mode B: `t047j_<hex>` and `t047l_<hex>`, with the
-    random password the fixture set."""
+    T043: `login` is the WORKER's login (`aibos_worker`), the one that may switch to the
+    job role and the queue role; the API login (`api_login`) may switch to neither.
+    Mode A: the real roles (`password` is None: the worker's real password is the one in
+    `WORKER_DATABASE_URL`, `api_password` None: the one in `DATABASE_URL`). Mode B: the
+    run's four stand-ins (`t043a_`, `t043w_`, `t043j_`, `t043q_` + a tag) with the
+    random passwords the fixture set. A principal built by hand before T043's window
+    (`JobPrincipal("A", "aibos_job", "aibos_api", None)`) still reads: its `login` is
+    then the API login, and it can open a job scope only where the old membership
+    holds."""
 
     mode: str
     role: str
     login: str
     password: str | None
+    api_login: str = JOB_LOGIN
+    api_password: str | None = None
+    queue_role: str = QUEUE_ROLE
+
+    @property
+    def names(self) -> RoleNames:
+        return RoleNames(self.api_login, self.login, self.role, self.queue_role)
 
 
 def rename_job_names(
@@ -913,6 +973,34 @@ def rename_job_names(
     if login is not None:
         sql = re.sub(r"\baibos_api\b", login, sql)
     return sql
+
+
+# T043 mode B: a throwaway database made with stand-ins is reached as the API through
+# the stand-in API login, not the real `aibos_api` (every grant in it went to the
+# stand-in). `settings_for` (tests/integration/test_businesses.py) reads this: database
+# name -> (login, password), set while the database exists, removed with it.
+API_LOGIN_OF: dict[str, tuple[str, str]] = {}
+# The same for the worker's stand-in login (T043 step 5): `settings_for` puts it in
+# `worker_database_url`, so `create_engine(settings, login="worker")` on a throwaway
+# database logs in as the stand-in.
+WORKER_LOGIN_OF: dict[str, tuple[str, str]] = {}
+
+
+def rename_roles(sql: str, names: RoleNames) -> str:
+    """`sql` with each of the four roles' real names replaced by `names`' (one pass, so
+    a stand-in is never renamed twice): the one rewrite mode B (T043) makes."""
+    real = RoleNames()
+    mapping = dict(zip(real, names, strict=True))
+    return re.sub(
+        r"\b(?:" + "|".join(re.escape(r) for r in real) + r")\b",
+        lambda match: mapping[match.group(0)],
+        sql,
+    )
+
+
+def stand_in_names(tag: str) -> RoleNames:
+    """The run's four stand-in names for `tag` (8 hex)."""
+    return RoleNames(*(prefix + tag for prefix in STAND_IN_PREFIXES))
 
 
 def throwaway_login_sql(login: str) -> str:
@@ -929,10 +1017,21 @@ def throwaway_login_sql(login: str) -> str:
     )
 
 
-def set_login_password(database: str, login: str, password: str) -> None:
+def set_login_password(
+    database: str, login: str, password: str, *, valid_for_seconds: int | None = None
+) -> None:
     """`alter role ... password`, in a call of its own: if psql fails, its stderr (which
-    quotes the statement, so the password) never reaches an error message."""
-    sql = f"alter role {login} password '{password}';"
+    quotes the statement, so the password) never reaches an error message. With
+    `valid_for_seconds` the login stops working after that long (T043 mode B: a run
+    killed before its cleanup leaves a login that expires by itself, security review
+    S5)."""
+    until = ""
+    if valid_for_seconds is not None:
+        stop = datetime.datetime.now(datetime.UTC) + datetime.timedelta(
+            seconds=valid_for_seconds
+        )
+        until = f" valid until '{stop.isoformat()}'"
+    sql = f"alter role {login} password '{password}'{until};"
     result = run_psql(database, sql, single_transaction=True)
     if result.returncode != 0:
         raise AssertionError(
@@ -948,6 +1047,23 @@ def roles_on_cluster(names: Iterable[str]) -> set[str]:
     )
 
 
+def api_login_grants_beyond_authenticated() -> list[str]:
+    """The memberships the REAL `aibos_api` holds on the cluster other than
+    `authenticated`, as `role|grantor` lines; empty on a cluster before T043's window
+    (the worker role is absent, so the older grants are still the design there) and on
+    every cluster after it. A fixture must never leave a grant to a real role (R1): a
+    run starts and ends on this check."""
+    if roles_on_cluster((WORKER_LOGIN,)) != {WORKER_LOGIN}:
+        return []
+    return psql(
+        "postgres",
+        "select r.rolname || '|' || g.rolname from pg_auth_members m "
+        "join pg_roles r on r.oid = m.roleid join pg_roles g on g.oid = m.grantor "
+        "join pg_roles u on u.oid = m.member where u.rolname = 'aibos_api' "
+        "and r.rolname <> 'authenticated' order by 1",
+    )
+
+
 def drop_throwaway_job_roles(principal: JobPrincipal) -> None:
     """Drop the two mode-B roles (the database is gone, so nothing depends on them)."""
     assert principal.mode == "B"
@@ -959,22 +1075,125 @@ def drop_throwaway_job_roles(principal: JobPrincipal) -> None:
         assert roles_on_cluster((principal.login, principal.role)) == set()
 
 
+WORKER_URL_MISSING = (
+    "no WORKER_DATABASE_URL (process environment or the root .env), so the real worker "
+    "login cannot be used. Run make up: it writes the value once T043's role file is "
+    "applied on this stack"
+)
+
+
+def worker_password_from_environment(env_file: Path | None = None) -> str:
+    """The real worker login's password: `WORKER_DATABASE_URL` from the process's
+    environment, else from the root `.env` that `make up` writes (read the way
+    `conftest.stack_value` reads its values: nothing exports `.env` into pytest).
+
+    Only mode A asks for it, and mode A means the real `aibos_worker` exists (before the
+    merge window the fixture is in mode B with its own random password, and a `real`
+    case waits behind `require_t043`'s declared skip). So a missing value is a broken
+    stack, never a skip: raises `AssertionError` saying to run make up (T043 QA)."""
+    from dotenv import dotenv_values
+    from sqlalchemy.engine import make_url
+
+    source = REPO_ROOT / ".env" if env_file is None else env_file
+    raw = os.environ.get("WORKER_DATABASE_URL") or dotenv_values(source).get(
+        "WORKER_DATABASE_URL"
+    )
+    password = make_url(raw).password if raw else None
+    assert password, WORKER_URL_MISSING
+    return password
+
+
+def sweep_stale_stand_in_roles() -> list[str]:
+    """Drop the stand-in roles of earlier runs whose two logins have expired (a run that
+    was killed before its cleanup), by exact tag; returns the tags dropped. It holds the
+    cluster lock, so a run that is still building (its logins have no expiry yet) is
+    never seen half made. A tag whose roles still own something in a database that is
+    left (another suite's) is skipped: its logins are expired and harmless, and the next
+    sweep tries again."""
+    dropped: list[str] = []
+    with cluster_lock():
+        tags: dict[str, int] = {}
+        for line in psql(
+            "postgres",
+            "select substr(rolname, 7) || '|' || "
+            "coalesce(rolvaliduntil < now(), false)::text "
+            "from pg_roles where rolname ~ '^t043[aw]_[0-9a-f]{8}$' and rolcanlogin",
+        ):
+            tag, expired = line.split("|")
+            tags[tag] = tags.get(tag, 0) + (1 if expired == "true" else 0)
+        for tag, expired_logins in tags.items():
+            if expired_logins < 2:  # a live run, or one login only: not ours to drop
+                continue
+            try:
+                drop_stand_in_roles_locked(stand_in_names(tag))
+            except AssertionError:
+                continue
+            dropped.append(tag)
+    return dropped
+
+
+def drop_stand_in_roles(names: RoleNames) -> None:
+    """Drop the run's four mode-B stand-ins (the database is gone, so nothing depends on
+    them). Only a name that carries a stand-in prefix: never a real role, never another
+    run's."""
+    with cluster_lock():
+        drop_stand_in_roles_locked(names)
+
+
+def drop_stand_in_roles_locked(names: RoleNames) -> None:
+    """`drop_stand_in_roles` for a caller that already holds the cluster lock."""
+    ordered = (names.worker, names.api, names.job, names.queue)
+    for name, prefix in zip(
+        ordered,
+        (
+            STAND_IN_PREFIXES.worker,
+            STAND_IN_PREFIXES.api,
+            STAND_IN_PREFIXES.job,
+            STAND_IN_PREFIXES.queue,
+        ),
+        strict=True,
+    ):
+        assert re.fullmatch(rf"{prefix}[0-9a-f]{{8}}", name), name
+    for name in ordered:
+        apply_migration("postgres", f"drop role if exists {name};")
+    assert roles_on_cluster(ordered) == set()
+
+
 @contextlib.contextmanager
-def login_connection(database: str, principal: JobPrincipal) -> Iterator[Any]:
-    """A `psycopg` connection to `database` as the principal's login (`aibos_api` in
-    mode A, the throwaway login in mode B), the way the worker connects: the login holds
-    no tenant right, and `set local role <job role>` is how a transaction becomes the
-    job. (As `postgres` one cannot SET ROLE to the job role: the creator's row has no
-    SET option.) Host, port and, in mode A, the password come from `DATABASE_URL`."""
+def login_connection(
+    database: str, principal: JobPrincipal, *, api: bool = False
+) -> Iterator[Any]:
+    """A `psycopg` connection to `database` as the principal's login, the way the worker
+    connects (T043: the worker's own login; `aibos_worker` in mode A, its stand-in in
+    mode B): the login holds no tenant right, and `set local role <job role>` is how a
+    transaction becomes the job. (As `postgres` one cannot SET ROLE to the job role: the
+    creator's row has no SET option.) With `api=True` the login is the API's instead,
+    which may become `authenticated` and nothing else. Host and port come from
+    `DATABASE_URL`; the password is the fixture's (mode B), the API's from
+    `DATABASE_URL` or the worker's from `WORKER_DATABASE_URL` (mode A)."""
     import psycopg  # lazy: the rest of this module is plain Python plus psql
     from aibos_api.core.settings import load_settings
 
     url = load_settings().engine_url
-    password = principal.password if principal.password is not None else url.password
+    if api:
+        user = principal.api_login
+        password = (
+            principal.api_password
+            if principal.api_password is not None
+            else url.password
+        )
+    else:
+        user = principal.login
+        if principal.password is not None:
+            password = principal.password
+        elif user == WORKER_LOGIN:
+            password = worker_password_from_environment()
+        else:
+            password = url.password  # a hand-made pre-T043 principal: the API login
     with psycopg.connect(
         host=url.host,
         port=url.port,
-        user=principal.login,
+        user=user,
         password=password,
         dbname=database,
         connect_timeout=5,
@@ -999,7 +1218,10 @@ def throwaway_database_with_principal(
     pinned role file gives the job role (a test plants another name, so that mode B can
     be shown whether or not the real `aibos_job` exists). The principal is None when
     `migrations_dir` holds no pinned file that creates `job_role`."""
-    from tests.support.migration_window import job_role_required  # cycle: lazy
+    from tests.support.migration_window import (  # cycle: lazy
+        job_role_required,
+        worker_login_required,
+    )
 
     migrations = check_migrations(migrations_dir, pins)
     roles_of = PINNED_ROLES if pinned_roles is None else pinned_roles
@@ -1017,24 +1239,56 @@ def throwaway_database_with_principal(
                 f"({sorted(present)} of {list(roles)}); nothing was created"
             )
         left_out[migration.path.name] = roles
-    if left_out and job_role_required():
+    # T043 mode B: the worker-login file is absent from the cluster, so the real roles
+    # it changes memberships of (`aibos_api`, `aibos_job`, `aibos_queue`) must not be
+    # touched by this run: the four roles are stood in for, and every file is applied
+    # with their names switched (see the module docstring).
+    stand_in = WORKER_LOGIN_FILE in left_out
+    # The real worker login is on the cluster (mode A after T043's window), so the two
+    # older role files are superseded (see `SUPERSEDED_ROLE_FILES`), whatever directory
+    # this build applies: a "database as it was before migration X" build leaves the
+    # worker file out of its list, and replaying the older role files as written would
+    # fail their member checks (R1). The cluster decides, not the file list.
+    worker_in_mode_a = not stand_in and roles_on_cluster((WORKER_LOGIN,)) == {
+        WORKER_LOGIN
+    }
+    if left_out and (job_role_required() or (stand_in and worker_login_required())):
         raise JobRoleAbsent(
             f"{sorted(left_out)}: the role(s) {sorted(sum(left_out.values(), ()))} are "
-            "absent from this cluster, and CI or REQUIRE_JOB_ROLE is set, so the "
-            "fixture will not stand in throwaway roles; nothing was created"
+            "absent from this cluster, and CI, REQUIRE_JOB_ROLE or "
+            "REQUIRE_WORKER_LOGIN is set, so the fixture will not stand in throwaway "
+            "roles; nothing was created"
         )
     principal: JobPrincipal | None = None
-    for migration in migrations:
-        if job_role not in (roles_of.get(migration.path.name) or ()):
-            continue
-        if migration.path.name in left_out:
-            tag = secrets.token_hex(4)
-            principal = JobPrincipal(
-                "B", f"t047j_{tag}", f"t047l_{tag}", secrets.token_hex(16)
-            )
-        else:
-            principal = JobPrincipal("A", job_role, JOB_LOGIN, None)
+    names: RoleNames | None = None
+    if stand_in:
+        names = stand_in_names(secrets.token_hex(4))
+        principal = JobPrincipal(
+            "B",
+            names.job,
+            names.worker,
+            secrets.token_hex(16),
+            api_login=names.api,
+            api_password=secrets.token_hex(16),
+            queue_role=names.queue,
+        )
+    else:
+        for migration in migrations:
+            if job_role not in (roles_of.get(migration.path.name) or ()):
+                continue
+            if migration.path.name in left_out:
+                tag = secrets.token_hex(4)
+                principal = JobPrincipal(
+                    "B", f"t047j_{tag}", f"t047l_{tag}", secrets.token_hex(16)
+                )
+            else:
+                has_worker = any(m.path.name == WORKER_LOGIN_FILE for m in migrations)
+                principal = JobPrincipal(
+                    "A", job_role, WORKER_LOGIN if has_worker else JOB_LOGIN, None
+                )
     sweep_stale_databases(prefix)
+    if stand_in:
+        sweep_stale_stand_in_roles()
     name = f"{prefix}{int(time.time())}_{secrets.token_hex(4)}"
     assert name_pattern(prefix).match(name)
     made_roles = False
@@ -1055,8 +1309,16 @@ def throwaway_database_with_principal(
                         else ""
                     )
                 )
-            if principal is not None and principal.mode == "B":
-                assert principal.password is not None
+            if stand_in:
+                assert names is not None
+                print(
+                    "throwaway fixture: mode B for T043: every file applied with "
+                    "aibos_api/aibos_worker/aibos_job/aibos_queue -> "
+                    f"{', '.join(names)}"
+                )
+            old_b = principal is not None and principal.mode == "B" and not stand_in
+            if old_b:
+                assert principal is not None and principal.password is not None
                 role_file = next(
                     m
                     for m in migrations
@@ -1064,7 +1326,8 @@ def throwaway_database_with_principal(
                 )
             psql("postgres", f'create database "{name}"')
             psql(name, stub_auth_sql() + stub_storage_sql(), single_transaction=True)
-            if principal is not None and principal.mode == "B":
+            if old_b:
+                assert principal is not None
                 # The renamed role file runs in the NEW database, not in the shared
                 # `postgres` one: roles are cluster-wide, so any database serves, and
                 # anything else such a file did would die with the database (S3).
@@ -1078,13 +1341,45 @@ def throwaway_database_with_principal(
                 )
                 assert principal.password is not None
                 set_login_password(name, principal.login, principal.password)
+            made_roles = made_roles or stand_in  # known before the first file runs
             for migration in migrations:  # the text that was scanned, not a second read
-                if migration.path.name in left_out:
-                    continue
                 sql = migration.sql
-                if principal is not None and principal.mode == "B":
+                if stand_in:
+                    assert names is not None
+                    # The three earlier role files run too, renamed: they make the
+                    # stand-ins and their memberships in this database's own text.
+                    sql = rename_roles(sql, names)
+                elif migration.path.name in left_out:
+                    continue
+                elif worker_in_mode_a and migration.path.name in SUPERSEDED_ROLE_FILES:
+                    print(
+                        f"throwaway fixture: {migration.path.name} left out (the "
+                        "worker login's file supersedes it; its roles exist, mode A)"
+                    )
+                    continue
+                elif principal is not None and principal.mode == "B":
                     sql = rename_job_names(sql, principal.role, job_role=job_role)
                 apply_migration(name, sql)
+            if stand_in and principal is not None:
+                assert principal.password is not None
+                assert principal.api_password is not None
+                set_login_password(
+                    name,
+                    principal.login,
+                    principal.password,
+                    valid_for_seconds=STAND_IN_LOGIN_SECONDS,
+                )
+                set_login_password(
+                    name,
+                    principal.api_login,
+                    principal.api_password,
+                    valid_for_seconds=STAND_IN_LOGIN_SECONDS,
+                )
+            if stand_in and principal is not None:
+                assert principal.api_password is not None
+                API_LOGIN_OF[name] = (principal.api_login, principal.api_password)
+                assert principal.password is not None
+                WORKER_LOGIN_OF[name] = (principal.login, principal.password)
             users = ", ".join(f"('{user}')" for user in auth_user_ids)
             if users:
                 psql(name, f"insert into auth.users (id) values {users}")
@@ -1093,12 +1388,16 @@ def throwaway_database_with_principal(
             assert cluster_snapshot().text == before.text
         yield name, principal
     finally:
+        API_LOGIN_OF.pop(name, None)
+        WORKER_LOGIN_OF.pop(name, None)
         psql("postgres", f'drop database if exists "{name}" with (force)')
         assert (
             psql("postgres", f"select 1 from pg_database where datname = '{name}'")
             == []
         )
-        if made_roles and principal is not None:
+        if stand_in and made_roles and names is not None:
+            drop_stand_in_roles(names)
+        elif made_roles and principal is not None:
             drop_throwaway_job_roles(principal)
 
 

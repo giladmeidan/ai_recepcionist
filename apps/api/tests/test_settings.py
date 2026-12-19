@@ -8,7 +8,12 @@ from aibos_api import core
 from aibos_api.app import create_app
 from aibos_api.core import settings as settings_module
 from aibos_api.core.health import check_database
-from aibos_api.core.settings import ENV_FILE, Settings, load_settings
+from aibos_api.core.settings import (
+    ENV_FILE,
+    Settings,
+    WorkerDatabaseUrlMissing,
+    load_settings,
+)
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
@@ -71,6 +76,7 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "app_env",
         "log_level",
         "database_url",
+        "worker_database_url",
         "supabase_url",
         "calendar_demo",
         "whatsapp_webhook_enabled",
@@ -424,6 +430,56 @@ def test_settings_source_declares_no_secret_key_fields() -> None:
         if (source_root / relative).exists()
         and other.search((source_root / relative).read_text())
     ] == []
+
+
+# --- WORKER_DATABASE_URL (T043): optional, secret, checked when set ------------------
+
+
+def test_settings_worker_database_url_is_not_required_and_says_so_when_asked_for() -> (
+    None
+):
+    settings = Settings(
+        database_url=SecretStr("postgresql://u:pw@h:5/db"), supabase_url=SUPABASE
+    )
+    assert settings.worker_database_url.get_secret_value() == ""
+    with pytest.raises(WorkerDatabaseUrlMissing) as excinfo:
+        settings.worker_engine_url  # noqa: B018 - the property raises
+    assert "WORKER_DATABASE_URL" in str(excinfo.value)
+    assert "make up" in str(excinfo.value)
+
+
+def test_settings_worker_database_url_is_read_normalised_and_never_printed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:pw-api@h:5/db")
+    monkeypatch.setenv("SUPABASE_URL", SUPABASE)
+    monkeypatch.setenv("WORKER_DATABASE_URL", "postgresql://w:pw-sentinel@h:5/db")
+    settings = load_settings(env_file=None)
+    assert settings.worker_engine_url.drivername == "postgresql+psycopg"
+    assert settings.worker_engine_url.username == "w"
+    assert "pw-sentinel" not in repr(settings) + str(settings.model_dump())
+    assert "pw-sentinel" not in repr(settings.worker_engine_url)
+    assert "pw-sentinel" not in settings.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [
+        ("mysql://u:pw-sentinel@h/db", "only postgresql://"),
+        ("postgresql://u:pw-sentinel@x@h/db", "not a valid postgresql://"),
+    ],
+)
+def test_settings_worker_database_url_a_bad_value_names_the_variable_and_hides_it(
+    monkeypatch: pytest.MonkeyPatch, value: str, text: str
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:pw@h:5/db")
+    monkeypatch.setenv("WORKER_DATABASE_URL", value)
+    with pytest.raises(ValidationError) as excinfo:
+        load_settings(env_file=None)
+    shown = str(excinfo.value)
+    assert "WORKER_DATABASE_URL" in shown
+    assert text in shown
+    assert "pw-sentinel" not in shown
 
 
 # --- DATABASE_URL: required, secret, normalised -------------------------------------

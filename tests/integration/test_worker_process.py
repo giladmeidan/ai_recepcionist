@@ -236,7 +236,17 @@ def job_role(admin_sql: AdminSql, queue_roles: QueueRoles) -> Iterator[str]:
 def settings(queue_roles: QueueRoles) -> Settings:
     """Overrides conftest's: the `engine` fixture and the children log in as the
     throwaway API login."""
-    return login_settings(load_settings(), queue_roles)
+    base = login_settings(load_settings(), queue_roles)
+    # The throwaway login is worker-shaped (T043): it is the worker's login here too.
+    return base.model_copy(update={"worker_database_url": base.database_url})
+
+
+@pytest.fixture
+async def engine(scope_engine: AsyncEngine) -> AsyncEngine:
+    """Overrides conftest's: the throwaway login is worker-shaped (T043, it holds the
+    queue and job roles), so the engine every test here uses carries the worker guard;
+    the API's guard refuses a login that is a member of those roles."""
+    return scope_engine
 
 
 @pytest.fixture
@@ -387,7 +397,11 @@ def spawn(settings: Settings, job_role: str) -> Iterator[Callable[..., Child]]:
         url = database_url or settings.database_url.get_secret_value()
         environment = {
             "PATH": os.environ["PATH"],
-            "DATABASE_URL": url,
+            # T043: the worker connects with WORKER_DATABASE_URL and never with
+            # DATABASE_URL, which here points where nothing listens: a child that used
+            # it would fail to connect, in every test of this file.
+            "DATABASE_URL": f"postgresql://aibos_api:{secrets.token_hex(8)}@127.0.0.1:1/x",
+            "WORKER_DATABASE_URL": url,
             "SUPABASE_URL": settings.supabase_url,
             "APP_ENV": "local",
             "LOG_LEVEL": "INFO",  # pinned: the root .env may set another
@@ -553,7 +567,7 @@ def test_one_signal_stops_an_idle_worker_with_exit_zero(
 
 async def test_the_adapter_passes_the_signal_handlers_the_bound_and_concurrency_one(
     queue: ProcrastinateJobQueue,
-    engine: AsyncEngine,
+    scope_engine: AsyncEngine,
     job_role: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -568,7 +582,7 @@ async def test_the_adapter_passes_the_signal_handlers_the_bound_and_concurrency_
     monkeypatch.setattr(procrastinate.App, "run_worker_async", spy)
     await queue.run_worker(
         HANDLERS,
-        business_scope(engine, job_role=job_role),
+        business_scope(scope_engine, job_role=job_role),
         wait=False,
         install_signal_handlers=True,
         shutdown_timeout=7.5,
@@ -662,6 +676,23 @@ async def test_a_bypass_login_with_a_job_waiting_fetches_nothing(
     assert "worker started" not in [line["message"] for line in child.json_lines()]
     assert jobs_in(admin_sql, queue_schema) == ["todo|0"]  # not fetched, not attempted
     assert workers_in(admin_sql, queue_schema) == 0  # never registered
+
+
+# --- T043 AC 8: a login that may become `authenticated` never starts a worker --------
+
+
+def test_the_real_entry_refuses_a_login_that_may_become_authenticated(
+    spawn: Callable[..., Child], logins: Logins
+) -> None:
+    """The API's login holds `authenticated` (SET); the worker must not, so putting
+    `DATABASE_URL` where `WORKER_DATABASE_URL` belongs ends in one fixed line."""
+    login = logins.role("login nobypassrls")
+    logins.admin_sql(f"grant authenticated to {login} with set true, inherit false")
+    child = spawn(REAL_ENTRY, database_url=logins.url_for(login))
+    assert child.finish(15) == 1
+    entry = child.one_error_line()
+    assert entry["message"] == db.worker_switch_refusal(login, True)
+    assert "worker started" not in [line["message"] for line in child.json_lines()]
 
 
 # --- AC 11: the queue is not installed -----------------------------------------------

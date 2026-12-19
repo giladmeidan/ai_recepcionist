@@ -61,6 +61,7 @@ from tests.integration.test_whatsapp_turn import (  # noqa: F401 - fixtures
     USER_ID,
     VERIFIED_PHONE,
     Chat,
+    api_engine,
     engine,
     said,
 )
@@ -82,12 +83,20 @@ def chat(
     throwaway: Target,
     auth_users: AuthUsers,
     engine: AsyncEngine,
+    api_engine: AsyncEngine,
     built: tuple[str, JobPrincipal],
 ) -> Chat:
     """A salon with a REAL connection (a number id of digits) and a contact with a
     verified phone."""
     throwaway.sql("delete from procrastinate.procrastinate_jobs")
-    return Chat(throwaway, auth_users, engine, built[1].role, account=NUMBER)
+    return Chat(
+        throwaway,
+        auth_users,
+        engine,
+        built[1].role,
+        account=NUMBER,
+        api_engine=api_engine,
+    )
 
 
 def seal(
@@ -211,7 +220,9 @@ async def test_the_reply_goes_through_graph_with_that_connections_token_and_phon
     (one,) = graph.sent
     assert (one.number_id, one.bearer) == (NUMBER, TOKEN)
     assert (one.to, one.recipient) == (VERIFIED_PHONE, None)  # the verified phone
-    assert one.body["text"] == {"body": "תספורת אישה עולה 120 שקלים"}
+    assert one.body["text"] == {
+        "body": f"{chat.greeting}\n\nתספורת אישה עולה 120 שקלים"
+    }
     assert graph.problems == []
     assert chat.port.sent == []  # the simulator's port was never used
     assert delivery_of(chat) == [f"1.1:sent::{one.message_id}"]
@@ -243,7 +254,7 @@ async def test_a_recovered_reply_goes_to_the_verified_phone_too(
 
     (one,) = graph.sent
     assert (one.to, one.recipient) == (VERIFIED_PHONE, None)
-    assert one.body["text"] == {"body": "שלום! איך אפשר לעזור?"}
+    assert one.body["text"] == {"body": f"{chat.greeting}\n\nשלום! איך אפשר לעזור?"}
     assert delivery_of(chat) == [f"1.1:sent::{one.message_id}"]
 
 
