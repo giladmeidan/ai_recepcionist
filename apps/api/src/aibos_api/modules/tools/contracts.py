@@ -158,8 +158,10 @@ class CreateBookingInput(_Strict):
         AwareDatetime,
         Field(
             description=(
-                "The start of the time the customer chose, copied exactly as "
-                "check_availability gave it, with its offset."
+                "The start of the time the customer chose, exactly as "
+                "check_availability gave it, with its offset. A line of "
+                "<calendar_checks> gives it in parts: 'Wednesday 2026-12-09 (+02:00) "
+                "10:00' is 2026-12-09T10:00:00+02:00."
             )
         ),
     ]

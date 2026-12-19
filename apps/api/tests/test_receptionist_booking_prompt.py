@@ -40,6 +40,7 @@ from aibos_api.modules.tools import (
     chat_permissions,
     chat_tools,
 )
+from aibos_api.modules.tools.contracts import CreateBookingInput
 
 from tests.support.booking_world import HAIRCUT, document
 
@@ -242,6 +243,15 @@ def test_the_record_gives_the_offset_once_in_the_days_label_not_after_each_time(
     summer = record_of("2027-07-14T10:00:00+03:00", "2027-07-14T10:30:00+03:00")
     assert "Wednesday 2027-07-14 (+03:00) 10:00, 10:30" in summer
     assert "10:00+" not in summer and "10:30+" not in summer
+
+
+def test_the_start_field_says_how_to_read_a_line_of_the_record() -> None:
+    """She books on the yes with no second look, so the record is where `start` comes
+    from: the field's own example is a line as the record prints it."""
+    start = "2026-12-09T10:00:00+02:00"
+    text = CreateBookingInput.model_json_schema()["properties"]["start"]["description"]
+    assert f"'Wednesday 2026-12-09 (+02:00) 10:00' is {start}" in text
+    assert "Wednesday 2026-12-09 (+02:00) 10:00" in record_of(start)
 
 
 def test_a_day_whose_offset_changes_is_two_groups() -> None:
