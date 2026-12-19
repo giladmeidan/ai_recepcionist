@@ -780,10 +780,10 @@ def test_the_worker_login_holds_exactly_the_grants_of_the_design(
     build: tuple[str, JobPrincipal],
 ) -> None:
     """Criterion 4, catalog half (the self-check holds the plants): the worker holds
-    USAGE on `private` and EXECUTE on the four functions of decision 5 and nothing else
-    anywhere; the API login lost the three lookups and kept the enqueue function and the
-    spend number; the job role reads no token table and calls the sealed-token
-    function."""
+    USAGE on `private` and EXECUTE on the lookups of decision 5 (and T331's) and
+    nothing else anywhere; the API login lost the three lookups and kept the enqueue
+    function and the spend number; the job role reads no token table and calls the
+    sealed-token function."""
     database, principal = build
     names = principal.names
     held = sorted(psql(database, ACL_ENTRIES_SQL.format(role=names.worker)))
@@ -791,6 +791,7 @@ def test_the_worker_login_holds_exactly_the_grants_of_the_design(
         [
             "function private.billing_collect_due EXECUTE",
             "function private.billing_due_businesses EXECUTE",
+            "function private.calendar_claims_due EXECUTE",  # T331
             "function private.channel_connection_for_webhook EXECUTE",
             "function private.platform_llm_spend EXECUTE",
             "schema private USAGE",
@@ -806,6 +807,7 @@ def test_the_worker_login_holds_exactly_the_grants_of_the_design(
     lookups = (
         "private.billing_due_businesses(integer)",
         "private.billing_collect_due(integer)",
+        "private.calendar_claims_due(integer, integer, integer)",  # T331
         "private.channel_connection_for_webhook(text, text)",
     )
     for function in lookups:
