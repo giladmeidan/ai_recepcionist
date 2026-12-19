@@ -47,6 +47,7 @@ from aibos_api.modules.receptionist.models import (
     TurnView,
 )
 from aibos_api.modules.receptionist.prompt import Entry, entry_index
+from aibos_api.modules.receptionist.replies import shown_text
 from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.snapshots.service import (
     PinnedSnapshot,
@@ -94,6 +95,17 @@ def greeting_of(document: SnapshotDocument) -> str:
     if preferences is not None and preferences.greeting:
         return preferences.greeting
     return texts.DEFAULT_GREETING_HE.format(name=document.business.name)
+
+
+async def greeting_to_send(
+    session: AsyncSession, business_id: uuid.UUID, conversation_id: uuid.UUID
+) -> str | None:
+    """The greeting of the version the chat is pinned to, as a message carries it:
+    through the rule of every reply (`replies.shown_text`: no hidden character, no
+    Markdown). None when nothing is left. For a session of the JOB principal."""
+    row = await _conversation_row(session, business_id, conversation_id)
+    snapshot = await get_snapshot_for_job(session, business_id, row.snapshot_id)
+    return shown_text(greeting_of(snapshot.document)) or None
 
 
 async def start_conversation(
@@ -381,11 +393,14 @@ class BegunTurn:
 
 
 def _claim_payload(inbound: Inbound) -> dict[str, Any]:
-    """What a turn's first event holds: the words, and the channel's ids of the messages
-    they are made of (only when there are any, so a playground turn is unchanged)."""
+    """What a turn's first event holds: the words, the channel's ids of the messages
+    they are made of, and the greeting its reply opens with (each only when there is
+    one, so a playground turn is unchanged)."""
     payload: dict[str, Any] = {"text": inbound.text}
     if inbound.sources:
         payload["sources"] = list(inbound.sources)
+    if inbound.greeting:
+        payload["greeting"] = inbound.greeting
     return payload
 
 

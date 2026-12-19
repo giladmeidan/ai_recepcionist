@@ -4,6 +4,7 @@ Step-by-step scripts a person follows.
 
 - `demo-phase-N.md` — the demo the owner runs at the end of phase N, written by the `phase-demo` skill. `demo-phase-1.md` (T108): about ten conversations with the receptionist to judge, run after `make demo`.
 - `demo-phase-2.md` (T212): the Brain demo of Phase 2, timed: a new salon from interview to a published receptionist, run after `make demo-brain` (`FRESH=1` starts over).
+- `demo-phase-3.md` (T313): the MVP demo of Phase 3, in two modes: a rehearsal (`make start`, the demo calendar, `make whatsapp-sim`) and live (`make start-live`, `make whatsapp-tunnel`, Google Calendar, your phone). Sign-up to a published receptionist, a booking on WhatsApp and a refused second try, a handoff answered in "שיחות" and given back; what it proves, what is not built, the cost.
 - `review-suggestions.md` — the review of suggested facts (T201) with sample suggestions (`make demo-proposals`).
 - `upload-documents.md` — uploaded documents (T206): what happens to a file, the failure codes, how to look at a reading and what it cost.
 - `setup-agent.md` — the setup agent (T203): the interview, what it records with undo, the steps, and the publish warning.

@@ -103,7 +103,8 @@ RUN_OF = {
     WHATSAPP: uuid.UUID("7e5a1c00-0000-4000-8000-000000000002"),
 }
 # The cassettes that are not recorded yet: both, until the orchestrator records them
-# (`make record-simulation`) and empties this set in the same change.
+# (`make record-simulation`) and empties this set in the same change. T313:
+# `receptionist-v9` (two lines and a clause of RULES) deleted the two of v8.
 PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 # A failure that is the machinery's, not the receptionist's behaviour.

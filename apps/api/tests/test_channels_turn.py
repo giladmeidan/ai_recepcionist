@@ -148,6 +148,25 @@ def test_a_text_after_the_choices_is_its_own_message() -> None:
     assert kinds(parts) == ["buttons", "text"]
 
 
+def test_the_greeting_and_the_reply_are_one_message_until_they_do_not_fit() -> None:
+    """T313: greeting, an empty line, the reply; on buttons it is the body. Past the
+    body's limit the greeting goes ahead of it, whole, as a long text always did."""
+    (one,) = render_reply(reply("120 שקלים"), 1, CAPS, "he", greeting="היי!")
+    assert one.message == TextMessage("היי!\n\n120 שקלים")
+    (tappable,) = render_reply(
+        reply("מתי?", "בוקר", "ערב"), 1, CAPS, "he", greeting="היי!"
+    )
+    assert isinstance(tappable.message, ButtonsMessage)
+    assert tappable.message.body == "היי!\n\nמתי?"
+    greeting, body = ("ברוכים הבאים " * 24)[:300].strip(), "מילה " * 200 + "מתי?"
+    first, last = render_reply(
+        reply(body, "בוקר", "ערב"), 1, CAPS, "he", greeting=greeting
+    )
+    assert first.message == TextMessage(greeting)
+    assert isinstance(last.message, ButtonsMessage) and last.message.body == body
+    assert render_reply([], 1, CAPS, "he", greeting="היי!") == []
+
+
 def test_a_reply_with_no_choices_is_one_text() -> None:
     assert kinds(reply("שלום")) == ["text"]
 
@@ -194,11 +213,15 @@ def test_every_outgoing_message_is_within_the_channels_limits() -> None:
     """The property: whatever she writes (any text length up to the core's 2,000, up to
     four choices of 1 to 40 characters, emoji, a line added after), every message the
     renderer returns passes the port's own checks, and in UTF-16 units, the larger
-    count, too."""
+    count, too. So it is when the first one opens with the salon's greeting (T313)
+    of up to its 300 characters."""
     rng = random.Random(315)
     for _ in range(3000):
         language = rng.choice(("he", "en"))
-        for out in render_reply(_random_reply(rng), rng.randint(1, 40), CAPS, language):
+        greeting = rng.choice((None, "ש" * rng.randint(1, 300), "🙂 שלום " * 42))
+        for out in render_reply(
+            _random_reply(rng), rng.randint(1, 40), CAPS, language, greeting=greeting
+        ):
             message = out.message
             if isinstance(message, TextMessage):
                 check_text(CAPS, message)
