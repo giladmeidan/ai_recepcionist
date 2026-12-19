@@ -18,7 +18,7 @@ import json
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AbstractAsyncContextManager
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
@@ -357,6 +357,44 @@ async def test_a_conversation_to_a_booking_is_one_row_one_event_and_one_action(
     ]
 
 
+async def test_in_summer_the_record_gives_the_offset_and_the_yes_books_with_no_look(
+    world: World,
+) -> None:
+    """T330 review E2: on the yes she copies the start from <calendar_checks>, with no
+    second look, so the record holds the summer offset (+03:00), not the winter one."""
+    world.clock = datetime(2027, 7, 12, 6, 0, tzinfo=UTC)  # a Monday in July
+    day = date(2027, 7, 13)
+    start = at(day, 10).isoformat()
+    assert start.endswith("+03:00")
+    conversation = await world.start()
+    world.model.queue += [
+        asking(
+            ToolCall(
+                id="toolu_1",
+                name="check_availability",
+                input={"service_id": str(HAIRCUT), "from_date": day.isoformat()},
+            )
+        ),
+        replying("יש מקום ביום שלישי. איזו שעה?"),
+        replying(f"לאשר תספורת אישה, שלישי 13.7 בשעה 10:00, {NAME}, {PHONE_WRITTEN}?"),
+    ]
+    await world.say(conversation, "אפשר תספורת אישה ביום שלישי?")
+    await world.say(conversation, f"ב-10:00, {NAME}, {PHONE_WRITTEN}")
+    world.model.queue += [
+        asking(book(start)),
+        scripted_reply(answer("התור נקבע.", outcome="booked", facts=())),
+    ]
+    last = await world.say(conversation, "כן")
+    first_request = world.model.requests[-2]  # the yes turn's first call
+    assert "Tuesday 2027-07-13 (+03:00) 09:00" in str(first_request.messages[0].content)
+    assert last.reads == []  # no look on the yes
+    assert last.reply is not None and last.reply.outcome == "booked"
+    assert world.count("bookings") == 1
+    assert world.target.sql(
+        "select starts_at = '2027-07-13T10:00:00+03:00' from public.bookings"
+    ) == ["t"]
+
+
 async def test_a_playground_booking_reads_no_earlier_bookings_and_no_event_back(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -405,7 +443,7 @@ async def test_what_a_look_returned_is_kept_and_shown_to_her_in_the_next_turns(
     history = str(world.model.requests[-1].messages[0].content)
     assert "<calendar_checks>" in history
     assert "- check_availability for תספורת אישה, 2027-06-01 to 2027-06-01:" in history
-    assert "Tuesday 2027-06-01 09:00, 09:30, 10:00" in history
+    assert "Tuesday 2027-06-01 (+03:00) 09:00, 09:30, 10:00" in history
     assert "<calendar_checks>" not in str(world.model.requests[-1].messages[-1].content)
     # The system text and the tools do not change with it (the cache prefix).
     assert world.model.system_texts[-1] == world.model.system_texts[0]

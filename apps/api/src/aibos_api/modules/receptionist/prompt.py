@@ -515,17 +515,27 @@ def actions_block(actions: Sequence[ActionRecord]) -> str:
     return "<completed_actions>\n" + "\n".join(lines) + "\n</completed_actions>"
 
 
+def _offset(moment: datetime) -> str:
+    """The UTC offset of a start as " (+02:00)": once in the day's label, not after
+    each time, so that she does not copy it to the customer. `create_booking` takes
+    the exact start and she is no longer shown it again on the yes (rule 6(b), T330
+    review E2): a summer day written with the winter offset would be an hour off. A
+    day whose offset changes is two groups."""
+    zone = moment.strftime("%z")
+    return f" ({zone[:3]}:{zone[3:]})" if zone else ""
+
+
 def checks_block(reads: Sequence[AvailabilityRead]) -> str:
     """What `check_availability` returned in a past turn, from its stored `read` events:
-    one line per look (the service, the days asked about, the free starts by day). Only
-    code's own data: the service's name is escaped like any text we did not write. An
-    empty string when the turn looked at nothing."""
+    one line per look (the service, the days asked about, the free starts by day, each
+    day with its UTC offset). Only code's own data: the service's name is escaped like
+    any text we did not write. An empty string when the turn looked at nothing."""
     lines = []
     for read in reads:
         days: dict[str, list[str]] = {}
         for slot in read.slots:
             moment = datetime.fromisoformat(slot)
-            label = f"{WEEKDAYS[moment.weekday()]} {moment:%Y-%m-%d}"
+            label = f"{WEEKDAYS[moment.weekday()]} {moment:%Y-%m-%d}{_offset(moment)}"
             days.setdefault(label, []).append(f"{moment:%H:%M}")
         found = (
             "; ".join(f"{day} {', '.join(times)}" for day, times in days.items())
