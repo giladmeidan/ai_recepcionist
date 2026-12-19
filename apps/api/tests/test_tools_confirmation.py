@@ -361,7 +361,22 @@ def test_a_message_and_a_salon_of_any_size_are_read_in_no_time() -> None:
         )
         < 0.5
     )
-    assert len(normalised(nasty)) <= len(nasty)
+    assert len(normalised(nasty)) <= 4 * len(nasty) + 2
+
+
+@pytest.mark.parametrize("gap", ["…", "…" * 40, "\ufdfa", "\ufdfa" * 3, "㎏" * 50])
+@pytest.mark.parametrize("end", ["לא", "עזבי", "ב-11", "wait"])
+def test_a_character_that_grows_never_hides_the_end_of_a_message(
+    gap: str, end: str
+) -> None:
+    """One character can become several in the normal form ("…" is three): the text was
+    cut back to its own length, so "כן… לא" read as "כן" (T330, the re-check)."""
+    assert not said_yes(f"כן{gap} {end}", START, TODAY)
+
+
+def test_a_message_too_long_to_read_whole_is_no_yes() -> None:
+    assert said_yes("כן… תודה", START, TODAY)
+    assert not said_yes("כן " + "\ufdfa" * 50, START, TODAY)  # its end was not read
 
 
 def test_a_weekday_word_that_is_a_number_is_not_a_day() -> None:
@@ -763,6 +778,36 @@ def test_the_bookings_own_service_and_name_never_refuse_its_yes(
     message: str, service: str, name: str
 ) -> None:
     assert said_yes(message, START, TODAY, service_name=service, name=name)
+
+
+@pytest.mark.parametrize(
+    ("message", "service", "name"),
+    [
+        ("כן, ביום שני", SERVICE.name, "שני"),
+        ("כן, ביום שני", SERVICE.name, "שני לוי"),
+        ("כן, ביום ראשון", SERVICE.name, "ראשון"),
+        ("yes, friday", SERVICE.name, "Friday"),
+        ("כן, ביום שני", SERVICE.name, "שני בן אל"),
+        ("כן, ביום חמישי", "מבצע יום חמישי", "דנה"),
+        ("כן, בערב", "ערב", "דנה"),
+        ("כן, באחת עשרה", "אחת עשרה", "דנה"),
+        # the model writes the name: it may hold a no
+        ("בסדר, לא", SERVICE.name, "לא נמסר"),
+        ("בסדר, לא רוצה", SERVICE.name, "לא רוצה"),
+        ("ok, cancel", SERVICE.name, "Cancel"),
+    ],
+)
+def test_a_name_or_a_service_never_hides_a_change_or_a_no(
+    message: str, service: str, name: str
+) -> None:
+    """T330, the re-check: the booking's own words are taken out of the message before
+    it is checked, so a customer called שני hid "ביום שני"."""
+    assert not said_yes(message, START, TODAY, service_name=service, name=name)
+    assert said_yes("כן, תודה", START, TODAY, service_name=service, name=name)
+
+
+def test_a_full_name_that_holds_a_day_word_is_still_the_customers() -> None:
+    assert said_yes("כן, על שם שני לוי", START, TODAY, name="שני לוי")
 
 
 def test_the_bookings_own_name_is_a_yes_and_another_is_not() -> None:

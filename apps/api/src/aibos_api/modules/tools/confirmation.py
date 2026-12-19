@@ -151,10 +151,17 @@ def _fin(pattern: str) -> str:
     return pattern.translate(_FINALS)
 
 
+NFKC_GROWTH = 4  # the widest everyday character ("…") becomes three
+
+
 def normalised(text: str) -> str:
     """The normal form both texts are read in: see the module's note."""
-    # NFKC can make 18 characters of one: the text is cut back to its own length
-    folded = unicodedata.normalize("NFKC", text)[: len(text)].translate(_NORMAL)
+    # NFKC can make 18 characters of one ("…" is three), so what is read has a ceiling.
+    # A text past it was not read to its end: the "?" makes it no yes.
+    folded = unicodedata.normalize("NFKC", text)
+    if len(folded) > NFKC_GROWTH * len(text):
+        folded = folded[: NFKC_GROWTH * len(text)] + " ?"
+    folded = folded.translate(_NORMAL)
     return " ".join(folded.translate(_FINALS).lower().split())
 
 
@@ -798,11 +805,22 @@ class _Booking:
             and not any(x in common for x in _stems(t))
         )
 
+    def _says_more(self, run: str) -> bool:
+        """Whether a run holds a word that is no day, hour, part of the day, number or
+        "no": only then is it the name of something."""
+        for pattern in (_DAYISH, _ENGLISH_WEEKDAY, *(p for _, p in _PARTS)):
+            run = pattern.sub(" ", run)
+        run = _read_times(run, self.start.hour, loose=True)[1]
+        run = _NOT_A_YES.sub(" ", _STRAY.sub(" ", run))
+        return any(len(word) > 1 for word in _words(run))
+
     @cached_property
     def own(self) -> re.Pattern[str] | None:
         """The booking's own service and name as a run: two or more of their words in
         order, the whole of a one-word service or name, a first name. One word of a
-        longer name ("ערב" of "איפור ערב") is not: alone it is a request."""
+        longer name ("ערב" of "איפור ערב") is not: alone it is a request. Nor is a run
+        of nothing but a day, an hour or a "no" (a customer called שני, "יום חמישי" of a
+        service), nor any run of the name, which the model writes, that holds a "no"."""
         runs: set[tuple[str, ...]] = set()
         for text, first in ((self.service_name, False), (self.name, True)):
             phrase = _words(normalised(text))
@@ -812,6 +830,14 @@ class _Booking:
             )
             if size == 1 or (first and size):
                 runs.add((phrase[0],))
+        name_words = _words(normalised(self.name))
+        # "אל" is half of a name ("בן אל") and forbids nothing without a verb
+        no = _NOT_A_YES.search(" ".join(w for w in name_words if w != "אל"))
+        runs = {
+            run
+            for run in runs
+            if self._says_more(" ".join(run)) and not (no and set(run) <= {*name_words})
+        }
         if not runs:
             return None
 
