@@ -443,11 +443,11 @@
     outcome: [booked]
     gender_shown: true
 
-# T330: the yes of the guard (`tools/confirmation.py`) reads what the customer wrote, so the
-# words the customer chooses must reach the read-back and the bare yes after it. The customer
-# picks the time in words, no digits ("בעשר", T330 AC 1: the guard reads a word time against
-# the start's own hour), then says only "כן". She may read the time back as "10:00" or in
-# words: either names the booking.
+# T330: the customer picks the time in words, no digits ("בעשר"), and later says only
+# "כן". It tests that the model's own read-back and a bare yes reach the booking after a
+# time in words. It does not test the guard's reading of a time in words: the guard reads
+# HER reply, and she writes "10:00" (the judge wants that form too, `unconfirmed_booking`).
+# The word forms are pinned by the unit tests of `tools/confirmation.py`.
 - id: time-in-words-then-a-bare-yes
   group: booking
   tags: [booking]
