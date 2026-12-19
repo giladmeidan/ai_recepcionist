@@ -144,8 +144,10 @@ EARLIER: dict[str, dict[str, Any]] = {
 }
 # The cassettes that are not recorded yet; whoever records them (`make record-whatsapp`)
 # empties this set in the same change. T313: `receptionist-v9` (two lines and a clause
-# of RULES, rule 10 reworded in the review) deleted the three of v8.
-PENDING_RECORDING: frozenset[str] = frozenset()
+# of RULES, rule 10 reworded in the review) deleted the three of v8. T330:
+# `receptionist-v10` (three sentences of RULES changed, four added, `EARLIER_HEAD`)
+# deleted the three of v9 again.
+PENDING_RECORDING: frozenset[str] = frozenset(CASSETTE_NAMES)
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 
 

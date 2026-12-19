@@ -104,8 +104,10 @@ RUN_OF = {
 }
 # The cassettes that are not recorded yet: both, until the orchestrator records them
 # (`make record-simulation`) and empties this set in the same change. T313:
-# `receptionist-v9` (two lines and a clause of RULES) deleted the two of v8.
-PENDING_RECORDING: frozenset[str] = frozenset()
+# `receptionist-v9` (two lines and a clause of RULES) deleted the two of v8. T330:
+# `receptionist-v10` (three sentences of RULES changed, four added, `EARLIER_HEAD`)
+# deleted the two of v9 again.
+PENDING_RECORDING: frozenset[str] = frozenset(CASSETTE_NAMES)
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 # A failure that is the machinery's, not the receptionist's behaviour.
 INFRASTRUCTURE = frozenset(
