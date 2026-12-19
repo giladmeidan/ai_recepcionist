@@ -331,7 +331,23 @@ def test_the_customers_own_phone_wins_over_the_models() -> None:
 
 
 def plan_at(ctx: ToolContext, start: datetime, **more: Any) -> Any:
-    return _plan(ctx, CALENDAR_TOOLS["create_booking"], book(start=start, **more))
+    """The plan of a `create_booking`, with the guard's refusal raised as the call does
+    after it has looked for a booking of the key (`execute_calendar_tool`)."""
+    plan = _plan(ctx, CALENDAR_TOOLS["create_booking"], book(start=start, **more))
+    if plan.held is not None:
+        raise plan.held
+    return plan
+
+
+def test_the_guards_refusal_is_held_on_the_plan_so_a_repeat_can_be_answered_first() -> (
+    None
+):
+    ctx = context(previous_reply="שלום")
+    plan = _plan(ctx, CALENDAR_TOOLS["create_booking"], book())
+    assert plan.held is not None and plan.held.code == "not_confirmed"
+    assert plan.key  # the key is made first: the lookup of the booking needs it
+    ok = _plan(context(previous_reply=full()), CALENDAR_TOOLS["create_booking"], book())
+    assert ok.held is None and ok.key == plan.key
 
 
 @pytest.mark.parametrize(

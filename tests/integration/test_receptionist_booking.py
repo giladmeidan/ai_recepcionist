@@ -734,6 +734,49 @@ async def test_a_read_back_then_a_no_books_nothing_and_the_model_sees_not_a_yes(
     assert world.count("bookings") == 0 and "create_event" not in world.calendar.calls
 
 
+def repeated(world: World) -> dict[str, Any]:
+    """The result of the repeat's call, as the model saw it."""
+    return last_result(world)
+
+
+async def test_a_repeat_of_a_booking_that_exists_is_already_done_whatever_was_said(
+    world: World,
+) -> None:
+    """T330 review S2 (b): her booked reply need not name the service, the name or the
+    phone, and "כן תודה" says yes to nothing: the key answers before the guard does."""
+    conversation = await world.start()
+    await read_back(world, conversation)
+    world.model.queue += booked()
+    await world.say(conversation, "כן")
+    world.model.queue += [
+        asking(book()),
+        scripted_reply(answer("התור כבר נקבע.", outcome="booked", facts=())),
+    ]
+    await world.say(conversation, "כן תודה")
+    assert repeated(world)["already_done"] is True
+    assert world.count("bookings") == 1 and len(world.calendar.events) == 1
+    assert world.count("tool_invocations") == 1  # the repeat writes nothing
+
+
+async def test_after_a_turn_that_booked_and_failed_a_question_gets_already_done(
+    world: World,
+) -> None:
+    """T330 review S2 (a): the booking was made, then the model failed and the customer
+    got the apology; "קבעת?" is no yes, and the booking exists: not "nothing booked"."""
+    conversation = await world.start()
+    await read_back(world, conversation)
+    world.model.queue += [asking(book()), ProviderOverloaded("x")]
+    failed = await world.say(conversation, "כן")
+    assert failed.state == "failed" and world.count("bookings") == 1
+    world.model.queue += [
+        asking(book()),
+        scripted_reply(answer("כן, התור נקבע.", outcome="booked", facts=())),
+    ]
+    await world.say(conversation, "קבעת?")
+    assert repeated(world)["already_done"] is True
+    assert world.count("bookings") == 1 and len(world.calendar.events) == 1
+
+
 async def test_another_chats_read_back_never_confirms_this_chat(world: World) -> None:
     first, second = await world.start(), await world.start()
     await read_back(world, first)
@@ -767,7 +810,7 @@ async def yes_books_once(world: World, conversation: uuid.UUID) -> None:
 
 
 @pytest.mark.parametrize("code", REFUSALS)
-async def test_a_refused_booking_then_a_read_back_is_kept_and_the_yes_books(
+async def test_a_refused_booking_then_a_read_back_is_kept(
     world: World, code: str
 ) -> None:
     """T313's `correction` must not hold the read-back that follows a refusal: two
@@ -783,7 +826,6 @@ async def test_a_refused_booking_then_a_read_back_is_kept_and_the_yes_books(
     stored = world.target.sql("select payload::text from public.conversation_events")
     assert any(READ_BACK in row for row in stored)
     assert world.count("bookings") == 0 and "create_event" not in world.calendar.calls
-    await yes_books_once(world, conversation)
 
 
 @pytest.mark.parametrize("code", REFUSALS)

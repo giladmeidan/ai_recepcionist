@@ -321,9 +321,9 @@ def test_create_booking_goes_on_once_a_reply_named_it_and_with_none() -> None:
 def test_a_not_confirmed_time_is_still_refused_first() -> None:
     other = earlier(at(TUESDAY, 10))
     ctx = context(previous_reply="שלום", earlier_bookings=(other,))
-    with pytest.raises(ToolRefusal) as caught:
-        _plan(ctx, CALENDAR_TOOLS["create_booking"], book(start=at(TUESDAY, 11)))
-    assert caught.value.code == "not_confirmed"
+    # The guard's refusal is held (not raised) and the unnamed booking is not looked at.
+    plan = _plan(ctx, CALENDAR_TOOLS["create_booking"], book(start=at(TUESDAY, 11)))
+    assert plan.held is not None and plan.held.code == "not_confirmed"
 
 
 def test_an_unconfirmed_booking_is_listed_at_the_time_its_row_holds() -> None:
