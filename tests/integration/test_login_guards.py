@@ -99,7 +99,7 @@ def test_the_api_refuses_to_start_on_the_workers_login(logins: Logins) -> None:
     ):
         pytest.fail("the app started")  # pragma: no cover
     message = str(excinfo.value)
-    assert "can switch to the role" in message
+    assert "is a member of the role" in message
     assert "make up" in message
     assert_no_secret(excinfo.value, logins)
 

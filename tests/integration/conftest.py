@@ -24,11 +24,13 @@ import httpx
 import jwt
 import psycopg
 import pytest
+from aibos_api.core import db
 from aibos_api.core.db import create_engine
 from aibos_api.core.settings import Settings, load_settings
 from aibos_api.modules.identity._jwt import LEEWAY_SECONDS
 from dotenv import dotenv_values
 from pydantic import SecretStr, ValidationError
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 CONNECT_SECONDS = 3
@@ -103,6 +105,30 @@ def stack_is_up() -> None:
         )
 
 
+@pytest.fixture(scope="session", autouse=True)
+def api_login_holds_nothing_but_authenticated(stack_is_up: None) -> Iterator[None]:
+    """T043 (R1): once the worker login exists on the cluster, the real `aibos_api` may
+    be a member of `authenticated` only. No fixture may leave a grant to a real role
+    (a replay of an older role file that fails inside its transaction leaves nothing,
+    but a replay that commits would give the API the job or queue role back). Checked
+    when the run starts and again when it ends."""
+    from tests.support.throwaway_db import api_login_grants_beyond_authenticated
+
+    before = api_login_grants_beyond_authenticated()
+    if before:
+        pytest.exit(
+            f"integration: aibos_api holds {before} on this cluster; after T043 it may "
+            "be a member of authenticated only (role|grantor). Nothing was run.",
+            returncode=1,
+        )
+    yield
+    after = api_login_grants_beyond_authenticated()
+    assert not after, (
+        f"this run left aibos_api holding {after}: a fixture committed a grant to a "
+        "real role (role|grantor)"
+    )
+
+
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
@@ -121,6 +147,16 @@ async def engine(settings: Settings) -> AsyncIterator[AsyncEngine]:
         yield created
     finally:
         await created.dispose()
+
+
+def engine_without_connect_check(settings: Settings) -> AsyncEngine:
+    """An engine on `settings`' worker URL with NO connect check, for the one test shape
+    whose throwaway login is both worker-shaped and (lent the right for that test) a
+    user's: it plays the old API login that held both, which no guard allows on a real
+    login. The caller disposes it. Use nowhere else."""
+    created = create_engine(settings, login="worker")
+    event.remove(created.sync_engine, "connect", db.refuse_bypass_or_user_role)
+    return created
 
 
 @pytest.fixture
@@ -302,7 +338,13 @@ def settings_via(settings: Settings) -> Callable[[int], Settings]:
     def build(port: int) -> Settings:
         url = settings.engine_url.set(host="127.0.0.1", port=port)
         value = SecretStr(url.render_as_string(hide_password=False))
-        return settings.model_copy(update={"database_url": value})
+        update = {"database_url": value}
+        if settings.worker_database_url.get_secret_value():  # T043: both logins
+            worker = settings.worker_engine_url.set(host="127.0.0.1", port=port)
+            update["worker_database_url"] = SecretStr(
+                worker.render_as_string(hide_password=False)
+            )
+        return settings.model_copy(update=update)
 
     return build
 

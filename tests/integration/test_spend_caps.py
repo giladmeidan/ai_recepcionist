@@ -118,7 +118,7 @@ async def api_engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
 def gate_over(
     engine: AsyncEngine, cap: Decimal | str, window: int = WINDOW
 ) -> PlatformSpendGate:
-    """A process's gate on the API's own login: what `build_platform_gate` makes."""
+    """A process's gate on the process's own login: what `build_platform_gate` makes."""
     return PlatformSpendGate(
         DatabasePlatformSpend(
             engine, per_business_ceiling_usd=Decimal(100), deadline_seconds=3.0

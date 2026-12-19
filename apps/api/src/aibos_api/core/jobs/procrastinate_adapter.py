@@ -1126,7 +1126,7 @@ class _QueueConnectionGuard:
         if who[0] != who[1]:
             return (
                 f"The database login '{who[0]}' is running as the role '{who[1]}' "
-                "(a role option in DATABASE_URL?). The job queue refuses it: the "
+                "(a role option in the login's URL?). The job queue refuses it: the "
                 "check would test that role, not the login. Run make up."
             )
         row = await (await connection.execute(db._ROLE_QUERY)).fetchone()

@@ -100,6 +100,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from tests.integration.conftest import engine_without_connect_check
+
 pytestmark = pytest.mark.anyio
 
 PREFIX = "aibos_jobs_test_"
@@ -544,6 +546,14 @@ def settings(queue_roles: QueueRoles) -> Settings:
     return login_settings(load_settings(), queue_roles)
 
 
+@pytest.fixture
+async def engine(scope_engine: AsyncEngine) -> AsyncEngine:
+    """Overrides conftest's: the throwaway login is worker-shaped (T043, it holds the
+    queue and job roles), so the engine every test here uses carries the worker guard;
+    the API's guard refuses a login that is a member of those roles."""
+    return scope_engine
+
+
 async def raw_defer(
     settings: Settings, schema: QueueSchema, task_name: str, **kwargs: Any
 ) -> int:
@@ -756,7 +766,7 @@ async def test_an_enqueue_on_a_dropped_connection_is_the_queue_unavailable(
 ) -> None:
     """The proxy kills the connection mid-transaction: that is not a refused job."""
     enqueue_only = make_queue(ALL_JOBS)
-    engine = create_engine(settings_via(proxy.start()))
+    engine = create_engine(settings_via(proxy.start()), login="worker")
     try:
         with pytest.raises(JobQueueUnavailable) as raised:
             async with session_scope(create_session_factory(engine)) as session:
@@ -845,13 +855,26 @@ def login_may_be_a_user(
 
 
 async def test_an_enqueue_inside_a_user_session_is_refused_even_with_the_setting_set(
-    engine: AsyncEngine,
+    settings: Settings,
     queue_schema: QueueSchema,
     make_queue: Callable[..., Any],
     login_may_be_a_user: None,
 ) -> None:
     enqueue_only = make_queue(ALL_JOBS)
     context = UserContext(user_id=uuid.uuid4())
+    engine = engine_without_connect_check(settings)
+    try:
+        await refused_in_a_user_session(engine, queue_schema, enqueue_only, context)
+    finally:
+        await engine.dispose()
+
+
+async def refused_in_a_user_session(
+    engine: AsyncEngine,
+    queue_schema: QueueSchema,
+    enqueue_only: Any,
+    context: UserContext,
+) -> None:
     async with user_session_scope(create_session_factory(engine), context) as session:
         # Any role can set a custom setting: even with the job's business set and its
         # marker right, `authenticated` cannot execute the function (owner decision

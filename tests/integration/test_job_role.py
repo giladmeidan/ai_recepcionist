@@ -37,9 +37,10 @@ from aibos_api.core.jobs.business import apply_job_business
 from aibos_api.core.jobs.port import JobDefinition, JobRejected
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.core.settings import load_settings
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel
 from sqlalchemy import text
 
+from tests.integration.test_businesses import worker_engine
 from tests.integration.test_job_queue import (
     QueueRoles,
     QueueSchema,
@@ -1900,19 +1901,10 @@ async def test_the_login_still_finds_no_bypass_role_and_the_engine_guard_passes(
 ) -> None:
     database, principal = principal_db
     check_login_finds_no_bypass(database, principal)
-    # The same decision through the API's own engine (it refuses a login that fails).
-    base = load_settings()
-    password = principal.password if principal.password else base.engine_url.password
-    url = base.engine_url.set(
-        database=database, username=principal.login, password=password
-    )
-    engine = create_engine(
-        base.model_copy(
-            update={
-                "database_url": SecretStr(url.render_as_string(hide_password=False))
-            }
-        )
-    )
+    # The same decision through the worker's own engine (it refuses a login that fails,
+    # and a login that may become the API's role). T043: the worker's password, and the
+    # worker guard; the API's password would be refused by the server.
+    engine = worker_engine(load_settings(), database, principal)
     try:
         async with session_scope(create_session_factory(engine)) as session:
             assert (await session.execute(text("select 1"))).scalar_one() == 1
@@ -2053,7 +2045,7 @@ async def test_the_adapter_turns_a_library_task_name_into_job_rejected_and_no_ro
     queue = ProcrastinateJobQueue(
         settings, jobs, schema=seam_schema, queue_role=seam_roles.queue_role
     )
-    engine = create_engine(settings)
+    engine = create_engine(settings, login="worker")
     try:
         for job in jobs:
             async with session_scope(create_session_factory(engine)) as session:

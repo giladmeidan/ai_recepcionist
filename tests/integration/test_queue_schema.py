@@ -155,6 +155,11 @@ class Target:
     queue_role: str
     api_role: str
     settings: Settings
+    # T043 (ADR-044): where the real `aibos_worker` exists the API login cannot become
+    # the queue role, so a case that reads the queue's tables does it on the worker's
+    # login: these are its settings. None for the throwaway seam (its one login plays
+    # both) and for `real` before the window.
+    worker_settings: Settings | None = None
 
 
 @pytest.fixture
@@ -164,7 +169,17 @@ def real_target(admin_sql: AdminSql) -> Target:
         "select count(*) from pg_namespace where nspname = 'procrastinate'"
     ) == ["0"]:
         skip_or_fail_for_missing_real_schema()
-    return Target("real", REAL, "aibos_queue", "aibos_api", load_settings())
+    settings = load_settings()
+    worker = None
+    if admin_sql("select count(*) from pg_roles where rolname = 'aibos_worker'") == [
+        "1"
+    ]:
+        # Mode A: a missing worker URL is a broken stack, not a declared absence.
+        assert settings.worker_database_url.get_secret_value(), (
+            "aibos_worker exists on this cluster and WORKER_DATABASE_URL is not set"
+        )
+        worker = settings
+    return Target("real", REAL, "aibos_queue", "aibos_api", settings, worker)
 
 
 @pytest.fixture(params=["throwaway", "real"])
@@ -184,10 +199,16 @@ def target(
     )
 
 
+def seam_login(target: Target) -> db.Login:
+    """The throwaway seam's one login plays the worker's (T043); `real` is the API's."""
+    return "worker" if target.kind == "throwaway" else "api"
+
+
 @pytest.fixture
 async def engine(target: Target) -> AsyncIterator[AsyncEngine]:
-    """An engine that logs in as the target's API login (or its stand-in)."""
-    created = create_engine(target.settings)
+    """An engine that logs in as the target's API login; the throwaway seam's login
+    plays the worker's (T043: it holds the queue role), so its engine is a worker's."""
+    created = create_engine(target.settings, login=seam_login(target))
     try:
         yield created
     finally:
@@ -203,6 +224,36 @@ def as_queue_role(target: Target) -> Any:
     return text("select set_config('role', :role, true)").bindparams(
         role=target.queue_role
     )
+
+
+@asynccontextmanager
+async def queue_reader(target: Target) -> AsyncIterator[AsyncSession]:
+    """A transaction that may read the queue's tables, on the login that may become
+    the queue role: the worker's where the real `aibos_worker` exists (T043), else
+    the target's own login (the throwaway seam's, the pre-window `aibos_api`)."""
+    settings = target.worker_settings or target.settings
+    created = create_engine(
+        settings, login="worker" if target.worker_settings else seam_login(target)
+    )
+    try:
+        async with session_scope(create_session_factory(created)) as session:
+            await session.execute(as_queue_role(target))
+            yield session
+    finally:
+        await created.dispose()
+
+
+async def count_queued(target: Target, marker: str) -> int:
+    """How many jobs carry `marker`, as the login that may read the queue. A refused
+    enqueue rolled back, so a job that exists was committed by somebody."""
+    async with queue_reader(target) as session:
+        found = await rows(
+            session,
+            f'select count(*) from "{target.schema}".procrastinate_jobs'
+            " where args::text like :marker",
+            marker=f"%{marker}%",
+        )
+    return int(found[0][0])
 
 
 async def rows(session: AsyncSession, sql: str, **params: Any) -> list[Any]:
@@ -855,6 +906,24 @@ async def test_a_type_or_cast_planted_in_pg_temp_never_runs_inside_the_function(
             await session.rollback()
 
 
+ENVELOPE_SQL = (
+    "select status::text, queue_name, task_name, args, priority, lock,"
+    " queueing_lock, scheduled_at is null, lock_mode::text, attempts"
+    ' from "{s}".procrastinate_jobs where id = :id'
+)
+
+
+async def remove_jobs(target: Target, ids: list[int]) -> None:
+    """Delete the jobs a case committed on the real queue (the worker's login only)."""
+    async with queue_reader(target) as session:
+        await session.execute(
+            text(
+                f'delete from "{target.schema}".procrastinate_jobs where id = any(:ids)'
+            ),
+            {"ids": ids},
+        )
+
+
 async def test_the_function_queues_one_job_with_the_envelope_the_worker_checks(
     engine: AsyncEngine, target: Target
 ) -> None:
@@ -870,16 +939,21 @@ async def test_the_function_queues_one_job_with_the_envelope_the_worker_checks(
         assert (await session.execute(text("select current_user"))).scalar_one() == (
             target.api_role
         )
-        await session.execute(as_queue_role(target))
-        (row,) = await rows(
-            session,
-            "select status::text, queue_name, task_name, args, priority, lock,"
-            " queueing_lock, scheduled_at is null, lock_mode::text, attempts"
-            f' from "{schema}".procrastinate_jobs where id = :id',
-            id=job_id,
-        )
-    # The transaction was rolled back: no worker anywhere can see the row. Nothing but
-    # the envelope is set: no priority, no lock, no queueing lock, no schedule (Q6).
+        if target.worker_settings is None:
+            await session.execute(as_queue_role(target))
+            (row,) = await rows(session, ENVELOPE_SQL.format(s=schema), id=job_id)
+        else:
+            # The API login cannot become the queue role (T043): commit the one job,
+            # read it as the worker's login, and remove it.
+            await session.commit()
+    if target.worker_settings is not None:
+        try:
+            async with queue_reader(target) as reader:
+                (row,) = await rows(reader, ENVELOPE_SQL.format(s=schema), id=job_id)
+        finally:
+            await remove_jobs(target, [job_id])
+    # Nothing but the envelope is set: no priority, no lock, no queueing lock, no
+    # schedule (Q6).
     assert tuple(row) == (
         "todo",
         "default",
@@ -911,12 +985,20 @@ async def test_the_same_job_enqueued_twice_is_two_jobs(
             ).scalar_one()
             for _ in range(2)
         ]
-        await session.execute(as_queue_role(target))
-        count = await rows(
-            session,
-            f'select count(*) from "{schema}".procrastinate_jobs where id = any(:ids)',
-            ids=ids,
+        count_sql = (
+            f'select count(*) from "{schema}".procrastinate_jobs where id = any(:ids)'
         )
+        if target.worker_settings is None:
+            await session.execute(as_queue_role(target))
+            count = await rows(session, count_sql, ids=ids)
+        else:
+            await session.commit()  # the API login cannot read the queue (T043)
+    if target.worker_settings is not None:
+        try:
+            async with queue_reader(target) as reader:
+                count = await rows(reader, count_sql, ids=ids)
+        finally:
+            await remove_jobs(target, ids)
     assert len(set(ids)) == 2 and count[0][0] == 2
 
 
@@ -1039,15 +1121,7 @@ async def test_the_function_refuses_with_one_fixed_error_and_queues_nothing(
     # Neither the payload nor the setting are echoed, even in the context line.
     for secret in (MARKER, str(BUSINESS), "nope"):
         assert secret not in str(error)
-    async with session_scope(create_session_factory(engine)) as session:
-        await session.execute(as_queue_role(target))
-        queued = await rows(
-            session,
-            f'select count(*) from "{schema}".procrastinate_jobs'
-            " where args::text like :marker",
-            marker=f"%{MARKER}%",
-        )
-    assert queued[0][0] == 0
+    assert await count_queued(target, MARKER) == 0
 
 
 async def test_the_function_refuses_a_user_inside_a_user_session(
@@ -1107,12 +1181,18 @@ async def test_the_function_is_closed_to_the_data_api_roles(
 
 
 @contextmanager
-def one_connection_engine(settings: Settings) -> Iterator[AsyncEngine]:
-    """An engine with a pool of one, so the next transaction reuses the connection."""
+def one_connection_engine(
+    settings: Settings, login: db.Login = "api"
+) -> Iterator[AsyncEngine]:
+    """An engine with a pool of one, so the next transaction reuses the connection.
+    `login="worker"` for the throwaway seam's login (T043: it plays the worker's)."""
     engine = create_async_engine(
-        settings.engine_url, hide_parameters=True, pool_size=1, max_overflow=0
+        settings.worker_engine_url if login == "worker" else settings.engine_url,
+        hide_parameters=True,
+        pool_size=1,
+        max_overflow=0,
     )
-    db.guard_against_bypass_role(engine)
+    db.guard_against_bypass_role(engine, login)
     yield engine
 
 
@@ -1130,7 +1210,7 @@ async def test_the_job_business_ends_with_the_transaction_that_set_it(
 ) -> None:
     settings = login_settings(load_settings(), queue_roles)
     stale = "select set_config('aibos.job_business_id', :v, false)"
-    with one_connection_engine(settings) as engine:
+    with one_connection_engine(settings, "worker") as engine:
         factory = create_session_factory(engine)
         try:
             async with factory() as session:
@@ -1182,7 +1262,7 @@ async def test_a_stale_session_level_value_is_refused_by_the_function(
         "select set_config('aibos.job_business_id', '', false),"
         " set_config('aibos.job_xact', '', false)"
     )
-    with one_connection_engine(target.settings) as engine:
+    with one_connection_engine(target.settings, seam_login(target)) as engine:
         factory = create_session_factory(engine)
         try:
             async with factory() as session:  # someone sets it at session level
@@ -1216,15 +1296,8 @@ async def test_a_stale_session_level_value_is_refused_by_the_function(
                 ).scalar_one()
                 assert isinstance(job_id, int)
                 await session.rollback()
-            async with factory() as session:  # and nothing was queued
-                await session.execute(as_queue_role(target))
-                queued = await rows(
-                    session,
-                    f'select count(*) from "{schema}".procrastinate_jobs'
-                    " where args::text like :marker",
-                    marker=f"%{MARKER}%",
-                )
-                assert queued[0][0] == 0
+            # and nothing was queued
+            assert await count_queued(target, MARKER) == 0
         finally:
             async with factory() as session:
                 await session.execute(text(reset))

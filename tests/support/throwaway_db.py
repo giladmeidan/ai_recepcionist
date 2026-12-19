@@ -1047,6 +1047,23 @@ def roles_on_cluster(names: Iterable[str]) -> set[str]:
     )
 
 
+def api_login_grants_beyond_authenticated() -> list[str]:
+    """The memberships the REAL `aibos_api` holds on the cluster other than
+    `authenticated`, as `role|grantor` lines; empty on a cluster before T043's window
+    (the worker role is absent, so the older grants are still the design there) and on
+    every cluster after it. A fixture must never leave a grant to a real role (R1): a
+    run starts and ends on this check."""
+    if roles_on_cluster((WORKER_LOGIN,)) != {WORKER_LOGIN}:
+        return []
+    return psql(
+        "postgres",
+        "select r.rolname || '|' || g.rolname from pg_auth_members m "
+        "join pg_roles r on r.oid = m.roleid join pg_roles g on g.oid = m.grantor "
+        "join pg_roles u on u.oid = m.member where u.rolname = 'aibos_api' "
+        "and r.rolname <> 'authenticated' order by 1",
+    )
+
+
 def drop_throwaway_job_roles(principal: JobPrincipal) -> None:
     """Drop the two mode-B roles (the database is gone, so nothing depends on them)."""
     assert principal.mode == "B"
@@ -1227,13 +1244,14 @@ def throwaway_database_with_principal(
     # touched by this run: the four roles are stood in for, and every file is applied
     # with their names switched (see the module docstring).
     stand_in = WORKER_LOGIN_FILE in left_out
-    # mode A with the worker login's file: its role is on the cluster, so the two older
-    # role files are superseded (see `SUPERSEDED_ROLE_FILES`)
-    worker_in_mode_a = (
-        not stand_in
-        and WORKER_LOGIN_FILE in roles_of
-        and any(m.path.name == WORKER_LOGIN_FILE for m in migrations)
-    )
+    # The real worker login is on the cluster (mode A after T043's window), so the two
+    # older role files are superseded (see `SUPERSEDED_ROLE_FILES`), whatever directory
+    # this build applies: a "database as it was before migration X" build leaves the
+    # worker file out of its list, and replaying the older role files as written would
+    # fail their member checks (R1). The cluster decides, not the file list.
+    worker_in_mode_a = not stand_in and roles_on_cluster((WORKER_LOGIN,)) == {
+        WORKER_LOGIN
+    }
     if left_out and (job_role_required() or (stand_in and worker_login_required())):
         raise JobRoleAbsent(
             f"{sorted(left_out)}: the role(s) {sorted(sum(left_out.values(), ()))} are "

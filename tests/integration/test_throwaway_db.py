@@ -324,7 +324,7 @@ def test_the_snapshot_reads_every_kind_of_shared_catalog() -> None:
     assert {"postgres", "authenticator", "supabase_admin", "aibos_api"} <= names
     assert not any(EXCLUDED_ROLE.match(name) for name in names)
     assert any(
-        line.startswith("aibos_queue|aibos_api|")
+        line.startswith("authenticated|aibos_api|")  # on every cluster, T043 or not
         for line in sections["members"].splitlines()
     )
     assert any(

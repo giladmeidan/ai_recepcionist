@@ -242,6 +242,14 @@ def settings(queue_roles: QueueRoles) -> Settings:
 
 
 @pytest.fixture
+async def engine(scope_engine: AsyncEngine) -> AsyncEngine:
+    """Overrides conftest's: the throwaway login is worker-shaped (T043, it holds the
+    queue and job roles), so the engine every test here uses carries the worker guard;
+    the API's guard refuses a login that is a member of those roles."""
+    return scope_engine
+
+
+@pytest.fixture
 def queue_schema(schema_pool: SchemaPool) -> QueueSchema:
     """One seam schema, with the principal migration's pair for the job role: USAGE on
     it and EXECUTE on its enqueue function (the migration cannot make them in a seam

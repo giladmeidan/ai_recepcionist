@@ -50,6 +50,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from tests.integration.conftest import engine_without_connect_check
 from tests.integration.test_businesses import worker_settings
 from tests.integration.test_job_queue import (
     BUSINESS,
@@ -163,6 +164,14 @@ def schema_pool(
 def settings(queue_roles: QueueRoles) -> Settings:
     """Overrides conftest's: every test here logs in as the throwaway login."""
     return login_settings(load_settings(), queue_roles)
+
+
+@pytest.fixture
+async def engine(scope_engine: AsyncEngine) -> AsyncEngine:
+    """Overrides conftest's: the throwaway login is worker-shaped (T043, it holds the
+    queue and job roles), so the engine every test here uses carries the worker guard;
+    the API's guard refuses a login that is a member of those roles."""
+    return scope_engine
 
 
 @pytest.fixture
@@ -370,13 +379,24 @@ async def test_a_follow_up_for_another_business_is_refused_and_adds_no_row(
 
 
 async def test_an_enqueue_inside_a_user_session_is_still_refused(
-    engine: AsyncEngine,
+    settings: Settings,
     queue: ProcrastinateJobQueue,
     queue_schema: QueueSchema,
     login_may_be_a_user: None,  # noqa: F811 - last: the queue opens before the grant
 ) -> None:
     """`authenticated` holds no EXECUTE, so a user transaction fails closed (ADR-018
-    Decision 8 stays undecided), whatever settings it sets."""
+    Decision 8 stays undecided), whatever settings it sets. The throwaway login is lent
+    the user role for this test, so its engine has no connect check."""
+    engine = engine_without_connect_check(settings)
+    try:
+        await refused_in_a_user_session(engine, queue, queue_schema)
+    finally:
+        await engine.dispose()
+
+
+async def refused_in_a_user_session(
+    engine: AsyncEngine, queue: ProcrastinateJobQueue, queue_schema: QueueSchema
+) -> None:
     from aibos_api.core.jobs.business import apply_job_business
 
     async with user_session_scope(
@@ -591,11 +611,15 @@ async def test_tamper_and_restore_commits_the_recorded_residual(
     """THIS TEST PINS A KNOWN WEAKNESS, on purpose. The end-of-attempt check reads the
     final state only: a handler that sets another business with a fresh marker, enqueues
     for it, and then restores its own business passes the check and commits, so a job
-    for another business exists. Owner decision 2026-12-01 ("accept narrower Q6"): it
-    stays until T043 (a worker login of its own); ADR-020 Decision 6 says when to
-    revisit. If this test starts failing, the behaviour changed: update ADR-020
-    Decision 6, the ADR-018 status note, the runbook and the docstrings of `business.py`
-    and `port.py` in the same change."""
+    for another business exists. Owner decision 2026-12-01 ("accept narrower Q6"), and
+    from T043 the owner's acceptance of 2026-12-18 (ADR-044 D6): code that runs on the
+    WORKER's login can do this, and that is the worker login's trust boundary (a job
+    handler is trusted code, ADR-020 Decision 6 says when to revisit). What T043 ended
+    is the same reach from the API's login: it cannot become the job role at all (see
+    `test_worker_login.py`, criteria 2 and 12). If this test starts failing, the
+    behaviour changed: update ADR-044 D6, ADR-020 Decision 6, the ADR-018 status note,
+    the runbook and the docstrings of `business.py` and `port.py` in the same
+    change."""
 
     async def body(context: JobContext) -> None:
         session = context.session

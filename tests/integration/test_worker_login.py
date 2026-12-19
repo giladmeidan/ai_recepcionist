@@ -221,6 +221,61 @@ def members_of(role: str) -> list[str]:
     )
 
 
+def test_an_inherit_only_grant_is_refused_by_both_guards() -> None:
+    """S6 (ADR-044 decision 4): a membership granted `inherit true, set false` gives a
+    login the other role's table rights and policies with no SET ROLE, so the guards ask
+    for any membership. On stand-ins (the only roles this test makes): an API-shaped
+    login holding the job role that way, and a worker-shaped login holding
+    `authenticated` that way. `SET` says no for both; each connection check refuses."""
+    from aibos_api.core import db
+    from aibos_api.core.settings import load_settings
+
+    names = stand_in_names(secrets.token_hex(4))
+    entry = secrets.token_hex(16)  # the stand-ins' throwaway login phrase
+    try:
+        with fixture.cluster_lock():
+            fixture.apply_migration(
+                "postgres",
+                f"create role {names.api} login nosuperuser nobypassrls nocreatedb "
+                "nocreaterole noreplication;"
+                f"create role {names.worker} login nosuperuser nobypassrls nocreatedb "
+                "nocreaterole noreplication;"
+                f"create role {names.job} nologin noinherit;"
+                f"grant {names.job} to {names.api} with inherit true;"
+                f"grant {names.job} to {names.api} with set false;"
+                f"grant authenticated to {names.worker} with inherit true;"
+                f"grant authenticated to {names.worker} with set false;",
+            )
+            for login in (names.api, names.worker):
+                fixture.set_login_password(
+                    "postgres", login, entry, valid_for_seconds=600
+                )
+        url = load_settings().engine_url
+        for kind, login, role in (
+            ("api", names.api, names.job),
+            ("worker", names.worker, "authenticated"),
+        ):
+            with psycopg.connect(
+                host=url.host,
+                port=url.port,
+                user=login,
+                password=entry,
+                dbname="postgres",
+                connect_timeout=5,
+            ) as connection:
+                cursor = connection.cursor()
+                cursor.execute(
+                    f"select pg_has_role(current_user, '{role}', 'SET'), "
+                    f"pg_has_role(current_user, '{role}', 'MEMBER')"
+                )
+                assert cursor.fetchone() == (False, True), kind  # SET alone says fine
+                refusal = db._connection_refusal(cursor, kind)  # type: ignore[arg-type]
+                assert refusal is not None and login in refusal, kind
+                assert role in refusal and entry not in refusal, kind
+    finally:
+        fixture.drop_stand_in_roles(names)
+
+
 def test_the_role_file_gives_the_worker_its_attributes_and_two_memberships() -> None:
     """Criteria 1 and 3, on stand-ins: LOGIN, nothing else; SET only on the two roles;
     the API login ends with neither; the members of each role are the worker and the

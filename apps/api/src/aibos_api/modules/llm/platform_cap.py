@@ -3,7 +3,8 @@ ADR-039, gate G1).
 
 Spend is not remembered by the process. Before each call `PlatformSpendGate` reads what
 every business spent on model calls in the rolling window (`LLM_SPEND_WINDOW_SECONDS`),
-as ONE number from `private.platform_llm_spend` on the API's own login, and refuses the
+as ONE number from `private.platform_llm_spend` on the process's own login (the API's or
+the worker's: both may execute it, T043), and refuses the
 call when that sum, plus what THIS process has in flight, plus this call's reservation
 would pass `LLM_PLATFORM_DAILY_CAP_USD`. So a restart forgets nothing, the API and the
 worker see each other's spend, and one business at its own caps cannot stop another: the
@@ -65,7 +66,7 @@ class PlatformSpendReader(Protocol):
 
 
 class DatabasePlatformSpend:
-    """The reader on the API's own login: a short session, no role switch, the one
+    """The reader on the process's own login: a short session, no role switch, the one
     definer function (`20261216140000_platform_llm_spend.sql`). It owns the engine it is
     given and opens a connection only when it reads. Each business adds at most
     `per_business_ceiling_usd` to the sum (review S1); the read ends at

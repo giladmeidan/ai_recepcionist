@@ -11,8 +11,11 @@ reaches these with a user's session fails with a permission error, which is the 
 a later row's owner action checks `require_role` and then enqueues a job (or calls a
 definer function that checks the user's role); it never opens a job scope in the
 request.
-RESIDUAL until T043 (ADR-038, note of 2026-12-16): code on an `aibos_api` connection can
-switch to the job role, so that rule is the reviewer's, not the database's.
+T043 (ADR-044) closed the API side of that rule: the API's login (`aibos_api`) cannot
+become the job role, so no request can open a job scope, and the database enforces it.
+What stays is the worker login's trust boundary (D6, accepted by the owner on
+2026-12-18): code running on the worker's login can become the job role for any
+business.
 """
 
 from __future__ import annotations
