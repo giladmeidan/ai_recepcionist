@@ -62,6 +62,7 @@ from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
 from tests.integration.test_receptionist_turn import asking
 from tests.integration.test_whatsapp_turn import (  # noqa: F401
     Chat,
+    api_engine,
     booking,
     chat,
     engine,
@@ -217,7 +218,7 @@ async def test_a_message_that_failed_or_may_have_arrived_is_not_counted(
 
 async def book_in_playground(chat: Chat) -> None:
     """The owner's own booking in the playground: it books; the ledger records none."""
-    sessions: SessionFactory = create_session_factory(chat.engine)
+    sessions: SessionFactory = create_session_factory(chat.api_engine)
 
     def as_member() -> Any:
         return user_session_scope(sessions, UserContext(user_id=chat.user))
@@ -558,7 +559,7 @@ async def test_a_row_at_the_exact_end_of_a_period_is_the_next_periods(
         f"source_id, recorded_at) values ('{chat.business}', '{BOOKING_CONFIRMED}', 3, "
         f"'booking', 'edge', '{start.isoformat()}')"
     )
-    sessions = create_session_factory(chat.engine)
+    sessions = create_session_factory(chat.api_engine)
     async with user_session_scope(sessions, UserContext(user_id=chat.user)) as session:
         february = await usage_totals(session, chat.business, start, end)
         march = await usage_totals(session, chat.business, end, after)
@@ -574,7 +575,7 @@ async def test_a_row_at_the_exact_end_of_a_period_is_the_next_periods(
 class Screen:
     def __init__(self, chat: Chat, settings: Any, user: Any) -> None:
         app = create_app(settings)
-        app.state.session_factory = create_session_factory(chat.engine)
+        app.state.session_factory = create_session_factory(chat.api_engine)
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
             base_url="http://t",
@@ -725,7 +726,7 @@ async def test_a_period_across_the_clocks_change_and_another_business_are_ignore
             f"('{business}', '{RECEPTIONIST_TURN}', {quantity}, 'conversation_turn', "
             f"'{source}', '{when.isoformat()}')"
         )
-    sessions = create_session_factory(chat.engine)
+    sessions = create_session_factory(chat.api_engine)
     async with user_session_scope(sessions, UserContext(user_id=chat.user)) as session:
         mine = await usage_totals(session, chat.business, period.start, period.end)
         theirs = await usage_totals(session, other, period.start, period.end)

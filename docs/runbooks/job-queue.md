@@ -15,8 +15,8 @@ the role `aibos_queue`. Both arrive through two files in `supabase/migrations`:
   `pnpm exec supabase --agent no migration up`, from the worktree that holds the file, with Node 24.
   If the file's timestamp is older than one already applied, use `migration up --include-all`.
   A second `migration up` must say "Local database is up to date" and apply nothing.
-- **Roles are cluster-wide.** `aibos_api` becomes a member of `aibos_queue` the moment the
-  migration is applied, and every branch's tests see it. Apply it only in the window the
+- **Roles are cluster-wide.** The queue role's member is the worker's login, `aibos_worker` (T043, ADR-044; until
+  then `aibos_api`, which no longer holds it), the moment the migration is applied, and every branch's tests see it. Apply it only in the window the
   orchestrator grants right before merge; tests until then use throwaway roles and schemas
   (`tests/integration/test_job_queue.py`). Never `make down`, `db reset` or `migration repair`.
 - **The window run.** After `migration up` in the window, run
@@ -160,7 +160,7 @@ Python's own `KeyboardInterrupt` traceback on stderr instead: run again.
   line and exits 1, however the run ended; no job is fetched on a refused connection.
 - **Residual: connections opened before the change.** Until the worker reaches a new queue
   connection, it keeps working on the ones it already has. The queue pool's connections run as
-  `aibos_queue`, which has no bypass. The handlers' engine logs in as `aibos_api` and every
+  `aibos_queue`, which has no bypass. The worker's engines log in as `aibos_worker` (`WORKER_DATABASE_URL`, T043) and every
   handler transaction runs as `aibos_job` (T047, section 5), which has no bypass either. So a
   login that gains BYPASSRLS while the worker runs does not reach a tenant row through a
   handler connection already open, for a handler that keeps the job role. A handler that
@@ -190,7 +190,9 @@ URL). The startup checks run in this order:
 | `the job queue could not be checked at 127.0.0.1:54322 (<ClassName>). Run make up.` | The database answered, but a check query failed (a statement timeout, a bad URL parameter). Read the class name; run `make up` if the stack was restarted. A server that accepts the connection and then answers nothing ends here with `(TimeoutError)` at the 8 s bound: the check hangs up its connection rather than cancelling the query. |
 | `The database login '<name>' can bypass Row-Level Security (it is a superuser, has BYPASSRLS, or can switch to a role that does). The API refuses to use it. Run make up: it points DATABASE_URL at the aibos_api role.` | `DATABASE_URL` is a privileged login. The worker never fetches a job on it. Point it at `aibos_api` (`make up`). |
 | `the job queue role 'aibos_queue' does not exist. Apply the queue migrations (docs/runbooks/job-queue.md section 1).` | The queue migrations are not applied. Section 1. |
-| `the database login cannot switch to the job queue role 'aibos_queue'. Apply the queue migrations (docs/runbooks/job-queue.md section 1).` | The login is not a member of `aibos_queue` (the role migration grants `aibos_api` the right to `SET ROLE`). Section 1. |
+| `the database login cannot switch to the job queue role 'aibos_queue'. Apply the queue migrations (docs/runbooks/job-queue.md section 1).` | The login is not a member of `aibos_queue` (the T043 role file grants `aibos_worker` the right to `SET ROLE`; before it, `aibos_api`). Section 1. An older checkout's worker, still on `DATABASE_URL` after the window, ends here: bring `main` in. |
+| `WORKER_DATABASE_URL is required here. Run make up (it writes the worker login once the aibos_worker role exists, T043).` | The worker (and the webhook listener, and `make eval`) read the worker's own login from `.env`, never `DATABASE_URL`. Run `make up` once the T043 migration is applied; before the migration the role does not exist and `make up` says so in one line. Exit 1, no URL in the line. |
+| `The database login '<name>' can switch to the role 'authenticated', which is the API's login (ADR-044). The worker refuses it: ...` | `WORKER_DATABASE_URL` holds the API's login (or any login that can become a user). Point it at `aibos_worker` (`make up`). The reverse, an API with the worker's URL as `DATABASE_URL`, ends at the API's startup with "can switch to the role '<job or queue role>', which only the worker's login may do". |
 | `the job queue is not installed: the schema 'procrastinate' has no procrastinate_jobs table. Apply the queue migrations (docs/runbooks/job-queue.md section 1).` | The schema migration is not applied. Section 1. |
 | `interrupted (SIGINT)` | Ctrl-C reached Python's own handler (see above). Run again. |
 | `the worker stopped while running: its listener side task failed at 127.0.0.1:54322 (ConnectorException from OperationalError). Run make up, then start the worker again.` (or `its update_heartbeats side task`, or `its job queue connection` when the library itself raised) | While running: the database went away or stopped answering. Exit 1. Run `make up`, then start the worker again. A worker row may be left (pruned 30 s later). Read the class name: every exception out of the library gets this line, so a class that is not a connection error (a `TypeError`, say) is a bug, as in the last row. |
@@ -232,10 +234,20 @@ later table grants more.
   (`commit`, `rollback`, `close`, `reset`, a `COMMIT` statement, a commit of the connection) or
   the transaction id moved; the scope owns the transaction (use `begin_nested()` for a
   savepoint).
-- **Residuals** (ADR-020): code on an `aibos_api` connection can switch to `aibos_job` and set
-  any business with its marker, until the worker has a login of its own (T043). The end check
+- **The worker's own login (T043, ADR-044).** The worker logs in as `aibos_worker`, the only login (with the
+  migration role) that is a member of `aibos_job` and `aibos_queue`; `aibos_api` holds `authenticated` only, so code
+  serving a signed-in owner cannot become either role. A user route still enqueues, through `aibos_enqueue_v1`, which
+  needs no membership (`core/jobs/user.py`). `WORKER_DATABASE_URL` is written by `make up` once; the worker, the
+  webhook listener and the demo scripts (`billing_*`, `demo_salon`, the eval runner) use it for the job scope and the
+  lookups that run before a business is chosen (`billing_due_businesses`, `billing_collect_due`,
+  `channel_connection_for_webhook`, `platform_llm_spend`). A job reads the sealed WhatsApp token only through
+  `private.job_channel_token` (ADR-044 D7); a new secret read for jobs takes that shape, never a SELECT policy.
+  To see it work: `pg_stat_activity` shows the worker's connections as `usename = 'aibos_worker'`.
+- **Residuals** (ADR-020 Decision 6, accepted again by the owner on 2026-12-18, ADR-044 D6): code on the
+  worker's login (handlers, the webhook door) can still set any business with its marker. The end check
   reads the final state only: a handler that changes its role, business or marker, acts, and
   restores them is not caught, and its writes (an enqueue for another business today, any
   write the job role is granted later) commit with the job; reads while switched are unseen.
-  The owner accepted this on 2026-12-01 until T043; revisit before the first write grant to
-  the job role.
+  `test_tamper_and_restore_commits_the_recorded_residual` pins it on the worker login. It is the
+  worker's trust boundary: payloads carry ids only, and no handler builds SQL from text. Revisit when the webhook gets
+  its own login (W2) or a handler runs code that is not ours.

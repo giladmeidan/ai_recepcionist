@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-19 (T313 merged; the live demo is next).
+`docs/process/gotchas.md`. Last updated: 2026-12-19 (T313 and T043 merged; the live demo is next).
 
 ## Where we are
 
@@ -30,10 +30,10 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 
 ## In flight
 
-- Pre-pilot lane (owner, 2026-12-17), all merged: T038 (#168, framing headers), T051 (#170, 413 over 256 KB, rate limits in
-  memory, 10 businesses an account), T321 (#169, block a contact), T328 (#176, the customer's phone in the Google event). Apply `20261217140000_contact_blocks` locally first. T459's review fixes (32b81682) sit
-  unmerged on `task/T459-billing-page-redesign`, no PR: ask the owner whether that session still owns it.
-- The local database has every migration on `main`. Pull `main` and restart `make start` before trying anything newer.
+- T459's review fixes (32b81682) sit unmerged on `task/T459-billing-page-redesign`, no PR: ask the owner whether that session still owns it.
+- **T043 (#179, ADR-044) moved the database logins:** the worker logs in as `aibos_worker` (`WORKER_DATABASE_URL`); `aibos_api` can no longer
+  become the job or queue role. The local database has it, so in every checkout bring `main` in and run `make up` once before using the stack.
+- Building (owner's batch, 2026-12-18): T330 (she books only on a full read-back and a real yes), T331 (orphan Google events; next migration).
 - The local demo salon's draft holds T303's verifier edits (a test service, a removed FAQ, Friday to 14:00, men's haircut 85,
   detailed replies, upselling on; live is v23): undo them on "מוח עסקי" before `make demo-versions`.
 - Leave the owner's untracked files alone (`docs/product/knowledge_acquisition_notes.md`, `overview/`, two evidence folders).
@@ -41,7 +41,7 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 ## Next
 
 1. The owner's live demo (T313 criterion 14, guide `docs/runbooks/demo-phase-3.md`), then the verdict, the retro and the phase close
-   (criterion 15, `phase-demo`), then `plan-phase` 4. Then T043 (#179), T330, T331, one merge at a time.
+   (criterion 15, `phase-demo`), then `plan-phase` 4. T330 and T331 merge one at a time.
 2. Setup Agent v2: T236 (partial hours, checks 11–12, full track), then V5/V6 as the owner decides.
 3. Before the first real salon: T322 (WhatsApp cost), then T232 (a salon's own number, 360dialog: the owner's yes).
 4. Billing, only on the owner's word: `enforce` (its own row and yes), a real gateway (paid account: the owner's yes).

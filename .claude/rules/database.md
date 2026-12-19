@@ -43,7 +43,15 @@ Follow the `db-migration` skill for every change here.
 - A job reaches a tenant table only through a policy `to aibos_job using (business_id = (select
   private.job_business_id()))` (on `businesses`: `id = ...`), and only with a grant the table's task
   asks for: no job role grant by default (T047, ADR-020). Writes need the owner's yes first: the end
-  check does not catch a handler that tampers and restores (ADR-020 Decision 6, until T043).
+  check does not catch a handler that tampers and restores (ADR-020 Decision 6; since T043 only code on the
+  worker's login can, ADR-044 D6).
+- Who may call what (T043, ADR-044): a new job grant goes to `aibos_job` as above. Nothing goes to `aibos_api` that only
+  the worker calls: a lookup that runs before a business is chosen or across businesses (the period close's, the
+  collection's, the webhook's) is a `SECURITY DEFINER` function with EXECUTE for `aibos_worker`, revoked from PUBLIC and
+  `aibos_api`, and the self-check pins it. `aibos_api` holds `authenticated` and nothing else; never grant it, or
+  `authenticated`, either job role. A secret the job reads is never a table SELECT policy: use a definer function bound to
+  `private.job_business_id()` that names the connection and the purpose (`private.job_channel_token`, ADR-044 D7;
+  `integration_credentials` is next).
 - User data access goes through `identity.user_session_scope`. `session_scope` alone has no
   privilege on tenant tables.
 - Temporary tables only `ON COMMIT DROP`. No large objects, and no tenant data in `NOTIFY`.

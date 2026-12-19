@@ -43,6 +43,7 @@ from tests.integration.test_receptionist_turn import asking
 from tests.integration.test_whatsapp_turn import (  # noqa: F401
     NAME,
     Chat,
+    api_engine,
     chat,
     engine,
     read_back_and_yes,

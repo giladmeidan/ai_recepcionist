@@ -100,6 +100,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from tests.integration.conftest import engine_without_connect_check
+
 pytestmark = pytest.mark.anyio
 
 PREFIX = "aibos_jobs_test_"
@@ -243,18 +245,16 @@ class QueueRoles:
 
 
 def create_queue_roles(admin_sql: Callable[[str], list[str]]) -> QueueRoles:
-    """Make the throwaway login (like `aibos_api`: it may SET ROLE `authenticated`),
-    then run the role migration's own text for the throwaway names. That creates the
-    queue role and grants it to the login with SET only."""
+    """Make the throwaway login (T043: it plays the WORKER's login, so it may not SET
+    ROLE `authenticated`: the worker side refuses a login that can), then run the role
+    migration's own text for the throwaway names. That creates the queue role and grants
+    it to the login with SET only."""
     tag = secrets.token_hex(5)
     roles = QueueRoles(f"t019q_{tag}", f"t019l_{tag}", secrets.token_hex(16))
     try:
         admin_sql(
             f"create role {roles.login} login nosuperuser nobypassrls nocreatedb"
             f" nocreaterole noreplication noinherit password '{roles.password}';\n"
-            f"grant authenticated to {roles.login} with inherit false;\n"
-            f"grant authenticated to {roles.login} with set true;\n"
-            f"grant authenticated to {roles.login} with admin false;\n"
             + switch_names(
                 role_migration_text(),
                 queue_role=roles.queue_role,
@@ -321,10 +321,14 @@ def job_grants_sql(schema: str, job_role: str) -> str:
 
 
 def login_settings(settings: Settings, roles: QueueRoles) -> Settings:
-    """The real settings, but logging in as the throwaway login."""
+    """The real settings, but logging in as the throwaway login. The login is
+    worker-shaped (T043: it holds the job and queue roles, not `authenticated`), so it
+    is the worker's login here too: `worker_database_url` carries the same value."""
     url = settings.engine_url.set(username=roles.login, password=roles.password)
     value = SecretStr(url.render_as_string(hide_password=False))
-    return settings.model_copy(update={"database_url": value})
+    return settings.model_copy(
+        update={"database_url": value, "worker_database_url": value}
+    )
 
 
 def assert_no_secret(
@@ -542,6 +546,14 @@ def settings(queue_roles: QueueRoles) -> Settings:
     return login_settings(load_settings(), queue_roles)
 
 
+@pytest.fixture
+async def engine(scope_engine: AsyncEngine) -> AsyncEngine:
+    """Overrides conftest's: the throwaway login is worker-shaped (T043, it holds the
+    queue and job roles), so the engine every test here uses carries the worker guard;
+    the API's guard refuses a login that is a member of those roles."""
+    return scope_engine
+
+
 async def raw_defer(
     settings: Settings, schema: QueueSchema, task_name: str, **kwargs: Any
 ) -> int:
@@ -628,10 +640,10 @@ async def queue(
 
 
 @pytest.fixture
-def job_scope(engine: AsyncEngine, job_role: str) -> BusinessScope:
-    """The real business scope, on the module's engine (the throwaway login): every
-    handler runs as the module's throwaway job role (T076)."""
-    return business_scope(engine, job_role=job_role)
+def job_scope(scope_engine: AsyncEngine, job_role: str) -> BusinessScope:
+    """The real business scope, on the module's worker-guarded engine (the throwaway
+    login): every handler runs as the module's throwaway job role (T076)."""
+    return business_scope(scope_engine, job_role=job_role)
 
 
 async def enqueue(
@@ -754,7 +766,7 @@ async def test_an_enqueue_on_a_dropped_connection_is_the_queue_unavailable(
 ) -> None:
     """The proxy kills the connection mid-transaction: that is not a refused job."""
     enqueue_only = make_queue(ALL_JOBS)
-    engine = create_engine(settings_via(proxy.start()))
+    engine = create_engine(settings_via(proxy.start()), login="worker")
     try:
         with pytest.raises(JobQueueUnavailable) as raised:
             async with session_scope(create_session_factory(engine)) as session:
@@ -829,11 +841,40 @@ async def test_an_enqueue_for_another_business_than_the_one_set_is_refused(
     assert await count_jobs(engine, queue_schema) == 0
 
 
+@pytest.fixture
+def login_may_be_a_user(
+    admin_sql: Callable[[str], list[str]], queue_roles: QueueRoles
+) -> Iterator[None]:
+    """The throwaway login plays the worker's (T043: no `authenticated`); a test that
+    needs a user session on its engine lends it the right, and takes it back."""
+    admin_sql(f"grant authenticated to {queue_roles.login} with set true")
+    try:
+        yield
+    finally:
+        admin_sql(f"revoke authenticated from {queue_roles.login}")
+
+
 async def test_an_enqueue_inside_a_user_session_is_refused_even_with_the_setting_set(
-    engine: AsyncEngine, queue_schema: QueueSchema, make_queue: Callable[..., Any]
+    settings: Settings,
+    queue_schema: QueueSchema,
+    make_queue: Callable[..., Any],
+    login_may_be_a_user: None,
 ) -> None:
     enqueue_only = make_queue(ALL_JOBS)
     context = UserContext(user_id=uuid.uuid4())
+    engine = engine_without_connect_check(settings)
+    try:
+        await refused_in_a_user_session(engine, queue_schema, enqueue_only, context)
+    finally:
+        await engine.dispose()
+
+
+async def refused_in_a_user_session(
+    engine: AsyncEngine,
+    queue_schema: QueueSchema,
+    enqueue_only: Any,
+    context: UserContext,
+) -> None:
     async with user_session_scope(create_session_factory(engine), context) as session:
         # Any role can set a custom setting: even with the job's business set and its
         # marker right, `authenticated` cannot execute the function (owner decision
@@ -1724,10 +1765,12 @@ async def test_the_job_business_does_not_reach_the_next_transaction(
     queue: ProcrastinateJobQueue,
     queue_schema: QueueSchema,
     job_scope: BusinessScope,
+    scope_engine: AsyncEngine,
 ) -> None:
     seen = await observe_in_a_handler(engine, queue, queue_schema, job_scope)
     assert seen.probe is not None
-    async with session_scope(create_session_factory(engine)) as session:
+    # The scope's own pool (the worker guard's engine): the same backend comes back.
+    async with session_scope(create_session_factory(scope_engine)) as session:
         pid, business, marker = (await session.execute(NEXT_TRANSACTION)).one()
     assert pid == seen.probe[4]  # the very backend the handler used
     assert business in ("", None)  # `''` once a local setting existed on the backend
@@ -1862,7 +1905,12 @@ async def test_a_scope_that_cannot_open_retries_the_job_and_leaks_no_secret(
     # The secret is the throwaway login's own password (the module's settings).
     assert scope_settings.engine_url.username == queue_roles.login
     assert scope_settings.engine_url.password == queue_roles.password
-    scope_engine = create_engine(scope_settings)
+    scope_engine = create_engine(
+        scope_settings.model_copy(
+            update={"worker_database_url": scope_settings.database_url}
+        ),
+        login="worker",
+    )
     errors: list[Exception] = []
     watched = watching(business_scope(scope_engine, job_role=job_role), errors)
 

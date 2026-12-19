@@ -148,6 +148,16 @@ else
   printf '  note  %-11s not installed yet; run: make setup\n' supabase
 fi
 
+# 3c. The worker's own database login (T043, ADR-044): `make up` writes WORKER_DATABASE_URL into .env once
+#     the role aibos_worker exists. Presence only (the value is never read out or printed). Never a
+#     failure: a machine whose stack has not got T043's migration yet legitimately has none.
+env_file=${ENV_FILE:-.env}
+if [ -f "$env_file" ] && sed -n -E 's/^[[:space:]]*(export[[:space:]]+)?WORKER_DATABASE_URL=//p' "$env_file" | tr -d '\r' | grep -q .; then
+  ok worker-login "WORKER_DATABASE_URL is set in $env_file (the job worker's own login)"
+else
+  printf '  note  %-11s WORKER_DATABASE_URL is not set in %s; run make up once the T043 migration is applied (the job worker cannot start without it)\n' worker-login "$env_file"
+fi
+
 # 4. The commit-time half of the secret scan lives in .git/hooks/pre-commit. A warning, not a
 #    failure: CI and fresh clones legitimately run verify without it.
 hook=$(git rev-parse --git-path hooks/pre-commit 2>/dev/null)

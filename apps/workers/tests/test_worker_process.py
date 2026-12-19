@@ -81,6 +81,19 @@ def database_url(port: int) -> str:
     return f"postgresql://aibos_api:{SENTINEL}@127.0.0.1:{port}/postgres"
 
 
+def worker_url(port: int) -> str:
+    return f"postgresql://aibos_worker:{SENTINEL}@127.0.0.1:{port}/postgres"
+
+
+def logins(port: int, query: str = "") -> dict[str, str]:
+    """Both settings a worker process needs (T043): `DATABASE_URL` is still required by
+    the settings, `WORKER_DATABASE_URL` is what the worker connects with."""
+    return {
+        "DATABASE_URL": database_url(port) + query,
+        "WORKER_DATABASE_URL": worker_url(port) + query,
+    }
+
+
 def one_error_line(result: subprocess.CompletedProcess[str]) -> dict[str, object]:
     """The single ERROR line on stdout, parsed. Nothing else is printed anywhere."""
     assert result.stderr == ""
@@ -124,11 +137,67 @@ def test_the_command_line_has_no_flag_for_the_test_seam(flag: str) -> None:
 
 def test_an_unreachable_database_is_one_line_naming_host_port_and_make_up() -> None:
     port = closed_port()
-    result = run_module("--drain", env={"DATABASE_URL": database_url(port)}, timeout=10)
+    result = run_module("--drain", env=logins(port), timeout=10)
     assert result.returncode == 1
     message = str(one_error_line(result)["message"])
     assert f"127.0.0.1:{port}" in message and "make up" in message
     assert "cannot reach" in message
+
+
+# T043 AC 8 (ADR-044 decision 3): the worker's own login ---------------------------
+
+
+def test_the_worker_connects_with_its_own_login_never_database_url() -> None:
+    """The two URLs point at different closed ports: the line names the worker's."""
+    api_port, worker_port = closed_port(), closed_port()
+    result = run_module(
+        "--drain",
+        env={
+            "DATABASE_URL": database_url(api_port),
+            "WORKER_DATABASE_URL": worker_url(worker_port),
+        },
+        timeout=10,
+    )
+    assert result.returncode == 1
+    message = str(one_error_line(result)["message"])
+    assert f"127.0.0.1:{worker_port}" in message
+    assert f"127.0.0.1:{api_port}" not in message
+
+
+@pytest.mark.parametrize("worker_value", ["", "   "])
+def test_the_worker_refuses_to_start_without_its_own_login(worker_value: str) -> None:
+    """`DATABASE_URL` is set and reachable-looking; the worker still does not use it.
+    An empty value in the environment beats the root `.env`. One fixed line, no URL,
+    and no connection was tried."""
+    port = closed_port()
+    result = run_module(
+        "--drain",
+        env={
+            "DATABASE_URL": database_url(port),
+            "WORKER_DATABASE_URL": worker_value,
+        },
+        timeout=10,
+    )
+    assert result.returncode == 1
+    message = str(one_error_line(result)["message"])
+    assert message == (
+        "WORKER_DATABASE_URL is required here. Run make up (it writes the worker login "
+        "once the aibos_worker role exists, T043)."
+    )
+    assert "cannot reach" not in message  # so no connection was tried
+
+
+def test_a_malformed_worker_url_never_echoes_the_rejected_value() -> None:
+    result = run_module(
+        "--drain",
+        env={
+            "DATABASE_URL": database_url(1),
+            "WORKER_DATABASE_URL": f"mysql://u:{SENTINEL}@h/db",
+        },
+    )
+    assert result.returncode == 1 and result.stderr == ""
+    assert SENTINEL not in result.stdout
+    assert len(result.stdout.splitlines()) == 1
 
 
 # T053 AC 6: a server that completes the handshake, then never answers --------------
@@ -234,11 +303,10 @@ def test_a_database_that_completes_the_handshake_then_never_answers_is_one_line_
     sending a cancel request and waiting 5 s more (10 s when that request stalls too),
     with one or two WARNING lines of its own (T053 build log, fix pass)."""
     port = silent_postgres.port
-    url = f"{database_url(port)}?sslmode=disable&gssencmode=disable"
     started = time.monotonic()
     result = run_module(
         "--drain",
-        env={"DATABASE_URL": url},
+        env=logins(port, "?sslmode=disable&gssencmode=disable"),
         # Well past the bound, so an overrun fails on the assertion below, not here.
         timeout=PREFLIGHT_TIMEOUT_SECONDS + 2 * PSYCOPG_CANCEL_WAIT_SECONDS + 5,
     )
@@ -262,7 +330,12 @@ def test_a_database_that_completes_the_handshake_then_never_answers_is_one_line_
 @pytest.fixture
 def open_queue() -> ProcrastinateJobQueue:
     queue = ProcrastinateJobQueue(
-        _settings(database_url=SecretStr(database_url(5))), []
+        _settings(
+            database_url=SecretStr(database_url(5)),
+            worker_database_url=SecretStr(worker_url(5)),
+        ),
+        [],
+        login="worker",
     )
     queue._connector = procrastinate.PsycopgConnector(conninfo="")  # never used
     queue._guard = _QueueConnectionGuard("aibos_queue")
@@ -419,6 +492,7 @@ def test_a_python_warning_is_a_json_log_line_not_stderr_text(
     clean_logging: None,
 ) -> None:
     monkeypatch.setenv("DATABASE_URL", database_url(1))
+    monkeypatch.setenv("WORKER_DATABASE_URL", worker_url(1))
     monkeypatch.setenv("SUPABASE_URL", SUPABASE_URL)
     # An explicit local stack, so the platform cap (T323) has its local default: CI has
     # no .env, and this test is about logging, not the cap.
@@ -466,7 +540,7 @@ def test_the_sample_is_refused_outside_the_local_stack_before_any_connection() -
     result = run_module(
         "--enqueue-sample",
         "--drain",
-        env={"DATABASE_URL": database_url(port), "APP_ENV": "production"},
+        env={**logins(port), "APP_ENV": "production"},
     )
     assert result.returncode == 1
     message = str(one_error_line(result)["message"])
@@ -492,6 +566,7 @@ def test_an_unexpected_error_is_its_class_name_only(
     clean_logging: None,
 ) -> None:
     monkeypatch.setenv("DATABASE_URL", database_url(1))
+    monkeypatch.setenv("WORKER_DATABASE_URL", worker_url(1))
     monkeypatch.setenv("SUPABASE_URL", SUPABASE_URL)
     # An explicit local stack, so the platform cap (T323) has its local default: CI has
     # no .env, and this test is about logging, not the cap.
@@ -517,6 +592,7 @@ def test_an_interrupt_while_starting_exits_130_with_one_line(
     clean_logging: None,
 ) -> None:
     monkeypatch.setenv("DATABASE_URL", database_url(1))
+    monkeypatch.setenv("WORKER_DATABASE_URL", worker_url(1))
     monkeypatch.setenv("SUPABASE_URL", SUPABASE_URL)
     # An explicit local stack, so the platform cap (T323) has its local default: CI has
     # no .env, and this test is about logging, not the cap.
@@ -536,6 +612,7 @@ def test_an_interrupt_while_starting_exits_130_with_one_line(
 
 def _settings(**values: object) -> Settings:
     values.setdefault("database_url", SecretStr(database_url(1)))
+    values.setdefault("worker_database_url", SecretStr(worker_url(1)))
     values.setdefault("supabase_url", SUPABASE_URL)
     return Settings(**values)  # type: ignore[arg-type]
 

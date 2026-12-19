@@ -13,14 +13,19 @@ T047's gate (the job role, its helper and policy, the enqueue prefix refusal) as
 questions of one database and fails on a partly applied one (`t047_state`). The same
 rule: until the window a `real` case that needs it SKIPS, and with `CI` or
 `REQUIRE_JOB_ROLE` set it FAILS. T010's gate (`audit_events`) was removed by T047: the
-table has been on the shared database since 2026-11-29."""
+table has been on the shared database since 2026-11-29.
+
+T043's gate (the worker login, its grants and the sealed-token function, the `kind`
+limit of the job's proposal insert) is `t043_state`, the same rule once more: four
+questions of one database, a partly applied one fails, an absent one skips before the
+window and fails with `CI` or `REQUIRE_WORKER_LOGIN`."""
 
 import os
 
 import pytest
 from aibos_api.core.settings import load_settings
 
-from tests.support.throwaway_db import psql
+from tests.support.throwaway_db import RoleNames, psql
 
 T052_ABSENT = (
     "the T052 migration is not applied to this database (a skip is not a pass)"
@@ -262,3 +267,117 @@ def t324_applied(database: str) -> bool:
     if not applied and t324_required():
         pytest.fail(T324_ABSENT + " (CI or REQUIRE_T324 is set)")
     return applied
+
+
+# --- T043: the worker login, its grants, the sealed-token function, the kind limit ----
+
+T043_ABSENT = (
+    "the T043 migrations are not applied to this database (a skip is not a pass)"
+)
+
+
+def worker_login_required() -> bool:
+    """True where an absent `aibos_worker` is a failure, not a skip (and where the
+    fixture refuses to stand in throwaway roles): CI, and the merge window
+    (`REQUIRE_WORKER_LOGIN=1`)."""
+    return flag_is_on("CI") or flag_is_on("REQUIRE_WORKER_LOGIN")
+
+
+def _t043_parts(names: RoleNames) -> tuple[tuple[str, str], ...]:
+    def role(name: str) -> str:
+        return f"(select oid from pg_roles where rolname = '{name}')"
+
+    def member(group: str, who: str) -> str:
+        return (
+            "exists (select from pg_auth_members where "
+            f"roleid = {role(group)} and member = {role(who)})"
+        )
+
+    return (
+        ("the role", f"exists (select from pg_roles where rolname = '{names.worker}')"),
+        (
+            "the memberships",
+            (
+                f"({member(names.job, names.worker)} "
+                f"and {member(names.queue, names.worker)} "
+                f"and not {member(names.job, names.api)} "
+                f"and not {member(names.queue, names.api)})"
+            ),
+        ),
+        (
+            "the sealed-token function",
+            (
+                "to_regprocedure('private.job_channel_token(uuid, uuid, text)') "
+                "is not null"
+            ),
+        ),
+        (
+            "the kind limit",
+            (
+                "exists (select from pg_policies where schemaname = 'public' and "
+                "tablename = 'proposals' and policyname = 'proposals_insert_job' and "
+                "with_check like '%faq%')"
+            ),
+        ),
+    )
+
+
+def t043_state(database: str, names: RoleNames | None = None) -> str:
+    """`applied` (the worker login with exactly its two memberships and the API login
+    holding neither, the sealed-token function and the kind limit are all there) or
+    `absent` (none is), read as `postgres`. Anything else fails the test: the three
+    files apply in order, and the role and its memberships are cluster-wide, so a
+    database with only some of the four has been changed by something else (a role made
+    by another database's run, a partial application), and it never skips. `names` are
+    the four roles' names on that database (a stand-in set in mode B)."""
+    parts = _t043_parts(names or RoleNames())
+    found = psql(database, "select " + ", ".join(sql for _name, sql in parts))[0]
+    values = found.split("|")
+    if all(value == "t" for value in values):
+        return "applied"
+    if all(value == "f" for value in values):
+        return "absent"
+    shown = ", ".join(
+        f"{name}={value}" for (name, _sql), value in zip(parts, values, strict=True)
+    )
+    pytest.fail(
+        f"the T043 migrations are partly applied to this database: {shown}. Something "
+        "else changed this database or the cluster's roles."
+    )
+
+
+def require_t043(database: str, names: RoleNames | None = None) -> None:
+    """Return when T043's migrations are applied to `database`; otherwise skip, or fail
+    where `worker_login_required()`."""
+    if t043_state(database, names) == "applied":
+        return
+    if worker_login_required():
+        pytest.fail(T043_ABSENT + " (CI or REQUIRE_WORKER_LOGIN is set)")
+    pytest.skip(T043_ABSENT)
+
+
+def require_real_worker_role() -> None:
+    """For a test that runs a script or a process which names the real roles
+    (`aibos_job`, `WORKER_DATABASE_URL`): it runs only where `aibos_worker` exists on
+    the cluster. Before the window it skips with the T043 text; under `CI` or
+    `REQUIRE_WORKER_LOGIN` it fails. (A database built from stand-ins has no real role
+    to name.)"""
+    from tests.support.throwaway_db import roles_on_cluster  # cycle: lazy
+
+    if roles_on_cluster(("aibos_worker",)):
+        return
+    if worker_login_required():
+        pytest.fail(T043_ABSENT + " (CI or REQUIRE_WORKER_LOGIN is set)")
+    pytest.skip(T043_ABSENT)
+
+
+def t043_applied(database: str) -> bool:
+    """T043's grants file is on `database` (the sealed-token function exists): the job
+    role then reads no token table and holds one EXECUTE more. For the tests that pin
+    the job role's ACL on a database that may be either side of the window; the whole
+    gate (`t043_state`) fails a partly applied one."""
+    return psql(
+        database,
+        "select to_regprocedure('private.job_channel_token(uuid, uuid, text)') "
+        "is not null",
+    ) == ["t"]

@@ -63,20 +63,13 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   "מקור" column is cut with no scroll cue; source rows keep "17 הצעות חדשות" after all are approved; after "לפרסם בכל זאת"
   nothing points to the playground, and the dashboard says "ההקמה הושלמה" at 52%. No skip link (9 sidebar stops).
 
-- **T043** `security` · *its residual is decided again before the first write grant to `aibos_job`; the rest before the pilot*
+- **T043** `security` · *the first hosted deploy*
 
-  Worker's own login (T019 owner Q2): the worker logs in with its own role, not `aibos_api`, removing the
-  `aibos_api` → `aibos_queue` membership and with it ADR-018 Decision 3's residual (code running as
-  `aibos_api` can read, write and forge jobs for any business); before M4 **From T047 (ADR-020 Decision 6):**
-  with the worker's own login, `aibos_job` stops being reachable from `aibos_api`, which closes the
-  tamper-and-restore residual of the job end check; re-decide that residual here, or before the first write
-  grant to `aibos_job`, whichever comes first. From T207 (owner, 2026-12-07): the job role also INSERTs a website's pages and UPDATEs
-  the source's counts; residual accepted until here. From T315 (owner, 2026-12-11, ADR-032): the job role also INSERTs the
-  WhatsApp chat rows (10 tables), UPDATEs `contacts`' phone and `channel_messages`' status and provider id, and EXECUTEs
-  `aibos_enqueue_v2`; residual accepted until here. From T303 (owner, 2026-12-11, question 4): the job role also SELECTs
-  `integrations`, `integration_credentials` (the sealed Google token) and `booking_claims`, UPDATEs `integrations`'
-  `status` and `updated_at`, INSERTs `booking_claims` (business, key, start, end) and UPDATEs their outcome and lease;
-  residual accepted until here.
+  Left by T043 (#179, ADR-044): under `make start` and in e2e the main API serves the webhook, so it holds both logins and
+  `CONNECTION_CREDENTIALS_KEY` (S8): run the webhook in a process of its own, or with a login of its own (W1b or W2, decision 2).
+  The job role still SELECTs `integration_credentials` (the sealed Google token) for its business: give it a function like
+  `private.job_channel_token` (decision 7). Code on the worker's login can name another business mid-transaction
+  (decision 6): accepted by the owner, 2026-12-18.
 
 - **Uploaded documents** `security` `ai` · *before the pilot*
 
@@ -143,12 +136,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   baseline's handoff chats do (T108). From T315: on WhatsApp a tool note stops a promised phone call (judged 3/3); the
   playground's handoff has no note yet
 
-- **Phase 2 security pass** `security` · *(1) done in T051; (2) done in T315 (WhatsApp turns run in the worker); (3) with T043*
+- **Phase 2 security pass** `security` · *(1) done in T051; (2) done in T315 (WhatsApp turns run in the worker); (3) done in T043*
 
   The whole-phase review on 2026-12-10 over 0007116f..21e36924 (no blocker, no major). (1) ~~the same bytes of a failed or
   stalled source skip the daily cap~~ (fixed by T051). (2) Interview turns share the receptionist's turn pool (`core/turns.py:33`): the T316
-  brief counts them when it takes in "Phase 1 security pass, chat (2)". (3) `proposals_insert_job` does not limit `kind`; add
-  `kind not in ('preferences','location')` when T043 lands.
+  brief counts them when it takes in "Phase 1 security pass, chat (2)". (3) ~~`proposals_insert_job` does not limit `kind`~~
+  (fixed by T043: the five kinds a source can name).
 
 - **Phase 1 security pass, chat** `security` · *(2) before the pilot; (1) and (3) done in T315*
 
@@ -188,11 +181,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   A rate limit in front of the public webhook (N4): a laptop's Quick Tunnel caps 200 requests in flight and its host is
   random per run (T318 S5). The real-phone checks the simulator cannot do (right to left in buttons and lists, title
   limits in UTF-16 or code points, signatures over real Hebrew bodies) are T318's criteria 9–13, the owner's run.
-
-- **T318** `security` · *T043 (the job role's reads)*
-
-  The job role reads every business's sealed WhatsApp token through its own policy (`channel_credentials`, owner's
-  answer 1 of 2026-12-17, as for the calendar's token); T043 replaces the job role's broad reach.
 
 - **T318** · *the owner's phone run (criteria 9–13)*
 
@@ -278,7 +266,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   `business_members` (policy `created_by = auth.uid()`), so with the Data API on a user could insert past it. Enforce it in
   the database or drop the direct grant; index `businesses.created_by` with it (T051 review S1).
 
-- **T321** `security` · *T043 (the job role's reach), or before the Data API is turned on*
+- **T321** `security` · *if the Data API is ever turned on*
 
   An owner or administrator can block or unblock through the Data API with their own token, skipping the audit event and the
   contact's lock (the worker's claim still holds the messages); the same class as T309's `staff_replies`. `unblocked_at` is
@@ -327,7 +315,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   Phase 3 security pass, S1: staff replies have no rate limit, and one worker job sends all of a contact's waiting
   replies, so one business can slow every salon's WhatsApp. Cap the replies sent per round with a bounded setting.
-  S2: T043's list lacks the job role's later grants (T306, T452 to T457, the reads of T309, T320 and T321).
+  S2: the job role's grants were last listed in T043's old entry, without T306, T452 to T457 and the reads of T309,
+  T320 and T321; the reach accepted in ADR-044 decision 6 includes them: list it whole before the pilot.
 
 - **T313** `ui` · *the next change to each screen*
 

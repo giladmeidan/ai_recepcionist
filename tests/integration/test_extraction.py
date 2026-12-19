@@ -40,7 +40,6 @@ from aibos_api.modules.llm import (
 from aibos_api.modules.sources import extract as extraction
 from aibos_api.modules.sources.extract import extract_source
 from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
-from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.integration.test_businesses import (
@@ -49,6 +48,7 @@ from tests.integration.test_businesses import (
     Target,
     seed,
     settings_for,
+    worker_settings,
 )
 from tests.support.throwaway_db import (
     MIGRATIONS,
@@ -208,14 +208,9 @@ def throwaway(built: tuple[str, JobPrincipal], settings: Settings) -> Iterator[T
 
 @pytest.fixture
 def job_settings(throwaway: Target, built: tuple[str, JobPrincipal]) -> Settings:
-    principal = built[1]
-    if principal.password is None:  # mode A: the API's own login switches to the role
-        return throwaway.settings
-    url = throwaway.settings.engine_url.set(
-        username=principal.login, password=principal.password
-    )
-    secret = SecretStr(url.render_as_string(hide_password=False))
-    return throwaway.settings.model_copy(update={"database_url": secret})
+    """The settings of the job's own login (T043): the worker's, for `create_engine(...,
+    login="worker")`."""
+    return worker_settings(throwaway.settings, built[0], built[1])
 
 
 @dataclass
@@ -298,7 +293,7 @@ async def salon(
     built: tuple[str, JobPrincipal],
 ) -> AsyncIterator[Salon]:
     (business,) = seed(throwaway, Seed(auth_users[0].id, "סלון בדיקה"))
-    engine = create_engine(job_settings)
+    engine = create_engine(job_settings, login="worker")
     try:
         yield Salon(
             throwaway,

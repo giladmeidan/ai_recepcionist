@@ -39,9 +39,9 @@ from aibos_api.modules.channels import (
 from aibos_api.modules.channels.door import DatabaseDoor, WebhookDoor
 from pydantic import BaseModel, SecretStr
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from tests.integration.test_businesses import AuthUsers, Target
+from tests.integration.test_businesses import AuthUsers, Target, worker_settings
 from tests.integration.test_channel_tables import (  # noqa: F401 - fixtures
     PROVIDER,
     World,
@@ -122,11 +122,19 @@ class Rig:
         )
 
 
+def door_engine(throwaway: Target, built: tuple[str, JobPrincipal]) -> AsyncEngine:
+    """The door's own engine, on the worker's login (T043, ADR-044 decision 2): the
+    API's login can neither run the lookup nor become the job role."""
+    return create_engine(
+        worker_settings(throwaway.settings, built[0], built[1]), login="worker"
+    )
+
+
 @pytest.fixture
 async def rig(
     world: World, throwaway: Target, built: tuple[str, JobPrincipal]
 ) -> AsyncIterator[Rig]:
-    engine = create_engine(throwaway.settings)
+    engine = door_engine(throwaway, built)
     queue = ProcrastinateJobQueue(throwaway.settings, CHANNEL_JOBS)
     door = DatabaseDoor(engine, job_role=built[1].role)
     app = create_app(
@@ -194,6 +202,53 @@ async def test_a_signed_text_is_stored_once_with_its_contact_and_wakes_one_turn(
     # Another business has nothing of it.
     assert rig.count("public.channel_messages", world.b) == 0
     assert rig.count("public.contacts", world.b) == 1  # the seeded one only
+
+
+async def test_the_apps_own_door_logs_in_as_the_worker_and_stores_and_queues_once(
+    rig: Rig,
+    throwaway: Target,
+    built: tuple[str, JobPrincipal],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T043 criterion 10: no door is handed over, so the lifespan builds the real one,
+    on its own engine on the worker's login (`WORKER_DATABASE_URL`), while the API's
+    engine stays on `DATABASE_URL`. The one thing a test changes is the job role's name
+    (a stand-in before the window)."""
+    from aibos_api import app as app_module
+
+    made: list[Any] = []
+
+    def door_for(engine: AsyncEngine) -> DatabaseDoor:
+        made.append(engine)
+        return DatabaseDoor(engine, job_role=built[1].role)
+
+    monkeypatch.setattr(app_module, "DatabaseDoor", door_for)
+    settings = webhook_settings(throwaway.settings).model_copy(
+        update={
+            "worker_database_url": worker_settings(
+                throwaway.settings, built[0], built[1]
+            ).worker_database_url
+        }
+    )
+    app = create_app(settings, jobs=rig.queue)
+    sender = rig.sender(customer=Customer("IL.1111", "972501234567"))
+    delivery = sender.deliver(sender.text(HEBREW))
+    async with app.router.lifespan_context(app):
+        (door_engine_,) = made
+        assert door_engine_.url.username == built[1].login
+        assert app.state.engine.url.username != built[1].login
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            first = await client.post(
+                PATH, content=delivery.body, headers=delivery.headers
+            )
+            again = await client.post(
+                PATH, content=delivery.body, headers=delivery.headers
+            )
+    assert first.status_code == 200 and again.status_code == 200
+    assert len(rig.rows(rig.world.a, "id")) == 1  # stored once, the retry a no-op
+    assert len(rig.jobs()) == 1  # and one turn woken
 
 
 async def test_a_tap_is_stored_with_its_id_and_title_for_the_turn(rig: Rig) -> None:
@@ -628,7 +683,7 @@ async def test_a_queue_that_cannot_take_the_job_is_503_and_the_retry_stores_it_o
     sender = rig.sender()
     delivery = sender.deliver(sender.text(HEBREW))
     before = rig.everything()
-    engine = create_engine(throwaway.settings)
+    engine = door_engine(throwaway, built)
     try:
         app = create_app(
             webhook_settings(throwaway.settings),
@@ -651,18 +706,19 @@ async def test_a_queue_that_cannot_take_the_job_is_503_and_the_retry_stores_it_o
 
 
 async def test_an_unreachable_database_is_503_so_meta_retries(
-    rig: Rig, throwaway: Target
+    rig: Rig, throwaway: Target, built: tuple[str, JobPrincipal]
 ) -> None:
-    dead = throwaway.settings.model_copy(
+    alive = worker_settings(throwaway.settings, built[0], built[1])
+    dead = alive.model_copy(
         update={
-            "database_url": SecretStr(
-                throwaway.settings.engine_url.set(port=1).render_as_string(
+            "worker_database_url": SecretStr(
+                alive.worker_engine_url.set(port=1).render_as_string(
                     hide_password=False
                 )
             )
         }
     )
-    engine = create_engine(dead)
+    engine = create_engine(dead, login="worker")
     try:
         app = create_app(
             webhook_settings(throwaway.settings),
@@ -723,9 +779,7 @@ class SpyDoor:
 async def test_the_transaction_runs_as_the_job_principal_never_a_service_or_a_user_role(
     rig: Rig, throwaway: Target, built: tuple[str, JobPrincipal]
 ) -> None:
-    spy = SpyDoor(
-        DatabaseDoor(create_engine(throwaway.settings), job_role=built[1].role)
-    )
+    spy = SpyDoor(DatabaseDoor(door_engine(throwaway, built), job_role=built[1].role))
     app = create_app(
         webhook_settings(throwaway.settings), jobs=rig.queue, webhook_door=spy
     )

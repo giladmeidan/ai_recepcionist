@@ -4,6 +4,8 @@
 
 Accepted, 16 December 2026 (approved with the T457 brief; the owner's go on the job grants, the collection lookup and the sealed card token).
 
+T043, 18 December 2026 (ADR-044), the "until T043" of the Bad line and the Revisit line are answered. `private.billing_collect_due` is executable by `aibos_worker`, no longer by `aibos_api` (ADR-044 D5; decision 4's "`aibos_api` alone" now names the worker login). The job role's grants of this ADR are unchanged and reached by the worker login only; `PAYMENTS_DEMO` and the demo scripts build the job scope on the worker engine (`scripts/billing_*.py`). The residual that stays is the worker login's (ADR-044 D6). Decision text is not edited.
+
 ## Context
 
 B6b (T457) charges a closed statement (ADR-040) through `PaymentPort` (T456, on the fake) and keeps the business paying.

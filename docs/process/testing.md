@@ -209,7 +209,9 @@ finding (any role can set them). **F2, F3, S4, Q, S9:** the enqueue function's A
 `search_path=""`, owner `postgres`, EXECUTE for `postgres` and the job role only), and `private`'s ACL adds the
 job role's USAGE; the job role may hold only USAGE on `procrastinate` and EXECUTE on `aibos_enqueue_v1` there
 (and, from T315, on `aibos_enqueue_v2`, which only it may call)
-(`acl_violation` takes `job_role`); `("aibos_job", "aibos_api")` is allowed in S9 and nothing else.
+(`acl_violation` takes `job_role`); S9 allows `aibos_job` and `aibos_queue` only to `aibos_worker` (since T043, below; before it `aibos_api` held both) and
+`authenticated` to `aibos_api`, and nothing else; the job role has no table read of the sealed WhatsApp token (the
+function `private.job_channel_token` is its one path, T043).
 **The job matrix** (`tests/tenant-isolation/test_job_isolation.py`) runs over `REGISTRY` through the same `entry`
 hook, so every tenant table is covered: a job for A, as the job role in a transaction that sets the business and
 its marker, sees only A's rows or gets 42501 where the role has no SELECT, gets 0 rows or 42501 for B's key, and
@@ -263,6 +265,36 @@ review a reviewer dropped `t047l_19bf0782`, which was another session's live mod
 and that session's run failed. A run that is killed leaves its `t047j_<hex>` and `t047l_<hex>`; a person removes
 them by name once nothing uses them (`select usename from pg_stat_activity` shows a live one), with `drop role
 t047l_<hex>; drop role t047j_<hex>;` as `postgres`, never by a pattern.
+
+**The worker's own login (T043, ADR-044).** A job principal now logs in as `aibos_worker`, not `aibos_api`:
+`JobPrincipal.login` is the worker login and `api_login` the API's. A test that opens a job scope
+(`business_scope`) builds its engine on the worker login (`worker_engine(settings, database, principal)`, or the
+`scope_engine` fixture of `tests/integration/conftest.py`); `business_scope` itself refuses at construction an engine from
+the API's login (the worker's connect guard is required). A test that seeds as a user and then acts as a job uses two
+engines (`Chat(api_engine=)`, `Billing(api_engine=)`, `Env.api_engine`), never one. A code path still on `DATABASE_URL`
+fails as 42501, so the tests find it.
+- **Mode A** (the real `aibos_worker` exists: CI's fresh stack, the shared stack after the window): the worker's URL is
+  `WORKER_DATABASE_URL`, read from the environment and then the root `.env` (`make up` writes it). A missing value is a
+  broken stack and a **failure** ("run make up"), never a skip.
+- **Mode B** (before the window; the role file is left out, as above) makes **four** stand-ins per run, tagged by the
+  run: `t043a_` (the API login), `t043w_` (the worker login), `t043j_` (job) and `t043q_` (queue); the role files are
+  applied with the names switched. The one real role it touches is `authenticated`, granted to `t043a_` (an API login must
+  be able to become it); nothing real is granted to a stand-in the other way, and a test pins the rendered SQL. Both
+  logins carry `valid until` one hour after the run starts, and a run sweeps only the exact `t043[aw]_` tags whose two
+  logins have expired and which no live database uses (the one exception to "nothing sweeps by pattern"). Refused under
+  `CI` or `REQUIRE_WORKER_LOGIN`, before `create database`.
+- **`REQUIRE_WORKER_LOGIN=1`** is `REQUIRE_JOB_ROLE`'s sibling for this window. **The window gate** is `t043_state` in
+  `tests/support/migration_window.py`: `applied`, `absent` or partly applied. Before the window a `real` case calls
+  `require_t043` (or `require_real_worker_role()` for a test that runs a script or `run_all`, which name the real roles) and
+  skips with `T043_ABSENT`; under `CI` or `REQUIRE_WORKER_LOGIN` it fails, and a partly applied database fails instead of
+  skipping. The self-check (`window_findings`) fails the same way if the token function is missing, and the tenant-isolation
+  harness accepts a T043 skip only while neither flag is set.
+- **Before the window on the shared stack.** `make verify` ends with declared skips, plus failures that are the API's
+  startup guard working: a test that starts the app on the real `DATABASE_URL` (`TestClient(app)` in `test_identity.py`,
+  `test_database.py`, `test_user_server_bounds.py`, `test_user_transaction_deadline.py`) is refused while the real `aibos_api`
+  still holds the job role. They pass in CI and after the window. The green proof before the window is CI (mode A) and a
+  mode-B run of the files named in the task.
+- **After the window**, the zero-skip run is `REQUIRE_WORKER_LOGIN=1` on the shared stack.
 
 **The window flag (T052).** The T052 migration reaches the shared database only in the orchestrator's merge
 window. Until then every `real` case of the businesses tests and of this directory, the `real` half of

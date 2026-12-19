@@ -91,7 +91,7 @@ did (`.github/workflows/ci.yml`). `make integration INTEGRATION_GROUP=worker|tim
 `make tenant-isolation TENANT_ISOLATION_GROUP=matrix|rest` one half of that one
 (the variables count only on that command line; `make verify` always runs it all).
 Local Supabase stack (needs Docker running): `make up` (start, idempotent, prints health and
-writes the four local Supabase values into the root `.env`) · `make start` (`make up`, then the
+writes the four local Supabase values, and `WORKER_DATABASE_URL`, the worker's own login (T043, ADR-044), into the root `.env`) · `make start` (`make up`, then the
 API on port 8010, the job worker that reads uploaded documents (T206) and the web app on port 3000;
 Ctrl-C stops all three) (`SETUP_AGENT_V2=1 make start` turns on the v2 setup agent, T233, ADR-035; off by default) · `make status` (health only, starts
 nothing) · `make down` (stop, data kept).

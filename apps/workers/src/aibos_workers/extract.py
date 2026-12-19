@@ -42,7 +42,7 @@ def configure_llm(settings: Settings) -> None:
     the first job). Raises `ValueError` naming `LLM_PLATFORM_DAILY_CAP_USD` when the cap
     is not set outside an explicit `APP_ENV=local`: the worker does not start. Also the
     business's cap on reading sources (T323: documents and websites are one path)."""
-    _gate[:] = [build_platform_gate(settings)]
+    _gate[:] = [build_platform_gate(settings, login="worker")]
     _cap[:] = [
         SpendCap.of(settings.sources_daily_cap_usd, settings.llm_spend_window_seconds)
     ]

@@ -15,6 +15,18 @@ table, so user data goes through `identity.user_session_scope`, not `session_sco
 Every new connection is refused when it runs as another role than it logged in as
 (T044) or when its login can bypass Row-Level Security.
 
+Two logins, two guards (T043, ADR-044 decision 4). The API's login may be a member of
+`authenticated` and no other role: every new connection of an API engine is refused when
+its login is a member of any other role (the job role, the queue role: the worker's
+login), and `check_role_at_startup` runs the same check once at start. The worker's
+login
+(`WORKER_DATABASE_URL`, `create_engine(settings, login="worker")`, the queue pool) is a
+member of the job and queue roles and must not be a member of `authenticated`: every new
+connection is refused when it is. Both are decided from the catalog (`pg_has_role(
+current_user, role, 'MEMBER')`: any membership, whatever its SET or INHERIT options
+say),
+not from the login's name, so a test's stand-in logins are held to the same rule.
+
 `transaction_deadline` bounds a whole transaction in wall-clock time, so a database that
 goes silent (no reset, no close: packets just stop) answers in bounded time. The
 user-transaction scope in `identity` runs inside it (T036).
@@ -25,7 +37,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, Request
 from sqlalchemy import event
@@ -174,31 +186,98 @@ _UNCHECKABLE = (
     "Run make up."
 )
 
+# T043 (ADR-044 decision 4): which roles a login is a member of at all (the catalog's
+# `pg_has_role(..., 'MEMBER')`: any membership, whatever its SET or INHERIT options
+# say). A grant with `inherit true, set false` gives the login the other role's table
+# rights and its Row-Level Security policies without any role switch, so asking only
+# "may it switch to the role" would let it pass (S6). The role named `authenticated` is
+# Supabase's own and exists everywhere; nothing else here is named, so a test's
+# stand-in logins and roles are judged by what they are members of.
+USER_ROLE = "authenticated"
 
-def _connection_refusal(cursor: Any) -> str | None:
-    """Run the login check, then the role check; the first reason to refuse, or None."""
+# The API login's rule: a member of no role but `authenticated` (and itself). One row:
+# the first role it is a member of that it must not be (the job role, the queue role,
+# the worker's roles), or no row. Ordered, so the same login gives the same text.
+_API_SWITCH_QUERY = (
+    "select r.rolname::pg_catalog.text from pg_catalog.pg_roles r "
+    "where r.rolname <> current_user and r.rolname <> 'authenticated' "
+    "and pg_catalog.pg_has_role(current_user, r.oid, 'MEMBER') "
+    "order by r.rolname limit 1"
+)
+# The worker login's rule: it must not be a member of `authenticated`. One row, one
+# boolean (False for a login that is not a member, and for a database without the role).
+_WORKER_SWITCH_QUERY = (
+    "select exists (select 1 from pg_catalog.pg_roles r "
+    "where r.rolname = 'authenticated' "
+    "and pg_catalog.pg_has_role(current_user, r.oid, 'MEMBER'))"
+)
+
+
+def api_switch_refusal(session_user: str, reachable: str | None) -> str | None:
+    """The reason to refuse an API login that is a member of `reachable` (a role other
+    than `authenticated`), or None when `reachable` is None. Fixed text plus two role
+    names:
+    never a URL or a password."""
+    if reachable is None:
+        return None
+    return (
+        f"The database login '{session_user}' is a member of the role '{reachable}', "
+        "which only the worker's login may be (ADR-044). The API refuses it: it "
+        "would let code serving a signed-in owner become that role. Run make up: it "
+        "points DATABASE_URL at the aibos_api role."
+    )
+
+
+def worker_switch_refusal(session_user: str, can_become_user: bool) -> str | None:
+    """The reason to refuse a worker login that is a member of `authenticated` (the
+    API's login is), or None. Fixed text, no URL."""
+    if not can_become_user:
+        return None
+    return (
+        f"The database login '{session_user}' is a member of the role "
+        f"'{USER_ROLE}', which is the API's login (ADR-044). The worker refuses it: "
+        "the worker's own login holds no such right. Run make up: it points "
+        "WORKER_DATABASE_URL at the aibos_worker role."
+    )
+
+
+Login = Literal["api", "worker"]
+
+
+def _connection_refusal(cursor: Any, login: Login = "api") -> str | None:
+    """Run the login check, then the role check, then the membership check of the
+    login (the worker's: not a member of `authenticated`; the API's: a member of no role
+    but `authenticated`); the first reason to refuse, or None."""
     cursor.execute(_LOGIN_QUERY)
-    login = cursor.fetchone()
-    if login is None:
+    who = cursor.fetchone()
+    if who is None:
         return _UNCHECKABLE
-    reason = role_switch_refusal(*login)
+    reason = role_switch_refusal(*who)
     if reason is not None:
         return reason
     cursor.execute(_ROLE_QUERY)
     row = cursor.fetchone()
     # No row for the current role means the check cannot tell: do not guess "fine".
-    return _UNCHECKABLE if row is None else bypass_refusal(RoleFacts(*row))
+    if row is None:
+        return _UNCHECKABLE
+    reason = bypass_refusal(RoleFacts(*row))
+    if reason is not None:
+        return reason
+    if login == "worker":
+        cursor.execute(_WORKER_SWITCH_QUERY)
+        switch = cursor.fetchone()
+        return (
+            _UNCHECKABLE if switch is None else worker_switch_refusal(who[0], switch[0])
+        )
+    cursor.execute(_API_SWITCH_QUERY)
+    reachable = cursor.fetchone()  # no row: a member of nothing it must not be
+    return api_switch_refusal(who[0], None if reachable is None else reachable[0])
 
 
-def refuse_bypass_role(dbapi_connection: Any, connection_record: Any) -> None:
-    """SQLAlchemy `connect` event: runs once per new physical connection, never per
-    transaction. Raises `UnsafeDatabaseRole` (and closes the connection) for a login
-    that runs as another role than it logged in as (`session_user` differs from
-    `current_user`), or that can bypass RLS. Runs inside SQLAlchemy's greenlet, so the
-    sync-looking cursor is fine on the async driver."""
+def _refuse_connection(dbapi_connection: Any, login: Login) -> None:
     cursor = dbapi_connection.cursor()
     try:
-        reason = _connection_refusal(cursor)
+        reason = _connection_refusal(cursor, login)
     finally:
         cursor.close()
     if reason is None:
@@ -209,17 +288,47 @@ def refuse_bypass_role(dbapi_connection: Any, connection_record: Any) -> None:
     raise UnsafeDatabaseRole(reason)
 
 
-def guard_against_bypass_role(engine: AsyncEngine) -> None:
+def refuse_bypass_role(dbapi_connection: Any, connection_record: Any) -> None:
+    """SQLAlchemy `connect` event: runs once per new physical connection, never per
+    transaction. Raises `UnsafeDatabaseRole` (and closes the connection) for a login
+    that runs as another role than it logged in as (`session_user` differs from
+    `current_user`), that can bypass RLS, or (T043, ADR-044 decision 4) that is a member
+    of a role other than `authenticated`: the job role or the queue role, which only
+    the worker's login may be. Runs inside SQLAlchemy's greenlet, so the sync-looking
+    cursor is fine on the async driver."""
+    _refuse_connection(dbapi_connection, "api")
+
+
+def refuse_bypass_or_user_role(dbapi_connection: Any, connection_record: Any) -> None:
+    """The same event for an engine on the worker's login (T043): the login, role and
+    bypass checks of `refuse_bypass_role`, then a refusal of a login that is a member of
+    `authenticated` (the API's login is, so `DATABASE_URL` in the worker's place is
+    refused). The worker's login is a member of the job and queue roles, so it does not
+    get the API's membership check."""
+    _refuse_connection(dbapi_connection, "worker")
+
+
+def guard_against_bypass_role(engine: AsyncEngine, login: Login = "api") -> None:
     """Refuse each new connection of `engine` whose login can bypass RLS or runs as
-    another role than it logged in as."""
-    event.listen(engine.sync_engine, "connect", refuse_bypass_role)
+    another role than it logged in as; with `login="api"` also one that is a member of a
+    role other than `authenticated`, with `login="worker"` one that is a member of
+    `authenticated`."""
+    event.listen(
+        engine.sync_engine,
+        "connect",
+        refuse_bypass_or_user_role if login == "worker" else refuse_bypass_role,
+    )
 
 
-async def check_role_at_startup(engine: AsyncEngine) -> None:
+async def check_role_at_startup(engine: AsyncEngine, login: Login = "api") -> None:
     """Open one connection so the connect-time check runs now. A login that can bypass
-    RLS, or that runs as another role than it logged in as, raises `UnsafeDatabaseRole`
-    (the app must not start). A database that cannot be reached is not an error here:
-    `/health` reports it, and the connect-time check refuses every later connection."""
+    RLS, that runs as another role than it logged in as, or (T043) that is a member of
+    the wrong roles (the API's login: any but `authenticated`, the worker's login in the
+    API's place being the case this exists for; the worker's: `authenticated`) raises
+    `UnsafeDatabaseRole` (the app must not start). The same checks run on every later
+    new connection, by the engine's connect event (S7). A database that cannot be
+    reached is not an error here: `/health` reports it, and the connect-time check
+    refuses every later connection."""
     try:
         async with engine.connect():
             pass
@@ -230,16 +339,19 @@ async def check_role_at_startup(engine: AsyncEngine) -> None:
         )
 
 
-def create_engine(settings: Settings) -> AsyncEngine:
-    """The one engine. `hide_parameters` keeps bound values out of error messages."""
+def create_engine(settings: Settings, *, login: Login = "api") -> AsyncEngine:
+    """An engine. `hide_parameters` keeps bound values out of error messages. `login`
+    names whose URL it uses: `api` (default) is `DATABASE_URL`; `worker` is
+    `WORKER_DATABASE_URL` (T043: raises `WorkerDatabaseUrlMissing` when it is not set),
+    with the stricter connect check of `refuse_bypass_or_user_role`."""
     engine = create_async_engine(
-        settings.engine_url,
+        settings.worker_engine_url if login == "worker" else settings.engine_url,
         hide_parameters=True,
         pool_pre_ping=True,  # a connection the server dropped is replaced, not served
         pool_timeout=POOL_TIMEOUT_SECONDS,
         connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS, **_KEEPALIVE_ARGS},
     )
-    guard_against_bypass_role(engine)
+    guard_against_bypass_role(engine, login)
     _filter_psycopg_cancel_warning()
     return engine
 

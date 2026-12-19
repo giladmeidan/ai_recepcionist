@@ -31,6 +31,13 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
   `make verify`: an old `make up` can put the old config back. Last restart: 2026-12-02, for T029's redirect list.
 - Older code fails the exact-membership tests on a database with newer migrations (T047's third membership of
   `aibos_api`). Bring `main` in first.
+- T043 (ADR-044) moves the job and queue roles from `aibos_api` to a login of its own, `aibos_worker`, in one window.
+  Before the window the real `aibos_api` still holds both roles, so the API's startup guard refuses it: a test that
+  starts the app on the real `DATABASE_URL` (`TestClient(app)`) fails on the shared stack, and passes in CI and after the
+  window. After the window an older checkout's worker (still on `DATABASE_URL`) cannot become the queue role ("cannot
+  switch to the job queue role"), and it fails the exact-membership tests: bring `main` in first. A checkout whose `.env`
+  has no `WORKER_DATABASE_URL` (written by `make up`, once the role exists) has a worker that refuses to start, and
+  `make eval` refuses too, even for a set that opens no job scope: run `make up` in that worktree.
 - On a new volume, restart the API and the worker after the first `make up`: pooled sessions keep the old setting.
 - `SUPABASE_URL` must be the value `make up` writes (`http://127.0.0.1:54321`), not `localhost`; the token issuer is
   compared exactly.
@@ -48,6 +55,11 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 - A new tenant table is registered in `REGISTRY` (`tests/tenant-isolation/conftest.py`). `absent_on` there means
   "must be absent", not "may be": remove it in the change the merge window applies.
 - A migration that creates or alters a role pins its file in `CLUSTER_WIDE_PINS` (`tests/support/throwaway_db.py`).
+- After T043 (ADR-044) the older role files (`queue_role`, `job_role`) cannot be replayed on a cluster where `aibos_worker`
+  exists: they grant `aibos_api` the job and queue roles again, and their own member checks refuse the worker as a member.
+  Roles outlive a database, so a `supabase db reset` on that cluster fails at those files. Do nothing (the shared stack is
+  never reset), or start from a new cluster (a new Docker volume, `make down` then a fresh `make up`). The test fixture
+  already leaves both files out where `aibos_worker` exists (`SUPERSEDED_ROLE_FILES`).
 - The tests' `psql(database, sql)` (T239) is not psql: it cuts the script at `;` and sends each statement over a
   connection kept per database, so a psql backslash command, `COPY` or a `begin atomic` body raises; use `run_psql` (docker
   exec) for those, for `-1` and for `\warn`. Session state (`set`, temp tables, an open `begin`) is reset after each call.

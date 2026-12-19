@@ -4,6 +4,8 @@
 
 Accepted, 16 December 2026 (B1 of `docs/plan/billing-foundation-plan.md`; the owner's go on O1–O6 the same day).
 
+T043, 18 December 2026 (ADR-044), the residual "until T043" (Consequences) (the job role can insert usage rows for any business for code on an `aibos_api` connection) is answered: that code can no longer become the job role (ADR-020's note of the same date). It is now a rule for code on the worker login, which ADR-044 D6 records; the reviewers' rule on a usage write stays.
+
 ## Context
 
 The payment provider assessment (`docs/plan/payment-provider-assessment.md`) found that no Israeli provider can

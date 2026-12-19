@@ -28,7 +28,9 @@ send costs a little, and a business's WhatsApp turns stop at 1.00 USD a day (`WH
    live version).
 2. `make start` in one terminal. It runs the API and the worker with the WhatsApp webhook on, `WHATSAPP_SIM=1` and two
    local test values (an app secret and a verify token; they are in `scripts/start.sh`, not in `.env`). `WHATSAPP_SIM`
-   is accepted only with an explicit `APP_ENV=local`: with any other value the API and the worker do not start.
+   is accepted only with an explicit `APP_ENV=local`: with any other value the API and the worker do not start. Since T043 the
+   worker logs in as `aibos_worker` (`WORKER_DATABASE_URL` in `.env`, written by `make up`) and refuses to start without it;
+   here the API also serves the simulator's webhook, so it holds that login on the webhook's own engine (ADR-044 D2).
 3. `make whatsapp-sim` in a second terminal. It signs in as the demo account, makes (or reuses) the salon's simulated
    WhatsApp connection as its owner, checks that the API's webhook answers, and waits for you. The migration of
    T315 must be on the database (it is applied when the task merges); before that the window says so and does nothing.

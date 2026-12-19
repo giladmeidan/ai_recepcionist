@@ -19,9 +19,12 @@ class _Cursor:
 
     def execute(self, sql: str) -> None:
         self._last = sql
-        self.conn.log.append("login" if sql == db._LOGIN_QUERY else "role")
+        kind = {db._LOGIN_QUERY: "login", db._API_SWITCH_QUERY: "member"}
+        self.conn.log.append(kind.get(sql, "role"))
 
     def fetchone(self) -> tuple[Any, ...] | None:
+        if self._last == db._API_SWITCH_QUERY:
+            return None  # a member of nothing it must not be (T043)
         return self.conn.login if self._last == db._LOGIN_QUERY else self.conn.role
 
     def close(self) -> None:
@@ -79,7 +82,7 @@ def test_session_user_a_mismatch_is_refused_even_when_the_role_row_is_fine() -> 
 def test_session_user_a_match_passes_with_no_transaction_left_open() -> None:
     connection = _Connection(("aibos_api", "aibos_api"), ROLE_FINE)
     db.refuse_bypass_role(connection, None)
-    assert connection.log == ["login", "role", "cursor-close", "rollback"]
+    assert connection.log == ["login", "role", "member", "cursor-close", "rollback"]
 
 
 def test_session_user_a_missing_login_row_is_refused() -> None:

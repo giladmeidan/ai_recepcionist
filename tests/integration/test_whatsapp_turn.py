@@ -64,7 +64,13 @@ from aibos_api.modules.tools import booked_events
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.integration.test_booking_tools import publish
-from tests.integration.test_businesses import AuthUsers, Seed, Target, seed
+from tests.integration.test_businesses import (
+    AuthUsers,
+    Seed,
+    Target,
+    seed,
+    worker_engine,
+)
 from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
 from tests.integration.test_receptionist_turn import Model, answer, asking
 from tests.integration.test_whatsapp_webhook import (
@@ -104,7 +110,22 @@ def said(text: str, *, outcome: str = "clarify") -> Any:
 
 
 @pytest.fixture
-async def engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
+async def engine(
+    throwaway: Target, built: tuple[str, JobPrincipal]
+) -> AsyncIterator[AsyncEngine]:
+    """The job scope's engine, on the worker login (T043)."""
+    made = worker_engine(throwaway.settings, built[0], built[1])
+    try:
+        yield made
+    finally:
+        await made.dispose()
+
+
+@pytest.fixture
+async def api_engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
+    """The user side's engine, on the API login (T043): a test that serves routes as a
+    signed-in user beside a job scope uses this one for the user and `engine` (the
+    worker login) for the job."""
     made = create_engine(throwaway.settings)
     try:
         yield made
@@ -128,9 +149,12 @@ class Chat:
         live: bool = True,
         phone: str | None = VERIFIED_PHONE,
         account: str = ACCOUNT,
+        api_engine: AsyncEngine | None = None,
         **options: Any,
     ) -> None:
-        self.target, self.engine = target, engine
+        # `engine` is the job scope's, on the worker login (T043); `api_engine` is the
+        # user side's, on the API login, for a test that also serves a signed-in owner.
+        self.target, self.engine, self._api_engine = target, engine, api_engine
         self.user = users[0].id
         self.greeting = greeting_of(document(**options))
         (self.business,) = seed(target, Seed(self.user, "A"))
@@ -161,6 +185,13 @@ class Chat:
         self.delays: list[float] = []
         self.calendar: CalendarPort | None = FakeCalendar()
         self.count = 0
+
+    @property
+    def api_engine(self) -> AsyncEngine:
+        """The engine for a user session (the API login). A `Chat` made without one has
+        none: pass `api_engine=` where a test acts as a signed-in owner."""
+        assert self._api_engine is not None, "this Chat was made without an api_engine"
+        return self._api_engine
 
     # --- what the customer wrote ---
 
@@ -304,10 +335,11 @@ def chat(
     throwaway: Target,
     auth_users: AuthUsers,
     engine: AsyncEngine,
+    api_engine: AsyncEngine,
     built: tuple[str, JobPrincipal],
 ) -> Chat:
     throwaway.sql("delete from procrastinate.procrastinate_jobs")
-    return Chat(throwaway, auth_users, engine, built[1].role)
+    return Chat(throwaway, auth_users, engine, built[1].role, api_engine=api_engine)
 
 
 # --- the chain: a signed message to a reply ---
@@ -919,7 +951,7 @@ async def test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reve
     demo = settings.model_copy(update={"app_env": "local", "calendar_demo": True})
     worker_side = demo_directory(demo, lambda: chat.now)
     api_side = demo_directory(demo, lambda: chat.now)
-    sessions: SessionFactory = create_session_factory(chat.engine)
+    sessions: SessionFactory = create_session_factory(chat.api_engine)
 
     def as_member() -> Any:
         return user_session_scope(sessions, UserContext(user_id=chat.user))

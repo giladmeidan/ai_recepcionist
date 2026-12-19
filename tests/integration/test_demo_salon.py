@@ -33,6 +33,7 @@ from aibos_api.modules.proposals.owner import delete_entry, update_entry
 from aibos_api.modules.snapshots.service import list_snapshots
 
 from tests.integration.test_businesses import AuthUsers, Target, throwaway
+from tests.support.migration_window import require_real_worker_role
 from tests.support.throwaway_db import MIGRATIONS, throwaway_database
 
 __all__ = ["throwaway"]
@@ -610,6 +611,10 @@ async def run_command(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> tuple[int, str]:
+    if command in ("salon", "demo"):
+        # These commands open the billing trial's job scope: on the worker's login, and
+        # as the real `aibos_job` (T043). A stand-in database has neither.
+        require_real_worker_role()
     for name in demo_salon.CONNECTION_VARIABLES:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "test-key")

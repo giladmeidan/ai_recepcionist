@@ -1838,6 +1838,7 @@ async def run_all(
     results_dir: Path,
 ) -> None:
     engine = create_engine(settings)
+    job_engine = create_engine(settings, login="worker")  # T043: the job scope's login
     try:
         factory = create_session_factory(engine)
         await demo_salon.check_database(factory)
@@ -1870,7 +1871,7 @@ async def run_all(
                 current.update(overrides)
 
             drafts: dict[tuple[str, ...], tuple[uuid.UUID, frozenset[Decimal]]] = {}
-            job_scope = business_scope(engine, job_role=JOB_ROLE)
+            job_scope = business_scope(job_engine, job_role=JOB_ROLE)
 
             def job_side() -> Any:
                 return job_scope.side(salon.business.id)
@@ -1923,7 +1924,7 @@ async def run_all(
                         session, salon.business.id
                     )
                 ctx.whatsapp = whatsapp_evals.world_of(
-                    engine,
+                    job_engine,
                     salon.business.id,
                     connection.connection_id,
                     admin_sql=admin_sql,
@@ -1936,6 +1937,7 @@ async def run_all(
                     report.status = "interrupted"
                 say(f"Results: {write_results(report, results_dir)}")
     finally:
+        await job_engine.dispose()
         await engine.dispose()
 
 

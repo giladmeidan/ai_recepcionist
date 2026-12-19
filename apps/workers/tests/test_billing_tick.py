@@ -154,6 +154,17 @@ class _Queue:
             await asyncio.sleep(0.2)
 
 
+def _for_the_worker(engine: Any) -> Any:
+    """`db.create_engine` as the worker calls it: the billing lookup is built on the
+    worker's own login (T043), never the API's."""
+
+    def create(settings: Any, *, login: str = "api") -> Any:
+        assert login == "worker"
+        return engine
+
+    return create
+
+
 @asynccontextmanager
 async def _scope(settings: Any, *, job_role: str) -> AsyncIterator[Any]:
     yield object()
@@ -179,7 +190,7 @@ async def _ticks(
 
     monkeypatch.setattr(worker, "ProcrastinateJobQueue", ServingQueue)
     monkeypatch.setattr(worker, "open_business_scope", _scope)
-    monkeypatch.setattr(db, "create_engine", lambda settings: engine)
+    monkeypatch.setattr(db, "create_engine", _for_the_worker(engine))
     monkeypatch.setattr(db, "create_session_factory", lambda engine: object())
     monkeypatch.setattr(worker, "billing_tick", count)
     await worker._run(
@@ -258,7 +269,7 @@ async def test_a_stop_waits_for_the_tick_in_flight_so_the_last_line_is_worker_st
     monkeypatch.setattr(engine, "dispose", dispose)
     monkeypatch.setattr(worker, "ProcrastinateJobQueue", StoppedQueue)
     monkeypatch.setattr(worker, "open_business_scope", _scope)
-    monkeypatch.setattr(db, "create_engine", lambda settings: engine)
+    monkeypatch.setattr(db, "create_engine", _for_the_worker(engine))
     monkeypatch.setattr(db, "create_session_factory", lambda engine: object())
     monkeypatch.setattr(worker, "billing_tick", slow_tick)
     with caplog.at_level(logging.INFO):
@@ -345,7 +356,7 @@ async def _collect_flag(
 
     monkeypatch.setattr(worker, "ProcrastinateJobQueue", ServingQueue)
     monkeypatch.setattr(worker, "open_business_scope", _scope)
-    monkeypatch.setattr(db, "create_engine", lambda settings: _Engine())
+    monkeypatch.setattr(db, "create_engine", _for_the_worker(_Engine()))
     monkeypatch.setattr(db, "create_session_factory", lambda engine: object())
     monkeypatch.setattr(worker, "billing_ticks", record)
     configure_payments(FakePayments() if gateway else None, CredentialKeyring(()))
@@ -406,6 +417,7 @@ def test_the_process_builds_the_demo_gateway_only_when_the_settings_say_so(
     monkeypatch: pytest.MonkeyPatch, demo: bool
 ) -> None:
     monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@127.0.0.1:1/none")
+    monkeypatch.setenv("WORKER_DATABASE_URL", "postgresql://w:p@127.0.0.1:1/none")
     monkeypatch.setenv("SUPABASE_URL", "http://127.0.0.1:54321")
     monkeypatch.setenv("APP_ENV", "local")
     monkeypatch.delenv("PAYMENTS_DEMO", raising=False)

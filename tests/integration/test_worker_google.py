@@ -31,7 +31,12 @@ from aibos_workers.whatsapp import business_calendar
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from tests.integration.test_businesses import AuthUsers, Target, throwaway
+from tests.integration.test_businesses import (
+    AuthUsers,
+    Target,
+    throwaway,
+    worker_engine,
+)
 from tests.integration.test_google_booking import (
     CLIENT_SECRET,
     REDIRECT,
@@ -51,7 +56,20 @@ pytestmark = pytest.mark.anyio
 
 
 @pytest.fixture
-async def engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
+async def engine(
+    throwaway: Target, google_built: tuple[str, JobPrincipal]
+) -> AsyncIterator[AsyncEngine]:
+    """The worker's engine, on the worker login (T043): it opens the job scope."""
+    made = worker_engine(throwaway.settings, google_built[0], google_built[1])
+    try:
+        yield made
+    finally:
+        await made.dispose()
+
+
+@pytest.fixture
+async def api_engine(throwaway: Target) -> AsyncIterator[AsyncEngine]:
+    """The owner's engine, on the API login (the connect flow is a signed-in user)."""
     made = create_engine(throwaway.settings)
     try:
         yield made
@@ -82,7 +100,7 @@ class Processes:
         self.api, self.worker = process(), process()
         self.worker_directory = CalendarDirectory(lambda _b: None, google=self.worker)
         self.api_directory = CalendarDirectory(lambda _b: None, google=self.api)
-        sessions = create_session_factory(chat.engine)
+        sessions = create_session_factory(chat.api_engine)
         self.owner: Scope = lambda: user_session_scope(
             sessions, UserContext(user_id=chat.user)
         )
@@ -120,9 +138,12 @@ def chat(
     throwaway: Target,
     auth_users: AuthUsers,
     engine: AsyncEngine,
+    api_engine: AsyncEngine,
     google_built: tuple[str, JobPrincipal],
 ) -> Chat:
-    return Chat(throwaway, auth_users, engine, google_built[1].role)
+    return Chat(
+        throwaway, auth_users, engine, google_built[1].role, api_engine=api_engine
+    )
 
 
 async def ask_and_say_yes(chat: Chat, processes: Processes) -> None:

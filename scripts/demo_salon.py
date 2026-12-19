@@ -89,7 +89,12 @@ from aibos_api.core.db import (
 )
 from aibos_api.core.errors import AppError
 from aibos_api.core.jobs.business import JOB_ROLE, business_scope
-from aibos_api.core.settings import ENV_FILE, Settings, load_settings
+from aibos_api.core.settings import (
+    ENV_FILE,
+    Settings,
+    WorkerDatabaseUrlMissing,
+    load_settings,
+)
 from aibos_api.modules.billing.subscriptions import read_live, start_trial
 from aibos_api.modules.brain.models import (
     Brain,
@@ -178,6 +183,23 @@ REQUEST_SECONDS = 10
 class DemoError(Exception):
     """Something the owner can act on. The message is plain words and holds no secret,
     no address and no password."""
+
+
+WORKER_LOGIN_MISSING = (
+    "WORKER_DATABASE_URL is not set, and the job steps of this command need the "
+    "worker's own login (T043). Run make up, then try again."
+)
+
+
+def worker_engine(settings: Settings) -> AsyncEngine:
+    """The engine on the worker's login (T043, ADR-044): what a job scope, and the
+    worker's billing lookups, run on. Never the API's: `aibos_api` cannot become the job
+    role. A command that opens a job scope builds this beside its API engine and
+    disposes both. `DemoError` (plain words, no URL) when the login is not set."""
+    try:
+        return create_engine(settings, login="worker")
+    except WorkerDatabaseUrlMissing:
+        raise DemoError(WORKER_LOGIN_MISSING) from None
 
 
 # --- the data file -------------------------------------------------------------------
@@ -325,6 +347,11 @@ def refusal(settings: Settings, environ: Mapping[str, str] | None = None) -> str
     if not is_loopback(urlsplit(settings.supabase_url).hostname):
         return "The sign-in service (Auth) is not on this computer."
     if not is_loopback(settings.engine_url.host):
+        return "The database is not on this computer."
+    # T043: the worker's login (when set) must point at this computer too.
+    if settings.worker_database_url.get_secret_value() and not is_loopback(
+        settings.worker_engine_url.host
+    ):
         return "The database is not on this computer."
     odd = sorted(
         str(name)
@@ -747,7 +774,8 @@ async def ensure_trial(
     (a live subscription is there, whatever its plan or state: nothing is changed) or
     `missing` (this database has no billing tables yet; the demo goes on without). It is
     the job principal's write, as the billing service makes it: no member writes a
-    subscription."""
+    subscription. `engine` is the worker's (`worker_engine`): the job role is reached
+    through that login only."""
     async with session_scope(create_session_factory(engine)) as session:
         present = await session.execute(
             text("select to_regclass('public.billing_subscriptions') is not null")
@@ -1123,6 +1151,7 @@ async def command_salon(
 ) -> None:
     demo = load_demo()
     engine = create_engine(settings)
+    jobs_engine = worker_engine(settings)
     try:
         factory = create_session_factory(engine)
         term.say("Checking the local database ...")
@@ -1131,9 +1160,10 @@ async def command_salon(
         user = await demo_user(settings, transport, may_sign_up=True)
         outcome = await seed_salon(factory, user, demo, term.say)
         term.say("Checking the billing trial ...")
-        trial = await ensure_trial(engine, outcome.business)
+        trial = await ensure_trial(jobs_engine, outcome.business)
     finally:
         await engine.dispose()
+        await jobs_engine.dispose()
     term.say()
     term.say(TRIAL_LINES[trial])
     if (
@@ -1247,6 +1277,7 @@ async def command_demo(
 ) -> None:
     demo = load_demo()
     engine = create_engine(settings)
+    jobs_engine = worker_engine(settings)
     try:
         factory = create_session_factory(engine)
         term.say("Checking the local database ...")
@@ -1255,9 +1286,10 @@ async def command_demo(
         user = await demo_user(settings, transport, may_sign_up=True)
         outcome = await run_demo(factory, user, demo, term.say)
         term.say("Checking the billing trial ...")
-        trial = await ensure_trial(engine, outcome.business)
+        trial = await ensure_trial(jobs_engine, outcome.business)
     finally:
         await engine.dispose()
+        await jobs_engine.dispose()
     term.say()
     term.say(TRIAL_LINES[trial])
     version = outcome.live.version

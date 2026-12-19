@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
-from aibos_api.core.db import create_engine, create_session_factory
+from aibos_api.core.db import create_session_factory
 from aibos_api.core.jobs.port import JobId, execute_job
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.modules.billing import statements as statements_module
@@ -46,14 +46,21 @@ from tests.integration.test_billing_subscription import (
     Api,
     Billing,
     api,
+    api_engine,
     billing,
     engine,
 )
-from tests.integration.test_businesses import AuthUsers, Seed, Target, seed
+from tests.integration.test_businesses import (
+    AuthUsers,
+    Seed,
+    Target,
+    seed,
+    worker_engine,
+)
 from tests.integration.test_channel_tables import built, throwaway
 from tests.support.throwaway_db import JobPrincipal, login_connection
 
-__all__ = ["api", "billing", "built", "engine", "throwaway"]
+__all__ = ["api", "api_engine", "billing", "built", "engine", "throwaway"]
 
 pytestmark = pytest.mark.anyio
 
@@ -852,10 +859,10 @@ async def test_the_statements_route_lists_closed_periods_newest_first_with_lines
 
 
 async def test_the_lookup_returns_business_ids_only_and_refuses_a_bad_bound(
-    billing: Billing, throwaway: Target
+    billing: Billing, throwaway: Target, built: tuple[str, JobPrincipal]
 ) -> None:
     await started(billing)
-    engine = create_engine(throwaway.settings)
+    engine = worker_engine(throwaway.settings, built[0], built[1])  # T043
     try:
         async with AsyncSession(engine) as session:
             made = await session.execute(
@@ -880,12 +887,12 @@ async def test_the_lookup_returns_business_ids_only_and_refuses_a_bad_bound(
 
 
 async def test_the_lookup_is_not_fooled_by_a_type_or_table_planted_in_pg_temp(
-    billing: Billing, throwaway: Target
+    billing: Billing, throwaway: Target, built: tuple[str, JobPrincipal]
 ) -> None:
     """Rule T019/T008: every name in the body is qualified, so a planted `pg_temp.int4`,
     `pg_temp.uuid` or `pg_temp.billing_subscriptions` changes nothing."""
     await started(billing)
-    engine = create_engine(throwaway.settings)
+    engine = worker_engine(throwaway.settings, built[0], built[1])  # T043
     try:
         async with AsyncSession(engine) as session:
             await session.execute(text("create type pg_temp.int4 as enum ('x')"))
@@ -901,7 +908,7 @@ async def test_the_lookup_is_not_fooled_by_a_type_or_table_planted_in_pg_temp(
         await engine.dispose()
 
 
-async def test_only_the_api_login_may_execute_the_lookup(
+async def test_only_the_worker_login_may_execute_the_lookup(
     billing: Billing, built: tuple[str, JobPrincipal]
 ) -> None:
     database, principal = built
@@ -1152,9 +1159,17 @@ async def test_an_administrator_reads_both_money_routes(
     throwaway: Target,
     auth_users: AuthUsers,
     engine: Any,
+    api_engine: Any,
     built: tuple[str, JobPrincipal],
 ) -> None:
-    admin = Billing(throwaway, auth_users, engine, built[1].role, role="administrator")
+    admin = Billing(
+        throwaway,
+        auth_users,
+        engine,
+        built[1].role,
+        role="administrator",
+        api_engine=api_engine,
+    )
     await admin.start(today=ANCHOR)
     await close(admin, AFTER_0)
     reader = Api(admin, throwaway, auth_users[0])

@@ -59,18 +59,22 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from tests.support.migration_window import flag_is_on, require_t052, t315_applied
 from tests.support.throwaway_db import (
+    API_LOGIN_OF,
     MIGRATIONS,
     STALE_SECONDS,
+    WORKER_LOGIN_OF,
+    JobPrincipal,
     name_pattern,
     psql,
     sql_literal,
     sqlstates,
     sweep_stale_databases,
     throwaway_database,
+    worker_password_from_environment,
 )
 
 pytestmark = pytest.mark.anyio
@@ -137,8 +141,57 @@ class Target:
 
 def settings_for(settings: Settings, database: str) -> Settings:
     url = settings.engine_url.set(database=database)
+    if database in API_LOGIN_OF:  # T043 mode B: the stand-in API login of this database
+        login, password = API_LOGIN_OF[database]
+        url = url.set(username=login, password=password)
     value = SecretStr(url.render_as_string(hide_password=False))
-    return settings.model_copy(update={"database_url": value})
+    update: dict[str, Any] = {"database_url": value}
+    # The worker's login on this database too (T043): the stand-in in mode B, the real
+    # `aibos_worker` (from `WORKER_DATABASE_URL`) where it exists. A test that opens a
+    # job scope builds its engine with `login="worker"` from these settings.
+    worker_url = None
+    if database in WORKER_LOGIN_OF:
+        login, password = WORKER_LOGIN_OF[database]
+        worker_url = url.set(username=login, password=password)
+    elif settings.worker_database_url.get_secret_value():
+        worker_url = settings.worker_engine_url.set(database=database)
+    if worker_url is not None:
+        update["worker_database_url"] = SecretStr(
+            worker_url.render_as_string(hide_password=False)
+        )
+    return settings.model_copy(update=update)
+
+
+def worker_settings(
+    settings: Settings, database: str, principal: JobPrincipal
+) -> Settings:
+    """`settings` on the WORKER login (T043): the engine a test builds when it opens a
+    job scope, which the API login can no longer do. Mode B: the stand-in worker and its
+    random password; mode A (the real `aibos_worker` exists): the password of
+    `WORKER_DATABASE_URL`, from the environment or the root `.env` that `make up`
+    writes. A missing one FAILS the test (a broken stack, not a skip: CI could not
+    tell); the only declared skip is the pre-window `T043_ABSENT` one, from
+    `require_t043`. Both URL settings carry the worker login: `database_url` for the
+    engines the tests still build the old way, `worker_database_url` for
+    `create_engine(login="worker")`."""
+    password = principal.password or worker_password_from_environment()
+    url = settings.engine_url.set(
+        database=database, username=principal.login, password=password
+    )
+    value = SecretStr(url.render_as_string(hide_password=False))
+    return settings.model_copy(
+        update={"database_url": value, "worker_database_url": value}
+    )
+
+
+def worker_engine(
+    settings: Settings, database: str, principal: JobPrincipal
+) -> AsyncEngine:
+    """The engine a test opens a job scope on (T043 step 5): `create_engine(...,
+    login="worker")` on `worker_settings`, so it carries the worker guard that
+    `business_scope` now requires. The caller disposes it. A test that also acts as a
+    user (seeds, enqueues, serves a route) keeps a second engine on the API login."""
+    return create_engine(worker_settings(settings, database, principal), login="worker")
 
 
 @pytest.fixture(params=["throwaway", "real"])
@@ -469,7 +522,7 @@ def test_shape_checks_keys_indexes_and_foreign_keys(target: Target) -> None:
     )
 
 
-JOB_ROLE_NAME = re.compile(r"aibos_job|t047j_[0-9a-f]{8}")
+JOB_ROLE_NAME = re.compile(r"aibos_job|t047j_[0-9a-f]{8}|t043j_[0-9a-f]{8}")
 
 
 def job_role_on(target: Target) -> str | None:
@@ -696,9 +749,12 @@ def test_the_function_acl_search_path_and_owner(target: Target) -> None:
     )
     # T315 gave the API login USAGE on `private` for the webhook's lookup (the one
     # function there it may execute); `real` has the older answer until the window.
+    # The API login is `aibos_api`, or its stand-in on a database made before T043's
+    # window (the grants went to the stand-in).
+    api_login = API_LOGIN_OF.get(target.database, ("aibos_api", ""))[0]
     api_usage = "t" if t315_applied(target.database) else "f"
     assert target.sql(
-        "select has_schema_privilege('aibos_api', 'private', 'USAGE'), "
+        f"select has_schema_privilege('{api_login}', 'private', 'USAGE'), "
         "has_schema_privilege('authenticated', 'private', 'USAGE')"
     ) == [f"{api_usage}|t"]
 
