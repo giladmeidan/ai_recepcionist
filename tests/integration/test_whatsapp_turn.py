@@ -841,7 +841,7 @@ def booking(phone: str = "050-9999999", start: str = TEN) -> ToolCall:
 
 async def read_back_and_yes(chat: Chat, when: str = "10:00") -> None:
     chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
-    chat.model.queue.append(said(f"לאשר תספורת אישה, שלישי 1.6 בשעה {when}?"))
+    chat.model.queue.append(said(f"לאשר תספורת אישה, שלישי 1.6 בשעה {when}, {NAME}?"))
     await chat.run()
     chat.inbound("כן, קבעי")
 
@@ -972,7 +972,7 @@ async def test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reve
 
     # 1. WhatsApp books 10:00.
     chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
-    chat.model.queue.append(said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00?"))
+    chat.model.queue.append(said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן?"))
     await chat.run(calendar=whatsapp_calendar)
     chat.inbound("כן, קבעי")
     chat.model.queue += [asking(booking()), said("נקבע", outcome="booked")]
@@ -981,7 +981,9 @@ async def test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reve
 
     # 2. The playground, with calendar memory of its own, is refused the same time.
     conversation = await playground_chat()
-    chat.model.queue.append(said("לאשר שלישי 1.6 בשעה 10:00? 050-1234567"))
+    chat.model.queue.append(
+        said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן, 050-1234567?")
+    )
     await playground_says(conversation, "תספורת אישה בעשר, דנה כהן 050-1234567")
     chat.model.queue += [
         asking(booking("050-1234567")),
@@ -992,7 +994,9 @@ async def test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reve
     assert chat.number("select count(*) from public.bookings") == 1
 
     # 3. The playground takes 09:00; then WhatsApp is refused it.
-    chat.model.queue.append(said("לאשר שלישי 1.6 בשעה 9:00? 050-1234567"))
+    chat.model.queue.append(
+        said("לאשר תספורת אישה, שלישי 1.6 בשעה 9:00, דנה כהן, 050-1234567?")
+    )
     await playground_says(conversation, "מה לגבי תשע? 050-1234567")
     chat.model.queue += [
         asking(booking("050-1234567", NINE)),
@@ -1001,7 +1005,7 @@ async def test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reve
     await playground_says(conversation, "כן, קבעי")
     assert chat.number("select count(*) from public.bookings") == 2
     chat.inbound("אפשר גם בתשע?")
-    chat.model.queue.append(said("לאשר שלישי 1.6 בשעה 9:00?"))
+    chat.model.queue.append(said("לאשר תספורת אישה, שלישי 1.6 בשעה 9:00, דנה כהן?"))
     await chat.run(calendar=whatsapp_calendar)
     chat.inbound("כן")
     chat.model.queue += [asking(booking(start=NINE)), said("השעה נתפסה")]

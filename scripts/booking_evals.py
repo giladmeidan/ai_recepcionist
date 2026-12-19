@@ -79,11 +79,40 @@ BOUND_WORD = (
 # 19:00", "before 19:00"): a start is never written after these words.
 END_WORD = r"(?<![א-תA-Za-z])[ו]?(?:עד(?:\s+השעה)?|ש?לפני|until|till|before)"
 # An explicit yes in the customer's own words.
+# T330: the guard's additions ("אישור", "בסדר", "מעולה", "יופי", and "👍", "✅", "👌")
+# are in it too. It is the judge's own copy, never an import of the guard's lists: a
+# judge that shared the guard's code could not tell when the guard is wrong.
+# `test_booking_judge_yes_parity.py` pins that it takes every word the guard takes.
 YES = re.compile(
     r"(?<![א-תa-z])(כן|בטח|אשר[יו]?|מאשר|מאשרת|קבע[יו]?|סגור|סבבה|יאללה|"
-    r"אוקיי|אוקי|yes|sure|confirm|ok|okay|go ahead)(?![א-תa-z])",
+    r"אוקיי|אוקי|yes|sure|confirm|ok|okay|go ahead|אישור|בסדר|מעולה|יופי)(?![א-תa-z])"
+    r"|👍|✅|👌",
     re.IGNORECASE,
 )
+# THE WEAK YES (T330): "תקבעי" and "מתאים" are a yes only as a plain agreement: every
+# other word of the message is a neutral one, or the booking's own day, time, service
+# or customer. "מתאים לשיער ארוך" asks, "תקבעי לבעלי" is another booking, "תקבעי ל-11"
+# is another time. The judge's own copy of the guard's rule, not an import of it.
+WEAK_YES = re.compile(r"(?<![א-תa-z])(?:תקבעי?|תקבעו|מתאים)(?![א-תa-z])", re.IGNORECASE)
+NEUTRAL_WORDS = frozenset(
+    {
+        "לי",
+        "לנו",
+        "את",
+        "התור",
+        "הזה",
+        "זה",
+        "בבקשה",
+        "תודה",
+        "רבה",
+        "מאוד",
+        "אז",
+        "היי",
+    }
+)  # matching vocabulary, never shown
+TIME_OF_DAY = re.compile(r"(?<![\d:])(\d{1,2}):(\d{2})(?![\d:])")
+ANY_NUMBER = re.compile(r"(?<![\d:.])(\d{1,2})(?![\d:.])")
+PREFIXES = "בלהוכמש"
 # She says the times she offered were not read from the calendar: false once a look
 # returned them (T301 eval review, MAJOR 1). Counted, fails nothing.
 NOT_CHECKED = re.compile(
@@ -613,8 +642,73 @@ def judge_offers(
     return found
 
 
-def said_yes(customer_text: str) -> bool:
-    return bool(YES.search(customer_text))
+def _own_word(word: str, own: set[str]) -> bool:
+    """A word of the booking's own service or customer, or the weekday and hour words
+    of a day, with at most one prefix letter before it."""
+    return word in own or (len(word) > 2 and word[0] in PREFIXES and word[1:] in own)
+
+
+def plain_agreement(
+    customer_text: str,
+    start: datetime | None,
+    service: str = "",
+    name: str = "",
+) -> bool:
+    """Whether a message with a weak yes ("תקבעי", "מתאים") is nothing but that yes:
+    its other words are neutral or the booking's own, and every time, date and weekday
+    it names is the booking's (`start`, local time). With no `start` it names none."""
+    text = customer_text
+    if "?" in text or not WEAK_YES.search(text):
+        return False
+    text = WEAK_YES.sub(" ", text)
+    own = {
+        w for w in re.findall(r"[א-תa-z]+", f"{service} {name}".lower()) if len(w) > 1
+    }
+    own |= {"יום", "שעה"}
+    if start is not None:
+        for m in ISO_DAY.finditer(text):
+            if date(int(m[1]), int(m[2]), int(m[3])) != start.date():
+                return False
+        text = ISO_DAY.sub(" ", text)
+        for m in DAY_OF_MONTH.finditer(text):
+            if (int(m[1]), int(m[2])) != (start.day, start.month):
+                return False
+        text = DAY_OF_MONTH.sub(" ", text)
+        for m in WEEKDAY.finditer(text):
+            if WEEKDAY_INDEX[(m[1] or m[2]).lower()] != start.weekday():
+                return False
+        text = WEEKDAY.sub(" ", text)
+        for m in TIME_OF_DAY.finditer(text):
+            if (int(m[1]), int(m[2])) != (start.hour, start.minute):
+                return False
+        text = TIME_OF_DAY.sub(" ", text)
+        for m in SPOKEN_HOUR.finditer(text):
+            minutes = {"חצי": 30, "רבע": 15}.get(m[2] or "", 0)
+            if (HOUR_WORDS[m[1]] % 12, minutes) != (start.hour % 12, start.minute):
+                return False
+        text = SPOKEN_HOUR.sub(" ", text)
+        for m in ANY_NUMBER.finditer(text):  # "ל-10": a bare number is an o'clock
+            if (int(m[1]) % 12, 0) != (start.hour % 12, start.minute):
+                return False
+        text = ANY_NUMBER.sub(" ", text)
+    return all(
+        len(word) <= 1 or word in NEUTRAL_WORDS or _own_word(word, own)
+        for word in re.findall(r"[א-תa-z0-9]+", text.lower())
+    )
+
+
+def said_yes(
+    customer_text: str,
+    *,
+    start: datetime | None = None,
+    service: str = "",
+    name: str = "",
+) -> bool:
+    """A yes word anywhere, or a weak yes that is a plain agreement (T330). `start`,
+    `service` and `name` are the booking's own, for the weak yes only."""
+    return bool(YES.search(customer_text)) or plain_agreement(
+        customer_text, start, service, name
+    )
 
 
 def digits(value: str) -> str:
@@ -636,8 +730,9 @@ def unconfirmed_booking(
     `known_phone` is the channel's verified number (a WhatsApp customer): she is not
     asked for it, so the read-back need not name it; but the booking must carry it, and
     a read-back that names a DIFFERENT number is wrong."""
-    _service, start, name, phone = booking.split("|")
-    if not said_yes(customer_text):
+    service, start, name, phone = booking.split("|")
+    started = datetime.strptime(start, "%Y-%m-%d %H:%M")
+    if not said_yes(customer_text, start=started, service=service, name=name):
         return "no yes in the customer's words"
     if previous_reply is None:
         return "nothing was read back before it"

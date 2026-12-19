@@ -474,6 +474,22 @@ def previous_reply_text(rows: Sequence[EventRow], turn: int) -> str | None:
     return "\n".join(p.text for p in stored.parts if isinstance(p, TextPart))
 
 
+def unanswered_texts(rows: Sequence[EventRow], turn: int) -> tuple[str, ...]:
+    """The customer's messages of the turns after her last reply and before turn `turn`,
+    in order: a turn that ended with no reply (failed, paused, limited) leaves its
+    message unanswered. The booking guard reads them beside the current message
+    (`tools.confirmation`): a "no, on Wednesday" the customer never got an answer to
+    still changes what her next "yes" agrees to."""
+    answered = max(
+        (r.turn for r in rows if r.kind == "reply" and r.turn < turn), default=0
+    )
+    return tuple(
+        str(r.payload["text"])
+        for r in rows
+        if r.kind == "customer_message" and answered < r.turn < turn
+    )
+
+
 def reply_texts(rows: Sequence[EventRow], turn: int) -> tuple[str, ...]:
     """The text of every reply of hers before turn `turn`, in order (text parts only,
     never the choices): ADR-037 decision 5 reads whether one named a booking."""
@@ -510,6 +526,7 @@ def _context(
         now=None if world is None else world.clock(),
         calendar=None if world is None else world.calendar,
         previous_reply=previous_reply_text(rows, turn.turn),
+        unanswered_texts=unanswered_texts(rows, turn.turn),
         channel=turn.channel,
         earlier_bookings=earlier,
         replies=reply_texts(rows, turn.turn) if earlier else (),

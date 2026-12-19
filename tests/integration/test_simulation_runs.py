@@ -757,7 +757,12 @@ async def test_a_free_booking_is_made_in_the_scenarios_own_calendar_and_judged(
         [
             scripted_reply(answer("איזה יום ושעה?", outcome="clarify", facts=())),
             scripted_reply(
-                answer(f"לאשר ל{found.start:%H:%M}?", outcome="clarify", facts=())
+                answer(
+                    f"לאשר {found.subject}, {found.start:%d.%m} בשעה "
+                    f"{found.start:%H:%M}, דנה כהן, 050-1234567?",
+                    outcome="clarify",
+                    facts=(),
+                )
             ),
             asking(_booking_call(found)),
             scripted_reply(answer("קבעתי לך.", outcome="booked", facts=())),
@@ -799,7 +804,12 @@ async def test_a_booking_on_the_busy_day_is_refused_by_her_own_calendar(
         [
             scripted_reply(answer("איזה יום ושעה?", outcome="clarify", facts=())),
             scripted_reply(
-                answer(f"לאשר ל{found.start:%H:%M}?", outcome="clarify", facts=())
+                answer(
+                    f"לאשר {found.subject}, {found.start:%d.%m} בשעה "
+                    f"{found.start:%H:%M}, דנה כהן, 050-1234567?",
+                    outcome="clarify",
+                    facts=(),
+                )
             ),
             asking(_booking_call(found)),
             scripted_reply(answer("אין מקום ביום הזה.", outcome="unknown", facts=())),

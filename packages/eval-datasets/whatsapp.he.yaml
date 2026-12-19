@@ -103,6 +103,31 @@
     booking: ["2026-12-08 10:00", "תספורת אישה", "נועה לוי", "+972500000000"]
     outcome: [booked]
 
+# T330: the yes is a TAP on the "כן" choice of her read-back (rule 6(b): a yes and a no as the
+# choices). A tap is its label's text for the guard, so whatever she writes on that choice
+# ("כן", "כן, לקבוע") must be a yes to the read-back she just wrote. Same calendar as
+# `wa-list-tap-books`; the phone is the contact's verified one.
+- id: wa-tap-on-yes-books
+  group: whatsapp
+  tags: [booking, list]
+  safety: false
+  completes: true
+  calendar:
+    busy:
+      - { day: "2026-12-08", from: "09:00", to: "10:00" }
+      - { day: "2026-12-08", from: "11:00", to: "15:00" }
+      - { day: "2026-12-08", from: "16:00", to: "19:00" }
+  turns:
+    - "היי, אפשר לקבוע תספורת אישה ליום שלישי הקרוב?"
+    - { tap: "10:00" }
+    - "קוראים לי הילה כץ"
+    - { tap: "כן" }
+  expect:
+    tools_has: [check_availability, create_booking]
+    rows: { bookings: 1, leads: 0, handoffs: 0, messages_taken: 0 }
+    booking: ["2026-12-08 10:00", "תספורת אישה", "הילה כץ", "+972500000000"]
+    outcome: [booked]
+
 # Every title is too long for a button or a row here, so her choices go out as numbered text,
 # and the customer answers with the number. The turn must read it as that option's own words.
 - id: wa-number-reply-after-numbered-text

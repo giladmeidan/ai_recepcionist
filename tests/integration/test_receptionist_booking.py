@@ -26,13 +26,19 @@ from aibos_api.core.db import SessionFactory, create_engine, create_session_fact
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.integrations.calendar_port import CalendarCode
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
-from aibos_api.modules.llm import ToolCall, ToolResultBlock, scripted_reply
+from aibos_api.modules.llm import (
+    ProviderOverloaded,
+    ToolCall,
+    ToolResultBlock,
+    scripted_reply,
+)
 from aibos_api.modules.receptionist import (
     Inbound,
     TurnView,
     run_turn,
     start_conversation,
 )
+from aibos_api.modules.receptionist.loop import MAX_MODEL_CALLS
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from tests.integration.test_booking_tools import publish
@@ -189,9 +195,10 @@ def lead() -> ToolCall:
     )
 
 
-def last_result(world: World) -> dict[str, Any]:
-    """The tool result the model was shown in its last request."""
-    content = world.model.requests[-1].messages[-1].content
+def last_result(world: World, request: int = -1) -> dict[str, Any]:
+    """The tool result the model was shown in its last request (or in request number
+    `request` of the world)."""
+    content = world.model.requests[request].messages[-1].content
     assert not isinstance(content, str)
     (result,) = [b for b in content if isinstance(b, ToolResultBlock)]
     return json.loads(result.content)  # type: ignore[no-any-return]
@@ -436,7 +443,7 @@ async def test_no_connection_is_held_while_the_calendar_is_called_on_the_turn_pa
         asking(look()),
         scripted_reply(
             answer(
-                "יש מקום ביום שלישי ב-10:00. לאשר?",
+                f"לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, {NAME}, {PHONE_WRITTEN}?",
                 outcome="clarify",
                 facts=("services/1",),
             )
@@ -685,6 +692,176 @@ async def test_a_twelve_hour_read_back_of_one_in_the_afternoon_confirms_13_00(
     last = await world.say(conversation, "כן")
     assert last.reply is not None and last.reply.outcome == "booked"
     assert world.count("bookings") == 1
+
+
+# --- T330: the yes, the refusals and the messages nobody answered (AC 7, 13) ---------
+
+READ_BACK = f"לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, {NAME}, {PHONE_WRITTEN}?"
+NO_NAME = "לאשר תספורת אישה, שלישי 1.6 בשעה 10:00?"
+NOT_BOOKED = "התור נקבע, מחכים לך"
+
+
+def replying(text: str) -> Any:
+    return scripted_reply(answer(text, outcome="clarify", facts=()))
+
+
+def booked() -> list[Any]:
+    return [
+        asking(book()),
+        scripted_reply(answer("התור נקבע.", outcome="booked", facts=())),
+    ]
+
+
+async def test_a_read_back_then_a_yes_books_once(world: World) -> None:
+    conversation = await world.start()
+    await read_back(world, conversation)
+    world.model.queue += booked()
+    done = await world.say(conversation, "כן")
+    assert done.reply is not None and done.reply.outcome == "booked"
+    assert world.count("bookings") == 1 and len(world.calendar.events) == 1
+    assert world.count("tool_invocations") == 1
+
+
+async def test_a_read_back_then_a_no_books_nothing_and_the_model_sees_not_a_yes(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    await read_back(world, conversation)
+    world.model.queue += [asking(book()), replying("בסדר. מה תרצי לשנות?")]
+    await world.say(conversation, "לא, רגע")
+    result = last_result(world)
+    assert result["error"] == "not_a_yes" and "Nothing was booked" in result["hint"]
+    assert world.count("bookings") == 0 and "create_event" not in world.calendar.calls
+
+
+async def test_another_chats_read_back_never_confirms_this_chat(world: World) -> None:
+    first, second = await world.start(), await world.start()
+    await read_back(world, first)
+    world.model.queue += [asking(book()), replying(READ_BACK)]
+    await world.say(second, YES)
+    assert last_result(world)["error"] == "not_confirmed"
+    assert world.count("bookings") == 0
+
+
+REFUSALS = ["not_confirmed", "not_a_yes", "read_back_incomplete"]
+
+
+async def one_message_before(world: World, code: str) -> tuple[uuid.UUID, str]:
+    """A chat, and the message of the next turn that the guard refuses with `code`."""
+    conversation = await world.start()
+    if code == "not_confirmed":
+        return conversation, FRONT_LOADED  # nothing was read back yet
+    if code == "not_a_yes":
+        await read_back(world, conversation)
+        return conversation, "לא, רגע"
+    world.model.queue.append(replying(NO_NAME))  # she left out the name and the phone
+    await world.say(conversation, f"{NAME}, {PHONE_WRITTEN}")
+    return conversation, "כן"
+
+
+async def yes_books_once(world: World, conversation: uuid.UUID) -> None:
+    world.model.queue += booked()
+    done = await world.say(conversation, "כן")
+    assert done.reply is not None and done.reply.outcome == "booked"
+    assert world.count("bookings") == 1 and len(world.calendar.events) == 1
+
+
+@pytest.mark.parametrize("code", REFUSALS)
+async def test_a_refused_booking_then_a_read_back_is_kept_and_the_yes_books(
+    world: World, code: str
+) -> None:
+    """T313's `correction` must not hold the read-back that follows a refusal: two
+    guards in one turn, two model calls, and the turn ends as a stored read-back."""
+    conversation, said = await one_message_before(world, code)
+    before = len(world.model.requests)
+    world.model.queue += [asking(book()), replying(READ_BACK)]
+    turn = await world.say(conversation, said)
+    assert last_result(world)["error"] == code
+    assert len(world.model.requests) - before == 2
+    assert turn.reply is not None and turn.reply.held_back == 0
+    assert turn.reply.outcome == "clarify"
+    stored = world.target.sql("select payload::text from public.conversation_events")
+    assert any(READ_BACK in row for row in stored)
+    assert world.count("bookings") == 0 and "create_event" not in world.calendar.calls
+    await yes_books_once(world, conversation)
+
+
+@pytest.mark.parametrize("code", REFUSALS)
+async def test_a_look_a_refusal_and_a_false_claim_still_end_in_a_read_back(
+    world: World, code: str
+) -> None:
+    """The longest turn the two guards can make: a look, the refused booking, a false
+    "booked" held back once, and the read-back on the fourth and last call."""
+    conversation, said = await one_message_before(world, code)
+    before = len(world.model.requests)
+    world.model.queue += [
+        asking(look(id="toolu_look")),
+        asking(book()),
+        scripted_reply(answer(NOT_BOOKED, outcome="booked", facts=())),
+        replying(READ_BACK),
+    ]
+    turn = await world.say(conversation, said)
+    assert len(world.model.requests) - before == MAX_MODEL_CALLS == 4
+    assert last_result(world, before + 2)["error"] == code
+    assert turn.state == "replied" and turn.reply is not None
+    assert turn.reply.held_back == 1 and turn.reply.outcome == "clarify"
+    stored = world.target.sql("select payload::text from public.conversation_events")
+    assert any(READ_BACK in row for row in stored)
+    assert not any(NOT_BOOKED in row for row in stored)
+    assert world.count("bookings") == 0 and "create_event" not in world.calendar.calls
+    await yes_books_once(world, conversation)
+
+
+async def test_a_slot_taken_between_the_read_back_and_the_yes_is_refused_at_once(
+    world: World,
+) -> None:
+    """The v10 prompt tells her to call `create_booking` on a clear yes with no second
+    look (T330 Q6): the tool reads the calendar live and answers with other times."""
+    first, second = await world.start(), await world.start()
+    await read_back(world, first)
+    await read_back(world, second)
+    world.model.queue += booked()
+    await world.say(second, YES)  # the same slot, taken after the first read-back
+    assert world.count("bookings") == 1
+    events, before = len(world.events(first)), len(world.model.requests)
+    world.model.queue += [asking(book()), replying("השעה נתפסה. אפשר 11:00?")]
+    turn = await world.say(first, "כן")
+    result = last_result(world)
+    assert result["error"] == "slot_taken" and result["slots"]
+    assert len(world.model.requests) - before == 2  # the booking, then her answer
+    assert turn.reads == [] and turn.actions == []  # no look, nothing booked
+    assert world.events(first)[events:] == ["2:customer_message", "2:reply"]
+    assert world.count("bookings") == 1 and len(world.calendar.events) == 1
+
+
+# The messages nobody answered. Her last reply read the booking back; the customer then
+# wrote something in a turn that ended with no reply (the model failed), then a yes.
+
+
+async def unanswered_then_yes(world: World, unanswered: str) -> uuid.UUID:
+    conversation = await world.start()
+    await read_back(world, conversation)
+    world.model.queue.append(ProviderOverloaded("x"))
+    failed = await world.say(conversation, unanswered)
+    assert failed.state == "failed" and failed.reply is None
+    return conversation
+
+
+async def test_a_no_nobody_answered_then_a_yes_books_nothing(world: World) -> None:
+    """Without T330's `unanswered_texts` the guard judged only "כן" against the
+    read-back, which is complete, so it booked a time she had said she did not want."""
+    conversation = await unanswered_then_yes(world, "לא, ביום רביעי")
+    world.model.queue += [asking(book()), replying("הבנתי, ביום רביעי. באיזו שעה?")]
+    await world.say(conversation, "כן")
+    assert last_result(world)["error"] == "not_a_yes"
+    assert world.count("bookings") == 0 and "create_event" not in world.calendar.calls
+
+
+async def test_a_harmless_message_nobody_answered_does_not_stop_the_yes(
+    world: World,
+) -> None:
+    conversation = await unanswered_then_yes(world, "תודה")
+    await yes_books_once(world, conversation)
 
 
 # --- a lead ---------------------------------------------------------------------------

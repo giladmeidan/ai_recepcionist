@@ -282,6 +282,11 @@ SENTENCES_OF = {
     "receptionist-v9": (
         "a502d1667a602c75a1b199880282a59d1dda48d11643f5b8d0fe333566797f4e"
     ),
+    # T330: v9 plus the changes of `test_v10_...` below, and `EARLIER_HEAD`'s last
+    # sentence (this digest covers it: it is in `sentences_digest`)
+    "receptionist-v10": (
+        "50ae045ca039759c4258023edbe7d3ab26ac51348be4fe5437d534f08a923e29"
+    ),
 }
 
 
@@ -334,13 +339,99 @@ CONFIGURATION_SENTENCES = (
 )
 
 
+# v9's `RULES` (T330: v10 changed five places of it; `undo_v10` puts them back).
+V9_RULES = "6ca67fd15d8f19bfd91151dafba78ece04344f6d13cab863c681b92a21201792"
+# What v10 added, or changed, in the text the model is sent. Each is pinned as a
+# sentence below; `V10_CHANGES` pairs the v10 form with v9's, to undo them.
+V10_6A = (
+    "When the customer picks or asks about a time you have not read back yet, call "
+    "check_availability again before you answer about it, because the calendar may "
+    "have changed."
+)
+V9_6A = (
+    "When the customer picks or asks about a time, call check_availability again "
+    "before you answer about it, because the calendar may have changed."
+)
+V10_6B = (
+    " When your last message held all five and the customer's message says yes, "
+    "create_booking is your whole answer at this step: no check_availability first "
+    "(create_booking checks the calendar itself and says slot_taken if the time has "
+    "gone) and no second question. A yes that also answers whether this is an "
+    "additional booking is that same yes."
+)
+V10_6C = (
+    "on any other error, follow its hint, and if it leaves no way on, say plainly "
+    "that it could not be booked now and offer to take a message."
+)
+V9_6C = (
+    "on any other error, say plainly that it could not be booked now and offer to "
+    "take a message."
+)
+V10_LEAD = (
+    ' After capture_lead say, for example, "שמרתי את הפרטים, וצוות המספרה יחזור אליכם."'
+)
+V10_RULE9 = (
+    " Write Hebrew in Hebrew letters only: never a Latin or Cyrillic letter inside a "
+    "Hebrew word or sentence, except a name or word exactly as <salon_data> or the "
+    "customer wrote it."
+)
+V10_EARLIER = (
+    "Before you book again, unless you already did this in the chat, name the "
+    "booking it lists (its service, day and time) and ask whether this is an "
+    "additional booking."
+)
+
+
+def undo_v10(rules: str) -> str:
+    """v10's `RULES` with its changes undone: the additions out, the changed sentences
+    back as v9 had them."""
+    for new, old in (
+        (V10_6A, V9_6A),
+        (V10_6B, ""),
+        (V10_6C, V9_6C),
+        (V10_LEAD, ""),
+        (V10_RULE9, ""),
+    ):
+        assert rules.count(new) == 1, new
+        rules = rules.replace(new, old)
+    return rules
+
+
+def test_v10_changed_two_sentences_and_added_four_and_changed_nothing_else() -> None:
+    """T330: undo 6(a), 6(c), the two added sentences of 6(b), the lead line of rule 7
+    and the sentence of rule 9, and v9's rules are what is left, byte for byte (so a
+    chat sends v9's request but for those; `EARLIER_HEAD` is in `SENTENCES_OF`'s
+    digest, below). From there `test_v9_...` reaches v8."""
+    plain = undo_v10(RULES)
+    assert len(plain) < len(RULES)
+    assert hashlib.sha256(plain.encode()).hexdigest() == V9_RULES
+    assert V10_EARLIER in EARLIER_HEAD
+    assert EARLIER_HEAD.endswith(V10_EARLIER)
+
+
+def test_v10_sentences_are_in_the_system_text_that_is_sent() -> None:
+    sent = build_prompt(document(), [], "x", now=NOW).system[0].text
+    for sentence in (
+        V10_6A,
+        V10_6B.strip(),
+        V10_6C,
+        V10_LEAD.strip(),
+        V10_RULE9.strip(),
+    ):
+        assert sentence in sent, sentence
+    # the old forms of the changed sentences are gone
+    assert V9_6A not in sent and V9_6C not in sent
+
+
 def test_v9_added_two_lines_and_one_clause_and_changed_nothing_else() -> None:
     """Take rule 6(e), rule 10 and the clause of rule 7 ("handoff_to_human needs no
-    name and no phone number ...", added before v9 was merged) out and v8's rules are
-    what is left, byte for byte; the configuration's sentences are v7's. So a chat sends
-    v8's request but for those, and any other change to the text needs the next
-    version name."""
-    plain = re.sub(r"\(e\) Words.*?\n(?=7\. Tools)", "", RULES, flags=re.DOTALL)
+    name and no phone number ...", added before v9 was merged) out of v9's rules (v10's
+    with its own changes undone, `undo_v10`) and v8's rules are what is left, byte for
+    byte; the configuration's sentences are v7's. So a chat sends v8's request but for
+    those, and any other change to the text needs the next version name."""
+    plain = re.sub(
+        r"\(e\) Words.*?\n(?=7\. Tools)", "", undo_v10(RULES), flags=re.DOTALL
+    )
     plain = re.sub(r"10\. Promise.*?\n(?=\nYour answer)", "", plain, flags=re.DOTALL)
     plain = plain.replace(HANDOFF_CLAUSE, "").replace(WHO_AND_WHEN_CLAUSE, "")
     assert len(plain) < len(RULES)

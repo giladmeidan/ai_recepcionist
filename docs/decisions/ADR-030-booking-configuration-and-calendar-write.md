@@ -85,6 +85,29 @@ external system confirmed it, and invariant 4 says the model proposes and code d
     guard; the yes still has to come from the customer's next message through the model.
     *T324, 14 December 2026 (ADR-037 decisions 1 and 5): a booking also carries its chat's contact, and the same time test
     decides whether her replies named a returning customer's earlier booking before `create_booking` may run.*
+    *T330, 19 December 2026 (an amendment in place; the rule of this decision, that code and not the prompt decides, is the
+    same, and so is "when unsure, refuse"): the guard now checks the whole read-back and the yes, and the limits above
+    ("it checks the time only", "not that the customer's message is a yes", "a time in words is not recognised") are
+    lifted. `tools/confirmation.py` `require_read_back` raises `ToolRefusal` before any key, row or calendar call, in this
+    order: `not_confirmed` (no previous reply, or it does not name the time, in digits or in words), `not_a_yes` (the
+    customer's last message holds no word of a fixed yes list, or holds a no, a doubt, a deferral ("אחשוב"), a change
+    ("בשבוע הבא", "מאוחר יותר"), a question, or another day or hour than the booking's: her message is read strictly, so a
+    bare or ל-prefixed hour or weekday that is not the booking's refuses; a phone number, a price and "שבת שלום" are no hour
+    or day; a part of the day that cannot fit the start ("בערב" for 10:00) and a word of another service of the
+    salon (not an everyday word such as "תור" or "יום", and not the customer's own name) refuse; "תקבעי" and "מתאים" are a yes only alone or beside neutral words and this booking's own day, hour, service
+    and customer), `read_back_incomplete` (a yes, but her reply left out the service (its first two words, or as many as tell it
+    from another service of the salon that starts with the same ones), the day (a date, a weekday, "today"/"tomorrow"), the name (its first word) or, when the customer typed the
+    phone, the phone (its last 7 digits); `missing` lists exactly those parts). A phone the channel verified
+    (`ToolContext.contact_phone`) need not be read back. Each code has a fixed hint that says nothing was booked, not to
+    call `create_booking` again in the message, and what to write next, so a refusal costs one message of the turn's four
+    model calls. Hebrew is read as Hebrew: prefixes, whole words, final letters, niqqud and invisible characters, "שני
+    תורים" is no Monday, "ב-10 בדצמבר" is no 10:00. `times_named` is unchanged (ADR-037 decision 5 uses it). Names in any script
+    can be read back (Unicode letters; a name with no letter is looked for as written); an English reply (more Latin than
+    Hebrew letters) is not checked for a Hebrew service name. Limits that stay: a reply that also names another service
+    passes; a reply that names a second time besides the booked one passes; a number word alone ("ארבע") is not read as a time (it may be
+    a count); the customer's messages since her last reply that got no reply (a turn that failed, paused or was limited) are
+    read with the yes (`ToolContext.unanswered_texts`, filled from the chat's events in `receptionist/loop.py`): one that holds a no, a doubt, a deferral, a question or another time, day, part of the day or service than the booking's is `not_a_yes`, while "תודה", her name and phone or an earlier "כן" are harmless; the yes list is vocabulary and is not a limit. Not decided here: the judge's copy of the yes list
+    (`scripts/booking_evals.py`) and the prompt (T330 steps 2 and 3).*
 
 ## Consequences
 

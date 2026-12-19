@@ -141,7 +141,7 @@ the up to 5 numbers on your list).
 
 ### Step 5 - "סימולציה", then "פרסום" (publish waits for the simulation)
 
-**The simulation must be run again on `receptionist-v9`.** T313 changed the receptionist's rules (prompt version v9). A simulation run
+**The simulation must be run again on `receptionist-v10`.** T330 changed the receptionist's rules (prompt version v10). A simulation run
 belongs to one draft and one prompt version: a run from before shows as stale, and "פרסום" says "הטיוטה או המזכירה השתנו מאז הסימולציה האחרונה.
 צריך להריץ אותה שוב." Run it now, on this draft, even if you ran it yesterday.
 

@@ -76,12 +76,21 @@ pytestmark = pytest.mark.anyio
 DB_PREFIX = "t301t_"
 NAME, PHONE_WRITTEN, PHONE = "דנה כהן", "050-1234567", "+972501234567"
 NOTE = "רוצה צבע אחרי הצהריים"
-SAID = (f"קוראים לי {NAME}", f"הטלפון שלי {PHONE_WRITTEN}")
-# Her previous reply, which names every minute of the day: the confirmation guard
-# (`not_confirmed`, ADR-030) is proven in `test_receptionist_booking.py`, through a real
-# turn; here it must not stop what these tests are about.
-READ_BACK = "לאשר? " + " ".join(
-    f"{hour:02d}:{minute:02d}" for hour in range(24) for minute in range(60)
+YES = "כן, תקבעי"
+SAID = (f"קוראים לי {NAME}", f"הטלפון שלי {PHONE_WRITTEN}", YES)
+# Her previous reply, which reads back every part of every booking these tests make
+# (both services, every day of the week around TUESDAY, every minute of the day, the
+# name and the phone): the confirmation guard (`not_confirmed`, `read_back_incomplete`,
+# `not_a_yes`, ADR-030 decision 15, T330) is proven in `test_receptionist_booking.py`,
+# through a real turn; here it must not stop what these tests are about.
+READ_BACK = (
+    "לאשר? תספורת אישה, צבע, "
+    + ", ".join(
+        f"{(TUESDAY + timedelta(days=n)).day}.{(TUESDAY + timedelta(days=n)).month}"
+        for n in range(-7, 8)
+    )
+    + f", {NAME}, {PHONE_WRITTEN}: "
+    + " ".join(f"{hour:02d}:{minute:02d}" for hour in range(24) for minute in range(60))
 )
 ALL = RECEPTIONIST_PERMISSIONS | {PERMISSION_BOOK, PERMISSION_CAPTURE_LEAD}
 
@@ -393,6 +402,8 @@ async def test_the_same_slot_from_another_chat_is_refused_with_other_times(
 async def test_a_slot_taken_between_the_offer_and_the_confirmation_is_refused(
     world: World,
 ) -> None:
+    # T330: the v10 prompt (rule 6(b)) tells her to call create_booking on a clear yes
+    # with no second look, because this refusal, with other times, is what answers it.
     conversation = await world.conversation()
     offered = body(await world.look(conversation))["slots"]
     assert "2027-06-01T10:00:00+03:00" in offered
@@ -401,6 +412,8 @@ async def test_a_slot_taken_between_the_offer_and_the_confirmation_is_refused(
         conversation, start=datetime.fromisoformat("2027-06-01T10:00:00+03:00")
     )
     assert refused.error_code == "slot_taken"
+    other_times = body(refused)["slots"]
+    assert other_times and "2027-06-01T10:00:00+03:00" not in other_times
     assert world.count("bookings") == 0 and world.calendar.events == {}
 
 
