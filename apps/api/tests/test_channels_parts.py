@@ -136,13 +136,22 @@ def test_every_recorded_reply_fits_the_ceiling() -> None:
 
 def test_the_structural_maximum_is_under_the_ceiling() -> None:
     """A text over 1,024 characters, choices that need a list, and the non-text line:
-    the most one reply can ever take (3), whatever the model writes."""
+    the most one reply can ever take (3), whatever the model writes. The longest
+    greeting before the longest reply (T313) takes no more, even when every character
+    counts two."""
     long_text = ("שלום " * 300).strip()  # 1,499 characters
     output = TurnOutput(
         outcome="answered", text=long_text, choices=["א", "ב"], facts=[]
     )
     assert _parts(output, with_non_text_line=True, language="he") == 3
     assert 3 < CEILING
+    for choices in ([], ["א", "ב"], ["🙂" * 40, "ב"]):
+        longest = TurnOutput(
+            outcome="answered", text="🙂" * 2000, choices=choices, facts=[]
+        )
+        reply, _ = build_reply(longest, {})
+        parts = [*reply.parts, TextPart(text=texts.NON_TEXT["en"])]
+        assert len(render_reply(parts, 1, CAPS, "he", greeting="🙂" * 300)) <= 3
 
 
 @pytest.mark.parametrize("language", ["he", "en"])

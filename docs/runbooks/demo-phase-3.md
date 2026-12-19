@@ -171,7 +171,9 @@ made". Type Hebrew as a customer (Terminal.app shows Hebrew back to front; the w
 **Live.** From your phone write "שלום" to the test number.
 
 **Do (both).**
-1. `שלום`, then `אפשר לקבוע תספורת נשים ליום שלישי?` (any weekday the salon is open).
+1. `שלום`: her first message opens with the greeting you approved in step 3 (or the default one, which says she is the salon's digital
+   receptionist), then her answer. Only the first message of a chat has it. Then `אפשר לקבוע תספורת נשים ליום שלישי?` (any weekday
+   the salon is open).
 2. She offers free times as buttons or a list (in rehearsal `[1] ...` and `(1) ...`; tap with `/tap 2`). Pick one.
 3. Give a name and, if she asks, a phone (a customer whose number WhatsApp shares needs no phone). She reads the details back and asks.
    Say `כן`.

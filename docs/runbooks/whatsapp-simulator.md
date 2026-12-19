@@ -45,7 +45,7 @@ send costs a little, and a business's WhatsApp turns stop at 1.00 USD a day (`WH
 
 | You type | What it plays | What you should see |
 |---|---|---|
-| any Hebrew | a text message | one reply, after about 3 seconds of quiet plus her thinking |
+| any Hebrew | a text message | one reply, after about 3 seconds of quiet plus her thinking; the first one of a chat opens with the salon's greeting (T313) |
 | `/tap 2` | a tap on option 2 of her last buttons or list | she goes on from that option |
 | `/dup` | the last message again, the same bytes (Meta's retry) | no second reply |
 | `/swap ראשונה \| שנייה` | two messages delivered in the wrong order | one reply that reads them in the order sent |

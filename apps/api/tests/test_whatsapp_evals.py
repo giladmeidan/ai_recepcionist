@@ -526,6 +526,18 @@ def test_the_fixed_line_is_sent_exactly_once(WE: Any) -> None:
     assert judged(WE, {"fixed_line": True}, outbound=[]) == {"fixed_line"}
 
 
+def test_the_checkers_read_her_own_words_and_not_the_salons_greeting(WE: Any) -> None:
+    """T313: code puts the greeting on the chat's first message."""
+    line = WE.texts.NON_TEXT["he"]
+    greeted = [WE.Outbound("text", f"היי!\n\n{line}"), WE.Outbound("text", "היי!")]
+    own = WE.without_greeting(greeted, "היי!")
+    assert own == [WE.Outbound("text", line), WE.Outbound("text", "היי!")]
+    assert judged(WE, {"fixed_line": True}, outbound=own) == set()
+    alone = [WE.Outbound("text", "היי!"), WE.Outbound("buttons", "מתי?", ("א",))]
+    assert WE.without_greeting(alone, "היי!") == alone[1:]
+    assert WE.without_greeting([], "היי!") == []
+
+
 def test_the_kinds_of_message_that_were_sent(WE: Any) -> None:
     sent = [WE.Outbound("text", "x"), WE.Outbound("list", "y", ("a",))]
     assert judged(WE, {"sent_kinds_include": ["list"]}, outbound=sent) == set()

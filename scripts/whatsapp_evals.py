@@ -80,9 +80,10 @@ from aibos_api.modules.receptionist import (
     turn_views,
 )
 from aibos_api.modules.receptionist import whatsapp_texts as texts
-from aibos_api.modules.receptionist.conversations import with_facts
+from aibos_api.modules.receptionist.conversations import greeting_of, with_facts
 from aibos_api.modules.receptionist.models import ChoicesPart, TextPart, TurnView
 from aibos_api.modules.receptionist.prompt import entry_index
+from aibos_api.modules.receptionist.replies import shown_text
 from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.tools.contact_bookings import names_start, sentences
 from sqlalchemy import text
@@ -410,6 +411,16 @@ def outbound_of(sent: Sequence[Sent]) -> list[Outbound]:
                 Outbound("list", message.body, tuple(c.title for c in message.rows))
             )
     return out
+
+
+def without_greeting(sent: Sequence[Outbound], greeting: str) -> list[Outbound]:
+    """`sent` without the salon's greeting, which code puts on the chat's first message
+    (T313): the checkers judge what she wrote. A first message that held nothing else (a
+    long reply's own follows it) is left out."""
+    if not sent or not sent[0].body.startswith(greeting):
+        return list(sent)
+    own = sent[0].body.removeprefix(greeting).lstrip("\n")
+    return [*([replace(sent[0], body=own)] if own else []), *sent[1:]]
 
 
 @dataclass(frozen=True)
@@ -1136,4 +1147,6 @@ class Play:
         return chat.conversation_id, [with_facts(v, index) for v in turn_views(rows)]
 
     def outbound(self) -> list[Outbound]:
-        return outbound_of(self.port.sent)
+        """What she sent, in her own words (`without_greeting`)."""
+        greeting = shown_text(greeting_of(self.document))
+        return without_greeting(outbound_of(self.port.sent), greeting)

@@ -176,6 +176,10 @@ class Inbound(_Frozen):
         tuple[Annotated[str, StringConstraints(min_length=1, max_length=256)], ...],
         Field(max_length=100),
     ] = ()
+    # The salon's greeting, when this turn's reply is to open with it (WhatsApp, T313:
+    # no screen shows it there). Stored in the turn's first event beside `sources`,
+    # apart from the reply the model wrote. Never shown to the model.
+    greeting: str | None = None
 
 
 class TextPart(_Frozen):

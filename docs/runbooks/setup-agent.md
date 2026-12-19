@@ -101,7 +101,8 @@ passes a customer to a person. Each save can be undone, and reaches customers at
 - If the agent has nothing to suggest (you have not said enough yet, or every field is filled or already waiting), the screen says so and writes
   nothing. Without a key the agent says it is not available (information: fill the settings in by hand); when the model fails, or the description is
   empty or too long, it says so, keeps what you typed, nothing is saved and you can press again.
-- After publishing, try it in "שיחת ניסיון": a new chat opens with your greeting and answers in your tone, length and languages.
+- After publishing, try it in "שיחת ניסיון": a new chat opens with your greeting and answers in your tone, length and languages. On WhatsApp the
+  greeting opens her first message of each new chat.
 
 The agent's own test: `make eval EVAL_ARGS="--set preferences"` (Haiku, `EVAL_BUDGET_USD` at most 1.00; `packages/eval-datasets/README.md`).
 
