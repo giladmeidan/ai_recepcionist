@@ -205,8 +205,11 @@ def _has_word(words: Iterable[str], token: str) -> bool:
 
 _HOUR_WORDS = {
     "אחת עשרה": 11,
+    "אחד עשר": 11,
     "שתים עשרה": 12,
     "שתיים עשרה": 12,
+    "שנים עשר": 12,
+    "שניים עשר": 12,
     "אחת": 1,
     "שתיים": 2,
     "שתים": 2,
@@ -227,12 +230,12 @@ _MINUTE_WORDS = {
     "עשרים": 20,
     "חמישה": 5,
 }
-_TO_WORDS = {
-    "רבע": 15,
-    "חמישה": 5,
-    "עשרה": 10,
-    "עשרים וחמש": 25,
-    "עשרים": 20,
+_TO_WORDS = {w: m for w, m in _MINUTE_WORDS.items() if w != "חצי"}
+_EN_HOURS = {
+    **{w: i for i, w in enumerate(("two", "three", "four", "five", "six"), 2)},
+    **{w: i for i, w in enumerate(("seven", "eight", "nine", "ten", "eleven"), 7)},
+    "twelve": 12,
+    "one": 1,
 }
 
 
@@ -303,16 +306,29 @@ _SHAA_HOUR = re.compile(
 )
 _DAYPART_HOUR = re.compile(_fin(r"(?<![א-ת])" + _HOUR + r"\s+(?:" + _PART_OF_DAY + ")"))
 # A number 0 to 23 written as an hour: "בשעה 10", "ב-10", "ב10", "at 10", "10 בערב".
+_NUM = _fin(
+    r"(?P<n>[0-9]{1,2})(?![0-9:])(?![.,/][0-9])(?:\s+ו-?(?P<m>חצי|רבע)(?![א-ת]))?"
+)
 _MARKED_NUMBER = re.compile(
-    _fin(
-        r"(?<![א-תa-z0-9])(?:[ובלכ]{0,2}שעה\s*|[בכ]-?|at\s+|@\s*)(?P<n>[0-9]{1,2})"
-        r"(?![0-9:])(?![.,/][0-9])"
-    )
+    _fin(r"(?<![א-תa-z0-9])(?:[ובלכ]{0,2}שעה\s*|[בכ]-?|at\s+|@\s*)") + _NUM
 )
 _DAYPART_NUMBER = re.compile(
     _fin(r"(?<![0-9:.,/])(?P<n>[0-9]{1,2})(?![0-9:])\s*(?:" + _PART_OF_DAY + ")")
 )
-_AND_MINUTES = re.compile(_fin(r"\s+ו-?(?P<m>חצי|רבע)(?![א-ת])"))
+# A customer's message is read more loosely than her reply (`loose`): a bare number or
+# hour word, with or without a ל or ב, a time written "10.30" and an English hour word
+# are all a time she may be asking for.
+_BARE_NUMBER = re.compile(r"(?<![0-9:.,/])" + _NUM)
+_BARE_HOUR_WORD = re.compile(_fin(r"(?<![א-ת])[ובלכ]{0,2}" + _HOUR))
+_DOTTED = re.compile(
+    r"(?<![0-9:.,/])(?P<n>[0-9]{1,2})\.(?P<mi>[0-5][0-9])(?![0-9:.,/])"
+)
+# "one" is a word of its own ("that one"): an hour only after "at", "by", "to"...
+_EN_HOUR = re.compile(
+    r"(?<![a-z])(?:(?P<h>"
+    + "|".join(w for w in _EN_HOURS if w != "one")
+    + r")|(?:at|by|around|past|to)\s+(?P<h1>one))(?![a-z])"
+)
 
 
 def _clock(twelve: int, minute: int, hour: int) -> tuple[int, int]:
@@ -320,7 +336,9 @@ def _clock(twelve: int, minute: int, hour: int) -> tuple[int, int]:
     return (twelve % 12) + 12 * (hour // 12), minute
 
 
-def _read_times(norm: str, hour: int) -> tuple[frozenset[tuple[int, int]], str]:
+def _read_times(
+    norm: str, hour: int, loose: bool = False
+) -> tuple[frozenset[tuple[int, int]], str]:
     """The times a normalised text names in words or as a bare hour, read in the half of
     the day `hour` is in, and the text with the words that named them taken out."""
     found: set[tuple[int, int]] = set()
@@ -344,11 +362,23 @@ def _read_times(norm: str, hour: int) -> tuple[frozenset[tuple[int, int]], str]:
 
     def number(m: re.Match[str]) -> str:
         n = int(m["n"])
-        if n > 23 or _NOT_AN_HOUR.match(m.string, m.end()):
+        if n > 23 or _NOT_AN_HOUR.match(m.string, m.end("n")):
             return m[0]  # a price, a duration, a date: not an hour
-        more = _AND_MINUTES.match(m.string, m.end())
-        minute = 0 if more is None else _MINUTE_WORDS[_key(more["m"])]
+        more = m.groupdict().get("m")
+        minute = 0 if more is None else _MINUTE_WORDS[_key(more)]
         found.add((n, minute) if n == 0 or n > 12 else _clock(n, minute, hour))
+        return " "
+
+    def dotted(m: re.Match[str]) -> str:
+        n = int(m["n"])
+        if n > 23:
+            return m[0]
+        minute = int(m["mi"])
+        found.add((n, minute) if n == 0 or n > 12 else _clock(n, minute, hour))
+        return " "
+
+    def english(m: re.Match[str]) -> str:
+        found.add(_clock(_EN_HOURS[m["h"] or m["h1"]], 0, hour))
         return " "
 
     # The longer forms first and taken out of the text, so "בעשר וחצי" is 10:30 and
@@ -357,8 +387,14 @@ def _read_times(norm: str, hour: int) -> tuple[frozenset[tuple[int, int]], str]:
     rest = _PAST_HOUR.sub(past, rest)
     for pattern in (_ATTACHED_HOUR, _SHAA_HOUR, _DAYPART_HOUR):
         rest = pattern.sub(plain, rest)
+    if loose:
+        rest = _DOTTED.sub(dotted, rest)
     for pattern in (_MARKED_NUMBER, _DAYPART_NUMBER):
         rest = pattern.sub(number, rest)
+    if loose:
+        rest = _BARE_NUMBER.sub(number, rest)
+        rest = _BARE_HOUR_WORD.sub(plain, rest)
+        rest = _EN_HOUR.sub(english, rest)
     return frozenset(found), rest
 
 
@@ -385,40 +421,15 @@ def named_times(text: str, hour: int) -> frozenset[tuple[int, int]]:
     return times_named(norm) | time_words(norm, hour)
 
 
-# A CUSTOMER's message is read more strictly than her reply: any bare hour in it, a
-# number or a word, with or without a ל or ב before it, is a time she may be asking for.
-_BARE_NUMBER = re.compile(r"(?<![0-9:.,/])(?P<n>[0-9]{1,2})(?![0-9:])(?![.,/][0-9])")
-_BARE_HOUR_WORD = re.compile(_fin(r"(?<![א-ת])[ובלכ]{0,2}" + _HOUR))
 _RUN = re.compile(r"[0-9][0-9 ()+.\-]*")
-
-
-def _loose_hours(norm: str, hour: int) -> tuple[set[tuple[int, int]], str]:
-    """Every hour a customer's message may name, bare or not, read in the half of the
-    day `hour` is in, and the text with those taken out. A phone number, a date and a
-    price are not hours."""
-    _, rest = _read_times(norm, hour)
-    rest = _TWENTY_FOUR_HOUR.sub(" ", _TWELVE_HOUR.sub(" ", rest))
-    for pattern in (_ISO_DATE, _DAY_MONTH, _MONTH_DAY, _DATE):
-        rest = pattern.sub(" ", rest)
-    rest = _RUN.sub(
-        lambda m: " " if sum(c.isdigit() for c in m[0]) >= PHONE_TAIL_DIGITS else m[0],
-        rest,
+# What no explained time, date or phone may leave behind in a customer's message: a
+# number, a half or a quarter.
+_STRAY = re.compile(
+    _fin(
+        r"[0-9]|(?<![א-ת])[ובלכמש]{0,2}(?:רבע|חצי)(?![א-ת])"
+        r"|(?<![a-z])(?:half|quarter|thirty|fifteen|forty|twenty|fifty)(?![a-z])"
     )
-    found: set[tuple[int, int]] = set()
-
-    def number(m: re.Match[str]) -> str:
-        n = int(m["n"])
-        if n > 23 or _NOT_AN_HOUR.match(m.string, m.end()):
-            return m[0]
-        found.add((n, 0) if n == 0 or n > 12 else _clock(n, 0, hour))
-        return " "
-
-    def word(m: re.Match[str]) -> str:
-        found.add(_clock(_HOUR_WORDS[_key(m["h"])], 0, hour))
-        return " "
-
-    rest = _BARE_NUMBER.sub(number, rest)
-    return found, _BARE_HOUR_WORD.sub(word, rest)
+)
 
 
 # --- days ---------------------------------------------------------------------------
@@ -642,20 +653,28 @@ _NOT_A_YES = re.compile(
     _fin(
         r"[?؟？]|(?<![א-ת])[וש]?(?:"
         # a no, a doubt, a hesitation
-        r"לא|אל|בלי|ללא|רגע|שניה|שנייה|דקה|חכה|חכי|חכו|בעצם|אולי|עדיף|אבל|אך|"
+        r"לא|אל|בלי|ללא|רגע|שניה|שנייה|דקה|חכה|חכי|חכו|בעצם|אולי|עדיף|אבל|אך|יקר|נדבר|"
+        r"נראה(?!\s+(?:לי|טוב|מצוין|מעולה|נהדר|יפה|בסדר|מושלם|אחלה))|"
+        # a decline or a cancel
+        r"אין\s+(?:צורך|מצב)|עזבי|עזוב|עזבו|עוזב|עוזבת|עוזבים|נוותר|אוותר|מוותר|מוותרת|"
+        r"מוותרים|לוותר|תוותר|תוותרי|תוותרו|ויתרתי|התחרטתי|מתחרט|מתחרטת|תשכח|תשכחי|"
+        r"תשכחו|לשכוח|שכח|שכחי|תבטל|תבטלי|תבטלו|בטל|בטלי|ביטול|לבטל|מבטל|מבטלת|מבטלים|"
+        r"ביטלתי|עצור|עצרי|תעצור|תעצרי|הפסק|הפסיקי|תפסיק|תפסיקי|"
         # a change
-        r"לשנות|שינוי|להחליף|החלפה|במקום|אחר(?!\s+הצהריים)|אחרת|ביטול|לבטל|מבטל|"
-        r"טעות|טעיתי|שגוי|תעביר|תעבירי|תעבירו|להעביר|תזיז|תזיזי|לדחות|תדחי|תדחה|"
-        r"להקדים|תקדים|תקדימי|מאוחר|מוקדם|מוקדמת|יותר מאוחר|הבא|הבאה|קודם|"
-        r"לפני(?!\s+הצהריים)|אחרי(?!\s+הצהריים)|"
+        r"לשנות|שינוי|תשנה|תשני|תשנו|להחליף|החלפה|תחליף|תחליפי|במקום|אחר(?!\s+הצהריים)|"
+        r"אחרת|טעות|טעיתי|שגוי|תעביר|תעבירי|תעבירו|להעביר|העבר|העבירי|תזיז|תזיזי|הזז|"
+        r"הזיזי|לדחות|תדחי|תדחה|דחי|דחה|להקדים|תקדים|תקדימי|מאוחר|מוקדם|מוקדמת|"
+        r"יותר מאוחר|הבא|הבאה|קודם|לפני(?!\s+הצהריים)|אחרי(?!\s+הצהריים)|"
         # a deferral
         r"אחשוב|נחשוב|לחשוב|חושב|חושבת|אבדוק|נבדוק|לבדוק|בודק|בודקת|אתייעץ|נתייעץ|"
-        r"להתייעץ|אעדכן|נעדכן|אחזור|נחזור|אשאל|אברר|אשקול|אחליט|נחליט|אתקשר|אדבר"
+        r"להתייעץ|אעדכן|נעדכן|אחזור|נחזור|אשאל|אברר|אשקול|אחליט|נחליט|אתקשר|אדבר|"
+        r"בעוד|שבוע|שבועיים|יומיים|חודש|חודשיים"
         r")(?![א-ת])"
-        r"|(?<![a-z])(?:no|not|wait|actually|but|maybe|instead|cancel|change|however|"
-        r"wrong|nope|never|rather|hold\s+on|think|check|later|earlier|sooner|next|"
-        r"before|after|decide|consider|consult|let\s+me|get\s+back|move|switch|"
-        r"reschedule|postpone|i'll|i\s+will)(?![a-z])|n't(?![a-z])"
+        r"|(?<![a-z])(?:no|not|wait|actually|but|maybe|perhaps|possibly|instead|cancel|"
+        r"change|however|wrong|nope|never|rather|hold\s+on|think|check|later|earlier|"
+        r"sooner|next|before|after|decide|consider|consult|let\s+me|get\s+back|move|"
+        r"switch|reschedule|postpone|forget|skip|leave|stop|drop|scrap|pass|abort|undo|"
+        r"another|different|unsure|we'?ll\s+see|weeks?|months?)(?![a-z])|n't(?![a-z])"
     )
 )
 
@@ -840,6 +859,18 @@ def _other_service_named(
     return any(_has_word(words, t) for t in theirs)
 
 
+def _drop_dates(text: str) -> str:
+    """The text without its dates (a day and a month that can be real: "10.30" is no
+    date and stays, to be read as a time)."""
+
+    def real(m: re.Match[str]) -> str:
+        return " " if 1 <= int(m["d"]) <= 31 and 1 <= int(m["m"]) <= 12 else m[0]
+
+    for pattern in (_ISO_DATE, _DAY_MONTH, _MONTH_DAY):
+        text = pattern.sub(" ", text)
+    return _DATE.sub(real, text)
+
+
 def _unchanged(
     norm: str,
     start: datetime.datetime,
@@ -848,19 +879,36 @@ def _unchanged(
     service_name: str | None,
     name: str | None,
     other_services: Iterable[str],
+    phone: str | None = None,
 ) -> str | None:
     """None when the (normalised) message holds a no, a doubt, a deferral, a change, a
-    question, or another time, day, part of the day or service than the booking's;
-    else what is left of it once its hours are taken out. The one place those rules
-    are written: `said_yes` (the current message) and `keeps_booking` (the unanswered
-    ones) both read through it."""
+    question, or another time, day, part of the day, phone or service than the
+    booking's; else what is left of it. The one place those rules are written:
+    `said_yes` (the current message) and `keeps_booking` (the unanswered ones).
+
+    What is explained as THIS booking's own (its date, its time in any form, its phone)
+    is taken out; any number, half or quarter left refuses."""
     if _NOT_A_YES.search(norm):
         return None
-    this = {(start.hour, start.minute)}
-    loose, rest = _loose_hours(norm, start.hour)
-    if named_times(norm, start.hour) - this or loose - this:
-        return None
     if _names_other_day(days_in(norm, strict=True), start.date(), today):
+        return None
+    rest = _drop_dates(norm)
+    found = set(times_named(rest))
+    rest = _TWENTY_FOUR_HOUR.sub(" ", _TWELVE_HOUR.sub(" ", rest))
+    own = re.sub(r"\D", "", phone or "")[-PHONE_TAIL_DIGITS:]
+    foreign = False
+
+    def number(m: re.Match[str]) -> str:
+        nonlocal foreign
+        digits = re.sub(r"\D", "", m[0])
+        if len(digits) < PHONE_TAIL_DIGITS:
+            return m[0]
+        foreign = foreign or bool(own and digits[-PHONE_TAIL_DIGITS:] != own)
+        return " "
+
+    rest = _RUN.sub(number, rest)
+    more, rest = _read_times(rest, start.hour, loose=True)
+    if foreign or (found | more) - {(start.hour, start.minute)} or _STRAY.search(rest):
         return None
     if not all(_fits(p, start.hour) for p in _parts_of_day(norm)):
         return None
@@ -877,6 +925,7 @@ def keeps_booking(
     service_name: str | None = None,
     name: str | None = None,
     other_services: Iterable[str] = (),
+    phone: str | None = None,
 ) -> bool:
     """Whether a message the customer wrote earlier, which got no reply, leaves THIS
     booking as it was read back: no no, doubt, deferral, question, or other time, day,
@@ -889,6 +938,7 @@ def keeps_booking(
             service_name=service_name,
             name=name,
             other_services=other_services,
+            phone=phone,
         )
         is not None
     )
@@ -902,6 +952,7 @@ def said_yes(
     service_name: str | None = None,
     name: str | None = None,
     other_services: Iterable[str] = (),
+    phone: str | None = None,
 ) -> bool:
     """Whether the customer's message is a yes to THIS booking (`start` in the salon's
     zone): a word of the yes list (or a weak yes standing alone), no no, doubt, change
@@ -919,6 +970,7 @@ def said_yes(
         service_name=service_name,
         name=name,
         other_services=other_services,
+        phone=phone,
     )
     if rest is None:
         return False
@@ -1060,6 +1112,7 @@ def require_read_back(
         raise ToolRefusal("not_confirmed")
     today = now.astimezone(zone).date()
     texts = context.customer_texts
+    phone = context.contact_phone or given.phone or None  # the number it is booked for
     document = context.document
     others = (
         []
@@ -1075,6 +1128,7 @@ def require_read_back(
             service_name=service.name,
             name=given.name,
             other_services=others,
+            phone=phone,
         )
         or not all(
             keeps_booking(
@@ -1084,6 +1138,7 @@ def require_read_back(
                 service_name=service.name,
                 name=given.name,
                 other_services=others,
+                phone=phone,
             )
             for earlier in context.unanswered_texts
         )

@@ -542,6 +542,74 @@ def test_anything_but_a_plain_yes_is_not_a_yes(message: str) -> None:
     assert not said_yes(message, START, TODAY)
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        # a polite decline, a cancel, a change, a deferral (C1, S1)
+        "בסדר, אין צורך",
+        "בסדר, עזבי",
+        "אוקיי, נוותר",
+        "אוקיי, התחרטתי",
+        "אוקיי, נראה",
+        "בסדר, תשכחי מזה",
+        "אוקיי, נדבר",
+        "אוקיי, מוותרת",
+        "יקר לי, בסדר תודה",
+        "כן, תבטלי",
+        "בסדר, תבטלו את זה",
+        "כן, תשני",
+        "ok, forget it",
+        "ok, skip it",
+        "ok, stop",
+        "ok, another time",
+        "ok thanks, leave it",
+        "yes, cancel it",
+        # another time in a form the old readers dropped (C2, S1)
+        "כן, ב-10.30",
+        "כן, ב-11.30",
+        "yes, at 10.30",
+        "כן, 10 וחצי",
+        "כן, ל-10 וחצי",
+        "כן, ברבע ל-10",
+        "כן, רבע ל-10",
+        "כן ב1130",
+        "כן, באחד עשר בבוקר",
+        "yes, half past 10",
+        "yes, ten thirty",
+        "yes, at eleven",
+        "yes, make it eleven",
+        "yes, quarter to 10",
+        # a day of the month, a delay
+        "כן, ב-9 לחודש",
+        "כן, ב-17 לחודש",
+        "yes, on the 9th",
+        "yes, the 17th",
+        "כן, בעוד שבוע",
+        "yes, in a week",
+        "כן, שבועיים",
+    ],
+)
+def test_a_decline_a_change_or_another_time_is_never_a_yes(message: str) -> None:
+    assert not said_yes(message, START, TODAY)
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["כן, 10 וחצי", "כן, ב-10.30", "כן, בעשר וחצי", "כן, ב-10:30", "כן, בשעה 10:30"],
+)
+def test_the_bookings_own_time_in_any_form_is_a_yes(message: str) -> None:
+    assert said_yes(message, at(TUESDAY, 10, 30), TODAY)
+    assert not said_yes(message, at(TUESDAY, 10, 45), TODAY)
+
+
+def test_a_typed_phone_other_than_the_bookings_is_not_a_yes() -> None:
+    mine = "050-123-4567"
+    assert said_yes("כן, הטלפון 050 123 4567", START, TODAY, phone=mine)
+    assert said_yes("כן, +972501234567", START, TODAY, phone=mine)
+    assert not said_yes("כן, הטלפון 052-7654321", START, TODAY, phone=mine)
+    assert said_yes("כן, הטלפון 052-7654321", START, TODAY)  # no phone known
+
+
 def plain(message: str, start: Any = START) -> bool:
     return said_yes(
         message,
@@ -869,6 +937,24 @@ def test_the_current_message_must_still_be_a_yes_whatever_was_unanswered() -> No
 def test_an_unanswered_message_of_the_same_booking_is_not_another_time_or_day() -> None:
     assert code_of(FULL, "כן", unanswered=("שלישי ב-10:00 מתאים",)) is None
     assert code_of(FULL, "כן", unanswered=("ב-11:00 מתאים",)) == "not_a_yes"
+
+
+@pytest.mark.parametrize(
+    "unanswered",
+    ["תבטלי בבקשה", "תשני ל-11.30", "מוותרת", "ב-10.30 עדיף", "עזבי"],
+)
+def test_an_unanswered_cancel_or_change_in_other_words_stops_the_booking(
+    unanswered: str,
+) -> None:
+    assert code_of(FULL, "כן", unanswered=(unanswered,)) == "not_a_yes"
+
+
+def test_the_guard_passes_the_bookings_phone_to_the_yes() -> None:
+    assert code_of(FULL, "כן, 050-1234567") is None
+    assert code_of(FULL, "כן, 052-7654321") == "not_a_yes"
+    # a verified number is the booking's phone, not the one the model passed
+    refused = code_of(FULL, "כן, 050-1234567", contact_phone="+972527654321")
+    assert refused == "not_a_yes"
 
 
 def test_a_verified_contact_phone_is_not_asked_for_in_the_read_back() -> None:
