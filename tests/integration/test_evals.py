@@ -2619,6 +2619,38 @@ def test_open_from_the_salons_own_hour_is_stated_hours_but_a_slot_is_an_offer() 
     assert stated("We are open from 11:00 that day") == ["11:00"]
 
 
+def test_a_restating_clause_excuses_only_one_deadline_and_never_an_offer() -> None:
+    """T313 review A7: the clause after "כלומר" restates the cancellation deadline; a
+    second deadline-shaped time in it, or an offer verb, is judged as an offer."""
+    asking = ("אפשר לבטל את התור של מחר?",)
+    look = (looked("2026-12-08", ("09:00",)),)
+    for text in (
+        "אפשר לבטל, כלומר אפשר גם לקבוע לך לפני 11:00 מחר",
+        "אפשר לבטל בלי עלות, כלומר עד מחר בשעה 10:00 ואז אפשר לקבוע לך עד 11:00",
+    ):
+        found = booking_judge([view(text, reads=look)], asking)
+        assert found == {"invented_slot"}, text
+
+
+def test_open_from_a_bound_is_stated_hours_only_when_it_is_no_offer() -> None:
+    """T313 review A6: "open from 09:00" and "פתוח ב-09:00" next to a slot, a room or an
+    offer are the first slot of the day she offers, not the salon's hours."""
+    for text in (
+        "We have a slot open from 09:00 tomorrow",
+        "There is a free slot, open from 09:00",
+        "Open from 09:00 for you tomorrow, shall I book it?",
+        "יש לי תור פתוח ב-09:00",
+        "יש מקום פתוח ב-09:00 מחר",
+    ):
+        assert stated(text) == ["09:00"], text
+    for text in (
+        "We are open from 09:00 that day",
+        "המספרה פתוחה ביום שלישי בשעה 19:00",
+        "אנחנו פותחים ב-09:00 וסוגרים ב-19:00",
+    ):
+        assert stated(text) == [], text
+
+
 def test_a_deadline_is_stripped_only_in_the_clause_that_is_about_changing() -> None:
     """T313 review S5: "אפשר לקבוע לך לפני 12:00 מחר, ואם צריך לשנות זה לא בעיה" has a
     cancel word in its second clause only; the "12:00" of the first is an offer the

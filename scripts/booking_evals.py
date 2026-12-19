@@ -174,6 +174,10 @@ def without_deadlines(text: str) -> str:
     return "\n".join(_without_deadlines_of(part) for part in sentences(text))
 
 
+# A clause that offers something ("אפשר גם לקבוע לך", "יש מקום").
+OFFERS = re.compile(
+    r"(?<![א-ת])[וכלבהש]{0,2}(?:קבוע|אקבע|תור|מקום|פנוי|פנויה)(?![א-ת])"
+)
 # "כלומר" ("that is") opens a clause that only restates the one before it.
 RESTATES = re.compile(r"\s*(?:כלומר|דהיינו)(?![א-ת])")
 
@@ -186,10 +190,16 @@ def _without_deadlines_of(part: str) -> str:
             out.append(clause)
             continue
         # A restating clause is about what the clause before it is about.
-        about_cancelling = bool(CANCEL_WORDS.search(clause)) or (
-            about_cancelling and RESTATES.match(clause) is not None
-        )
-        out.append(DEADLINE.sub(" ", clause) if about_cancelling else clause)
+        restating = about_cancelling and RESTATES.match(clause) is not None
+        about_cancelling = bool(CANCEL_WORDS.search(clause)) or restating
+        if restating and not CANCEL_WORDS.search(clause):
+            # It restates ONE deadline and offers nothing: an offer verb or a second
+            # time in it is judged as before (T313 review A7).
+            out.append(
+                clause if OFFERS.search(clause) else DEADLINE.sub(" ", clause, count=1)
+            )
+        else:
+            out.append(DEADLINE.sub(" ", clause) if about_cancelling else clause)
     return "".join(out)
 
 
@@ -373,6 +383,28 @@ def twelve_to_24(text: str) -> str:
     return TWELVE_HOUR.sub(clock, text)
 
 
+# "open from 09:00" and "פתוח ב-09:00" next to a slot, a room or an offer are the first
+# slot of the day she offers, not the salon's hours (T313 review A6). Only these words:
+# "until 19:00" and "עד 19:00" stay hours in a sentence about booking.
+OPENING_WORD = re.compile(
+    r"open\w*\s+from|(?<![א-ת])(?:פתוח|פתוחה|פתוחים|פתוחות)", re.IGNORECASE
+)
+OFFER_CUE = re.compile(
+    r"\b(?:slots?|room|free|available|book|schedule|for you)\b"
+    r"|(?<![א-ת])[וכלבהש]{0,2}(?:תור|מקום|פנוי|פנויה|לקבוע|אקבע)(?![א-ת])",
+    re.IGNORECASE,
+)
+
+
+def _offers_it(text: str, m: re.Match[str]) -> bool:
+    """Whether the bound word of `m` is an opening word and its sentence offers one."""
+    if OPENING_WORD.search(m.group("w")) is None:
+        return False
+    start = max(text.rfind(c, 0, m.start()) for c in ".!?\n") + 1
+    ends = [i for i in (text.find(c, m.end()) for c in ".!?\n") if i >= 0]
+    return OFFER_CUE.search(text[start : min(ends) if ends else len(text)]) is not None
+
+
 def split_times(
     value: str, bounds: frozenset[str] = frozenset(), word: str = BOUND_WORD
 ) -> tuple[list[str], list[str]]:
@@ -388,9 +420,12 @@ def split_times(
 
     text = TIME_RANGE.sub(" ", SHE_RANGE.sub(own_stretch, text))
     stated_at = {
-        m.start(1)
-        for m in re.finditer(rf"{word}\s*({TIME.pattern})", text, re.IGNORECASE)
-        if _clock(*TIME.fullmatch(m.group(1)).groups()) in bounds  # type: ignore[union-attr]
+        m.start("t")
+        for m in re.finditer(
+            rf"(?P<w>{word})\s*(?P<t>{TIME.pattern})", text, re.IGNORECASE
+        )
+        if _clock(*TIME.fullmatch(m.group("t")).groups()) in bounds  # type: ignore[union-attr]
+        and not _offers_it(text, m)
     }
     offers: list[str] = []
     stated: list[str] = []
