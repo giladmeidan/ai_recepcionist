@@ -156,9 +156,104 @@ T043 merged (then one `git merge origin/main`).
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| C1 | major | `tools/claims.py:339,386` (condition 3); `docs/runbooks/connect-google-calendar.md:66-67`; `claims.py:26-27` | "Edited" is read as "start or end differs" only. An orphan the owner renamed, annotated, added guests to or made WEEKLY at the same time is deleted (a weekly one: the whole series), with no notice. The runbook promises the opposite. The window is not 10 minutes: the first run after release and every reconnect reach claims up to 30 days old. | Run through the real adapter on a mock Google: `summary` "Dana, deposit paid", `recurrence` WEEKLY, same times → `removed`, `DELETE` sent. Fix: the port's event says whether it was changed since it was created (Google's `updated` clearly after `created`, or a `recurrence`; check the fields in Google's docs; missing = changed) and the reconciler treats changed as `moved`. Correcting the text alone makes the doc true but still deletes her data. | open |
+| C2 | major | `integrations/google_calendar.py:274-276` with `tools/claims.py:284-286` | An orphan the owner made ALL-DAY has `start.date`, not `dateTime`: `_event` is `None` → `UNAVAILABLE` → the run stops. Candidates are oldest first, so the same key stops EVERY run until the keep age (30 days): the business's other orphans stay. Breaks criterion 3 (times differ: claims deleted, `moved`). | Three due keys, the first all-day, three runs: `removed 0, moved 0, stopped unavailable` each time; the other two are never read. Fix: an all-day event is an event with other times (`moved`), not a calendar failure; a test with two keys. | open |
+| C3 | minor | `tools/claims.py:349-358` | The lease is checked BEFORE the second look, and nothing bounds that look (the job role has no statement timeout). If the look's transaction stalls past the lease after its read, a same-key retry claims, reads the event back and books; then the delete lands: a booking with no event. | A `key_state` that advances the monotonic clock 60 s after its read: `delete_event` is still called. Fix: do the lease check after the second look, right before the delete (strictly stronger, same cost). | open |
+| C4 | minor | `tools/claims_store.py:113`; migration lookup arm (c) | An orphan whose slot has already ENDED is deleted too. It blocks nothing (the goal is a free slot), so it only removes history from the owner's calendar, mostly on the first run after release and after a reconnect. | A due claim with `ends_at` yesterday and its event in Google → `removed`. Fix: `ends_at > now()` in the candidates and in arm (c). | open |
+| C5 | minor | `tools/claims.py:279`; `core/settings.py` (claims per run up to 200) | A run has no time bound, and the only worker also answers WhatsApp in queue order. Slow answers (not failures) of 9 s cost up to 18 s a key: 20 keys is 6 minutes, 200 is an hour, with every customer of every business waiting. | `FakeGoogle.before` sleeping 9 s, 20 due keys, a WhatsApp turn queued behind. Fix: start no new key after a bounded run time (a setting); the next tick goes on. | open |
 
-Verdict:
+Checked and sound: retries in `_confirm`, `_read_back`, `_keep_row` and the shield against the hold and the grace; the
+exclusion constraint for a same-key retry; no release after a sent delete; the sweep's and `finish`'s predicates; `bookings`
+rows cannot be deleted by any app role and the job role sees them all; lookup bounds, NULLs, grants; the tick's start and stop.
+75 unit tests of the reconciler pass. CI's database legs were still pending: steps 3 and 4 are unproven until they are green.
+
+Verdict: changes needed (0 blockers, 2 major, 3 minor)
+
+### Security — `security-reviewer`
+
+Commit `0d295e74`, read only; CI was still running, so the SQL, RLS and race tests are read, not seen green. S1 (a), S1 (b) at the adapter, S2, S3 and S5 were
+reproduced with throwaway unit tests on `test_calendar_claims.py`'s `Rig` (not committed).
+
+| # | Severity | Where | Attack or failing scenario | Fix direction |
+|---|---|---|---|---|
+| S1 | major | `tools/claims.py:386` (`_same_times`), `google_calendar.py` `_event`, `delete_event` | The known doubt is real: an orphan the OWNER adopted without moving it is deleted. (a) She sees "תספורת · דנה", phones Dana, writes a note in it: start and end are equal, so it goes. (b) She makes it weekly: `_event` drops `recurrence`, the master keeps the first start and end, and the delete takes the whole series. (c) She edits or moves it between our get and our delete. `claims.py:27` and the runbook ("one you moved or edited is never touched") promise the opposite. It is her data, we cannot restore it, and the audit row cannot say which event went. See it: replace `summary` in `rig.calendar.events[...]` and run; the event is gone. | Condition 3 becomes "untouched since our insert": same times, AND Google's `updated` within a few seconds of `created`, AND no `recurrence`; a missing field counts as touched, so `moved`. Send the read's `etag` as `If-Match` on the delete; 412 is `moved`. Both are in Google's docs (events resource; "Conditional modification", which names delete; read 2026-12-20). Consider leaving an event that has already ended: it blocks no slot. Check `created`/`updated` of one real insert. Correct the runbook either way. |
+| S2 | minor | `claims.py:349-358` | The lease is checked BEFORE the second look and never after it, and job transactions set no `statement_timeout`. A second look that stalls past the margin still sends the delete after the lease ended, when a same-key retry may already have said "booked": a confirmed booking loses its event. See it: make the second `key_state` take 70 s; `delete_event` is still called. | Check the same margin again right before `delete_sent = True` (one line and one test). |
+| S3 | minor | `google_calendar.py` `get_event` (`_event` is None -> `UNAVAILABLE`), `claims.py` run loop | The owner makes an orphan an all-day event: every read is `UNAVAILABLE`, which ends the run, and the oldest key is first every tick, so that business's other orphans stay until the keep age. Nothing is wrongly deleted. | A 200 whose times we cannot read is a changed event: `moved`, not an outage. |
+| S4 | minor | migration `calendar_claims_due`, `order by min(created_at) ... limit max` | One signed-up user can stop the cleanup for every tenant: make 100 businesses (no limit in the database), bulk insert old `reconcile:x` claims through PostgREST (the owner's INSERT grant allows any key). A run sweeps 20 a tick, so the 100 stay at the head. The comment "cannot starve others" is wrong. No wrong deletion. | Fair order (`random()`, function `volatile`), or sweep in bulk apart from `max_claims`; correct the comment. Fits `BEFORE_PILOT`. |
+| S5 | minor | `claims.py` condition 1; `event_id_from_key(key)` | Cross-business delete: businesses A and B on ONE Google account (nothing forbids it). An owner or administrator of A who can read B's `bookings.booking_key` (any member) inserts a claim in A with B's key and times; A has no row for it, so A's job deletes B's confirmed event. Not reachable today by another person: a user can only be the owner of a business they created. | Before staff invitations: put the business id into the event id's hash, so a key planted in A never names B's event. Fits `BEFORE_PILOT`. |
+| S6 | minor | `claims.py` (delete sent, then timeout or `finish` fails) | The event goes and no audit row ever says so: the next run sees `cancelled`, so `no_event`, `audit=False` (the ADR's residual 2). An unrecorded deletion in an owner's calendar. | The leftover `reconcile:<key>` claim proves a delete was sent: when it exists and the event is gone, audit. Or write the audit before the call. |
+
+**Every deletion path**
+
+| What can go | Where | What stops it being wrong |
+|---|---|---|
+| A Google event | `claims.py` `_handle` -> `GoogleCalendar.delete_event`, the only caller; not a tool, no route | No row (twice), no young claim (twice), exact times (S1), own claim inserted, lease margin (S2); provider `google` and not simulated; the id comes only from the claim's key |
+| Same, repeated inside one call | `_send` (401 once, rate-limit backoff) | Same id, 10 s bound; 404/410 is `False` |
+| A demo or fake event | `FakeCalendar`, `FollowingCalendar.delete_event` | `_may_remove_from` refuses both; in memory only |
+| Claims: sweep | `claims_store.py` `_SWEEP` | Own business, limit; past the grace with a row or `reconcile:`, or past the keep age (an unreached orphan's event then stays for good: stated) |
+| Claims: own lease | `_RELEASE` / `_FINISH_OWN` | By id AND `reconcile:` prefix, own business |
+| Claims: the key's | `_FINISH_KEY` (removed, gone, no event, moved) | Exact key, `create_booking:` prefix, past the grace, so a retry's young claim stays |
+| Claims: cascade | `businesses` delete (T303) | No role of ours deletes a business |
+
+**Can a planted or altered claim delete an event that is not our orphan?** Writers: an owner or administrator (PostgREST, or the API's
+user transaction in the playground) and the job. Grants: INSERT on `business_id, booking_key, starts_at, ends_at`; UPDATE on `outcome,
+settled_at, lease_ends_at`. So `created_at` cannot be set or aged, and key and times cannot be altered later. The event id is SHA-256 of
+the key, so a foreign app's event cannot be aimed at; a real booking of the same business has its row, which no role can update or delete.
+What is left is S5. Shortening the reconciler's lease by UPDATE only exposes that owner's own slot (note). Customers write no claim.
+
+**Checked and sound:** the DELETE policy and grant (`to aibos_job`, `private.job_business_id()`; none for `authenticated`, `anon`,
+`aibos_api`); `calendar_claims_due` (definer, `search_path = ''`, all names qualified, three bounded arguments, ids only, PUBLIC revoked,
+`aibos_worker` alone, `pg_temp` plants and refusals tested), as `database.md` and ADR-044 ask; store, calendar and token lookup all run
+under the job's business; the delete request (id validated and quoted, `primary`, `sendUpdates=none`, no body, no new scope); logs (counts,
+business id, error class; `httpx` URLs silenced in `core/logs.py`); audit payload (two codes); the self-check pins (DELETE on one table, one
+function, two new plants); T043's edited test still pins its three files together, now to their exact predecessor: not weakened.
+
+Verdict: changes needed (S1).
+
+### Tests — qa-reviewer
+
+Read at `0d295e74`. No stack, no integration run (off limits); the first CI run (50546679348) was read: `test_google_reconcile.py` is in
+`integration-receptionist` (`test_google*`), ran 38 tests with no skip there, isolation legs 870 and 1144 passed with no skip; its 3 failures
+were test bugs, the three edits of the last commit. The run on `0d295e74` was still going. Mutations ran on copies in the scratchpad only.
+
+| # | Severity | Where | What is missing | How to see it fail |
+|---|---|---|---|---|
+| Q1 | major | `worker.py:434` (`configure_reconcile(settings, whatsapp.calendars)`); no test | AC 11. Nothing proves `run_process` configures the reconciler. Without it every `calendar.reconcile` job raises `PermanentJobError` ("nothing was run"): no orphan removed, no claim swept, the whole task silently off in production, and every test stays green (the job tests call `configure` by hand; `test_whatsapp_sim.py` stubs `configure` and never asks). | Copy `apps/workers/src/aibos_workers`, replace that line with `pass`, run `apps/workers/tests` with `PYTHONPATH=<copy>/src`: 240 pass, the only failures are the copy's missing data files (`test_demo_sites.py`), none about the reconciler. Fix: in `test_whatsapp_sim.py`'s `run_process` test (or `test_worker_process.py`) assert `calendar_reconcile._config` is set after start, or run one real `calendar.reconcile` job through the started worker. |
+| Q2 | minor | `test_calendar_reconcile.py:273-284` | AC 11 "a draining worker never ticks" is claimed but not proved: the drain run returns at once, `stop_ticks` sets the stop event before the loop's first pass, so a worker that DOES tick while draining also gets `drained == []`. The serving half is proved (removing the start makes it time out). | In a copy, change `if not options.drain:` (`worker.py:567`) to `if True:`: `-k serving_worker` still passes. Make the drained queue's `run_worker` yield (`await asyncio.sleep(0.05)`) so a tick would land first. Same test passes `reconcile_interval`, so `settings.calendar_reconcile_tick_seconds` is never shown to be the interval used (a wrong setting name passes). |
+| Q3 | minor | `claims_store.py:_GRACE_AGO/_KEEP_AGO`, `hold`; AC 10 "ages and lease on the database's clock" | Sound by reading (all ages are `pg_catalog.now()` in SQL, the lease is the row's own), but no test would fail if it regressed: CI's database and test process share a clock, and the unit `Store` fake is its own clock. A regression to `datetime.now() - grace` as a parameter would pass everywhere and, on a skewed worker, treat a booking still in phase B as old. | Add one integration case that patches the process's `datetime`/`time.time` an hour ahead and again behind, and repeats `test_only_claims_older_than_the_grace_are_reconciled` and the lease check of `hold`. |
+| Q4 | minor | `test_google_reconcile.py:368-385` | The race "a retry with a claim younger than the grace books and nothing is removed" is made with a copy of the claim row written by SQL, not a real `create_booking`. Equivalent rows, but the brief says real calls: the real window (retry paused after its create, before its row, while the reconciler runs, then it books) is not played. The other two races are real calls and would fail without the reconciler's own claim (checked by reading: without `hold` the retry's new claim is not refused, so it books and the assertion on `slot_taken` fails). | Pause a real retry in `_write_booking` (as `Died` does), run the reconciler there, then let the retry finish: expect `booked`, the event kept. |
+| Q5 | minor | `test_google_reconcile.py:861-888` | Lookup bounds: only values past the edge are tried; the accepted edges (61, 86400, 1, 1000, 365 days) are not, so an off-by-one that rejects a legal setting (`<= 61`, `>= 1000`) loads in settings and crashes the tick's lookup in production. Also not tested: a cancel (draining worker, 20 s) landing during `get_event` (the `finally` releases while cancelled; only the cancelled DELETE is tested), and a same-key pair of old claims through the real `distinct on` (unit only). | Mutate `< 61` to `<= 61` in a throwaway copy of the migration: no test goes red. Add accepted-edge rows to the parametrization. |
+
+**Criterion to test** (U unit, I integration on the throwaway database with the worker's login, X isolation)
+
+| AC | Proved by | Would it fail if broken |
+|---|---|---|
+| 1 | U `test_google_calendar.py` (204/404/410, 5xx, rate limit, timeout, bad id with no call, `invalid_grant`); U `test_calendar.py` (fake, `FollowingCalendar`) | Yes. The fake Google is the builder's own reading of the docs: the 404/410/`cancelled` shapes rest on the reference, not on a recorded answer |
+| 2 | No test (reference and runbook only) | n/a, a doc fact |
+| 3 | The four conditions alone: U `test_condition_1..4` (each with a recheck variant for 1 and 2); I `died`, `late create`, moved, young claim, row before the look, another's live claim, the owner's event; both start and end moved | Yes, each a separate red |
+| 4 | I two real-call races (`slot_taken` read as JSON, row before the look) and a retry that books; the young-claim race by SQL (Q4) | Yes (Q4 caveat) |
+| 5 | I audit row (action, target, two payload keys, no actor), key's claims and own gone, second run does nothing; U once per key, `gone` | Yes |
+| 6 | I normal booking + grace + one run, and through the real tick and job; leftovers, keep age, per-run limit | Yes |
+| 7 | I error at `get` and at `delete` (one call at most, retry next run); U for timeout, 5xx, cancel, failing `finish`, failing `release` | Yes |
+| 8 | I needs_reconnect, none, no key, no client, demo, simulated; real demo booking leaves no claim | Yes |
+| 9 | U `seen_open == [0,0,0,0]`; I real pool `checkedout() == 0` at every `get` and `delete`, the failed one too | Yes: a held session shows up in the pool count |
+| 10 | I lookup contents, order, max, 10 refused bounds, `pg_temp` plant, ACL by catalog and by call; X job deletes only A's claims, no `authenticated`/`anon`/API-login DELETE, definer ACL; self-check pins and two plants; `test_job_role` ACL | Yes. An owner's real DELETE is not attempted by a user session, only the privilege and the matrix's existing denial (adequate) |
+| 11 | I tick queues one per business, second tick none, jobs run end to end; U lookup failure and one failing business are one line with the class only, log line fields; U serving ticks | Partly: Q1, Q2 |
+| 12 | U six settings: default, both edges, one past each; `.env.example`; bounds inside `ReconcilePolicy` and the SQL; the grace floor above `BOOKING_SECONDS` | Yes (Q5 for the SQL's accepted edges) |
+| 13 | Docs, not tested | n/a |
+| 14 | Manual (needs a real Google calendar) | The code path is I-tested through the tick and job (AC 6) |
+
+**Checked and sound:** every integration test makes its own businesses on a private throwaway database (`delete from businesses` after each test); nothing
+touches the shared stack or a superuser for a user path (the store and the lookup run on the worker's login); no sleep, no wall clock (claims are aged in SQL,
+the unit clock is injected, the only real waits are 0.05 s hangs and a 0.2 s drain); no real model or network. Unit tests cover each of the four conditions
+alone, the lease margin at 39, 40 and 45 seconds, the timeout of a hung call, a cancelled delete, a failing `finish`, a failing `release` hiding the first
+error, and counts-only logs. The delete timeout "after the effect" is covered at the adapter, the unit store and the real database, with the residual
+(no audit) pinned. The last commit's three edits do not weaken anything: two assertions got stricter (the refusal read as JSON `slot_taken`; B's claim must
+remain), and T043's test no longer says "no file after" but still requires its three files together and pins the exact file before them, so a file
+slipped in between still fails it. Code findings C1/C2 and S1/S3 (an owner-edited or all-day event) also lack tests: only moved start/end are tested; the
+fix for them needs the cases that build an event with another title or an all-day date.
+
+Verdict: changes needed (0 blockers, 1 major, 4 minor)
 
 ---
 
