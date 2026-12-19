@@ -94,7 +94,7 @@ external system confirmed it, and invariant 4 says the model proposes and code d
     ("בשבוע הבא", "מאוחר יותר"), a question, or another day or hour than the booking's: her message is read strictly, so a
     bare or ל-prefixed hour or weekday that is not the booking's refuses; a phone number, a price and "שבת שלום" are no hour
     or day; a part of the day that cannot fit the start ("בערב" for 10:00) and a word of another service of the
-    salon refuse; "תקבעי" and "מתאים" are a yes only alone or beside neutral words and this booking's own day, hour, service
+    salon (not an everyday word such as "תור" or "יום", and not the customer's own name) refuse; "תקבעי" and "מתאים" are a yes only alone or beside neutral words and this booking's own day, hour, service
     and customer), `read_back_incomplete` (a yes, but her reply left out the service (its first two words, or as many as tell it
     from another service of the salon that starts with the same ones), the day (a date, a weekday, "today"/"tomorrow"), the name (its first word) or, when the customer typed the
     phone, the phone (its last 7 digits); `missing` lists exactly those parts). A phone the channel verified

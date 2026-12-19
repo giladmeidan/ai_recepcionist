@@ -60,6 +60,7 @@ if TYPE_CHECKING:
     from aibos_api.modules.tools.contracts import CreateBookingInput, ToolContext
 
 __all__ = [
+    "EVERYDAY_WORDS",
     "MIN_PREFIXED_WORD",
     "NEUTRAL_WORDS",
     "PHONE_TAIL_DIGITS",
@@ -750,18 +751,91 @@ def _plain_agreement(rest: str, service_name: str | None, name: str | None) -> b
     return True
 
 
+# Words that appear in many service names ("תור ייעוץ", "טיפול יום כלה", "עיצוב על
+# הבוקר") and in every ordinary message. A word of another service that is one of these
+# does not tell that service from a plain yes, so it is not looked for. The limit: a
+# service whose name has only such words left is not detected. Matching vocabulary.
+EVERYDAY_WORDS = (
+    "תור",
+    "תורים",
+    "יום",
+    "שעה",
+    "עם",
+    "על",
+    "של",
+    "שם",
+    "בוקר",
+    "ערב",
+    "צהריים",
+    "דקות",
+    "טוב",
+    "או",
+    "גם",
+    "וגם",
+    "ועוד",
+    "with",
+    "for",
+    "and",
+    "the",
+    "appointment",
+    "day",
+    "time",
+    "hour",
+    "morning",
+    "evening",
+    "please",
+    "thanks",
+    "thank",
+    "you",
+)
+# Day words: a weekday or a relative day is checked against the booking's day apart.
+_DAY_NAMES = (
+    *_WEEKDAYS,
+    "היום",
+    "מחר",
+    "מחרתיים",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "today",
+    "tomorrow",
+)
+
+
 def _other_service_named(
-    words: list[str], service_name: str | None, others: Iterable[str]
+    words: list[str],
+    service_name: str | None,
+    others: Iterable[str],
+    customer: str | None = None,
 ) -> bool:
     """Whether a message holds a word of another service of the salon that is not a
-    word of the booked one (or a yes or a neutral word)."""
+    word of the booked one, a yes, a neutral, an everyday or a day word (each also with
+    prefix letters: "התור" is neutral, so "תור" is too), or one of the customer's own
+    name words."""
     mine = set(_significant(service_name or ""))
-    common = {normalised(w) for w in (*YES_WORDS, *WEAK_YES_WORDS, *NEUTRAL_WORDS)}
+    common = {
+        normalised(w)
+        for w in (
+            *YES_WORDS,
+            *WEAK_YES_WORDS,
+            *NEUTRAL_WORDS,
+            *EVERYDAY_WORDS,
+            *_DAY_NAMES,
+        )
+    } | set(_words(normalised(customer or "")))
+
+    def plain(token: str) -> bool:
+        return any(_is_word(c, token) or _is_word(token, c) for c in common)
+
     theirs = {
         t
         for other in others
         for t in _significant(other)
-        if len(t) > 1 and t not in mine and t not in common
+        if len(t) > 1 and t not in mine and not plain(t)
     }
     return any(_has_word(words, t) for t in theirs)
 
@@ -794,7 +868,7 @@ def said_yes(
         return False
     if not all(_fits(p, start.hour) for p in _parts_of_day(norm)):
         return False
-    if _other_service_named(_words(norm), service_name, other_services):
+    if _other_service_named(_words(norm), service_name, other_services, name):
         return False
     return strong or _plain_agreement(rest, service_name, name)
 

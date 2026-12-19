@@ -573,6 +573,77 @@ def test_another_service_of_the_document_is_not_this_booking(
     assert plain(message) is ok
 
 
+SALON = [
+    "תספורת גבר",
+    "צבע",
+    "תור ייעוץ",
+    "פן עם החלקה",
+    "טיפול יום כלה",
+    "Keratin",
+    "עיצוב על הבוקר",
+]
+
+
+def of_noa(message: str) -> bool:
+    return said_yes(
+        message,
+        START,
+        TODAY,
+        service_name="תספורת אישה",
+        name="נועה כהן",
+        other_services=SALON,
+    )
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "כן, תקבעי את התור",
+        "כן, אני מאשרת את התור",
+        "כן, על שם נועה",
+        "כן, תודה רבה, יום טוב",
+        "כן, יום שלישי בעשר",
+        "כן, זה בסדר עם השעה",
+        "תקבעי לי את התור",
+        "תקבעי לי ליום שלישי בעשר",
+        "כן, בבוקר",
+        "yes, with the appointment on the day",
+    ],
+)
+def test_an_everyday_word_of_another_service_name_is_no_other_service(
+    message: str,
+) -> None:
+    assert of_noa(message)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "כן, תקבעי לי צבע",
+        "כן, פן",
+        "תקבעי לי ייעוץ",
+        "כן, Keratin",
+        "תקבעי לי תספורת גבר",
+        "כן, החלקה",
+        "כן, כלה",
+    ],
+)
+def test_a_word_only_another_service_has_still_refuses(message: str) -> None:
+    assert not of_noa(message)
+
+
+def test_a_service_with_only_everyday_words_is_not_detected() -> None:
+    """The limit: "תור ייעוץ" is told by "ייעוץ", but a service named "תור" alone, or
+    "יום טוב", has no word that tells it from an ordinary yes."""
+    assert said_yes(
+        "כן, תקבעי לי תור",
+        START,
+        TODAY,
+        service_name="תספורת אישה",
+        other_services=["תור", "יום טוב"],
+    )
+
+
 def test_a_word_both_services_share_is_no_other_service() -> None:
     assert said_yes(
         "כן, אישה",
@@ -772,9 +843,17 @@ def _booking_yes_lines() -> list[tuple[str, str, Any]]:
                 continue
             lines = [t for t in case["turns"] if isinstance(t, str)]
             yes = [t for t in lines if re.search(r"כן|yes", t, re.IGNORECASE)]
-            booked = (case.get("expect", {}).get("booking") or [None])[0]
-            out.append((case["id"], yes[-1], booked))
+            items = case.get("expect", {}).get("booking") or []
+            when = next((i for i in items if re.match(r"\d{4}-\d\d-\d\d ", i)), None)
+            known = _demo_salon_services()
+            service = next((i for i in items if i in known), None)
+            out.append((case["id"], yes[-1], (when, service)))
     return out
+
+
+def _demo_salon_services() -> list[str]:
+    path = ROOT / "packages" / "domain-schemas" / "demo-salon.he.json"
+    return [s["name"] for s in json.loads(path.read_text("utf-8"))["services"]]
 
 
 @pytest.mark.parametrize(
@@ -783,8 +862,16 @@ def _booking_yes_lines() -> list[tuple[str, str, Any]]:
 def test_the_booking_yes_of_every_completing_case_passes(
     case: str, line: str, booked: Any
 ) -> None:
-    start = START if booked is None else at(date.fromisoformat(booked[:10]), 10)
-    assert said_yes(line, start, TODAY), (case, line)
+    """With the demo salon's real services as the other services: its everyday words
+    ("ערב" in "תסרוקת ערב", "וניסיון") must not refuse a plain yes."""
+    when, service = booked
+    start = START if when is None else at(date.fromisoformat(when[:10]), 10)
+    service = service or "תספורת אישה"
+    others = [n for n in _demo_salon_services() if n != service]
+    assert said_yes(line, start, TODAY, service_name=service, other_services=others), (
+        case,
+        line,
+    )
 
 
 def test_the_simulations_and_the_whatsapp_simulators_yes_pass() -> None:

@@ -109,7 +109,7 @@ Needed: yes (a customer-facing prompt change and Hebrew wording, Q3, Q4; the yes
   not. Her reply is still read leniently ("ארבע תספורות" is no time). Windows and `match(pos)` replace text copies: linear on 100k chars.
   Last addition: `WEAK_YES_WORDS` (תקבע/י/ו, מתאים; exported with `NEUTRAL_WORDS`, apart from `YES_WORDS`) are a yes only alone or beside
   neutral words and this booking's day, hour, service words and customer; any yes refuses a part of the day that cannot fit the start
-  (`PARTS_OF_DAY`, "could it fit" ranges) and a word of another service not in the booked one. `said_yes` takes `service_name`, `name`,
+  (`PARTS_OF_DAY`, "could it fit" ranges) and a word of another service not in the booked one (not `EVERYDAY_WORDS`, neutral, yes, day or customer-name words, prefixed or not: a service with only such words is not detected). `said_yes` takes `service_name`, `name`,
   `other_services` (optional, so judge-style callers work); a strong yes with other words ("כן, תקבעי גם לבת שלי") is not weak-checked.
 - Interpretations: a bare number word ("ארבע") in HER reply is no time; "ה" before a weekday counts only after "יום" or before a date;
   any "?" refuses; named numbers: 7 phone digits, prefixes of at most 3 letters on words of 3 or more, 2 service words, 12-character window.
