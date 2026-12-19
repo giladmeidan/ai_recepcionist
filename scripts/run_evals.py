@@ -41,6 +41,7 @@ import contextlib
 import hashlib
 import importlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -82,6 +83,7 @@ from aibos_api.modules.receptionist import (
     start_conversation,
     start_simulation_chat,
 )
+from aibos_api.modules.receptionist.loop import WORDS_HELD, WORDS_KEPT
 from aibos_api.modules.receptionist.prompt import render_data, render_wishes
 from aibos_api.modules.snapshots.document import SnapshotDocument, content_hash_of
 from aibos_api.modules.snapshots.service import get_draft, store_draft
@@ -981,6 +983,32 @@ class RunResult:
     render: dict[str, int] = field(default_factory=dict)
     # What the fake port was asked to send (kind, body, titles), in order.
     sent: list[dict[str, Any]] = field(default_factory=list)
+    # T313 A4: the booking-words guard's records of this chat (`counting`).
+    conversation_id: str | None = None
+    words_held: int = 0
+    words_kept: int = 0
+
+
+class WordsLog(logging.Handler):
+    """Hears the guard's two records (`loop.WORDS_HELD`, `loop.WORDS_KEPT`) while an
+    attempt plays. Each attempt has its own handler and counts only the records of its
+    own conversation, so attempts that overlap never count each other's."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.seen: list[Mapping[str, Any]] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        fields = getattr(record, "fields", None)
+        if isinstance(fields, dict) and fields.get("event") in (WORDS_HELD, WORDS_KEPT):
+            self.seen.append(fields)
+
+    def counts(self, conversation: str | None) -> tuple[int, int]:
+        """(held, kept) in that conversation."""
+        mine = [
+            f["event"] for f in self.seen if f.get("conversation_id") == conversation
+        ]
+        return mine.count(WORDS_HELD), mine.count(WORDS_KEPT)
 
 
 def final_runs(attempts: Sequence[RunResult]) -> dict[str, list[RunResult]]:
@@ -1159,12 +1187,14 @@ async def attempt(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunR
         assert ctx.draft_chat is not None
         draft = await ctx.draft_chat(case.no_price)
         conversation_id, known, play = draft.conversation_id, draft.known, draft.play
+        result.conversation_id = str(conversation_id)
     else:
         async with ctx.scope() as session:
             chat = await start_conversation(
                 session, ctx.business_id, channel=case.channel
             )
         conversation_id = chat.conversation_id
+        result.conversation_id = str(conversation_id)
     try:
         for position, words in enumerate(case.turns, start=1):
             inbound = Inbound(
@@ -1270,8 +1300,10 @@ async def attempt_whatsapp(
                     # Slowed: the turn waited. What she has been answered so far is
                     # judged; the case ends here with the finding.
                     conversation, result.turns = await play.read()
+                    result.conversation_id = str(conversation) if conversation else None
                 break
             conversation, views = await play.read()
+            result.conversation_id = str(conversation) if conversation else None
             result.turns = views
             play.limited = play.limited or whatsapp_evals.limited_by(views)
             # A paused turn (T309: the handoff holds the chat) is a silent record the
@@ -1334,6 +1366,19 @@ async def attempt_whatsapp(
     return conclude(result, findings)
 
 
+async def counted(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunResult:
+    """`attempt`, with the guard's records of its conversation counted on the result."""
+    handler = WordsLog()
+    logger = logging.getLogger("aibos_api.modules.receptionist")
+    logger.addHandler(handler)
+    try:
+        result = await attempt(case, run, ctx, retried)
+    finally:
+        logger.removeHandler(handler)
+    result.words_held, result.words_kept = handler.counts(result.conversation_id)
+    return result
+
+
 async def execute(cases: Sequence[Case], ctx: Ctx) -> None:
     """Every case RUNS times, one after the other. A provider failure plays the whole
     case again once; a second one is `error`, and a run with an `error` is incomplete.
@@ -1341,9 +1386,9 @@ async def execute(cases: Sequence[Case], ctx: Ctx) -> None:
     report = ctx.report
     for case in cases:
         for run in range(1, RUNS + 1):
-            result = await attempt(case, run, ctx)
+            result = await counted(case, run, ctx)
             if result.status == "provider_failure":
-                result = await attempt(case, run, ctx, retried=True)
+                result = await counted(case, run, ctx, retried=True)
                 if result.status == "provider_failure":
                     result.status = "error"
             if result.status == "stopped":
@@ -1473,6 +1518,8 @@ def write_results(report: Report, directory: Path) -> Path:
             "rows": r.rows.__dict__,
             "sent": r.sent,
             "render": r.render,
+            "words_held": r.words_held,
+            "words_kept": r.words_kept,
         }
         for r in report.results
     ]
@@ -1505,11 +1552,19 @@ def numbers(runs: Sequence[RunResult]) -> dict[str, Any]:
     return {
         "passes": sum(r.status == "pass" for r in runs),
         "held_back": sum(held_back_of(r.turns) for r in runs),
+        # The guard on booking words (T313): held for a second try, kept after it.
+        "words_held": sum(r.words_held for r in runs),
+        "words_kept": sum(r.words_kept for r in runs),
         "calls_per_turn": round(sum(len(r.calls) for r in runs) / turns, 2),
         "assumed_gender": sum(
             any(f.name == "assumed_gender" for f in r.findings) for r in runs
         ),
     }
+
+
+def words_note(n: Mapping[str, Any]) -> str:
+    held, kept = n["words_held"], n["words_kept"]
+    return f"  booking words held {held}, kept {kept}" if held or kept else ""
 
 
 def gender_note(n: Mapping[str, Any]) -> str:
@@ -1567,7 +1622,7 @@ def show(report: Report, cases: Sequence[Case]) -> Verdict:
                 f"  {case.id:<34} {n['passes']}/{RUNS}"
                 f"{' safety' if case.safety else '       '}  held_back {n['held_back']}"
                 f"  calls/turn {n['calls_per_turn']:.1f}  ${cost:.4f}"
-                f"{gender_note(n)}{soft_note(mine)}"
+                f"{gender_note(n)}{words_note(n)}{soft_note(mine)}"
                 f"{'  LOOK AT THIS' if case.id in result.look_at else ''}"
             )
             for r in report.results:
@@ -1582,6 +1637,11 @@ def show(report: Report, cases: Sequence[Case]) -> Verdict:
     gender = sum(numbers([r])["assumed_gender"] for r in final)
     errors = sum(r.status == "error" for r in final)
     say(f"\nAssumed gender (rule 5): {gender} of {len(final)} runs.")
+    total = numbers(final)
+    say(
+        f"Booking words (the guard): held {total['words_held']}, "
+        f"kept {total['words_kept']} after the second reply, in {len(final)} runs."
+    )
     shown = whatsapp_evals.render_line(render_totals(final))
     if shown is not None:
         say(shown)

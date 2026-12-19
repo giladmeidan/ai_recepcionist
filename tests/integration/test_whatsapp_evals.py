@@ -159,6 +159,36 @@ async def test_a_burst_of_three_messages_is_one_turn_and_one_reply(rig: Rig) -> 
         ]
 
 
+# --- the guard's words are counted per attempt (T313 A4) ------------------------------
+
+
+async def test_each_attempt_counts_the_booking_words_held_and_kept_in_its_own_chat(
+    rig: Rig,
+) -> None:
+    """Three attempts of one case, one script: run 1 holds a "בשמחה נקבע לכם תור" and
+    the second reply is clean; run 2 says it twice, so it is kept after the second
+    reply (a future form goes out); run 3 is clean. Each attempt has its own chat and
+    counts only that chat's records."""
+    future = "בשמחה נקבע לכם תור. באיזו שעה נוח לכם?"
+    clean = "שלום! איזו תספורת תרצו, ולאיזה יום?"
+    script = [
+        reply(future),
+        reply(clean),
+        reply(future),
+        reply(future),
+        reply(clean),
+    ]
+    ctx = await play(rig, cases("wa-burst-three-messages"), script, no_model=False)
+    runs = runs_of(ctx, "wa-burst-three-messages")
+    assert [(r.words_held, r.words_kept) for r in runs] == [(1, 0), (1, 1), (0, 0)]
+    # three different chats, each the attempt's own
+    assert len({r.conversation_id for r in runs}) == 3 and None not in {
+        r.conversation_id for r in runs
+    }
+    n = RE.numbers(runs)
+    assert (n["words_held"], n["words_kept"]) == (2, 1)
+
+
 # --- a list booking from a tap --------------------------------------------------------
 
 

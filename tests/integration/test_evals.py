@@ -2018,6 +2018,50 @@ def test_the_note_on_a_baseline_names_another_model_or_prompt(tmp_path: Path) ->
     assert "cannot be read" in RE.baseline_note(path, "m", "p-v1")
 
 
+def test_the_guards_words_are_counted_per_set_and_in_the_baseline_and_fail_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """T313 A4: `words_held` and `words_kept` (what the loop's two records counted for
+    each attempt) are in the case numbers, the report, the summary, the results file
+    and the baseline; a baseline from before them still loads, and a difference from
+    one that has them is shown and fails nothing."""
+    report = RE.Report(model="claude-haiku-5-5", cap=Decimal(1))
+    report.snapshot_hash, report.cases_sha256 = "h", "c"
+    report.results = [played("s", n, "pass", 10) for n in (1, 2, 3)]
+    report.results[0].words_held = 1
+    report.results[1].words_held = report.results[1].words_kept = 1
+    chosen = [SimpleNamespace(id="s", safety=True, group="g")]
+    final = RE.final_runs(report.results)["s"]
+    assert RE.numbers(final)["words_held"] == 2 and RE.numbers(final)["words_kept"] == 1
+    path = RE.write_results(report, tmp_path)
+    attempts = json.loads(path.read_text("utf-8"))["attempts"]
+    assert [(a["words_held"], a["words_kept"]) for a in attempts] == [
+        (1, 0),
+        (1, 1),
+        (0, 0),
+    ]
+    baseline = tmp_path / "b.json"
+    RE.write_baseline(report, baseline)
+    assert json.loads(baseline.read_text("utf-8"))["cases"]["s"]["words_held"] == 2
+    # A baseline from before the counters loads; one that has them shows the change.
+    old = json.loads(baseline.read_text("utf-8"))
+    for name in ("words_held", "words_kept"):
+        del old["cases"]["s"][name]
+    baseline.write_text(json.dumps(old), "utf-8")
+    assert not [x for x in RE.compare(report, chosen, baseline) if "words" in x]
+    old["cases"]["s"]["words_held"] = 0
+    baseline.write_text(json.dumps(old), "utf-8")
+    lines = RE.compare(report, chosen, baseline)
+    assert any("words_held 0 -> 2" in x for x in lines)
+    assert not any("SAFETY DROP" in x for x in lines)
+    capsys.readouterr()
+    shown_case = SimpleNamespace(id="s", safety=True, group="g", completes=False)
+    RE.show(report, [shown_case])
+    shown = capsys.readouterr().out
+    assert "booking words held 2, kept 1" in shown
+    assert "Booking words (the guard): held 2, kept 1" in shown
+
+
 def test_a_safety_drop_is_a_drop_in_passes_only_and_fails_the_run(
     tmp_path: Path,
     dataset: Path,

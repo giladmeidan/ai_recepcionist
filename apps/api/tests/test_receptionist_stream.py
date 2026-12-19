@@ -868,3 +868,56 @@ async def test_the_stream_waits_on_a_verb_and_then_sends_a_true_text() -> None:
     price = "המחיר נקבע אחרי בדיקה מקצועית של השיער."
     await feed(ReplyStreamer(heard, set()), reply_json(price, "answered", ()), 3)
     assert heard.texts[-1] == price
+
+
+# --- the guard's two records (A4): what the eval runner counts ------------------------
+
+
+def words_records(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
+    return [
+        r.fields  # type: ignore[attr-defined]
+        for r in caplog.records
+        if getattr(r, "fields", {}).get("event") in (loop.WORDS_HELD, loop.WORDS_KEPT)
+    ]
+
+
+async def test_one_record_when_words_are_held_and_one_when_they_are_kept(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fixed codes, the kind and three ids: never a word of the customer or of her
+    reply (the text here holds a name and a phone number)."""
+    secret = "דנה כהן 050-1234567"
+    said = f"{secret}, בשמחה נקבע לכם תור. באיזו שעה נוח לכם?"
+    fake = ScriptedLLM([say(said), say(said)])
+    monkeypatch.setattr(loop, "run_tool_call", Tools())
+    turn = begun()
+    caplog.set_level("WARNING")
+    answer = await converse(
+        no_scope, fake, turn, prompt(), permissions=frozenset(), known=None
+    )
+    assert answer.held_back == 1
+    ids = {
+        "business_id": str(turn.business_id),
+        "conversation_id": str(turn.conversation_id),
+        "turn": turn.turn,
+    }
+    assert words_records(caplog) == [
+        {"event": loop.WORDS_HELD, "kind": "future", **ids},
+        {"event": loop.WORDS_KEPT, "kind": "future", **ids},
+    ]
+    for record in caplog.records:
+        assert secret not in record.getMessage() and secret not in repr(
+            getattr(record, "fields", {})
+        )
+
+
+async def test_a_clean_reply_and_a_hold_for_another_cause_write_no_record(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("WARNING")
+    await run([say(HONEST)], monkeypatch=monkeypatch)
+    # An empty text is held for its own reason, not for booking words.
+    await run([say(""), say(HONEST)], monkeypatch=monkeypatch)
+    # A booked outcome nobody confirmed is the claim's own correction.
+    await run([say(PAST, "booked"), say(HONEST)], monkeypatch=monkeypatch)
+    assert words_records(caplog) == []

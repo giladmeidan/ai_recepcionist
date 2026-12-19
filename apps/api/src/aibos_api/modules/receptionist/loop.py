@@ -354,6 +354,29 @@ def unbacked_words(
     return unbacked_claim(shown_text(output.text), known, looked=looked)
 
 
+# The guard's two records (T313 A4): the eval runner counts them per attempt. Fixed
+# codes and ids only, never a word of the customer or of her reply.
+WORDS_HELD = "booking_words_held"
+WORDS_KEPT = "booking_words_kept"
+
+
+def _words_record(event: str, turn: BegunTurn, claim: BookingClaim) -> None:
+    _log.warning(
+        "booking words held"
+        if event == WORDS_HELD
+        else "booking words kept after one correction",
+        extra={
+            "fields": {
+                "event": event,
+                "kind": claim.kind,
+                "business_id": str(turn.business_id),
+                "conversation_id": str(turn.conversation_id),
+                "turn": turn.turn,
+            }
+        },
+    )
+
+
 def failed_tools(tried: set[str], confirmed: set[str]) -> frozenset[str]:
     """The tools that ran in this turn and did not succeed (no outcome of theirs)."""
     return frozenset(
@@ -418,10 +441,7 @@ def correction(
             parts.append(
                 CORRECTION_CLAIM.format(outcome=output.outcome, tool=tool, need=need)
             )
-    if (
-        not claimed_booked
-        and unbacked_words(output, confirmed, known, tried) is not None
-    ):
+    if not claimed_booked and unbacked_words(output, confirmed, known, tried):
         parts.append(_words_message(output, known, failed))
     if not shown_text(output.text):
         parts.append(CORRECTION_EMPTY)
@@ -760,18 +780,14 @@ async def converse(
             claim = unbacked_words(output, confirmed, known, tried)
             if claim is None or claim.kind == "past":
                 raise UnconfirmedAction
-            _log.warning(
-                "booking words kept after one correction",
-                extra={
-                    "fields": {
-                        "business_id": str(turn.business_id),
-                        "conversation_id": str(turn.conversation_id),
-                        "turn": turn.turn,
-                    }
-                },
-            )
+            _words_record(WORDS_KEPT, turn, claim)
             return Answer(output, held_back=int(held_back))
         held_back = True
+        claim = unbacked_words(output, confirmed, known, tried)
+        if claim is not None and not (
+            output.outcome == "booked" and "booked" not in confirmed
+        ):
+            _words_record(WORDS_HELD, turn, claim)
         messages.append(_assistant(response, with_tools=False))
         messages.append(Message(role="user", content=asked_again))
     raise TooManySteps  # unreachable: the last call returns or raises
@@ -789,6 +805,8 @@ __all__ = [
     "MAX_MODEL_CALLS",
     "MAX_OUTPUT_TOKENS",
     "PURPOSE",
+    "WORDS_HELD",
+    "WORDS_KEPT",
     "Answer",
     "ReplyStreamer",
     "Surroundings",
