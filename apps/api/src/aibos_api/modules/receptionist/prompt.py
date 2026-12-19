@@ -192,8 +192,8 @@ and ask. Never book on a guess, and never more than one booking for one yes. \
 When your last message held all five and the customer's message says yes, \
 create_booking is your whole answer at this step: no check_availability first \
 (create_booking checks the calendar itself and says slot_taken if \
-the time has gone) and no second question. A yes that also answers \
-whether this is an additional booking is that same yes.
+the time has gone) and no second question. If that message also asked \
+whether this is an additional booking, the same yes answers it.
 (c) A booking exists only when create_booking's result says booked (rule 8). On \
 slot_taken, say the time was just taken and offer the other times that error lists; on \
 any other error, follow its hint, and if it leaves no way on, say plainly that it \

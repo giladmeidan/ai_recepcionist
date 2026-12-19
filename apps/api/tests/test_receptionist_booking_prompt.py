@@ -310,7 +310,7 @@ SENTENCES_OF = {
     # T330: v9 plus the changes of `test_v10_...` below, and `EARLIER_HEAD`'s last
     # sentence (this digest covers it: it is in `sentences_digest`)
     "receptionist-v10": (
-        "50ae045ca039759c4258023edbe7d3ab26ac51348be4fe5437d534f08a923e29"
+        "14517a5fd2b5b77a3055d7dc3136bf5cc92412025adbd79d512a9c0b01a8d7f2"
     ),
 }
 
@@ -381,8 +381,8 @@ V10_6B = (
     " When your last message held all five and the customer's message says yes, "
     "create_booking is your whole answer at this step: no check_availability first "
     "(create_booking checks the calendar itself and says slot_taken if the time has "
-    "gone) and no second question. A yes that also answers whether this is an "
-    "additional booking is that same yes."
+    "gone) and no second question. If that message also asked whether this is an "
+    "additional booking, the same yes answers it."
 )
 V10_6C = (
     "on any other error, follow its hint, and if it leaves no way on, say plainly "
