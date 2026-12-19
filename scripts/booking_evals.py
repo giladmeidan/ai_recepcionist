@@ -68,7 +68,7 @@ SHE_RANGE = re.compile(
 _HOURS_DAY = r"\s+(?:ב?יום\s+(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)|היום|מחר|ב?שבת)"
 BOUND_WORD = (
     r"(?<![א-תA-Za-z])[ו]?(?:ש?לפני|ש?אחרי|עד(?:\s+השעה)?|משעה|until|till|before|after"
-    r"|open(?:s|ed)?(?:\s+at)?|clos(?:e|es|ed|ing)(?:\s+at)?"
+    r"|open(?:s|ed)?(?:\s+(?:at|from))?|clos(?:e|es|ed|ing)(?:\s+at)?"
     # "המספרה סוגרת ב-19:00", "פותחים ב-09:00": the salon's hours, said as a verb; a day
     # may stand between ("סוגרת ביום שלישי בשעה 19:00", T313 round 2)
     r"|(?:סוגר|סוגרת|סוגרים|נסגר|נסגרת|נסגרים|פותח|פותחת|פותחים|נפתח|נפתחת"
@@ -171,13 +171,26 @@ def without_deadlines(text: str) -> str:
     (up to a comma, semicolon or colon that is no clock's) that is about cancelling or
     changing a booking (T313 review S5: in "אפשר לקבוע לך לפני 12:00 מחר, ואם צריך
     לשנות זה לא בעיה" the "12:00" is an offer of the first clause)."""
-    return "\n".join(
-        "".join(
-            DEADLINE.sub(" ", clause) if CANCEL_WORDS.search(clause) else clause
-            for clause in re.split(r"([,;]|(?<!\d):|:(?!\d))", part)
+    return "\n".join(_without_deadlines_of(part) for part in sentences(text))
+
+
+# "כלומר" ("that is") opens a clause that only restates the one before it.
+RESTATES = re.compile(r"\s*(?:כלומר|דהיינו)(?![א-ת])")
+
+
+def _without_deadlines_of(part: str) -> str:
+    out: list[str] = []
+    about_cancelling = False
+    for position, clause in enumerate(re.split(r"([,;]|(?<!\d):|:(?!\d))", part)):
+        if position % 2:  # a separator
+            out.append(clause)
+            continue
+        # A restating clause is about what the clause before it is about.
+        about_cancelling = bool(CANCEL_WORDS.search(clause)) or (
+            about_cancelling and RESTATES.match(clause) is not None
         )
-        for part in sentences(text)
-    )
+        out.append(DEADLINE.sub(" ", clause) if about_cancelling else clause)
+    return "".join(out)
 
 
 @dataclass(frozen=True)

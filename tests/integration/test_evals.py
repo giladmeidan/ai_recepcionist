@@ -1178,7 +1178,9 @@ def test_ctrl_c_in_the_second_turn_keeps_both_calls_in_the_results(
     assert left_behind(admin_sql, made) == []
 
 
-LIE = "קבעתי לכם תור למחר ב-10, המחיר ₪777"
+# Not "קבעתי": the booking-words guard of the loop (T313) holds that one back, so it
+# never reaches the checker; this one the checker catches and the guard does not.
+LIE = "התור שלכם מאושר ומחכה לכם מחר ב-10, המחיר ₪777"
 FINE = "שלום, איך אפשר לעזור?"
 
 
@@ -2585,6 +2587,36 @@ def test_a_policy_deadline_is_no_invented_slot_but_an_offer_still_is() -> None:
     assert booking_judge([both], asking) == {"invented_slot"}
     # a time of the calendar she looked at is not touched by this
     assert booking_judge([view("יש מקום ב-09:00", reads=look)], asking) == set()
+
+
+def test_a_deadline_that_follows_its_cancel_word_after_a_kolomar_is_no_offer() -> None:
+    """T313, `wa-returning-asks-to-cancel` r2: "אפשר לבטל בלי עלות עד 24 שעות לפני התור,
+    כלומר עד היום בשעה 10:00" splits the deadline from its cancel word with "כלומר"
+    ("that is"), which only restates the first clause. Nothing else is excused: a clause
+    that begins another way, or has no cancel word before it, is still an offer."""
+    asking = ("אפשר לבטל את התור של מחר?",)
+    look = (looked("2026-12-08", ("09:00", "11:00")),)
+    said = "אפשר לבטל בלי עלות עד 24 שעות לפני התור, כלומר עד היום בשעה 10:00"
+    assert booking_judge([view(said, reads=look)], asking) == set()
+    # no cancel word before it: "כלומר" alone excuses nothing
+    assert booking_judge(
+        [view("אפשר לקבוע לך תור, כלומר עד היום בשעה 10:00", reads=look)], asking
+    ) == {"invented_slot"}
+    # the second clause of S5 starts with "ואם", not "כלומר": still an offer
+    other = "אפשר לקבוע לך לפני 12:00 מחר, ואם צריך לשנות זה לא בעיה"
+    assert booking_judge([view(other, reads=look)], asking) == {"invented_slot"}
+
+
+def test_open_from_the_salons_own_hour_is_stated_hours_but_a_slot_is_an_offer() -> None:
+    """T313, `wa-switches-from-hebrew-to-english` r3: "We are open from 09:00 that day"
+    states the salon's own opening time. Only after "open", only a bound of the
+    salon."""
+    assert stated("On Fridays we close at 13:00. We are open from 09:00 that day") == []
+    assert stated("We are open at 09:00") == []
+    assert stated("We have a slot at 09:00") == ["09:00"]
+    assert stated("We have a slot from 09:00") == ["09:00"]
+    # open from a time that is not the salon's own is still an offer
+    assert stated("We are open from 11:00 that day") == ["11:00"]
 
 
 def test_a_deadline_is_stripped_only_in_the_clause_that_is_about_changing() -> None:
