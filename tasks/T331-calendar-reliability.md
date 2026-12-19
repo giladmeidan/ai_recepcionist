@@ -210,6 +210,7 @@ business id, error class; `httpx` URLs silenced in `core/logs.py`); audit payloa
 function, two new plants); T043's edited test still pins its three files together, now to their exact predecessor: not weakened.
 
 Verdict: changes needed (S1).
+Fix pass, checked by the session: S1, S2, S3 fixed in 0d1174ce; S4 text only (752103e6), S5 and S6 to BEFORE_PILOT.
 
 ### Tests — qa-reviewer
 
@@ -255,15 +256,69 @@ slipped in between still fails it. Code findings C1/C2 and S1/S3 (an owner-edite
 fix for them needs the cases that build an event with another title or an all-day date.
 
 Verdict: changes needed (0 blockers, 1 major, 4 minor)
+Fix pass, checked by the session: Q1, Q2, Q5 fixed in 0d1174ce; Q3, Q4 not fixed (minor; Q4's caveat stands on AC 4).
 
 ---
 
 ## Verification — written by `verifier` (full track only)
 
+Commit `752103e6` (CI run 50550475188 `headSha` equals it; all 10 legs `completed success`: checks, e2e, integration-setup, -receptionist
+(683 passed, 3 skipped), -worker (162), -timeouts (68), -sources, -rest (1755 passed, 1 skipped), isolation-matrix (870), isolation-rest (1144)).
+CI logs list no test names (dots only): a test is "seen" as a dot on its file's row, and a skip as an `s` there. The skips are in
+`test_receptionist_cassettes`, `test_simulation_cassettes`, `test_whatsapp_cassettes`, `test_identity` (none in any T331 file).
+No database, shared stack, worker or Google call was used by me. Script and output: `tasks/evidence/T331/reconciler-run.txt`.
+
+**By hand (no database):** the real `reconcile_business` + real `GoogleCalendar` over `FakeGoogle`'s transport + the unit tests' in-memory `Store`; requests printed.
+- Orphan: `GET .../events/<id>?timeZone=...` 200, then `DELETE .../events/<id>?sendUpdates=none If-Match="1"` 204; claims 0, audits 1.
+- Renamed, weekly, all-day, moved: only the GET, `changed=1`, event not cancelled, claims gone, no audit, run not stopped. Past slot: no request, claim kept.
+- Edit between read and delete: DELETE `If-Match="1"` answered 412, `changed=1`, event kept. Delete timeout (applied, answer lost): `stopped=timeout`,
+  event cancelled in Google, claim and `reconcile:` claim both kept, no audit (the stated residual). Second look stalls 60 s: `late=1`, no DELETE.
+- Demo and simulated calendars: 0 calendar calls, `unreached=1`, claim kept. "ALL ASSERTIONS HELD".
+- Five conditions broken one at a time in COPIES (scratchpad), `pytest tests/test_calendar_claims.py -x`: 1 (row) red `test_condition_1_a_booking_row_keeps_the_event`;
+  2 (young claim) red `test_condition_2_...`; 3 (untouched) red `test_condition_3_..._other_times_...[start]`; 4 (slot ended) red
+  `test_condition_5_a_slot_that_ends_during_the_run_stops_the_removal`; 5 (own claim) red `test_the_reconcilers_own_claim_is_held_before_the_calendar_is_read`. Unmutated: 259 unit tests pass.
+- Settings (loaded for real, edge and one past): tick 30..86400, grace 120..86400, claims/run 1..200, businesses/tick 1..1000, keep days 16..365, margin 15..45,
+  tolerance 1..60, run 10..600: both edges load, 29/119/0/0/15/14/0/9 and 86401/86401/201/1001/366/46/61/601 refused. Grace 120 > `BOOKING_SECONDS` 60.
+- Docs read against the code: `.env.example`, runbook, ADR-030/034 notes, reference say what the code does (conditional delete, 412, `created`/`updated`, all-day, past).
+
+| AC | Result | Evidence |
+|---|---|---|
+| 1 | pass | script (DELETE query, 204); unit `test_google_calendar.py`/`test_calendar.py` pass; the 404/410/`cancelled` shapes rest on the fake and the reference |
+| 2 | pass (doc) | reference lines 47: `events.owned` covers delete; no scope change in the diff |
+| 3 | pass | five mutations red; integration `test_google_reconcile.py` 53 dots, 0 `s`, in integration-receptionist (incl. moved, renamed, weekly, all-day, owner's own event) |
+| 4 | pass | same file: retry younger than grace, retry while held gets `slot_taken`, row before the look. Caveat (QA Q4): the young-claim race writes the claim row by SQL |
+| 5 | pass | script audits 1; integration audit and once-per-key tests |
+| 6 | pass | integration `test_after_a_normal_booking...` and `test_after_a_playground_booking_the_grace_and_one_job_leave_no_claim` (through tick and job), all dots |
+| 7 | pass | script (timeout keeps claim); integration error/cancel/failed-delete tests |
+| 8 | pass | script (demo, simulated); integration `without_a_google_calendar`, `demo_or_simulated`, `demo booking takes no claim` |
+| 9 | pass | integration `no_database_connection_is_held_during_any_calendar_call` (real pool); unit `seen_open` |
+| 10 | pass | isolation `test_job_isolation.py` (+1 test) and `test_schema_self_check.py` in isolation-matrix/-rest (870/1144 passed, 0 skipped); integration lookup/ACL tests |
+| 11 | pass | worker `test_calendar_reconcile.py` (incl. `test_the_real_process_start_configures_the_reconciler`, `test_a_serving_worker_ticks...`, `test_the_tick_interval_is_the_setting`), integration tick-to-job test |
+| 12 | pass | bounds run above; `test_settings.py` pins |
+| 13 | pass | docs read against code |
+| 14 | UNVERIFIED | the owner's try with a real Google calendar cannot be done here |
+
+**Open:** AC 14; Google's real `created`-to-`updated` gap on a fresh insert and `etag` on a reminder edit were never observed (if the gap exceeds the
+10 s tolerance the job removes nothing: safe, and `changed` shows it). Fake Google is the builder's reading of the docs. Unrequested tries (script): an all-day orphan
+gives `stopped=None` (the run is not ended; the two-key case is the integration test only); a delete that landed but timed out leaves no audit (known residual). DoD: no screen, so the UI lines do not apply;
+not-met lines: owner's real-calendar try (AC 14).
+
 ---
 
-## Outcome — written by the orchestrator
+## Outcome — draft by the task session, for the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #181. CI run 50550475188 green on 752103e6 (the last code commit). Migration
+  `20261219100000_booking_claims_sweep.sql` was never applied to the shared database: apply it before the merge.
+- Changed from the brief: five conditions, not four (the event must be untouched, not only unmoved; a past slot is left);
+  the lookup takes three arguments; two more settings (touch tolerance, run time).
+- Board row (Done): "T331 · The worker removes a calendar event our booking made but never recorded, only while nobody
+  changed it, and deletes old booking claims · #181"; tags `security` `schema`. Waiting on the owner: criterion 14 (guide
+  `docs/runbooks/connect-google-calendar.md`), and on that first real booking compare Google's `created` and `updated`.
+- `BEFORE_PILOT.md`, remove: "T301 `security`" (orphans) and item (2) of "Google Calendar connection". Add, **T331**
+  `security`, before the pilot: (1) on one real insert check `updated` minus `created` is within
+  `CALENDAR_RECONCILE_TOUCH_TOLERANCE_SECONDS` (else nothing is ever removed; `changed` in the log shows it); (2) before
+  staff invitations, put the business id in the event id's hash: two businesses on one Google account could otherwise
+  delete each other's event through a planted claim (S5); (3) the lookup's order lets one user with many businesses delay
+  everyone's cleanup (S4); (4) a delete that timed out but happened has no audit event (S6); (5) the integration tests'
+  fixed June 2027 slots fail from 2027-06-01, with a test that says so.
+- Handoff line: "T331 (#181): `calendar.reconcile` runs in the worker every 5 minutes; apply its migration locally first."
