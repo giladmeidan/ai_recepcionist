@@ -34,6 +34,7 @@ from tests.integration.test_demo_salon import (
     app_env_is_given,
     demo_salon,
 )
+from tests.support.migration_window import require_real_worker_role
 from tests.support.throwaway_db import MIGRATIONS, container, throwaway_database
 
 __all__ = ["app_env_is_given", "throwaway"]
@@ -88,7 +89,10 @@ async def make_salon(
 ) -> str:
     """The demo salon as `make demo-salon` makes it, with its billing anchored on the
     latest 10th that is not in the future (a day every month has, so a month back is
-    always the same day) and the trial in step with it."""
+    always the same day) and the trial in step with it. The commands open job scopes as
+    the real `aibos_job` on the worker's login (T043): a stand-in database has
+    neither."""
+    require_real_worker_role()
     for name in demo_salon.CONNECTION_VARIABLES:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "test-key")
@@ -316,7 +320,7 @@ async def worker_tick(
     target: Target, settings: Any, keyring: CredentialKeyring, business: str
 ) -> None:
     """What the worker's tick does for the business: `collect` on the demo gateway."""
-    engine = create_engine(settings)
+    engine = create_engine(settings, login="worker")  # T043: the worker's login
     try:
         await collect(
             UUID(business),

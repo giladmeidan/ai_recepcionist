@@ -980,6 +980,10 @@ def rename_job_names(
 # stand-in). `settings_for` (tests/integration/test_businesses.py) reads this: database
 # name -> (login, password), set while the database exists, removed with it.
 API_LOGIN_OF: dict[str, tuple[str, str]] = {}
+# The same for the worker's stand-in login (T043 step 5): `settings_for` puts it in
+# `worker_database_url`, so `create_engine(settings, login="worker")` on a throwaway
+# database logs in as the stand-in.
+WORKER_LOGIN_OF: dict[str, tuple[str, str]] = {}
 
 
 def rename_roles(sql: str, names: RoleNames) -> str:
@@ -1356,6 +1360,8 @@ def throwaway_database_with_principal(
             if stand_in and principal is not None:
                 assert principal.api_password is not None
                 API_LOGIN_OF[name] = (principal.api_login, principal.api_password)
+                assert principal.password is not None
+                WORKER_LOGIN_OF[name] = (principal.login, principal.password)
             users = ", ".join(f"('{user}')" for user in auth_user_ids)
             if users:
                 psql(name, f"insert into auth.users (id) values {users}")
@@ -1365,6 +1371,7 @@ def throwaway_database_with_principal(
         yield name, principal
     finally:
         API_LOGIN_OF.pop(name, None)
+        WORKER_LOGIN_OF.pop(name, None)
         psql("postgres", f'drop database if exists "{name}" with (force)')
         assert (
             psql("postgres", f"select 1 from pg_database where datname = '{name}'")

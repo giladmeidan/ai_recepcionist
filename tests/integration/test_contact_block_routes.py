@@ -52,6 +52,7 @@ from tests.integration.test_whatsapp_turn import (  # noqa: F401 - fixtures
     USER_ID,
     VERIFIED_PHONE,
     Chat,
+    api_engine,
     chat,
     engine,
     said,
@@ -526,9 +527,9 @@ async def test_the_detail_holds_the_block_the_history_and_her_held_messages(
 
 
 async def test_the_lists_in_the_detail_are_bounded_by_the_detail_limit(
-    chat: Chat, engine: AsyncEngine, auth_users: AuthUsers, throwaway: Target
+    chat: Chat, api_engine: AsyncEngine, auth_users: AuthUsers, throwaway: Target
 ) -> None:
-    api = Api(chat, engine, auth_users, throwaway)
+    api = Api(chat, api_engine, auth_users, throwaway)
     api.app.state.settings = api.app.state.settings.model_copy(
         update={"inbox_detail_limit": 20}
     )

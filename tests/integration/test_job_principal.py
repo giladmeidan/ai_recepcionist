@@ -46,11 +46,11 @@ from aibos_api.core.jobs.port import (
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.core.settings import Settings, load_settings
 from aibos_api.modules.identity.service import UserContext, user_session_scope
-from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from tests.integration.test_businesses import worker_settings
 from tests.integration.test_job_queue import (
     BUSINESS,
     EXTRA_JOB,
@@ -70,6 +70,7 @@ from tests.integration.test_job_queue import (
     enqueue,
     job_grants_sql,
     job_rows,
+    login_may_be_a_user,  # noqa: F401
     login_settings,
     queue_schema_name,
     queue_schema_sql,
@@ -188,9 +189,9 @@ async def queue(
 
 
 @pytest.fixture
-def principal_scope(engine: AsyncEngine, job_role: str) -> BusinessScope:
+def principal_scope(scope_engine: AsyncEngine, job_role: str) -> BusinessScope:
     """The real scope in principal mode: handlers run as the throwaway job role."""
-    return business_scope(engine, job_role=job_role)
+    return business_scope(scope_engine, job_role=job_role)
 
 
 @pytest.fixture
@@ -262,6 +263,7 @@ async def test_a_handler_runs_as_the_job_role_and_the_next_transaction_as_the_lo
     queue_roles: QueueRoles,
     job_role: str,
     principal_scope: BusinessScope,
+    scope_engine: AsyncEngine,
 ) -> None:
     seen: dict[str, Any] = {}
 
@@ -289,7 +291,8 @@ async def test_a_handler_runs_as_the_job_role_and_the_next_transaction_as_the_lo
     assert seen["business"][0] == str(BUSINESS) and seen["business"][1] is True
     # The next transaction on the same backend runs as the login, with no business and
     # no marker: the switch and the settings ended with the transaction.
-    async with session_scope(create_session_factory(engine)) as session:
+    # The scope's own pool (the worker guard's engine): the same backend comes back.
+    async with session_scope(create_session_factory(scope_engine)) as session:
         next_pid, business, marker = (await session.execute(NEXT_TRANSACTION)).one()
         who = (await session.execute(text("select current_user::text"))).scalar_one()
     assert next_pid == pid
@@ -370,6 +373,7 @@ async def test_an_enqueue_inside_a_user_session_is_still_refused(
     engine: AsyncEngine,
     queue: ProcrastinateJobQueue,
     queue_schema: QueueSchema,
+    login_may_be_a_user: None,  # noqa: F811 - last: the queue opens before the grant
 ) -> None:
     """`authenticated` holds no EXECUTE, so a user transaction fails closed (ADR-018
     Decision 8 stays undecided), whatever settings it sets."""
@@ -661,6 +665,7 @@ async def test_a_swallowed_database_error_does_not_succeed_in_principal_mode(
 @pytest.mark.parametrize("why", ["login cannot set the role", "role does not exist"])
 async def test_a_principal_scope_that_cannot_open_retries_the_job_and_leaks_no_secret(
     engine: AsyncEngine,
+    scope_engine: AsyncEngine,
     queue: ProcrastinateJobQueue,
     queue_roles: QueueRoles,
     admin_sql: AdminSql,
@@ -681,7 +686,7 @@ async def test_a_principal_scope_that_cannot_open_retries_the_job_and_leaks_no_s
         ran.append("handler")
 
     try:
-        bad_scope = business_scope(engine, job_role=unreachable)
+        bad_scope = business_scope(scope_engine, job_role=unreachable)
         job_id = await enqueue(engine, queue, NOTE_JOB)
         with caplog.at_level(logging.DEBUG):
             await queue.run_worker(
@@ -857,13 +862,8 @@ async def test_a_job_reads_its_own_business_only_through_the_real_worker_loop(
     business_database: tuple[str, JobPrincipal],
 ) -> None:
     database, principal = business_database
-    base = load_settings().engine_url
-    password = principal.password if principal.password is not None else base.password
-    url = base.set(database=database, username=principal.login, password=password)
-    scope_settings = load_settings().model_copy(
-        update={"database_url": SecretStr(url.render_as_string(hide_password=False))}
-    )
-    scope_engine = create_engine(scope_settings)
+    scope_settings = worker_settings(load_settings(), database, principal)
+    worker_scope_engine = create_engine(scope_settings, login="worker")
     seen: dict[uuid.UUID, list[uuid.UUID]] = {}
 
     async def body(context: JobContext) -> None:
@@ -873,10 +873,10 @@ async def test_a_job_reads_its_own_business_only_through_the_real_worker_loop(
     try:
         await enqueue(engine, queue, NOTE_JOB, business_id=BUSINESS)
         await enqueue(engine, queue, NOTE_JOB, business_id=OTHER_BUSINESS)
-        scope = business_scope(scope_engine, job_role=principal.role)
+        scope = business_scope(worker_scope_engine, job_role=principal.role)
         await queue.run_worker([Binding(NOTE_JOB, handler_of(body))], scope, wait=False)
     finally:
-        await scope_engine.dispose()
+        await worker_scope_engine.dispose()
 
     assert seen == {BUSINESS: [BUSINESS], OTHER_BUSINESS: [OTHER_BUSINESS]}
 
@@ -895,6 +895,12 @@ def test_run_process_passes_its_job_role_down_and_defaults_to_aibos_job(
         seen.append(kwargs)
 
     monkeypatch.setattr(worker, "_serve", serve)
+    # T043: the process refuses to start without the worker's login. A placeholder
+    # value is enough: `_serve` is replaced, so nothing connects.
+    monkeypatch.setenv(
+        "WORKER_DATABASE_URL", "postgresql://w:pw-placeholder@127.0.0.1:1/postgres"
+    )
+    monkeypatch.setenv("APP_ENV", "local")  # the platform cap has a local default
     # No process-wide side effects from the call under test.
     monkeypatch.setattr(worker, "configure_logging", lambda level: None)
     monkeypatch.setattr(worker, "install_library_record_policy", lambda: None)

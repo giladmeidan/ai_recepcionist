@@ -50,6 +50,7 @@ from tests.integration.test_businesses import (
     Target,
     bearer,
     seed,
+    worker_engine,
 )
 from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
 from tests.integration.test_whatsapp_webhook import SECRET, webhook_settings
@@ -192,9 +193,10 @@ async def rig(
     throwaway: Target, auth_users: AuthUsers, built: tuple[str, JobPrincipal]
 ) -> AsyncIterator[Rig]:
     throwaway.sql("delete from procrastinate.procrastinate_jobs")
-    engine = create_engine(throwaway.settings)
+    engine = create_engine(throwaway.settings)  # the API login: the user routes
+    door_engine = worker_engine(throwaway.settings, built[0], built[1])  # T043
     queue = ProcrastinateJobQueue(throwaway.settings, CHANNEL_JOBS)
-    door = DatabaseDoor(engine, job_role=built[1].role)
+    door = DatabaseDoor(door_engine, job_role=built[1].role)
     app = create_app(
         webhook_settings(throwaway.settings), jobs=queue, webhook_door=door
     )
@@ -204,6 +206,7 @@ async def rig(
         async with httpx.AsyncClient(transport=transport, base_url="http://t") as http:
             yield Rig(app, http, throwaway, auth_users, built[1])
     finally:
+        await door_engine.dispose()
         await engine.dispose()
 
 

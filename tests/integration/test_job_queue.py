@@ -319,10 +319,14 @@ def job_grants_sql(schema: str, job_role: str) -> str:
 
 
 def login_settings(settings: Settings, roles: QueueRoles) -> Settings:
-    """The real settings, but logging in as the throwaway login."""
+    """The real settings, but logging in as the throwaway login. The login is
+    worker-shaped (T043: it holds the job and queue roles, not `authenticated`), so it
+    is the worker's login here too: `worker_database_url` carries the same value."""
     url = settings.engine_url.set(username=roles.login, password=roles.password)
     value = SecretStr(url.render_as_string(hide_password=False))
-    return settings.model_copy(update={"database_url": value})
+    return settings.model_copy(
+        update={"database_url": value, "worker_database_url": value}
+    )
 
 
 def assert_no_secret(
@@ -626,10 +630,10 @@ async def queue(
 
 
 @pytest.fixture
-def job_scope(engine: AsyncEngine, job_role: str) -> BusinessScope:
-    """The real business scope, on the module's engine (the throwaway login): every
-    handler runs as the module's throwaway job role (T076)."""
-    return business_scope(engine, job_role=job_role)
+def job_scope(scope_engine: AsyncEngine, job_role: str) -> BusinessScope:
+    """The real business scope, on the module's worker-guarded engine (the throwaway
+    login): every handler runs as the module's throwaway job role (T076)."""
+    return business_scope(scope_engine, job_role=job_role)
 
 
 async def enqueue(
@@ -1738,10 +1742,12 @@ async def test_the_job_business_does_not_reach_the_next_transaction(
     queue: ProcrastinateJobQueue,
     queue_schema: QueueSchema,
     job_scope: BusinessScope,
+    scope_engine: AsyncEngine,
 ) -> None:
     seen = await observe_in_a_handler(engine, queue, queue_schema, job_scope)
     assert seen.probe is not None
-    async with session_scope(create_session_factory(engine)) as session:
+    # The scope's own pool (the worker guard's engine): the same backend comes back.
+    async with session_scope(create_session_factory(scope_engine)) as session:
         pid, business, marker = (await session.execute(NEXT_TRANSACTION)).one()
     assert pid == seen.probe[4]  # the very backend the handler used
     assert business in ("", None)  # `''` once a local setting existed on the backend
@@ -1876,7 +1882,12 @@ async def test_a_scope_that_cannot_open_retries_the_job_and_leaks_no_secret(
     # The secret is the throwaway login's own password (the module's settings).
     assert scope_settings.engine_url.username == queue_roles.login
     assert scope_settings.engine_url.password == queue_roles.password
-    scope_engine = create_engine(scope_settings)
+    scope_engine = create_engine(
+        scope_settings.model_copy(
+            update={"worker_database_url": scope_settings.database_url}
+        ),
+        login="worker",
+    )
     errors: list[Exception] = []
     watched = watching(business_scope(scope_engine, job_role=job_role), errors)
 

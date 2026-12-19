@@ -356,6 +356,21 @@ def require_t043(database: str, names: RoleNames | None = None) -> None:
     pytest.skip(T043_ABSENT)
 
 
+def require_real_worker_role() -> None:
+    """For a test that runs a script or a process which names the real roles
+    (`aibos_job`, `WORKER_DATABASE_URL`): it runs only where `aibos_worker` exists on
+    the cluster. Before the window it skips with the T043 text; under `CI` or
+    `REQUIRE_WORKER_LOGIN` it fails. (A database built from stand-ins has no real role
+    to name.)"""
+    from tests.support.throwaway_db import roles_on_cluster  # cycle: lazy
+
+    if roles_on_cluster(("aibos_worker",)):
+        return
+    if worker_login_required():
+        pytest.fail(T043_ABSENT + " (CI or REQUIRE_WORKER_LOGIN is set)")
+    pytest.skip(T043_ABSENT)
+
+
 def t043_applied(database: str) -> bool:
     """T043's grants file is on `database` (the sealed-token function exists): the job
     role then reads no token table and holds one EXECUTE more. For the tests that pin

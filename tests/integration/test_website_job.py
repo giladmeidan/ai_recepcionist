@@ -197,7 +197,7 @@ async def salon(
     built: tuple[str, JobPrincipal],
 ) -> AsyncIterator[Salon]:
     (business,) = seed(throwaway, Seed(auth_users[0].id, "סלון בדיקה"))
-    engine = create_engine(job_settings)
+    engine = create_engine(job_settings, login="worker")
     try:
         yield Salon(
             throwaway, business, business_scope(engine, job_role=built[1].role), engine

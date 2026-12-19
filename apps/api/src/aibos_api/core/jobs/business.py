@@ -357,22 +357,22 @@ def business_scope(engine: AsyncEngine, *, job_role: str) -> JobScope:
     if the transaction id moved), must not switch its role, and must use a savepoint
     (`begin_nested`) around a statement whose failure it wants to survive.
 
-    Refuses an engine that does not carry the bypass guard (`db.create_engine` adds it,
-    the worker login's stricter one included, T043): a login that could bypass
-    Row-Level Security must never serve a job. Raises `ValueError` here, before any
-    connection (the check runs at construction only).
+    Refuses an engine that does not carry the worker guard (`db.create_engine(settings,
+    login="worker")` adds it, T043 step 5): a login that could bypass Row-Level
+    Security, or become `authenticated` (the API's login), must never serve a job. An
+    engine on the API login is refused the same way. Raises `ValueError` here, before
+    any connection or SQL (the check runs at construction only).
     Pass the engine itself, not an `execution_options` copy of it. The caller owns the
     engine (and disposes it).
     """
     if not isinstance(job_role, str) or not _IDENTIFIER.fullmatch(job_role):
         raise ValueError("job_role must be a plain lower-case identifier")
-    if not any(
-        event.contains(engine.sync_engine, "connect", guard)
-        for guard in (db.refuse_bypass_role, db.refuse_bypass_or_user_role)
-    ):
+    if not event.contains(engine.sync_engine, "connect", db.refuse_bypass_or_user_role):
         raise ValueError(
-            "the business scope needs an engine from db.create_engine, which refuses "
-            "a database login that can bypass Row-Level Security"
+            "the business scope needs an engine from db.create_engine(settings, "
+            'login="worker"), which refuses a database login that can bypass '
+            "Row-Level Security or become the API's role (an engine on the API login "
+            "cannot run a job)"
         )
     _install_guards(engine)
     factory: db.SessionFactory = async_sessionmaker(

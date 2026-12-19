@@ -21,12 +21,14 @@ SECRET = "sentinel-app-secret-4471"
 TOKEN = "sentinel-verify-token-9120"
 KEY = "sentinel-credentials-key-3306"
 API_KEY = "sentinel-model-key-8815"
+WORKER_URL = "postgresql://sentinel-worker:sentinel-pw-2207@127.0.0.1:1/postgres"
 
 GOOD = {
     "WHATSAPP_APP_SECRET": SECRET,
     "WHATSAPP_VERIFY_TOKEN": TOKEN,
     "CONNECTION_CREDENTIALS_KEY": KEY,
     "ANTHROPIC_API_KEY": API_KEY,
+    "WORKER_DATABASE_URL": WORKER_URL,
 }
 
 
@@ -77,6 +79,23 @@ def test_the_local_test_values_are_refused(name: str, test_value: str) -> None:
     assert test_value not in found[0].replace(f"{name} is the local test value", "")
 
 
+def test_a_missing_worker_login_is_named_for_start_live(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """T043: the worker and the listener refuse to start without `WORKER_DATABASE_URL`,
+    so `make start-live` says so first, by name and never with a value."""
+    env = tmp_path / ".env"
+    env.write_text(
+        "\n".join(f"{k}={v}" for k, v in GOOD.items() if k != "WORKER_DATABASE_URL")
+    )
+    for name in GOOD:
+        monkeypatch.delenv(name, raising=False)
+    assert live.check(env) == 1
+    seen = capsys.readouterr()
+    assert "WORKER_DATABASE_URL is missing in .env" in seen.err
+    assert "make up" in seen.err and "Nothing was started" in seen.err
+
+
 def test_the_test_values_are_the_ones_make_start_uses() -> None:
     script = (REPO / "scripts" / "start.sh").read_text()
     for value in live.TEST_VALUES.values():
@@ -112,12 +131,12 @@ def test_check_prints_names_and_never_a_value(
     text = seen.out + seen.err
     assert "WHATSAPP_SIM is on" in text and "WHATSAPP_GRAPH_FAKE is on" in text
     assert "Nothing was started" in text
-    for secret in (SECRET, TOKEN, KEY, API_KEY):
+    for secret in (SECRET, TOKEN, KEY, API_KEY, WORKER_URL, "sentinel-pw-2207"):
         assert secret not in text
     env.write_text("\n".join(f"{k}={v}" for k, v in GOOD.items()))
     assert live.check(env) == 0
     again = capsys.readouterr()
-    for secret in (SECRET, TOKEN, KEY, API_KEY):
+    for secret in (SECRET, TOKEN, KEY, API_KEY, WORKER_URL, "sentinel-pw-2207"):
         assert secret not in again.out + again.err
 
 
@@ -171,7 +190,7 @@ def test_start_live_refuses_each_bad_start_before_it_starts_anything(
     assert named in text and "Nothing was started" in text
     # It stopped at the check: no stack, no server, and no value printed.
     assert "stack" not in text.lower().replace("nothing was started", "")
-    for secret in (SECRET, TOKEN, KEY, API_KEY):
+    for secret in (SECRET, TOKEN, KEY, API_KEY, WORKER_URL, "sentinel-pw-2207"):
         assert secret not in text
 
 

@@ -41,10 +41,16 @@ from aibos_api.core.jobs.business import apply_job_business, business_scope
 from aibos_api.core.settings import load_settings
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.tools import contact_bookings
-from pydantic import SecretStr
 from sqlalchemy import text
 
-from tests.integration.test_businesses import AuthUsers, Seed, Target, seed, state
+from tests.integration.test_businesses import (
+    AuthUsers,
+    Seed,
+    Target,
+    seed,
+    state,
+    worker_settings,
+)
 from tests.support.booking_sql import booking_sql
 from tests.support.migration_window import (
     T324_ABSENT,
@@ -564,19 +570,8 @@ async def test_the_scope_itself_shows_a_job_exactly_its_own_business_row(
     other, though both rows are there."""
     user_a, user_b = auth_users
     business_a, business_b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
-    base = load_settings()
-    password = (
-        job_principal.password
-        if job_principal.password is not None
-        else base.engine_url.password
-    )
-    url = base.engine_url.set(
-        database=target.database, username=job_principal.login, password=password
-    )
-    settings = base.model_copy(
-        update={"database_url": SecretStr(url.render_as_string(hide_password=False))}
-    )
-    engine = create_engine(settings)
+    settings = worker_settings(load_settings(), target.database, job_principal)
+    engine = create_engine(settings, login="worker")
     try:
         scope = business_scope(engine, job_role=job_principal.role)
         for business in (business_a, business_b):

@@ -123,6 +123,19 @@ async def engine(settings: Settings) -> AsyncIterator[AsyncEngine]:
         await created.dispose()
 
 
+@pytest.fixture
+async def scope_engine(settings: Settings) -> AsyncIterator[AsyncEngine]:
+    """An engine on `settings`' worker login with the worker guard (T043): what a job
+    scope runs on. `engine` carries the API's guard, for the enqueue side. A module
+    whose throwaway login plays both (the queue tests) sets `worker_database_url` in
+    its own `settings`."""
+    created = create_engine(settings, login="worker")
+    try:
+        yield created
+    finally:
+        await created.dispose()
+
+
 class FreezableProxy:
     """A TCP proxy in front of the real Postgres that can stall or close connections.
 

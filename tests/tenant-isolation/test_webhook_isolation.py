@@ -85,7 +85,7 @@ async def engine(
     throwaway: Target, built: tuple[str, JobPrincipal], settings: Settings
 ) -> AsyncIterator[AsyncEngine]:
     """An engine on the worker login (T043): a job scope cannot open on the API's."""
-    made = create_engine(worker_settings(settings, built[0], built[1]))
+    made = create_engine(worker_settings(settings, built[0], built[1]), login="worker")
     try:
         yield made
     finally:

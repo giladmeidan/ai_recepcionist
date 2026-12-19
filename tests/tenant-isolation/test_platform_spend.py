@@ -61,7 +61,8 @@ def world(throwaway: Target, auth_users: AuthUsers) -> World:
 
 @pytest.fixture
 async def api_session(throwaway: Target) -> AsyncIterator[AsyncSession]:
-    """A session on the API's own login, no role switch: how the port calls it."""
+    """A session on the API's own login, no role switch: how the API's port calls it
+    (`platform_llm_spend` is executable by the worker's login too, T043)."""
     engine = create_engine(throwaway.settings)
     try:
         async with AsyncSession(engine) as session:

@@ -57,6 +57,7 @@ from tests.integration.test_whatsapp_turn import (  # noqa: F401
     USER_ID,
     VERIFIED_PHONE,
     Chat,
+    api_engine,
     booking,
     chat,
     engine,
@@ -159,7 +160,14 @@ def twin(
     built: tuple[str, JobPrincipal],
 ) -> Chat:
     """A second business with the same salon, to run the same turn on with `off`."""
-    return Chat(chat.target, auth_users, chat.engine, built[1].role, account="acc-2")
+    return Chat(
+        chat.target,
+        auth_users,
+        chat.engine,
+        built[1].role,
+        account="acc-2",
+        api_engine=chat.api_engine,
+    )
 
 
 @pytest.fixture
@@ -464,7 +472,7 @@ async def test_a_playground_a_simulation_and_a_customers_chat_are_told_apart(
     (snapshot,) = chat.table(
         f"select id from public.snapshots where business_id = '{chat.business}'"
     )
-    sessions = create_session_factory(chat.engine)
+    sessions = create_session_factory(chat.api_engine)
     async with user_session_scope(sessions, UserContext(user_id=chat.user)) as member:
         playground = (
             await start_conversation(member, chat.business, channel="playground")
