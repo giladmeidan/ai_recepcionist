@@ -547,7 +547,13 @@ _REQUEST = re.compile(
 # What she says of a number she already has ("אשתמש במספר שממנו את כותבת") asks nothing.
 _HAS_IT = re.compile(
     rf"(?<![{_HE}])(?:שממנו|שכבר|שאצלי|הרשום|שנשמר)(?![{_HE}])"
+    rf"|(?<![{_HE}])שאת(?:ה|ם|ן)?\s+כותב(?:ת|ים|ות)?\s+ממנו(?![{_HE}])"
     r"|\b(?:already|writing from|you(?:'re| are) using)\b",
+    re.IGNORECASE,
+)
+# ... unless she also offers a different one to write: that asks for a number.
+_ANOTHER_NUMBER = re.compile(
+    rf"(?<![{_HE}])(?:אחר|אחרת|אחרים)(?![{_HE}])|\b(?:another|other|different)\b",
     re.IGNORECASE,
 )
 _ASK_SENTENCE = re.compile(r"[^.!?\n]+[.!?]*")
@@ -558,7 +564,9 @@ def asks_for_phone(value: str) -> bool:
     for sentence in _ASK_SENTENCE.findall(value):
         if len(re.sub(r"\D", "", sentence)) >= 5:
             continue
-        if not _PHONE_WORD.search(sentence) or _HAS_IT.search(sentence):
+        if not _PHONE_WORD.search(sentence):
+            continue
+        if _HAS_IT.search(sentence) and not _ANOTHER_NUMBER.search(sentence):
             continue
         if "?" in sentence or _REQUEST.search(sentence):
             return True

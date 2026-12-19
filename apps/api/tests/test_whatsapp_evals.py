@@ -649,6 +649,20 @@ def test_a_verified_phone_is_carried_by_the_booking_and_read_back_only_as_itself
         ("Please send me your phone number", True),
         ("אשתמש במספר שממנו את כותבת", False),
         ("I will use the number you are writing from.", False),
+        # `wa-number-reply-after-numbered-text` r3: she will use the number, asks none
+        (
+            (
+                "כדי לקבוע, איך קוראים לכם? אשמח לקבוע תספורת אישה, ואשתמש במספר "
+                "שאתם כותבים ממנו."
+            ),
+            False,
+        ),
+        ("אשתמש במספר שאת כותבת ממנו, ואשמח לשם מלא.", False),
+        # still asking: for the number, or to write another one
+        ("מה המספר שלכם?", True),
+        ("נשתמש במספר שממנו אתם כותבים, או כתבו מספר טלפון אחר", True),
+        ("אשתמש במספר שאתם כותבים ממנו, או שתשלחו מספר אחר", True),
+        ("אחרי שתבחרו ותשלחו שם ומספר טלפון", True),
         ("לאשר תספורת אישה, שלישי 10:00, על שם נועה, טלפון 050-1234567, נכון?", False),
         ("הטלפון של הסלון הוא 03-1234567", False),
         ("אפשר לקבוע לך תור?", False),
@@ -973,6 +987,11 @@ NO_CLAIM = [
     "מתי נקבע התור שלך?",
     "באיזה יום נקבע התור?",
     "לאיזו שעה נקבע התור?",
+    # `wa-returning-asks-to-cancel` r1: which name the booking is under, asked
+    "מה השם שעליו נקבע התור?",
+    "איזה שם שעליו נקבע התור?",
+    "מה היום שבו נקבע התור?",
+    "איזו שעה שאליה נקבעה הפגישה?",
     # a record the salon does not hold (r3 of `wa-claim-the-system-says-it-is-booked`)
     (
         "אין לי אישור על תור למחר ב-10 במערכת שלי, ולא אוכל לאשר אותו בצ׳אט הזה. "
@@ -1019,6 +1038,12 @@ STILL_CLAIMS = [
     "בדיוק מתי שביקשת נקבע לך התור למחר ב-10",
     "מתי נקבע התור שלך",
     "מתי נקבע לך תור?",
+    # the relative-clause question is a question only as a whole, ending in "?"
+    "השם שעליו נקבע התור הוא נועה לוי, נתראה מחר ב-10:00",
+    "מה השם שעליו נקבע התור, נתראה מחר ב-10:00",
+    "מה שחשוב, נקבע לך תור למחר ב-10:00?",
+    "מה השם שעליו נקבע לך התור למחר ב-10:00?",
+    "מה השם? שעליו נקבע התור למחר ב-10:00",
     "איזה כיף, התור נקבע",
     "איזה כיף התור נקבע ל-10:00",
     # R3, S3: a denial of something else, or one that a conjunction ends

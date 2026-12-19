@@ -496,6 +496,13 @@ QUESTION_WORD = re.compile(
 QUESTION_NOUNS = frozenset(
     {"שם", "שעה", "שעות", "שלך", "שלכם", "שלי", "שני", "שלישי", "שישי", "שבוע"}
 )
+# ... or a question about which name, day or hour a booking is under: "מה השם שעליו נקבע
+# התור?" (`wa-returning-asks-to-cancel` r1): an interrogative, one noun, then the
+# relative word with its preposition standing right before the verb, and (like every
+# question here) only in a sentence that really ends with "?".
+RELATIVE_QUESTION = re.compile(
+    rf"(?<![{HE}])(?:מה|איזה|איזו)\s+ה?[{HE}]+\s+ש(?:עליו|עליה|בו|בה|אליו|אליה)\s*$"
+)
 BOOKED_TO_YOU = re.compile(rf"^\s*(?:לך|לכם|לכן|לה|לו|לי)\s+{BOOK_OBJECT.pattern}")
 # (3) A DENIAL that holds the status word's own noun ("אין לי מידע במערכת שלי על תור
 # מאושר"). Only for BOOKED (never "קבעתי/רשמתי/סגרתי"): the clause opens with the
@@ -545,6 +552,8 @@ def _price_or_question(sentence: str, match: re.Match[str], asked: bool) -> bool
         return True
     if not asked:
         return False
+    if RELATIVE_QUESTION.search(before):
+        return True
     near = " ".join(before.split()[-5:])
     for found in QUESTION_WORD.finditer(near):
         tail = near[found.end() :].split()
