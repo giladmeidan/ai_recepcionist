@@ -818,6 +818,11 @@ def test_a_message_that_is_not_a_yes_is_answered_before_a_missing_part() -> None
     assert code_of("ב-10:00?", "לא, רגע") == "not_a_yes"
 
 
+def test_a_tap_on_an_older_reply_is_never_the_yes_to_this_read_back() -> None:
+    assert code_of(FULL, "כן", stale_tap=True) == "not_a_yes"
+    assert code_of(FULL, "כן", stale_tap=False) is None
+
+
 def test_a_yes_to_an_incomplete_read_back_lists_exactly_what_was_left_out() -> None:
     refusal = ask(FULL.replace("על שם דנה, ", "").replace("050-123-4567", ""), "כן")
     assert refusal is not None and refusal.code == "read_back_incomplete"

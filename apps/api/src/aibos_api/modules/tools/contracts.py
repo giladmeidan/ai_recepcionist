@@ -299,6 +299,9 @@ class ToolContext:
     # unanswered, and the guard reads them with the yes so that an earlier "לא, ביום
     # רביעי" is not lost under a later "כן". Empty when there are none.
     unanswered_texts: tuple[str, ...] = ()
+    # T330 (review S3): the current message holds a tap on a choice of an OLDER reply of
+    # hers than `previous_reply`. Its "כן" answered that one, so it is no yes to this.
+    stale_tap: bool = False
     # T315: where the chat is (`playground`, `simulation`, `whatsapp`), for the few
     # results that say something only some channels need.
     channel: str | None = None

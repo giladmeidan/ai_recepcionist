@@ -1066,23 +1066,27 @@ def require_read_back(
         if document is None
         else [s.name for s in document.services if s.id != service.id]
     )
-    if not said_yes(
-        texts[-1] if texts else "",
-        start,
-        today,
-        service_name=service.name,
-        name=given.name,
-        other_services=others,
-    ) or not all(
-        keeps_booking(
-            earlier,
+    if (
+        context.stale_tap
+        or not said_yes(
+            texts[-1] if texts else "",
             start,
             today,
             service_name=service.name,
             name=given.name,
             other_services=others,
         )
-        for earlier in context.unanswered_texts
+        or not all(
+            keeps_booking(
+                earlier,
+                start,
+                today,
+                service_name=service.name,
+                name=given.name,
+                other_services=others,
+            )
+            for earlier in context.unanswered_texts
+        )
     ):
         raise ToolRefusal("not_a_yes")
     missing = missing_parts(
