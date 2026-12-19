@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from aibos_api.modules.receptionist import loop, texts
 from aibos_api.modules.receptionist.prompt import (
+    EARLIER_HEAD,
     PROMPT_VERSION,
     RULES,
     build_prompt,
@@ -138,8 +139,12 @@ def test_no_line_of_the_rules_is_said_twice_and_the_text_is_short() -> None:
     # (T313, the owner's yes of 2026-12-17) adds two lines for faults the evals found;
     # round 2 of the same task (review fixes, the orchestrator's call) words three again
     # (the handoff clause, "נקבע" as a future, a name and "בהקדם" after a handoff).
+    # v10 (T330, the owner's yes of 2026-12-18/19) changes three sentences and adds
+    # four (a yes books at once, the lead line, Hebrew in Hebrew letters), and the
+    # cap goes to 12,000 (the orchestrator's approval, Q6/Q7): if a later change does
+    # not fit, cut words, do not raise it again without the owner.
     # Every sentence is a decision a test below pins: do not grow it.
-    assert len(RULES) < 11_300
+    assert len(RULES) < 12_000
 
 
 # --- the decisions ------------------------------------------------------------------
@@ -286,9 +291,10 @@ def test_v2_notes_have_no_customer_as_subject_and_a_callback_is_a_message() -> N
     )
     for text in notes:
         assert "noun phrase" in text and "no customer as its subject" in text
-    # v8 (T324) added a per-turn block only; v9 (T313) added two lines of rules, below
-    # (`test_receptionist_booking_prompt.py` pins the whole text).
-    assert PROMPT_VERSION == "receptionist-v9"
+    # v8 (T324) added a per-turn block only; v9 (T313) added two lines of rules, below;
+    # v10 (T330) is pinned in `test_v10_...` (`test_receptionist_booking_prompt.py` pins
+    # the whole text).
+    assert PROMPT_VERSION == "receptionist-v10"
 
 
 def test_v9_booking_words_wait_for_the_tool_and_she_promises_what_a_tool_does() -> None:
@@ -320,6 +326,30 @@ def test_v9_booking_words_wait_for_the_tool_and_she_promises_what_a_tool_does() 
     assert "you cannot put anyone on a waiting list" in rule10
     assert "the salon keeps no" not in rule10 and '"אם יתפנה תור"' in rule10
     assert "made from this number" in rule10 and "<earlier_bookings>" in rule10
+
+
+def test_v10_a_clear_yes_books_at_once_and_the_rest_of_the_text_follows() -> None:
+    """T330 (Q3, Q4, Q6, Q7), in the text the model is sent: a time she has not read
+    back is looked up again, but the yes to a full read-back is `create_booking` and
+    nothing else (it checks the calendar itself); an error's hint is followed; a lead
+    is answered in the owner's words; Hebrew is written in Hebrew letters; and a
+    returning customer is asked about an additional booking once."""
+    sent = (
+        build_prompt(salon(), [], "x", now=datetime(2027, 3, 1, 8, 5, tzinfo=UTC))
+        .system[0]
+        .text.replace("\n", " ")
+    )
+    assert PROMPT_VERSION == "receptionist-v10"
+    assert "a time you have not read back yet, call check_availability again" in sent
+    assert "create_booking is your whole answer at this step" in sent
+    assert "no check_availability first" in sent and "says slot_taken" in sent
+    assert "no second question" in sent and "is that same yes" in sent
+    assert "follow its hint, and if it leaves no way on, say plainly" in sent
+    assert 'for example "שמרתי את הפרטים, וצוות המספרה יחזור אליכם."' in sent
+    rule9 = sent[sent.index("9. Language") : sent.index("10. Promise")]
+    assert "never a Latin or Cyrillic letter inside a Hebrew word" in rule9
+    assert "exactly as <salon_data> or the customer wrote it" in rule9
+    assert "unless you already did this in the chat" in EARLIER_HEAD
 
 
 def test_v9_a_handoff_needs_no_name_or_phone_and_is_called_at_once() -> None:
