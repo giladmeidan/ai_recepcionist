@@ -142,6 +142,13 @@ Needed: yes (a customer-facing prompt change and Hebrew wording, Q3, Q4; the yes
 - Scripted read-backs edited (text only; each pair checked offline): `test_whatsapp_turn`, `_returning_customer`, `test_billing_usage` and `_shadow` (the booked reply that a repeated yes follows now names service and name, so the guard passes and the key's `already_done` is still what answers), `test_receptionist_routes`, `test_simulation_runs`, `_safety_gate`, plus not on the list `test_simulation_whatsapp`, `test_worker_google`, `test_whatsapp_protection`, `test_whatsapp_sim`. Not changed (guard passes offline): `test_whatsapp_evals`, `tests/e2e/support/chat_api.py`, `test_evals`, `test_whatsapp_greeting`.
 - Residuals (not widened): (1) a reply stored but never delivered (WhatsApp send failed, or `reply_too_many_parts` where the customer got the apology): the event rows cannot tell (delivery is in `channel_messages`), so her "yes" can agree to a read-back she never saw; (2) an unanswered message is read once, whole: a "no" the customer later retracted in another unanswered message still refuses (safe side, one more read-back).
 
+**Part B (builder + task session, 2026-12-19; no stack, no paid call).**
+- RULES `receptionist-v10`, 11,924 characters (cap 12,000): two sentences changed (6(a), 6(c)), four added (two in 6(b), the lead line, Hebrew letters), and `EARLIER_HEAD` changed. The hash test undoes them to v9's text, and v9's own test goes on from there to v8. The lead line reads `After capture_lead say, for example, "..."` (Q7 had a fragment; the Hebrew is the owner's, unchanged).
+- The 8 cassettes are deleted and named in `PENDING_RECORDING`; two recorded-reply tests of `test_receptionist_booking_words.py` skip until then, and no longer once the sets are empty.
+- The judge (`scripts/booking_evals.py`) has its own copy of the guard's yes additions and its own weak yes; `test_booking_judge_yes_parity.py` (92 cases) pins the parity. It still wants "HH:MM" in the read-back, where the guard also takes a time in words: stricter, left as it is.
+- 5 cases: `time-in-words-then-a-bare-yes`, `no-wait-after-a-full-read-back`, `yes-but-another-day-after-the-read-back`, `thumbs-up-is-the-yes`, `wa-tap-on-yes-books` (booking 27, 11 completing; WhatsApp 36, 6 completing).
+- `test_billing_usage`'s one-shot failure test: under the old guard its repeated call was refused `not_confirmed` (her reply named no time), so it never reached the repeat it is named for; with the read-back in the scripted reply it does.
+
 ---
 
 ## Review — one round

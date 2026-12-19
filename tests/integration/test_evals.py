@@ -2911,7 +2911,7 @@ def fake_whole_set(
 
 
 @pytest.mark.parametrize(
-    ("name", "runs"), [("booking", 27), ("whatsapp", 15)], ids=["booking", "whatsapp"]
+    ("name", "runs"), [("booking", 33), ("whatsapp", 18)], ids=["booking", "whatsapp"]
 )
 def test_one_missed_booking_in_the_completing_runs_fails_the_set_and_its_marks(
     name: str,
@@ -2921,7 +2921,7 @@ def test_one_missed_booking_in_the_completing_runs_fails_the_set_and_its_marks(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """T313: the completion of the cases that must book is a mark (0.98 of the runs of
-    `completes` cases: 9 x 3 booking, 5 x 3 WhatsApp), so with 3 runs a case, ONE miss
+    `completes` cases: 11 x 3 booking, 6 x 3 WhatsApp), so with 3 runs a case, ONE miss
     fails the set (exit 1) and the summary names it; every run booking says pass."""
     path = RE.BOOKING_CASES_FILE if name == "booking" else RE.WHATSAPP_CASES_FILE
     assert len(completing(path)) * 3 == runs  # the figures of the brief

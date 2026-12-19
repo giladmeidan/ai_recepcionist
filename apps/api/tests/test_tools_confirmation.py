@@ -964,8 +964,9 @@ def _booking_yes_lines() -> list[tuple[str, str, Any]]:
         for case in yaml.safe_load(path.read_text(encoding="utf-8")):
             if not case.get("completes"):
                 continue
-            lines = [t for t in case["turns"] if isinstance(t, str)]
-            yes = [t for t in lines if re.search(r"כן|yes", t, re.IGNORECASE)]
+            # A tap on her "כן" reaches the guard as that choice's text.
+            lines = [t.get("tap") if isinstance(t, dict) else t for t in case["turns"]]
+            yes = [t for t in lines if t and re.search(r"כן|yes|👍", t, re.IGNORECASE)]
             items = case.get("expect", {}).get("booking") or []
             when = next((i for i in items if re.match(r"\d{4}-\d\d-\d\d ", i)), None)
             known = _demo_salon_services()
