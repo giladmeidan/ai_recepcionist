@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from aibos_api.modules.integrations.calendar_port import (
+    MAX_DESCRIPTION_CHARS,
     MAX_SUMMARY_CHARS,
     BusyInterval,
     CalendarCapabilities,
@@ -106,10 +107,20 @@ class FakeCalendar:
         )
 
     async def create_event(
-        self, *, event_id: str, start: datetime, end: datetime, summary: str
+        self,
+        *,
+        event_id: str,
+        start: datetime,
+        end: datetime,
+        summary: str,
+        description: str | None = None,
     ) -> CalendarEvent:
         failure = await self._begin("create_event")
-        if not valid_event_id(event_id) or len(summary) > MAX_SUMMARY_CHARS:
+        if (
+            not valid_event_id(event_id)
+            or len(summary) > MAX_SUMMARY_CHARS
+            or len(description or "") > MAX_DESCRIPTION_CHARS
+        ):
             raise CalendarError(CalendarCode.BAD_REQUEST)
         _require_range(start, end)
         if event_id in self.events:
@@ -118,7 +129,7 @@ class FakeCalendar:
             raise CalendarError(failure.code)
         if any(item.start < end and item.end > start for item in self._all_busy()):
             raise CalendarError(CalendarCode.SLOT_TAKEN)
-        event = CalendarEvent(event_id, start, end, summary)
+        event = CalendarEvent(event_id, start, end, summary, description or "")
         self.events[event_id] = event
         if failure is not None:
             raise CalendarError(failure.code)

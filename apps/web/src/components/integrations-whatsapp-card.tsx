@@ -221,12 +221,16 @@ export function WhatsappCard({
   return (
     <Card className="flex flex-col gap-4" data-whatsapp-state={state}>
       <div className="flex items-start gap-3">
-        <span
+        {/* The brand's own file, unchanged and undecorated (docs/references/connector-logos.md): a plain image, as in google-button.tsx. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/whatsapp-glyph.svg"
+          alt=""
+          width={32}
+          height={32}
           aria-hidden="true"
-          className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-muted text-sm font-semibold text-foreground"
-        >
-          {t("mark")}
-        </span>
+          className="shrink-0"
+        />
         <div className="flex min-w-0 flex-1 flex-col">
           <h2 ref={heading} tabIndex={-1} className="text-h3 text-foreground">
             {t("name")}
@@ -447,7 +451,19 @@ export function WhatsappLoadError() {
   const t = useTranslations("Integrations.whatsapp");
   return (
     <Card className="flex flex-col gap-2" data-whatsapp-state="error">
-      <h2 className="text-h3 text-foreground">{t("name")}</h2>
+      <div className="flex items-center gap-3">
+        {/* The brand's own file, unchanged and undecorated (docs/references/connector-logos.md): a plain image, as in google-button.tsx. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/whatsapp-glyph.svg"
+          alt=""
+          width={32}
+          height={32}
+          aria-hidden="true"
+          className="shrink-0"
+        />
+        <h2 className="text-h3 text-foreground">{t("name")}</h2>
+      </div>
       <Alert tone="warning" title={t("loadError.title")}>
         <p>{t("loadError.text")}</p>
       </Alert>

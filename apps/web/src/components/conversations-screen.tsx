@@ -3,9 +3,18 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { Alert, Badge, Button, cn, Dialog, EmptyState, InfoIcon, StrokeIcon } from "@aibos/ui";
+import {
+  Alert,
+  Badge,
+  Button,
+  ChatIcon,
+  cn,
+  Dialog,
+  EmptyState,
+  InfoIcon,
+  StrokeIcon,
+} from "@aibos/ui";
 import type { InboxDetail, InboxFilter, InboxPage } from "../api/conversations";
-import { CHAT_PARAM } from "../conversations/params";
 import { controlsOf, headerControl, lastActivity, timeline } from "../conversations/view";
 import { stillOnItsWay, watchDelivery } from "../conversations/watch";
 import { revealOnPhone } from "../simulation/reveal";
@@ -35,8 +44,6 @@ export type ConversationsScreenProps = {
   manage: boolean;
   page: InboxPage;
   query: { filter: InboxFilter; cursor: string | null };
-  // True when the address names the chat (a choice, and not the first row by default).
-  explicit: boolean;
   chosen: string | null;
   detail: InboxDetail | null;
   detailProblem: "gone" | "error" | null;
@@ -281,38 +288,33 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
     };
   }, [waiting, router]);
 
-  // The chat opened by default (the first row) is written into the address, so it stays the one on the screen when the list
-  // moves under it: giving a paused chat back takes it out of the top of the list, and the owner must still see that chat
-  // say "returned", not another one. Through the router, as the calendar card does (a `history.replaceState` alone is undone
-  // by the next refresh); no new history entry.
-  useEffect(() => {
-    if (props.explicit || chosen === null) return;
-    const url = new URL(window.location.href);
-    url.searchParams.set(CHAT_PARAM, chosen);
-    router.replace(`${url.pathname}${url.search}`, { scroll: false });
-  }, [props.explicit, chosen, router]);
-
   // Choosing a row on a phone brings its chat into view (the chat is under the whole list there), as the simulation does.
   const panelRef = useRef<HTMLElement>(null);
   const was = useRef(chosen);
   useEffect(() => {
     if (was.current === chosen) return;
     was.current = chosen;
-    if (props.explicit && chosen !== null) {
+    if (chosen !== null) {
       revealOnPhone(
         panelRef.current,
         (media) => window.matchMedia(media),
         window.matchMedia("(prefers-reduced-motion: reduce)").matches,
       );
     }
-  }, [chosen, props.explicit]);
+  }, [chosen]);
 
+  // T327: no chat opens by itself. Until one is chosen the details panel is not drawn and the chat's place is no card, only
+  // a soft line on the page's own background (on a phone, where the chat is under the list, nothing at all).
+  const open = detail !== null;
   return (
     <main className="flex flex-col gap-3">
       {!manage && <p className="text-sm text-muted-foreground">{t("viewerOnly")}</p>}
       <div
         data-workspace
-        className="grid gap-4 lg:h-[calc(100dvh-4rem)] lg:min-h-[36rem] lg:grid-cols-[minmax(16rem,20rem)_minmax(0,1fr)] min-[85rem]:grid-cols-[minmax(16rem,20rem)_minmax(16rem,18rem)_minmax(0,1fr)]"
+        className={cn(
+          "grid gap-4 lg:h-[calc(100dvh-4rem)] lg:min-h-[36rem] lg:grid-cols-[minmax(16rem,20rem)_minmax(0,1fr)]",
+          open && "min-[85rem]:grid-cols-[minmax(16rem,20rem)_minmax(16rem,18rem)_minmax(0,1fr)]",
+        )}
       >
         <ConversationList
           businessId={businessId}
@@ -321,12 +323,12 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
           chosen={chosen}
           timeZone={timeZone}
         />
-        <section
-          aria-labelledby="conversation-details"
-          data-panel="details"
-          className={cn(PANEL, "hidden p-4 min-[85rem]:flex min-[85rem]:overflow-y-auto")}
-        >
-          {detail !== null ? (
+        {open && (
+          <section
+            aria-labelledby="conversation-details"
+            data-panel="details"
+            className={cn(PANEL, "hidden p-4 min-[85rem]:flex min-[85rem]:overflow-y-auto")}
+          >
             <ConversationDetails
               businessId={businessId}
               detail={detail}
@@ -336,23 +338,22 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
               filter={query.filter}
               headingId="conversation-details"
             />
-          ) : (
-            <>
-              <h2 id="conversation-details" className="text-h3">
-                {t("details.title")}
-              </h2>
-              <p className="mt-3 text-sm text-muted-foreground">{t("details.none")}</p>
-            </>
-          )}
-        </section>
+          </section>
+        )}
         <section
           ref={panelRef}
           tabIndex={-1}
           aria-label={t("detail.label")}
           data-panel="chat"
-          className={cn(PANEL, "outline-offset-4")}
+          data-empty={open || detailProblem !== null ? undefined : "true"}
+          className={cn(
+            "outline-offset-4",
+            open || detailProblem !== null
+              ? PANEL
+              : "hidden min-w-0 flex-col items-center justify-center lg:flex",
+          )}
         >
-          {detail !== null ? (
+          {open ? (
             <Chat
               stalled={stalled && waiting}
               businessId={businessId}
@@ -369,7 +370,11 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
               </Alert>
             </div>
           ) : (
-            <EmptyState titleAs="p" title={t("detail.none")} />
+            <EmptyState
+              titleAs="p"
+              icon={<ChatIcon />}
+              title={t(page.rows.length > 0 ? "detail.choose" : "detail.none")}
+            />
           )}
         </section>
       </div>

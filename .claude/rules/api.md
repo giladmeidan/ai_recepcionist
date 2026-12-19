@@ -9,6 +9,11 @@ paths:
   proposals, sources, onboarding, snapshots, receptionist, tools, integrations, simulation,
   audit, llm, channels (T315: `MessagingPort`, its fake, the webhook; `receptionist` never imports it), billing (B1, ADR-038: money in whole minor units, never a float). A module exposes a service interface; other modules call that, never its
   tables or internals.
+- `make imports` checks imports, not SQL. Do not add a query on another module's table: call its service, or a named read
+  file such as `tools/inbox_reads.py`. The reads that exist are listed in `docs/architecture/overview.md`, section 3; they
+  are not a pattern to copy.
+- No branch on a business's category or vertical, and no vertical word in new product code or prompts: it comes from the
+  template (`docs/architecture/modular-business-os.md`, section 4). Prices, plans and limits live in `billing` only.
 - Every request runs with the caller's auth context set on the database transaction so RLS
   applies (ADR-003). No user request uses the service-role key or a superuser connection.
 - A route that serves a signed-in user takes `UserSessionDep` (identity) and declares `responses=AUTH_RESPONSES`. It never takes `SessionDep`, and `UserContext` is built only from a verified token. `apps/api/tests/test_user_routes.py` fails a route that breaks this.

@@ -29,7 +29,7 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 ## In flight
 
 - Pre-pilot lane (owner, 2026-12-17), all merged: T038 (#168, framing headers), T051 (#170, 413 over 256 KB, rate limits in
-  memory, 10 businesses an account), T321 (#169, block a contact). Apply `20261217140000_contact_blocks` locally first. T459's review fixes (32b81682) sit
+  memory, 10 businesses an account), T321 (#169, block a contact), T328 (#176, the customer's phone in the Google event). Apply `20261217140000_contact_blocks` locally first. T459's review fixes (32b81682) sit
   unmerged on `task/T459-billing-page-redesign`, no PR: ask the owner whether that session still owns it.
 - The local database has every migration on `main`, T318's included (applied in T318's merge window, 2026-12-17). A `make start`
   was running from the main checkout on an older `main`: pull `main` and restart it before trying T318 or T309.
@@ -47,7 +47,7 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 
 ## Waiting on the owner (the board's table is the list)
 
-- Criteria: T318 9–13 and T326 6 (your phone) and its Hebrew drafts; T309 20; T323 12; T320 19; T051 9; T321 19.
+- Criteria: T318 9–13, T326 6 and T328 10 (your phone) and its Hebrew drafts; T309 20; T323 12; T320 19; T051 9; T321 19.
 - T232's 360dialog fee and business question; GitGuardian false positives; the account page's raw time zone.
 - The WhatsApp token expires about 2027-02-09; the owner plans a no-expiry system-user token for later testing (runbook).
 

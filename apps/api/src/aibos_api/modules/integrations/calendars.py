@@ -94,11 +94,21 @@ class FollowingCalendar:
         return await self._calendar.free_busy(start, end)
 
     async def create_event(
-        self, *, event_id: str, start: datetime, end: datetime, summary: str
+        self,
+        *,
+        event_id: str,
+        start: datetime,
+        end: datetime,
+        summary: str,
+        description: str | None = None,
     ) -> CalendarEvent:
         await self._take_in()
         return await self._calendar.create_event(
-            event_id=event_id, start=start, end=end, summary=summary
+            event_id=event_id,
+            start=start,
+            end=end,
+            summary=summary,
+            description=description,
         )
 
     async def get_event(self, event_id: str) -> CalendarEvent | None:

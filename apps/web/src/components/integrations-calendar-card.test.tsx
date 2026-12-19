@@ -101,6 +101,23 @@ describe.each(["he", "en"] as const)("the Google Calendar card in %s", (locale) 
     }
   });
 
+  it("every state shows the official Calendar logo once, decorative, before the heading, with no placeholder", () => {
+    const states = [
+      draw({ google_calendar: CONNECTED }),
+      draw({ google_calendar: { ...CONNECTED, status: "needs_reconnect" as const } }),
+      draw(),
+      draw({ configured: false }),
+    ];
+    for (const out of states) {
+      const card = out.slice(out.indexOf("data-calendar-state"));
+      const logo =
+        '<img src="/google-calendar.png" alt="" width="32" height="32" aria-hidden="true"';
+      expect(card.split(logo)).toHaveLength(2);
+      expect(card.indexOf(logo)).toBeLessThan(card.indexOf("<h2"));
+      expect(card).not.toContain(">G<");
+    }
+  });
+
   it("connected: the address, the primary calendar, what she can and cannot do, the events line, the check", () => {
     const out = draw({ google_calendar: CONNECTED });
     expect(out).toContain('data-calendar-state="connected"');
