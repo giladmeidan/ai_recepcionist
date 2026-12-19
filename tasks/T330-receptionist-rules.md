@@ -161,6 +161,27 @@ Needed: yes (a customer-facing prompt change and Hebrew wording, Q3, Q4; the yes
 
 Verdict:
 
+### Security — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+
+Verdict (security):
+
+### QA — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+
+Verdict (QA):
+
+### AI behaviour — `eval-engineer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+
+Verdict (eval):
+
 ---
 
 ## Verification — written by `verifier` (full track only)
