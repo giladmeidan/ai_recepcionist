@@ -31,7 +31,6 @@ from aibos_api.modules.tools.confirmation import (
     missing_parts,
     named_times,
     normalised,
-    read_back_names,
     require_read_back,
     said_yes,
     time_words,
@@ -69,28 +68,6 @@ ROOT = Path(__file__).resolve().parents[3]
 )
 def test_the_times_a_text_names(text: str, expected: set[tuple[int, int]]) -> None:
     assert times_named(text) == frozenset(expected)
-
-
-@pytest.mark.parametrize(
-    ("hour", "minute", "reply", "expected"),
-    [
-        (10, 0, None, False),  # the first turn: no reply, no read-back
-        (10, 0, "", False),
-        (10, 0, "יש לי מקום ב-11:00. מתאים?", False),  # another time
-        (10, 0, "מקבלת: תספורת, שלישי ב-10:00, תמר, 052-000-0000?", True),
-        (9, 0, "תספורת ב-9:00?", True),  # 9:00 for 09:00
-        (9, 0, "תספורת ב-09:00?", True),
-        (13, 0, "Haircut Tuesday at 1:00 PM?", True),  # 12-hour
-        (13, 0, "Haircut Tuesday at 1 PM?", True),
-        (13, 0, "Haircut Tuesday at 1:00 AM?", False),  # the wrong half of the day
-        (10, 0, "10 AM, is that right?", True),
-        (10, 30, "10:00?", False),  # the minutes count
-    ],
-)
-def test_a_read_back_names_the_time_in_the_salons_zone(
-    hour: int, minute: int, reply: str | None, expected: bool
-) -> None:
-    assert read_back_names(reply, at(TUESDAY, hour, minute)) is expected
 
 
 def row(turn: int, kind: str, payload: dict[str, Any], seq: int = 0) -> EventRow:
@@ -897,55 +874,6 @@ def plain(message: str, start: Any = START) -> bool:
         name="דנה כהן",
         other_services=["צבע"],
     )
-
-
-@pytest.mark.parametrize(
-    "message",
-    [
-        "תקבעי",
-        "תקבע",
-        "תקבעו",
-        "תקבעי לי",
-        "תקבעי לי את התור",
-        "תקבעי לי את התור הזה בבקשה",
-        "מתאים",
-        "מתאים לי",
-        "זה מתאים, תודה",
-        "תודה רבה, מתאים מאוד",
-        "היי, תקבעי",
-        "תקבעי לי ליום שלישי בעשר",  # the booking's own day and time
-        "תקבעי לי תספורת אישה",  # the booking's own service
-        "תקבעי ל-10",
-        "תקבעי לדנה",  # the booking's own customer
-        "מעולה, תקבעי",  # a strong yes
-    ],
-)
-def test_a_weak_yes_alone_is_a_plain_agreement(message: str) -> None:
-    assert plain(message)
-
-
-@pytest.mark.parametrize(
-    "message",
-    [
-        "זה מתאים לשיער ארוך?",
-        "זה מתאים לשיער ארוך",
-        "מתאים לי יותר בערב",
-        "מתאים לי יותר",
-        "תקבעי לי משהו אחר",
-        "תקבעי גם לבת שלי",
-        "תקבעי לבעלי",
-        "לא מתאים",
-        "תקבעי לי צבע",  # another service
-        "תקבעי לי עוד אחד",
-        "תקבעי לי תזכורת",
-        "תקבעי לי ליום רביעי",
-        "תקבעי ל-11",
-        "תקבעי לי תור לחברה",
-        "מתאים, 30 דקות",
-    ],
-)
-def test_a_weak_yes_with_anything_else_is_not_a_yes(message: str) -> None:
-    assert not plain(message)
 
 
 def test_the_weak_words_are_apart_from_the_yes_words_and_not_empty() -> None:

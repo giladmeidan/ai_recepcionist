@@ -1,56 +1,43 @@
 """The confirmation guard of `create_booking` (T301, T330; ADR-030 decision 15).
 
-The prompt asks for a read-back and a yes before a booking (rule 6(b)), but the model
-proposes and code decides. Before any key, row or calendar call, `require_read_back`
-raises `ToolRefusal` unless BOTH hold:
-
-  1. her PREVIOUS reply (the last one before the customer's current message, text
-     parts only, never its choices) read the booking back: the service, the day, the
-     time, the name and, when the customer typed the phone, the phone;
-  2. the customer's CURRENT message is a yes to it.
-
-THE ORDER, fixed so a hint is never wrong about what happened:
-  `not_confirmed`        no previous reply, or it does not name the time (the old T301
-                         test, `read_back_names`). The customer's message cannot be a
-                         yes to a booking nobody read back.
+The model proposes and code decides. Before any key, row or calendar call,
+`require_read_back` raises `ToolRefusal` unless BOTH hold: her PREVIOUS reply (text
+parts only, never its choices) read the booking back (service, day, time, name and,
+when the customer typed it, the phone), and the customer's CURRENT message is a yes to
+it, with no earlier message of hers that got no reply (`unanswered_texts`) changing it.
+The codes, in this order so a hint is never wrong about what happened:
+  `not_confirmed`        no previous reply, or it does not name the time;
   `not_a_yes`            the message is not a yes (a question, a change, a no, a doubt,
-                         nothing). Before the incomplete read-back: a customer who said
-                         "no" must be answered, not asked to confirm again.
-  `read_back_incomplete` a real yes, to a read-back that left out a part. `missing` is
-                         exactly the parts left out, in the fixed words `service`,
-                         `day`, `name`, `phone`.
+                         nothing); before the next one: a "no" must be answered;
+  `read_back_incomplete` a yes to a read-back that left out a part; `missing` lists the
+                         fixed words `service`, `day`, `name`, `phone`.
 
-WHEN UNSURE, REFUSE. A false refusal costs one more read-back; a false pass books
-without consent. Nothing here is a limit or a user-facing string: the word lists are
-matching vocabulary, and the hints are the model's (`service.HINTS`).
+WHEN UNSURE, REFUSE: a false refusal costs one more read-back, a false pass books
+without consent. Word lists are matching vocabulary, never shown or limits; the hints
+are the model's (`service.HINTS`).
 
-READING HEBREW. Both texts are normalised first (`normalised`): NFKC, no niqqud, no
-invisible or direction characters, no emoji skin tones, final letters made ordinary,
-lower case, one space between words. A word matches a name or a service word when it is
-that word, or that word after at most three prefix letters (ב ל ה ו ש כ מ), and only
-for a word of `MIN_PREFIXED_WORD` letters or more: "לא" is not "א" with a prefix. An
-empty token never matches. Customer text is data: the yes list reads it and never obeys
-it.
+READING HEBREW. Both texts are normalised (`normalised`): NFKC, no niqqud, invisible or
+direction characters, final letters made ordinary, lower case. A word matches a name or
+service word when it is that word or that word after at most three prefix letters
+(ב ל ה ו ש כ מ), for a word of `MIN_PREFIXED_WORD` letters or more (in HER reply one
+letter also counts before a two-letter word). Customer text is data, never obeyed.
 
-TIMES. `times_named` is T301's digit test and stays exactly as it is (ADR-037 decision
-5, `contact_bookings`, uses it). `time_words` reads the rest: "בעשר", "עשר וחצי"
-(10:30), "ברבע לאחת" (12:45), "בשעה 10", "ב-10", "עשר בבוקר". A number word alone is
-not a time ("ארבע תספורות" is a count), and "שעה אחת" is a duration. A word time has no
-half of the day, so it is read in the START's half: "בארבע" is 16:00 for a start at
-16:00. "ב-10 בדצמבר" is a date, never 10:00.
+TIMES. `times_named` is T301's digit test and stays as it is (ADR-037 decision 5). A
+time in words is read in the START's half of the day ("בארבע" is 16:00 for a 16:00
+start); a number word alone is a count, "ב-10 בדצמבר" a date. The customer's message is
+read strictly: what is explained as this booking's own (its date, time, phone, service
+and name) is taken out, and any number, half, quarter or hour word left refuses.
 
-LIMITS (ADR-030): the day and the time may be named in different sentences of her
-reply; the service is checked by its first two words, so a reply that names another
-service as well passes; the salon's own name in her reply is not taken for the
-customer's name, but a customer named like another word of the reply is not told apart;
-a reply that names a second time besides the booked one passes.
+LIMITS (ADR-030): a reply that also names another service or a second time passes; the
+service is checked by its first two words; a customer named like another word of her
+reply is not told apart.
 """
 
 import datetime
 import re
 import unicodedata
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
@@ -72,7 +59,6 @@ __all__ = [
     "missing_parts",
     "named_times",
     "normalised",
-    "read_back_names",
     "require_read_back",
     "said_yes",
     "time_words",
@@ -102,28 +88,19 @@ def times_named(text: str) -> frozenset[tuple[int, int]]:
     return frozenset(found)
 
 
-def read_back_names(previous_reply: str | None, start_local: datetime.datetime) -> bool:
-    """Whether her previous reply names the start's time in digits (in the salon's
-    zone). No previous reply (the first turn of a chat) is never a read-back."""
-    if not previous_reply:
-        return False
-    return (start_local.hour, start_local.minute) in times_named(previous_reply)
-
-
 # --- normal form -------------------------------------------------------------------
 
 # Why 3: "ולתספורת" (and for the haircut) is the longest prefix chain a customer or a
 # read-back writes; more letters before a word is a different word.
 MAX_PREFIX_LETTERS = 3
 # Why 3: a one- or two-letter word with a prefix is another word ("לא" is no "א" with a
-# "ל"; "ללי" is rare enough that a name of two letters must be written as it is).
+# "ל"); in HER reply one letter before a two-letter name or service counts ("לטל").
 MIN_PREFIXED_WORD = 3
 _PREFIX_LETTERS = frozenset("ובלהשכמ")
 # Why 7: the subscriber part of an Israeli number. The country code, the leading 0 and
 # the dashes are written in many ways; the last seven digits are the number itself.
 PHONE_TAIL_DIGITS = 7
-# Why 7: a weekday alone ("ביום שלישי") is next week's as well from the 7th day on; the
-# read-back must then hold the date.
+# Why 7: from the 7th day on a weekday alone is next week's too: the date is needed.
 WEEKDAY_ALONE_DAYS = 7
 
 _FINALS = str.maketrans("ךםןףץ", "כמנפצ")
@@ -143,7 +120,6 @@ _GONE = dict.fromkeys(
         *range(0xE0000, 0xE0080),  # tag characters
     ]
 )
-_GONE.pop(0x05BE, None)  # the maqaf is a hyphen: it is mapped below
 _SAME = {
     0x05BE: "-",
     0x2010: "-",
@@ -163,6 +139,11 @@ _SAME = {
     **{0x06F0 + d: str(d) for d in range(10)},
 }
 _NORMAL = str.maketrans({**_GONE, **_SAME})
+
+
+def _w(text: str, sep: str | None = None) -> tuple[str, ...]:
+    """Words written in one string."""
+    return tuple(text.split(sep))
 
 
 def _fin(pattern: str) -> str:
@@ -222,23 +203,22 @@ def _has_word(words: Iterable[str], token: str, *, reply: bool = False) -> bool:
 # --- time words ---------------------------------------------------------------------
 
 _HOUR_WORDS = {
-    "אחת עשרה": 11,
-    "אחד עשר": 11,
-    "שתים עשרה": 12,
-    "שתיים עשרה": 12,
-    "שנים עשר": 12,
-    "שניים עשר": 12,
-    "אחת": 1,
-    "שתיים": 2,
-    "שתים": 2,
-    "שלוש": 3,
-    "ארבע": 4,
-    "חמש": 5,
-    "שש": 6,
-    "שבע": 7,
-    "שמונה": 8,
-    "תשע": 9,
-    "עשר": 10,
+    word: hour
+    for words, hour in (
+        ("אחת עשרה|אחד עשר", 11),
+        ("שתים עשרה|שתיים עשרה|שנים עשר|שניים עשר", 12),
+        ("אחת", 1),
+        ("שתיים|שתים", 2),
+        ("שלוש", 3),
+        ("ארבע", 4),
+        ("חמש", 5),
+        ("שש", 6),
+        ("שבע", 7),
+        ("שמונה", 8),
+        ("תשע", 9),
+        ("עשר", 10),
+    )
+    for word in _w(words, "|")
 }
 _MINUTE_WORDS = {
     "חצי": 30,
@@ -250,10 +230,10 @@ _MINUTE_WORDS = {
 }
 _TO_WORDS = {w: m for w, m in _MINUTE_WORDS.items() if w != "חצי"}
 _EN_HOURS = {
-    **{w: i for i, w in enumerate(("two", "three", "four", "five", "six"), 2)},
-    **{w: i for i, w in enumerate(("seven", "eight", "nine", "ten", "eleven"), 7)},
-    "twelve": 12,
-    "one": 1,
+    word: hour
+    for hour, word in enumerate(
+        _w("one two three four five six seven eight nine ten eleven twelve"), 1
+    )
 }
 
 
@@ -267,34 +247,31 @@ _HOUR = "(?P<h>" + _alternation(_HOUR_WORDS) + ")(?![א-ת])"
 _PART_OF_DAY = (
     "בבוקר|בצהריים|בצהרים|אחר הצהריים|אחרי הצהריים|בערב|בלילה|לפנות בוקר"
 ).replace(" ", r"\s+")
-_MONTHS = "ינואר|פברואר|מרץ|מרס|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר"
-_MONTHS_EN = (
-    "january|february|march|april|may|june|july|august|september|october|november|"
-    "december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec"
-)
 _MONTH_NUMBER = {
-    **{
-        name: number
-        for number, names in enumerate(
-            [
-                ("ינואר", "january", "jan"),
-                ("פברואר", "february", "feb"),
-                ("מרץ", "מרס", "march", "mar"),
-                ("אפריל", "april", "apr"),
-                ("מאי", "may"),
-                ("יוני", "june", "jun"),
-                ("יולי", "july", "jul"),
-                ("אוגוסט", "august", "aug"),
-                ("ספטמבר", "september", "sept", "sep"),
-                ("אוקטובר", "october", "oct"),
-                ("נובמבר", "november", "nov"),
-                ("דצמבר", "december", "dec"),
-            ],
-            start=1,
-        )
-        for name in names
-    },
+    name: number
+    for number, names in enumerate(
+        (
+            "ינואר january jan",
+            "פברואר february feb",
+            "מרץ מרס march mar",
+            "אפריל april apr",
+            "מאי may",
+            "יוני june jun",
+            "יולי july jul",
+            "אוגוסט august aug",
+            "ספטמבר september sept sep",
+            "אוקטובר october oct",
+            "נובמבר november nov",
+            "דצמבר december dec",
+        ),
+        1,
+    )
+    for name in _w(names)
 }
+_MONTHS = "|".join(n for n in _MONTH_NUMBER if not n.isascii())
+_MONTHS_EN = "|".join(
+    sorted((n for n in _MONTH_NUMBER if n.isascii()), key=len, reverse=True)
+)
 # "10 במרץ" is a month, not "מרץ" as a word in a count: the number 1 to 31 before it.
 _MONTH_TAIL = r"(?:[בל]-?)?(?:" + _MONTHS + "|" + _MONTHS_EN + r")(?![א-תa-z])"
 # What follows a bare number and says it is not an hour: a price, a duration, a count,
@@ -383,15 +360,9 @@ def _read_times(
         if n > 23 or _NOT_AN_HOUR.match(m.string, m.end("n")):
             return m[0]  # a price, a duration, a date: not an hour
         more = m.groupdict().get("m")
-        minute = 0 if more is None else _MINUTE_WORDS[_key(more)]
-        found.add((n, minute) if n == 0 or n > 12 else _clock(n, minute, hour))
-        return " "
-
-    def dotted(m: re.Match[str]) -> str:
-        n = int(m["n"])
-        if n > 23:
-            return m[0]
-        minute = int(m["mi"])
+        minute = int(m["mi"]) if "mi" in m.groupdict() else 0
+        if more is not None:
+            minute = _MINUTE_WORDS[_key(more)]
         found.add((n, minute) if n == 0 or n > 12 else _clock(n, minute, hour))
         return " "
 
@@ -406,7 +377,7 @@ def _read_times(
     for pattern in (_ATTACHED_HOUR, _SHAA_HOUR, _DAYPART_HOUR):
         rest = pattern.sub(plain, rest)
     if loose:
-        rest = _DOTTED.sub(dotted, rest)
+        rest = _DOTTED.sub(number, rest)
     for pattern in (_MARKED_NUMBER, _DAYPART_NUMBER):
         rest = pattern.sub(number, rest)
     if loose:
@@ -486,18 +457,14 @@ _MONTH_DAY = re.compile(
     r"(?<![א-תa-z])(?P<month>" + _MONTHS_EN + r")\.?\s+(?P<d>[0-9]{1,2})(?![0-9:])"
 )
 _WEEKDAYS = {
-    _fin("ראשון"): 6,
-    "שני": 0,
-    "שלישי": 1,
-    "רביעי": 2,
-    "חמישי": 3,
-    "שישי": 4,
-    "שבת": 5,
+    _fin(name): number
+    for number, name in enumerate(_w("שני שלישי רביעי חמישי שישי שבת ראשון"))
 }
 _HEBREW_WEEKDAY = re.compile(
     _fin(
-        r"(?<![א-ת])(?P<pre>[ובלמה]{0,2})"
-        r"(?P<name>ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)(?![א-ת])"
+        r"(?<![א-ת])(?P<pre>[ובלמה]{0,2})(?P<name>"
+        + "|".join(_WEEKDAYS)
+        + r")(?![א-ת])"
     )
 )
 _YOM_WINDOW = 12  # "ובליום " is the longest thing _AFTER_YOM looks for
@@ -506,23 +473,16 @@ _BEFORE_DATE = re.compile(r"\s*,?\s*[0-9]{1,2}[./][0-9]{1,2}(?![0-9:])")
 _LETTER_DAYS = {"א": 6, "ב": 0, "ג": 1, "ד": 2, "ה": 3, "ו": 4, "ש": 5}
 _LETTER_DAY = re.compile(_fin(r"(?<![א-ת])[ובלמ]{0,2}יום\s+(?P<l>[א-ו]|ש)'(?![א-ת])"))
 _ENGLISH_WEEKDAYS = {
-    "monday": 0,
-    "tuesday": 1,
-    "wednesday": 2,
-    "thursday": 3,
-    "friday": 4,
-    "saturday": 5,
-    "sunday": 6,
-    "mon": 0,
-    "tue": 1,
+    **{
+        d: i
+        for i, d in enumerate(
+            _w("monday tuesday wednesday thursday friday saturday sunday")
+        )
+    },
+    **{d: i for i, d in enumerate(_w("mon tue wed thu fri sat sun"))},
     "tues": 1,
-    "wed": 2,
-    "thu": 3,
     "thur": 3,
     "thurs": 3,
-    "fri": 4,
-    "sat": 5,
-    "sun": 6,
 }
 # A full name is a day; an abbreviation ("sat", "sun", "wed") only before a number.
 _ENGLISH_WEEKDAY = re.compile(
@@ -536,10 +496,7 @@ _RELATIVE = re.compile(
     )
 )
 _RELATIVE_OFFSET = {
-    _fin("היום"): 0,
-    "מחר": 1,
-    _fin("מחרתיים"): 2,
-    _fin("מחרתים"): 2,
+    **{_fin(w): n for w, n in (("היום", 0), ("מחר", 1), ("מחרתיים", 2), ("מחרתים", 2))},
     "today": 0,
     "tomorrow": 1,
     "the day after tomorrow": 2,
@@ -548,20 +505,18 @@ _RELATIVE_OFFSET = {
 type _Date = tuple[int, int, int | None]  # day, month, year or None
 
 
+@dataclass
 class _Days:
     """The days a text names: dates as written, weekdays, and relative days (offsets
     from today)."""
 
-    def __init__(self) -> None:
-        self.dates: set[_Date] = set()
-        self.weekdays: set[int] = set()
-        self.offsets: set[int] = set()
+    dates: set[_Date] = field(default_factory=set)
+    weekdays: set[int] = field(default_factory=set)
+    offsets: set[int] = field(default_factory=set)
 
 
 def _year(value: str | None) -> int | None:
-    if value is None:
-        return None
-    return int(value) + (2000 if len(value) == 2 else 0)
+    return None if value is None else int(value) + (2000 if len(value) == 2 else 0)
 
 
 # A greeting is no part of the day, no weekday and no wish for another time.
@@ -588,10 +543,10 @@ def days_in(text: str, *, strict: bool = False) -> _Days:
     for m in _ISO_DATE.finditer(norm):
         days.dates.add((int(m["d"]), int(m["m"]), int(m["y"])))
     rest = _ISO_DATE.sub(" ", norm)
-    for m in _DAY_MONTH.finditer(rest):
-        days.dates.add((int(m["d"]), _MONTH_NUMBER[m["month"]], _year(m["y"])))
-    for m in _MONTH_DAY.finditer(rest):
-        days.dates.add((int(m["d"]), _MONTH_NUMBER[m["month"]], None))
+    for pattern in (_DAY_MONTH, _MONTH_DAY):
+        for m in pattern.finditer(rest):
+            year = _year(m.groupdict().get("y"))
+            days.dates.add((int(m["d"]), _MONTH_NUMBER[m["month"]], year))
     rest = _DAY_MONTH.sub(" ", _MONTH_DAY.sub(" ", rest))
     for m in _DATE.finditer(rest):
         day, month = int(m["d"]), int(m["m"])
@@ -618,9 +573,7 @@ def _is_weekday(m: re.Match[str], text: str) -> bool:
         return True
     if "ל" in pre and name != "שני":
         return True
-    before = text[
-        max(0, m.start() - _YOM_WINDOW) : m.start()
-    ]  # words are single-spaced
+    before = text[max(0, m.start() - _YOM_WINDOW) : m.start()]
     return bool(_AFTER_YOM.search(before) or _BEFORE_DATE.match(text, m.end()))
 
 
@@ -652,47 +605,14 @@ def _names_other_day(days: _Days, start: datetime.date, today: datetime.date) ->
 
 # --- the yes ------------------------------------------------------------------------
 
-# What counts as a yes: the eval judge's `YES` (scripts/booking_evals.py) plus T330's
-# additions. The judge keeps its own copy, and a test pins that it takes every word
-# here.
+# What counts as a yes. The judge (scripts/booking_evals.py) keeps its own copy; a test
+# pins that it takes every word here and none more.
 YES_WORDS = (
-    "כן",
-    "בטח",
-    "אשר",
-    "אשרי",
-    "אשרו",
-    "מאשר",
-    "מאשרת",
-    "קבע",
-    "קבעי",
-    "קבעו",
-    "סגור",
-    "סבבה",
-    "יאללה",
-    "אוקיי",
-    "אוקי",
-    "yes",
-    "sure",
-    "confirm",
-    "ok",
-    "okay",
-    "go ahead",
-    # T330
-    "אישור",
-    "בסדר",
-    "מעולה",
-    "יופי",
+    *_w("כן בטח אשר אשרי אשרו מאשר מאשרת קבע קבעי קבעו סגור סבבה יאללה אוקיי אוקי"),
+    *_w("yes sure confirm ok okay אישור בסדר מעולה יופי"),
     # the owner's, 2026-12-19
-    "נכון",
-    "מושלם",
-    "מצוין",
-    "אחלה",
-    "בהחלט",
-    "לאשר",
-    "yeah",
-    "yep",
-    "perfect",
-    "correct",
+    *_w("נכון מושלם מצוין אחלה בהחלט לאשר yeah yep perfect correct"),
+    "go ahead",
     "book it",
 )
 YES_EMOJI = ("👍", "✅", "👌")
@@ -705,8 +625,8 @@ _YES = re.compile(
         + "|".join(YES_EMOJI)
     )
 )
-# A no, a doubt, a deferral, a change or a question: with any of these the message is
-# not a yes. Matching vocabulary, never shown.
+# A no, a doubt, a decline, a cancel, a deferral, a change or a question: with any of
+# these the message is not a yes. Matching vocabulary, never shown.
 _NOT_A_YES = re.compile(
     _fin(
         r"[?؟？]|(?<![א-ת])[וש]?(?:"
@@ -714,15 +634,15 @@ _NOT_A_YES = re.compile(
         r"לא|אל|בלי|ללא|רגע|שניה|שנייה|דקה|חכה|חכי|חכו|בעצם|אולי|עדיף|אבל|אך|יקר|נדבר|"
         r"נראה(?!\s+(?:לי|טוב|מצוין|מעולה|נהדר|יפה|בסדר|מושלם|אחלה))|"
         # a decline or a cancel
-        r"אין\s+(?:צורך|מצב)|עזבי|עזוב|עזבו|עוזב|עוזבת|עוזבים|נוותר|אוותר|מוותר|מוותרת|"
-        r"מוותרים|לוותר|תוותר|תוותרי|תוותרו|ויתרתי|התחרטתי|מתחרט|מתחרטת|תשכח|תשכחי|"
-        r"תשכחו|לשכוח|שכח|שכחי|תבטל|תבטלי|תבטלו|בטל|בטלי|ביטול|לבטל|מבטל|מבטלת|מבטלים|"
-        r"ביטלתי|עצור|עצרי|תעצור|תעצרי|הפסק|הפסיקי|תפסיק|תפסיקי|"
+        r"אין\s+(?:צורך|מצב)|עזו?ב[יו]?|עוזב(?:ת|ים)?|נוותר|אוותר|מוותר(?:ת|ים)?|לוותר|"
+        r"תוותר[יו]?|ויתרתי|התחרטתי|מתחרט(?:ת)?|תשכח[יו]?|לשכוח|שכח[יו]?|תבטל[יו]?|"
+        r"בטל[יו]?|ביטול|לבטל|מבטל(?:ת|ים)?|ביטלתי|עצור|עצרי|תעצר[יו]?|הפסק|הפסיקי|"
+        r"תפסיק[יו]?|"
         # a change
-        r"לשנות|שינוי|תשנה|תשני|תשנו|להחליף|החלפה|תחליף|תחליפי|במקום|אחר(?!\s+הצהריים)|"
-        r"אחרת|טעות|טעיתי|שגוי|תעביר|תעבירי|תעבירו|להעביר|העבר|העבירי|תזיז|תזיזי|הזז|"
-        r"הזיזי|לדחות|תדחי|תדחה|דחי|דחה|להקדים|תקדים|תקדימי|מאוחר|מוקדם|מוקדמת|"
-        r"יותר מאוחר|הבא|הבאה|קודם|לפני(?!\s+הצהריים)|אחרי(?!\s+הצהריים)|"
+        r"לשנות|שינוי|תשנ[היו]|להחליף|החלפה|תחליפ?י?|במקום|אחר(?!\s+הצהריים)|אחרת|"
+        r"טעות|טעיתי|שגוי|תעביר[יו]?|להעביר|העבר[יו]?|תזיז[י]?|הזז|הזיזי|לדחות|תדח[הי]|"
+        r"דח[הי]|להקדים|תקדים|תקדימי|מאוחר|מוקדם|מוקדמת|יותר מאוחר|הבאה?|קודם|"
+        r"לפני(?!\s+הצהריים)|אחרי(?!\s+הצהריים)|"
         # a deferral
         r"אחשוב|נחשוב|לחשוב|חושב|חושבת|אבדוק|נבדוק|לבדוק|בודק|בודקת|אתייעץ|נתייעץ|"
         r"להתייעץ|אעדכן|נעדכן|אחזור|נחזור|אשאל|אברר|אשקול|אחליט|נחליט|אתקשר|אדבר|"
@@ -738,36 +658,21 @@ _NOT_A_YES = re.compile(
 )
 
 
-# THE WEAK YES (T330): "תקבעי" and "מתאים" are a plain agreement only when nothing else
-# is in the message ("מתאים לשיער ארוך" asks, "תקבעי לבעלי" is another booking).
-# The eval judge keeps its own copy, which must learn the same distinction.
+# THE WEAK YES: "תקבעי" and "מתאים" are a plain agreement only when nothing else is in
+# the message ("מתאים לשיער ארוך" asks, "תקבעי לבעלי" is another booking).
 WEAK_YES_WORDS = ("תקבע", "תקבעי", "תקבעו", "מתאים")
-# What may stand beside a weak yes: neutral words. Matching vocabulary, never shown.
-NEUTRAL_WORDS = (
-    "לי",
-    "לנו",
-    "את",
-    "התור",
-    "הזה",
-    "זה",
-    "בבקשה",
-    "תודה",
-    "רבה",
-    "מאוד",
-    "אז",
-    "היי",
-)
+NEUTRAL_WORDS = _w("לי לנו את התור הזה זה בבקשה תודה רבה מאוד אז היי")
 _WEAK_YES = re.compile(
     _fin(r"(?<![א-תa-z0-9])(?:" + "|".join(WEAK_YES_WORDS) + r")(?![א-תa-z0-9])")
 )
-# What is left of a message once its times and days (checked against the booking's) are
-# taken out: a weekday, a relative day, "יום", "שעה", a part of the day.
+# Day words left once the days and times were checked against the booking's.
 _DAYISH = re.compile(
     _fin(
-        r"(?<![א-ת])[ובלמה]{0,2}(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת|יום|שעה|מחר|"
-        r"מחרתיים|מחרתים|היום)(?![א-ת])"
-        r"|(?<![a-z])(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|"
-        r"tomorrow|in\s+the|at)(?![a-z])"
+        r"(?<![א-ת])[ובלמה]{0,2}(?:יום|שעה|"
+        + "|".join((*_WEEKDAYS, *_RELATIVE_OFFSET))
+        + r")(?![א-ת])|(?<![a-z])(?:in\s+the|at|"
+        + "|".join(w for w in _ENGLISH_WEEKDAYS if w.endswith("day"))
+        + "|today|tomorrow)(?![a-z])"
     )
 )
 
@@ -834,53 +739,15 @@ def _plain_agreement(rest: str, b: "_Booking") -> bool:
 # does not tell that service from a plain yes, so it is not looked for. The limit: a
 # service whose name has only such words left is not detected. Matching vocabulary.
 EVERYDAY_WORDS = (
-    "תור",
-    "תורים",
-    "יום",
-    "שעה",
-    "עם",
-    "על",
-    "של",
-    "שם",
-    "בוקר",
-    "ערב",
-    "צהריים",
-    "דקות",
-    "טוב",
-    "או",
-    "גם",
-    "וגם",
-    "ועוד",
-    "with",
-    "for",
-    "and",
-    "the",
-    "appointment",
-    "day",
-    "time",
-    "hour",
-    "morning",
-    "evening",
-    "please",
-    "thanks",
-    "thank",
-    "you",
+    *_w("תור תורים יום שעה עם על של שם בוקר ערב צהריים דקות טוב או גם וגם ועוד"),
+    *_w("with for and the appointment day time hour morning evening please thanks"),
+    *_w("thank you"),
 )
 # Day words: a weekday or a relative day is checked against the booking's day apart.
 _DAY_NAMES = (
     *_WEEKDAYS,
-    "היום",
-    "מחר",
-    "מחרתיים",
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday",
-    "saturday",
-    "sunday",
-    "today",
-    "tomorrow",
+    *_RELATIVE_OFFSET,
+    *(w for w in _ENGLISH_WEEKDAYS if w.endswith("day")),
 )
 
 
