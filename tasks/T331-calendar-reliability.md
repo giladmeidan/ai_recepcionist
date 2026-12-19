@@ -118,34 +118,36 @@ T043 merged (then one `git merge origin/main`).
 
 ## Build log — written by `builder`
 
-**Steps 1 and 2 of 4 (2026-12-18). Steps 3 and 4 are NOT built** (they wait for T043 and the migration slot).
-- Step 1: `CalendarPort.delete_event(id) -> bool` in the port, the Google adapter (`DELETE .../primary/events/{id}?sendUpdates=none`;
-  200/204 True, 404/410 False, 400 `BAD_REQUEST`, bad id refused before any call, else `UNAVAILABLE`/`TIMEOUT`), `FakeCalendar`
-  (so the demo and simulation calendars; `fail("delete_event", ..., after_effect=True)` removes then fails), `FollowingCalendar`,
-  `FakeGoogle` (a deleted event stays as `status: cancelled`: get -> `get_event` None, second delete 410, slot freed; a delete
-  without `sendUpdates=none` or with a body is a 400 in `problems`). Reference: `events.delete`, scopes (no new scope), 404/410,
-  `events.get` returns cancelled, `events.list` unused and why, all read from Google's pages on 2026-12-18.
-- Step 2: `modules/tools/claims.py`: `reconcile_business(business_id, calendar, store, policy=, clock=)` and `ClaimStore`, the narrow
-  seam (sweep, candidates, key_state, hold, release, finish: each one short transaction; step 3 implements it on the job principal,
-  with the DELETEs, the `reconcile:<key>` insert and the audit). `CREATE_BOOKING_KEY_PREFIX` is now a constant in `booking.py`.
-  Decisions in code: the four conditions (row, young claim read twice: before holding and right before the delete; exact times;
-  own claim held before the first calendar call); only a `google`, non-simulated calendar is touched (else `unreached`); a calendar
-  error ends the run (the claim stays, the reconciler's own is released); other errors release then raise; one key once per run;
-  `ReconcilePolicy` refuses grace <= `BOOKING_SECONDS`, `keep_age` <= grace, `max_claims` < 1.
-  Step 2 fix (the lease hazard): `Held` carries the reconciler's own lease end (step 3: `returning lease_ends_at`); `delete_event` is
-  called only if `clock()` is before lease end minus `policy.delete_margin` (a required field, no default: at least one calendar call
-  `CALENDAR_CALL_SECONDS`, below the lease), checked BEFORE the second look; else our claim is released, the key's kept, `late` counted.
-  Each reconciler calendar call is now bounded by `CALENDAR_CALL_SECONDS` (timeout = `TIMEOUT`), so the margin means something.
-- Decisions: the `calendar reconcile ran` summary line is left to the worker (step 4; it reads `ReconcileResult`); `moved` is logged
-  here with the business id only. The audit action `calendar_event.removed` / target `booking_claim` are NOT added to
-  `audit/service.py` yet (the store writes them; step 3). The fake store lives in the test file; no SQL store was written.
-- Not tested here, needs step 3: a retry's claim refused (`slot_taken`) while the reconciler's claim is held, the exclusion
-  constraint, grants, RLS, `private.calendar_claims_due`, AC 6's end-to-end, AC 9's pool proof on a real session.
-- Mutation check by hand: dropping each of the four conditions, the second look, the key-prefix filter or the provider guard
-  makes at least one test in `test_calendar_claims.py` fail.
-- Commands (no stack; `make lint`'s eslint step could not run, the worktree has no `node_modules`): `uv run ... ruff check .` and
-  `ruff format --check .` clean; `mypy` (the Makefile's paths) 395 files clean; `lint-imports` 26 kept, 0 broken;
-  `pytest apps/api/tests/test_calendar.py test_google_calendar.py` 66 passed (step 1), `test_calendar_claims.py` 51 passed (after the lease fix); `apps/api/tests` 5196 passed, 1 skipped before it.
+**Steps 1 to 3 of 4 built (2026-12-18/20). Step 4 (settings, worker tick, ADRs, runbook) is NOT built.**
+- Step 1: `CalendarPort.delete_event(id) -> bool` (Google adapter `DELETE .../events/{id}?sendUpdates=none`; 404/410 False; bad id
+  refused before a call), `FakeCalendar`, `FollowingCalendar`, `FakeGoogle` (a deleted event stays `cancelled`). Read from Google's docs.
+- Step 2: `tools/claims.py`: `reconcile_business` over the `ClaimStore` seam; the four conditions, the second look, one failed
+  calendar call ends the run, `ReconcilePolicy` bounds, every call bounded by `CALENDAR_CALL_SECONDS`, the lease margin before a delete.
+- Step 3: `20261219100000_booking_claims_sweep.sql` (job DELETE policy + grant, `created_at` index, `private.calendar_claims_due`,
+  worker login only); `tools/claims_store.py` (`SqlClaimStore` on the job principal, one short side transaction per call);
+  audit action `calendar_event.removed` / target `booking_claim`; self-check, job-role, worker-login and job-isolation pins;
+  `tests/integration/test_google_reconcile.py` (38 tests). `claims_store.py` is a file beyond the brief's list (the store).
+- Clocks: no clock of this process is compared with the database's. Ages (grace, keep age) are cut in SQL with `now()`; the lease is
+  the database's remaining interval (RETURNING `lease_ends_at - clock_timestamp()`), counted from a monotonic reading taken BEFORE
+  the insert (an error only shortens it); `Held.lease_until` is a monotonic instant; the reconciler compares `monotonic()`.
+- Starvation: `calendar_claims_due` is oldest-claim-first with `limit max`; a business whose claims cannot be worked (no connected
+  Google) is due only past the keep age, so it cannot sit at the head of the list tick after tick.
+- Decisions: only an exclusion violation of `booking_claims_no_overlap` (`23P01` AND that constraint) means refused; any other
+  DB error raises. `finish` deletes the claims and writes the audit in one transaction (payload `reason: orphan`, `provider: google`).
+- **Deviations from the brief:** (1) `calendar_claims_due(min_age_seconds, keep_age_seconds, max)` has THREE bounded arguments, not
+  two: the keep age is a third (AC 10 says two). (2) AC 7 says the reconciler's claim is "released or deleted": once `delete_event`
+  has been CALLED it is neither released on error nor on cancellation (coordinator's finding): a delete that timed out may still be
+  executed, and a same-key retry that took the slot would book on the event and then lose it. The claim keeps its lease (<= 60 s) and
+  the sweep takes it after the grace. Residual: a delete Google runs later than that lease. A failed `get_event` still releases.
+- Residuals, stated: a delete that happened but timed out leaves no audit event (the next run reads a cancelled event and cannot tell
+  it from one that never existed; the calendar is clean). Two reconcilers for one business at once are NOT excluded by the table
+  (`reconcile:<key>` rows share a key); step 4's queueing lock `calendar-reconcile` must exclude them.
+- **UNPROVEN until CI: all SQL** (the migration, the store's statements, the due function, grants, RLS) and every integration and
+  isolation test; the shared stack was off limits, nothing ran against a database. Only unit tests, ruff, mypy, lint-imports ran.
+- Commands: `ruff check` and `ruff format --check` clean; `mypy` (Makefile paths, and `tests/integration tests/tenant-isolation`)
+  clean; `lint-imports` 26 kept, 0 broken; `pytest apps/api/tests` 5465 passed, 1 skipped; `pytest tests/test_calendar_claims.py tests/test_calendar_claims_store.py tests/test_audit.py`
+  108 passed (before the delete-fate fix; 54 in `test_calendar_claims.py` after); `pytest --collect-only` collects the integration and
+  isolation files. `make lint`'s eslint step cannot run (no `node_modules`). No `make verify`, `integration`, `tenant-isolation`.
 
 ---
 
