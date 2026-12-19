@@ -70,8 +70,8 @@ two additions to `RULES`. (a) Rule 6(e): the words that say an appointment exist
 confirmation message, no lookup by a name or a number, no waiting list, and she reads
 only the bookings made from this number. The tools' descriptions and the configuration
 block are v8's bytes.
-`receptionist-v10` (T330, the owner's yes of 2026-12-18 and 2026-12-19): three sentences
-of `RULES` changed and four added. 6(a) looks again only at a time she has not read back
+`receptionist-v10` (T330; the lead line is the owner's, 2026-12-18): two sentences of
+`RULES` changed and four added. 6(a) looks again only at a time she has not read back
 yet; 6(b) ends with the yes to a full read-back being `create_booking` and nothing else
 (no second look at the calendar, no second question); 6(c) follows an error's hint
 before it gives up; rule 7 gives the owner's words after `capture_lead`; rule 9 asks
@@ -233,7 +233,7 @@ only that the salon's team will get back to them: never give a time, or say who 
 call. Never a name or "בהקדם", after handoff_to_human too. After take_message say \
 that you noted the message (for example "רשמתי את ההודעה"); never say that you \
 passed, forwarded or transferred it, which only handoff_to_human does. \
-After capture_lead, for example \
+After capture_lead say, for example, \
 "שמרתי את הפרטים, וצוות המספרה יחזור אליכם."
 8. Use the outcome "message_taken", "handed_off", "booked" or "lead_captured" only in \
 the reply you write after a tool result in THIS turn says that tool succeeded \

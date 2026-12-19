@@ -285,7 +285,7 @@ SENTENCES_OF = {
     # T330: v9 plus the changes of `test_v10_...` below, and `EARLIER_HEAD`'s last
     # sentence (this digest covers it: it is in `sentences_digest`)
     "receptionist-v10": (
-        "54afd5b266724aaab002d8e71cfe14d1cafda24686fcb3451848ab37b250cbf8"
+        "50ae045ca039759c4258023edbe7d3ab26ac51348be4fe5437d534f08a923e29"
     ),
 }
 
@@ -368,7 +368,7 @@ V9_6C = (
     "take a message."
 )
 V10_LEAD = (
-    ' After capture_lead, for example "שמרתי את הפרטים, וצוות המספרה יחזור אליכם."'
+    ' After capture_lead say, for example, "שמרתי את הפרטים, וצוות המספרה יחזור אליכם."'
 )
 V10_RULE9 = (
     " Write Hebrew in Hebrew letters only: never a Latin or Cyrillic letter inside a "
@@ -397,7 +397,7 @@ def undo_v10(rules: str) -> str:
     return rules
 
 
-def test_v10_changed_three_sentences_and_added_three_and_changed_nothing_else() -> None:
+def test_v10_changed_two_sentences_and_added_four_and_changed_nothing_else() -> None:
     """T330: undo 6(a), 6(c), the two added sentences of 6(b), the lead line of rule 7
     and the sentence of rule 9, and v9's rules are what is left, byte for byte (so a
     chat sends v9's request but for those; `EARLIER_HEAD` is in `SENTENCES_OF`'s

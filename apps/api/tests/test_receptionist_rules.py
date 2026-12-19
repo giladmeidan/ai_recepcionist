@@ -139,9 +139,9 @@ def test_no_line_of_the_rules_is_said_twice_and_the_text_is_short() -> None:
     # (T313, the owner's yes of 2026-12-17) adds two lines for faults the evals found;
     # round 2 of the same task (review fixes, the orchestrator's call) words three again
     # (the handoff clause, "נקבע" as a future, a name and "בהקדם" after a handoff).
-    # v10 (T330, the owner's yes of 2026-12-18/19) changes three sentences and adds
+    # v10 (T330; the orchestrator's approval, Q6/Q7) changes two sentences and adds
     # four (a yes books at once, the lead line, Hebrew in Hebrew letters), and the
-    # cap goes to 12,000 (the orchestrator's approval, Q6/Q7): if a later change does
+    # cap goes to 12,000: if a later change does
     # not fit, cut words, do not raise it again without the owner.
     # Every sentence is a decision a test below pins: do not grow it.
     assert len(RULES) < 12_000
@@ -345,7 +345,7 @@ def test_v10_a_clear_yes_books_at_once_and_the_rest_of_the_text_follows() -> Non
     assert "no check_availability first" in sent and "says slot_taken" in sent
     assert "no second question" in sent and "is that same yes" in sent
     assert "follow its hint, and if it leaves no way on, say plainly" in sent
-    assert 'for example "שמרתי את הפרטים, וצוות המספרה יחזור אליכם."' in sent
+    assert 'say, for example, "שמרתי את הפרטים, וצוות המספרה יחזור אליכם."' in sent
     rule9 = sent[sent.index("9. Language") : sent.index("10. Promise")]
     assert "never a Latin or Cyrillic letter inside a Hebrew word" in rule9
     assert "exactly as <salon_data> or the customer wrote it" in rule9
