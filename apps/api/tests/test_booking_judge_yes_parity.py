@@ -68,8 +68,8 @@ def test_the_judge_takes_every_word_and_emoji_the_guard_takes(
     assert the_judge(judge, f"{word}, בבקשה")
 
 
-OWNER_YES = ("נכון", "מושלם", "מצוין", "אחלה", "בהחלט", "לאשר")
-OWNER_YES += ("yeah", "yep", "perfect", "correct", "book it")  # the owner, 2026-12-19
+OWNER_YES = ["נכון", "מושלם", "מצוין", "אחלה", "בהחלט", "לאשר", "yeah", "yep"]
+OWNER_YES += ["perfect", "correct", "book it"]  # the owner, 2026-12-19
 
 
 @pytest.mark.parametrize("word", OWNER_YES)

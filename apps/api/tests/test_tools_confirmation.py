@@ -610,8 +610,8 @@ def test_a_typed_phone_other_than_the_bookings_is_not_a_yes() -> None:
     assert said_yes("כן, הטלפון 052-7654321", START, TODAY)  # no phone known
 
 
-OWNER_YES = ("נכון", "מושלם", "מצוין", "אחלה", "בהחלט", "לאשר")
-OWNER_YES += ("yeah", "yep", "perfect", "correct", "book it")  # T330, 2026-12-19
+OWNER_YES = ["נכון", "מושלם", "מצוין", "אחלה", "בהחלט", "לאשר", "yeah", "yep"]
+OWNER_YES += ["perfect", "correct", "book it"]  # the owner, 2026-12-19
 
 
 @pytest.mark.parametrize("word", OWNER_YES)
@@ -636,6 +636,173 @@ def test_the_words_the_owner_added_never_beat_a_no_a_change_or_a_question(
 )
 def test_a_wrong_or_a_correction_is_no_yes(message: str) -> None:
     assert not said_yes(message, START, TODAY)
+
+
+@pytest.mark.parametrize(
+    ("message", "hour"),
+    [
+        ("בוקר טוב, כן", 16),
+        ("בוקר טוב! כן, מאשרת", 14),
+        ("ערב טוב, כן", 10),
+        ("כן, לילה טוב", 10),
+        ("כן, תודה וערב טוב", 10),
+        ("כן, צהריים טובים", 17),
+        ("good morning, yes", 16),
+        ("yes, have a great evening", 10),
+        ("כן, שבוע טוב", 10),
+        ("כן, בשלוש בצהריים", 15),
+        ("כן, 3 בצהריים", 15),
+        ("כן, בארבע בצהריים", 16),
+        ("כן, בחמש בצהריים", 17),
+    ],
+)
+def test_a_greeting_is_no_part_of_the_day_and_noon_reaches_the_afternoon(
+    message: str, hour: int
+) -> None:
+    assert plain(message, at(TUESDAY, hour))
+
+
+def test_a_part_of_the_day_after_the_noon_hours_is_still_a_change() -> None:
+    assert not plain("כן, בצהריים", at(TUESDAY, 18))
+    assert not plain("כן, ערב טוב לי", at(TUESDAY, 10))  # "evening suits me"
+    assert not plain("בוקר טוב, כן, בערב", at(TUESDAY, 16))
+
+
+@pytest.mark.parametrize(
+    ("message", "service", "name"),
+    [
+        ("כן, איפור ערב", "איפור ערב", "דנה כהן"),
+        ("כן, עיסוי אחרי לידה", "עיסוי אחרי לידה", "דנה כהן"),
+        ("כן, עיסוי ארבע ידיים", "עיסוי ארבע ידיים", "דנה כהן"),
+        ("כן, על שם בן אל", "תספורת אישה", "בן אל כהן"),
+    ],
+)
+def test_the_bookings_own_service_and_name_never_refuse_its_yes(
+    message: str, service: str, name: str
+) -> None:
+    assert said_yes(message, START, TODAY, service_name=service, name=name)
+
+
+def test_a_word_of_the_own_service_alone_is_no_cover_for_a_change() -> None:
+    # "ערב" is the booking's word only inside its name: alone it asks for the evening
+    assert not said_yes("כן, בערב", START, TODAY, service_name="איפור ערב")
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["yes, I'll be there", "Yes, I will be there, thanks", "yes, I'll see you then"],
+)
+def test_i_will_is_no_refusal_by_itself(message: str) -> None:
+    assert said_yes(message, START, TODAY)
+    assert not said_yes("yes, I'll check", START, TODAY)
+    assert not said_yes("yes, I will think about it", START, TODAY)
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["כן, תור נוסף, לא במקום", "כן, זה בנוסף, לא במקום התור הקודם", "yes, not instead"],
+)
+def test_an_additional_booking_that_is_not_instead_is_a_yes(message: str) -> None:
+    assert said_yes(message, START, TODAY)
+
+
+def test_an_additional_booking_that_names_the_other_days_may_still_refuse() -> None:
+    assert not said_yes("כן, זה בנוסף לתור ביום חמישי", START, TODAY)
+    assert said_yes("כן, זה תור נוסף", START, TODAY)
+
+
+@pytest.mark.parametrize(
+    ("reply", "service", "name", "expected"),
+    [
+        (
+            "לאשר תור לפן ביום שלישי 1.6 בשעה 10:00, על שם דנה כהן, 050-123-4567?",
+            "פן",
+            "דנה כהן",
+            [],
+        ),
+        (
+            "לאשר פן ביום שלישי 1.6 בשעה 10:00, על שם דנה כהן, 050-123-4567?",
+            "פן",
+            "דנה כהן",
+            [],
+        ),
+        (
+            "לאשר תספורת אישה לטל כהן ביום שלישי 1.6 בשעה 10:00, 050-123-4567?",
+            "תספורת אישה",
+            "טל כהן",
+            [],
+        ),
+        (
+            "לאשר תספורת אישה ביום שלישי 1.6 בשעה 10:00 לשי לוי, 050-123-4567?",
+            "תספורת אישה",
+            "שי לוי",
+            [],
+        ),
+        # two prefix letters, or a letter after the word: another word
+        (
+            "לאשר תור בלפן ביום שלישי 1.6 בשעה 10:00, דנה כהן, 050-123-4567?",
+            "פן",
+            "דנה כהן",
+            ["service"],
+        ),
+        (
+            "לאשר תספורת אישה ללטל כהן ביום שלישי 1.6 בשעה 10:00, 050-123-4567?",
+            "תספורת אישה",
+            "טל כהן",
+            ["name"],
+        ),
+        (
+            "לאשר תספורת אישה לטלי ביום שלישי 1.6 בשעה 10:00, 050-123-4567?",
+            "תספורת אישה",
+            "טל",
+            ["name"],
+        ),
+        (
+            "לאשר תספורת אישה ביום שלישי 1.6 בשעה 10:00, דנה כהן, 050-123-4567?",
+            "תספורת אישה",
+            "טל כהן",
+            ["name"],
+        ),
+    ],
+)
+def test_one_prefix_letter_before_a_two_letter_name_or_service_counts_in_her_reply(
+    reply: str, service: str, name: str, expected: list[str]
+) -> None:
+    named = SERVICE.model_copy(update={"name": service})
+    assert missing(reply, service=named, name=name) == expected
+
+
+def test_the_customers_text_keeps_the_strict_prefix_rule() -> None:
+    kwargs: dict[str, Any] = {"service_name": "פן", "name": "טל"}
+    assert said_yes("תקבעי פן", START, TODAY, **kwargs)
+    assert not said_yes("תקבעי לפן", START, TODAY, **kwargs)
+    assert not said_yes("תקבעי לטל", START, TODAY, **kwargs)
+
+
+def test_a_salon_named_with_the_extra_word_of_a_longer_service_is_not_refused() -> None:
+    short = SERVICE.model_copy(update={"name": "תספורת"})
+    reply = "לאשר תספורת במספרת ילדים ביום שלישי 1.6 ב-10:00, דנה, 050-123-4567?"
+    both = ["תספורת ילדים"]
+    assert missing(reply, service=short, other_services=both) == ["service"]
+    assert (
+        missing(reply, service=short, other_services=both, business_name="מספרת ילדים")
+        == []
+    )
+    # the longer one read back is still not the short one
+    longer = reply.replace("תספורת במספרת", "תספורת ילדים במספרת")
+    assert missing(
+        longer, service=short, other_services=both, business_name="מספרת ילדים"
+    ) == ["service"]
+
+
+def test_next_week_is_no_change_when_the_booking_is_next_week() -> None:
+    # TODAY is Monday 31.5.2027, START Tuesday 1.6: this week; the 8.6 is next week
+    next_week = at(date(2027, 6, 8), 10)
+    assert said_yes("כן, נתראה בשבוע הבא", next_week, TODAY)
+    assert said_yes("yes, see you next week", next_week, TODAY)
+    assert not said_yes("כן, בשבוע הבא", START, TODAY)
+    assert not said_yes("yes, next week", START, TODAY)
+    assert not said_yes("כן, בשבוע הבא", at(date(2027, 6, 15), 10), TODAY)
 
 
 def plain(message: str, start: Any = START) -> bool:

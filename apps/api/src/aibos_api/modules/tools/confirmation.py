@@ -182,23 +182,24 @@ def _words(norm: str) -> list[str]:
     return [w for w in _WORD_SPLIT.split(norm.replace("'", "").replace('"', "")) if w]
 
 
-def _is_word(word: str, token: str) -> bool:
+def _is_word(word: str, token: str, *, reply: bool = False) -> bool:
     """Whether `word` is `token`, or `token` after prefix letters. An empty token is
-    never matched."""
+    never matched. In HER reply one prefix letter also counts before a two-letter token
+    ("לפן", "לטל"); the customer's text keeps the strict rule."""
     if not token or not word:
         return False
     if word == token:
         return True
-    if len(token) < MIN_PREFIXED_WORD or not _HEBREW.search(token):
-        return False
-    if not word.endswith(token):
+    if not word.endswith(token) or not _HEBREW.search(token):
         return False
     head = word[: len(word) - len(token)]
+    if len(token) < MIN_PREFIXED_WORD and not (reply and len(head) == 1):
+        return False
     return 0 < len(head) <= MAX_PREFIX_LETTERS and set(head) <= _PREFIX_LETTERS
 
 
-def _has_word(words: Iterable[str], token: str) -> bool:
-    return any(_is_word(w, token) for w in words)
+def _has_word(words: Iterable[str], token: str, *, reply: bool = False) -> bool:
+    return any(_is_word(w, token, reply=reply) for w in words)
 
 
 # --- time words ---------------------------------------------------------------------
@@ -531,7 +532,19 @@ def _year(value: str | None) -> int | None:
     return int(value) + (2000 if len(value) == 2 else 0)
 
 
-_GREETING = re.compile(_fin(r"(?<![א-ת])שבת\s+שלום(?![א-ת])"))
+# A greeting is no part of the day, no weekday and no wish for another time.
+_GREETING = re.compile(
+    _fin(
+        r"(?<![א-ת])(?:בוקר|ערב|לילה|צהריים|צהרים|שבוע|חודש|חג|שבת)\s+"
+        r"(?:טוב|טובים|שלום|שמח|נעים|נפלא|אור)(?![א-ת])(?!\s+(?:לי|לנו|יותר))"
+        r"|(?<![a-z])(?:good\s+(?:morning|afternoon|evening|night|day)"
+        r"|have\s+a\s+(?:\w+\s+)?(?:day|week|weekend|evening|night|morning))(?![a-z])"
+    )
+)
+# "לא במקום" says the booking stays: an additional one, not a change.
+_NOT_INSTEAD = re.compile(
+    _fin(r"(?<![א-ת])לא\s+במקום(?![א-ת])|(?<![a-z])not\s+instead")
+)
 
 
 def days_in(text: str, *, strict: bool = False) -> _Days:
@@ -731,7 +744,7 @@ _DAYISH = re.compile(
 PARTS_OF_DAY = {
     "dawn": (3, 8),
     "morning": (5, 12),
-    "noon": (11, 15),
+    "noon": (11, 18),
     "afternoon": (12, 19),
     "evening": (17, 24),
     "night": (21, 29),
@@ -884,6 +897,49 @@ def _drop_dates(text: str) -> str:
     return _DATE.sub(real, text)
 
 
+_NEXT_WEEK = re.compile(
+    _fin(r"(?<![א-ת])[בל]?שבוע\s+הבא(?![א-ת])|(?<![a-z])next\s+week")
+)
+
+
+def _in_next_week(start: datetime.date, today: datetime.date) -> bool:
+    """Whether `start` is in the calendar week (Sunday to Saturday) after today's."""
+
+    def sunday(day: datetime.date) -> datetime.date:
+        return day - datetime.timedelta(days=(day.weekday() + 1) % 7)
+
+    return (sunday(start) - sunday(today)).days == 7
+
+
+def _without_own(norm: str, service_name: str | None, name: str | None) -> str:
+    """The text without the booking's own service and name as a run: two or more of
+    their words in order, the whole of a one-word service or name, a first name. One
+    word of a longer name ("ערב" of "איפור ערב") is not: alone it is a request."""
+    runs: set[tuple[str, ...]] = set()
+    for text, first in ((service_name, False), (name, True)):
+        phrase = _words(normalised(text or ""))
+        size = len(phrase)
+        runs.update(
+            tuple(phrase[i:j]) for i in range(size) for j in range(i + 2, size + 1)
+        )
+        if size == 1 or (first and size):
+            runs.add((phrase[0],))
+    if not runs:
+        return norm
+
+    def run(words: tuple[str, ...]) -> str:
+        body = r"[\W_]+".join("['\"]?".join(map(re.escape, w)) for w in words)
+        prefix = r"[ובלהשכמ]{0,3}" if len(words[0]) >= MIN_PREFIXED_WORD else ""
+        return prefix + body
+
+    alternatives = sorted(runs, key=lambda r: (-len(r), -len("".join(r))))
+    return re.sub(
+        r"(?<![א-תa-z0-9])(?:" + "|".join(map(run, alternatives)) + r")(?![א-תa-z0-9])",
+        " ",
+        norm,
+    )
+
+
 def _unchanged(
     norm: str,
     start: datetime.datetime,
@@ -901,6 +957,12 @@ def _unchanged(
 
     What is explained as THIS booking's own (its date, its time in any form, its phone)
     is taken out; any number, half or quarter left refuses."""
+    norm = _NOT_INSTEAD.sub(" ", _GREETING.sub(" ", norm))
+    if _in_next_week(
+        start.date(), today
+    ):  # "see you next week", for next week's booking
+        norm = _NEXT_WEEK.sub(" ", norm)
+    norm = _without_own(norm, service_name, name)
     if _NOT_A_YES.search(norm):
         return None
     if _names_other_day(days_in(norm, strict=True), start.date(), today):
@@ -1012,13 +1074,17 @@ def _name_named(norm: str, words: list[str], name: str) -> bool:
     digit (an emoji) is looked for as it is; nothing is never found."""
     given = _words(normalised(name))
     if given:
-        return _has_word(words, given[0])
+        return _has_word(words, given[0], reply=True)
     raw = normalised(name)
     return bool(raw) and raw in norm
 
 
 def _service_named(
-    norm: str, words: list[str], name: str, others: Iterable[str]
+    norm: str,
+    words: list[str],
+    name: str,
+    others: Iterable[str],
+    plain_words: list[str],
 ) -> bool:
     """Whether a read-back names the service: its first two words, or as many as tell
     it from another service of the salon that starts with the same ones (all of them
@@ -1040,9 +1106,12 @@ def _service_named(
             need = max(need, i + 1)
         elif len(other) > len(mine):
             extras.append(other[len(mine) :])
-    if not all(_has_word(words, token) for token in mine[:need]):
+    if not all(_has_word(words, token, reply=True) for token in mine[:need]):
         return False
-    return not any(all(_has_word(words, t) for t in extra) for extra in extras)
+    # the salon's own name may hold the extra word of a longer service ("מספרת ילדים")
+    return not any(
+        all(_has_word(plain_words, t, reply=True) for t in extra) for extra in extras
+    )
 
 
 def _without(words: list[str], gone: list[str]) -> list[str]:
@@ -1052,7 +1121,10 @@ def _without(words: list[str], gone: list[str]) -> list[str]:
     if not size:
         return words
     for i in range(len(words) - size + 1):
-        if all(_is_word(w, g) for w, g in zip(words[i : i + size], gone, strict=True)):
+        if all(
+            _is_word(w, g, reply=True)
+            for w, g in zip(words[i : i + size], gone, strict=True)
+        ):
             return words[:i] + words[i + size :]
     return words
 
@@ -1088,17 +1160,18 @@ def missing_parts(
     # An English read-back (more Latin letters than Hebrew ones) of a Hebrew service
     # name is not checked (ADR-030, T330); a Hebrew name inside it changes nothing.
     english = len(_LATIN_LETTER.findall(norm)) > len(_HEBREW.findall(norm))
+    salon = _words(normalised(business_name)) if business_name else []
+    apart = _without(words, salon)
     if not (english and _HEBREW.search(service.name)) and not _service_named(
-        norm, words, service.name, other_services
+        norm, words, service.name, other_services, apart
     ):
         missing.append("service")
     if not _names_day(days_in(norm), start.date(), today):
         missing.append("day")
-    own = _words(normalised(business_name)) if business_name else []
     first = (_words(normalised(name)) or [""])[0]
-    if own and (own[0] == first or _is_word(own[0], first)):
-        own = []  # the salon's name starts with the customer's: it may be hers
-    if not _name_named(norm, _without(words, own), name):
+    if salon and (salon[0] == first or _is_word(salon[0], first)):
+        apart = words  # the salon's name starts with the customer's: it may be hers
+    if not _name_named(norm, apart, name):
         missing.append("name")
     if phone is not None and not _phone_read_back(norm, phone):
         missing.append("phone")
