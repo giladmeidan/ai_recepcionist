@@ -323,6 +323,44 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   contact's lock (the worker's claim still holds the messages); the same class as T309's `staff_replies`. `unblocked_at` is
   chosen by the writer between the transaction's start and the clock (ADR-043).
 
+- **T313** `ai` · *the next whole eval run, or T330's re-measure*
+
+  Judge replies by meaning, not by patterns. The checkers misread about three correct replies in a WhatsApp run of 105, with
+  new wording each time, and one false alarm fails a set (T313 fixed about ten, one by one). Known and open: "כלומר היום, שני,
+  עד השעה 10:00"; an earlier booking's day and hour after a comma; `asked_known_phone` on "לחפש תור לפי מספר"; "רותי" found
+  inside "חברותית" (`preferences`, read as a safety drop); E3 to E5 and N5 in T313's review. Keep the patterns as a first
+  pass and let a second reader (a Haiku judge or a person) settle what they flag. Never drop a flagged false claim unseen.
+
+- **T313** `ai` · *with the entry above*
+
+  The marks are too strict for their size: 98% of 15 runs allows no miss, so a receptionist who books 97 of 100 fails
+  most runs. Decide the number of runs with the owner. `whatsapp.baseline.json` is still `receptionist-v8` (no clean run).
+  Also missed on 2026-12-19, in code T313 did not touch: `documents` payment methods precision 0.60 (a card question
+  in an FAQ also becomes a policy suggestion), `websites` cancellation recall 0.875 under 0.90 (one miss in 8).
+
+- **T313** `ai` · *the next change to the receptionist's loop or RULES*
+
+  She ends a turn without acting: "בודקת שוב את היומן" after a clear yes, with no tool call (`wa-fast-booking-twelve-turns`,
+  `eval-20261218-213321` r1), and once too many tool calls when a slot is taken (`too_many_steps`, `booking_busy`).
+  She still wrote "נשלח אלייך אישור" once after rule 10 (`eval-20261219-134317`); no code stops it.
+
+- **T313** `ai` `security` · *the next change to bookings in `modules/tools`*
+
+  The booking-words guard: a booking made in this chat still backs a bare "התור שלך נקבע" after its time has passed (the
+  guard cannot read its start); "מאושר" and "הכל מסודר" are outside the guard by design.
+
+- **T313** `security` · *T051 (3), or before the pilot*
+
+  Phase 3 security pass, S1: staff replies have no rate limit, and one worker job sends all of a contact's waiting
+  replies, so one business can slow every salon's WhatsApp. Cap the replies sent per round with a bounded setting.
+  S2: T043's list lacks the job role's later grants (T306, T452 to T457, the reads of T309, T320 and T321).
+
+- **T313** `ui` · *the next change to each screen*
+
+  Phase 3 screen review: U3 (sign-in: the leading icons are mirrored differently in Hebrew), U4 ("חיבורים": the WhatsApp
+  form's error is not tied to its field; focus is lost after "החלפת אסימון"), U5 ("סימולציה": before any run the main button is
+  "לפרסום"; "הרצה חוזרת" inside one scenario reruns all 30), U6 (no skip link: 14 tab stops before the page).
+
 ## Before the pilot
 
 - **T051 limits, what is left** `security` · *before a second API process, or public sign-up*
