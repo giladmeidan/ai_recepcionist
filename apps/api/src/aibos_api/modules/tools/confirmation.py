@@ -93,14 +93,14 @@ def times_named(text: str) -> frozenset[tuple[int, int]]:
 # Why 3: "ולתספורת" (and for the haircut) is the longest prefix chain a customer or a
 # read-back writes; more letters before a word is a different word.
 MAX_PREFIX_LETTERS = 3
-# Why 3: a one- or two-letter word with a prefix is another word ("לא" is no "א" with a
-# "ל"); in HER reply one letter before a two-letter name or service counts ("לטל").
+# Why 3: "לא" is no "א" with a "ל"; in HER reply one letter before a two-letter word
+# counts ("לטל").
 MIN_PREFIXED_WORD = 3
 _PREFIX_LETTERS = frozenset("ובלהשכמ")
 # Why 7: the subscriber part of an Israeli number. The country code, the leading 0 and
 # the dashes are written in many ways; the last seven digits are the number itself.
 PHONE_TAIL_DIGITS = 7
-# Why 7: from the 7th day on a weekday alone is next week's too: the date is needed.
+# Why 7: from the 7th day on a weekday alone is next week's too.
 WEEKDAY_ALONE_DAYS = 7
 
 _FINALS = str.maketrans("ךםןףץ", "כמנפצ")
@@ -426,7 +426,7 @@ _RUN = re.compile(r"[0-9][0-9 ()+.\-]*")
 # What an explained time, date or phone may not leave: a number, a half, a quarter.
 _STRAY = re.compile(
     _fin(
-        r"[0-9]|(?<![א-ת])[ובלכמש]{0,2}(?:רבע|חצי)(?![א-ת])"
+        r"\d|(?<![א-ת])[ובלכמש]{0,2}(?:רבע|חצי|עשרים|שלושים|ארבעים|חמישים|דקות|דקה)(?![א-ת])"
         r"|(?<![a-z])(?:half|quarter|thirty|fifteen|forty|twenty|fifty)(?![a-z])"
     )
 )
@@ -467,7 +467,9 @@ _YOM_WINDOW = 12  # "ובליום " is the longest thing _AFTER_YOM looks for
 _AFTER_YOM = re.compile(_fin(r"(?<![א-ת])[ובלמ]{0,2}יום\s+$"))
 _BEFORE_DATE = re.compile(r"\s*,?\s*[0-9]{1,2}[./][0-9]{1,2}(?![0-9:])")
 _LETTER_DAYS = {"א": 6, "ב": 0, "ג": 1, "ד": 2, "ה": 3, "ו": 4, "ש": 5}
-_LETTER_DAY = re.compile(_fin(r"(?<![א-ת])[ובלמ]{0,2}יום\s+(?P<l>[א-ו]|ש)'(?![א-ת])"))
+_LETTER_DAY = re.compile(
+    _fin(r"(?<![א-ת])[ובלמ]{0,2}יום\s+(?P<l>[א-ו]|ש)(?:'|(?![א-ת\-]))")
+)
 _ENGLISH_WEEKDAYS = {
     **{
         d: i
@@ -633,7 +635,7 @@ _NOT_A_YES = re.compile(
         r"לא|אל|בלי|ללא|כמה|איך|מתי|איפה|למה|האם|מדוע|מה|רגע|שניה|שנייה|דקה|חכה|חכי|חכו|בעצם|אולי|עדיף|אבל|אך|יקר|נדבר|"
         r"נראה(?!\s+(?:לי|טוב|מצוין|מעולה|נהדר|יפה|בסדר|מושלם|אחלה))|"
         # a decline or a cancel
-        r"אין\s+(?:צורך|מצב)|עזו?ב[יו]?|עוזב(?:ת|ים)?|נוותר|אוותר|מוותר(?:ת|ים)?|לוותר|"
+        r"אין\s+(?:צורך|מצב)|ת?עזו?ב[יו]?|עוזב(?:ת|ים)?|נוותר|אוותר|מוותר(?:ת|ים)?|לוותר|"
         r"תוותר[יו]?|ויתרתי|התחרטתי|מתחרט(?:ת)?|תשכח[יו]?|לשכוח|שכח[יו]?|תבטל[יו]?|"
         r"בטל[יו]?|ביטול|לבטל|מבטל(?:ת|ים)?|ביטלתי|עצור|עצרי|תעצר[יו]?|הפסק|הפסיקי|"
         r"תפסיק[יו]?|"
@@ -649,12 +651,12 @@ _NOT_A_YES = re.compile(
         r"להתייעץ|אעדכן|נעדכן|אחזור|נחזור|אשאל|אברר|אשקול|אחליט|נחליט|אתקשר|אדבר|"
         r"בעוד|שבוע|שבועיים|יומיים|חודש|חודשיים"
         r")(?![א-ת])"
-        r"|(?<![א-ת])על\s+שם\s+(?!תודה|בבקשה)[א-ת]"
+        r"|(?<![א-ת])(?:על\s+שם|בשם|השם)\s+(?!תודה|בבקשה)[א-ת]"
         r"|(?<![a-z])(?:no|not|how|what|when|where|why|which|who|wait|actually|but|maybe|perhaps|possibly|instead|cancel|"
         r"change|however|wrong|nope|never|rather|hold\s+on|think|check|later|earlier|"
         r"sooner|next|before|after|decide|consider|consult|let\s+me|get\s+back|move|"
         r"switch|reschedule|postpone|forget|skip|leave|stop|drop|scrap|pass|abort|undo|"
-        r"for\s+my|another|different|unsure|we'?ll\s+see|weeks?|months?|correction|"
+        r"nvm|dont|for\s+my|another|different|unsure|we'?ll\s+see|weeks?|months?|correction|"
         r"(?:please|to|you|can|could)\s+correct)(?![a-z])|n't(?![a-z])"
     )
 )

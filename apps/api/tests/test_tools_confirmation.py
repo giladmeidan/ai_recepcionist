@@ -630,6 +630,15 @@ def test_anything_but_a_plain_yes_is_not_a_yes(message: str) -> None:
         "yes, at eleven",
         "yes, make it eleven",
         "yes, quarter to 10",
+        "כן, בעשר ועשר דקות",
+        "כן, ב-10 ועשרים",
+        "כן, עשר ארבעים",
+        "כן, יום ד",
+        "כן, ביום ד",
+        "כן, השם רות",
+        "כן, ב-१२",  # digits of another script
+        "אוקי תעזבי",
+        "ok nvm",
         # a day of the month, a delay
         "כן, ב-9 לחודש",
         "כן, ב-17 לחודש",
