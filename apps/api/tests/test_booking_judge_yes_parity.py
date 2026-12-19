@@ -68,6 +68,23 @@ def test_the_judge_takes_every_word_and_emoji_the_guard_takes(
     assert the_judge(judge, f"{word}, בבקשה")
 
 
+OWNER_YES = ("נכון", "מושלם", "מצוין", "אחלה", "בהחלט", "לאשר")
+OWNER_YES += ("yeah", "yep", "perfect", "correct", "book it")  # the owner, 2026-12-19
+
+
+@pytest.mark.parametrize("word", OWNER_YES)
+def test_the_owners_added_words_count_only_without_a_question_or_a_no(
+    judge: Any, word: str
+) -> None:
+    assert the_judge(judge, word) and the_guard(word)
+    for message in (f"{word}?", f"לא, {word}", f"not {word}", f"{word}, אבל ב-11"):
+        assert not the_guard(message)
+    # the judge never took these as a yes; the new words must not make it
+    assert not the_judge(judge, f"{word}?")
+    assert not the_judge(judge, f"לא, {word}")
+    assert not the_judge(judge, f"not {word}")
+
+
 @pytest.mark.parametrize(
     "message",
     [

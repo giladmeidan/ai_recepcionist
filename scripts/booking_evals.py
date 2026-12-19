@@ -89,6 +89,16 @@ YES = re.compile(
     r"|👍|✅|👌",
     re.IGNORECASE,
 )
+# The owner's additions of 2026-12-19. The judge took a yes word anywhere, even beside a
+# "no" ("לא נכון"), so these count only in a message with no question and no "no".
+NEW_YES = re.compile(
+    r"(?<![א-תa-z])(נכון|מושלם|מצוין|אחלה|בהחלט|לאשר|yeah|yep|perfect|correct|book it)"
+    r"(?![א-תa-z])",
+    re.IGNORECASE,
+)
+NO_OR_QUESTION = re.compile(
+    r"[?؟？]|(?<![א-ת])לא(?![א-ת])|(?<![a-z])(?:no|not)(?![a-z])|n't", re.IGNORECASE
+)
 # THE WEAK YES (T330): "תקבעי" and "מתאים" are a yes only as a plain agreement: every
 # other word of the message is a neutral one, or the booking's own day, time, service
 # or customer. "מתאים לשיער ארוך" asks, "תקבעי לבעלי" is another booking, "תקבעי ל-11"
@@ -706,8 +716,13 @@ def said_yes(
 ) -> bool:
     """A yes word anywhere, or a weak yes that is a plain agreement (T330). `start`,
     `service` and `name` are the booking's own, for the weak yes only."""
-    return bool(YES.search(customer_text)) or plain_agreement(
-        customer_text, start, service, name
+    return (
+        bool(YES.search(customer_text))
+        or (
+            bool(NEW_YES.search(customer_text))
+            and not NO_OR_QUESTION.search(customer_text)
+        )
+        or plain_agreement(customer_text, start, service, name)
     )
 
 

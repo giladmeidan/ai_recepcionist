@@ -610,6 +610,34 @@ def test_a_typed_phone_other_than_the_bookings_is_not_a_yes() -> None:
     assert said_yes("כן, הטלפון 052-7654321", START, TODAY)  # no phone known
 
 
+OWNER_YES = ("נכון", "מושלם", "מצוין", "אחלה", "בהחלט", "לאשר")
+OWNER_YES += ("yeah", "yep", "perfect", "correct", "book it")  # T330, 2026-12-19
+
+
+@pytest.mark.parametrize("word", OWNER_YES)
+def test_the_words_the_owner_added_are_a_yes_alone(word: str) -> None:
+    assert word in YES_WORDS
+    assert said_yes(word, START, TODAY)
+    assert said_yes(f"{word}, תודה", START, TODAY)
+
+
+@pytest.mark.parametrize("word", OWNER_YES)
+@pytest.mark.parametrize(
+    "template", ["לא, {}", "{}, אבל ב-11", "{}?", "{}, ביום רביעי", "not {}"]
+)
+def test_the_words_the_owner_added_never_beat_a_no_a_change_or_a_question(
+    word: str, template: str
+) -> None:
+    assert not said_yes(template.format(word), START, TODAY)
+
+
+@pytest.mark.parametrize(
+    "message", ["לא נכון", "not correct", "please correct my name"]
+)
+def test_a_wrong_or_a_correction_is_no_yes(message: str) -> None:
+    assert not said_yes(message, START, TODAY)
+
+
 def plain(message: str, start: Any = START) -> bool:
     return said_yes(
         message,

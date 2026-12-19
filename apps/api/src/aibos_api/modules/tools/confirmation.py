@@ -636,6 +636,18 @@ YES_WORDS = (
     "בסדר",
     "מעולה",
     "יופי",
+    # the owner's, 2026-12-19
+    "נכון",
+    "מושלם",
+    "מצוין",
+    "אחלה",
+    "בהחלט",
+    "לאשר",
+    "yeah",
+    "yep",
+    "perfect",
+    "correct",
+    "book it",
 )
 YES_EMOJI = ("👍", "✅", "👌")
 _YES = re.compile(
@@ -674,7 +686,8 @@ _NOT_A_YES = re.compile(
         r"change|however|wrong|nope|never|rather|hold\s+on|think|check|later|earlier|"
         r"sooner|next|before|after|decide|consider|consult|let\s+me|get\s+back|move|"
         r"switch|reschedule|postpone|forget|skip|leave|stop|drop|scrap|pass|abort|undo|"
-        r"another|different|unsure|we'?ll\s+see|weeks?|months?)(?![a-z])|n't(?![a-z])"
+        r"another|different|unsure|we'?ll\s+see|weeks?|months?|correction|"
+        r"(?:please|to|you|can|could)\s+correct)(?![a-z])|n't(?![a-z])"
     )
 )
 
