@@ -23,6 +23,9 @@ it in the trial shows as a "fair use" line.
 ## Try it
 
 Needs `make up`, `make demo-salon` and `make start` (the worker runs the tick every `BILLING_TICK_SECONDS`, default 300).
+Since T043 the scripts below (`billing-adjust`, `billing-close`, `billing-card`, `billing-collect`) run the job scope and the
+due lookup on the worker's own login: `WORKER_DATABASE_URL` must be in `.env` (`make up` writes it once the T043 migration is
+applied); without it they stop with a plain line.
 
 1. `make billing-adjust ARGS='--credit-minor 5000 --reason "goodwill"'` (or `--percent-bp 1000`) adds a pending
    adjustment to the demo salon; the preview shows it at once. The reason is up to 200 characters, never printed back

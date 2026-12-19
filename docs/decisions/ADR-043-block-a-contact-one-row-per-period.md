@@ -4,6 +4,8 @@
 
 Accepted, 17 December 2026 (approved with the T321 brief on 17 December: every recommendation, the trigger replaced by a column grant and a policy, the `handoffs` insert narrowed for WhatsApp chats only). Notes in ADR-019, ADR-022, ADR-031, ADR-032 and ADR-042; the protection plan (`docs/plan/whatsapp-protection-plan.md`, sections 2.2, 2.4, 4) is the source of scope.
 
+T043, 18 December 2026 (ADR-044), the "until T043" residual of the Bad list (code on an `aibos_api` connection can switch to the job role and read every business's blocks) is answered: it can no longer become the job role (ADR-020's note of the same date). The Revisit line's "T043 gives the job role its own principal" is met, and **T321's Data API entry is decided** (ADR-044 D8): T043 changes no `authenticated` grant, and the Data API is off (`supabase/config.jsonc` `api.enabled: false`, checked by `stack.sh`), so block and unblock through it is not reachable; the entry in `tasks/BEFORE_PILOT.md` becomes "if the Data API is ever turned on". The worker login's residual stays (ADR-044 D6).
+
 ## Context
 
 A customer who abuses a salon's WhatsApp number can keep the receptionist busy (T320 limits what one contact costs, not who she is), and a paused or stopped flood still stores one silent turn per batch (ADR-042's residual). The owner needs to stop answering one contact for good, keep her messages readable, and see who blocked whom, when and why. The plan asked for a table whose "trigger refuses any other update"; the self-check forbids a trigger on a tenant table (rule T6, `.claude/rules/database.md`), so the same guarantees must come from privileges and policies.

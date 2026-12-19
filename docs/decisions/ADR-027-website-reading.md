@@ -6,6 +6,8 @@ Accepted, 7 December 2026 (approved with the T207 brief, decisions 1 to 6; the o
 role's second set of grants, residual accepted until T043). Builds on ADR-016, ADR-018, ADR-020 and ADR-026. Dated
 notes in ADR-016, 020 and 026 point here; no Decision text of them is edited.
 
+T043, 18 December 2026 (ADR-044), decision 4's residual, "until T043", is answered by ADR-020's note of the same date: the API login can no longer become the job role. The grants of this ADR are unchanged; the worker login's residual stays (ADR-044 D6).
+
 ## Context
 
 The owner gives the address of their website and suggestions come out of it (product plan KA-1, KA-2). That is the

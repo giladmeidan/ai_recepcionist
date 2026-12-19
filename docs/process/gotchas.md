@@ -31,6 +31,13 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
   `make verify`: an old `make up` can put the old config back. Last restart: 2026-12-02, for T029's redirect list.
 - Older code fails the exact-membership tests on a database with newer migrations (T047's third membership of
   `aibos_api`). Bring `main` in first.
+- T043 (ADR-044) moves the job and queue roles from `aibos_api` to a login of its own, `aibos_worker`, in one window.
+  Before the window the real `aibos_api` still holds both roles, so the API's startup guard refuses it: a test that
+  starts the app on the real `DATABASE_URL` (`TestClient(app)`) fails on the shared stack, and passes in CI and after the
+  window. After the window an older checkout's worker (still on `DATABASE_URL`) cannot become the queue role ("cannot
+  switch to the job queue role"), and it fails the exact-membership tests: bring `main` in first. A checkout whose `.env`
+  has no `WORKER_DATABASE_URL` (written by `make up`, once the role exists) has a worker that refuses to start, and
+  `make eval` refuses too, even for a set that opens no job scope: run `make up` in that worktree.
 - On a new volume, restart the API and the worker after the first `make up`: pooled sessions keep the old setting.
 - `SUPABASE_URL` must be the value `make up` writes (`http://127.0.0.1:54321`), not `localhost`; the token issuer is
   compared exactly.

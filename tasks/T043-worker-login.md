@@ -147,6 +147,9 @@ Needed: yes (`schema`, `security`; D2, D6, D7 are the owner's) · Given on: 2026
 - Tests: `test_whatsapp_evals.py` and `test_whatsapp_cassettes.py` split `engine` (worker, job side) from `sessions` (own API engine), as in step 5; `test_evals.py` wraps the `run_all` paths in `on_the_stack()`, which skips with `T043_ABSENT` until `aibos_worker` is on the cluster (fails under `CI` or `REQUIRE_WORKER_LOGIN`).
 - Commands: `test_whatsapp_evals.py` + `test_whatsapp_cassettes.py` 18 passed, 1 skipped; `test_evals.py` with `APP_ENV=local` 256 passed, 34 skipped (`T043_ABSENT`); without `APP_ENV` 43 failed, 247 passed, the same 43 as `origin/main` (the demo salon's refusal wants `APP_ENV` given; not mine).
 - Open: `run_all` builds the worker engine for every eval set, so a set that opens no job scope now needs `WORKER_DATABASE_URL` too (it is lazy: the engine connects only when used, but `create_engine` reads the URL at once). `make eval` therefore needs the worker's URL in `.env` after the window; the runbook line is step 7.
+
+**Step 7 of 7 (docs).** Same branch, docs only (no code, no test, no migration applied). Dated notes (2026-12-18, T043, ADR-044) in ADR-017, 018, 020, 026, 027, 032, 033, 036, 038, 039, 040, 041, 042 and 043 (the nine of criterion 17, plus five more that said "until T043"), ADR-044 in final form (Accepted, what was built) and its README row; `testing.md` (worker login, modes A/B, `REQUIRE_WORKER_LOGIN`, window gate), `gotchas.md`, runbooks (`job-queue`, `local-stack`, `whatsapp-phone`, `whatsapp-simulator`, `billing`), `.claude/rules/database.md` and the `db-migration` skill. `grep -n T043 docs/decisions` shows each answered by a note. Not touched, by the brief: `CLAUDE.md`, `docs/architecture/overview.md`, `.claude/rules/api.md`, BOARD, HANDOFF, BEFORE_PILOT (lines proposed in the Outcome).
+
 ---
 
 ## Review — one round
@@ -232,6 +235,9 @@ Verdict: changes needed (findings 1 and 2 before step 5 converts the 32 files).
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+*Draft, the orchestrator finalises.*
+- Pull request: #179. Board Done row: "T043 The worker's own login: `aibos_worker` is the only login that can become the job and queue roles; `aibos_api` holds `authenticated` only; the sealed WhatsApp token is read through one function (ADR-044)."
+- `BEFORE_PILOT.md`: remove the T043 entry, Phase 2 security pass (3), the T318 `channel_credentials` entry, and re-trigger T321 to "if the Data API is ever turned on". Add: the webhook in its own process with its own login before the first hosted deploy (W2/W1b, ADR-044 D2); `integration_credentials` as a candidate for D7's definer-function treatment.
+- `HANDOFF.md`: T043 merged; the roles moved at the window (older checkouts bring `main` in); `make up` writes `WORKER_DATABASE_URL`; `make eval` needs it in `.env`; open residuals: tamper-and-restore on the worker login (D6), the webhook inside the main API under `make start` and e2e (D2).
+- Doc lines for files this task did not touch: `CLAUDE.md`, the `make up` line, add "and a fifth, `WORKER_DATABASE_URL` (T043, the worker's own login)", and `make eval` "needs it in `.env`"; `docs/architecture/overview.md` §2, the worker: "logs in as `aibos_worker` (`WORKER_DATABASE_URL`); `aibos_api` cannot become the job or queue role (ADR-044)".
+- Docs, rules or skills changed because of what we learned: `.claude/rules/database.md` and `db-migration` (who gets a grant; secrets by definer function), `testing.md`, `gotchas.md`.

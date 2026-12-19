@@ -5,6 +5,8 @@
 Accepted, 12 December 2026 (written at T303 step 1; accepted when T303 merged; checked against the build at T303 step 5). The scheme ADR-031 decision 2 points to for T318's
 WhatsApp token. ADR-028 decision 5 kept no Google token; this ADR is where one is kept.
 
+T043, 18 December 2026 (ADR-044), the "Revisit when" line's "T043 changes who can reach the job role's rows" is answered, and the sealed WhatsApp token's reach changes. The job role no longer has any table read of `channel_credentials`: the policy `channel_credentials_select_job` is dropped and the SELECT revoked. The worker's one path is `private.job_channel_token(business, connection, purpose)`, a definer function returning the sealed token (key id, nonce, ciphertext) only for the business in the job's own scope; any other business, no scope or a stale marker returns no row (ADR-044 D7, owner, 2026-12-18, against the brief's recommendation to record the residual). Under ADR-020 Decision 6, code on the worker login that names business B and sets B's marker still gets B's ciphertext, so the per-business reach is the same; what is removed is the table read, and what protects a stolen worker login is the key, which the live listener does not hold. `integration_credentials` (Google) is unchanged and is a candidate for the same treatment. Decision text is not edited.
+
 ## Context
 
 T303 keeps the first secret in the database: a Google refresh token that lets the API and the worker reach a business's

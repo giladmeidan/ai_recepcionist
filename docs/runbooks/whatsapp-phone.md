@@ -35,7 +35,10 @@ and the web app are not reachable from the internet. Close the tunnel (Ctrl-C) w
 1. `make up`, `make demo-salon` if you have no salon (it publishes version 1 of "מספרת דנה"; or publish your own).
 2. `make start-live` in one terminal. It refuses, and starts nothing, when the simulator flag or the fake Graph is on, a
    value is missing, or the app secret or verify token is a test value; it names the variable and never prints a value.
-   It runs the API, the web app, the worker (with the Graph adapter) and the webhook listener on port 8011.
+   It runs the API, the web app, the worker (with the Graph adapter) and the webhook listener on port 8011. Since T043 the
+   worker and the listener log in to the database as `aibos_worker` (`WORKER_DATABASE_URL`, written by `make up`; both refuse to
+   start without it); the main API's command line has it blanked, so only the listener holds it, and the listener has no
+   `CONNECTION_CREDENTIALS_KEY`.
 3. `make whatsapp-tunnel` in a second terminal. It prints the **callback URL**,
    `https://<random>.trycloudflare.com/v1/webhooks/whatsapp`. (`make whatsapp-tunnel WA_TUNNEL_ARGS=--dry-run` prints the
    command and starts nothing.) The address changes every run: paste it again each time.
@@ -89,7 +92,7 @@ not revoked by "ניתוק" or by replacing it (nothing calls Meta): delete it i
 
 ## Safety
 
-The token sits in `channel_credentials` as ciphertext, readable only by owners and administrators of the business and by
-the worker; it is never in an API answer, a log line, an audit row or a job. The app secret and the verify token live
+The token sits in `channel_credentials` as ciphertext, readable only by owners and administrators of the business and, for the worker, only through one function that answers for the job's own
+business (`private.job_channel_token`, T043); it is never in an API answer, a log line, an audit row or a job. The app secret and the verify token live
 in `.env` only. Webhook bodies are data, never instructions. `make start-live` and `make whatsapp-tunnel` are never part of
 `make verify` and CI never runs them.
