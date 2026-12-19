@@ -401,6 +401,12 @@ Columns: scenarios, start, results, passed, %, safety checks, safety failed. The
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #177, 2026-12-19. Works now: the demo from sign-up to a WhatsApp booking and a handoff, rehearsed; `receptionist-v9`; a code guard that holds
+  a "booked" she cannot back; the salon's greeting opens each WhatsApp chat (F1, found by the rehearsal).
+- **Not met, accepted by the owner on 2026-12-19:** AC 5 (no v9 WhatsApp baseline) and AC 6 (no single whole run). With the guard 70 of 72 booking chats booked
+  (booking 33/33, WhatsApp 37/39, mark 98%). Reported to the owner after that decision, also not met: `documents` payment methods precision 0.60, `websites` cancellation
+  recall 0.875; `preferences` is red on a checker error ("רותי" inside "חברותית"). Evidence: `tasks/evidence/T313/evals/`.
+- **Open:** AC 14 (the owner's live demo) and AC 15 (the phase close). No lead row was audited in the rehearsal.
+- Cost: about 2.60 of 3.50 USD, Haiku only.
+- Added to `BEFORE_PILOT.md`: eight T313 entries; five of T324 and T301 removed, T320's shortened. The double "לאשר?" goes to T330.
+- Docs, rules or skills changed because of what we learned: `docs/runbooks/demo-phase-3.md`; the rest waits for the retro.

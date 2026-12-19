@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-17 (T038, T051, T321 and T326 merged).
+`docs/process/gotchas.md`. Last updated: 2026-12-19 (T313 merged; the live demo is next).
 
 ## Where we are
 
@@ -13,7 +13,9 @@ tenant isolation, `LLMPort`; the Brain as typed tables published as immutable ve
 suggestions, sources and conflicts, documents and websites read by the worker, `make eval EVAL_ARGS="--set all"` within one cap.
 **"הגדרות מזכירה"** (`/businesses/<id>/receptionist`): settings (T211), a profile built by code (T226), describe her in words (T227).
 
-**Phase 3 (receptionist that books) is under way** (plan `docs/plan/phase-3-plan.md`); every row but T313 is merged.
+**Phase 3 (receptionist that books): every row is merged; it closes on the owner's live demo** (plan `docs/plan/phase-3-plan.md`).
+- **T313 (#177):** rehearsed from sign-up to a handoff (`docs/runbooks/demo-phase-3.md`); `receptionist-v9`, a guard on "booked" words, the greeting
+  opens each WhatsApp chat. The WhatsApp booking mark (98%) is not met, accepted by the owner; figures in the task's Outcome.
 - Booking in the playground (T301, ADR-030), a simulated WhatsApp customer (T315, `make whatsapp-sim`, ADR-031/032),
   "פרסום" with gates (T307), Google Calendar on "חיבורים" (T303, ADR-033/034; open the app at 127.0.0.1), "סימולציה" (T306,
   ADR-036), a returning customer (T324, ADR-037, `/newchat`), per-contact limits (T320), the platform AI budget (T323, ADR-039),
@@ -21,7 +23,7 @@ suggestions, sources and conflicts, documents and websites read by the worker, `
 - **T318 (#166):** the WhatsApp card on "חיבורים" (number ID and token, proved with Meta before anything is written, the token
   sealed in `channel_credentials`), a Graph adapter behind `MessagingPort` (sent at most once, keyed on Meta's `error.code`),
   a `whatsapp` publish gate, `make start-live` + `make whatsapp-tunnel` (only the webhook is reachable), runbook
-  `docs/runbooks/whatsapp-phone.md`. CI proves it on a fake Graph; Meta itself is proved only by the owner's phone run.
+  `docs/runbooks/whatsapp-phone.md`. CI proves it on a fake Graph; Meta only by the owner's phone.
 - **Setup Agent v2** rows V1–V4 merged behind `SETUP_AGENT_V2=1 make start` (off by default; ADR-035; Hebrew approved 2026-12-17).
 **Billing track: T451–T458 merged 2026-12-16** (plan `docs/plan/billing-foundation-plan.md`, guide `docs/runbooks/billing.md`);
 foundations only: no real gateway, no real money, nothing is ever blocked (`BILLING_ENFORCEMENT=shadow` only).
@@ -31,30 +33,29 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 - Pre-pilot lane (owner, 2026-12-17), all merged: T038 (#168, framing headers), T051 (#170, 413 over 256 KB, rate limits in
   memory, 10 businesses an account), T321 (#169, block a contact), T328 (#176, the customer's phone in the Google event). Apply `20261217140000_contact_blocks` locally first. T459's review fixes (32b81682) sit
   unmerged on `task/T459-billing-page-redesign`, no PR: ask the owner whether that session still owns it.
-- The local database has every migration on `main`, T318's included (applied in T318's merge window, 2026-12-17). A `make start`
-  was running from the main checkout on an older `main`: pull `main` and restart it before trying T318 or T309.
+- The local database has every migration on `main`. Pull `main` and restart `make start` before trying anything newer.
 - The local demo salon's draft holds T303's verifier edits (a test service, a removed FAQ, Friday to 14:00, men's haircut 85,
   detailed replies, upselling on; live is v23): undo them on "מוח עסקי" before `make demo-versions`.
 - Leave the owner's untracked files alone (`docs/product/knowledge_acquisition_notes.md`, `overview/`, two evidence folders).
 
 ## Next
 
-1. The owner's T318 phone run (criteria 9–13, board; with it T326's "מקליד/ה…", #173), then T313 (judge and demo, full track; `--set all` within one budget).
-   A `recipient` refusal or a webhook without `from_user_id` on the real number is a fix task (BEFORE_PILOT, T318).
+1. The owner's live demo (T313 criterion 14, guide `docs/runbooks/demo-phase-3.md`), then the verdict, the retro and the phase close
+   (criterion 15, `phase-demo`), then `plan-phase` 4. Record what Meta did (BEFORE_PILOT, T318).
+   Pre-pilot sessions T043 (#179), T330 (takes the double "לאשר?") and T331 waited for #177: one merge at a time.
 2. Setup Agent v2: T236 (partial hours, checks 11–12, full track), then V5/V6 as the owner decides.
 3. Before the first real salon: T322 (WhatsApp cost), then T232 (a salon's own number, 360dialog: the owner's yes).
 4. Billing, only on the owner's word: `enforce` (its own row and yes), a real gateway (paid account: the owner's yes).
 
 ## Waiting on the owner (the board's table is the list)
 
-- Criteria: T318 9–13, T326 6 and T328 10 (your phone) and its Hebrew drafts; T309 20; T323 12; T320 19; T051 9; T321 19.
+- The live demo (T313 14). Criteria: T326 6 and T328 10 (your phone) and the Hebrew drafts; T309 20; T323 12; T320 19; T051 9; T321 19.
 - T232's 360dialog fee and business question; GitGuardian false positives; the account page's raw time zone.
 - The WhatsApp token expires about 2027-02-09; the owner plans a no-expiry system-user token for later testing (runbook).
 
 ## Known issues (not blocking)
 
 - Flaky: `test_extraction.py::test_a_rolled_back_attempt_keeps_the_cost_of_the_calls_it_made`; `make up` port clash on a runner.
-- `tests/integration/test_evals.py::test_the_real_sets_all_run_on_the_shared_port_and_every_one_gets_its_line` fails on a
-  laptop worktree without a model key (CI passes it).
+- `test_evals.py::test_the_real_sets_all_run_on_the_shared_port...` fails on a laptop worktree without a model key (CI passes it).
 - e2e `--repeat-each` fails every spec on its second round (one `E2E_RUN` tag per run; T318's verifier, V1).
 - T223: "בטלефון" (Cyrillic in Hebrew) seen once; a not-known turn showed a sources panel; `make demo-brain FRESH=1` empties the demo account.
