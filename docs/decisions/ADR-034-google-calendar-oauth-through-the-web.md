@@ -90,11 +90,14 @@ Testing: refresh tokens die after 7 days. Facts verified on 2026-12-12 are in `d
     (default 30 days), and, after an orphan event is removed or found gone, the key's own claims. The tick finds the
     businesses with `private.calendar_claims_due(min_age_seconds, keep_age_seconds, max)`: a definer function with
     `search_path = ''`, three bounded arguments, business ids only, EXECUTE for the worker's login (`aibos_worker`) alone,
-    and a business whose claims the worker cannot touch (no connected Google calendar) is due only past the keep age, so
-    it cannot sit at the head of the list tick after tick. The lease of at most 60 seconds is unchanged and is what the
+    and a business whose claims the worker cannot touch (no connected Google calendar) is due only past the keep age, and
+    a claim whose slot has ended is not an orphan candidate (it waits for the keep age). The order is the oldest due
+    claim first, which is NOT starvation-proof: a user with many businesses (nothing limits them) who bulk-inserts old
+    claims could delay other businesses' cleanup by many ticks. It is a delay only, never a wrong delete; a fairer order
+    is left for before the pilot. The lease of at most 60 seconds is unchanged and is what the
     reconciler's own claim relies on. The settings (all bounded, read by the worker) are
-    `CALENDAR_RECONCILE_TICK_SECONDS`, `_GRACE_SECONDS`, `_CLAIMS_PER_RUN`, `_BUSINESSES_PER_TICK`, `_DELETE_MARGIN_SECONDS`
-    and `CALENDAR_CLAIMS_KEEP_DAYS`. A Google event is removed with `events.delete` (`sendUpdates=none`), which the scope
+    `CALENDAR_RECONCILE_TICK_SECONDS`, `_GRACE_SECONDS`, `_CLAIMS_PER_RUN`, `_BUSINESSES_PER_TICK`, `_DELETE_MARGIN_SECONDS`,
+    `_TOUCH_TOLERANCE_SECONDS`, `_RUN_SECONDS` and `CALENDAR_CLAIMS_KEEP_DAYS`. A Google event is removed with `events.delete` (`sendUpdates=none`, `If-Match` the version just read), which the scope
     `calendar.events.owned` already covers: an old connection needs no reconnect.
 13. **The fake.** `GOOGLE_CALENDAR_FAKE=1` with an explicit `APP_ENV=local` (else the settings refuse to start) puts the
     fake Google inside the API for the e2e test; its codes are stateless, so any process's fake accepts them. It needs

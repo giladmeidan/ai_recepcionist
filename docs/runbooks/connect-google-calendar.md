@@ -63,8 +63,12 @@ claims to settle and runs one job, `calendar.reconcile`, for each:
   between Google creating the event and our writing the booking, or a create whose answer was lost: the customer was
   told it failed, and the event blocks the slot for nobody. The worker removes it **only** when our own claim proves it
   is ours (the event's id is made from the booking's key), the claim is older than the grace, no booking and no newer
-  claim of that key exists, and the event still has the exact times the claim recorded. An event you made yourself, an
-  event with another id, or one you moved or edited is never touched. It never creates a booking from it. One audit
+  claim of that key exists, the slot has not ended, and the event is still **untouched since our insert**: the exact
+  times the claim recorded, not a series, and Google's last-change time no later than a few seconds after its creation
+  time (`CALENDAR_RECONCILE_TOUCH_TOLERANCE_SECONDS`, 10). An event you made yourself, an event with another id, or one
+  you moved, renamed, wrote in, made weekly or all-day is never touched (the delete itself is conditional on the
+  version the worker just read, so an edit in the same instant stops it too); the log line counts it as `changed`. An
+  orphan whose time has already passed is left alone too. It never creates a booking from it. One audit
   event, `calendar_event.removed` (reason `orphan`, provider `google`), says it; the customer is not told.
 - No Google connection (none, "צריך חיבור מחדש", no key or client, the demo calendar): nothing is called and nothing is
   removed; the claims wait for the keep age.
@@ -75,8 +79,12 @@ claims to settle and runs one job, `calendar.reconcile`, for each:
 there at once (`select booking_key, outcome from public.booking_claims;` as `supabase_admin`, `local-stack.md`). After about
 three minutes the worker's terminal shows `calendar reconcile tick` (found 1, queued 1) and `calendar reconcile ran`
 with `"swept": 1`; the claim is gone, the booking stays and its event is still in Google. Counts only are logged
-(the business id, `swept`, `removed`, `gone`, `no_event`, `moved`, `skipped_*`, `late`, `unreached`, `stopped`); a
-`removed` of 1 is the orphan case, and `unreached` is claims waiting with no Google calendar. A lookup or queue failure
+(the business id, `swept`, `removed`, `gone`, `no_event`, `changed`, `skipped_*`, `late`, `deferred`, `unreached`, `stopped`);
+a `removed` of 1 is the orphan case, `changed` is an event you changed (left alone), `deferred` is keys a run left for the next
+tick because it ran for `CALENDAR_RECONCILE_RUN_SECONDS` (60), and `unreached` is claims waiting with no Google calendar.
+**If `changed` is above 0 for an event nobody touched**, Google's gap between an event's creation and its first
+"update" is longer than the tolerance (it has not been observed): the worker then removes nothing, which is safe; raise
+`CALENDAR_RECONCILE_TOUCH_TOLERANCE_SECONDS` (at most 60). A lookup or queue failure
 is one line with the error's class, and the next tick tries again.
 
 ## Every seven days (Testing mode)
