@@ -65,11 +65,12 @@ OLDER_ROLE_FILES = (
 # --- the files: where they sort, what they hold, how they are pinned ------------------
 
 
-def test_the_three_files_sort_last_in_the_order_of_the_design() -> None:
+def test_the_three_files_sort_together_in_the_order_of_the_design() -> None:
     names = sorted(p.name for p in MIGRATIONS.glob("*.sql"))
     mine = [WORKER_FILE.name, GRANTS_FILE.name, POLICY_FILE.name]
     assert names[names.index(mine[0]) :][:3] == mine
-    assert max(set(names) - set(mine)) < mine[0]  # after every file that existed
+    # After the last file that existed when they were written; later ones follow them.
+    assert names[names.index(mine[0]) - 1] == "20261217140000_contact_blocks.sql"
 
 
 ROLE_STATEMENTS = [

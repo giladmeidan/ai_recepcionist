@@ -421,8 +421,9 @@ async def test_a_retry_while_the_reconciler_holds_its_claim_gets_slot_taken(
     rig.google.fake.before = None
     assert seen["claim"] == 1
     refused = seen["outcome"]
-    assert refused.outcome is None and "slot_taken" in refused.content
-    assert "booked" not in refused.content
+    assert refused.outcome is None
+    told = json.loads(refused.content)
+    assert (told["status"], told["error"]) == ("error", "slot_taken")
     assert rig.google.count("bookings") == 0  # never told "booked"
     assert done.removed == 1 and not rig.has_live_event(key)
     assert rig.claim_keys() == [] and len(rig.audits()) == 1
@@ -770,7 +771,8 @@ async def test_a_store_of_one_business_never_touches_another(
     rig.put_claim("reconcile:create_booking:a", minutes=40 * 24 * 60)
     assert await rig.store().sweep(grace=GRACE, keep_age=POLICY.keep_age, limit=10) == 1
     assert throwaway.sql("select count(*) from public.booking_claims") == ["1"]
-    assert rig.claim_keys() == []  # A's own went; B's is still there for B's own run
+    # A's own went; B's is still there for B's own run.
+    assert rig.claim_keys() == ["reconcile:create_booking:b"]
 
 
 # --- criterion 10: the due lookup, as the worker's login ----------------------------
