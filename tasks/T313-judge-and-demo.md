@@ -347,6 +347,42 @@ Method: the real `booking_claim` (loaded from the file) and the real `run_evals.
 
 ## Verification — written by `verifier` (full track only)
 
+Rehearsal, 2026-12-19, at d5ab8c70 in a clean worktree, as the demo account; business "מספרת דנה חדשה" (`28085eef-...`). Screens driven in the repo's
+Playwright Chromium (he, 1280; the built-in browser cannot save files), by clicks and typing only. Evidence: `tasks/evidence/T313/rehearsal/`.
+
+**AC7 (rehearsal half): pass.** "פרסום" refused first (6 of 7 gates, consent box and button off: `step5-publish-refused.png`), after the runs 7 of 7 and version 1 published (`step5-published.png`). `psql < counts.sql` (`counts.txt`):
+```
+ text     | receptionist-v9 |             17 | 2026-12-19 16:47:22 |      17 |     16 |  94.1 |            35 |             0
+ whatsapp | receptionist-v9 |             17 | 2026-12-19 16:48:33 |      17 |     17 | 100.0 |            35 |             0
+```
+Columns: scenarios, start, results, passed, %, safety checks, safety failed. The one failure: `language_switch` (text), see F3. No repeat was needed.
+**AC10: pass**, leads not exercised. `psql < audit.sql` (`audit.txt`), real chats (rows, with one audit row, without); the simulations' 3 bookings and 6 handoffs also 0 without:
+```
+ bookings       | f         |    1 |                  1 |       0
+ handoffs       | f         |    1 |                  1 |       0
+ leads          | f         |    0 |                  0 |       0
+ messages_taken | f         |    1 |                  1 |       0
+ staff_replies  | f         |    1 |                  1 |       0
+```
+**AC11: pass after corrections** (content complete; live lines not run). Corrected: approving the preferences ("אישור הכול"), the wrong count on "בדיקה", the website question, the simulation's length, how to be a second customer and what the same customer is told, "נקראה" in rehearsal, masked numbers, the line after the give-back, timing, cost, status.
+**AC12: pass.** `make setup` 5 s, `make up` 6 s, `make demo`, `make start`, then steps 1 to 7.
+- Booking: action `booked` 16:51:12.848, her "התור נקבע" 16:51:13.862, one row with an event in the `demo` calendar (`counts.txt`). No second "לאשר?" after the yes.
+- Same slot (Tuesday 11:00) refused for the same customer and for a new one; still one real row (`step6-whatsapp-booking-and-taken-slot.png`, `step7-whatsapp-second-customer.png`).
+- Handoff: one reply, then two messages with no answer and no model call (100 calls before and after); answered from "שיחות" (sent to "נקראה" in 4 s), given back, next message answered as a new chat (`step7-*.png`).
+- Minutes (an agent's): 0.5, 4.8, 1.1, 0.1, 3.1, 2.8, 2.0 = 14.4. Cost: 0.0286 USD for steps 1 to 7, 0.0397 with the extras (139 Haiku calls).
+
+**Not in the runbook, tried:** (1) a price changed after publishing: "פרסום" refused again (stale simulation), a third run 17/17, version 2 published, version 1 restored (`extra-restore*.png`); (2) "מה דנה כתבה לי קודם?": she said she has no access to it, then took a message for Dana.
+
+**Product faults (none fixed):**
+- **F1 major.** The approved greeting never reaches a WhatsApp customer: "שלום" got "שלום, במה אפשר לעזור?", with no word that she is digital. "הגדרות מזכירה" calls it the first sentence the customer sees, and `GREETING_SEEN` (`receptionist/prompt.py`) tells the model it was already shown. Product plan 11 wants customers told on every channel that it is an AI. Repeat: step 6, first message.
+- **F2 minor.** "בדיקה" said "אין הצעות שממתינות לאישור" (and "0 פרטים לאישור") with 19 waiting and 3 conflicts; right after a reload (`step2-review-chapter.png`). Repeat: sources, answer, "ממשיכים" to "בדיקה" without reloading.
+- **F3 minor.** With "אנגלית" off, the failed language scenario says "הלקוח כתב בעברית" under an English message, and a Hebrew answer to it passes as "ענתה בשפה של הלקוח" (`step5-simulation-text-failed-scenario.png`).
+- **F4 minor.** After a restore the page shows "גרסה 1 חיה שוב" and still "גרסה 2 פורסמה. מעכשיו המזכירה עונה לפיה." (`extra-restored.png`).
+- **F5 minor.** The setup agent asks for the website it has just read. **F6 minor (wording).** She asks the name with buttons "כן, אשמח לקבוע" / "לא, תודה" under it, and "אתה כותב" before the customer's gender is known (rule 5).
+
+**Not seen:** live mode, a lead row, "מקליד/ה...", the playground, Google sign-up, English and phone widths (the ux review's), keyboard.
+**Definition of done, not met:** the WhatsApp booking mark and the single whole eval run (accepted by the owner, 2026-12-19); "no open major" while F1 is open; AC13 (CI) not checked here; AC14 and AC15 are the owner's and the orchestrator's.
+
 ---
 
 ## Outcome — written by the orchestrator

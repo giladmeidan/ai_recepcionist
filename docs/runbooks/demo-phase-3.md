@@ -23,9 +23,8 @@ setup at Meta and Google the first time (it is in the guides below, not repeated
 **The setup agent is v1** (the owner's answer to Q4 of the brief, 2026-12-17). Do not set `SETUP_AGENT_V2`. v2 is built behind that
 switch and is not part of this demo (T236's partial hours are still open).
 
-**Status of this guide.** It was written from the code, the screens' labels in `apps/web/messages/he.json` and the existing runbooks.
-Its rehearsal is T313's step 8 (screenshots in `tasks/evidence/T313/rehearsal/`); a line the rehearsal did not confirm is not yet
-proven. The model's own words differ from run to run, so "for example" and "about" mean that.
+**Status of this guide.** An agent ran steps 1 to 7 in rehearsal mode on 2026-12-19 and corrected the lines that were wrong
+(screenshots and counts in `tasks/evidence/T313/rehearsal/`). Every line marked "Live" is not yet proven: that run is yours. The model's own words differ from run to run, so "for example" and "about" mean that.
 
 Read these for the detail instead of repeating them here: `demo-phase-2.md` (the setup, steps 1 to 6 there), `whatsapp-simulator.md`,
 `whatsapp-phone.md`, `connect-google-calendar.md`, `simulation.md`, `book-in-playground.md`, `read-website.md`,
@@ -100,11 +99,12 @@ press "שליחת קוד" and read the six digits in the local mail catcher at `
 3. Answer the agent's questions (one line each; for example the cancellation policy and the payment methods), then "ממשיכים" until the
    header says "בדיקה". Do not give the prices of men's haircut, root colouring or Japanese straightening: the two sources should disagree.
 4. "מוח עסקי", the first tab: three cards marked "סתירה" under "בחרו את הערך הנכון". Choose a value in each and press "אישור הערך שנבחר".
+   Use the side menu or "לבדיקת ההצעות" to get there, whatever "בדיקה" says about the number waiting.
 5. Tick "בחירת כל מה שאפשר לאשר יחד" and press "אישור מה שנבחר" in the bar at the bottom.
 
 **See.** The sources read ("נקרא"), the agent asks only what the sources did not answer, the cards show where each value came from, and
-"מה המזכירה יודעת" lists the approved facts with their source. "הצעה אחת ממתינה" on "בדיקה" may be wrong while "מוח עסקי" holds more;
-press "לבדיקת ההצעות" (`demo-phase-2.md` says why). A critical fact the agent did not get (the city, the phone) stays missing and blocks
+"מה המזכירה יודעת" lists the approved facts with their source. "בדיקה" can say "אין הצעות שממתינות לאישור" (or too few) while "מוח עסקי"
+holds about 19, until the page is reloaded; press "לבדיקת ההצעות" anyway. The agent may also ask for your website although it just read it. A critical fact the agent did not get (the city, the phone) stays missing and blocks
 "פרסום" in step 5: fill it in "מוח עסקי" or with the agent.
 
 **Proves.** An owner can go from an empty business to an approved Brain on invented data. **Not:** a real salon's site, a scanned list,
@@ -112,7 +112,8 @@ several branches. Setup v1 only.
 
 ### Step 3 - "הגדרות מזכירה": booking on, how she speaks
 
-**Do.** Open "הגדרות מזכירה". Press "הצעה מתוך הראיון" and approve ("אישור"): tone, length, greeting, topics to avoid, when to hand over.
+**Do.** Open "הגדרות מזכירה". Press "הצעה מתוך הראיון", wait a few seconds, read the five fields (tone, length, greeting, topics to avoid,
+when to hand over; each has its own "אישור", "עריכה" or "דחייה") and press **"אישור הכול"** (or "שמירת ההחלטות" after changing one).
 Under "מה המזכירה רשאית לעשות" switch **"לקבוע תורים"** on (and leave "להעביר שיחה לאדם" on, with the default rules, "מתי להעביר לאדם").
 Press "שמירה".
 
@@ -149,7 +150,7 @@ belongs to one draft and one prompt version: a run from before shows as stale, a
    facts, an open conflict, a handoff rule off, a calendar that needs reconnecting, and the simulation each have a line. The last one reads
    "המזכירה עוד לא נבדקה על הטיוטה הזאת: לא הורצה סימולציה." Publishing is refused ("אי אפשר לפרסם עד שכל התנאים עוברים.").
 2. Open "סימולציה". Run it twice, **as text and as WhatsApp**, each at least 90% (the exit criterion): choose **"טקסט"**, press
-   "הרצת כל התרחישים", wait for the counters ("עברו", "נכשלו", "סף לפרסום") to settle (a few minutes) and write down how many passed;
+   "הרצת כל התרחישים", wait for the counters ("עברו", "נכשלו", "סף לפרסום") to settle (about a minute for this salon's 17 scenarios) and write down how many passed;
    then choose **"וואטסאפ"**, press it again and write down that figure. Open a failed scenario for "למה זה נכשל". "הרצה חוזרת" runs
    everything again; the gate reads the newest run, so end with the mode that counts for the demo (WhatsApp), and one unlucky sample is
    answered by running again.
@@ -176,8 +177,11 @@ made". Type Hebrew as a customer (Terminal.app shows Hebrew back to front; the w
    Say `כן`.
 4. She says it is booked only after the calendar took it. Rehearsal: the demo calendar (a second customer or the playground then sees the
    slot taken). Live: open Google Calendar (the connected account): the event is there with the service and the name.
-5. Ask for **the same slot again** (in a new customer, or the same one: `אפשר שוב את אותה שעה?`). She refuses, says it is taken and offers other
-   times; no second event.
+5. Ask for **the same slot again**. Clearest as a new customer (rehearsal: `/quit`, then
+   `make whatsapp-sim WA_ARGS='--business "מספרת דנה חדשה" --user-id IL.22222222222222222222 --phone 972507654321'`), naming the service, the day
+   and the hour. She refuses, says it is taken and offers other times; no second event. The same customer who writes
+   `אפשר שוב את אותה שעה?` is first told that the hour is already theirs and asked if they want one more; the refusal comes
+   when they name the service and the same hour.
 
 **See (live).** Your phone shows "מקליד/ה..." and blue ticks before the reply (T326), and the list and the buttons read right to left with
 their titles uncut. Screenshot the phone (hide your number) into `tasks/evidence/T313/demo/`.
@@ -191,11 +195,11 @@ Meta's delivery and ordering, Hebrew on a real phone, a real calendar. **Not:** 
 **Do.**
 1. As the customer: `אני רוצה לדבר עם בן אדם`. She answers once, that the team will come back. Then two more messages (`שלום?`,
    `יש כאן מישהו?`). **Nothing comes back**: the chat is paused and costs no model call.
-2. Open "שיחות" (the side menu). The customer is in the list, marked **"ממתינה לך"** (also the filter "ממתינות לך"); open her. You see the
+2. Open "שיחות" (the side menu). The customer is in the list (by the last four digits of the number), marked **"ממתינה לך"** (also the filter "ממתינות לך"); open her. You see the
    messages, her one reply and the banner **"המזכירה מושהית בשיחה הזאת"**. "פרטי שיחה" names the reason and the next action.
-3. Write an answer in "הודעה ללקוח" and press **"שליחה ללקוח"**. Its state goes from "ממתינה לשליחה" to "נשלחה" and "נמסרה" (live: and "נקראה",
-   from Meta's own statuses). The text shows in the simulator window, or on your phone, within seconds.
-4. Press **"החזרת השיחה למזכירה"**. The banner says the next message starts a new chat.
+3. Write an answer in "הודעה ללקוח" and press **"שליחה ללקוח"**. Its state goes from "ממתינה לשליחה" to "נקראה" (rehearsal: within about 4 seconds, usually with
+   no time to see "נשלחה" and "נמסרה"; live: each from Meta's own statuses). The text shows in the simulator window, or on your phone, within seconds.
+4. Press **"החזרת השיחה למזכירה"**. The banner goes, and a line in its place says the next message starts a new chat.
 5. The customer writes again: she answers, as a new chat on the live version, and does not know what you wrote.
 
 If she did not hand the chat over (it is the model's call), say it again plainly, or press "השתלטות", which pauses her on any chat.
@@ -205,17 +209,19 @@ and she returns. **Not:** a notification to you (you see it only by opening "ש�
 
 ## Timing sheet
 
-Write the time at the end of each step. These are a plan, not measurements; the rehearsal fills the right column.
+Write the time at the end of each step. The target is a plan. "Measured" is an agent's rehearsal on 2026-12-19: it types and reads
+faster than a person, so only its waits say something about yours.
 
 | Step | What | Target (min) | Waits inside | Measured |
 |---|---|---|---|---|
-| 1 | Sign up | 2 | | |
-| 2 | Create and set up the business | 12 | under 15 s of reading each; a few seconds per answer | |
-| 3 | "הגדרות מזכירה" | 3 | a few seconds | |
-| 4 | "חיבורים" (live: Google and the number) | 1 rehearsal, 5 live | | |
-| 5 | Simulation, then publish | 6 | a few minutes of run | |
-| 6 | The booking and the refused slot | 5 | a few seconds per answer | |
-| 7 | The handoff, the answer, the return | 5 | 3 seconds of quiet per message | |
+| 1 | Sign up | 2 | none | 0.5 |
+| 2 | Create and set up the business | 12 | under 15 s of reading for both; a few seconds per answer | 4.8 |
+| 3 | "הגדרות מזכירה" | 3 | a few seconds | 1.1 |
+| 4 | "חיבורים" (live: Google and the number) | 1 rehearsal, 5 live | | 0.1 (rehearsal, nothing to connect) |
+| 5 | Simulation, then publish | 6 | about a minute per run, two runs | 3.1 |
+| 6 | The booking and the refused slot | 5 | 5 to 10 s per answer | 2.8 |
+| 7 | The handoff, the answer, the return | 5 | 3 seconds of quiet per message | 2.0 |
+| | **Total** | 34 rehearsal, 38 live | | **14.4** |
 
 ## What this demo proves, and what it does not
 
@@ -248,8 +254,8 @@ mark. The figures and the owner's decision of 2026-12-19 are in `tasks/T313-judg
 
 Everything the model does is Haiku. The setup, the sources and the playground cost cents (`demo-phase-2.md` measured 14 calls for 0.56 US
 cents). A full simulation run of 30 scenarios is about 1.6 US cents (`simulation.md`). A WhatsApp turn is a few model calls, fractions of a
-cent. **Expected for the whole demo, both modes: well under 0.10 USD**; the rehearsal measures the real figure from `llm_calls`
-(`tasks/evidence/T313/rehearsal/`). The app stops by itself at its caps: 5.00 USD a day for the platform, 1.00 for a business's simulations
+cent. **Expected for the whole demo, both modes: well under 0.10 USD**; the rehearsal's steps 1 to 7 cost 0.029 USD for 101 calls
+(`tasks/evidence/T313/rehearsal/counts.txt`; this salon has 17 scenarios, 0.9 US cents a run). The app stops by itself at its caps: 5.00 USD a day for the platform, 1.00 for a business's simulations
 and 1.00 for its WhatsApp turns. Nothing else is paid: the test number, the Cloudflare quick tunnel (no account), Google's Testing mode and
 the local mail catcher are free. The evals behind the marks are the orchestrator's (Haiku, a cap of 3.50 USD for the whole task).
 
