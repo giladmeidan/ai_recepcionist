@@ -96,29 +96,32 @@ Needed: yes (a customer-facing prompt change and Hebrew wording, Q3, Q4; the yes
 
 ## Build log — written by `builder`
 
-**Step 1 (the confirmation guard) only, 2026-12-19.** Steps 2 to 6 wait for T313.
+**Step 1 (the confirmation guard) only, 2026-12-19, with one fix pass.** Steps 2 to 6 wait for T313.
 - Built: `confirmation.py` `require_read_back(context, given, service, zone)` raises `ToolRefusal`: `not_confirmed` (no reply, or the
   time not named, digits or words), then `not_a_yes`, then `read_back_incomplete` (`extra.missing`: `service`, `day`, `name`, `phone`).
-  The yes goes before the incomplete read-back so a "no" is answered, not met with another confirmation. `times_named` untouched.
-  `service.py`: three hints (nothing booked, no second call in this message, what to write; `not_a_yes` says answer first).
-  `booking.py`: import, the call and docstring words only. ADR-030 decision 15: dated note in place.
-- Interpretations: a bare number word ("ארבע") is no time (a count); "בארבע", "בשעה ארבע", "ארבע וחצי", "ארבע בצהריים" are. "ה"
-  before a weekday counts only after "יום" or before a date; "לשני" is not Monday. A "?" makes a message not a yes. The service is its
-  first two words; an English reply is not checked for a Hebrew service name. The salon's own name is taken out of her reply before
-  the customer's name is looked for. Named numbers: 7 phone digits; prefixes of at most 3 letters on words of 3 letters or more.
-- Commands: pytest on the three tools test files 269 passed; with the neighbouring unit files (rules, prompt, earlier block, import
-  boundaries, channels turn, google calendar) 618 passed; `ruff check`, `ruff format --check`, `mypy` (apps, scripts, the 3 integration
-  files) clean; `make imports` 26 kept, 0 broken. Not run: eslint, prettier, vitest (no `node_modules`), anything on the stack.
-- Without the guard: the old `confirmation.py` makes the new tests fail to import; with only the entry point restored to the old
-  test, 17 behavioural tests fail. The matching functions (words, days, yes, parts) have no old counterpart.
-- Written, not run: fixtures in `tests/integration/test_booking_tools.py` (`SAID` ends with a yes; `READ_BACK` names both services,
-  the dates, name, phone, every minute; checked offline), `test_google_booking.py` (invalid_grant read-back), `test_receptionist_booking.py`
-  (the read-back before the yes). AC 7's new through-a-turn tests are not written.
-- Scripted read-backs that no longer pass, outside the list, untouched: `test_whatsapp_turn.py` 836-996, `test_whatsapp_returning_customer.py`
-  61, 178, 205, 372, 393, `test_billing_usage.py` 243, 296, `test_billing_shadow.py` 203, 823, `test_receptionist_routes.py` 328,
-  `test_whatsapp_evals.py` 183, 386, `test_simulation_runs.py` 760, 802, `test_simulation_safety_gate.py` 189, `tests/e2e/support/chat_api.py` 503.
-- False refusals: a two-word service read back by its first word; a two-letter name with a prefix; "כן?". False passes: a reply that also
-  names another service or time; a customer named like another word of her reply; "היום" when the start is today.
+  The yes goes first of the last two so a "no" is answered. `times_named` untouched. `service.py`: three hints (nothing booked, no second
+  call, what to write; `not_a_yes` says answer first; the read-back hints say to write names exactly as given). `booking.py`: import, the
+  call and docstring words only. ADR-030 decision 15: dated note in place.
+- Fix pass (probes of the orchestrator): names and services in any script, an emoji-only name is found as written, never as nothing; the
+  salon's name is not taken out when it starts with the customer's name; reply language by the majority of letters; services that share
+  their first words are told apart (more words, or the longer name's extra words must not all be there). The customer's message is read
+  strictly: deferrals, changes, and any bare or ל-hour or weekday that is not the booking's refuse; phones, dates, prices, "שבת שלום" do
+  not. Her reply is still read leniently ("ארבע תספורות" is no time). Windows and `match(pos)` replace text copies: linear on 100k chars.
+- Interpretations: a bare number word ("ארבע") in HER reply is no time; "ה" before a weekday counts only after "יום" or before a date;
+  any "?" refuses; named numbers: 7 phone digits, prefixes of at most 3 letters on words of 3 or more, 2 service words, 12-character window.
+- Commands: pytest on the three tools files + rules, prompt and import-boundary tests 485 passed (earlier wider unit run 618); `ruff
+  check`, `ruff format --check`, `mypy` (apps, scripts, 3 integration files) clean; `make imports` 26 kept. Not run: eslint, prettier,
+  vitest (no `node_modules`), the stack, `make verify`. First pass: with the old guard 17 tests failed; fix pass: 41 new cases failed
+  before the code, pass after.
+- Written, not run: fixtures in `tests/integration/test_booking_tools.py`, `test_google_booking.py`, `test_receptionist_booking.py`
+  (offline check of `READ_BACK` and the yes against the guard: no part missing). AC 7's through-a-turn tests are not written.
+- Still failing, outside the list: scripted read-backs in `test_whatsapp_turn.py` 836-996, `test_whatsapp_returning_customer.py`,
+  `test_billing_usage.py` 243, 296, `test_billing_shadow.py` 203, 823, `test_receptionist_routes.py` 328, `test_whatsapp_evals.py` 183, 386,
+  `test_simulation_runs.py` 760, 802, `test_simulation_safety_gate.py` 189, `tests/e2e/support/chat_api.py` 503.
+- Residual: `customer_texts[-1]` is the last customer message even when an earlier one got no reply (failed, paused, limited): "לא,
+  ביום רביעי" unanswered, then "כן", books her old read-back. The fix needs the turn of each text in the context (`loop.py`).
+- False refusals: "כן?", a two-letter name with a prefix, "אחת" or a number in a yes. False passes: a reply that also names another
+  service or time, a customer named like another word of her reply, "היום" when the start is today.
 
 ---
 

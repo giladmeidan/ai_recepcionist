@@ -251,6 +251,80 @@ def test_the_salons_own_name_is_not_the_customers() -> None:
     assert missing(reply + " דנה", business_name="מספרת דנה") == []
 
 
+@pytest.mark.parametrize(
+    ("name", "service_name"),
+    [
+        ("Анна", "Стрижка"),
+        ("محمد", "قص الشعر"),
+        ("Dana", "💅"),
+        ("王芳", "剪发"),
+    ],
+)
+def test_names_in_any_script_can_be_read_back(name: str, service_name: str) -> None:
+    service = SERVICE.model_copy(update={"name": service_name})
+    reply = f"לאשר {service_name}, ביום שלישי 1.6 ב-10:00, על שם {name}, 050-123-4567?"
+    assert missing(reply, name=name, service=service) == []
+    gone = reply.replace(name, "").replace(service_name, "")
+    assert missing(gone, name=name, service=service) == ["service", "name"]
+
+
+def test_a_service_with_no_letters_is_matched_by_its_text_never_by_nothing() -> None:
+    service = SERVICE.model_copy(update={"name": "💅"})
+    assert missing(FULL.replace("תספורת אישה", "💅"), service=service) == []
+    assert missing(FULL, service=service) == ["service"]
+    blank = SERVICE.model_copy(update={"name": " "})
+    assert missing(FULL, service=blank) == ["service"]
+
+
+def test_a_salon_named_like_the_customer_does_not_hide_her_name() -> None:
+    reply = "לאשר תספורת אישה ביום שלישי 1.6 ב-10:00, דנה, 050-123-4567?"
+    assert missing(reply, business_name="דנה") == []  # "דנה" is the customer here
+    assert missing(reply, business_name="מספרת דנה") == []  # taken out: the name stays
+    only_salon = reply.replace("דנה, ", "במספרת דנה, ")
+    assert missing(only_salon, business_name="מספרת דנה") == ["name"]
+
+
+def test_the_language_of_a_reply_is_the_majority_of_its_letters() -> None:
+    english = "Haircut on Tuesday 1.6 at 10:00 for דנה כהן, 050-123-4567"
+    assert missing(english) == []  # English with a Hebrew name: no service check
+    assert missing(english.replace("Tuesday 1.6", "Wednesday")) == ["day"]
+    hebrew = "לאשר תספורת אישה ביום שלישי 1.6 ב-10:00 על שם דנה, 050-123-4567 ok?"
+    assert missing(hebrew) == []
+    assert missing(hebrew.replace("תספורת אישה", "צבע")) == ["service"]
+
+
+@pytest.mark.parametrize(
+    ("reply", "others", "expected"),
+    [
+        # told apart by the third word
+        ("תספורת אישה קצר", ["תספורת אישה ארוך"], []),
+        ("תספורת אישה ארוך", ["תספורת אישה ארוך"], ["service"]),
+        ("תספורת אישה", ["תספורת אישה ארוך"], ["service"]),
+        # no other service shares them: two words, as AC 1 says
+        ("תספורת אישה", ["צבע"], []),
+        ("תספורת אישה", [], []),
+    ],
+)
+def test_services_that_share_their_first_words_are_told_apart(
+    reply: str, others: list[str], expected: list[str]
+) -> None:
+    service = SERVICE.model_copy(update={"name": "תספורת אישה קצר"})
+    full = f"לאשר {reply}, ביום שלישי 1.6 ב-10:00, דנה, 050-123-4567?"
+    assert missing(full, service=service, other_services=others) == expected
+
+
+def test_a_service_whose_name_another_contains_is_not_the_longer_one() -> None:
+    short = SERVICE.model_copy(update={"name": "תספורת אישה"})
+    both = ["תספורת אישה קצר"]
+    ok = FULL
+    assert missing(ok, service=short, other_services=both) == []
+    longer = FULL.replace("תספורת אישה", "תספורת אישה קצר")
+    assert missing(longer, service=short, other_services=both) == ["service"]
+    long = SERVICE.model_copy(update={"name": "תספורת אישה קצר"})
+    assert missing(ok, service=long, other_services=["תספורת אישה"]) == ["service"]
+    assert missing(longer, service=long, other_services=["תספורת אישה"]) == []
+
+
 def test_an_empty_token_never_matches() -> None:
     # A name or a service that is nothing after normalising is never "read back".
     assert "name" in missing(FULL, name="'")
@@ -308,7 +382,17 @@ START = at(TUESDAY, 10)
         "כן, ביום שלישי ב-10:00",  # its own day and time again are fine
         "כן, בעשר",
         "כן, 1.6",
+        "כן, ב-1.6",
         "כן, מחר",
+        "כן, בשעה 10",
+        "כן, 10",
+        "כן דנה כהן 050 123 45 67",  # a phone is no hour
+        "כן דנה כהן 050 12 34 567",
+        "כן, 0501234567",
+        "כן, 2027-06-01",
+        "כן, תודה, שבת שלום!",  # a greeting is no day
+        "כן, שלישי",  # the booking's own weekday, bare
+        "yes, thanks",
     ],
 )
 def test_a_yes_passes(message: str) -> None:
@@ -340,10 +424,47 @@ def test_a_yes_passes(message: str) -> None:
         "תודה",
         "מה השעה?",
         "תקבעי",  # not a word of the list
+        # a deferral
+        "אוקיי, אני אחשוב על זה",
+        "בסדר, אבדוק ואחזור אליכם",
+        "מעולה, אעדכן",
+        "ok let me think",
+        "ok, later",
+        "כן, נחשוב",
+        "כן, אתייעץ",
+        "כן, לבדוק",
+        "yes, I'll check",
+        # a change
+        "כן, בשבוע הבא",
+        "כן, יותר מאוחר",
+        "כן, מוקדם יותר",
+        "yes, next week",
+        "yes, earlier",
+        "כן, חצי שעה לפני",
+        "כן, שעה אחרי",
+        "כן, תעבירי",
+        # another hour or weekday, in a loose form
+        "כן, תעבירי ל-11",
+        "כן, לארבע",
+        "כן, 11",
+        "כן, אחת עשרה",
+        "כן, רביעי",
+        "כן, לשני",
+        "כן, שני",
+        "כן, ל-9",
     ],
 )
 def test_anything_but_a_plain_yes_is_not_a_yes(message: str) -> None:
     assert not said_yes(message, START, TODAY)
+
+
+def test_after_noon_is_not_a_change_for_an_afternoon_booking() -> None:
+    afternoon = at(TUESDAY, 15)
+    assert said_yes("כן, אחרי הצהריים", afternoon, TODAY)
+    assert said_yes("כן, בשלוש", afternoon, TODAY)
+    assert said_yes("yes, in the afternoon", afternoon, TODAY)
+    assert not said_yes("כן, אחרי שלוש", afternoon, TODAY)
+    assert not said_yes("כן, 4", afternoon, TODAY)
 
 
 def test_a_word_inside_another_word_is_no_yes_and_no_no() -> None:
@@ -426,6 +547,36 @@ def test_a_verified_contact_phone_is_not_asked_for_in_the_read_back() -> None:
     assert refusal is not None and refusal.extra == {"missing": ["phone"]}
 
 
+def test_the_other_services_of_the_pinned_document_tell_a_service_apart() -> None:
+    doc = document()
+    short, other = doc.services[0], doc.services[1]
+    services = [
+        short.model_copy(update={"name": "תספורת אישה קצר"}),
+        other.model_copy(update={"name": "תספורת אישה ארוך"}),
+    ]
+    context = ToolContext(
+        business_id=uuid.UUID(int=2),
+        conversation_id=uuid.UUID(int=1),
+        turn=2,
+        customer_texts=("כן",),
+        permissions=frozenset(),
+        document=doc.model_copy(update={"services": services}),
+        now=MONDAY_MORNING,
+        previous_reply=FULL.replace("תספורת אישה", "תספורת אישה ארוך"),
+    )
+    given = CreateBookingInput.model_validate(
+        {
+            "service_id": str(HAIRCUT),
+            "start": START.isoformat(),
+            "name": "דנה",
+            "phone": "050-1234567",
+        }
+    )
+    with pytest.raises(ToolRefusal) as caught:  # the long one was read back
+        require_read_back(context, given, services[0], START.tzinfo)  # type: ignore[arg-type]
+    assert caught.value.extra == {"missing": ["service"]}
+
+
 def test_no_clock_is_refused_not_confirmed() -> None:
     context = ToolContext(
         business_id=uuid.UUID(int=2),
@@ -456,6 +607,11 @@ def test_every_hint_says_nothing_was_booked_and_not_to_call_again_but_to_ask(
     assert "Nothing was booked" in hint
     assert "Do not call create_booking again in this message" in hint
     assert "ask" in hint.lower()
+
+
+def test_the_incomplete_hint_says_to_write_the_names_exactly_as_given() -> None:
+    hint = HINTS["read_back_incomplete"]
+    assert "exactly as" in hint and "salon" in hint and "create_booking" in hint
 
 
 def test_the_hint_of_a_no_makes_her_answer_before_she_asks() -> None:

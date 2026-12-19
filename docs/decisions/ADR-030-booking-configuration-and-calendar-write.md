@@ -90,16 +90,19 @@ external system confirmed it, and invariant 4 says the model proposes and code d
     ("it checks the time only", "not that the customer's message is a yes", "a time in words is not recognised") are
     lifted. `tools/confirmation.py` `require_read_back` raises `ToolRefusal` before any key, row or calendar call, in this
     order: `not_confirmed` (no previous reply, or it does not name the time, in digits or in words), `not_a_yes` (the
-    customer's last message holds no word of a fixed yes list, or holds a no, a doubt, a change, a question, or another
-    time or day than the booking's), `read_back_incomplete` (a yes, but her reply left out the service (its first two
-    words), the day (a date, a weekday, "today"/"tomorrow"), the name (its first word) or, when the customer typed the
+    customer's last message holds no word of a fixed yes list, or holds a no, a doubt, a deferral ("אחשוב"), a change
+    ("בשבוע הבא", "מאוחר יותר"), a question, or another day or hour than the booking's: her message is read strictly, so a
+    bare or ל-prefixed hour or weekday that is not the booking's refuses; a phone number, a price and "שבת שלום" are no hour
+    or day), `read_back_incomplete` (a yes, but her reply left out the service (its first two words, or as many as tell it
+    from another service of the salon that starts with the same ones), the day (a date, a weekday, "today"/"tomorrow"), the name (its first word) or, when the customer typed the
     phone, the phone (its last 7 digits); `missing` lists exactly those parts). A phone the channel verified
     (`ToolContext.contact_phone`) need not be read back. Each code has a fixed hint that says nothing was booked, not to
     call `create_booking` again in the message, and what to write next, so a refusal costs one message of the turn's four
     model calls. Hebrew is read as Hebrew: prefixes, whole words, final letters, niqqud and invisible characters, "שני
-    תורים" is no Monday, "ב-10 בדצמבר" is no 10:00. `times_named` is unchanged (ADR-037 decision 5 uses it). Limits that
-    stay: the service is checked by its first two words only, so a reply that also names another service passes; a reply
-    that names a second time besides the booked one passes; a number word alone ("ארבע") is not read as a time (it may be
+    תורים" is no Monday, "ב-10 בדצמבר" is no 10:00. `times_named` is unchanged (ADR-037 decision 5 uses it). Names in any script
+    can be read back (Unicode letters; a name with no letter is looked for as written); an English reply (more Latin than
+    Hebrew letters) is not checked for a Hebrew service name. Limits that stay: a reply that also names another service
+    passes; a reply that names a second time besides the booked one passes; a number word alone ("ארבע") is not read as a time (it may be
     a count); the yes list is vocabulary and is not a limit. Not decided here: the judge's copy of the yes list
     (`scripts/booking_evals.py`) and the prompt (T330 steps 2 and 3).*
 

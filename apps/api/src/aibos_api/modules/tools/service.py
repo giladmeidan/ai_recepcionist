@@ -118,19 +118,21 @@ HINTS: Mapping[str, str] = {
     "not_confirmed": (
         "Nothing was booked: your previous message did not read this booking back, so "
         "the customer has not agreed to it yet. Do not call create_booking again in "
-        "this message. Write one message that reads back the service, the day, the "
-        "time as digits (for example 10:00), their name and their phone if they typed "
-        "it, ask for a yes with a yes and a no as the choices, and call "
+        "this message. Write one message that reads back the service named exactly as "
+        "in the salon's data, the day, the time as digits (for example 10:00), the "
+        "customer's name exactly as you pass it to create_booking and their phone if "
+        "they typed it, ask for a yes with a yes and a no as the choices, and call "
         "create_booking only after their next message says yes."
     ),
     "read_back_incomplete": (
         "Nothing was booked: your previous message left out part of the booking (the "
         "parts are listed in `missing`), so the customer has not agreed to all of it. "
         "Do not call create_booking again in this message. Write one message that "
-        "reads back all of it, the service, the day, the time as digits (for example "
-        "10:00), their name and their phone if they typed it, ask for a yes with a "
-        "yes and a no as the choices, and call create_booking only after their next "
-        "message says yes."
+        "reads back all of it, the service named exactly as in the salon's data, the "
+        "day, the time as digits (for example 10:00), the customer's name exactly as "
+        "you pass it to create_booking and their phone if they typed it, ask for a "
+        "yes with a yes and a no as the choices, and call create_booking only after "
+        "their next message says yes."
     ),
     "not_a_yes": (
         "Nothing was booked: the customer's last message is not a plain yes to what "

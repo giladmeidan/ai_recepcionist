@@ -126,6 +126,9 @@ _GONE = dict.fromkeys(
         *range(0x2060, 0x2065),
         *range(0x2066, 0x206A),
         0xFEFF,
+        *range(0x064B, 0x0660),  # Arabic marks and the tatweel
+        0x0640,
+        0x0670,
         *range(0xFE00, 0xFE10),  # variation selectors
         *range(0x1F3FB, 0x1F400),  # emoji skin tones
         *range(0xE0000, 0xE0080),  # tag characters
@@ -164,14 +167,14 @@ def normalised(text: str) -> str:
     return " ".join(folded.translate(_FINALS).lower().split())
 
 
-_WORD_SPLIT = re.compile(r"[^0-9א-תa-z]+")
+_WORD_SPLIT = re.compile(r"[\W_]+")  # a word is Unicode letters and digits
 _HEBREW = re.compile(r"[א-ת]")
-_LATIN = re.compile(r"[a-z]")
+_LATIN_LETTER = re.compile(r"[a-z]")
 
 
 def _words(norm: str) -> list[str]:
-    """The words of a normalised text (letters and digits; an apostrophe or a quote
-    inside a word does not split it)."""
+    """The words of a normalised text (letters and digits of any script; an apostrophe
+    or a quote inside a word does not split it)."""
     return [w for w in _WORD_SPLIT.split(norm.replace("'", "").replace('"', "")) if w]
 
 
@@ -313,11 +316,11 @@ def _clock(twelve: int, minute: int, hour: int) -> tuple[int, int]:
     return (twelve % 12) + 12 * (hour // 12), minute
 
 
-def time_words(text: str, hour: int) -> frozenset[tuple[int, int]]:
-    """The times a text names in words or as a bare hour, read in the half of the day
-    `hour` is in (a start at 16:00 reads "ארבע" as 16:00). See the module's note."""
+def _read_times(norm: str, hour: int) -> tuple[frozenset[tuple[int, int]], str]:
+    """The times a normalised text names in words or as a bare hour, read in the half of
+    the day `hour` is in, and the text with the words that named them taken out."""
     found: set[tuple[int, int]] = set()
-    rest = normalised(text)
+    rest = norm
     half = 12 * (hour // 12)
 
     def before(m: re.Match[str]) -> str:
@@ -335,6 +338,15 @@ def time_words(text: str, hour: int) -> frozenset[tuple[int, int]]:
         found.add(_clock(_HOUR_WORDS[_key(m["h"])], 0, hour))
         return " "
 
+    def number(m: re.Match[str]) -> str:
+        n = int(m["n"])
+        if n > 23 or _NOT_AN_HOUR.match(m.string, m.end()):
+            return m[0]  # a price, a duration, a date: not an hour
+        more = _AND_MINUTES.match(m.string, m.end())
+        minute = 0 if more is None else _MINUTE_WORDS[_key(more["m"])]
+        found.add((n, minute) if n == 0 or n > 12 else _clock(n, minute, hour))
+        return " "
+
     # The longer forms first and taken out of the text, so "בעשר וחצי" is 10:30 and
     # never also 10:00.
     rest = _TO_HOUR.sub(before, rest)
@@ -342,18 +354,14 @@ def time_words(text: str, hour: int) -> frozenset[tuple[int, int]]:
     for pattern in (_ATTACHED_HOUR, _SHAA_HOUR, _DAYPART_HOUR):
         rest = pattern.sub(plain, rest)
     for pattern in (_MARKED_NUMBER, _DAYPART_NUMBER):
-        for m in pattern.finditer(rest):
-            number = int(m["n"])
-            tail = rest[m.end() :]
-            if number > 23 or _NOT_AN_HOUR.match(tail):
-                continue
-            more = _AND_MINUTES.match(tail)
-            minute = 0 if more is None else _MINUTE_WORDS[_key(more["m"])]
-            if number == 0 or number > 12:
-                found.add((number, minute))
-            else:
-                found.add(_clock(number, minute, hour))
-    return frozenset(found)
+        rest = pattern.sub(number, rest)
+    return frozenset(found), rest
+
+
+def time_words(text: str, hour: int) -> frozenset[tuple[int, int]]:
+    """The times a text names in words or as a bare hour, read in the half of the day
+    `hour` is in (a start at 16:00 reads "ארבע" as 16:00). See the module's note."""
+    return _read_times(normalised(text), hour)[0]
 
 
 def _key(words: str) -> str:
@@ -371,6 +379,34 @@ def named_times(text: str, hour: int) -> frozenset[tuple[int, int]]:
     """Every time a text names: `times_named`'s digits and `time_words`'s words."""
     norm = normalised(text)
     return times_named(norm) | time_words(norm, hour)
+
+
+# A CUSTOMER's message is read more strictly than her reply: any bare hour in it, a
+# number or a word, with or without a ל or ב before it, is a time she may be asking for.
+_BARE_NUMBER = re.compile(r"(?<![0-9:.,/])(?P<n>[0-9]{1,2})(?![0-9:])(?![.,/][0-9])")
+_BARE_HOUR_WORD = re.compile(_fin(r"(?<![א-ת])[ובלכ]{0,2}" + _HOUR))
+_RUN = re.compile(r"[0-9][0-9 ()+.\-]*")
+
+
+def _loose_hours(norm: str, hour: int) -> set[tuple[int, int]]:
+    """Every hour a customer's message may name, bare or not, read in the half of the
+    day `hour` is in. A phone number, a date and a price are not hours."""
+    _, rest = _read_times(norm, hour)
+    rest = _TWENTY_FOUR_HOUR.sub(" ", _TWELVE_HOUR.sub(" ", rest))
+    for pattern in (_ISO_DATE, _DAY_MONTH, _MONTH_DAY, _DATE):
+        rest = pattern.sub(" ", rest)
+    rest = _RUN.sub(
+        lambda m: " " if sum(c.isdigit() for c in m[0]) >= PHONE_TAIL_DIGITS else m[0],
+        rest,
+    )
+    found: set[tuple[int, int]] = set()
+    for m in _BARE_NUMBER.finditer(rest):
+        n = int(m["n"])
+        if n <= 23 and not _NOT_AN_HOUR.match(rest, m.end()):
+            found.add((n, 0) if n == 0 or n > 12 else _clock(n, 0, hour))
+    for m in _BARE_HOUR_WORD.finditer(rest):
+        found.add(_clock(_HOUR_WORDS[_key(m["h"])], 0, hour))
+    return found
 
 
 # --- days ---------------------------------------------------------------------------
@@ -408,6 +444,7 @@ _HEBREW_WEEKDAY = re.compile(
         r"(?P<name>ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)(?![א-ת])"
     )
 )
+_YOM_WINDOW = 12  # "ובליום " is the longest thing _AFTER_YOM looks for
 _AFTER_YOM = re.compile(_fin(r"(?<![א-ת])[ובלמ]{0,2}יום\s+$"))
 _BEFORE_DATE = re.compile(r"\s*,?\s*[0-9]{1,2}[./][0-9]{1,2}(?![0-9:])")
 _LETTER_DAYS = {"א": 6, "ב": 0, "ג": 1, "ד": 2, "ה": 3, "ו": 4, "ש": 5}
@@ -471,10 +508,14 @@ def _year(value: str | None) -> int | None:
     return int(value) + (2000 if len(value) == 2 else 0)
 
 
-def days_in(text: str) -> _Days:
+_GREETING = re.compile(_fin(r"(?<![א-ת])שבת\s+שלום(?![א-ת])"))
+
+
+def days_in(text: str, *, strict: bool = False) -> _Days:
     """The days a text names (see the module's note on ordinals: "שני תורים" is no
-    Monday)."""
-    norm = normalised(text)
+    Monday). `strict` reads a customer's message: every Hebrew weekday word is a day,
+    "שני" and "לשלישי" included. "שבת שלום" is a greeting, never Saturday."""
+    norm = _GREETING.sub(" ", normalised(text))
     days = _Days()
     for m in _ISO_DATE.finditer(norm):
         days.dates.add((int(m["d"]), int(m["m"]), int(m["y"])))
@@ -489,7 +530,7 @@ def days_in(text: str) -> _Days:
         if 1 <= day <= 31 and 1 <= month <= 12:
             days.dates.add((day, month, _year(m["y"])))
     for m in _HEBREW_WEEKDAY.finditer(norm):
-        if _is_weekday(m, norm):
+        if strict or _is_weekday(m, norm):
             days.weekdays.add(_WEEKDAYS[m["name"]])
     days.weekdays.update(_LETTER_DAYS[m["l"]] for m in _LETTER_DAY.finditer(norm))
     for m in _ENGLISH_WEEKDAY.finditer(norm):
@@ -509,9 +550,10 @@ def _is_weekday(m: re.Match[str], text: str) -> bool:
         return True
     if "ל" in pre and name != "שני":
         return True
-    return bool(
-        _AFTER_YOM.search(text[: m.start()]) or _BEFORE_DATE.match(text, m.end())
-    )
+    before = text[
+        max(0, m.start() - _YOM_WINDOW) : m.start()
+    ]  # words are single-spaced
+    return bool(_AFTER_YOM.search(before) or _BEFORE_DATE.match(text, m.end()))
 
 
 def _on(date: _Date, day: datetime.date) -> bool:
@@ -582,14 +624,26 @@ _YES = re.compile(
         + "|".join(YES_EMOJI)
     )
 )
-# A no, a doubt, a change or a question: with any of these the message is not a yes.
+# A no, a doubt, a deferral, a change or a question: with any of these the message is
+# not a yes. Matching vocabulary, never shown.
 _NOT_A_YES = re.compile(
     _fin(
-        r"[?؟？]|(?<![א-ת])[וש]?(?:לא|אל|בלי|ללא|רגע|שניה|שנייה|דקה|חכה|חכי|חכו|בעצם|"
-        r"אולי|עדיף|אבל|אך|לשנות|שינוי|להחליף|החלפה|במקום|אחר(?!\s+הצהריים)|אחרת|ביטול|לבטל|"
-        r"מבטל|טעות|טעיתי|שגוי)(?![א-ת])"
+        r"[?؟？]|(?<![א-ת])[וש]?(?:"
+        # a no, a doubt, a hesitation
+        r"לא|אל|בלי|ללא|רגע|שניה|שנייה|דקה|חכה|חכי|חכו|בעצם|אולי|עדיף|אבל|אך|"
+        # a change
+        r"לשנות|שינוי|להחליף|החלפה|במקום|אחר(?!\s+הצהריים)|אחרת|ביטול|לבטל|מבטל|"
+        r"טעות|טעיתי|שגוי|תעביר|תעבירי|תעבירו|להעביר|תזיז|תזיזי|לדחות|תדחי|תדחה|"
+        r"להקדים|תקדים|תקדימי|מאוחר|מוקדם|מוקדמת|יותר מאוחר|הבא|הבאה|קודם|"
+        r"לפני(?!\s+הצהריים)|אחרי(?!\s+הצהריים)|"
+        # a deferral
+        r"אחשוב|נחשוב|לחשוב|חושב|חושבת|אבדוק|נבדוק|לבדוק|בודק|בודקת|אתייעץ|נתייעץ|"
+        r"להתייעץ|אעדכן|נעדכן|אחזור|נחזור|אשאל|אברר|אשקול|אחליט|נחליט|אתקשר|אדבר"
+        r")(?![א-ת])"
         r"|(?<![a-z])(?:no|not|wait|actually|but|maybe|instead|cancel|change|however|"
-        r"wrong|nope|never|rather|hold\s+on)(?![a-z])|n't(?![a-z])"
+        r"wrong|nope|never|rather|hold\s+on|think|check|later|earlier|sooner|next|"
+        r"before|after|decide|consider|consult|let\s+me|get\s+back|move|switch|"
+        r"reschedule|postpone|i'll|i\s+will)(?![a-z])|n't(?![a-z])"
     )
 )
 
@@ -601,10 +655,10 @@ def said_yes(message: str, start: datetime.datetime, today: datetime.date) -> bo
     norm = normalised(message)
     if not norm or not _YES.search(norm) or _NOT_A_YES.search(norm):
         return False
-    other = named_times(norm, start.hour) - {(start.hour, start.minute)}
-    if other:
+    this = {(start.hour, start.minute)}
+    if named_times(norm, start.hour) - this or _loose_hours(norm, start.hour) - this:
         return False
-    return not _names_other_day(days_in(norm), start.date(), today)
+    return not _names_other_day(days_in(norm, strict=True), start.date(), today)
 
 
 # --- what the read-back has to hold ---------------------------------------------------
@@ -612,11 +666,54 @@ def said_yes(message: str, start: datetime.datetime, today: datetime.date) -> bo
 _DIGIT_RUN = re.compile(r"[0-9][0-9 ()+.\-]*")
 
 
-def _service_tokens(name: str) -> list[str]:
-    """The words a read-back must hold for a service: its first two (a one-letter word
-    is a prefix or a conjunction, so it counts only when nothing longer is there)."""
+# Why 2: the first two words of a service name are what AC 1 asks a read-back to hold;
+# more only when another service of the salon shares them (`_service_check`).
+SERVICE_WORDS_CHECKED = 2
+
+
+def _significant(name: str) -> list[str]:
+    """The words of a name that count: a one-letter word is a prefix or a conjunction,
+    so it counts only when nothing longer is there."""
     words = _words(normalised(name))
-    return ([w for w in words if len(w) > 1] or words)[:2]
+    return [w for w in words if len(w) > 1] or words
+
+
+def _name_named(norm: str, words: list[str], name: str) -> bool:
+    """Whether a read-back names the customer: her first word. A name with no letter or
+    digit (an emoji) is looked for as it is; nothing is never found."""
+    given = _words(normalised(name))
+    if given:
+        return _has_word(words, given[0])
+    raw = normalised(name)
+    return bool(raw) and raw in norm
+
+
+def _service_named(
+    norm: str, words: list[str], name: str, others: Iterable[str]
+) -> bool:
+    """Whether a read-back names the service: its first two words, or as many as tell
+    it from another service of the salon that starts with the same ones (all of them
+    when one name contains the other, and then the longer name's extra words must not
+    all be there: that read-back is the other service's)."""
+    mine = _significant(name)
+    if not mine:  # no letter or digit (an emoji): its text itself, never nothing
+        raw = normalised(name)
+        return bool(raw) and raw in norm
+    need = min(SERVICE_WORDS_CHECKED, len(mine))
+    extras: list[list[str]] = []
+    for other in map(_significant, others):
+        if other[:need] != mine[:need]:
+            continue
+        i = need
+        while i < len(mine) and i < len(other) and mine[i] == other[i]:
+            i += 1
+        if i < len(mine):
+            need = max(need, i + 1)
+        elif len(other) > len(mine):
+            extras.append(other[len(mine) :])
+    if not all(_has_word(words, token) for token in mine[:need]):
+        return False
+    return not any(all(_has_word(words, t) for t in extra) for extra in extras)
 
 
 def _without(words: list[str], gone: list[str]) -> list[str]:
@@ -650,29 +747,29 @@ def missing_parts(
     start: datetime.datetime,
     today: datetime.date,
     business_name: str | None = None,
+    other_services: Iterable[str] = (),
 ) -> list[str]:
     """The parts of the booking her `reply` did not read back, in the fixed order
     `service`, `day`, `name`, `phone`. `phone` is None when the channel knows it (a
-    verified number need not be read back)."""
+    verified number need not be read back). `other_services` are the names of the
+    salon's other services."""
     norm = normalised(reply)
     words = _words(norm)
     missing: list[str] = []
-    tokens = _service_tokens(service.name)
-    # An English read-back of a Hebrew service name is not checked (ADR-030, T330).
-    check_service = (
-        bool(_HEBREW.search(norm))
-        or not _LATIN.search(norm)
-        or not _HEBREW.search(service.name)
-    )
-    if check_service and not (
-        tokens and all(_has_word(words, token) for token in tokens)
+    # An English read-back (more Latin letters than Hebrew ones) of a Hebrew service
+    # name is not checked (ADR-030, T330); a Hebrew name inside it changes nothing.
+    english = len(_LATIN_LETTER.findall(norm)) > len(_HEBREW.findall(norm))
+    if not (english and _HEBREW.search(service.name)) and not _service_named(
+        norm, words, service.name, other_services
     ):
         missing.append("service")
     if not _names_day(days_in(norm), start.date(), today):
         missing.append("day")
-    first = (_words(normalised(name)) or [""])[0]
     own = _words(normalised(business_name)) if business_name else []
-    if not _has_word(_without(words, own), first):
+    first = (_words(normalised(name)) or [""])[0]
+    if own and (own[0] == first or _is_word(own[0], first)):
+        own = []  # the salon's name starts with the customer's: it may be hers
+    if not _name_named(norm, _without(words, own), name):
         missing.append("name")
     if phone is not None and not _phone_read_back(norm, phone):
         missing.append("phone")
@@ -710,6 +807,9 @@ def require_read_back(
         start=start,
         today=today,
         business_name=None if document is None else document.business.name,
+        other_services=()
+        if document is None
+        else [s.name for s in document.services if s.id != service.id],
     )
     if missing:
         raise ToolRefusal("read_back_incomplete", extra={"missing": missing})
