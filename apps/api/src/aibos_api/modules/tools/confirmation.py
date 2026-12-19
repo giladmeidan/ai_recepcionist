@@ -49,7 +49,9 @@ a reply that names a second time besides the booked one passes.
 import datetime
 import re
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from functools import cached_property
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
@@ -120,6 +122,9 @@ _PREFIX_LETTERS = frozenset("ובלהשכמ")
 # Why 7: the subscriber part of an Israeli number. The country code, the leading 0 and
 # the dashes are written in many ways; the last seven digits are the number itself.
 PHONE_TAIL_DIGITS = 7
+# Why 7: a weekday alone ("ביום שלישי") is next week's as well from the 7th day on; the
+# read-back must then hold the date.
+WEEKDAY_ALONE_DAYS = 7
 
 _FINALS = str.maketrans("ךםןףץ", "כמנפצ")
 _GONE = dict.fromkeys(
@@ -167,7 +172,8 @@ def _fin(pattern: str) -> str:
 
 def normalised(text: str) -> str:
     """The normal form both texts are read in: see the module's note."""
-    folded = unicodedata.normalize("NFKC", text).translate(_NORMAL)
+    # NFKC can make 18 characters of one: the text is cut back to its own length
+    folded = unicodedata.normalize("NFKC", text)[: len(text)].translate(_NORMAL)
     return " ".join(folded.translate(_FINALS).lower().split())
 
 
@@ -196,6 +202,17 @@ def _is_word(word: str, token: str, *, reply: bool = False) -> bool:
     if len(token) < MIN_PREFIXED_WORD and not (reply and len(head) == 1):
         return False
     return 0 < len(head) <= MAX_PREFIX_LETTERS and set(head) <= _PREFIX_LETTERS
+
+
+def _stems(word: str) -> Iterator[str]:
+    """The word and what is left of it after one to three prefix letters (the
+    forms `_is_word` matches against a token of a longer word)."""
+    yield word
+    for k in range(1, MAX_PREFIX_LETTERS + 1):
+        if len(word) - k < MIN_PREFIXED_WORD or not set(word[:k]) <= _PREFIX_LETTERS:
+            return
+        if _HEBREW.search(word[k:]):
+            yield word[k:]
 
 
 def _has_word(words: Iterable[str], token: str, *, reply: bool = False) -> bool:
@@ -416,9 +433,24 @@ _table_key = {
 }
 
 
+_TIME_THEN_PART = re.compile(
+    _fin(
+        r"(?<![0-9:.,/])[0-9]{1,2}(?::[0-9]{2})?\s*(?P<p>" + _PART_OF_DAY + ")"
+        r"|(?<![א-ת])[בכ]?" + _HOUR + r"\s+(?P<q>" + _PART_OF_DAY + ")"
+    )
+)
+
+
 def named_times(text: str, hour: int) -> frozenset[tuple[int, int]]:
-    """Every time a text names: `times_named`'s digits and `time_words`'s words."""
-    norm = normalised(text)
+    """Every time a text names: `times_named`'s digits and `time_words`'s words. A time
+    with a part of the day beside it that cannot be the start's ("ב-8 בערב" for 08:00)
+    is no time of the start."""
+
+    def fits(m: re.Match[str]) -> str:
+        parts = _parts_of_day(m["p"] or m["q"])
+        return m[0] if all(_fits(p, hour) for p in parts) else " "
+
+    norm = _TIME_THEN_PART.sub(fits, normalised(text))
     return times_named(norm) | time_words(norm, hour)
 
 
@@ -598,11 +630,12 @@ def _on(date: _Date, day: datetime.date) -> bool:
 
 def _names_day(days: _Days, start: datetime.date, today: datetime.date) -> bool:
     """Whether a text's days include the start's. A date written out decides: one of
-    them must be the start's (a weekday alone could be next week's). Else a weekday or
-    a relative day ("מחר") of the start's."""
+    them must be the start's. Else a relative day ("מחר") of the start's, or a weekday
+    alone when the start is within a week (a weekday alone could be next week's)."""
     if days.dates:
         return any(_on(d, start) for d in days.dates)
-    return start.weekday() in days.weekdays or any(
+    soon = 0 <= (start - today).days < WEEKDAY_ALONE_DAYS
+    return (soon and start.weekday() in days.weekdays) or any(
         today + datetime.timedelta(days=o) == start for o in days.offsets
     )
 
@@ -779,10 +812,10 @@ def _fits(part: str, hour: int) -> bool:
     return low <= hour < high or low <= hour + 24 < high
 
 
-def _plain_agreement(rest: str, service_name: str | None, name: str | None) -> bool:
+def _plain_agreement(rest: str, b: "_Booking") -> bool:
     """Whether every word left of a weak yes is neutral or is this booking's own
     service or customer."""
-    own = [*_significant(service_name or ""), *_words(normalised(name or ""))]
+    own = [*_significant(b.service_name), *_words(normalised(b.name))]
     allowed = {normalised(w) for w in (*WEAK_YES_WORDS, *NEUTRAL_WORDS)}
     rest = _DAYISH.sub(" ", rest)
     for _, pattern in _PARTS:  # a part of the day is checked against the start apart
@@ -851,38 +884,83 @@ _DAY_NAMES = (
 )
 
 
-def _other_service_named(
-    words: list[str],
-    service_name: str | None,
-    others: Iterable[str],
-    customer: str | None = None,
-) -> bool:
-    """Whether a message holds a word of another service of the salon that is not a
-    word of the booked one, a yes, a neutral, an everyday or a day word (each also with
-    prefix letters: "התור" is neutral, so "תור" is too), or one of the customer's own
-    name words."""
-    mine = set(_significant(service_name or ""))
-    common = {
-        normalised(w)
-        for w in (
-            *YES_WORDS,
-            *WEAK_YES_WORDS,
-            *NEUTRAL_WORDS,
-            *EVERYDAY_WORDS,
-            *_DAY_NAMES,
+@dataclass(frozen=True)
+class _Booking:
+    """What the guard knows of one booking: the arguments every check takes, and what is
+    worked out once per call from the salon's other services."""
+
+    start: datetime.datetime
+    today: datetime.date
+    service_name: str = ""
+    name: str = ""
+    phone: str | None = None  # the number it is booked for; None: not known
+    others: tuple[str, ...] = ()  # the salon's other services
+
+    @cached_property
+    def other_words(self) -> list[list[str]]:
+        return [_significant(other) for other in self.others]
+
+    @cached_property
+    def foreign(self) -> frozenset[str]:
+        """The words that tell another service of the salon from this one: none of this
+        service's, a yes word, a neutral, an everyday or a day word (each also with
+        prefix letters: "התור" is neutral, so "תור" is too) or the customer's own."""
+        mine = set(_significant(self.service_name))
+        common = {
+            normalised(w)
+            for w in (
+                *YES_WORDS,
+                *WEAK_YES_WORDS,
+                *NEUTRAL_WORDS,
+                *EVERYDAY_WORDS,
+                *_DAY_NAMES,
+            )
+        } | set(_words(normalised(self.name)))
+        covered = common.union(*map(_stems, common))
+        return frozenset(
+            t
+            for words in self.other_words
+            for t in words
+            if len(t) > 1
+            and t not in mine
+            and t not in covered
+            and not any(x in common for x in _stems(t))
         )
-    } | set(_words(normalised(customer or "")))
 
-    def plain(token: str) -> bool:
-        return any(_is_word(c, token) or _is_word(token, c) for c in common)
+    @cached_property
+    def own(self) -> re.Pattern[str] | None:
+        """The booking's own service and name as a run: two or more of their words in
+        order, the whole of a one-word service or name, a first name. One word of a
+        longer name ("ערב" of "איפור ערב") is not: alone it is a request."""
+        runs: set[tuple[str, ...]] = set()
+        for text, first in ((self.service_name, False), (self.name, True)):
+            phrase = _words(normalised(text))
+            size = len(phrase)
+            runs.update(
+                tuple(phrase[i:j]) for i in range(size) for j in range(i + 2, size + 1)
+            )
+            if size == 1 or (first and size):
+                runs.add((phrase[0],))
+        if not runs:
+            return None
 
-    theirs = {
-        t
-        for other in others
-        for t in _significant(other)
-        if len(t) > 1 and t not in mine and not plain(t)
-    }
-    return any(_has_word(words, t) for t in theirs)
+        def run(words: tuple[str, ...]) -> str:
+            body = r"[\W_]+".join("['\"]?".join(map(re.escape, w)) for w in words)
+            return (
+                r"[ובלהשכמ]{0,3}" if len(words[0]) >= MIN_PREFIXED_WORD else ""
+            ) + body
+
+        longest_first = sorted(runs, key=lambda r: (-len(r), -len("".join(r))))
+        return re.compile(
+            r"(?<![א-תa-z0-9])(?:"
+            + "|".join(map(run, longest_first))
+            + r")(?![א-תa-z0-9])"
+        )
+
+
+def _other_service_named(words: list[str], b: _Booking) -> bool:
+    """Whether a message holds a word of another service of the salon."""
+    return any(x in b.foreign for w in words for x in _stems(w))
 
 
 def _drop_dates(text: str) -> str:
@@ -911,66 +989,28 @@ def _in_next_week(start: datetime.date, today: datetime.date) -> bool:
     return (sunday(start) - sunday(today)).days == 7
 
 
-def _without_own(norm: str, service_name: str | None, name: str | None) -> str:
-    """The text without the booking's own service and name as a run: two or more of
-    their words in order, the whole of a one-word service or name, a first name. One
-    word of a longer name ("ערב" of "איפור ערב") is not: alone it is a request."""
-    runs: set[tuple[str, ...]] = set()
-    for text, first in ((service_name, False), (name, True)):
-        phrase = _words(normalised(text or ""))
-        size = len(phrase)
-        runs.update(
-            tuple(phrase[i:j]) for i in range(size) for j in range(i + 2, size + 1)
-        )
-        if size == 1 or (first and size):
-            runs.add((phrase[0],))
-    if not runs:
-        return norm
-
-    def run(words: tuple[str, ...]) -> str:
-        body = r"[\W_]+".join("['\"]?".join(map(re.escape, w)) for w in words)
-        prefix = r"[ובלהשכמ]{0,3}" if len(words[0]) >= MIN_PREFIXED_WORD else ""
-        return prefix + body
-
-    alternatives = sorted(runs, key=lambda r: (-len(r), -len("".join(r))))
-    return re.sub(
-        r"(?<![א-תa-z0-9])(?:" + "|".join(map(run, alternatives)) + r")(?![א-תa-z0-9])",
-        " ",
-        norm,
-    )
-
-
-def _unchanged(
-    norm: str,
-    start: datetime.datetime,
-    today: datetime.date,
-    *,
-    service_name: str | None,
-    name: str | None,
-    other_services: Iterable[str],
-    phone: str | None = None,
-) -> str | None:
+def _unchanged(norm: str, b: _Booking) -> str | None:
     """None when the (normalised) message holds a no, a doubt, a deferral, a change, a
     question, or another time, day, part of the day, phone or service than the
     booking's; else what is left of it. The one place those rules are written:
-    `said_yes` (the current message) and `keeps_booking` (the unanswered ones).
+    `said_yes` (the current message) and the unanswered ones both read through it.
 
-    What is explained as THIS booking's own (its date, its time in any form, its phone)
-    is taken out; any number, half or quarter left refuses."""
+    What is explained as THIS booking's own (its date, its time in any form, its phone,
+    its service and name) is taken out; any number, half or quarter left refuses."""
+    start = b.start
     norm = _NOT_INSTEAD.sub(" ", _GREETING.sub(" ", norm))
-    if _in_next_week(
-        start.date(), today
-    ):  # "see you next week", for next week's booking
+    if _in_next_week(start.date(), b.today):  # "see you next week", for next week's
         norm = _NEXT_WEEK.sub(" ", norm)
-    norm = _without_own(norm, service_name, name)
+    if b.own is not None:
+        norm = b.own.sub(" ", norm)
     if _NOT_A_YES.search(norm):
         return None
-    if _names_other_day(days_in(norm, strict=True), start.date(), today):
+    if _names_other_day(days_in(norm, strict=True), start.date(), b.today):
         return None
     rest = _drop_dates(norm)
     found = set(times_named(rest))
     rest = _TWENTY_FOUR_HOUR.sub(" ", _TWELVE_HOUR.sub(" ", rest))
-    own = re.sub(r"\D", "", phone or "")[-PHONE_TAIL_DIGITS:]
+    own = re.sub(r"\D", "", b.phone or "")[-PHONE_TAIL_DIGITS:]
     foreign = False
 
     def number(m: re.Match[str]) -> str:
@@ -987,36 +1027,17 @@ def _unchanged(
         return None
     if not all(_fits(p, start.hour) for p in _parts_of_day(norm)):
         return None
-    if _other_service_named(_words(norm), service_name, other_services, name):
+    if _other_service_named(_words(norm), b):
         return None
     return rest
 
 
-def keeps_booking(
-    message: str,
-    start: datetime.datetime,
-    today: datetime.date,
-    *,
-    service_name: str | None = None,
-    name: str | None = None,
-    other_services: Iterable[str] = (),
-    phone: str | None = None,
-) -> bool:
-    """Whether a message the customer wrote earlier, which got no reply, leaves THIS
-    booking as it was read back: no no, doubt, deferral, question, or other time, day,
-    part of the day or service. It needs no yes: "תודה", her name and phone pass."""
-    return (
-        _unchanged(
-            normalised(message),
-            start,
-            today,
-            service_name=service_name,
-            name=name,
-            other_services=other_services,
-            phone=phone,
-        )
-        is not None
-    )
+def _said_yes(norm: str, b: _Booking) -> bool:
+    strong = bool(_YES.search(norm))
+    if not norm or (not strong and not _WEAK_YES.search(norm)):
+        return False
+    rest = _unchanged(norm, b)
+    return rest is not None and (strong or _plain_agreement(rest, b))
 
 
 def said_yes(
@@ -1031,34 +1052,20 @@ def said_yes(
 ) -> bool:
     """Whether the customer's message is a yes to THIS booking (`start` in the salon's
     zone): a word of the yes list (or a weak yes standing alone), no no, doubt, change
-    or question, no other time, day, part of the day or service than the booking's.
-    `service_name`, `name` and `other_services` are the booking's own and the salon's
-    other service names; without them a weak yes accepts only neutral words."""
-    norm = normalised(message)
-    strong = bool(_YES.search(norm))
-    if not norm or (not strong and not _WEAK_YES.search(norm)):
-        return False
-    rest = _unchanged(
-        norm,
-        start,
-        today,
-        service_name=service_name,
-        name=name,
-        other_services=other_services,
-        phone=phone,
+    or question, no other time, day, part of the day, phone or service than the
+    booking's. Without `service_name`, `name` and `other_services` a weak yes accepts
+    only neutral words."""
+    booking = _Booking(
+        start, today, service_name or "", name or "", phone, tuple(other_services)
     )
-    if rest is None:
-        return False
-    return strong or _plain_agreement(rest, service_name, name)
+    return _said_yes(normalised(message), booking)
 
 
 # --- what the read-back has to hold ---------------------------------------------------
 
-_DIGIT_RUN = re.compile(r"[0-9][0-9 ()+.\-]*")
-
 
 # Why 2: the first two words of a service name are what AC 1 asks a read-back to hold;
-# more only when another service of the salon shares them (`_service_check`).
+# more only when another service of the salon shares them (`_service_named`).
 SERVICE_WORDS_CHECKED = 2
 
 
@@ -1080,23 +1087,20 @@ def _name_named(norm: str, words: list[str], name: str) -> bool:
 
 
 def _service_named(
-    norm: str,
-    words: list[str],
-    name: str,
-    others: Iterable[str],
-    plain_words: list[str],
+    norm: str, words: list[str], plain_words: list[str], b: _Booking
 ) -> bool:
     """Whether a read-back names the service: its first two words, or as many as tell
     it from another service of the salon that starts with the same ones (all of them
     when one name contains the other, and then the longer name's extra words must not
-    all be there: that read-back is the other service's)."""
-    mine = _significant(name)
+    all be there: that read-back is the other service's). The extra words are looked
+    for in `plain_words`, the reply without the salon's own name."""
+    mine = _significant(b.service_name)
     if not mine:  # no letter or digit (an emoji): its text itself, never nothing
-        raw = normalised(name)
+        raw = normalised(b.service_name)
         return bool(raw) and raw in norm
     need = min(SERVICE_WORDS_CHECKED, len(mine))
     extras: list[list[str]] = []
-    for other in map(_significant, others):
+    for other in b.other_words:
         if other[:need] != mine[:need]:
             continue
         i = need
@@ -1108,7 +1112,6 @@ def _service_named(
             extras.append(other[len(mine) :])
     if not all(_has_word(words, token, reply=True) for token in mine[:need]):
         return False
-    # the salon's own name may hold the extra word of a longer service ("מספרת ילדים")
     return not any(
         all(_has_word(plain_words, t, reply=True) for t in extra) for extra in extras
     )
@@ -1134,9 +1137,36 @@ def _phone_read_back(reply_norm: str, phone: str) -> bool:
     if not digits:
         return False
     tail = digits[-PHONE_TAIL_DIGITS:]
-    return any(
-        tail in re.sub(r"[^0-9]", "", run) for run in _DIGIT_RUN.findall(reply_norm)
-    )
+    return any(tail in re.sub(r"[^0-9]", "", run) for run in _RUN.findall(reply_norm))
+
+
+def _missing(
+    reply: str, b: _Booking, phone: str | None, business_name: str | None
+) -> list[str]:
+    norm = normalised(reply)
+    words = _words(norm)
+    missing: list[str] = []
+    # An English read-back (more Latin letters than Hebrew ones, not counting the
+    # customer's own name) of a Hebrew service name is not checked (ADR-030, T330).
+    theirs = [w for w in words if w not in set(_words(normalised(b.name)))]
+    latin = sum(len(_LATIN_LETTER.findall(w)) for w in theirs)
+    english = latin > sum(len(_HEBREW.findall(w)) for w in theirs)
+    salon = _words(normalised(business_name)) if business_name else []
+    apart = _without(words, salon)
+    if not (english and _HEBREW.search(b.service_name)) and not _service_named(
+        norm, words, apart, b
+    ):
+        missing.append("service")
+    if not _names_day(days_in(norm), b.start.date(), b.today):
+        missing.append("day")
+    first = (_words(normalised(b.name)) or [""])[0]
+    if salon and (salon[0] == first or _is_word(salon[0], first)):
+        apart = words  # the salon's name starts with the customer's: it may be hers
+    if not _name_named(norm, apart, b.name):
+        missing.append("name")
+    if phone is not None and not _phone_read_back(norm, phone):
+        missing.append("phone")
+    return missing
 
 
 def missing_parts(
@@ -1154,28 +1184,8 @@ def missing_parts(
     `service`, `day`, `name`, `phone`. `phone` is None when the channel knows it (a
     verified number need not be read back). `other_services` are the names of the
     salon's other services."""
-    norm = normalised(reply)
-    words = _words(norm)
-    missing: list[str] = []
-    # An English read-back (more Latin letters than Hebrew ones) of a Hebrew service
-    # name is not checked (ADR-030, T330); a Hebrew name inside it changes nothing.
-    english = len(_LATIN_LETTER.findall(norm)) > len(_HEBREW.findall(norm))
-    salon = _words(normalised(business_name)) if business_name else []
-    apart = _without(words, salon)
-    if not (english and _HEBREW.search(service.name)) and not _service_named(
-        norm, words, service.name, other_services, apart
-    ):
-        missing.append("service")
-    if not _names_day(days_in(norm), start.date(), today):
-        missing.append("day")
-    first = (_words(normalised(name)) or [""])[0]
-    if salon and (salon[0] == first or _is_word(salon[0], first)):
-        apart = words  # the salon's name starts with the customer's: it may be hers
-    if not _name_named(norm, apart, name):
-        missing.append("name")
-    if phone is not None and not _phone_read_back(norm, phone):
-        missing.append("phone")
-    return missing
+    booking = _Booking(start, today, service.name, name, None, tuple(other_services))
+    return _missing(reply, booking, phone, business_name)
 
 
 def require_read_back(
@@ -1196,49 +1206,31 @@ def require_read_back(
         or (start.hour, start.minute) not in named_times(reply, start.hour)
     ):
         raise ToolRefusal("not_confirmed")
-    today = now.astimezone(zone).date()
-    texts = context.customer_texts
-    phone = context.contact_phone or given.phone or None  # the number it is booked for
     document = context.document
-    others = (
-        []
+    booking = _Booking(
+        start,
+        now.astimezone(zone).date(),
+        service.name,
+        given.name,
+        context.contact_phone or given.phone or None,  # the number it is booked for
+        ()
         if document is None
-        else [s.name for s in document.services if s.id != service.id]
+        else tuple(s.name for s in document.services if s.id != service.id),
     )
+    texts = context.customer_texts
     if (
         context.stale_tap
-        or not said_yes(
-            texts[-1] if texts else "",
-            start,
-            today,
-            service_name=service.name,
-            name=given.name,
-            other_services=others,
-            phone=phone,
-        )
-        or not all(
-            keeps_booking(
-                earlier,
-                start,
-                today,
-                service_name=service.name,
-                name=given.name,
-                other_services=others,
-                phone=phone,
-            )
-            for earlier in context.unanswered_texts
+        or not _said_yes(normalised(texts[-1] if texts else ""), booking)
+        or any(
+            _unchanged(normalised(t), booking) is None for t in context.unanswered_texts
         )
     ):
         raise ToolRefusal("not_a_yes")
-    missing = missing_parts(
+    missing = _missing(
         reply,
-        service=service,
-        name=given.name,
-        phone=None if context.contact_phone is not None else given.phone or "",
-        start=start,
-        today=today,
-        business_name=None if document is None else document.business.name,
-        other_services=others,
+        booking,
+        None if context.contact_phone is not None else given.phone or "",
+        None if document is None else document.business.name,
     )
     if missing:
         raise ToolRefusal("read_back_incomplete", extra={"missing": missing})

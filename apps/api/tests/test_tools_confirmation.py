@@ -8,9 +8,10 @@ real turn in `tests/integration/test_receptionist_booking.py`."""
 import importlib
 import json
 import re
+import time
 import uuid
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -311,6 +312,79 @@ def test_each_missing_part_is_listed_alone_in_a_fixed_order(
     reply: str, expected: list[str]
 ) -> None:
     assert missing(reply) == expected
+
+
+@pytest.mark.parametrize(
+    ("today", "expected"),
+    [
+        (date(2027, 5, 31), []),  # the day before
+        (date(2027, 5, 26), []),  # 6 days before: this week's Tuesday
+        (date(2027, 5, 25), ["day"]),  # 7 days before: same weekday, next week's
+        (date(2027, 5, 11), ["day"]),
+    ],
+)
+def test_a_weekday_alone_names_the_day_only_within_the_next_seven_days(
+    today: date, expected: list[str]
+) -> None:
+    reply = FULL.replace("ביום שלישי 1.6", "ביום שלישי")
+    assert missing(reply, today=today) == expected
+    assert missing(FULL, today=date(2027, 5, 11)) == []  # a date is a date
+
+
+def test_a_part_of_the_day_beside_the_time_must_fit_the_start() -> None:
+    assert named_times("ב-8 בערב", 8) == frozenset()
+    assert named_times("ב-8:00 בערב", 8) == frozenset()
+    assert named_times("בשמונה בערב", 8) == frozenset()
+    assert named_times("ב-8 בערב", 20) == {(20, 0)}
+    assert named_times("ב-8 בבוקר", 8) == {(8, 0)}
+    assert code_of(FULL.replace("10:00", "10:00 בערב"), "כן") == "not_confirmed"
+    assert code_of(FULL.replace("10:00", "10:00 בבוקר"), "כן") is None
+
+
+def test_a_latin_name_does_not_turn_a_hebrew_reply_into_an_english_one() -> None:
+    name = "Christopher Montgomery Featherstonehaugh"
+    reply = f"לקבוע ל-{name} החלקה ביום שלישי 1.6 ב-10:00, 050-123-4567?"
+    assert missing(reply, name=name) == ["service"]
+    assert missing(reply.replace("החלקה", "תספורת אישה"), name=name) == []
+    english = f"Haircut for {name} on Tuesday 1.6 at 10:00, 050-123-4567?"
+    assert missing(english, name=name) == []
+
+
+def test_a_message_and_a_salon_of_any_size_are_read_in_no_time() -> None:
+    services = [" ".join(f"מילה{i}x{j}" for j in range(12)) for i in range(500)]
+    nasty = "\ufdfa" * 2000  # NFKC makes 18 characters of each
+    kwargs: dict[str, Any] = {
+        "service_name": "תספורת אישה ארוכה מאוד של בית המספרה הגדול",
+        "name": "דנה בן אל כהן לוי",
+        "other_services": services,
+    }
+
+    def best(call: Any) -> float:
+        runs = []
+        for _ in range(3):
+            began = time.perf_counter()
+            call()
+            runs.append(time.perf_counter() - began)
+        return min(runs)
+
+    read_back = FULL + " " + nasty
+    for text in ("תודה", "כן, " + nasty, "כן " * 600):
+        assert best(lambda t=text: said_yes(t, START, TODAY, **kwargs)) < 0.05
+    assert (
+        best(
+            lambda: missing_parts(
+                read_back,
+                service=SERVICE,
+                name="דנה",
+                phone="050-1234567",
+                start=START,
+                today=TODAY,
+                other_services=services,
+            )
+        )
+        < 0.05
+    )
+    assert len(normalised(nasty)) <= len(nasty)
 
 
 def test_a_weekday_word_that_is_a_number_is_not_a_day() -> None:
@@ -805,6 +879,15 @@ def test_next_week_is_no_change_when_the_booking_is_next_week() -> None:
     assert not said_yes("כן, בשבוע הבא", at(date(2027, 6, 15), 10), TODAY)
 
 
+def test_a_prefix_of_four_letters_is_another_word_and_one_of_three_is_not() -> None:
+    reply = FULL.replace("תספורת אישה", "ובלהתספורת האישה")
+    assert missing(reply) == ["service"]
+    assert missing(FULL.replace("תספורת אישה", "ולהתספורת האישה")) == []
+    other: dict[str, Any] = {"service_name": "תספורת אישה", "other_services": ["צבע"]}
+    assert not said_yes("כן, בלהצבע", START, TODAY, **other)
+    assert said_yes("כן, ובלהצבע", START, TODAY, **other)
+
+
 def plain(message: str, start: Any = START) -> bool:
     return said_yes(
         message,
@@ -1029,6 +1112,7 @@ def test_a_word_inside_another_word_is_no_yes_and_no_no() -> None:
 
 def ask(previous: str | None, *texts: str, **more: Any) -> ToolRefusal | None:
     unanswered = more.pop("unanswered", ())
+    now = more.pop("now", MONDAY_MORNING)
     context = ToolContext(
         business_id=uuid.UUID(int=2),
         conversation_id=uuid.UUID(int=1),
@@ -1036,7 +1120,7 @@ def ask(previous: str | None, *texts: str, **more: Any) -> ToolRefusal | None:
         customer_texts=texts,
         permissions=frozenset(),
         document=document(),
-        now=MONDAY_MORNING,
+        now=now,
         previous_reply=previous,
         unanswered_texts=unanswered,
         **more,
@@ -1150,6 +1234,30 @@ def test_the_guard_passes_the_bookings_phone_to_the_yes() -> None:
     # a verified number is the booking's phone, not the one the model passed
     refused = code_of(FULL, "כן, 050-1234567", contact_phone="+972527654321")
     assert refused == "not_a_yes"
+
+
+# 22:30 UTC on the 31st is 01:30 on the 1st in Jerusalem (summer time): "today" there
+# is the booking's day, and "tomorrow" is not.
+LATE = datetime(2027, 5, 31, 22, 30, tzinfo=UTC)
+
+
+def test_today_and_tomorrow_are_the_salons_day_not_the_utc_day() -> None:
+    today = FULL.replace("ביום שלישי 1.6", "היום")
+    tomorrow = FULL.replace("ביום שלישי 1.6", "מחר")
+    assert code_of(today, "כן", now=LATE) is None
+    refusal = ask(tomorrow, "כן", now=LATE)
+    assert refusal is not None and refusal.extra == {"missing": ["day"]}
+    assert code_of(tomorrow, "כן") is None  # at 09:00 on the 31st it is the 1st
+    assert code_of(FULL, "כן, היום", now=LATE) is None
+    assert code_of(FULL, "כן, מחר", now=LATE) == "not_a_yes"
+    assert code_of(FULL, "כן, מחר") is None
+
+
+def test_a_greeting_beside_an_unanswered_row_is_harmless() -> None:
+    assert code_of(FULL, "כן", unanswered=("בוקר טוב",)) is None
+    assert (
+        code_of(FULL, "כן", unanswered=("בוקר טוב, אפשר ביום רביעי?",)) == "not_a_yes"
+    )
 
 
 def test_a_verified_contact_phone_is_not_asked_for_in_the_read_back() -> None:

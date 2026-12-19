@@ -10,6 +10,7 @@ T330 it still takes (nothing is refused that was accepted).
 
 import datetime
 import importlib
+import re
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -70,6 +71,24 @@ def test_the_judge_takes_every_word_and_emoji_the_guard_takes(
 
 OWNER_YES = ["נכון", "מושלם", "מצוין", "אחלה", "בהחלט", "לאשר", "yeah", "yep"]
 OWNER_YES += ["perfect", "correct", "book it"]  # the owner, 2026-12-19
+
+
+def test_every_yes_word_of_the_judge_is_a_yes_word_of_the_guard(judge: Any) -> None:
+    """The other way round: a word added to the judge alone would make it call a yes
+    what the guard refuses."""
+    words: list[str] = []
+    for regex in (judge.YES, judge.NEW_YES):
+        group = re.search(r"\)\((?!\?)(.*?)\)\(\?!", regex.pattern)
+        assert group is not None
+        for alternative in group[1].split("|"):
+            ending = re.fullmatch(r"(.*)\[(.)(.)\]\?", alternative)
+            if ending:
+                words += [ending[1], ending[1] + ending[2], ending[1] + ending[3]]
+            else:
+                words.append(alternative)
+    assert len(words) > 20
+    for word in words:
+        assert the_guard(word), word
 
 
 @pytest.mark.parametrize("word", OWNER_YES)
@@ -153,6 +172,7 @@ NOT_PLAIN = [
     "תקבעי ל-11",  # another time
     "תקבעי לי תור לחברה",
     "מתאים, 30 דקות",
+    "מתאים?",
 ]
 
 
