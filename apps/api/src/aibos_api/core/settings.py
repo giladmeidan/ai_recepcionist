@@ -226,6 +226,27 @@ class Settings(BaseSettings):
     # period to close (seconds). The close itself is a job per business; this only finds
     # them. Read by the worker; a draining worker never ticks.
     billing_tick_seconds: float = Field(default=300, ge=1, le=86400)
+    # T331 (ADR-030 note): the calendar reconciler. A serving worker looks every
+    # `calendar_reconcile_tick_seconds` for businesses with booking claims to settle and
+    # queues one `calendar.reconcile` job per business (at most
+    # `calendar_reconcile_businesses_per_tick` of them). A run handles at most
+    # `calendar_reconcile_claims_per_run` claims. A claim is looked at only once it is
+    # older than the grace, which must stay above `BOOKING_SECONDS` (60, the bound of a
+    # booking's phases B and C; a test pins the floor of 120 above it); any claim past
+    # `calendar_claims_keep_days` is deleted with no calendar call (so its slot has
+    # ended: the floor is `HORIZON_DAYS` + 2). The delete margin is how much of the
+    # reconciler's own 60-second lease must be left for a delete to start: at least one
+    # calendar call (10 s) and a second look, and short enough that a delete can still
+    # start. Every bound sits inside what `ReconcilePolicy` accepts and what
+    # `private.calendar_claims_due` accepts (grace 61 to 86400, keep age above the grace
+    # and at most 365 days, max 1 to 1000), so no legal set of settings crashes the job.
+    # Read by the worker; a draining worker never ticks.
+    calendar_reconcile_tick_seconds: float = Field(default=300, ge=30, le=86400)
+    calendar_reconcile_grace_seconds: int = Field(default=600, ge=120, le=86400)
+    calendar_reconcile_claims_per_run: int = Field(default=20, ge=1, le=200)
+    calendar_reconcile_businesses_per_tick: int = Field(default=100, ge=1, le=1000)
+    calendar_claims_keep_days: int = Field(default=30, ge=16, le=365)
+    calendar_reconcile_delete_margin_seconds: int = Field(default=30, ge=15, le=45)
     # T457 (ADR-041): the demo payment gateway the worker charges on, a fake that reads
     # its outcome from the demo card (`make billing-card`). On with anything but an
     # explicit `APP_ENV=local` and the settings do not load, so the worker does not

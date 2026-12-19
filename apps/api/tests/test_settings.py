@@ -14,6 +14,11 @@ from aibos_api.core.settings import (
     WorkerDatabaseUrlMissing,
     load_settings,
 )
+from aibos_api.modules.tools.booking import (
+    BOOKING_SECONDS,
+    CALENDAR_CALL_SECONDS,
+    HORIZON_DAYS,
+)
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
@@ -105,6 +110,12 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "inbox_bookings_limit",
         "simulation_daily_cap_usd",
         "billing_tick_seconds",
+        "calendar_reconcile_tick_seconds",
+        "calendar_reconcile_grace_seconds",
+        "calendar_reconcile_claims_per_run",
+        "calendar_reconcile_businesses_per_tick",
+        "calendar_claims_keep_days",
+        "calendar_reconcile_delete_margin_seconds",
         "payments_demo",
         "billing_enforcement",
         "llm_platform_daily_cap_usd",
@@ -714,6 +725,65 @@ def test_settings_billing_tick_defaults_to_five_minutes_and_is_bounded(
     for bad in (0, 0.5, 86401):
         with pytest.raises(ValidationError, match="billing_tick_seconds"):
             make_settings(billing_tick_seconds=bad)
+
+
+# T331: the calendar reconciler's limits are settings, each bounded: the default,
+# the two edges that load and the first value past each edge that does not.
+_RECONCILE_LIMITS = [
+    ("calendar_reconcile_tick_seconds", 300, 30, 86400, 29, 86401),
+    ("calendar_reconcile_grace_seconds", 600, 120, 86400, 119, 86401),
+    ("calendar_reconcile_claims_per_run", 20, 1, 200, 0, 201),
+    ("calendar_reconcile_businesses_per_tick", 100, 1, 1000, 0, 1001),
+    ("calendar_claims_keep_days", 30, 16, 365, 15, 366),
+    ("calendar_reconcile_delete_margin_seconds", 30, 15, 45, 14, 46),
+]
+
+
+@pytest.mark.parametrize(
+    ("name", "default", "low", "high", "below", "above"), _RECONCILE_LIMITS
+)
+def test_settings_reconcile_limits_have_their_default_and_are_bounded(
+    make_settings: Callable[..., Settings],
+    name: str,
+    default: float,
+    low: float,
+    high: float,
+    below: float,
+    above: float,
+) -> None:
+    assert getattr(make_settings(), name) == default
+    assert getattr(make_settings(**{name: low}), name) == low
+    assert getattr(make_settings(**{name: high}), name) == high
+    for bad in (below, above):
+        with pytest.raises(ValidationError, match=name):
+            make_settings(**{name: bad})
+
+
+def test_the_reconcile_bounds_sit_inside_what_the_code_and_the_sql_accept() -> None:
+    """A legal set of settings can never crash the job: every bound is inside what
+    `ReconcilePolicy` accepts and what `private.calendar_claims_due` accepts (its bounds
+    are copied here from the migration: grace 61 to 86400, keep age above the grace and
+    at most 31536000, max 1 to 1000)."""
+    fields = Settings.model_fields
+
+    def edges(name: str) -> tuple[float, float]:
+        meta = fields[name].metadata
+        low = next(m.ge for m in meta if hasattr(m, "ge"))
+        high = next(m.le for m in meta if hasattr(m, "le"))
+        return low, high
+
+    grace_low, grace_high = edges("calendar_reconcile_grace_seconds")
+    assert grace_low > BOOKING_SECONDS and grace_low >= 61 and grace_high <= 86400
+    keep_low, keep_high = edges("calendar_claims_keep_days")
+    # Its slot has ended: the booking horizon and a margin; always above the grace.
+    assert keep_low == HORIZON_DAYS + 2 and keep_high * 86400 <= 31536000
+    assert keep_low * 86400 > grace_high
+    margin_low, margin_high = edges("calendar_reconcile_delete_margin_seconds")
+    assert CALENDAR_CALL_SECONDS <= margin_low and margin_high < BOOKING_SECONDS
+    _, per_tick_high = edges("calendar_reconcile_businesses_per_tick")
+    assert per_tick_high <= 1000
+    _, per_run_high = edges("calendar_reconcile_claims_per_run")
+    assert per_run_high <= 1000
 
 
 def test_settings_billing_enforcement_is_off_unless_shadow_and_never_enforce(

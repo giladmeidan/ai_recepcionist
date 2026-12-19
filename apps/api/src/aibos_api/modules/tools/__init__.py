@@ -32,7 +32,10 @@ from aibos_api.modules.tools.claims import (
     ReconcileResult,
     reconcile_business,
 )
-from aibos_api.modules.tools.claims_store import SqlClaimStore
+from aibos_api.modules.tools.claims_store import (
+    SqlClaimStore,
+    calendar_due_businesses,
+)
 from aibos_api.modules.tools.contact_bookings import (
     MAX_LISTED,
     BookingCheck,
@@ -132,6 +135,7 @@ __all__ = [
     "booked_events",
     "booking_permissions",
     "business_zone",
+    "calendar_due_businesses",
     "chat_permissions",
     "chat_tool_counts_sql",
     "chat_tools",

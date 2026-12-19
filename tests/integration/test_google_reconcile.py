@@ -15,6 +15,7 @@ claim and no row is written), and a create that happened but whose read-back tim
 clock of the test.
 """
 
+import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, timedelta
@@ -22,7 +23,10 @@ from typing import Any
 
 import pytest
 from aibos_api.core.credentials import CredentialKeyring
+from aibos_api.core.db import create_session_factory
 from aibos_api.core.jobs.business import JobScope, business_scope
+from aibos_api.core.jobs.port import JobId, execute_job
+from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.modules.integrations.calendar_port import (
     CalendarCapabilities,
     CalendarPort,
@@ -40,6 +44,8 @@ from aibos_api.modules.tools.claims import (
     reconcile_business,
 )
 from aibos_api.modules.tools.claims_store import SqlClaimStore
+from aibos_workers import calendar_reconcile, worker
+from aibos_workers.calendar_reconcile import CALENDAR_RECONCILE
 from aibos_workers.whatsapp import business_calendar
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
@@ -946,3 +952,106 @@ async def test_only_the_worker_login_may_execute_the_lookup(
                     "select * from private.calendar_claims_due(600, 2592000, 1)"
                 )
             connection.rollback()
+
+
+# --- criterion 11: the tick and the job, end to end ---------------------------------
+
+
+async def run_queued_reconcile(
+    rig: Rig, throwaway: Target, business: uuid.UUID
+) -> None:
+    """The stored job of `business`, run through `execute_job` with the worker's own
+    binding on the worker's scope: what `run_worker` does for each job."""
+    (row,) = throwaway.sql(
+        "select id || '|' || args::text from procrastinate.procrastinate_jobs "
+        "where task_name = 'calendar.reconcile' and status = 'todo' "
+        f"and args ->> 'business_id' = '{business}'"
+    )
+    job_id, args = row.split("|", 1)
+    (binding,) = [b for b in worker.HANDLERS if b.definition == CALENDAR_RECONCILE]
+    await execute_job(
+        binding, rig.job, json.loads(args), job_id=JobId(int(job_id)), attempt=1
+    )
+
+
+async def test_the_tick_queues_one_job_per_due_business_and_the_job_removes_the_orphan(
+    rig: Rig,
+    throwaway: Target,
+    auth_users: AuthUsers,
+    job_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production path, each step real: the lookup on the worker's login, the real
+    queue's `enqueue_once` (one waiting job per business, though every business uses
+    the one lock name: a second business is never held back by the first's job), the
+    stored job run on the worker's scope, the reconciler on its `SqlClaimStore` and the
+    worker's own Google calendar."""
+    key, _ = await rig.died_after_create(monkeypatch)
+    rig.age(key, 30)
+    (b,) = seed(throwaway, Seed(auth_users[1].id, "B"))
+    # B has an old claim of its own (no Google connection: past the keep age, swept).
+    throwaway.sql(
+        "insert into public.booking_claims (business_id, booking_key, starts_at, "
+        "ends_at, created_at, lease_ends_at) values "
+        f"('{b}', 'create_booking:ancient', '2027-07-01 08:00+00', "
+        "'2027-07-01 08:30+00', now() - interval '31 days', now() - interval '31 days')"
+    )
+    calendar_reconcile.configure(throwaway.settings, rig.directory)
+    queue = ProcrastinateJobQueue(throwaway.settings, [CALENDAR_RECONCILE])
+    throwaway.sql("delete from procrastinate.procrastinate_jobs")
+    factory = create_session_factory(job_engine)
+    options: dict[str, Any] = {
+        "grace": GRACE,
+        "keep_age": timedelta(days=30),
+        "limit": 100,
+    }
+    try:
+        first = await worker.calendar_reconcile_tick(factory, queue, rig.job, **options)
+        again = await worker.calendar_reconcile_tick(factory, queue, rig.job, **options)
+        assert (first.found, first.queued, first.failed) == (2, 2, 0)
+        assert again.queued == 0  # a waiting job per business holds the lock
+        await run_queued_reconcile(rig, throwaway, rig.business)
+        await run_queued_reconcile(rig, throwaway, b)
+    finally:
+        await queue.close()
+        throwaway.sql("delete from procrastinate.procrastinate_jobs")
+        calendar_reconcile.forget()
+    assert not rig.has_live_event(key) and rig.claim_keys() == []
+    assert rig.audits() == ["calendar_event.removed|booking_claim|orphan|google|2|null"]
+    assert rig.google.count("bookings") == 0
+    assert throwaway.sql("select count(*) from public.booking_claims") == ["0"]
+    # Nothing is due once both ran.
+    assert await due_businesses(job_engine) == []
+
+
+async def test_after_a_playground_booking_the_grace_and_one_job_leave_no_claim(
+    rig: Rig, throwaway: Target, job_engine: AsyncEngine
+) -> None:
+    """Criterion 6 through the tick: a normal booking, the grace, one job: 0 claims, the
+    booking and its event kept, no calendar call but the token's."""
+    booked = await booking(rig.google)
+    assert booked.outcome == "booked", booked.content
+    key = rig.google.one("select booking_key from public.bookings")
+    rig.age(key, 11)
+    calendar_reconcile.configure(throwaway.settings, rig.directory)
+    queue = ProcrastinateJobQueue(throwaway.settings, [CALENDAR_RECONCILE])
+    throwaway.sql("delete from procrastinate.procrastinate_jobs")
+    calls = list(rig.google.fake.calls)
+    try:
+        tick = await worker.calendar_reconcile_tick(
+            create_session_factory(job_engine),
+            queue,
+            rig.job,
+            grace=GRACE,
+            keep_age=timedelta(days=30),
+            limit=100,
+        )
+        assert (tick.found, tick.queued) == (1, 1)
+        await run_queued_reconcile(rig, throwaway, rig.business)
+    finally:
+        await queue.close()
+        throwaway.sql("delete from procrastinate.procrastinate_jobs")
+        calendar_reconcile.forget()
+    assert rig.claims() == 0 and rig.google.count("bookings") == 1
+    assert rig.has_live_event(key) and rig.google.fake.deletes == []
+    assert set(rig.google.fake.calls[len(calls) :]) <= {"refresh"}

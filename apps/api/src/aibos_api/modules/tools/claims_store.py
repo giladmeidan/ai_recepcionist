@@ -52,7 +52,7 @@ from aibos_api.modules.tools.claims import (
     KeyState,
 )
 
-__all__ = ["SqlClaimStore"]
+__all__ = ["SqlClaimStore", "calendar_due_businesses"]
 
 type Side = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
@@ -156,6 +156,33 @@ _FINISH_KEY = text(
       and c.created_at < {_GRACE_AGO}
     """
 )
+
+
+_DUE = text("select business_id from private.calendar_claims_due(:grace, :keep, :max)")
+
+
+async def calendar_due_businesses(
+    session: AsyncSession,
+    *,
+    grace: timedelta,
+    keep_age: timedelta,
+    limit: int,
+) -> list[uuid.UUID]:
+    """The ids of businesses with booking claims the worker can act on, oldest claim
+    first, at most `limit` (1 to 1000): `private.calendar_claims_due`, which only the
+    worker's login (`aibos_worker`) executes (T331). Like billing's lookup it is the
+    one call that crosses businesses, and it returns ids and nothing else. The ages are
+    whole seconds, cut by the database's `now()` inside the function; it refuses
+    (22023) an argument outside its bounds, never answers more than asked."""
+    rows = await session.execute(
+        _DUE,
+        {
+            "grace": int(grace.total_seconds()),
+            "keep": int(keep_age.total_seconds()),
+            "max": limit,
+        },
+    )
+    return list(rows.scalars())
 
 
 def is_overlap_refusal(error: IntegrityError) -> bool:
