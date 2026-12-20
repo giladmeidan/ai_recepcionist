@@ -9,6 +9,8 @@ The codes, in this order so a hint is never wrong about what happened:
   `not_confirmed`        no previous reply, or it does not name the time;
   `not_a_yes`            the message is not a yes and nothing else (a question, a no, a
                          change); before the next one: a "no" must be answered;
+  `not_confirmed`        again: a yes, but her reply did not ask whether to book
+                         (`asks_to_book`);
   `read_back_incomplete` a yes to a read-back that left out a part; `missing` lists the
                          fixed words `service`, `day`, `name`, `phone`.
 
@@ -59,6 +61,7 @@ __all__ = [
     "PHONE_TAIL_DIGITS",
     "YES_EMOJI",
     "YES_WORDS",
+    "asks_to_book",
     "missing_parts",
     "named_times",
     "normalised",
@@ -1018,6 +1021,41 @@ def _phone_read_back(reply_norm: str, phone: str) -> bool:
     return any(tail in re.sub(r"[^0-9]", "", run) for run in _RUN.findall(reply_norm))
 
 
+# HER QUESTION (T330, the verifier's V3). Five true parts in a reply that asks something
+# else ("לא הצלחתי לקבוע ... לרשום הודעה?") are no question to book: the "כן" that comes
+# is to what she asked. Every question of the reply must be about booking (one of
+# `_ASKS_TO_BOOK`, or the booked time in it), and none about `_ASKS_ELSE`.
+_SENTENCE_END = re.compile(r"(?<=[?؟])|[.!](?=\s|$)|\n")
+_ASKS_TO_BOOK = re.compile(
+    _fin(
+        r"קבע|קבוע|קביע|[לתנמאי]אשר|אישור|מאושר|שריין|לשמור|נוסף|נוספת|נכון"
+        r"|\b(?:book|booking|confirm|reserve|schedule|correct|right)\b"
+        r"|\b(?:another|additional)\s+appointment\b"
+    )
+)
+_ASKS_ELSE = re.compile(
+    _fin(
+        r"הודע|צוות|נציג|בטל(?!פ)|ביטול|להזיז|לדחות|להקדים|לשנות|לבדוק|אבדוק|שאל"
+        r"|לחזור|חזרו|נחזור|להעביר|להשאיר|לא\s+(?:הצלחתי|קבעתי|נקבע|אוכל|ניתן)"
+        r"|\b(?:message|team|cancel|move|change|check|question|questions|call|not"
+        r"|unable|couldn|can't|anything)\b"
+    )
+)
+
+
+def asks_to_book(reply: str, start: datetime.datetime) -> bool:
+    """Does her reply ask whether to make this booking, and nothing else?"""
+    questions = [p for p in _SENTENCE_END.split(reply) if _QUESTION.search(p)]
+    return bool(questions) and all(
+        not _ASKS_ELSE.search(normalised(q))
+        and (
+            _ASKS_TO_BOOK.search(normalised(q)) is not None
+            or (start.hour, start.minute) in named_times(q, start.hour)
+        )
+        for q in questions
+    )
+
+
 def _missing(
     reply: str, b: _Booking, phone: str | None, business_name: str | None
 ) -> list[str]:
@@ -1105,6 +1143,8 @@ def require_read_back(
         )
     ):
         raise ToolRefusal("not_a_yes")
+    if not asks_to_book(reply, start):
+        raise ToolRefusal("not_confirmed")
     missing = _missing(
         reply,
         booking,

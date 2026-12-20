@@ -41,7 +41,7 @@ from aibos_api.modules.receptionist import (
     run_turn,
     start_conversation,
 )
-from aibos_api.modules.receptionist import loop as loop_module
+from aibos_api.modules.receptionist import conversations as conversations_module
 from aibos_api.modules.receptionist.loop import MAX_MODEL_CALLS
 from aibos_api.modules.tools import booking as booking_module
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
@@ -776,14 +776,14 @@ async def test_the_refusal_and_the_record_of_a_try_are_one_transaction(
     conversation = await world.start()
     await read_back(world, conversation)
     no_answer(world, landed=True)
-    real = loop_module.write_event
+    real = conversations_module.write_event
 
     async def no_record(*given: Any, **named: Any) -> Any:
         if "failed" in named["payload"]:
             raise RuntimeError("the database blinked")
         return await real(*given, **named)
 
-    monkeypatch.setattr(loop_module, "write_event", no_record)
+    monkeypatch.setattr("aibos_api.modules.receptionist.loop.write_event", no_record)
     world.model.queue += [asking(book()), replying("לא הצלחתי לאשר. להשאיר הודעה?")]
     await world.say(conversation, YES)
     assert last_result(world)["error"] == "booking_unconfirmed"
@@ -1230,3 +1230,30 @@ async def test_under_message_only_the_turns_own_clock_decides_and_the_model_is_t
         world.model.requests[-2].messages[-1].content
     )
     assert last_result(world)["error"] == "outside_hours"
+
+
+@pytest.mark.parametrize(
+    "hers",
+    [
+        "לא הצלחתי לקבוע {all}. לרשום הודעה לצוות?",
+        "לבטל {all}?",
+        "עדיין לא קבעתי: {all}. יש לך עוד שאלות?",
+    ],
+)
+async def test_a_yes_to_another_question_of_hers_books_nothing(
+    world: World, hers: str
+) -> None:
+    """The verifier's V3: all five parts are in her reply, but she asked something else.
+    A "כן" to a message to the team booked the appointment."""
+    five = f"תספורת אישה, שלישי 1.6 בשעה 10:00, {NAME}, {PHONE_WRITTEN}"
+    conversation = await world.start()
+    world.model.queue.append(replying(hers.format(all=five)))
+    await world.say(conversation, f"{NAME}, {PHONE_WRITTEN}")
+    world.model.queue += [asking(book()), replying(READ_BACK)]
+    turn = await world.say(conversation, "כן")
+    assert last_result(world)["error"] == "not_confirmed"
+    assert turn.reply is not None and world.count("bookings") == 0
+    assert len(world.calendar.events) == 0
+    world.model.queue += booked()
+    await world.say(conversation, "כן")  # now to the booking
+    assert world.count("bookings") == 1

@@ -27,6 +27,7 @@ from aibos_api.modules.tools.confirmation import (
     HARMLESS_WORDS,
     YES_EMOJI,
     YES_WORDS,
+    asks_to_book,
     missing_parts,
     named_times,
     normalised,
@@ -1435,3 +1436,46 @@ def test_the_simulations_and_the_whatsapp_simulators_yes_pass() -> None:
 
 def test_the_yes_list_has_no_empty_word() -> None:
     assert all(normalised(w) for w in (*YES_WORDS, *YES_EMOJI))
+
+
+FIVE = "תספורת אישה, שלישי 8.12 בשעה 10:00, דנה כהן, 050-1234567"
+TEN_OCLOCK = datetime(2026, 12, 8, 10, 0)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        f"{FIVE}. לאשר?",
+        f"לקבוע לך {FIVE}?",
+        "לקבוע לך תספורת אישה על שם דנה כהן, בטלפון 050-1234567?",
+        f"{FIVE}?",
+        f"האם זה תור נוסף? אם כן, אקבע: {FIVE}. לאשר?",
+        f"{FIVE}. זה מאושר?",
+        f"לאשר את התור? {FIVE}. ענו כן או לא.",
+        f"Shall I book it? {FIVE}",
+        f"{FIVE}. Is that right?",
+    ],
+)
+def test_a_reply_that_asks_to_book(reply: str) -> None:
+    assert asks_to_book(reply, TEN_OCLOCK)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        f"לא הצלחתי לקבוע {FIVE}. לרשום הודעה לצוות?",
+        f"לא הצלחתי לקבוע {FIVE}, לרשום הודעה?",
+        f"להשאיר לצוות בקשה שיקבעו {FIVE}?",
+        f"עדיין לא קבעתי: {FIVE}. יש לך עוד שאלות?",
+        f"לבטל {FIVE}?",
+        f"יש לך כבר תור: {FIVE}. להזיז אותו?",
+        f"לאשר {FIVE}? ולהשאיר גם הודעה?",
+        f"קבוע לך: {FIVE}. אפשר לעזור בעוד משהו?",
+        f"{FIVE}. אשמח לקבוע.",
+        f"I could not book {FIVE}. Shall I take a message?",
+        f"Cancel {FIVE}?",
+    ],
+)
+def test_a_reply_that_asks_something_else_or_nothing(reply: str) -> None:
+    """The verifier's V3: the yes that follows is to what she asked."""
+    assert not asks_to_book(reply, TEN_OCLOCK)

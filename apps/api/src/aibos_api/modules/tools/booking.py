@@ -224,7 +224,7 @@ CREATE_BOOKING = CalendarTool(
         "check_availability gave it, the name, and the number exactly as the "
         "customer wrote it (null only if you were told the number is already "
         "known). Never invent or complete a name or a number. It is booked only "
-        "when the result says booked: on an error nothing was booked."
+        "when the result says booked: on an error, say only what its hint says."
     ),
     input_model=CreateBookingInput,
     permission=PERMISSION_BOOK,

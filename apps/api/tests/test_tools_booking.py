@@ -376,8 +376,8 @@ def full(time: str = "10:00") -> str:
     [
         full(),
         "Haircut Tuesday 1.6, 10 AM, Dana, 050-1234567?",  # English: no service check
-        "תספורת אישה, מחר ב-10:00, דנה, 050-1234567",  # "tomorrow" against the clock
-        "לתספורת האישה ביום ג' 1/6 בעשר וחצי, לדנה, +972 50-123-4567",
+        "תספורת אישה, מחר ב-10:00, דנה, 050-1234567?",  # "tomorrow" against the clock
+        "לתספורת האישה ביום ג' 1/6 בעשר וחצי, לדנה, +972 50-123-4567?",
     ],
 )
 def test_create_booking_goes_on_when_her_previous_reply_reads_it_all_back(

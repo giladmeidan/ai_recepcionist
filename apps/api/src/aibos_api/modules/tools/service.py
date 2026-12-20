@@ -117,7 +117,8 @@ HINTS: Mapping[str, str] = {
     # what to write next, so a refusal costs one message and not a turn's last calls.
     "not_confirmed": (
         "Nothing was booked by this call: your previous message did not read this "
-        "booking back, so the customer has not agreed to it yet. Do not call "
+        "booking back and ask only whether to book it, so the customer has not agreed "
+        "to it yet. Do not call "
         "create_booking again in this message. If the day, the time or the service is "
         "one you have not read back yet, call check_availability for it first and "
         "read back only a time it returned. Write one message that reads back the "
@@ -159,8 +160,8 @@ HINTS: Mapping[str, str] = {
         "after their next message says yes."
     ),
     "calendar_unavailable": (
-        "The calendar did not answer, so nothing is known to be booked. Do not say it "
-        "is booked: say plainly that you could not book it now and offer to take a "
+        "The calendar did not answer. Do not say that an appointment was booked now: "
+        "say plainly that you cannot reach the calendar now and offer to take a "
         "message."
     ),
     # T330: the create was sent (or an earlier one may have been) and nothing confirmed

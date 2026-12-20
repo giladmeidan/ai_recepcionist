@@ -110,7 +110,11 @@ external system confirmed it, and invariant 4 says the model proposes and code d
     Hebrew letters) is not checked for a Hebrew service name. Limits that stay: a reply that also names another service
     passes; a reply that names a second time besides the booked one passes; a number word alone ("ארבע") is not read as a time (it may be
     a count); the customer's messages since her last reply that got no reply (a turn that failed, paused or was limited) are
-    read with the yes (`ToolContext.unanswered_texts`, filled from the chat's events in `receptionist/loop.py`): each must hold only harmless words and the booking's own details, else it is `not_a_yes`; "תודה", her name and phone or an earlier "כן" are harmless; the lists are vocabulary and are not a limit; on 19 December 2026 the owner added "נכון", "מושלם", "מצוין", "אחלה", "בהחלט", "לאשר", yeah, yep, perfect, correct and book it, which never beat a no, a change or a question in the same message.*
+    read with the yes (`ToolContext.unanswered_texts`, filled from the chat's events in `receptionist/loop.py`): each must hold only harmless words and the booking's own details, else it is `not_a_yes`; "תודה", her name and phone or an earlier "כן" are harmless; the lists are vocabulary and are not a limit; on 19 December 2026 the owner added "נכון", "מושלם", "מצוין", "אחלה", "בהחלט", "לאשר", yeah, yep, perfect, correct and book it, which never beat a no, a change or a question in the same message. On 20 December 2026 one more
+    check: her reply must ask whether to make this booking and ask nothing else (`asks_to_book`, refused as `not_confirmed`).
+    Every question in it names the booking or its time, and none is about a message, the team, a cancellation or a change:
+    before it, "could not book <all five parts>. Shall I leave a message?" and a "כן" booked. A read-back with no question
+    mark is asked again.*
 
 ## Consequences
 
