@@ -305,20 +305,10 @@ not-met lines: owner's real-calendar try (AC 14).
 
 ---
 
-## Outcome — draft by the task session, for the orchestrator
+## Outcome — written by the orchestrator
 
-- Pull request: #181. CI run 50550475188 green on 752103e6 (the last code commit). Migration
-  `20261219100000_booking_claims_sweep.sql` was never applied to the shared database: apply it before the merge.
-- Changed from the brief: five conditions, not four (the event must be untouched, not only unmoved; a past slot is left);
-  the lookup takes three arguments; two more settings (touch tolerance, run time).
-- Board row (Done): "T331 · The worker removes a calendar event our booking made but never recorded, only while nobody
-  changed it, and deletes old booking claims · #181"; tags `security` `schema`. Waiting on the owner: criterion 14 (guide
-  `docs/runbooks/connect-google-calendar.md`), and on that first real booking compare Google's `created` and `updated`.
-- `BEFORE_PILOT.md`, remove: "T301 `security`" (orphans) and item (2) of "Google Calendar connection". Add, **T331**
-  `security`, before the pilot: (1) on one real insert check `updated` minus `created` is within
-  `CALENDAR_RECONCILE_TOUCH_TOLERANCE_SECONDS` (else nothing is ever removed; `changed` in the log shows it); (2) before
-  staff invitations, put the business id in the event id's hash: two businesses on one Google account could otherwise
-  delete each other's event through a planted claim (S5); (3) the lookup's order lets one user with many businesses delay
-  everyone's cleanup (S4); (4) a delete that timed out but happened has no audit event (S6); (5) the integration tests'
-  fixed June 2027 slots fail from 2027-06-01, with a test that says so.
-- Handoff line: "T331 (#181): `calendar.reconcile` runs in the worker every 5 minutes; apply its migration locally first."
+- Pull request: #181. Migration `20261219100000_booking_claims_sweep.sql`, applied to the shared database right before the merge.
+- Changed from the brief: five conditions, not four (the event must be untouched, not only unmoved; a past slot is left); the
+  lookup takes three arguments; two more settings (touch tolerance, run time).
+- Open, the owner's: criterion 14 on a real Google calendar (`docs/runbooks/connect-google-calendar.md`).
+- `BEFORE_PILOT.md`: closed T301's orphan events and item (2) of "Google Calendar connection"; added T331's five leftovers.
