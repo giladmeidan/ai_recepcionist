@@ -2474,6 +2474,21 @@ export interface components {
             /** Section */
             section: string;
         };
+        /**
+         * FailedBooking
+         * @description A `create_booking` the calendar did not let through, as kept in the chat's events
+         *     (an `action` event whose payload is `{"failed": ...}`, T330): the tool and the
+         *     refusal's code. Shown to the model in later turns (`prompt.failed_block`), so that
+         *     she does not take back a failure she told the customer about; never to a page.
+         */
+        FailedBooking: {
+            /** Error */
+            error: string;
+            /** Tool */
+            tool: string;
+            /** Version */
+            version: number;
+        };
         /** FailedEvent */
         FailedEvent: {
             turn: components["schemas"]["TurnView"];

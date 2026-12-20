@@ -2029,6 +2029,31 @@
         "title": "FactView",
         "type": "object"
       },
+      "FailedBooking": {
+        "additionalProperties": false,
+        "description": "A `create_booking` the calendar did not let through, as kept in the chat's events\n(an `action` event whose payload is `{\"failed\": ...}`, T330): the tool and the\nrefusal's code. Shown to the model in later turns (`prompt.failed_block`), so that\nshe does not take back a failure she told the customer about; never to a page.",
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tool",
+          "version",
+          "error"
+        ],
+        "title": "FailedBooking",
+        "type": "object"
+      },
       "FailedEvent": {
         "additionalProperties": false,
         "properties": {
