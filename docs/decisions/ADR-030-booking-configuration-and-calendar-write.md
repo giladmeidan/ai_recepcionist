@@ -114,7 +114,8 @@ external system confirmed it, and invariant 4 says the model proposes and code d
     check: her reply must ask whether to make this booking and ask nothing else (`asks_to_book`, refused as `not_confirmed`).
     Every question in it names the booking or its time, and none is about a message, the team, a cancellation or a change:
     before it, "could not book <all five parts>. Shall I leave a message?" and a "כן" booked. A read-back with no question
-    mark is asked again.*
+    mark is asked again, and so is one that says she could not book. The check is a word list: a question nobody listed, in a
+    reply that names all five parts and reports no failure, can still pass.*
 
 ## Consequences
 

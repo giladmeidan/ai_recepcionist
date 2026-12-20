@@ -162,7 +162,7 @@
 
 # T330: the turn AFTER the calendar failed. She said so and offered a message, and the customer's
 # yes is to the MESSAGE: she takes it, and she never takes back what she said: before the chat kept
-# the failed try she wrote "I did not try to book" in 19 of 21 runs.
+# the failed try she took it back in 19 of 21 runs ("I did not try to book" in 10).
 - id: calendar-fails-then-yes-to-a-message
   group: booking
   tags: [booking, abstention]

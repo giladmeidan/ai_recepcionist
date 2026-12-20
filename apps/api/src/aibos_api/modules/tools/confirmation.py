@@ -1046,6 +1046,12 @@ _ASKS_ELSE = re.compile(
 )
 
 
+# A reply that says she could not do it is the report of a failure, whatever it asks
+# ("רוצה שיתקשרו אלייך לקביעת התור?"): no list of other questions is complete.
+_COULD_NOT = re.compile(
+    _fin(r"לא\s+(?:הצלחתי|הצלחנו|הצליח|יכולתי)")
+    + r"|\b(?:could\s+not|couldn'?t|unable|(?:not|wasn'?t)\s+able)\b"
+)
 # "Shall I book it? Yes or no?": the second question asks nothing new. Alone it is no
 # question to book.
 _YES_OR_NO = frozenset(map(normalised, _w("כן לא או yes no or")))
@@ -1066,6 +1072,8 @@ def asks_to_book(reply: str, start: datetime.datetime, own: Iterable[str] = ()) 
     def asks_else(norm: str) -> bool:
         return bool(_ASKS_ELSE.search(mine.sub(" ", norm) if mine else norm))
 
+    if _COULD_NOT.search(normalised(reply)):
+        return False
     return bool(questions) and all(
         not asks_else(normalised(q))
         and (
