@@ -836,7 +836,7 @@ async def test_of_two_bookings_in_one_turn_only_the_one_past_the_allowance_is_li
         )
     )
     await chat.run(**SHADOW)
-    chat.inbound("כן, קבעי את שניהם")
+    chat.inbound("כן, תקבעי")  # a plain yes: the guard refuses any other word (T330)
     chat.model.queue += [
         asking(
             call(booking(start=at(TUESDAY, 10).isoformat()), "toolu_a"),
