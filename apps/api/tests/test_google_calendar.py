@@ -461,3 +461,158 @@ async def test_the_api_reaches_the_fake_google_only_when_it_is_turned_on(
     await fake.state.google_http.aclose()
     with pytest.raises(ValidationError):
         make_settings(google_calendar_fake=True)  # APP_ENV not said: refused
+
+
+# --- delete_event and read_event_state (T331) ---
+
+V1 = '"1"'  # the fake's first version of an event (its etag, with the quotes)
+
+
+async def test_a_delete_is_sent_without_notices_and_frees_the_slot(rig: Rig) -> None:
+    calendar = rig.calendar()
+    start = local(2027, 6, 1, 10, 0)
+    end = start + timedelta(hours=1)
+    await calendar.create_event(event_id=EVENT, start=start, end=end, summary="x")
+    assert await calendar.free_busy(start, end) != []
+    state = await calendar.read_event_state(EVENT)
+    assert state is not None and state.version == '"1"'
+    assert await calendar.delete_event(EVENT, version=state.version) is True
+    assert rig.fake.deletes == [
+        {"query": {"sendUpdates": "none"}, "id": EVENT, "if_match": '"1"'}
+    ]
+    assert await calendar.free_busy(start, end) == []
+    # Google keeps the deleted event: a get answers `cancelled`, which is no event.
+    assert EVENT in rig.fake.events and rig.fake.events[EVENT].cancelled
+    assert await calendar.get_event(EVENT) is None
+    # The same slot can be taken by another id.
+    await calendar.create_event(event_id=OTHER, start=start, end=end, summary="y")
+    assert rig.fake.problems == []
+
+
+async def test_deleting_what_is_gone_is_false_never_an_error(rig: Rig) -> None:
+    calendar = rig.calendar()
+    assert await calendar.delete_event(EVENT, version=V1) is False  # never existed: 404
+    start = local(2027, 6, 1, 10, 0)
+    await calendar.create_event(
+        event_id=EVENT, start=start, end=start + timedelta(hours=1), summary="x"
+    )
+    assert await calendar.delete_event(EVENT, version=V1) is True
+    assert await calendar.delete_event(EVENT, version=V1) is False  # deleted: 410
+    assert rig.fake.problems == []
+
+
+@pytest.mark.parametrize(
+    ("kind", "code"),
+    [
+        ("server_error", CalendarCode.UNAVAILABLE),
+        ("timeout", CalendarCode.TIMEOUT),
+        ("rate_limit", CalendarCode.UNAVAILABLE),
+    ],
+)
+async def test_a_delete_with_no_answer_is_never_gone(
+    rig: Rig, kind: str, code: CalendarCode
+) -> None:
+    start = local(2027, 6, 1, 10, 0)
+    await rig.calendar().create_event(
+        event_id=EVENT, start=start, end=start + timedelta(hours=1), summary="x"
+    )
+    rig.fake.fail("delete", kind, times=10)
+    with pytest.raises(CalendarError) as error:
+        await rig.calendar().delete_event(EVENT, version=V1)
+    assert error.value.code is code
+    assert not rig.fake.events[EVENT].cancelled
+
+
+async def test_a_delete_that_timed_out_after_it_was_made_is_read_back_as_gone(
+    rig: Rig,
+) -> None:
+    calendar = rig.calendar()
+    start = local(2027, 6, 1, 10, 0)
+    await calendar.create_event(
+        event_id=EVENT, start=start, end=start + timedelta(hours=1), summary="x"
+    )
+    rig.fake.fail("delete", "timeout_after")
+    with pytest.raises(CalendarError) as error:
+        await calendar.delete_event(EVENT, version=V1)
+    assert error.value.code is CalendarCode.TIMEOUT
+    assert await calendar.get_event(EVENT) is None  # the caller can find out
+
+
+@pytest.mark.parametrize(("event_id", "version"), [("NOT/an id", V1), (EVENT, "")])
+async def test_a_bad_id_or_no_version_is_refused_before_any_request(
+    rig: Rig, event_id: str, version: str
+) -> None:
+    with pytest.raises(CalendarError) as error:
+        await rig.calendar().delete_event(event_id, version=version)
+    assert error.value.code is CalendarCode.BAD_REQUEST
+    assert rig.fake.calls == []
+
+
+async def test_a_delete_after_invalid_grant_marks_the_connection_and_fails(
+    rig: Rig,
+) -> None:
+    rig.fake.revoked.add(rig.connection.refresh_token.get_secret_value())
+    with pytest.raises(CalendarError) as error:
+        await rig.calendar().delete_event(EVENT, version=V1)
+    assert error.value.code is CalendarCode.UNAVAILABLE
+    assert rig.marks == 1 and "delete" not in rig.fake.calls
+
+
+async def _made(rig: Rig) -> datetime:
+    start = local(2027, 6, 1, 10, 0)
+    await rig.calendar().create_event(
+        event_id=EVENT, start=start, end=start + timedelta(hours=1), summary="x"
+    )
+    return start
+
+
+async def test_the_state_of_a_fresh_insert_says_it_is_untouched(rig: Rig) -> None:
+    start = await _made(rig)
+    state = await rig.calendar().read_event_state(EVENT)
+    assert state is not None
+    assert (state.start, state.end) == (start, start + timedelta(hours=1))
+    assert state.version == V1 and state.recurring is False
+    assert state.created is not None and state.updated == state.created
+
+
+async def test_the_state_of_a_missing_or_deleted_event_is_none(rig: Rig) -> None:
+    assert await rig.calendar().read_event_state(EVENT) is None  # 404
+    await _made(rig)
+    assert await rig.calendar().delete_event(EVENT, version=V1) is True
+    assert await rig.calendar().read_event_state(EVENT) is None  # cancelled
+
+
+async def test_the_state_of_an_all_day_event_has_no_times_and_get_event_still_fails(
+    rig: Rig,
+) -> None:
+    """The reconciler reads an all-day event as an event with other times. The
+    booking's own read keeps its behaviour (the event is no match: unavailable)."""
+    await _made(rig)
+    rig.fake.events[EVENT].edit(all_day=True)
+    state = await rig.calendar().read_event_state(EVENT)
+    assert state is not None and state.start is None and state.end is None
+    with pytest.raises(CalendarError) as error:
+        await rig.calendar().get_event(EVENT)
+    assert error.value.code is CalendarCode.UNAVAILABLE
+
+
+async def test_the_state_of_an_edited_series_says_so(rig: Rig) -> None:
+    await _made(rig)
+    rig.fake.events[EVENT].edit(recurrence=("RRULE:FREQ=WEEKLY",))
+    state = await rig.calendar().read_event_state(EVENT)
+    assert state is not None and state.recurring is True
+    assert state.version == '"2"' and state.updated != state.created
+
+
+async def test_a_delete_of_an_event_changed_since_it_was_read_is_refused(
+    rig: Rig,
+) -> None:
+    """Google answers 412 to an `If-Match` that is no longer the etag: nothing is
+    deleted, and the port says `CHANGED`."""
+    await _made(rig)
+    rig.fake.events[EVENT].edit(summary="hers")  # after our read, before our delete
+    with pytest.raises(CalendarError) as error:
+        await rig.calendar().delete_event(EVENT, version=V1)
+    assert error.value.code is CalendarCode.CHANGED
+    assert not rig.fake.events[EVENT].cancelled
+    assert rig.fake.deletes[-1]["if_match"] == V1 and rig.fake.problems == []

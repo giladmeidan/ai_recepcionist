@@ -106,6 +106,68 @@ Bad:
   and C: the calendar then has an event with no `bookings` row, which blocks the slot until the same customer retries
   the same call (the key makes the retry find its own event and write the row). A customer who never retries leaves it
   blocking: a reconciliation (list events by our id prefix, write or remove) is for T303.
+  *Note, 20 December 2026 (T331): the worker now removes such an event; it never records it.* The reconciler
+  (`tools/claims.py`, the job `calendar.reconcile`, a tick of the serving worker) deletes the event our booking made in
+  Google when no `bookings` row stands behind it, and deletes old `booking_claims`.
+  **Remove only, and why.** "Booked" is said only after phase C commits the row (invariant 8), and an orphan's customer
+  was told it FAILED (`calendar_unavailable`, or nothing at all when the process died): a row made now would book her
+  for a slot she believes lost. The claim holds the key and the slot's times only (no conversation, contact, service,
+  name or phone; the key is a hash), and the event's text is the owner's to edit, so a row made from either would be a
+  booking nobody agreed to. The slot is freed; the customer who still wants it asks again.
+  **"Ours" is proven by our own claim, not by listing.** The event id has no prefix (`event_id_from_key`: 52 base32hex
+  characters, any app's shape) and `events.list` cannot tell ours from the owner's, so it is unused. Every Google create
+  follows a claim committed in phase A, so the reconciler reads only `read_event_state(event_id_from_key(claim.booking_key))`
+  (the port's read for this one caller; `get_event` stays the booking's own) for a claim keyed `create_booking:` older than the grace (default 600 s, always above `BOOKING_SECONDS`).
+  **The five conditions** (each has a test in which it alone fails; review fix pass, 20 December 2026): no `bookings` row
+  for (business, key), read before and again right before the delete; no claim of the key younger than the grace; the
+  event at the derived id is UNTOUCHED since our insert (below); its slot has not ended (the database's clock: an orphan
+  in the past blocks nothing, so removing it would only take history from the owner's calendar; its claims wait for the
+  keep age); and the reconciler's OWN claim (`reconcile:<key>`) on the slot was inserted.
+  **Untouched since our insert** (review C1/S1: an event the owner adopted without moving it is hers). The port's
+  `read_event_state` returns neutral facts: a version token (Google's `etag`), the times of a TIMED event (none for an
+  all-day event, which has `date` and no `dateTime`: that is an event with other times, hers, and the run goes on),
+  `created`, `updated` and whether it is part of a series (`recurrence` or `recurringEventId`). The event is untouched
+  only if it is timed with the claim's exact start and end, not a series, has a version, and `updated` is no later than
+  `CALENDAR_RECONCILE_TOUCH_TOLERANCE_SECONDS` (default 10, bounded 1 to 60) after `created`. Any fact the calendar did
+  not give counts as touched. The delete is CONDITIONAL: `events.delete` with `If-Match: <etag read>` (Google's
+  "Version resources": a changed event answers 412), so an edit made between our read and our delete is refused and
+  nothing is lost; both outcomes are `changed` ("the owner changed it": the claims go, the event stays, one log line
+  with the business id). **Not observed:** Google's real `created`/`updated` gap on a fresh insert. If it exceeds the
+  tolerance the job removes nothing (the safe failure); the owner would see it as a `changed` count in the
+  `calendar reconcile ran` log line where she expected `removed`, and raises the setting. Residuals: a change that moves
+  neither `updated` nor the etag (Google says a reminder change does not move `updated`), and an edit within the
+  tolerance of the insert, are not seen.
+  **The race, and the lease.** A same-key retry racing the delete would meet `DUPLICATE_ID`, read the event back, write
+  its row and say "booked", and the delete would then leave a booking with no event. The reconciler's claim is a lease
+  of at most `BOOKING_SECONDS` (the table's check): while it runs the exclusion constraint refuses the retry's new claim
+  (`slot_taken`, never "booked"), and another booking's live claim on the slot refuses the reconciler's (skip). So a
+  delete starts only while at least `delete_margin` of the lease is left (default 30 s, one 10 s call and room), read
+  AFTER the second look and right before the delete (review C3/S2: a second look that stalls is counted), measured as the database's own remaining interval counted from a monotonic reading taken before the insert
+  (no clock of the worker is compared with the database's), and once `delete_event` has been sent the claim is NEVER
+  released early: the call may still be carried out after a timeout or a cancel, so the claim keeps its lease and the
+  sweep takes the leftover after the grace.
+  **Runs.** A run starts no new key after `CALENDAR_RECONCILE_RUN_SECONDS` (default 60, bounded 10 to 600; monotonic
+  clock; the keys left are counted `deferred` and the next tick goes on), so slow answers cannot keep the one worker
+  from every other job (review C5). One failed calendar call ends a business's run (the next tick retries); no transaction is open during a
+  calendar call (every store method is its own side transaction); with no Google calendar for the job principal
+  (none, `needs_reconnect`, no key or client, the demo, a simulated one) nothing is called and claims wait for the keep
+  age (default 30 days, then deleted with no call). The job's `max_attempts` is 1: the tick is the retry. The queue's
+  queueing lock `calendar-reconcile` is scoped by business (so one name serves every business and no business holds
+  back another); it does not exclude a run in flight and there is no per-business `lock`, so two runs for one business
+  are kept apart only by `WORKER_CONCURRENCY = 1`; two worker processes could overlap, and the worst effect is one
+  duplicate `calendar_event.removed` audit event (safety rests on the claim, not on exclusion).
+  **How it is proven.** The decisions are unit-tested on the fakes (`apps/api/tests/test_calendar_claims.py`); the SQL,
+  the grants and the races (real `create_booking` calls against the reconciler on the real tables and `FakeGoogle`) are
+  in `tests/integration/test_google_reconcile.py`, and the job principal's DELETE, the lookup's EXECUTE for the worker's
+  login only and the isolation between businesses in `tests/tenant-isolation`; CI runs them on the pull request.
+  **Residuals, stated.** (1) A same-key retry after the removal is `calendar_unavailable`: re-inserting a deleted id is
+  unverified with Google (the reference says a deleted event stays as a `cancelled` resource), so it is refused rather
+  than guessed. (2) A delete that happened but timed out leaves no audit event (the next run reads a cancelled event
+  and cannot tell it from one that never existed; the calendar is clean). (3) A delete that Google executes later than
+  the lease has left. (4) After a reconnect with ANOTHER Google account the old account's orphan is no longer reachable
+  and is never removed. (5) The demo and simulated calendars keep their events in memory and take no claims; an orphan
+  there lasts until the process restarts. (6) The removal is audited (`calendar_event.removed`, target `booking_claim`,
+  payload `reason` and `provider` only) and no one is told.
 - **Who may book from the playground.** Any member, a viewer included, can chat in the playground and so book. Harmless
   on the demo calendar (in memory, one for each business). **Before T303 connects a real calendar**, the playground must
   book only into a demo or fake calendar, or require the owner or an administrator: otherwise a viewer writes to the

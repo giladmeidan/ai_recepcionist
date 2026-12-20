@@ -2,14 +2,23 @@
 
 One adapter per connection and turn, made by `connections.GoogleCalendars`: free/busy on
 `primary`, `events.insert` under the id made from the booking key with
-`sendUpdates=none` and no attendees, `events.get` for the read-back. Every time is sent
-as RFC3339 in the business's IANA zone WITH that zone's offset, and the zone's name goes
-with it (`timeZone`), so both clock changes of a year come out right (criterion 15).
-Facts: `docs/references/google-calendar.md` (verified 2026-12-12).
+`sendUpdates=none` and no attendees, `events.get` for the read-back, and (T331)
+`events.delete` with `sendUpdates=none` for the one caller that removes an orphan event
+(`tools.claims`). Every time is sent as RFC3339 in the business's IANA zone WITH that
+zone's offset, and the zone's name goes with it (`timeZone`), so both clock changes of a
+year come out right (criterion 15). Facts: `docs/references/google-calendar.md`
+(verified 2026-12-12).
 
 WHAT GOOGLE'S ANSWERS MEAN HERE:
 
 - 409 on insert: `DUPLICATE_ID` (the caller reads the event back by its id);
+- delete: 200 or 204 is removed (`True`); 404 and 410 ("already deleted: no further
+  action is necessary", Google's errors page) is gone (`False`), the same end state; it
+  always carries `If-Match: <the etag just read>` and a 412 ("Version resources": the
+  event changed since) is `CHANGED`, nothing deleted;
+- `read_event_state` (the reconciler's read, T331): `etag`, `created`, `updated`, a
+  series (`recurrence` or `recurringEventId`) and the times, which an all-day event does
+  not have (`date`, no `dateTime`: `start` is `None`); `get_event` is unchanged;
 - 403 or 429 with a rate-limit reason: wait and try again (`BACKOFF_SECONDS`, plus a
   little jitter, inside the 10 s one call has in `tools.booking`, ADR-030), then
   `UNAVAILABLE`;
@@ -49,6 +58,7 @@ from aibos_api.modules.integrations.calendar_port import (
     CalendarCode,
     CalendarError,
     CalendarEvent,
+    EventState,
     valid_event_id,
 )
 from aibos_api.modules.integrations.google_oauth import (
@@ -272,6 +282,49 @@ class GoogleCalendar:
             raise CalendarError(CalendarCode.UNAVAILABLE)
         return event
 
+    async def read_event_state(self, event_id: str) -> EventState | None:
+        if not valid_event_id(event_id):
+            return None
+        answer = await self._send(
+            "GET",
+            f"{CALENDAR_API}/calendars/{CALENDAR_ID}/events/{quote(event_id)}",
+            params={"timeZone": self._zone_name},
+        )
+        if answer.status_code in (404, 410):
+            return None
+        if answer.status_code != 200:
+            raise CalendarError(CalendarCode.UNAVAILABLE)
+        body = _json(answer)
+        if not isinstance(body, dict):
+            raise CalendarError(CalendarCode.UNAVAILABLE)
+        if body.get("status") == "cancelled":
+            return None  # a deleted event is not the booking's
+        state = _event_state(body)
+        if state is None:
+            raise CalendarError(CalendarCode.UNAVAILABLE)
+        return state
+
+    async def delete_event(self, event_id: str, *, version: str) -> bool:
+        if not valid_event_id(event_id) or not version:
+            raise CalendarError(CalendarCode.BAD_REQUEST)
+        answer = await self._send(
+            "DELETE",
+            f"{CALENDAR_API}/calendars/{CALENDAR_ID}/events/{quote(event_id)}",
+            params={"sendUpdates": "none"},
+            headers={"If-Match": version},
+        )
+        if answer.status_code == 412:
+            # Conditional modification (Google's "Version resources"): the etag we read
+            # is no longer the event's. It changed after we read it: not ours to delete.
+            raise CalendarError(CalendarCode.CHANGED)
+        if answer.status_code in (404, 410):
+            return False
+        if answer.status_code == 400:
+            raise CalendarError(CalendarCode.BAD_REQUEST)
+        if answer.status_code not in (200, 204):
+            raise CalendarError(CalendarCode.UNAVAILABLE)
+        return True
+
     # --- inside ---
 
     def _rfc3339(self, moment: datetime) -> str:
@@ -307,6 +360,7 @@ class GoogleCalendar:
         *,
         json: dict[str, Any] | None = None,
         params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> httpx.Response:
         """One request with a fresh-enough token: a 401 refreshes once, a rate limit
         waits and tries again within the bound. Raises `CalendarError` for no answer."""
@@ -320,7 +374,10 @@ class GoogleCalendar:
                     url,
                     json=json,
                     params=params,
-                    headers={"Authorization": f"Bearer {token.get_secret_value()}"},
+                    headers={
+                        **(headers or {}),
+                        "Authorization": f"Bearer {token.get_secret_value()}",
+                    },
                 )
             except httpx.TimeoutException:
                 raise CalendarError(CalendarCode.TIMEOUT) from None
@@ -395,4 +452,26 @@ def _event(body: Any) -> CalendarEvent | None:
         end,
         summary if isinstance(summary, str) else "",
         description if isinstance(description, str) else "",
+    )
+
+
+def _event_state(body: dict[str, Any]) -> EventState | None:
+    """The reconciler's facts about an event (T331). Each one that cannot be read
+    safely is left out (`None`, `""`), and the reconciler reads a missing fact as "not
+    untouched": `etag` (the version), `created` and `updated` (RFC3339 with an offset),
+    `recurrence` or `recurringEventId` (a series), and the times, which an all-day
+    event has as `date` and not `dateTime`."""
+    event_id = body.get("id")
+    if not isinstance(event_id, str):
+        return None
+    etag = body.get("etag")
+    start, end = _moment(_get(body, "start")), _moment(_get(body, "end"))
+    return EventState(
+        event_id=event_id,
+        version=etag if isinstance(etag, str) else "",
+        start=start,
+        end=end,
+        created=_moment(body.get("created")),
+        updated=_moment(body.get("updated")),
+        recurring="recurrence" in body or "recurringEventId" in body,
     )

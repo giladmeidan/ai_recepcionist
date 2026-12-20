@@ -1,8 +1,8 @@
 """A fake Google (T303): OAuth (authorize, token, revoke) and Calendar (freeBusy,
-events.insert, events.get) behind an `httpx.MockTransport`, so every test runs the
-real adapter (`google_calendar.py`, `google_oauth.py`) with no network. The API and
-the worker use it only with `GOOGLE_CALENDAR_FAKE=1` and an explicit `APP_ENV=local`
-(`Settings` refuses it otherwise), for the e2e test.
+events.insert, events.get, events.delete) behind an `httpx.MockTransport`, so every
+test runs the real adapter (`google_calendar.py`, `google_oauth.py`) with no network.
+The API and the worker use it only with `GOOGLE_CALENDAR_FAKE=1` and an explicit
+`APP_ENV=local` (`Settings` refuses it otherwise), for the e2e test.
 
 IT CHECKS WHAT GOOGLE WOULD, AND A LITTLE MORE. The authorization address (client,
 redirect, both scopes, offline, consent, S256, no `include_granted_scopes`); the code
@@ -24,25 +24,34 @@ is accepted in any process until revoked; an access token is valid only in the p
 that issued it (each process refreshes on its own, as with Google).
 
 SCRIPTED FAILURES (`fail`): per operation (`token`, `refresh`, `free_busy`, `insert`,
-`get`, `revoke`), the next `times` calls answer `invalid_grant`, `conflict` (409),
-`rate_limit` (429), `rate_limit_403`, `server_error` (500), `unauthorized` (401),
+`get`, `delete`, `revoke`), the next `times` calls answer `invalid_grant`, `conflict`
+(409), `rate_limit` (429), `rate_limit_403`, `server_error` (500), `unauthorized` (401),
 `timeout` (raised before anything happens), `timeout_after` (an insert that stored its
-event, then timed out) or `calendar_errors` (free/busy answers 200 with
-`calendars.primary.errors` and no busy times, as Google does when it could not read the
-calendar). Revoking a refresh token ends the access tokens issued with it; revoking a
-token it does not know, or no longer, answers 400 `invalid_token`. With `redirect_uri`
-set, an exchange naming another one is refused (`redirect_uri_mismatch`), as Google
-refuses an unregistered one. Grants: `full`, `partial` (no `calendar.events.owned`),
-`partial_freebusy` (no `calendar.events.freebusy`), `norefresh`. `before`, when set, is
-awaited at the start of each operation with its name (a test looks at the world while a
-call is in flight, or slows one down).
+event, or a delete that removed it, then timed out) or `calendar_errors` (free/busy
+answers 200 with `calendars.primary.errors` and no busy times, as Google does when it
+could not read the calendar). Revoking a refresh token ends the access tokens issued
+with it; revoking a token it does not know, or no longer, answers 400 `invalid_token`.
+With `redirect_uri` set, an exchange naming another one is refused
+(`redirect_uri_mismatch`), as Google refuses an unregistered one. Grants: `full`,
+`partial` (no `calendar.events.owned`), `partial_freebusy` (no
+`calendar.events.freebusy`), `norefresh`. `before`, when set, is awaited at the start of
+each operation with its name (a test looks at the world while a call is in flight, or
+slows one down).
+
+EVENT VERSIONS (T331): an event answers `etag` (a counter in quotes), `created` and
+`updated` (UTC, milliseconds, `Z`), `recurrence` when it has one, and `date` instead of
+`dateTime` when it is an all-day event. `FakeEvent.edit(...)` is the owner changing it:
+a new etag, `updated` moves on. A delete must carry `If-Match` (without it: 400 and a
+`problems` entry `if_match`); an etag that is not the event's current one answers 412
+(`conditionNotMet`) and deletes nothing. `insert_gap` is how long after `created` a
+fresh insert's `updated` reads (zero: real Google's gap has not been observed).
 """
 
 import json
 import secrets
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
 from zoneinfo import ZoneInfo
@@ -88,6 +97,36 @@ class FakeEvent:
     summary: str
     time_zone: str
     description: str = ""
+    # Deleted (T331): Google keeps the event as `status: cancelled`; a get still
+    # answers it, a delete says 410, and it no longer takes its time.
+    cancelled: bool = False
+    # What Google's resource carries besides the times (T331): when the event was made
+    # and last changed, its version (`etag`, a counter here), a recurrence, and whether
+    # it is an all-day event (dates, no times). `edit` is the owner changing it.
+    created: datetime = field(default_factory=lambda: datetime.now(UTC))
+    updated: datetime | None = None
+    version: int = 1
+    recurrence: tuple[str, ...] = ()
+    all_day: bool = False
+
+    def __post_init__(self) -> None:
+        if self.updated is None:
+            self.updated = self.created
+
+    def edit(self, *, after: timedelta = timedelta(hours=1), **changes: Any) -> None:
+        """The owner changes the event in Google: any field, a new version, and
+        `updated` reads `after` past its creation (a recurrence or an all-day flag
+        included)."""
+        for name, value in changes.items():
+            if not hasattr(self, name):
+                raise AttributeError(name)
+            setattr(self, name, value)
+        self.version += 1
+        self.updated = self.created + after
+
+    @property
+    def etag(self) -> str:
+        return f'"{self.version}"'
 
 
 @dataclass
@@ -103,6 +142,11 @@ class FakeGoogle:
     problems: list[str] = field(default_factory=list)
     # Every insert's query and body as received (no token), for a test to read.
     inserts: list[dict[str, Any]] = field(default_factory=list)
+    # Every delete's query, event id and `If-Match` as received (no token).
+    deletes: list[dict[str, Any]] = field(default_factory=list)
+    # How long after `created` a fresh insert's `updated` reads (real Google's gap on an
+    # insert has not been observed, T331): zero until a test says otherwise.
+    insert_gap: timedelta = timedelta(0)
     revoked: set[str] = field(default_factory=set, repr=False)
     # The registered redirect URI; None accepts any non-empty one.
     redirect_uri: str | None = None
@@ -186,6 +230,8 @@ class FakeGoogle:
             return await self._calendar("insert", request, self._insert)
         if request.method == "GET" and url.startswith(_EVENTS + "/"):
             return await self._calendar("get", request, self._get)
+        if request.method == "DELETE" and url.startswith(_EVENTS + "/"):
+            return await self._calendar("delete", request, self._delete)
         return httpx.Response(404, json={"error": {"code": 404}})
 
     async def _begin(self, operation: str) -> httpx.Response | None:
@@ -313,7 +359,11 @@ class FakeGoogle:
             return _calendar_error(400, "badRequest")
         taken = [
             *self.busy,
-            *((event.start, event.end) for event in self.events.values()),
+            *(
+                (event.start, event.end)
+                for event in self.events.values()
+                if not event.cancelled
+            ),
         ]
         busy = sorted((s, e) for s, e in taken if s < end.astimezone(UTC) and e > start)
         return httpx.Response(
@@ -377,6 +427,7 @@ class FakeGoogle:
             zone_name,
             description if isinstance(description, str) else "",
         )
+        event.updated = event.created + self.insert_gap
         self.events[event_id] = event
         return httpx.Response(200, json=_event_json(event))
 
@@ -386,6 +437,33 @@ class FakeGoogle:
         if event is None:
             return _calendar_error(404, "notFound")
         return httpx.Response(200, json=_event_json(event))
+
+    def _delete(self, request: httpx.Request) -> httpx.Response:
+        event_id = str(request.url.path).rsplit("/", 1)[-1]
+        query = dict(request.url.params)
+        match = request.headers.get("if-match")
+        self.deletes.append({"query": query, "id": event_id, "if_match": match})
+        if query.get("sendUpdates") != "none":
+            self.problems.append("sendUpdates")
+            return _calendar_error(400, "badRequest")
+        if request.content:
+            self.problems.append("delete_body")
+            return _calendar_error(400, "badRequest")
+        if not match:  # the reconciler always names the version it read
+            self.problems.append("if_match")
+            return _calendar_error(400, "badRequest")
+        if not valid_event_id(event_id):
+            self.problems.append("id")
+            return _calendar_error(400, "invalid")
+        event = self.events.get(event_id)
+        if event is None:
+            return _calendar_error(404, "notFound")
+        if event.cancelled:
+            return _calendar_error(410, "deleted")
+        if match != event.etag:  # "Conditional modification": changed since it was read
+            return _calendar_error(412, "conditionNotMet")
+        event.cancelled = True
+        return httpx.Response(204)
 
     def _zone(self, name: object) -> ZoneInfo | None:
         if not isinstance(name, str):
@@ -493,19 +571,41 @@ def _rfc3339(moment: datetime, zone: ZoneInfo) -> str:
 
 
 def _event_json(event: FakeEvent) -> dict[str, Any]:
+    if event.cancelled:  # what Google returns for a deleted event: no times, no text
+        return {"kind": "calendar#event", "id": event.event_id, "status": "cancelled"}
     zone = business_zone(event.time_zone)
     shown: dict[str, Any] = (
         {"description": event.description} if event.description else {}
     )
+    if event.all_day:  # dates and no times, as Google answers an all-day event
+        start: dict[str, Any] = {
+            "date": event.start.astimezone(zone).date().isoformat()
+        }
+        end: dict[str, Any] = {"date": event.end.astimezone(zone).date().isoformat()}
+    else:
+        start = {"dateTime": _rfc3339(event.start, zone), "timeZone": event.time_zone}
+        end = {"dateTime": _rfc3339(event.end, zone), "timeZone": event.time_zone}
+    assert event.updated is not None
     return {
         **shown,
         "kind": "calendar#event",
+        "etag": event.etag,
         "id": event.event_id,
         "status": "confirmed",
+        "created": _stamp(event.created),
+        "updated": _stamp(event.updated),
         "summary": event.summary,
-        "start": {"dateTime": _rfc3339(event.start, zone), "timeZone": event.time_zone},
-        "end": {"dateTime": _rfc3339(event.end, zone), "timeZone": event.time_zone},
+        "start": start,
+        "end": end,
+        **({"recurrence": list(event.recurrence)} if event.recurrence else {}),
     }
+
+
+def _stamp(moment: datetime) -> str:
+    """Google's form of `created` and `updated`: UTC with milliseconds and a Z."""
+    return (
+        moment.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    )
 
 
 def _error(status: int, error: str) -> httpx.Response:

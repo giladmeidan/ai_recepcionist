@@ -108,7 +108,9 @@ JOB_HOLDS: dict[str, set[str]] = {
     # takes and settles a booking claim. Nothing on the connect attempts.
     "public.integrations": {"SELECT", "UPDATE"},
     "public.integration_credentials": {"SELECT"},
-    "public.booking_claims": {"SELECT", "INSERT", "UPDATE"},
+    # T331 adds DELETE: the claims sweep and the calendar reconciler remove the
+    # reconciler's own claims and the old ones, as the job, in the business's scope.
+    "public.booking_claims": {"SELECT", "INSERT", "UPDATE", "DELETE"},
     # T306 (owner, 2026-12-14, question 4; ADR-036): the worker plays a run's scenarios:
     # it reads the run and writes one result per scenario, never changes or deletes one.
     "public.simulation_runs": {"SELECT"},
@@ -146,6 +148,9 @@ JOB_HOLDS: dict[str, set[str]] = {
     # block is the owner's act, so the job role writes none.
     "public.contact_blocks": {"SELECT"},
 }
+# What T331's migration added, by table: a database without it holds JOB_HOLDS minus
+# this.
+T331_ADDS: dict[str, set[str]] = {"public.booking_claims": {"DELETE"}}
 # What T457's migration added, by table.
 T457_ADDS: dict[str, set[str]] = {
     "public.billing_accounts": {"SELECT"},
@@ -197,9 +202,10 @@ GRANTED_CASES: dict[str, set[str]] = {
     "public.handoffs": {"INSERT"},
     "public.bookings": {"INSERT"},
     "public.leads": {"INSERT"},
-    # T303: `test_the_job_roles_calendar_writes_stay_inside_its_business`.
+    # T303: `test_the_job_roles_calendar_writes_stay_inside_its_business`; T331's
+    # DELETE: `test_the_job_roles_claim_deletes_stay_inside_its_business`.
     "public.integrations": {"UPDATE"},
-    "public.booking_claims": {"INSERT", "UPDATE"},
+    "public.booking_claims": {"INSERT", "UPDATE", "DELETE"},
     # T306: `test_the_job_roles_simulation_writes_stay_inside_its_business`.
     "public.simulation_results": {"INSERT"},
     # T452: `test_the_job_roles_billing_writes_stay_inside_its_business`.
@@ -517,6 +523,15 @@ def payments_applied(target: Target) -> bool:
     ]
 
 
+def claims_sweep_applied(target: Target) -> bool:
+    """T331's policy, grant and lookup are on this database (not yet on `real` before
+    the merge window)."""
+    return target.sql(
+        "select to_regprocedure('private.calendar_claims_due(integer, integer, "
+        "integer)') is not null"
+    ) == ["t"]
+
+
 def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
     target: Target, entry: Entry, job_principal: JobPrincipal
 ) -> None:
@@ -534,6 +549,8 @@ def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
         expected = expected - T455_ADDS.get(entry.table, set())
     if not payments_applied(target):
         expected = expected - T457_ADDS.get(entry.table, set())
+    if not claims_sweep_applied(target):
+        expected = expected - T331_ADDS.get(entry.table, set())
     if not sources_applied(target):
         expected = expected if entry.table == "public.businesses" else set()
     elif entry.table == "public.documents" and not t207_applied(target.database):
@@ -1455,7 +1472,8 @@ def test_the_job_roles_calendar_writes_stay_inside_its_business(
                 "'2027-03-04 08:30+00')", f"'2027-03-04 08:30+00', {value})"
             )
             assert job(named, business=a) == ([], "42501"), column
-        assert job("delete from public.booking_claims") == ([], "42501")
+        if not claims_sweep_applied(target):
+            assert job("delete from public.booking_claims") == ([], "42501")
         settle = (
             "update public.booking_claims set outcome = 'released', "
             "settled_at = now(), lease_ends_at = created_at where id = %(id)s "
@@ -1483,6 +1501,75 @@ def test_the_job_roles_calendar_writes_stay_inside_its_business(
         )
         for table in tables
     ] == before
+
+
+def test_the_job_roles_claim_deletes_stay_inside_its_business(
+    target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
+) -> None:
+    """T331: the job for A deletes A's claims and no one else's (B's match nothing under
+    A's policy, the same statement with no `where`), the owners and members of A and an
+    anonymous caller still cannot delete a claim at all, and the lookup that names the
+    businesses with claims to sweep is executable by the worker's login alone."""
+    if not integrations_applied(target):
+        pytest.skip(f"T303's tables are not on the {target.name} ({DECLARED_ABSENT})")
+    if not claims_sweep_applied(target):
+        pytest.skip(f"T331's migration is not on the {target.name} ({DECLARED_ABSENT})")
+    user_a, user_b = auth_users
+    a, b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
+    seed_calendar(target, a, user_a.id)
+    seed_calendar(target, b, user_b.id)
+    before = target.sql(
+        "select md5(t::text) from public.booking_claims t "
+        f"where business_id in ('{a}', '{b}') order by 1"
+    )
+    assert len(before) == 2
+    # Nobody else holds DELETE on the claims; the lookup is the worker login's alone.
+    names = job_principal.names
+    for role in ("authenticated", "anon", names.api):
+        assert target.sql(
+            f"select has_table_privilege('{role}', 'public.booking_claims', 'DELETE')"
+        ) == ["f"], role
+    signature = "private.calendar_claims_due(integer, integer, integer)"
+    held = {
+        role: target.sql(
+            f"select has_function_privilege('{role}', '{signature}', 'EXECUTE')"
+        )
+        for role in (names.worker, names.api, names.job, "authenticated", "anon")
+    }
+    assert held == {
+        names.worker: ["t"],
+        names.api: ["f"],
+        names.job: ["f"],
+        "authenticated": ["f"],
+        "anon": ["f"],
+    }
+
+    def job(sql: str, **params: Any) -> tuple[list[tuple[Any, ...]], str | None]:
+        return run_as_job(connection, job_principal, a, sql, params)
+
+    with login_connection(target.database, job_principal) as connection:
+        # A's delete of B's claim matches nothing; with no `where` only A's goes.
+        gone = "delete from public.booking_claims where business_id = %(id)s "
+        assert job(gone + "returning business_id", id=b) == ([], None)
+        assert job(gone + "returning business_id", id=a) == ([(a,)], None)
+        assert job("delete from public.booking_claims returning business_id") == (
+            [(a,)],
+            None,
+        )
+        # The lookup is refused to the job role itself (the worker's login runs it
+        # before it becomes the job).
+        assert job("select * from private.calendar_claims_due(600, 2592000, 10)") == (
+            [],
+            "42501",
+        )
+    # Every probe was rolled back.
+    assert (
+        target.sql(
+            "select md5(t::text) from public.booking_claims t "
+            f"where business_id in ('{a}', '{b}') order by 1"
+        )
+        == before
+    )
 
 
 # --- T318: the job role and a WhatsApp connection's sealed token (2026-12-17) ---

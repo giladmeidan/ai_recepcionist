@@ -1350,6 +1350,14 @@ def t303_applied(database: str) -> bool:
     ]
 
 
+def t331_applied(database: str) -> bool:
+    return psql(
+        database,
+        "select to_regprocedure('private.calendar_claims_due(integer, integer, "
+        "integer)') is not null",
+    ) == ["t"]
+
+
 def expected_job_acl(database: str) -> list[str]:
     """T047's entries, and T206's where its migration is applied (`real`, until the
     merge window, has only T047's)."""
@@ -1404,6 +1412,10 @@ def expected_job_acl(database: str) -> list[str]:
         if t321_applied(database)
         else []
     )
+    # T331: the claims sweep deletes (policy `booking_claims_delete_job`).
+    sweep_relations = (
+        ["relation public.booking_claims DELETE"] if t331_applied(database) else []
+    )
     billing_relations = (
         [
             f"relation public.{table} {privilege}"
@@ -1422,6 +1434,7 @@ def expected_job_acl(database: str) -> list[str]:
         + inbox_relations
         + token_relations
         + block_relations
+        + sweep_relations
         + chat_relations
         + calendar_relations
         + simulation_relations
@@ -1595,6 +1608,7 @@ T206_SUFFIXES = (
     "_whatsapp_connection.sql",  # T318's: it alters T315's channel_connections
     "_whatsapp_connection_job_policy.sql",  # T318's: the job role's token read
     "_contact_blocks.sql",  # T321's: it needs T315's contacts; the job role's read
+    "_booking_claims_sweep.sql",  # T331's: DELETE on the claims, and the due lookup
 )
 
 

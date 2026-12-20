@@ -51,6 +51,42 @@ a session cookie made on `localhost` is not sent to `127.0.0.1`: you would come 
    The next chat has no Google calendar (the demo calendar when `CALENDAR_DEMO` is on, else none). Events already made
    stay in Google.
 
+## What the worker does with the calendar's leftovers (T331)
+
+Every booking takes a short "claim" on its slot before Google is asked (ADR-034 decision 12), and these rows used to stay
+forever. The worker (`make start` runs it) now looks every `CALENDAR_RECONCILE_TICK_SECONDS` (300) for businesses with
+claims to settle and runs one job, `calendar.reconcile`, for each:
+
+- **A claim whose booking was written** is deleted once it is older than the grace (`CALENDAR_RECONCILE_GRACE_SECONDS`, 600;
+  never below 120). No call to Google. Any claim older than `CALENDAR_CLAIMS_KEEP_DAYS` (30) is deleted whatever it is.
+- **An event with no booking behind it** is removed from the calendar. This is the rare case of a process that died
+  between Google creating the event and our writing the booking, or a create whose answer was lost: the customer was
+  told it failed, and the event blocks the slot for nobody. The worker removes it **only** when our own claim proves it
+  is ours (the event's id is made from the booking's key), the claim is older than the grace, no booking and no newer
+  claim of that key exists, the slot has not ended, and the event is still **untouched since our insert**: the exact
+  times the claim recorded, not a series, and Google's last-change time no later than a few seconds after its creation
+  time (`CALENDAR_RECONCILE_TOUCH_TOLERANCE_SECONDS`, 10). An event you made yourself, an event with another id, or one
+  you moved, renamed, wrote in, made weekly or all-day is never touched (the delete itself is conditional on the
+  version the worker just read, so an edit in the same instant stops it too); the log line counts it as `changed`. An
+  orphan whose time has already passed is left alone too. It never creates a booking from it. One audit
+  event, `calendar_event.removed` (reason `orphan`, provider `google`), says it; the customer is not told.
+- No Google connection (none, "צריך חיבור מחדש", no key or client, the demo calendar): nothing is called and nothing is
+  removed; the claims wait for the keep age.
+
+**Try it (criterion 14):** with Google connected, book in "שיחת ניסיון" as in "The try". To not wait ten minutes, put
+`CALENDAR_RECONCILE_GRACE_SECONDS=120` and `CALENDAR_RECONCILE_TICK_SECONDS=30` in the root `.env` and restart
+`make start` (both are bounded: a smaller value stops the app from starting). The claim is
+there at once (`select booking_key, outcome from public.booking_claims;` as `supabase_admin`, `local-stack.md`). After about
+three minutes the worker's terminal shows `calendar reconcile tick` (found 1, queued 1) and `calendar reconcile ran`
+with `"swept": 1`; the claim is gone, the booking stays and its event is still in Google. Counts only are logged
+(the business id, `swept`, `removed`, `gone`, `no_event`, `changed`, `skipped_*`, `late`, `deferred`, `unreached`, `stopped`);
+a `removed` of 1 is the orphan case, `changed` is an event you changed (left alone), `deferred` is keys a run left for the next
+tick because it ran for `CALENDAR_RECONCILE_RUN_SECONDS` (60), and `unreached` is claims waiting with no Google calendar.
+**If `changed` is above 0 for an event nobody touched**, Google's gap between an event's creation and its first
+"update" is longer than the tolerance (it has not been observed): the worker then removes nothing, which is safe; raise
+`CALENDAR_RECONCILE_TOUCH_TOLERANCE_SECONDS` (at most 60). A lookup or queue failure
+is one line with the error's class, and the next tick tries again.
+
 ## Every seven days (Testing mode)
 
 While the project is in Testing, Google ends a refresh token after 7 days. The card says "צריך חיבור מחדש", the

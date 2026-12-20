@@ -1,6 +1,6 @@
 # Google Calendar API (OAuth, free/busy, event creation, sync)
 
-Last verified: 2026-12-12 (T303 step 1: scopes, PKCE, token, refresh, revoke, granular consent, insert id, `sendUpdates`, ID token; first pass 2026-11-27)
+Last verified: 2026-12-20 (T331 review fix: event `etag`, `created`, `updated`, `recurrence`, `recurringEventId`, all-day `date`, conditional `If-Match` delete and 412; 2026-12-18 T331 step 1: events.delete, events.get on cancelled events, events.list; 2026-12-12 T303 step 1: scopes, PKCE, token, refresh, revoke, granular consent, insert id, `sendUpdates`, ID token; first pass 2026-11-27)
 
 ## Use this when
 Implementing the salon owner's Google Calendar connection (OAuth, availability lookup, booking, change sync) in the FastAPI backend.
@@ -41,6 +41,21 @@ Implementing the salon owner's Google Calendar connection (OAuth, availability l
 - Redirect URI rules: HTTPS except localhost URIs "including localhost IP address URIs"; "Hosts cannot be raw IP addresses. Localhost IP addresses are exempted from this rule"; exact match (scheme, case, trailing slash) or `redirect_uri_mismatch`; no wildcards, fragments or userinfo. [Web server, redirect URI validation](https://developers.google.com/identity/protocols/oauth2/web-server)
 - ID token: `email` and `email_verified` are claims only when the `email` scope is asked; `sub` is the stable key, not the address. An ID token received straight from the token endpoint over HTTPS, with the client secret, can be trusted without checking its signature; anything that passes it on must not. Userinfo is optional. [OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect)
 - Rate limits: 403 and 429 `rateLimitExceeded` are handled the same, with exponential backoff; 403 `userRateLimitExceeded` is a Console limit. The quota page names the reason `usageLimits` for over-quota answers. [Errors](https://developers.google.com/workspace/calendar/api/guides/errors), [Quota](https://developers.google.com/workspace/calendar/api/guides/quota)
+
+## Deleting an event (verified 2026-12-18, T331)
+- `events.delete`: `DELETE https://www.googleapis.com/calendar/v3/calendars/{calendarId}/events/{eventId}` (`primary` for the logged-in user's primary calendar); no request body; success "returns an empty response body" (the page does not give the status code; we accept 200 and 204). [events.delete](https://developers.google.com/workspace/calendar/api/v3/reference/events/delete)
+- Scopes: any ONE of `calendar`, `calendar.events`, `calendar.app.created`, `calendar.events.owned`. So `calendar.events.owned`, which we already ask for, covers delete: no new scope, an old connection needs no reconnect. [events.delete](https://developers.google.com/workspace/calendar/api/v3/reference/events/delete)
+- Query `sendUpdates` = `all` | `externalOnly` | `none` ("which guests receive deletion notifications"), default `externalOnly`; send `none` explicitly. `sendNotifications` is deprecated ("some emails might still be sent even if you set the value to false"): do not use it. [events.delete](https://developers.google.com/workspace/calendar/api/v3/reference/events/delete)
+- Errors: the delete page lists none. The errors guide: 404 "The specified resource was not found" (the id never existed, or the user cannot access the calendar); 410 is documented for an invalid `syncToken` or `updatedMin`, and also when a request deletes an event that was already deleted ("For already deleted events, no further action is necessary"). So both 404 and 410 on a delete mean "gone": same end state, treated as `False`, not an error. [Errors](https://developers.google.com/workspace/calendar/api/guides/errors)
+- A deleted event is kept as a resource with `status: "cancelled"`; for a non-recurring event the resource says cancelled events "represent deleted events" and: "The get method always returns them". So `events.get` of a deleted id is a 200 with `status: cancelled` (not a 404), and the adapter must treat that as "no event" (it does). [Events resource](https://developers.google.com/workspace/calendar/api/v3/reference/events)
+- `events.list` is NOT used for the reconciler. It has no filter by event id (the closest is `iCalUID`, "to search for an event by its iCalendar ID"), `privateExtendedProperty` and `sharedExtendedProperty` match custom properties only, and nothing says which app created an event; `showDeleted` (default false) controls cancelled events. Our event ids carry no marker (52 base32hex characters, any app's shape), so a list cannot tell our events from the owner's: the reconciler reads only the id its own claim row proves (`get_event(event_id_from_key(key))`). [events.list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list)
+- Not verified: whether `events.insert` with the id of a DELETED event answers 409 (the Events resource says only that the id "must be unique per calendar" and that collisions may not be detected at creation). The fake answers 409; a same-key retry after a removal is therefore `calendar_unavailable` (T331 residual).
+
+## An event untouched since our insert (verified 2026-12-20, T331 review fix)
+- Fields of the Events resource: `etag` "ETag of the resource" (the version); `created` "Creation time of the event" (read-only); `updated` the last change to the main event data, and "Updating event reminders will not cause this to change" (so a reminder edit moves neither `updated` and, we assume, may move the etag: not relied on); `recurrence` a list of RRULE/EXRULE/RDATE/EXDATE lines, "omitted for single events or instances of recurring events"; `recurringEventId` on an instance of a series. An all-day event has `start.date` (yyyy-mm-dd) and no `start.dateTime`. [Events resource](https://developers.google.com/workspace/calendar/api/v3/reference/events)
+- Conditional modification: send `If-Match` with the etag of the last retrieval on an update or a delete; if the resource has changed the answer is 412 Precondition Failed. The page's sample covers update only; delete is named in the general text. [Version resources](https://developers.google.com/workspace/calendar/api/guides/version-resources)
+- What we use: the read returns `etag`, `created`, `updated`, `recurrence`/`recurringEventId` and the times; an event is "untouched since our insert" only if it has the claim's exact start and end (`dateTime`, so not all-day), no recurrence, an etag, and `updated` no later than a tolerance (setting, 10 s) after `created`; the delete sends `If-Match: <that etag>`, and a 412 means the owner changed it in between (not deleted).
+- NOT observed (no real Google call was made): the gap between `created` and `updated` of a fresh `events.insert`, and whether `etag` changes on a reminder-only edit. If the gap exceeds the tolerance the job removes nothing (safe); check one real insert before the pilot (BEFORE_PILOT).
 
 ## Recommended approach for this project
 - Request `calendar.events.freebusy` + `calendar.events.owned` (or `calendar.freebusy` + `calendar.events`); avoid full `calendar`. Use `primary` as calendarId.
@@ -86,6 +101,9 @@ Implementing the salon owner's Google Calendar connection (OAuth, availability l
 - https://developers.google.com/identity/protocols/oauth2/resources/granular-permissions
 - https://developers.google.com/identity/openid-connect/openid-connect
 - https://developers.google.com/workspace/calendar/api/v3/reference/events/get
+- https://developers.google.com/workspace/calendar/api/v3/reference/events/delete
+- https://developers.google.com/workspace/calendar/api/v3/reference/events/list
+- https://developers.google.com/workspace/calendar/api/v3/reference/events
 - https://developers.google.com/workspace/calendar/api/auth
 - https://developers.google.com/identity/protocols/oauth2/scopes
 - https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query

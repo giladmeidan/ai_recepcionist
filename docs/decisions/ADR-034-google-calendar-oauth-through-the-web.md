@@ -78,10 +78,27 @@ Testing: refresh tokens die after 7 days. Facts verified on 2026-12-12 are in `d
     that overlaps a live claim of the same business with another booking key, so a retry never meets its own claim and
     two chats cannot both book. A claim is live for a lease of at most 60 seconds (= ADR-030's booking bound, so a dead
     process stops blocking); `released` ends the lease at once (nothing was created), `kept` lets it run out (covers
-    Google's free/busy lag after an insert). Claims are not deleted yet (`BEFORE_PILOT`). Every member reads claims;
+    Google's free/busy lag after an insert). *Claims are deleted since T331 (see the note below).* Every member reads claims;
     only an owner, an administrator or the job principal takes or settles one, naming the slot and key only on insert
     and the outcome and lease only on update (T303 review S1: a viewer could otherwise release a live claim or block
     every slot).
+    *Note, 20 December 2026 (T331): the claims are deleted, only by the worker, and the table is no longer "never
+    deleted".* The job principal (`aibos_job`) has DELETE under a policy of its own scoped to its job's business; an
+    owner, an administrator and every other role still cannot delete one. The worker's job `calendar.reconcile` deletes,
+    for one business: claims older than the grace whose key has a `bookings` row, the reconciler's own `reconcile:`
+    claims (it takes one on a slot before it removes an orphan event, ADR-030's note), and any claim past the keep age
+    (default 30 days), and, after an orphan event is removed or found gone, the key's own claims. The tick finds the
+    businesses with `private.calendar_claims_due(min_age_seconds, keep_age_seconds, max)`: a definer function with
+    `search_path = ''`, three bounded arguments, business ids only, EXECUTE for the worker's login (`aibos_worker`) alone,
+    and a business whose claims the worker cannot touch (no connected Google calendar) is due only past the keep age, and
+    a claim whose slot has ended is not an orphan candidate (it waits for the keep age). The order is the oldest due
+    claim first, which is NOT starvation-proof: a user with many businesses (nothing limits them) who bulk-inserts old
+    claims could delay other businesses' cleanup by many ticks. It is a delay only, never a wrong delete; a fairer order
+    is left for before the pilot. The lease of at most 60 seconds is unchanged and is what the
+    reconciler's own claim relies on. The settings (all bounded, read by the worker) are
+    `CALENDAR_RECONCILE_TICK_SECONDS`, `_GRACE_SECONDS`, `_CLAIMS_PER_RUN`, `_BUSINESSES_PER_TICK`, `_DELETE_MARGIN_SECONDS`,
+    `_TOUCH_TOLERANCE_SECONDS`, `_RUN_SECONDS` and `CALENDAR_CLAIMS_KEEP_DAYS`. A Google event is removed with `events.delete` (`sendUpdates=none`, `If-Match` the version just read), which the scope
+    `calendar.events.owned` already covers: an old connection needs no reconnect.
 13. **The fake.** `GOOGLE_CALENDAR_FAKE=1` with an explicit `APP_ENV=local` (else the settings refuse to start) puts the
     fake Google inside the API for the e2e test; its codes are stateless, so any process's fake accepts them. It needs
     the credentials key and no Google client. Not for a person's use; `make start` leaves it off.

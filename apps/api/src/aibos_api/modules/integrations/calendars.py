@@ -37,6 +37,7 @@ from aibos_api.modules.integrations.calendar_port import (
     CalendarError,
     CalendarEvent,
     CalendarPort,
+    EventState,
 )
 from aibos_api.modules.integrations.connections import GoogleCalendars, Scope
 from aibos_api.modules.integrations.demo_calendar import (
@@ -59,11 +60,12 @@ type Loader = Callable[[], Awaitable[Iterable[CalendarEvent]]]
 
 
 class FollowingCalendar:
-    """A demo calendar that takes in its business's `bookings` rows before EVERY read
-    and create (T315): the demo's events live in one process's memory, and a booking
-    made by the other process (the API's playground, the worker's WhatsApp turn) is only
-    in the rows. Without this, the same slot could be booked once in each. `load` is the
-    caller's own, in its own scope, so nothing of a request outlives it.
+    """A demo calendar that takes in its business's `bookings` rows before EVERY read,
+    create and delete (T315, T331): the demo's events live in one process's memory, and
+    a booking made by the other process (the API's playground, the worker's WhatsApp
+    turn) is only in the rows. Without this, the same slot could be booked once in
+    each. `load` is the caller's own, in its own scope, so nothing of a request
+    outlives it.
 
     A read that cannot load the rows is `UNAVAILABLE`: a time that may already be taken
     is never offered or booked. Residual (demo only): two processes that create at the
@@ -114,6 +116,14 @@ class FollowingCalendar:
     async def get_event(self, event_id: str) -> CalendarEvent | None:
         await self._take_in()
         return await self._calendar.get_event(event_id)
+
+    async def read_event_state(self, event_id: str) -> EventState | None:
+        await self._take_in()
+        return await self._calendar.read_event_state(event_id)
+
+    async def delete_event(self, event_id: str, *, version: str) -> bool:
+        await self._take_in()
+        return await self._calendar.delete_event(event_id, version=version)
 
 
 class CalendarDirectory:
