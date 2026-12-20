@@ -41,7 +41,9 @@ from aibos_api.modules.receptionist import (
     run_turn,
     start_conversation,
 )
+from aibos_api.modules.receptionist import loop as loop_module
 from aibos_api.modules.receptionist.loop import MAX_MODEL_CALLS
+from aibos_api.modules.tools import booking as booking_module
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from tests.integration.test_booking_tools import publish
@@ -691,6 +693,138 @@ async def test_the_next_turn_is_told_what_code_knows_of_a_failed_booking(
         assert "nothing was booked" not in told and "nothing is known" not in told
         assert "do not say that it is not booked" in result["hint"]
     assert turn.failed[0].error == error
+
+
+NOT_BOOKED_TEXTS = (
+    "nothing was booked",
+    "nothing was done",
+    "was not booked",
+    "no book",
+)
+
+
+def no_answer(world: World, *, landed: bool) -> None:
+    """The create is sent and never answered, and its read-back fails too."""
+    world.calendar.fail("create_event", CalendarCode.TIMEOUT, after_effect=landed)
+
+    async def hook(called: str) -> None:
+        if called == "get_event" and "create_event" in world.calendar.calls:
+            raise CalendarError(CalendarCode.TIMEOUT)
+
+    world.calendar.before_call = hook
+
+
+async def test_no_correction_says_not_booked_after_an_unknown_result(
+    world: World,
+) -> None:
+    """The security re-check of T330 (U1): the event IS in the calendar, and our own
+    correction told her "nothing was booked", in this turn and in the next."""
+    conversation = await world.start()
+    await read_back(world, conversation)
+    no_answer(world, landed=True)
+    world.model.queue += [
+        asking(book()),
+        replying("התור אולי נקבע, אבל היומן לא ענה."),
+        replying("לא הצלחתי לאשר. להשאיר הודעה?"),
+    ]
+    turn = await world.say(conversation, YES)
+    assert turn.reply is not None and turn.reply.held_back == 1
+    assert len(world.calendar.events) == 1 and world.count("bookings") == 0
+    corrections = [str(world.model.requests[-1].messages[-1].content)]
+    for held in (
+        replying("התור אולי נקבע, הצוות יבדוק."),
+        scripted_reply(answer("התור נקבע!", outcome="booked", facts=())),
+    ):
+        world.model.queue += [held, replying("הצוות יבדוק.")]
+        await world.say(conversation, "אז יש לי תור?")
+        corrections.append(str(world.model.requests[-1].messages[-1].content))
+    for text in corrections:
+        assert "it is not known whether" in text
+        assert not any(t in text for t in NOT_BOOKED_TEXTS), text
+        assert "call create_booking now" not in text
+
+
+async def test_an_exception_around_a_booking_is_an_unknown_result(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """U2: the calendar confirmed and our write failed once: `_keep_row` kept the
+    booking, and she was told "nothing was done"."""
+    conversation = await world.start()
+    await read_back(world, conversation)
+    real, calls = booking_module._write_booking, []
+
+    async def fails_once(*given: Any, **named: Any) -> Any:
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("the database blinked")
+        return await real(*given, **named)
+
+    monkeypatch.setattr(booking_module, "_write_booking", fails_once)
+    world.model.queue += [asking(book()), replying("לא הצלחתי לאשר. להשאיר הודעה?")]
+    await world.say(conversation, YES)
+    assert world.count("bookings") == 1 and len(world.calendar.events) == 1
+    result = last_result(world)
+    assert result["error"] == "booking_unconfirmed"
+    assert not any(t in result["hint"] for t in NOT_BOOKED_TEXTS)
+
+
+async def test_the_refusal_and_the_record_of_a_try_are_one_transaction(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """U2: the record failed after the refusal was committed, and the model was told
+    "nothing was done" of an event that is in the calendar."""
+    conversation = await world.start()
+    await read_back(world, conversation)
+    no_answer(world, landed=True)
+    real = loop_module.write_event
+
+    async def no_record(*given: Any, **named: Any) -> Any:
+        if "failed" in named["payload"]:
+            raise RuntimeError("the database blinked")
+        return await real(*given, **named)
+
+    monkeypatch.setattr(loop_module, "write_event", no_record)
+    world.model.queue += [asking(book()), replying("לא הצלחתי לאשר. להשאיר הודעה?")]
+    await world.say(conversation, YES)
+    assert last_result(world)["error"] == "booking_unconfirmed"
+    assert world.count("tool_invocations") == 0  # both or neither
+
+
+@pytest.mark.parametrize("second", ["the look fails", "the first one lands late"])
+async def test_a_second_try_of_an_unknown_booking_that_fails_is_still_unknown(
+    world: World, second: str
+) -> None:
+    """U3: "it failed" or "the time had just been taken" (by her own late event) about a
+    booking that may exist."""
+    conversation = await world.start()
+    await read_back(world, conversation)
+    no_answer(world, landed=False)
+    world.model.queue += [asking(book()), replying("לא הצלחתי לאשר.")]
+    await world.say(conversation, YES)
+    assert last_result(world)["error"] == "booking_unconfirmed"
+    world.calendar.before_call = None
+    await read_back(world, conversation)
+    if second == "the look fails":
+        world.calendar.fail("free_busy", CalendarCode.UNAVAILABLE)
+    else:
+
+        async def lands(called: str) -> None:
+            if called == "free_busy":
+                world.calendar.before_call = None
+                await world.calendar.create_event(
+                    event_id="landedlate00",
+                    start=at(TUESDAY, 10),
+                    end=at(TUESDAY, 11),
+                    summary="x",
+                    description=None,
+                )
+
+        world.calendar.before_call = lands
+    world.model.queue += [asking(book()), replying("לא הצלחתי לאשר.")]
+    await world.say(conversation, YES)
+    result = last_result(world)
+    assert result["error"] == "booking_unconfirmed" and "slots" not in result
+    assert world.count("bookings") == 0
 
 
 # --- the confirmation guard: code, not the prompt, decides that she asked (ADR-030) --

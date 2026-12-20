@@ -36,7 +36,8 @@ since (`Known`; wired in `turn.py`). The fixed message tells her to write "אש�
 "אקבע"; it never invites a booking for a text that asks a question, and for the rest it
 repeats `CORRECTION_NEED_YES`. For a customer who has a booking it does not say that
 none exists, and when `create_booking` was called this turn and did not succeed it tells
-her to say so plainly (it keys on the tool having been tried, never on a code). If the
+her to say so plainly (it keys on the tool having been tried, never on a code; but a
+booking whose result is unknown has its own text, `CORRECTION_UNKNOWN`, T330). If the
 second reply still has the words, a `past` claim fails the turn `unconfirmed_action` and
 is never sent; a `future` one ("בשמחה נקבע לכם תור": "we will set") goes out, since a
 failed turn is worse than an ambiguous word, and is logged. A held text is never
@@ -72,6 +73,7 @@ context carries them with the text of every earlier reply of hers: the tool refu
 `existing_booking` while none of those replies named one.
 """
 
+import json
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -130,6 +132,7 @@ from aibos_api.modules.receptionist.replies import shown_text
 from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.tools import (
     CALENDAR_TOOLS,
+    HINTS,
     CalendarPort,
     EarlierBooking,
     ToolContext,
@@ -202,6 +205,15 @@ CORRECTION_WORDS_REFUSED = (
     "plainly that it was not booked, and follow the hint in the tool's result or ask "
     'the customer what they want to do. Do not use "נקבע", "קבעתי" or "רשמתי". '
 )
+# T330: a booking was tried, in this turn or before, and nobody knows whether it was
+# made (`booking_unconfirmed`). It replaces each text above that says "not booked".
+CORRECTION_UNKNOWN = (
+    "Your reply says, in its words or its outcome, that an appointment was or is being "
+    "made, but it is not known whether create_booking made it: the calendar did not "
+    "answer. Say neither that it is booked nor that it is not: say plainly that you "
+    "could not confirm it, and offer to take a message so that the team checks it. "
+    'Use another outcome than booked, and not the words "נקבע", "קבעתי" or "רשמתי". '
+)
 CORRECTION_NEED_NAME_AND_PHONE = (
     "It needs the customer's name and phone: if you do not have them, do not call it, "
     "ask for what is missing. "
@@ -234,6 +246,13 @@ TOOL_FAILED = (
     'try again or to hand them to a person."}'
 )
 
+
+# An exception around `create_booking` (T330): the calendar may have the event, so
+# "nothing was done" may be false. In `tried` it stands for an unknown result.
+UNCONFIRMED = "booking_unconfirmed"
+BOOKING_FAILED = json.dumps(
+    {"status": "error", "error": UNCONFIRMED, "hint": HINTS[UNCONFIRMED]}
+)
 
 _OUTCOMES: frozenset[str] = frozenset(get_args(Outcome))
 
@@ -426,15 +445,19 @@ def correction(
     a sentence nothing backs (`unbacked_words`), or its text is empty once cleaned
     (nothing to show; the verifier's F1 was `handed_off` with no text and no call).
     `tried` are the tools that ran in this turn: one that did not succeed is told so,
-    and she is not told to call it again."""
+    and she is not told to call it again. A booking whose result is unknown (`tried`
+    holds `UNCONFIRMED`, or `known.unknown`) is never told as "nothing was booked"."""
     tried = set() if tried is None else tried
     failed = failed_tools(tried, confirmed)
+    unknown = UNCONFIRMED in tried or (known is not None and known.unknown)
     parts: list[str] = []
     claimed_booked = False
     if output.outcome in ACTION_OUTCOMES and output.outcome not in confirmed:
         tool = TOOL_OF_OUTCOME[output.outcome]
         claimed_booked = output.outcome == "booked"
-        if tool in failed:
+        if claimed_booked and unknown:
+            parts.append(CORRECTION_UNKNOWN)
+        elif tool in failed:
             parts.append(
                 CORRECTION_CLAIM_REFUSED.format(outcome=output.outcome, tool=tool)
             )
@@ -448,7 +471,9 @@ def correction(
                 CORRECTION_CLAIM.format(outcome=output.outcome, tool=tool, need=need)
             )
     if not claimed_booked and unbacked_words(output, confirmed, known, tried):
-        parts.append(_words_message(output, known, failed))
+        parts.append(
+            CORRECTION_UNKNOWN if unknown else _words_message(output, known, failed)
+        )
     if not shown_text(output.text):
         parts.append(CORRECTION_EMPTY)
     if not parts:
@@ -552,14 +577,38 @@ def _context(
         previous_reply=previous_reply_text(rows, turn.turn),
         unanswered_texts=unanswered_texts(rows, turn.turn),
         stale_tap=stale_tap(rows, turn.turn),
+        unconfirmed=unconfirmed_keys(rows),
         channel=turn.channel,
         earlier_bookings=earlier,
         replies=reply_texts(rows, turn.turn) if earlier else (),
     )
 
 
-def _read_event(outcome: ToolOutcome) -> dict[str, Any] | None:
-    return None if outcome.read is None else {"read": outcome.read}
+def _record(outcome: ToolOutcome) -> dict[str, Any] | None:
+    """What the chat keeps of a calendar call that is no action: a look, or a booking
+    the calendar did not let through."""
+    if outcome.read is not None:
+        return {"read": outcome.read}
+    if outcome.booking_key is None or outcome.error_code not in FAILED_BOOKINGS:
+        return None
+    failed = FailedBooking(
+        tool=outcome.tool or "create_booking",
+        version=outcome.version or 0,
+        error=outcome.error_code,
+        booking_key=outcome.booking_key,
+    )
+    return {FAILED: failed.model_dump(mode="json")}
+
+
+def unconfirmed_keys(rows: Sequence[EventRow]) -> frozenset[str]:
+    """The keys of this chat's bookings whose result nobody knows (T330)."""
+    return frozenset(
+        str(r.payload[FAILED]["booking_key"])
+        for r in rows
+        if r.kind == "action"
+        and FAILED in r.payload
+        and r.payload[FAILED]["error"] == UNCONFIRMED
+    )
 
 
 async def _run_calendar_call(
@@ -619,7 +668,9 @@ async def _run_calendar_call(
         # A booking is an `action`; what a look at the calendar found is kept as an
         # event of the same kind that reads as a `read` (`turn_views`): the next turn
         # shows it to the model, and no claim and no page rests on it.
-        payload = outcome.action if outcome.action is not None else _read_event(outcome)
+        # A booking that did not go through is kept the same way (T330), in the
+        # transaction of its refusal (`prompt.failed_block`).
+        payload = outcome.action if outcome.action is not None else _record(outcome)
         if payload is not None:
             await write_event(
                 session,
@@ -631,27 +682,9 @@ async def _run_calendar_call(
                 payload=payload,
             )
 
-    outcome = await execute_calendar_tool(
+    return await execute_calendar_tool(
         scope, context, call.name, call.input, enter=enter, leave=leave
     )
-    if outcome.tool == "create_booking" and outcome.error_code in FAILED_BOOKINGS:
-        # T330: the refusal is committed; the chat keeps that she tried, for the
-        # model's next turns (`prompt.failed_block`).
-        failed = FailedBooking(
-            tool=outcome.tool, version=outcome.version or 0, error=outcome.error_code
-        )
-        async with scope() as session:
-            await enter(session)
-            await write_event(
-                session,
-                turn.business_id,
-                turn.conversation_id,
-                seq=held[0][-1].seq + 1,
-                turn=turn.turn,
-                kind="action",
-                payload={FAILED: failed.model_dump(mode="json")},
-            )
-    return outcome
 
 
 async def run_tool_call(
@@ -740,10 +773,19 @@ async def _run_tools(
                     }
                 },
             )
+            booking = call.name == "create_booking"
+            if booking:
+                tried.add(UNCONFIRMED)
             results.append(
-                ToolResultBlock(tool_use_id=call.id, content=TOOL_FAILED, is_error=True)
+                ToolResultBlock(
+                    tool_use_id=call.id,
+                    content=BOOKING_FAILED if booking else TOOL_FAILED,
+                    is_error=True,
+                )
             )
             continue
+        if outcome.error_code == UNCONFIRMED:
+            tried.add(UNCONFIRMED)
         if outcome.outcome is not None:
             confirmed.add(outcome.outcome)
         if outcome.action is not None and sink is not None:
@@ -860,6 +902,7 @@ __all__ = [
     "CORRECTION_END",
     "CORRECTION_NEED_NAME_AND_PHONE",
     "CORRECTION_START",
+    "CORRECTION_UNKNOWN",
     "CORRECTION_WORDS",
     "CORRECTION_WORDS_REFUSED",
     "MAX_MODEL_CALLS",

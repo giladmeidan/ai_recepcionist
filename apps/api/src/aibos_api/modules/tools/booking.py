@@ -932,6 +932,9 @@ async def _confirm_and_write(
         verdict = _Verdict(code="slot_taken", slots=await _alternatives(plan))
     else:
         verdict = await _confirm(plan, name)
+    if verdict.event is None and plan.key in context.unconfirmed:
+        # An earlier try of this booking may have made it: this failure does not tell.
+        verdict = _Verdict(code="booking_unconfirmed")
 
     # --- C: the answer, written ---
     try:
@@ -949,7 +952,13 @@ async def _confirm_and_write(
                     if verdict.code == "slot_taken"
                     else None
                 )
-                return await refuse(session, context, tool, verdict.code, extra=extra)
+                refused = replace(
+                    await refuse(session, context, tool, verdict.code, extra=extra),
+                    booking_key=plan.key,
+                )
+                if leave is not None:
+                    await leave(session, refused)
+                return refused
             outcome = await _write_booking(session, context, plan, verdict.event)
             if leave is not None:
                 await leave(session, outcome)

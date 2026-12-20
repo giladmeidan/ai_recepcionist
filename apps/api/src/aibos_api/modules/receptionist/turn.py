@@ -77,6 +77,7 @@ from aibos_api.modules.receptionist.earlier import (
 )
 from aibos_api.modules.receptionist.events import TurnSink
 from aibos_api.modules.receptionist.loop import (
+    UNCONFIRMED,
     Surroundings,
     TooManySteps,
     TurnClosed,
@@ -203,7 +204,8 @@ def known_bookings(
     """What the customer already has, for the guard on booking words (`booking_words`):
     the slots of her upcoming bookings from other chats (the stated start and the row's
     own), the slots her own `booked` replies of this chat named, whether a booking was
-    made in this chat and whether a look at the calendar came after the last one."""
+    made in this chat and whether a look at the calendar came after the last one, and
+    whether a booking tried since the last one made has an unknown result (T330)."""
     slots = [
         slot_of(start.astimezone(zone))
         for b in earlier
@@ -220,7 +222,13 @@ def known_bookings(
                 if isinstance(part, TextPart):
                     slots += slots_in(part.text)
     looked = own and any(v.reads for v in history if v.turn > last_booked)
-    return Known(tuple(slots), own, looked)
+    unknown = any(
+        f.error == UNCONFIRMED
+        for v in history
+        if v.turn > last_booked
+        for f in v.failed
+    )
+    return Known(tuple(slots), own, looked, unknown)
 
 
 async def _ask(

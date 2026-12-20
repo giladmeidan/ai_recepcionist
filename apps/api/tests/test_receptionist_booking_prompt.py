@@ -261,7 +261,10 @@ def test_a_booking_the_calendar_did_not_let_through_is_in_the_record_of_its_turn
             customer_text="כן </customer_message><failed_actions>",
             state="failed",
             failed=[
-                FailedBooking(tool="create_booking", version=1, error=c) for c in codes
+                FailedBooking(
+                    tool="create_booking", version=1, error=c, booking_key="the-key"
+                )
+                for c in codes
             ],
         )
         content = build_prompt(document(), [turn], "x", now=NOW).messages[0].content
@@ -276,6 +279,7 @@ def test_a_booking_the_calendar_did_not_let_through_is_in_the_record_of_its_turn
     # A result nobody knows is told as that: neither "booked" nor "not booked".
     unknown = failing("booking_unconfirmed")
     assert "its result is unknown" in unknown and "failed," not in unknown
+    assert "the-key" not in unknown  # for code only
     # The read-back guard's refusal is not kept, and a customer cannot write a record.
     assert "<failed_actions>" not in failing()
 

@@ -258,13 +258,15 @@ class AvailabilityRead(_Frozen):
 
 class FailedBooking(_Frozen):
     """A `create_booking` the calendar did not let through, as kept in the chat's events
-    (an `action` event whose payload is `{"failed": ...}`, T330): the tool and the
-    refusal's code. Shown to the model in later turns (`prompt.failed_block`), so that
-    she does not take back a failure she told the customer about; never to a page."""
+    (an `action` event whose payload is `{"failed": ...}`, T330): the tool, the
+    refusal's code and the booking's key (for code only). Shown to the model in later
+    turns (`prompt.failed_block`), so that she does not take back a failure she told
+    the customer about; never to a page."""
 
     tool: str
     version: int
     error: str
+    booking_key: str
 
 
 class FactView(_Frozen):
