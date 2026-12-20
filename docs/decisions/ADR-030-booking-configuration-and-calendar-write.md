@@ -50,7 +50,8 @@ external system confirmed it, and invariant 4 says the model proposes and code d
    *Note, 20 December 2026 (T330): that last case is now its own code, `booking_unconfirmed`, also when the first
    `get_event` gets no answer (an earlier try may have made the event). Its hint and the chat's record say that the
    result is unknown, so she says neither "booked" nor "not booked" and offers a message. `calendar_unavailable` is
-   left for a call that failed before anything was sent.*
+   left for a call that failed before anything was sent. An exception around a booking, and a later failed try of
+   the same booking in that chat, are told as unknown too.*
 9. The outcomes `booked` and `lead_captured` are held back unless the matching tool succeeded in the same turn
    (`ACTION_OUTCOMES`): the reply is corrected once, else `unconfirmed_action`. "No success without a row" now covers four
    outcomes.

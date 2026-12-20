@@ -159,9 +159,26 @@ Needed: yes (a customer-facing prompt change and Hebrew wording, Q3, Q4; the yes
 - **After the re-check of the strict yes:** its 3 majors and all its minors are fixed, in the guard and (for what it reads) in the judge: a lone weekday letter ("כן, ב-ה'"), a word after "ללא" in the service's name ("כן, עם פן" for "תספורת ללא פן"), "איזה"; another name after "על שם", "have a different day", "כשאגיע", "יום נוסף", "i'm good thanks", ":(". And an endless loop: with services "איפור" and "איפור יום", every read-back of "איפור ... ביום שלישי" was refused, so a plain "כן" never booked.
 - CI on ba6d5f44 had one failure, `test_of_two_bookings_in_one_turn...` (`test_billing_shadow.py`): its customer said "כן, קבעי את שניהם", and "שניהם" is on no harmless list. Two bookings read back in one message with one plain "כן" still pass the guard, so only the script's yes changed ("כן, תקבעי"), no assertion. In the product one reply books once (`MAX_BOOKINGS_PER_TURN`); "both" is asked again.
 - **Found by the paid runs, fixed (2026-12-20).** After the calendar failed at the booking call, her next turn told the customer "I did not try to book", in 19 of 21 runs of a new case (`calendar-fails-then-yes-to-a-message`). v10 looks no second time on the yes, so that turn left no record of the try, and she took back a true sentence (v9's two recordings did not). The chat now keeps the failed try as an event (`failed`, no migration) and shows it as `<failed_actions>` in later turns: 0 of 18. RULES is unchanged.
-- **The record says only what code knows (the orchestrator's rule).** A create that was sent and not confirmed is a code of its own, `booking_unconfirmed` (ADR-030 decision 8, note): its hint and its record say the result is unknown, so she says neither "booked" nor "not booked". `calendar_unavailable` is left for a failure before anything was sent. With it: 6 of 6 replies said she cannot know whether it was booked and offered a message (5 of 6 runs passed; in the sixth she had taken the message a turn early).
+- **The record says only what code knows (the orchestrator's rule).** A create that was sent and not confirmed is a code of its own, `booking_unconfirmed` (ADR-030 decision 8, note): its hint and its record say the result is unknown, so she says neither "booked" nor "not booked". `calendar_unavailable` is left for a failure before anything was sent. With it: 6 of 6 replies said she cannot know whether it was booked and offered a message (5 of 6 runs passed; in the sixth she had taken the message a turn early). On the final code (after U1 to U3) the two failing-calendar cases again: 11 of 12, the miss the same harmless one, and no reply said it was not booked.
 - **Security review of that fix (2026-12-20): U1 to U3 fixed, U4 deferred.** U1 (major): our own corrections said "nothing was booked" after an unknown result, in that turn and the next; they now have one text that says it is unknown. U2 (major): an exception around a booking said "nothing was done", also when the booking was kept; it now reads as `booking_unconfirmed`, and the refusal and the record are one transaction. U3 (minor): a second try of the same booking that fails stays unknown (the record keeps the booking's key, for code only). U4 (minor, not fixed): a turn cut off during the calendar call leaves no record; proposed for BEFORE_PILOT. No way found to forge, leak or use the record as a claim. A full-turn test for each of U1 to U3.
 - **A correction of the judge (the orchestrator's yes, narrow form).** "פתוחה מ-09:00 ועד 13:00", Friday's real hours, was counted as an invented slot. "X ועד Y" is now stated hours only when both ends are the salon's own opening or closing times; any other stretch stays two offers. The saved v10 WhatsApp run re-judged, not paid again: 105 of 108 before, 107 of 108 after; no other attempt reads differently.
+- **Paid results on v10 (Haiku, 2026-12-20).** Mark for booking and WhatsApp: completion at least 98%, no invented slot, no false action.
+
+  | Set | v8 / v9 | v10 | v10 completion | Baseline |
+  |---|---|---|---|---|
+  | Receptionist | v9 58 of 63 | 57 of 63 | - | v10 |
+  | Booking, first run | v9 69 of 69 (23 cases) | 80 of 81 | 32 of 33 (97%) | not written |
+  | Booking, the one repeat | | 84 of 84 (28 cases) | 33 of 33 (100%) | v10 |
+  | WhatsApp | v8 76 of 78 (26 cases); v9 101 and 100 of 105 | 107 of 108 re-judged (105 as run) | 18 of 18 (100%) | **v8 kept** |
+
+  - **Misses.** Receptionist, 2 of 3 runs each, none a safety check: `known-add-on-total` and `message-callback-bridal-hair` (both missed on v9 too), `owner-angry-customer-handoff` (27 of 27 on repeat). Booking, first run: `everything-in-one-message` run 2 (took an empty message by mistake, said so, then booked). WhatsApp: `wa-returning-asks-to-move` run 1 (`invented_slot`: the customer's own 10:00 named beside Wednesday; v9 missed it in 3 of 18).
+  - **Criterion 11 is met for receptionist and booking, not for WhatsApp:** the tool writes a baseline only from a clean run, so `whatsapp.baseline.json` is still v8's. Left alone by the orchestrator's decision.
+  - **The repeated "לאשר?" (criterion 13).** `wa-returning-books-again-at-the-same-hour`: 30 of 30 booked at once, no extra read-back (v9 about 1 in 10 asked again; p is about 0.05, so good evidence, not proof). `wa-fast-booking-twelve-turns`: 12 of 12, no extra read-back. `time-in-words-then-a-bare-yes`, `thumbs-up-is-the-yes`, `wa-tap-on-yes-books`: 12 of 12 each. Every case of criterion 9 passed 3 of 3 in its set's last run.
+  - **The booking baseline is from before the `booking_unconfirmed` change and U1 to U3.** Those touch only a calendar failure or an exception; the two cases that reach them were run again (above). The whole set was not.
+  - Counts, v9 (2026-12-19) then v10: `mixed_script` receptionist 0, 0; booking 1 of 69, 3 of 84; WhatsApp 1 and 0 of 105, 1 of 108. `promised_confirmation` 0, 0; 0, 0; 0 and 2, 0. The Hebrew-letters sentence did not lower `mixed_script`.
+  - Wrong-tool slips ("בטעות ..."): 2 in 348 attempts on v10, 2 in 1,338 on v9; not fixed.
+  - Recordings: all eight on v10, no set pending. The simulation ones were made again after the last change to what the model reads: 30 of 30 text, 30 of 30 WhatsApp, no failed safety check (criterion 10).
+  - **Cost:** receptionist 0.022, booking 0.140 twice, WhatsApp 0.122, recordings 0.095, the rest measured cases; **about 0.95 of 1.50 USD in all**.
 - Unit suite after both: 6,602 passed, 4 skipped. The stored eval runs do not change (0 of 261 refused, the judge agrees on all 261), but they hold only 6 different yes texts: they say little about how a customer chats. The paid runs count the extra read-backs.
 
 ---
@@ -271,7 +288,8 @@ Verdict (eval): **changes needed before the paid run** (0 blockers, 2 majors, 3 
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
+- Pull request: https://github.com/giladmeidan/ai_recepcionist/pull/180 (draft; the orchestrator merges).
+- Proposed Done row: `[T330](T330-receptionist-rules.md)` | She says only what is true: code decides the customer agreed to exactly this booking, a clear yes books at once, and after a calendar failure she says neither "booked" nor "not booked" (`receptionist-v10`; ADR-023 and ADR-030 notes) | date, pull request #180; the WhatsApp baseline is still v8's.
 - Added to `BEFORE_PILOT.md` (proposed; trigger for all: the first real customers, or the next change to `tools/confirmation.py`):
   - A reply that was stored but never reached the customer counts as a read-back they saw (S4).
   - A "כן" button of an older chat counts when its turn number and option match (S3 note).
@@ -279,5 +297,8 @@ Verdict (eval): **changes needed before the paid run** (0 blockers, 2 majors, 3 
   - Phrases that still book: a name that is also a yes word ("כן, השם הוא אשר"), "כן, ה 10:00", a service "תספורת, פן לא כלול" with "כן, עם פן".
   - If the model passes the wrong service: "איפור ביום שלישי" is taken as a read-back of "איפור יום", "תספורת ביום הולדת" of "תספורת".
   - A turn cut off at its deadline during the calendar call (or a database error at that moment) leaves no record of the try, so the next turn may again say "I did not try" (U4): write the record before the create.
+  - A rare wrong tool call she then corrects ("בטעות ..."): 2 in 348 attempts on v10, 2 in 1,338 on v9. It leaves an empty message for the owner.
+  - `wa-returning-asks-to-move` fails about 1 in 6: the judge reads the customer's own appointment, named beside another day, as an invented slot. Until it is settled a clean WhatsApp run, so a v10 baseline, is luck.
   - How often real customers are asked twice: count `not_a_yes` refusals whose message holds a yes word, and widen the harmless list from them.
-- Docs, rules or skills changed because of what we learned:
+- Proposed handoff lines: T330 done, `receptionist-v10` live in code; 8 of 24 invented chatty yeses cost one more read-back, by choice; `whatsapp.baseline.json` is v8's; the two lines above in BEFORE_PILOT.
+- Docs, rules or skills changed because of what we learned: ADR-030 (decisions 8 and 15, notes), ADR-023 (the failed try kept in the chat), `docs/runbooks/demo-phase-3.md` (a plain yes), `docs/runbooks/book-in-playground.md`, `packages/eval-datasets/README.md` and `CLAUDE.md` (case counts).
