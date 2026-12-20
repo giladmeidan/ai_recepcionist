@@ -1454,6 +1454,8 @@ TEN_OCLOCK = datetime(2026, 12, 8, 10, 0)
         f"לאשר את התור? {FIVE}. ענו כן או לא.",
         f"Shall I book it? {FIVE}",
         f"{FIVE}. Is that right?",
+        f"To confirm: {FIVE}. Shall I book it? Yes or no?",  # a paid run, refused
+        f"{FIVE}. לקבוע את התור? כן או לא?",
     ],
 )
 def test_a_reply_that_asks_to_book(reply: str) -> None:
@@ -1474,6 +1476,8 @@ def test_a_reply_that_asks_to_book(reply: str) -> None:
         f"{FIVE}. אשמח לקבוע.",
         f"I could not book {FIVE}. Shall I take a message?",
         f"Cancel {FIVE}?",
+        f"לא הצלחתי לקבוע {FIVE}. כן או לא?",
+        f"לבטל {FIVE}? כן או לא?",
         f"לא הצלחתי לקבוע {FIVE}. אפשר לעזור במשהו נוסף?",
         f"לא הצלחתי לקבוע {FIVE}. לקבוע מועד אחר?",
         f"השעה כבר נתפסה: {FIVE}. לקבוע במקום ב-11:00?",

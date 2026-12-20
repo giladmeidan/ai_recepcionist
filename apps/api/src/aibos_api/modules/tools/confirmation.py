@@ -1046,11 +1046,20 @@ _ASKS_ELSE = re.compile(
 )
 
 
+# "Shall I book it? Yes or no?": the second question asks nothing new. Alone it is no
+# question to book.
+_YES_OR_NO = frozenset(map(normalised, _w("כן לא או yes no or")))
+
+
 def asks_to_book(reply: str, start: datetime.datetime, own: Iterable[str] = ()) -> bool:
     """Does her reply ask whether to make this booking, and nothing else? `own` are the
     names in it (the service, the customer, the salon): a salon called "הצוות של דנה"
     is no question about the team."""
-    questions = [p for p in _SENTENCE_END.split(reply) if _QUESTION.search(p)]
+    questions = [
+        p
+        for p in _SENTENCE_END.split(reply)
+        if _QUESTION.search(p) and not _YES_OR_NO.issuperset(_words(normalised(p)))
+    ]
     names = "|".join(re.escape(n) for n in map(normalised, own) if n)
     mine = re.compile(rf"(?<!\w)[ובלהשכמ]{{0,3}}(?:{names})(?!\w)") if names else None
 
