@@ -1028,26 +1028,37 @@ def _phone_read_back(reply_norm: str, phone: str) -> bool:
 _SENTENCE_END = re.compile(r"(?<=[?؟])|[.!](?=\s|$)|\n")
 _ASKS_TO_BOOK = re.compile(
     _fin(
-        r"קבע|קבוע|קביע|[לתנמאי]אשר|אישור|מאושר|שריין|לשמור|נוסף|נוספת|נכון"
+        r"קבע|קבוע|קביע|[לתנמאי]אשר|אישור|מאושר|שריין|לשמור|להזמין|נוסף|נוספת|נכון"
         r"|\b(?:book|booking|confirm|reserve|schedule|correct|right)\b"
-        r"|\b(?:another|additional)\s+appointment\b"
+        r"|\b(?:another|additional)\s+appointment\b|\bgo\s+ahead\b"
+        r"|\bmake\s+(?:the|this|an)\s+appointment\b"
     )
 )
 _ASKS_ELSE = re.compile(
     _fin(
         r"הודע|צוות|נציג|בטל(?!פ)|ביטול|להזיז|לדחות|להקדים|לשנות|לבדוק|אבדוק|שאל"
         r"|לחזור|חזרו|נחזור|להעביר|להשאיר|לא\s+(?:הצלחתי|קבעתי|נקבע|אוכל|ניתן)"
-        r"|\b(?:message|team|cancel|move|change|check|question|questions|call|not"
+        r"|לבקש|משהו|(?:מועד|שעה|יום|זמן|תאריך)\s+אחר|במקום|\binstead\b"
+        r"|\b(?:another|different)\s+(?:time|day|slot)\b"
+        r"|\b(?:ask|message|team|cancel|move|change|check|question|questions|call|not"
         r"|unable|couldn|can't|anything)\b"
     )
 )
 
 
-def asks_to_book(reply: str, start: datetime.datetime) -> bool:
-    """Does her reply ask whether to make this booking, and nothing else?"""
+def asks_to_book(reply: str, start: datetime.datetime, own: Iterable[str] = ()) -> bool:
+    """Does her reply ask whether to make this booking, and nothing else? `own` are the
+    names in it (the service, the customer, the salon): a salon called "הצוות של דנה"
+    is no question about the team."""
     questions = [p for p in _SENTENCE_END.split(reply) if _QUESTION.search(p)]
+    names = "|".join(re.escape(n) for n in map(normalised, own) if n)
+    mine = re.compile(rf"(?<!\w)[ובלהשכמ]{{0,3}}(?:{names})(?!\w)") if names else None
+
+    def asks_else(norm: str) -> bool:
+        return bool(_ASKS_ELSE.search(mine.sub(" ", norm) if mine else norm))
+
     return bool(questions) and all(
-        not _ASKS_ELSE.search(normalised(q))
+        not asks_else(normalised(q))
         and (
             _ASKS_TO_BOOK.search(normalised(q)) is not None
             or (start.hour, start.minute) in named_times(q, start.hour)
@@ -1143,7 +1154,8 @@ def require_read_back(
         )
     ):
         raise ToolRefusal("not_a_yes")
-    if not asks_to_book(reply, start):
+    salon = () if document is None else (document.business.name,)
+    if not asks_to_book(reply, start, (service.name, given.name, *salon)):
         raise ToolRefusal("not_confirmed")
     missing = _missing(
         reply,

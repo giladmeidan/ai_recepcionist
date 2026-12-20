@@ -124,8 +124,9 @@ HINTS: Mapping[str, str] = {
         "read back only a time it returned. Write one message that reads back the "
         "service named exactly as in the salon's data, the day, the time as digits "
         "(for example 10:00), the customer's name exactly as you pass it to "
-        "create_booking and their phone if they typed it, ask for a yes with a yes "
-        "and a no as the choices, and call create_booking only after their next "
+        "create_booking and their phone if they typed it, and ends with one question, "
+        "whether to book it, and no other question, with a yes and a no as the "
+        "choices. Call create_booking only after their next "
         "message says yes."
     ),
     "read_back_incomplete": (
@@ -152,8 +153,9 @@ HINTS: Mapping[str, str] = {
     ),
     # T324 (ADR-037 decision 5).
     "existing_booking": (
-        "Nothing was booked: this customer already has the booking listed here, made "
-        "in an earlier chat, and you have not named it in this chat. Do not call "
+        "Nothing was booked by this call: this customer already has the booking "
+        "listed here, made in an earlier chat, and you have not named it in this "
+        "chat. Do not call "
         "create_booking again in this message. Name that booking (its service, day "
         "and time as digits) and ask whether this is an additional booking, for "
         "example for someone else; read the new booking back too, and call it only "

@@ -1474,8 +1474,28 @@ def test_a_reply_that_asks_to_book(reply: str) -> None:
         f"{FIVE}. אשמח לקבוע.",
         f"I could not book {FIVE}. Shall I take a message?",
         f"Cancel {FIVE}?",
+        f"לא הצלחתי לקבוע {FIVE}. אפשר לעזור במשהו נוסף?",
+        f"לא הצלחתי לקבוע {FIVE}. לקבוע מועד אחר?",
+        f"השעה כבר נתפסה: {FIVE}. לקבוע במקום ב-11:00?",
+        f"I couldn't book {FIVE}. Would you like to book another time?",
+        f"I couldn't confirm {FIVE}. Shall I ask the salon to confirm?",
     ],
 )
 def test_a_reply_that_asks_something_else_or_nothing(reply: str) -> None:
     """The verifier's V3: the yes that follows is to what she asked."""
     assert not asks_to_book(reply, TEN_OCLOCK)
+
+
+@pytest.mark.parametrize(
+    "own", ["הצוות של דנה", "ייעוץ ושאלות", "Color change", "הודעה כהן"]
+)
+def test_the_bookings_own_names_are_no_other_question(own: str) -> None:
+    """The security re-check's M3: such a salon could never take a booking."""
+    reply = f"לקבוע ל{own}, שלישי 8.12 בשעה 10:00?"
+    assert asks_to_book(reply, TEN_OCLOCK, [own])
+    assert not asks_to_book(reply, TEN_OCLOCK)
+    assert not asks_to_book(f"{reply} ולהשאיר הודעה לצוות?", TEN_OCLOCK, [own])
+
+
+def test_a_one_letter_name_hides_no_other_question() -> None:
+    assert not asks_to_book("לבטל תור ב-10:00?", TEN_OCLOCK, ["ל", ""])
