@@ -642,6 +642,12 @@ async def test_a_calendar_that_fails_is_never_a_booking_and_the_claim_is_held_ba
     assert world.count("bookings") == 0 and world.count("tool_invocations") == 1
     refused = world.target.sql("select error_code from public.tool_invocations")
     assert refused == ["calendar_unavailable"]
+    # T330: the next turn is told that she tried. No page shows it, no claim uses it.
+    assert turn.actions == [] and "failed" not in turn.model_dump(mode="json")
+    world.model.queue.append(replying("רשמתי לעצמי."))
+    await world.say(conversation, "כן, הודעה")
+    past = str(world.model.requests[-1].messages[-3].content)
+    assert "<failed_actions>" in past and "the calendar did not answer" in past
 
 
 # --- the confirmation guard: code, not the prompt, decides that she asked (ADR-030) --
@@ -933,7 +939,12 @@ async def test_a_slot_taken_between_the_read_back_and_the_yes_is_refused_at_once
     assert result["error"] == "slot_taken" and result["slots"]
     assert len(world.model.requests) - before == 2  # the booking, then her answer
     assert turn.reads == [] and turn.actions == []  # no look, nothing booked
-    assert world.events(first)[events:] == ["2:customer_message", "2:reply"]
+    assert turn.failed and turn.failed[0].error == "slot_taken"
+    assert world.events(first)[events:] == [
+        "2:customer_message",
+        "2:action",
+        "2:reply",
+    ]
     assert world.count("bookings") == 1 and len(world.calendar.events) == 1
 
 

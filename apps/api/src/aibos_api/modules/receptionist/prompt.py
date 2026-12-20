@@ -76,7 +76,9 @@ yet; 6(b) ends with the yes to a full read-back being `create_booking` and nothi
 (no second look at the calendar, no second question); 6(c) follows an error's hint
 before it gives up; rule 7 gives the owner's words after `capture_lead`; rule 9 asks
 for Hebrew in Hebrew letters only. And `EARLIER_HEAD` asks about an additional booking
-only once in a chat. The guard behind 6(b) is `tools/confirmation.py`.
+only once in a chat. A booking the calendar did not let through is in the record of its
+turn (`failed_block`): with no second look on the yes, that turn left no trace, and she
+told the customer she had not tried. The guard behind 6(b) is `tools/confirmation.py`.
 """
 
 import json
@@ -104,6 +106,7 @@ from aibos_api.modules.receptionist.models import (
     ChoicesPart,
     FactRef,
     FactView,
+    FailedBooking,
     TextPart,
     TurnView,
 )
@@ -551,6 +554,33 @@ def checks_block(reads: Sequence[AvailabilityRead]) -> str:
     return "<calendar_checks>\n" + "\n".join(lines) + "\n</calendar_checks>"
 
 
+# What a later turn is told of a `create_booking` the calendar did not let through, by
+# the refusal's code. Only these two are kept (`loop`): each is a failure she tells the
+# customer about. After a refusal of the read-back guard she only asks again.
+FAILED_BOOKINGS = {
+    "calendar_unavailable": "the calendar did not answer",
+    "slot_taken": "the time had just been taken",
+}
+
+
+def failed_block(failed: Sequence[FailedBooking]) -> str:
+    """The bookings tried in a past turn that did not go through, from its stored
+    `failed` events: one line per reason, code's own words only. Without it the model
+    sees its own "I could not book it" with no attempt beside it, and takes the true
+    sentence back ("I did not try to book", T330). Empty when none failed."""
+    lines = list(
+        dict.fromkeys(
+            f"- {_flat(f.tool)}: tried in this turn, nothing was booked, "
+            f"because {FAILED_BOOKINGS[f.error]}"
+            for f in failed
+            if f.error in FAILED_BOOKINGS
+        )
+    )
+    if not lines:
+        return ""
+    return "<failed_actions>\n" + "\n".join(lines) + "\n</failed_actions>"
+
+
 # Fixed names, never the machine's locale: a recorded prompt must not depend on it.
 WEEKDAYS = (
     "Monday",
@@ -731,7 +761,11 @@ def build_prompt(
     for turn in history:
         record = "\n".join(
             block
-            for block in (checks_block(turn.reads), actions_block(turn.actions))
+            for block in (
+                checks_block(turn.reads),
+                failed_block(turn.failed),
+                actions_block(turn.actions),
+            )
             if block
         )
         said = customer_block(turn.customer_text)

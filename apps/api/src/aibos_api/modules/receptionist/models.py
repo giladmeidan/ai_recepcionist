@@ -256,6 +256,17 @@ class AvailabilityRead(_Frozen):
     more: bool = False
 
 
+class FailedBooking(_Frozen):
+    """A `create_booking` the calendar did not let through, as kept in the chat's events
+    (an `action` event whose payload is `{"failed": ...}`, T330): the tool and the
+    refusal's code. Shown to the model in later turns (`prompt.failed_block`), so that
+    she does not take back a failure she told the customer about; never to a page."""
+
+    tool: str
+    version: int
+    error: str
+
+
 class FactView(_Frozen):
     """A fact a reply used, as the page shows it: the entry read from the pinned
     snapshot (never copied into a turn), with its fields in the order of the prompt.
@@ -282,6 +293,8 @@ class TurnView(_Frozen):
     # The calendar looks of the turn (not actions: they back no claim). Kept for the
     # model's next turns; never sent to a page.
     reads: list[AvailabilityRead] = Field(default_factory=list, exclude=True)
+    # The bookings the calendar did not let through (T330), kept for the same reader.
+    failed: list[FailedBooking] = Field(default_factory=list, exclude=True)
     facts_used: list[FactView] = Field(default_factory=list)
 
 

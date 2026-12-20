@@ -147,7 +147,7 @@ EARLIER: dict[str, dict[str, Any]] = {
 # of RULES, rule 10 reworded in the review) deleted the three of v8. T330:
 # `receptionist-v10` (two sentences of RULES changed, four added, `EARLIER_HEAD`)
 # deleted the three of v9 again.
-PENDING_RECORDING: frozenset[str] = frozenset(CASSETTE_NAMES)
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 
 

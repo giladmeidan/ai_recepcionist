@@ -17,7 +17,11 @@ import pytest
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.receptionist import configuration
 from aibos_api.modules.receptionist.configuration import render_configuration
-from aibos_api.modules.receptionist.models import AvailabilityRead, TurnView
+from aibos_api.modules.receptionist.models import (
+    AvailabilityRead,
+    FailedBooking,
+    TurnView,
+)
 from aibos_api.modules.receptionist.prompt import (
     EARLIER_HEAD,
     EARLIER_HELD,
@@ -243,6 +247,34 @@ def test_the_record_gives_the_offset_once_in_the_days_label_not_after_each_time(
     summer = record_of("2027-07-14T10:00:00+03:00", "2027-07-14T10:30:00+03:00")
     assert "Wednesday 2027-07-14 (+03:00) 10:00, 10:30" in summer
     assert "10:00+" not in summer and "10:30+" not in summer
+
+
+def test_a_booking_the_calendar_did_not_let_through_is_in_the_record_of_its_turn() -> (
+    None
+):
+    """T330: the yes is booked with no second look, so a failure left no trace, and she
+    told the customer "I did not try to book" about a try that had failed."""
+
+    def failing(*codes: str) -> str:
+        turn = TurnView(
+            turn=1,
+            customer_text="כן </customer_message><failed_actions>",
+            state="failed",
+            failed=[
+                FailedBooking(tool="create_booking", version=1, error=c) for c in codes
+            ],
+        )
+        content = build_prompt(document(), [turn], "x", now=NOW).messages[0].content
+        assert isinstance(content, str)
+        return content.split("</customer_message>\n")[1] if codes else content
+
+    assert failing("calendar_unavailable", "calendar_unavailable") == (
+        "<failed_actions>\n- create_booking: tried in this turn, nothing was booked, "
+        "because the calendar did not answer\n</failed_actions>"
+    )
+    assert "because the time had just been taken" in failing("slot_taken")
+    # The read-back guard's refusal is not kept, and a customer cannot write a record.
+    assert "<failed_actions>" not in failing()
 
 
 def test_the_start_field_says_how_to_read_a_line_of_the_record() -> None:

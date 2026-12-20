@@ -101,6 +101,7 @@ from aibos_api.modules.receptionist.booking_words import (
     unbacked_claim,
 )
 from aibos_api.modules.receptionist.conversations import (
+    FAILED,
     BegunTurn,
     EventRow,
     SessionScope,
@@ -114,12 +115,17 @@ from aibos_api.modules.receptionist.events import TurnSink
 from aibos_api.modules.receptionist.models import (
     MAX_REPLY_CHARS,
     ActionRecord,
+    FailedBooking,
     Outcome,
     StoredReply,
     TextPart,
     TurnOutput,
 )
-from aibos_api.modules.receptionist.prompt import PROMPT_VERSION, Prompt
+from aibos_api.modules.receptionist.prompt import (
+    FAILED_BOOKINGS,
+    PROMPT_VERSION,
+    Prompt,
+)
 from aibos_api.modules.receptionist.replies import shown_text
 from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.tools import (
@@ -625,9 +631,27 @@ async def _run_calendar_call(
                 payload=payload,
             )
 
-    return await execute_calendar_tool(
+    outcome = await execute_calendar_tool(
         scope, context, call.name, call.input, enter=enter, leave=leave
     )
+    if outcome.tool == "create_booking" and outcome.error_code in FAILED_BOOKINGS:
+        # T330: the refusal is committed; the chat keeps that she tried, for the
+        # model's next turns (`prompt.failed_block`).
+        failed = FailedBooking(
+            tool=outcome.tool, version=outcome.version or 0, error=outcome.error_code
+        )
+        async with scope() as session:
+            await enter(session)
+            await write_event(
+                session,
+                turn.business_id,
+                turn.conversation_id,
+                seq=held[0][-1].seq + 1,
+                turn=turn.turn,
+                kind="action",
+                payload={FAILED: failed.model_dump(mode="json")},
+            )
+    return outcome
 
 
 async def run_tool_call(

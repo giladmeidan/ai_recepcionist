@@ -113,7 +113,7 @@ RUN_OF = {
 # `receptionist-v9` (two lines and a clause of RULES) deleted the two of v8. T330:
 # `receptionist-v10` (two sentences of RULES changed, four added, `EARLIER_HEAD`)
 # deleted the two of v9 again.
-PENDING_RECORDING: frozenset[str] = frozenset(CASSETTE_NAMES)
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 # A failure that is the machinery's, not the receptionist's behaviour.
 INFRASTRUCTURE = frozenset(
