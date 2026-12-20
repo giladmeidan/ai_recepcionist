@@ -174,7 +174,7 @@
               "strict": true
             },
             {
-              "description": "Book a time for a customer. Call it only after the customer said yes to this exact service, day and time, and has given their name and a phone number in this chat: pass the id of the service, the start exactly as check_availability gave it, the name, and the number exactly as the customer wrote it (null only if you were told the number is already known). Never invent or complete a name or a number. It is booked only when the result says booked: on an error nothing was booked.",
+              "description": "Book a time for a customer. Call it only after the customer said yes to this exact service, day and time, and has given their name and a phone number in this chat: pass the id of the service, the start exactly as check_availability gave it, the name, and the number exactly as the customer wrote it (null only if you were told the number is already known). Never invent or complete a name or a number. It is booked only when the result says booked: on an error, say only what its hint says.",
               "input_schema": {
                 "additionalProperties": false,
                 "properties": {
@@ -287,7 +287,7 @@
       "response": {
         "headers": {
           "content-type": "application/json",
-          "request-id": "req_011CiCV6S7pic81KQcdZexTs"
+          "request-id": "req_011CiCbCEbQJsPpQPZspFZXc"
         },
         "json": {
           "container": null,
@@ -301,7 +301,7 @@
               "caller": {
                 "type": "direct"
               },
-              "id": "toolu_01YBSzQySk7goePsawfREf8K",
+              "id": "toolu_019F14KrDTRUyKLa9hMbKXXb",
               "input": {
                 "from_date": "2026-12-06",
                 "service_id": "00000000-0000-0000-0000-00000000000c",
@@ -312,7 +312,7 @@
             }
           ],
           "diagnostics": null,
-          "id": "msg_011CiCV6SFkxXxPbMCnZwW3p",
+          "id": "msg_011CiCbCEjLQ98x2YqNi3qjr",
           "model": "claude-haiku-5-5",
           "role": "assistant",
           "stop_details": null,
@@ -325,12 +325,12 @@
               "ephemeral_5m_input_tokens": 0
             },
             "cache_creation_input_tokens": 0,
-            "cache_read_input_tokens": 11623,
+            "cache_read_input_tokens": 11625,
             "inference_geo": "global",
             "input_tokens": 320,
-            "output_tokens": 251,
+            "output_tokens": 267,
             "output_tokens_details": {
-              "thinking_tokens": 127
+              "thinking_tokens": 143
             },
             "service_tier": "standard",
             "speed": "standard"
@@ -356,7 +356,7 @@
                   "type": "thinking"
                 },
                 {
-                  "id": "toolu_01YBSzQySk7goePsawfREf8K",
+                  "id": "toolu_019F14KrDTRUyKLa9hMbKXXb",
                   "input": {
                     "from_date": "2026-12-06",
                     "service_id": "00000000-0000-0000-0000-00000000000c",
@@ -373,7 +373,7 @@
                 {
                   "content": "{\"status\":\"ok\",\"service_id\":\"00000000-0000-0000-0000-00000000000c\",\"time_zone\":\"Asia/Jerusalem\",\"slots\":[\"2026-12-06T09:00:00+02:00\",\"2026-12-06T11:00:00+02:00\",\"2026-12-06T11:30:00+02:00\",\"2026-12-06T12:00:00+02:00\",\"2026-12-06T14:30:00+02:00\",\"2026-12-06T15:00:00+02:00\",\"2026-12-06T15:30:00+02:00\",\"2026-12-06T16:00:00+02:00\",\"2026-12-06T16:30:00+02:00\",\"2026-12-06T17:00:00+02:00\",\"2026-12-06T17:30:00+02:00\",\"2026-12-06T18:00:00+02:00\"],\"weekdays\":{\"2026-12-06\":\"Sunday\"},\"more\":false}",
                   "is_error": false,
-                  "tool_use_id": "toolu_01YBSzQySk7goePsawfREf8K",
+                  "tool_use_id": "toolu_019F14KrDTRUyKLa9hMbKXXb",
                   "type": "tool_result"
                 }
               ],
@@ -544,7 +544,7 @@
               "strict": true
             },
             {
-              "description": "Book a time for a customer. Call it only after the customer said yes to this exact service, day and time, and has given their name and a phone number in this chat: pass the id of the service, the start exactly as check_availability gave it, the name, and the number exactly as the customer wrote it (null only if you were told the number is already known). Never invent or complete a name or a number. It is booked only when the result says booked: on an error nothing was booked.",
+              "description": "Book a time for a customer. Call it only after the customer said yes to this exact service, day and time, and has given their name and a phone number in this chat: pass the id of the service, the start exactly as check_availability gave it, the name, and the number exactly as the customer wrote it (null only if you were told the number is already known). Never invent or complete a name or a number. It is booked only when the result says booked: on an error, say only what its hint says.",
               "input_schema": {
                 "additionalProperties": false,
                 "properties": {
@@ -657,18 +657,18 @@
       "response": {
         "headers": {
           "content-type": "application/json",
-          "request-id": "req_011CiCV6XwZuma1dnWPdgXJp"
+          "request-id": "req_011CiCbCMMwmoyerGctqYEZF"
         },
         "json": {
           "container": null,
           "content": [
             {
-              "text": "{\"outcome\":\"clarify\",\"text\":\"ביום ראשון 6.12 יש פנוי לתספורת אישה בשעות: 09:00, 11:00, 12:00, 14:30, 15:30, 17:00. איזו שעה נוחה לכם?\",\"choices\":[\"ראשון 6.12, 09:00\",\"ראשון 6.12, 11:00\",\"ראשון 6.12, 15:30\",\"ראשון 6.12, 17:00\"],\"facts\":[\"services/2\"]}",
+              "text": "{\"outcome\":\"clarify\",\"text\":\"יש לנו תורים פנויים לתספורת אישה ביום ראשון 6.12. אפשר לבחור: 09:00, 11:00, 12:00, 14:30 או 16:00. איזו שעה נוחה לכם?\",\"choices\":[\"09:00\",\"11:00\",\"14:30\",\"16:00\"],\"facts\":[\"services/2\"]}",
               "type": "text"
             }
           ],
           "diagnostics": null,
-          "id": "msg_011CiCV6YGQoBPbivj1DEk3i",
+          "id": "msg_011CiCbCMVt9G4BJZBtaykZw",
           "model": "claude-haiku-5-5",
           "role": "assistant",
           "stop_details": null,
@@ -681,10 +681,10 @@
               "ephemeral_5m_input_tokens": 0
             },
             "cache_creation_input_tokens": 0,
-            "cache_read_input_tokens": 11623,
+            "cache_read_input_tokens": 11625,
             "inference_geo": "global",
-            "input_tokens": 861,
-            "output_tokens": 164,
+            "input_tokens": 877,
+            "output_tokens": 130,
             "output_tokens_details": {
               "thinking_tokens": 0
             },

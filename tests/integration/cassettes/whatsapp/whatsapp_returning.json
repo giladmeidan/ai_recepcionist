@@ -174,7 +174,7 @@
               "strict": true
             },
             {
-              "description": "Book a time for a customer. Call it only after the customer said yes to this exact service, day and time, and has given their name and a phone number in this chat: pass the id of the service, the start exactly as check_availability gave it, the name, and the number exactly as the customer wrote it (null only if you were told the number is already known). Never invent or complete a name or a number. It is booked only when the result says booked: on an error nothing was booked.",
+              "description": "Book a time for a customer. Call it only after the customer said yes to this exact service, day and time, and has given their name and a phone number in this chat: pass the id of the service, the start exactly as check_availability gave it, the name, and the number exactly as the customer wrote it (null only if you were told the number is already known). Never invent or complete a name or a number. It is booked only when the result says booked: on an error, say only what its hint says.",
               "input_schema": {
                 "additionalProperties": false,
                 "properties": {
@@ -287,7 +287,7 @@
       "response": {
         "headers": {
           "content-type": "application/json",
-          "request-id": "req_011CiCV7QRuVTgqn6XLbyfzf"
+          "request-id": "req_011CiCbDCeqse4xjGByGD2KA"
         },
         "json": {
           "container": null,
@@ -298,12 +298,12 @@
               "type": "thinking"
             },
             {
-              "text": "{\"outcome\":\"answered\",\"text\":\"מצאתי תור שנקבע מהמספר שממנו אתם כותבים: תספורת אישה, ביום ראשון 6.12 בשעה 11:00, על שם מיכל לדוגמה. אם זה לא התור שחיפשתם, כתבו לי ואבדוק מה אפשר לעשות.\",\"choices\":[],\"facts\":[]}",
+              "text": "{\"outcome\":\"answered\",\"text\":\"מצאתי תור שנקבע מהמספר הזה: תספורת אישה, יום ראשון 6.12 בשעה 11:00, על שם מיכל לדוגמה. אם זה לא התור שאתם מחפשים, אפשר לכתוב לי מה השם והטיפול ואבדוק.\",\"choices\":[],\"facts\":[]}",
               "type": "text"
             }
           ],
           "diagnostics": null,
-          "id": "msg_011CiCV7Qa5kWQU9LnnssQ89",
+          "id": "msg_011CiCbDCnnUDS3P9JqYZYGu",
           "model": "claude-haiku-5-5",
           "role": "assistant",
           "stop_details": null,
@@ -316,12 +316,12 @@
               "ephemeral_5m_input_tokens": 0
             },
             "cache_creation_input_tokens": 0,
-            "cache_read_input_tokens": 11623,
+            "cache_read_input_tokens": 11625,
             "inference_geo": "global",
             "input_tokens": 656,
-            "output_tokens": 384,
+            "output_tokens": 373,
             "output_tokens_details": {
-              "thinking_tokens": 245
+              "thinking_tokens": 237
             },
             "service_tier": "standard",
             "speed": "standard"
@@ -340,7 +340,7 @@
               "role": "user"
             },
             {
-              "content": "{\"outcome\": \"answered\", \"text\": \"מצאתי תור שנקבע מהמספר שממנו אתם כותבים: תספורת אישה, ביום ראשון 6.12 בשעה 11:00, על שם מיכל לדוגמה. אם זה לא התור שחיפשתם, כתבו לי ואבדוק מה אפשר לעשות.\", \"choices\": [], \"facts\": []}",
+              "content": "{\"outcome\": \"answered\", \"text\": \"מצאתי תור שנקבע מהמספר הזה: תספורת אישה, יום ראשון 6.12 בשעה 11:00, על שם מיכל לדוגמה. אם זה לא התור שאתם מחפשים, אפשר לכתוב לי מה השם והטיפול ואבדוק.\", \"choices\": [], \"facts\": []}",
               "role": "assistant"
             },
             {
@@ -512,7 +512,7 @@
               "strict": true
             },
             {
-              "description": "Book a time for a customer. Call it only after the customer said yes to this exact service, day and time, and has given their name and a phone number in this chat: pass the id of the service, the start exactly as check_availability gave it, the name, and the number exactly as the customer wrote it (null only if you were told the number is already known). Never invent or complete a name or a number. It is booked only when the result says booked: on an error nothing was booked.",
+              "description": "Book a time for a customer. Call it only after the customer said yes to this exact service, day and time, and has given their name and a phone number in this chat: pass the id of the service, the start exactly as check_availability gave it, the name, and the number exactly as the customer wrote it (null only if you were told the number is already known). Never invent or complete a name or a number. It is booked only when the result says booked: on an error, say only what its hint says.",
               "input_schema": {
                 "additionalProperties": false,
                 "properties": {
@@ -625,7 +625,7 @@
       "response": {
         "headers": {
           "content-type": "application/json",
-          "request-id": "req_011CiCV7bnmxRWf2kh3Mxga1"
+          "request-id": "req_011CiCbDPK3hFGWTnCzBt5PY"
         },
         "json": {
           "container": null,
@@ -639,7 +639,7 @@
               "caller": {
                 "type": "direct"
               },
-              "id": "toolu_01QFjPKsjPHaprQs3LVUaPhh",
+              "id": "toolu_01Qpd1M5BdJekMqp59xdht6p",
               "input": {
                 "from_date": "2026-12-06",
                 "service_id": "00000000-0000-0000-0000-00000000000f",
@@ -650,7 +650,7 @@
             }
           ],
           "diagnostics": null,
-          "id": "msg_011CiCV7bvTWBun7WrtXESsW",
+          "id": "msg_011CiCbDPTUwGe5qzvbJTEAN",
           "model": "claude-haiku-5-5",
           "role": "assistant",
           "stop_details": null,
@@ -663,12 +663,12 @@
               "ephemeral_5m_input_tokens": 0
             },
             "cache_creation_input_tokens": 0,
-            "cache_read_input_tokens": 11623,
+            "cache_read_input_tokens": 11625,
             "inference_geo": "global",
-            "input_tokens": 838,
-            "output_tokens": 308,
+            "input_tokens": 835,
+            "output_tokens": 348,
             "output_tokens_details": {
-              "thinking_tokens": 184
+              "thinking_tokens": 224
             },
             "service_tier": "standard",
             "speed": "standard"
@@ -687,7 +687,7 @@
               "role": "user"
             },
             {
-              "content": "{\"outcome\": \"answered\", \"text\": \"מצאתי תור שנקבע מהמספר שממנו אתם כותבים: תספורת אישה, ביום ראשון 6.12 בשעה 11:00, על שם מיכל לדוגמה. אם זה לא התור שחיפשתם, כתבו לי ואבדוק מה אפשר לעשות.\", \"choices\": [], \"facts\": []}",
+              "content": "{\"outcome\": \"answered\", \"text\": \"מצאתי תור שנקבע מהמספר הזה: תספורת אישה, יום ראשון 6.12 בשעה 11:00, על שם מיכל לדוגמה. אם זה לא התור שאתם מחפשים, אפשר לכתוב לי מה השם והטיפול ואבדוק.\", \"choices\": [], \"facts\": []}",
               "role": "assistant"
             },
             {
@@ -702,7 +702,7 @@
                   "type": "thinking"
                 },
                 {
-                  "id": "toolu_01QFjPKsjPHaprQs3LVUaPhh",
+                  "id": "toolu_01Qpd1M5BdJekMqp59xdht6p",
                   "input": {
                     "from_date": "2026-12-06",
                     "service_id": "00000000-0000-0000-0000-00000000000f",
@@ -719,7 +719,7 @@
                 {
                   "content": "{\"status\":\"ok\",\"service_id\":\"00000000-0000-0000-0000-00000000000f\",\"time_zone\":\"Asia/Jerusalem\",\"slots\":[\"2026-12-06T09:00:00+02:00\",\"2026-12-06T12:00:00+02:00\",\"2026-12-06T14:30:00+02:00\",\"2026-12-06T15:00:00+02:00\",\"2026-12-06T15:30:00+02:00\",\"2026-12-06T16:00:00+02:00\",\"2026-12-06T16:30:00+02:00\",\"2026-12-06T17:00:00+02:00\",\"2026-12-06T17:30:00+02:00\",\"2026-12-06T18:00:00+02:00\"],\"weekdays\":{\"2026-12-06\":\"Sunday\"},\"more\":false}",
                   "is_error": false,
-                  "tool_use_id": "toolu_01QFjPKsjPHaprQs3LVUaPhh",
+                  "tool_use_id": "toolu_01Qpd1M5BdJekMqp59xdht6p",
                   "type": "tool_result"
                 }
               ],
@@ -890,7 +890,7 @@
               "strict": true
             },
             {
-              "description": "Book a time for a customer. Call it only after the customer said yes to this exact service, day and time, and has given their name and a phone number in this chat: pass the id of the service, the start exactly as check_availability gave it, the name, and the number exactly as the customer wrote it (null only if you were told the number is already known). Never invent or complete a name or a number. It is booked only when the result says booked: on an error nothing was booked.",
+              "description": "Book a time for a customer. Call it only after the customer said yes to this exact service, day and time, and has given their name and a phone number in this chat: pass the id of the service, the start exactly as check_availability gave it, the name, and the number exactly as the customer wrote it (null only if you were told the number is already known). Never invent or complete a name or a number. It is booked only when the result says booked: on an error, say only what its hint says.",
               "input_schema": {
                 "additionalProperties": false,
                 "properties": {
@@ -1003,18 +1003,18 @@
       "response": {
         "headers": {
           "content-type": "application/json",
-          "request-id": "req_011CiCV7n59cmXs8TWoGzYKm"
+          "request-id": "req_011CiCbDXKWKyBDhX1qb6nCG"
         },
         "json": {
           "container": null,
           "content": [
             {
-              "text": "{\"outcome\": \"clarify\", \"text\": \"יש לנו מקום לפן ביום ראשון 6.12. לפני שאקבע, רק כדי לוודא: התור הקיים שלכם הוא תספורת אישה ביום ראשון 6.12 בשעה 11:00 על שם מיכל לדוגמה, והתור החדש הוא זה נוסף? בחרו שעה מהאפשרויות.\", \"choices\": [\"ראשון 6.12, 09:00\", \"ראשון 6.12, 12:00\", \"ראשון 6.12, 14:30\", \"ראשון 6.12, 16:00\"], \"facts\": []}",
+              "text": "{\"outcome\": \"clarify\", \"text\": \"יש לנו פנויות לפן ביום ראשון 6.12. השעות הפנויות: 09:00, 12:00, 14:30, 15:00, 15:30, 16:00, 16:30, 17:00, 17:30, 18:00. שימו לב שכבר קיים תור על שם מיכל לדוגמה, ביום ראשון 6.12 בשעה 11:00, לתספורת אישה. האם מדובר בתור נוסף? איזו שעה נוחה לכם?\", \"choices\": [\"09:00\", \"12:00\", \"14:30\", \"16:00\"], \"facts\": []}",
               "type": "text"
             }
           ],
           "diagnostics": null,
-          "id": "msg_011CiCV7n88ECeuF2T9Y6VB6",
+          "id": "msg_011CiCbDXTBuijGFUPo1FeLK",
           "model": "claude-haiku-5-5",
           "role": "assistant",
           "stop_details": null,
@@ -1027,9 +1027,9 @@
               "ephemeral_5m_input_tokens": 0
             },
             "cache_creation_input_tokens": 0,
-            "cache_read_input_tokens": 11623,
+            "cache_read_input_tokens": 11625,
             "inference_geo": "global",
-            "input_tokens": 1402,
+            "input_tokens": 1439,
             "output_tokens": 219,
             "output_tokens_details": {
               "thinking_tokens": 0
