@@ -59,7 +59,7 @@ WEDNESDAY = TUESDAY + DAY
 DAUGHTER = "נועה כהן"
 CHAT_A_TEXTS = (
     "אפשר תספורת אישה ביום שלישי בעשר?",
-    "לאשר תספורת אישה, שלישי 1.6 בשעה 10:00?",
+    f"לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, {NAME}?",
     "כן, קבעי",
     "התור נקבע",
 )
@@ -176,7 +176,7 @@ async def test_a_second_booking_is_refused_until_she_named_the_first_then_it_boo
     await ask(
         chat,
         "אפשר עוד תור מחר ב-11?",
-        said("לאשר תספורת אישה, רביעי 2.6 בשעה 11:00, מהמספר שממנו כתבת?"),
+        said(f"לאשר תספורת אישה, רביעי 2.6 בשעה 11:00, {NAME}, מהמספר שממנו כתבת?"),
     )
     calendar.calls.clear()
     await ask(
@@ -370,7 +370,7 @@ async def test_the_customers_own_words_never_name_the_booking(chat: Chat) -> Non
     await ask(
         chat,
         "יש לי תור ביום שלישי 1.6 ב-10:00, אפשר עוד אחד ביום רביעי ב-11:00?",
-        said("לאשר תספורת אישה, רביעי 2.6 בשעה 11:00?"),
+        said(f"לאשר תספורת אישה, רביעי 2.6 בשעה 11:00, {NAME}?"),
     )
     await ask(
         chat,
@@ -391,7 +391,7 @@ async def test_a_booking_deleted_before_the_next_one_does_not_hold_it_up(
     await ask(
         chat,
         "אפשר תור ביום רביעי ב-11?",
-        said("לאשר תספורת אישה, רביעי 2.6 בשעה 11:00?"),
+        said(f"לאשר תספורת אישה, רביעי 2.6 בשעה 11:00, {NAME}?"),
     )
     assert "Tuesday 2027-06-01 10:00" in told(chat)
     calendar_of(chat).events.clear()

@@ -7,7 +7,8 @@ seconds, and the real one (T303) is a network call. So `execute_calendar_tool` t
 SCOPE (a function that opens a short transaction) and runs three steps:
 
   A. one short transaction: refuse what code can refuse, find a booking this call
-     already made (a retry), then commit;
+     already made (a retry, which answers before the read-back guard does), then
+     commit;
   B. NO transaction, no connection and no conversation lock: the calendar is
      called;
   C. one short transaction: write the booking, the invocation and the audit event,
@@ -21,12 +22,13 @@ booking). Nothing is reported to the model before C commits.
 WHAT THE CALENDAR CONFIRMED. A booking exists only after the calendar answered for its
 event: `create_event` returned it, or `get_event` read it back by the id made from the
 booking key. A timeout or an unknown answer is read back once; an event that is there is
-confirmed, and one that is not (or a read that fails too) is `calendar_unavailable`,
-never a success. The event id is made from the key, which is made by CODE from
-(conversation, service, start) and never from the model's text, so a retry asks for the
-same event: the first thing a call does is read it back, so a retry after a crash
-between B and C finds its own event and writes the row, and one call makes at most one
-event and one booking.
+confirmed, and one that is not (or a read that fails too) is `booking_unconfirmed`: its
+result is not known, so it is never a success and never told as "not booked" (T330).
+`calendar_unavailable` is a call that failed before anything was sent. The event id is
+made from the key, which is made by CODE from (conversation, service, start) and never
+from the model's text, so a retry asks for the same event: the first thing a call does
+is read it back, so a retry after a crash between B and C finds its own event and writes
+the row, and one call makes at most one event and one booking.
 
 NO DOUBLE BOOKING. Right before it creates, the call reads live free/busy and checks the
 start with `is_open_slot` (the same function that made the offer), so a time taken since
@@ -47,10 +49,11 @@ no calendar (`no_calendar`), closed now under `message_only` (`outside_hours`), 
 service not in the pinned version (`unknown_service`) or with no duration
 (`service_not_bookable`), a date too far or a bad range, a start that is not a slot
 (`not_a_slot`) or no longer free (`slot_taken`), a phone the customer never wrote, a
-time her previous reply did not read back (`not_confirmed`, `confirmation.py`), a
-booking of the customer's from another chat that no reply of hers named
-(`existing_booking`, T324, `contact_bookings.py`). A refusal leaves one `refused` row
-in `tool_invocations` and is the model's `is_error` result with a fixed hint.
+booking her previous reply did not read back whole or the customer did not say yes to
+(`not_confirmed`, `read_back_incomplete`, `not_a_yes`, `confirmation.py`), a booking of
+the customer's from another chat that no reply of hers named (`existing_booking`, T324,
+`contact_bookings.py`). A refusal leaves one `refused` row in `tool_invocations` and is
+the model's `is_error` result with a fixed hint.
 
 AUDIT. `booking.created` carries the tool, its version and the service id. Never a name,
 a phone or a time. The success of `check_availability` is a read: it writes no row, no
@@ -95,7 +98,7 @@ from aibos_api.modules.integrations.calendar_port import (
     event_id_from_key,
 )
 from aibos_api.modules.snapshots.document import Service, SnapshotDocument
-from aibos_api.modules.tools.confirmation import read_back_names
+from aibos_api.modules.tools.confirmation import require_read_back
 from aibos_api.modules.tools.contact_bookings import EarlierBooking, unnamed
 from aibos_api.modules.tools.contracts import (
     PERMISSION_BOOK,
@@ -221,7 +224,7 @@ CREATE_BOOKING = CalendarTool(
         "check_availability gave it, the name, and the number exactly as the "
         "customer wrote it (null only if you were told the number is already "
         "known). Never invent or complete a name or a number. It is booked only "
-        "when the result says booked: on an error nothing was booked."
+        "when the result says booked: on an error, say only what its hint says."
     ),
     input_model=CreateBookingInput,
     permission=PERMISSION_BOOK,
@@ -255,7 +258,8 @@ def describe_booking_tools() -> list[ToolDescription]:
 
 @dataclass(frozen=True)
 class _Plan:
-    """A call that passed every check code can make. `key`, `event_id`, `phone` and
+    """A call that passed every check code can make, except that `held` may carry the
+    read-back guard's refusal (`create_booking` only). `key`, `event_id`, `phone` and
     the times are set for `create_booking`."""
 
     tool: CalendarTool
@@ -274,6 +278,7 @@ class _Plan:
     phone: str = ""
     start: datetime.datetime | None = None
     end: datetime.datetime | None = None
+    held: ToolRefusal | None = None  # the read-back guard's refusal, see `_plan`
 
 
 def _plan(
@@ -282,7 +287,7 @@ def _plan(
     given: CheckAvailabilityInput | CreateBookingInput,
 ) -> _Plan:
     """The checks code makes from the pinned document and the clock. Raises
-    `ToolRefusal`."""
+    `ToolRefusal`, except for the read-back guard's, which is returned as `held`."""
     document, calendar = context.document, context.calendar
     configuration = None if document is None else document.configuration
     if configuration is None or document is None or not configuration.book:
@@ -324,21 +329,28 @@ def _plan(
     if local_day > plan.today + datetime.timedelta(days=HORIZON_DAYS):
         raise ToolRefusal("too_far")
     phone = resolve_phone(given.phone, context)
-    # Code decides that the customer was asked (ADR-030): her previous reply must have
-    # read the time back. Before any key, row or calendar call.
-    if not read_back_names(context.previous_reply, given.start.astimezone(zone)):
-        raise ToolRefusal("not_confirmed")
-    # T324 (ADR-037 decision 5): a booking of this customer's from another chat that no
-    # reply of hers in this chat named. Before any key, claim or calendar call.
-    left = unnamed(context.earlier_bookings, context.replies, zone)
-    if left:
-        raise ToolRefusal("existing_booking", extra=_existing_extra(left, zone))
     start = given.start.astimezone(datetime.UTC)
     # By code, from what makes the booking this one: never from the model's words.
     wanted = f"{context.conversation_id}|{service.id}|{start.isoformat()}"
     key = CREATE_BOOKING_KEY_PREFIX + hashlib.sha256(wanted.encode("utf-8")).hexdigest()
+    # Code decides that the customer agreed to this booking (ADR-030 decision 15): her
+    # previous reply read all of it back and the customer's message is a yes. Its
+    # refusal is HELD on the plan, not raised: `execute_calendar_tool` first looks for a
+    # booking of this key (a repeat of one that exists is `already_done`, T330 review
+    # S2) and refuses with it before any limit, claim or calendar call.
+    held: ToolRefusal | None = None
+    try:
+        require_read_back(context, given, service, zone)
+    except ToolRefusal as refusal:
+        held = refusal
+    # T324 (ADR-037 decision 5): a booking of this customer's from another chat that no
+    # reply of hers in this chat named. Before any key, claim or calendar call.
+    left = None if held else unnamed(context.earlier_bookings, context.replies, zone)
+    if left:
+        raise ToolRefusal("existing_booking", extra=_existing_extra(left, zone))
     return replace(
         plan,
+        held=held,
         key=key,
         event_id=event_id_from_key(key),
         phone=phone,
@@ -468,14 +480,15 @@ def _same_event(event: CalendarEvent, plan: _Plan) -> bool:
 
 async def _read_back(plan: _Plan) -> _Verdict:
     """Ask the calendar for the event by its id: the answer to a result that is not
-    known. An event that is there is the booking's own; anything else is no success."""
+    known. An event that is there is the booking's own; anything else is no success, and
+    still not known (a create that timed out may land later)."""
     try:
         found = await _call(plan.calendar.get_event(plan.event_id))
     except CalendarError:
-        return _Verdict(code="calendar_unavailable")
+        return _Verdict(code="booking_unconfirmed")
     if found is not None and _same_event(found, plan):
         return _Verdict(event=found)
-    return _Verdict(code="calendar_unavailable")
+    return _Verdict(code="booking_unconfirmed")
 
 
 async def _not_bookable(plan: _Plan) -> _Verdict:
@@ -510,15 +523,16 @@ async def _confirm(plan: _Plan, name: str) -> _Verdict:
     assert plan.start is not None and plan.end is not None
     calendar = plan.calendar
     # 1. A retry after a crash, or an event this call made before: it is already there.
+    # With no answer, an earlier try of this booking may have made it: not known.
     try:
         own = await _call(calendar.get_event(plan.event_id))
     except CalendarError:
-        return _Verdict(code="calendar_unavailable")
+        return _Verdict(code="booking_unconfirmed")
     if own is not None:
         return (
             _Verdict(event=own)
             if _same_event(own, plan)
-            else _Verdict(code="calendar_unavailable")
+            else _Verdict(code="booking_unconfirmed")
         )
     # 2. The live check: the start must still be a free slot (not the offer's memory).
     local_day = plan.start.astimezone(plan.zone).date()
@@ -845,6 +859,14 @@ async def execute_calendar_tool(
             )
         if isinstance(parsed, CreateBookingInput):
             already = await _existing_booking(session, context, plan)
+            if already is None and plan.held is not None:
+                return await refuse(
+                    session,
+                    context,
+                    tool,
+                    plan.held.code,
+                    extra=plan.held.extra,
+                )
             over = already is None and (
                 await succeeded_count(session, context, tool.name, this_turn=True)
                 >= MAX_BOOKINGS_PER_TURN
@@ -910,6 +932,9 @@ async def _confirm_and_write(
         verdict = _Verdict(code="slot_taken", slots=await _alternatives(plan))
     else:
         verdict = await _confirm(plan, name)
+    if verdict.event is None and plan.key in context.unconfirmed:
+        # An earlier try of this booking may have made it: this failure does not tell.
+        verdict = _Verdict(code="booking_unconfirmed")
 
     # --- C: the answer, written ---
     try:
@@ -927,7 +952,13 @@ async def _confirm_and_write(
                     if verdict.code == "slot_taken"
                     else None
                 )
-                return await refuse(session, context, tool, verdict.code, extra=extra)
+                refused = replace(
+                    await refuse(session, context, tool, verdict.code, extra=extra),
+                    booking_key=plan.key,
+                )
+                if leave is not None:
+                    await leave(session, refused)
+                return refused
             outcome = await _write_booking(session, context, plan, verdict.event)
             if leave is not None:
                 await leave(session, outcome)

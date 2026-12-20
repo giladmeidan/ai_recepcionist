@@ -148,7 +148,7 @@ def chat(
 
 async def ask_and_say_yes(chat: Chat, processes: Processes) -> None:
     chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
-    chat.model.queue.append(said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00?"))
+    chat.model.queue.append(said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן?"))
     await chat.run(calendar=processes.worker_calendar)
     chat.inbound("כן, קבעי")
     chat.model.queue += [asking(booking()), said("נקבע", outcome="booked")]

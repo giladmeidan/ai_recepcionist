@@ -76,12 +76,21 @@ pytestmark = pytest.mark.anyio
 DB_PREFIX = "t301t_"
 NAME, PHONE_WRITTEN, PHONE = "דנה כהן", "050-1234567", "+972501234567"
 NOTE = "רוצה צבע אחרי הצהריים"
-SAID = (f"קוראים לי {NAME}", f"הטלפון שלי {PHONE_WRITTEN}")
-# Her previous reply, which names every minute of the day: the confirmation guard
-# (`not_confirmed`, ADR-030) is proven in `test_receptionist_booking.py`, through a real
-# turn; here it must not stop what these tests are about.
-READ_BACK = "לאשר? " + " ".join(
-    f"{hour:02d}:{minute:02d}" for hour in range(24) for minute in range(60)
+YES = "כן, תקבעי"
+SAID = (f"קוראים לי {NAME}", f"הטלפון שלי {PHONE_WRITTEN}", YES)
+# Her previous reply, which reads back every part of every booking these tests make
+# (both services, every day of the week around TUESDAY, every minute of the day, the
+# name and the phone): the confirmation guard (`not_confirmed`, `read_back_incomplete`,
+# `not_a_yes`, ADR-030 decision 15, T330) is proven in `test_receptionist_booking.py`,
+# through a real turn; here it must not stop what these tests are about.
+READ_BACK = (
+    "לאשר? תספורת אישה, צבע, "
+    + ", ".join(
+        f"{(TUESDAY + timedelta(days=n)).day}.{(TUESDAY + timedelta(days=n)).month}"
+        for n in range(-7, 8)
+    )
+    + f", {NAME}, {PHONE_WRITTEN}: "
+    + " ".join(f"{hour:02d}:{minute:02d}" for hour in range(24) for minute in range(60))
 )
 ALL = RECEPTIONIST_PERMISSIONS | {PERMISSION_BOOK, PERMISSION_CAPTURE_LEAD}
 
@@ -393,6 +402,8 @@ async def test_the_same_slot_from_another_chat_is_refused_with_other_times(
 async def test_a_slot_taken_between_the_offer_and_the_confirmation_is_refused(
     world: World,
 ) -> None:
+    # T330: the v10 prompt (rule 6(b)) tells her to call create_booking on a clear yes
+    # with no second look, because this refusal, with other times, is what answers it.
     conversation = await world.conversation()
     offered = body(await world.look(conversation))["slots"]
     assert "2027-06-01T10:00:00+03:00" in offered
@@ -401,6 +412,8 @@ async def test_a_slot_taken_between_the_offer_and_the_confirmation_is_refused(
         conversation, start=datetime.fromisoformat("2027-06-01T10:00:00+03:00")
     )
     assert refused.error_code == "slot_taken"
+    other_times = body(refused)["slots"]
+    assert other_times and "2027-06-01T10:00:00+03:00" not in other_times
     assert world.count("bookings") == 0 and world.calendar.events == {}
 
 
@@ -454,7 +467,8 @@ async def test_a_calendar_failure_is_never_a_booking_and_a_retry_completes_it(
     failed = await world.book(conversation)
     assert (failed.status, failed.error_code, failed.outcome) == (
         "refused",
-        "calendar_unavailable",
+        # Only the live look fails before anything could have been sent (T330).
+        "calendar_unavailable" if failing == "free_busy" else "booking_unconfirmed",
         None,
     )
     assert failed.action is None
@@ -491,7 +505,7 @@ async def test_a_timeout_and_a_failed_read_back_is_not_a_booking_a_retry_finds_i
 
     world.calendar.before_call = hook
     failed = await world.book(conversation)
-    assert failed.error_code == "calendar_unavailable"
+    assert failed.error_code == "booking_unconfirmed"
     assert (world.count("bookings"), len(world.calendar.events)) == (
         0,
         1,
@@ -516,7 +530,7 @@ async def test_a_calendar_that_hangs_is_a_timeout_not_a_booking(
 
     world.calendar.before_call = hook
     failed = await asyncio.wait_for(world.book(conversation), 5)
-    assert failed.error_code == "calendar_unavailable"
+    assert failed.error_code == "booking_unconfirmed"
     assert (world.count("bookings"), len(world.calendar.events)) == (0, 0)
 
 
@@ -1135,6 +1149,19 @@ async def test_what_code_refuses_is_a_code_and_writes_no_booking_and_asks_no_cal
             "not_confirmed",
             {"context": ctx(conversation, previous_reply="שלום, מה שלומך?")},
         ),
+        (
+            "read_back_incomplete",
+            {
+                "context": ctx(
+                    conversation,
+                    previous_reply="לאשר תספורת אישה, שלישי 1.6 בשעה 10:00?",
+                )
+            },
+        ),
+        (
+            "not_a_yes",
+            {"context": ctx(conversation, customer_texts=(*SAID[:2], "לא, רגע"))},
+        ),
         ("invalid_input", {"name": ""}),
         ("too_far", {"start": at(TUESDAY + timedelta(days=60), 10)}),
     ]
@@ -1149,7 +1176,7 @@ async def test_what_code_refuses_is_a_code_and_writes_no_booking_and_asks_no_cal
     assert (world.count("bookings"), len(world.calendar.events)) == (0, 0)
     assert world.target.sql(
         "select count(*) from public.tool_invocations where status = 'refused'"
-    ) == [str(len(cases) + 8 + 1)]
+    ) == [str(len(cases) + 10 + 1)]
     assert world.target.sql(
         "select count(*) from public.audit_events where action = 'booking.created'"
     ) == ["0"]

@@ -47,6 +47,11 @@ external system confirmed it, and invariant 4 says the model proposes and code d
 8. A `create_event` that timed out or failed unknown is **read back once** by its id (answer 1 of the orchestrator): an
    event that is there, with the same times, was confirmed by the calendar, so it is booked (one row); anything else is
    `calendar_unavailable` and never reported as booked.
+   *Note, 20 December 2026 (T330): that last case is now its own code, `booking_unconfirmed`, also when the first
+   `get_event` gets no answer (an earlier try may have made the event). Its hint and the chat's record say that the
+   result is unknown, so she says neither "booked" nor "not booked" and offers a message. `calendar_unavailable` is
+   left for a call that failed before anything was sent. An exception around a booking, and a later failed try of
+   the same booking in that chat, are told as unknown too.*
 9. The outcomes `booked` and `lead_captured` are held back unless the matching tool succeeded in the same turn
    (`ACTION_OUTCOMES`): the reply is corrected once, else `unconfirmed_action`. "No success without a row" now covers four
    outcomes.
@@ -85,6 +90,32 @@ external system confirmed it, and invariant 4 says the model proposes and code d
     guard; the yes still has to come from the customer's next message through the model.
     *T324, 14 December 2026 (ADR-037 decisions 1 and 5): a booking also carries its chat's contact, and the same time test
     decides whether her replies named a returning customer's earlier booking before `create_booking` may run.*
+    *T330, 19 December 2026 (an amendment in place; the rule of this decision, that code and not the prompt decides, is the
+    same, and so is "when unsure, refuse"): the guard now checks the whole read-back and the yes, and the limits above
+    ("it checks the time only", "not that the customer's message is a yes", "a time in words is not recognised") are
+    lifted. `tools/confirmation.py` `require_read_back` raises `ToolRefusal` before any key, row or calendar call, in this
+    order: `not_confirmed` (no previous reply, or it does not name the time, in digits or in words), `not_a_yes` (the
+    customer's last message is not a yes and nothing else: it holds no word of a fixed yes list, or any word that is neither
+    on a fixed list of harmless words (thanks, greetings, "נתראה", an agreement said again) nor the booking's own (its
+    service, day, date, hour, customer, phone). There is no list of bad words: until 20 December 2026 there was one, and it
+    always missed some ("yeah i changed my mind", "בסדר, תמחקי"). So a yes with a request beside it ("כן, תשלחו לי כתובת")
+    is asked again: one more read-back is the price, a plain "כן" then books), `read_back_incomplete` (a yes, but her reply left out the service (its first two words, or as many as tell it
+    from another service of the salon that starts with the same ones), the day (a date, a weekday, "today"/"tomorrow"), the name (its first word) or, when the customer typed the
+    phone, the phone (its last 7 digits); `missing` lists exactly those parts). A phone the channel verified
+    (`ToolContext.contact_phone`) need not be read back. Each code has a fixed hint that says nothing was booked, not to
+    call `create_booking` again in the message, and what to write next, so a refusal costs one message of the turn's four
+    model calls. Hebrew is read as Hebrew: prefixes, whole words, final letters, niqqud and invisible characters, "שני
+    תורים" is no Monday, "ב-10 בדצמבר" is no 10:00. `times_named` is unchanged (ADR-037 decision 5 uses it). Names in any script
+    can be read back (Unicode letters; a name with no letter is looked for as written); an English reply (more Latin than
+    Hebrew letters) is not checked for a Hebrew service name. Limits that stay: a reply that also names another service
+    passes; a reply that names a second time besides the booked one passes; a number word alone ("ארבע") is not read as a time (it may be
+    a count); the customer's messages since her last reply that got no reply (a turn that failed, paused or was limited) are
+    read with the yes (`ToolContext.unanswered_texts`, filled from the chat's events in `receptionist/loop.py`): each must hold only harmless words and the booking's own details, else it is `not_a_yes`; "תודה", her name and phone or an earlier "כן" are harmless; the lists are vocabulary and are not a limit; on 19 December 2026 the owner added "נכון", "מושלם", "מצוין", "אחלה", "בהחלט", "לאשר", yeah, yep, perfect, correct and book it, which never beat a no, a change or a question in the same message. On 20 December 2026 one more
+    check: her reply must ask whether to make this booking and ask nothing else (`asks_to_book`, refused as `not_confirmed`).
+    Every question in it names the booking or its time, and none is about a message, the team, a cancellation or a change:
+    before it, "could not book <all five parts>. Shall I leave a message?" and a "כן" booked. A read-back with no question
+    mark is asked again, and so is one that says she could not book. The check is a word list: a question nobody listed, in a
+    reply that names all five parts and reports no failure, can still pass.*
 
 ## Consequences
 
@@ -110,7 +141,7 @@ Bad:
   (`tools/claims.py`, the job `calendar.reconcile`, a tick of the serving worker) deletes the event our booking made in
   Google when no `bookings` row stands behind it, and deletes old `booking_claims`.
   **Remove only, and why.** "Booked" is said only after phase C commits the row (invariant 8), and an orphan's customer
-  was told it FAILED (`calendar_unavailable`, or nothing at all when the process died): a row made now would book her
+  was told it FAILED, since T330 that it could not be confirmed (`booking_unconfirmed`, or nothing at all when the process died): a row made now would book her
   for a slot she believes lost. The claim holds the key and the slot's times only (no conversation, contact, service,
   name or phone; the key is a hash), and the event's text is the owner's to edit, so a row made from either would be a
   booking nobody agreed to. The slot is freed; the customer who still wants it asks again.
@@ -160,7 +191,7 @@ Bad:
   the grants and the races (real `create_booking` calls against the reconciler on the real tables and `FakeGoogle`) are
   in `tests/integration/test_google_reconcile.py`, and the job principal's DELETE, the lookup's EXECUTE for the worker's
   login only and the isolation between businesses in `tests/tenant-isolation`; CI runs them on the pull request.
-  **Residuals, stated.** (1) A same-key retry after the removal is `calendar_unavailable`: re-inserting a deleted id is
+  **Residuals, stated.** (1) A same-key retry after the removal is `booking_unconfirmed`: re-inserting a deleted id is
   unverified with Google (the reference says a deleted event stays as a `cancelled` resource), so it is refused rather
   than guessed. (2) A delete that happened but timed out leaves no audit event (the next run reads a cancelled event
   and cannot tell it from one that never existed; the calendar is clean). (3) A delete that Google executes later than
@@ -177,7 +208,7 @@ Bad:
   (`טלפון: 050-123-4567`), so the owner can call her from the calendar. The title is unchanged. Only code-built text goes
   in (a fixed label and digits; Google renders HTML). `MAX_DESCRIPTION_CHARS = 500` is a bound on the port's input, like
   the summary's, not a setting. The read-back compares times only, not the description, so an owner's edit never turns a
-  retry into `calendar_unavailable`. Accepted: after a crash between the event and the row, a retry with another phone
+  retry into `booking_unconfirmed`. Accepted: after a crash between the event and the row, a retry with another phone
   leaves the first phone on the event and the second in the row. The "חיבורים" card tells the owner.
 - A second snapshot schema version to read forever (the reader reads 1 and 2).
 - The prompt grew (the rules and a permissions block) and every cassette and eval baseline of the receptionist is of

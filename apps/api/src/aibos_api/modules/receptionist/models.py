@@ -176,6 +176,13 @@ class Inbound(_Frozen):
         tuple[Annotated[str, StringConstraints(min_length=1, max_length=256)], ...],
         Field(max_length=100),
     ] = ()
+    # T330 (review S3): one entry per tap among those messages, the turn of the reply
+    # the tap was made on (0: not one of this chat's). Stored beside `sources`, only
+    # when there is a tap; the booking guard reads a tap on an older reply as no yes.
+    # Never shown to the model.
+    tapped_turns: Annotated[
+        tuple[Annotated[int, Field(ge=0, le=1_000_000)], ...], Field(max_length=100)
+    ] = ()
     # The salon's greeting, when this turn's reply is to open with it (WhatsApp, T313:
     # no screen shows it there). Stored in the turn's first event beside `sources`,
     # apart from the reply the model wrote. Never shown to the model.
@@ -249,6 +256,19 @@ class AvailabilityRead(_Frozen):
     more: bool = False
 
 
+class FailedBooking(_Frozen):
+    """A `create_booking` the calendar did not let through, as kept in the chat's events
+    (an `action` event whose payload is `{"failed": ...}`, T330): the tool, the
+    refusal's code and the booking's key (for code only). Shown to the model in later
+    turns (`prompt.failed_block`), so that she does not take back a failure she told
+    the customer about; never to a page."""
+
+    tool: str
+    version: int
+    error: str
+    booking_key: str
+
+
 class FactView(_Frozen):
     """A fact a reply used, as the page shows it: the entry read from the pinned
     snapshot (never copied into a turn), with its fields in the order of the prompt.
@@ -275,6 +295,8 @@ class TurnView(_Frozen):
     # The calendar looks of the turn (not actions: they back no claim). Kept for the
     # model's next turns; never sent to a page.
     reads: list[AvailabilityRead] = Field(default_factory=list, exclude=True)
+    # The bookings the calendar did not let through (T330), kept for the same reader.
+    failed: list[FailedBooking] = Field(default_factory=list, exclude=True)
     facts_used: list[FactView] = Field(default_factory=list)
 
 

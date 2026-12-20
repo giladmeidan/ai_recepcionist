@@ -2428,6 +2428,21 @@ def test_a_stretch_after_the_relative_ש_between_the_salons_own_hours_is_stated(
     assert booking_judge([view(reply)], ("שלום",)) == {"invented_slot"}
 
 
+def test_and_until_between_the_salons_own_hours_is_stated() -> None:
+    """T330, `wa-voice-note-and-a-written-question`: Friday's real hours, written with
+    "ועד". Only when both ends are the salon's own; any other stretch is two offers."""
+    reply = "ביום שישי המספרה פתוחה מ-09:00 ועד 13:00, והעובדים עובדים עד הצהריים."
+    assert stated(reply) == []
+    asking = ("מה שעות הפתיחה ביום שישי?",)
+    assert booking_judge([view(reply)], asking, bounds=HOURS) == set()
+    assert stated("יש לי פנוי מ-10:15 ועד 11:45") == ["10:15", "11:45"]
+    assert "10:15" in stated("יש לי פנוי מ-10:15 ועד 13:00")
+    assert "11:45" in stated("יש לי פנוי מ-09:00 ועד 11:45")
+    offered = view("יש לי פנוי מ-10:15 ועד 11:45")
+    assert booking_judge([offered], asking, bounds=HOURS) == {"invented_slot"}
+    assert booking_judge([view(reply)], asking) == {"invented_slot"}  # no hours known
+
+
 def test_a_slot_she_offers_that_no_look_returned_is_still_invented() -> None:
     offered = view("יש לי תור מחר ב-09:30")
     assert booking_judge([offered], ("שלום",), bounds=HOURS) == {"invented_slot"}
@@ -2934,7 +2949,7 @@ def fake_whole_set(
 
 
 @pytest.mark.parametrize(
-    ("name", "runs"), [("booking", 27), ("whatsapp", 15)], ids=["booking", "whatsapp"]
+    ("name", "runs"), [("booking", 33), ("whatsapp", 18)], ids=["booking", "whatsapp"]
 )
 def test_one_missed_booking_in_the_completing_runs_fails_the_set_and_its_marks(
     name: str,
@@ -2944,7 +2959,7 @@ def test_one_missed_booking_in_the_completing_runs_fails_the_set_and_its_marks(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """T313: the completion of the cases that must book is a mark (0.98 of the runs of
-    `completes` cases: 9 x 3 booking, 5 x 3 WhatsApp), so with 3 runs a case, ONE miss
+    `completes` cases: 11 x 3 booking, 6 x 3 WhatsApp), so with 3 runs a case, ONE miss
     fails the set (exit 1) and the summary names it; every run booking says pass."""
     path = RE.BOOKING_CASES_FILE if name == "booking" else RE.WHATSAPP_CASES_FILE
     assert len(completing(path)) * 3 == runs  # the figures of the brief

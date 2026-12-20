@@ -141,7 +141,8 @@ SUNDAY = date(2026, 12, 6)
 # records them (`make record-receptionist`) and empties this set in the same change.
 # T313: `receptionist-v9` (two lines and a clause of RULES) deleted the three of v8;
 # the review's rewording of rule 10, and round 2's three clauses, deleted the three of
-# v9's earlier recordings.
+# v9's earlier recordings. T330: `receptionist-v10` (two sentences of RULES changed,
+# four added, `EARLIER_HEAD`) deleted the three of v9 again.
 PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"

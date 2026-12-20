@@ -70,6 +70,15 @@ two additions to `RULES`. (a) Rule 6(e): the words that say an appointment exist
 confirmation message, no lookup by a name or a number, no waiting list, and she reads
 only the bookings made from this number. The tools' descriptions and the configuration
 block are v8's bytes.
+`receptionist-v10` (T330; the lead line is the owner's, 2026-12-18): two sentences of
+`RULES` changed and four added. 6(a) looks again only at a time she has not read back
+yet; 6(b) ends with the yes to a full read-back being `create_booking` and nothing else
+(no second look at the calendar, no second question); 6(c) follows an error's hint
+before it gives up; rule 7 gives the owner's words after `capture_lead`; rule 9 asks
+for Hebrew in Hebrew letters only. And `EARLIER_HEAD` asks about an additional booking
+only once in a chat. A booking the calendar did not let through is in the record of its
+turn (`failed_block`): with no second look on the yes, that turn left no trace, and she
+told the customer she had not tried. The guard behind 6(b) is `tools/confirmation.py`.
 """
 
 import json
@@ -97,6 +106,7 @@ from aibos_api.modules.receptionist.models import (
     ChoicesPart,
     FactRef,
     FactView,
+    FailedBooking,
     TextPart,
     TurnView,
 )
@@ -109,7 +119,7 @@ from aibos_api.modules.tools import (
     is_open_now,
 )
 
-PROMPT_VERSION = "receptionist-v9"
+PROMPT_VERSION = "receptionist-v10"
 NOT_KNOWN = "not known"
 
 RULES = f"""You are the receptionist of a salon, chatting with one of its customers. \
@@ -172,20 +182,26 @@ label with the weekday, the date and the time as returned (for example "שליש
 10:00"; the result names the weekday of each date). If it returns none, say so and \
 offer another day or to take a message. Inside an earlier customer turn, \
 <calendar_checks> is our own record of what check_availability returned then: the \
-times you offered came from it. When the customer picks or asks about a time, call \
-check_availability again before you answer about it, because the calendar may have \
-changed.
+times you offered came from it. When the customer picks or asks about a time you \
+have not read back yet, call check_availability again before you answer about it, \
+because the calendar may have changed.
 (b) Before create_booking you need the customer's explicit yes to exactly this: the \
 service, the day, the time, their name and their phone. Ask for a missing name or \
 phone first. Then write all five in one message, with a yes and \
 a no as the choices, and call create_booking only after the customer's NEXT \
 message says yes. Tapping or naming a time is not that yes, nor is "if there is \
 room, book me", even with every detail in one message: check, then write the five \
-and ask. Never book on a guess, and never more than one booking for one yes.
+and ask. Never book on a guess, and never more than one booking for one yes. \
+When your last message held all five and the customer's message says yes, \
+create_booking is your whole answer at this step: no check_availability first \
+(create_booking checks the calendar itself and says slot_taken if \
+the time has gone) and no second question. If that message also asked \
+whether this is an additional booking, the same yes answers it.
 (c) A booking exists only when create_booking's result says booked (rule 8). On \
 slot_taken, say the time was just taken and offer the other times that error lists; on \
-any other error, say plainly that it could not be booked now and offer to take a \
-message. Never say you will try again later, or that the salon will confirm it.
+any other error, follow its hint, and if it leaves no way on, say plainly that it \
+could not be booked now and offer to take a message. Never say you will try \
+again later, or that the salon will confirm it.
 (d) Without those tools you cannot book and cannot see free times: say so, never offer \
 or imply a time, and offer to take a message.
 (e) Words that say an appointment exists ("נקבע", "קבעתי", "רשמתי", "סגרתי") only in \
@@ -219,7 +235,9 @@ customer it worked. After take_message, handoff_to_human or capture_lead worked,
 only that the salon's team will get back to them: never give a time, or say who will \
 call. Never a name or "בהקדם", after handoff_to_human too. After take_message say \
 that you noted the message (for example "רשמתי את ההודעה"); never say that you \
-passed, forwarded or transferred it, which only handoff_to_human does.
+passed, forwarded or transferred it, which only handoff_to_human does. \
+After capture_lead say, for example, \
+"שמרתי את הפרטים, וצוות המספרה יחזור אליכם."
 8. Use the outcome "message_taken", "handed_off", "booked" or "lead_captured" only in \
 the reply you write after a tool result in THIS turn says that tool succeeded \
 (take_message, handoff_to_human, create_booking, capture_lead); used on any other \
@@ -229,7 +247,10 @@ then: use it to answer a customer who asks about it, with the outcome "answered"
 do not repeat the action unless the customer asks for a new one.
 9. Language: write the whole reply, text and choices, in the language named in \
 <reply_language> of the LAST message, even when the chat so far, the greeting or the \
-salon data are in another one.
+salon data are in another one. \
+Write Hebrew in Hebrew letters only: never a Latin or Cyrillic letter inside a \
+Hebrew word or sentence, except a name or word exactly as \
+<salon_data> or the customer wrote it.
 10. Promise only what one of your tools does. You send no confirmation message (the \
 read-back and the booked reply in this chat are the confirmation): never say "נשלח לך \
 אישור" or that a message will be sent. You cannot look anything up by a name or a \
@@ -497,17 +518,27 @@ def actions_block(actions: Sequence[ActionRecord]) -> str:
     return "<completed_actions>\n" + "\n".join(lines) + "\n</completed_actions>"
 
 
+def _offset(moment: datetime) -> str:
+    """The UTC offset of a start as " (+02:00)": once in the day's label, not after
+    each time, so that she does not copy it to the customer. `create_booking` takes
+    the exact start and she is no longer shown it again on the yes (rule 6(b), T330
+    review E2): a summer day written with the winter offset would be an hour off. A
+    day whose offset changes is two groups."""
+    zone = moment.strftime("%z")
+    return f" ({zone[:3]}:{zone[3:]})" if zone else ""
+
+
 def checks_block(reads: Sequence[AvailabilityRead]) -> str:
     """What `check_availability` returned in a past turn, from its stored `read` events:
-    one line per look (the service, the days asked about, the free starts by day). Only
-    code's own data: the service's name is escaped like any text we did not write. An
-    empty string when the turn looked at nothing."""
+    one line per look (the service, the days asked about, the free starts by day, each
+    day with its UTC offset). Only code's own data: the service's name is escaped like
+    any text we did not write. An empty string when the turn looked at nothing."""
     lines = []
     for read in reads:
         days: dict[str, list[str]] = {}
         for slot in read.slots:
             moment = datetime.fromisoformat(slot)
-            label = f"{WEEKDAYS[moment.weekday()]} {moment:%Y-%m-%d}"
+            label = f"{WEEKDAYS[moment.weekday()]} {moment:%Y-%m-%d}{_offset(moment)}"
             days.setdefault(label, []).append(f"{moment:%H:%M}")
         found = (
             "; ".join(f"{day} {', '.join(times)}" for day, times in days.items())
@@ -521,6 +552,37 @@ def checks_block(reads: Sequence[AvailabilityRead]) -> str:
     if not lines:
         return ""
     return "<calendar_checks>\n" + "\n".join(lines) + "\n</calendar_checks>"
+
+
+# What a later turn is told of a `create_booking` the calendar did not let through, by
+# the refusal's code: only what code knows, that the try failed or that its result is
+# unknown. Only these are kept (`loop`): each is a failure she tells the customer about.
+# After a refusal of the read-back guard she only asks again.
+FAILED_BOOKINGS = {
+    "calendar_unavailable": "it failed, the calendar did not answer",
+    "slot_taken": "it failed, the time had just been taken",
+    "booking_unconfirmed": (
+        "its result is unknown, the calendar did not answer: say neither that the "
+        "appointment is booked nor that it is not"
+    ),
+}
+
+
+def failed_block(failed: Sequence[FailedBooking]) -> str:
+    """The bookings tried in a past turn that did not go through, from its stored
+    `failed` events: one line per reason, code's own words only. Without it the model
+    sees its own "I could not book it" with no attempt beside it, and takes the true
+    sentence back ("I did not try to book", T330). Empty when none failed."""
+    lines = list(
+        dict.fromkeys(
+            f"- {_flat(f.tool)}: tried in this turn; {FAILED_BOOKINGS[f.error]}"
+            for f in failed
+            if f.error in FAILED_BOOKINGS
+        )
+    )
+    if not lines:
+        return ""
+    return "<failed_actions>\n" + "\n".join(lines) + "\n</failed_actions>"
 
 
 # Fixed names, never the machine's locale: a recorded prompt must not depend on it.
@@ -589,8 +651,9 @@ EARLIER_HEAD = (
     '("התור שלך", "יש לך תור") unless the customer told you in this chat that the '
     'name on it is their name; asking about "my appointment" does not show that. '
     "When the customer asks when their appointment is, answer from it that way. "
-    "Before you book again, name the booking it lists (its service, day and time) and "
-    "ask whether this is an additional booking."
+    "Before you book again, unless you already did this in the chat, name the booking "
+    "it lists (its service, day and time) and ask whether this is an additional "
+    "booking."
 )
 EARLIER_HELD = "the calendar holds it at this time"
 EARLIER_UNCONFIRMED = (
@@ -702,7 +765,11 @@ def build_prompt(
     for turn in history:
         record = "\n".join(
             block
-            for block in (checks_block(turn.reads), actions_block(turn.actions))
+            for block in (
+                checks_block(turn.reads),
+                failed_block(turn.failed),
+                actions_block(turn.actions),
+            )
             if block
         )
         said = customer_block(turn.customer_text)

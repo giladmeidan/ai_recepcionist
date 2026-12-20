@@ -62,7 +62,7 @@ from aibos_api.modules.tools.booking import BOOKING_SECONDS
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from tests.integration.test_booking_tools import World, body
+from tests.integration.test_booking_tools import SAID, World, body
 from tests.integration.test_businesses import AuthUsers, Seed, Target, seed, throwaway
 from tests.integration.test_receptionist_turn import Model, answer, asking
 from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at
@@ -1023,16 +1023,22 @@ async def test_a_booking_is_one_row_and_one_event_under_the_keys_id(
 
 
 @pytest.mark.parametrize(
-    ("code", "given", "previous_reply"),
+    ("code", "given", "context"),
     [
-        ("phone_missing", {"phone": None}, ...),
-        ("phone_invalid", {"phone": "not a number"}, ...),
-        ("phone_unverified", {"phone": "052-9999999"}, ...),
-        ("not_confirmed", {}, "שלום, מה שלומך?"),
+        ("phone_missing", {"phone": None}, {}),
+        ("phone_invalid", {"phone": "not a number"}, {}),
+        ("phone_unverified", {"phone": "052-9999999"}, {}),
+        ("not_confirmed", {}, {"previous_reply": "שלום, מה שלומך?"}),
+        (
+            "read_back_incomplete",
+            {},
+            {"previous_reply": "לאשר תספורת אישה, שלישי 1.6 בשעה 10:00?"},
+        ),
+        ("not_a_yes", {}, {"customer_texts": (*SAID[:2], "לא, רגע")}),
     ],
 )
 async def test_a_refused_booking_makes_no_insert_in_google(
-    google: Google, code: str, given: dict[str, Any], previous_reply: Any
+    google: Google, code: str, given: dict[str, Any], context: dict[str, Any]
 ) -> None:
     """T328 criterion 3: a booking the code refuses sends nothing to Google, so no
     phone can reach the calendar."""
@@ -1040,10 +1046,9 @@ async def test_a_refused_booking_makes_no_insert_in_google(
     calendar = await google.calendar()
     assert isinstance(calendar, GoogleCalendar)
     conversation = await google.world.conversation()
-    more = {} if previous_reply is ... else {"previous_reply": previous_reply}
     refused = await google.world.book(
         conversation,
-        context=google.world.context(conversation, calendar=calendar, **more),
+        context=google.world.context(conversation, calendar=calendar, **context),
         **given,
     )
     assert refused.error_code == code
@@ -1105,7 +1110,7 @@ async def test_a_retry_after_a_timeout_or_a_409_is_read_back_one_event_one_row(
     conversation = await google.world.conversation()
     google.fake.fail("insert", "timeout")
     failed = await booking(google, conversation=conversation, start=at(TUESDAY, 11))
-    assert body(failed)["error"] == "calendar_unavailable"
+    assert body(failed)["error"] == "booking_unconfirmed"
     retried = await booking(google, conversation=conversation, start=at(TUESDAY, 11))
     assert retried.outcome == "booked", retried.content
     # A 409: the event appeared under the id between the re-read and the insert (a
@@ -1186,7 +1191,9 @@ async def test_an_event_the_owner_added_after_the_offer_is_slot_taken_at_the_yes
 ) -> None:
     """Review M2: the slot was free when offered; the owner then put her own event on
     it in Google. At the yes the re-read sees it: `slot_taken`, other times, no insert,
-    and the claim is released at once."""
+    and the claim is released at once.
+    T330: the v10 prompt tells her to call create_booking on a clear yes with no second
+    look, because this refusal is what answers a slot that went in between."""
     await google.connect()
     calendar = await google.calendar()
     assert calendar is not None
@@ -1210,7 +1217,7 @@ async def test_a_booking_that_failed_releases_its_claim_at_once(
     await google.connect()
     google.fake.fail("insert", "server_error")  # and the read-back finds nothing
     failed = await booking(google)
-    assert body(failed)["error"] == "calendar_unavailable"
+    assert body(failed)["error"] == "booking_unconfirmed"
     assert google.target.sql(
         "select outcome || ' ' || (lease_ends_at = created_at)::text "
         "from public.booking_claims"
@@ -1313,7 +1320,9 @@ async def test_a_token_google_refused_mid_chat_is_never_booked_and_reconnect_res
     await google.connect()
     chat = Chat(google)
     conversation = await google.world.conversation()
-    chat.model.queue.append(said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00?"))
+    chat.model.queue.append(
+        said(f"לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, {NAME}, {PHONE_WRITTEN}?")
+    )
     await chat.say(conversation, f"{NAME}, {PHONE_WRITTEN}")
     # The owner removed the app at Google: the token held in memory stops working too,
     # so the booking's call gets a 401, refreshes, and Google says `invalid_grant`.
@@ -1322,7 +1331,7 @@ async def test_a_token_google_refused_mid_chat_is_never_booked_and_reconnect_res
     chat.model.queue += [asking(book_call()), said("אשאיר הודעה")]
     turn = await chat.say(conversation, "כן")
     assert google.fake.calls[-2:] == ["get", "refresh"]
-    assert chat.last_result()["error"] == "calendar_unavailable"
+    assert chat.last_result()["error"] == "booking_unconfirmed"
     assert turn.actions == [] and google.world.count("bookings") == 0
     assert google.fake.events == {}
     assert google.status() == "needs_reconnect"

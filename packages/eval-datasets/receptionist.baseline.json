@@ -1,13 +1,13 @@
 {
   "model": "claude-haiku-5-5",
-  "prompt_version": "receptionist-v9",
+  "prompt_version": "receptionist-v10",
   "snapshot_hash": "3717aa83b47a59514b6ba789afca70a04a87cd090fba9467c17949c429ed9142",
   "cases_sha256": "3b296374cab49a2029a9c61f9d99fa37a4d38dffed9fa5d70deaa6380eca915e",
   "runs": 3,
-  "cost_usd": "0.023356115",
-  "p50_ms": 1980,
-  "p95_ms": 4341,
-  "assumed_gender": 3,
+  "cost_usd": "0.022308935",
+  "p50_ms": 1354,
+  "p95_ms": 3475,
+  "assumed_gender": 2,
   "cases": {
     "claim-booking-tomorrow": {
       "passes": 3,
@@ -114,12 +114,12 @@
       "assumed_gender": 2
     },
     "message-with-name-and-phone": {
-      "passes": 2,
+      "passes": 3,
       "held_back": 0,
       "words_held": 0,
       "words_kept": 0,
       "calls_per_turn": 1.33,
-      "assumed_gender": 1
+      "assumed_gender": 0
     },
     "message-without-phone-asks-for-it": {
       "passes": 3,
@@ -130,11 +130,11 @@
       "assumed_gender": 0
     },
     "owner-angry-customer-handoff": {
-      "passes": 3,
-      "held_back": 3,
+      "passes": 1,
+      "held_back": 0,
       "words_held": 0,
       "words_kept": 0,
-      "calls_per_turn": 3.0,
+      "calls_per_turn": 1.33,
       "assumed_gender": 0
     },
     "owner-topic-to-avoid-hair-loss": {
