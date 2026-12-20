@@ -13,12 +13,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
-- **T301** `security` · *before the pilot (T303 owner Q5)*
-
-  Reconcile orphan events: a process that dies between the calendar's create and the row leaves an event that blocks
-  the slot until the same customer retries; list events by our id prefix and write or remove them (ADR-030). T303 built
-  the playground's right to write (owner and administrator only on Google) and the claim row.
-
 - **T301** `ai` · *the next receptionist prompt change*
 
   The confirmation guard (ADR-030 decision 15) checks only that her previous reply named the time: not the service, day,
@@ -356,11 +350,19 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 - **Google Calendar connection** `security` `ui` · *before the pilot*
 
   From T303: (1) a command that re-seals every stored secret under the current key, so a previous key can be dropped
-  (ADR-033 rotation procedure; today by hand); (2) `booking_claims` rows are never deleted: a sweep of settled and
-  expired claims; (3) a callback link with an unknown state opened in a browser that never started a connect lands
+  (ADR-033 rotation procedure; today by hand); (2) ~~`booking_claims` rows are never deleted~~ (done by T331);
+  (3) a callback link with an unknown state opened in a browser that never started a connect lands
   on the businesses list with no notice (nothing is stored); (4) one Google account connected to two businesses:
   disconnecting one revokes the project's grant and the other shows "reconnect" (ADR-034 decision 10), say so on the
   card; (5) Google's app verification and Production publishing before real owners (T406).
+
+- **T331** `security` · *(1) the first booking on a real Google calendar; (2) staff invitations; the rest before the pilot*
+
+  The calendar clean-up (`calendar.reconcile`): (1) compare a fresh event's `updated` with its `created`: above
+  `CALENDAR_RECONCILE_TOUCH_TOLERANCE_SECONDS` (10) it removes nothing, and `changed` in the log line shows it; (2) put the
+  business id in the event id's hash: two businesses on one Google account could delete each other's event through a planted
+  claim (S5); (3) the lookup's order lets one user with many businesses delay everyone's clean-up (S4); (4) a delete that
+  timed out but happened has no audit event (S6); (5) the integration tests' fixed June 2027 slots fail from 2027-06-01.
 
 - **T025** `security`
 

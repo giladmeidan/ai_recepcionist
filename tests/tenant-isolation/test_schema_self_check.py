@@ -667,6 +667,10 @@ DUE_SIG = "private.billing_due_businesses(integer)"
 # T457 (ADR-041): the collection's lookup, the same shape. Expected where
 # `job["payments"]`.
 COLLECT_SIG = "private.billing_collect_due(integer)"
+# T331 (ADR-030 note, ADR-034 decision 12): the claims sweep's lookup of the businesses
+# with claims to reconcile or sweep, executable by the worker's login only. Expected
+# where `job["claims_sweep"]` (the migration is applied); allowed nowhere else.
+CLAIMS_DUE_SIG = "private.calendar_claims_due(integer, integer, integer)"
 TOLERATED_SCHEMA = re.compile(r"^aibos_jobs_test_[0-9a-f]{32}$")
 SETTING_ROLES = ("aibos_api", "aibos_worker", "aibos_queue", "aibos_job")
 JOB_ROLE = "aibos_job"
@@ -723,7 +727,8 @@ JOB_GRANTS_T315: dict[str, tuple[str, ...]] = {
 # T303 (owner, 2026-12-11, question 4; ADR-034 decision 9): the worker books in Google.
 # It reads the connection and its sealed token, and (in `JOB_COLUMN_GRANTS`) marks the
 # connection, takes a booking claim and settles it. Nothing on the connect
-# attempts, no DELETE anywhere. Required only where `job["integrations"]`.
+# attempts; T331 later adds DELETE on the claims alone (below). Required only where
+# `job["integrations"]`.
 JOB_GRANTS_T303: dict[str, tuple[str, ...]] = {
     "public.integrations": ("SELECT",),
     "public.integration_credentials": ("SELECT",),
@@ -783,6 +788,13 @@ JOB_GRANTS_T318: dict[str, tuple[str, ...]] = {
 JOB_GRANTS_T321: dict[str, tuple[str, ...]] = {
     "public.contact_blocks": ("SELECT",),
 }
+# T331: the sweep deletes the claims that are settled with a booking, old, or its own
+# leftover (and the reconciler's own after a refused look), as the job, in the
+# business's scope, by the policy `booking_claims_delete_job`. Required only where
+# `job["claims_sweep"]`.
+JOB_GRANTS_T331: dict[str, tuple[str, ...]] = {
+    "public.booking_claims": ("DELETE",),
+}
 _JOB_GRANT_SETS = (
     JOB_GRANTS_T206,
     JOB_GRANTS_T315,
@@ -794,6 +806,7 @@ _JOB_GRANT_SETS = (
     JOB_GRANTS_T309,
     JOB_GRANTS_T318,
     JOB_GRANTS_T321,
+    JOB_GRANTS_T331,
 )
 JOB_GRANTS: dict[str, tuple[str, ...]] = {
     table: tuple(
@@ -1266,6 +1279,8 @@ select jsonb_build_object(
     'inbox', to_regclass('public.staff_replies') is not null,
     'channel_token', to_regclass('public.channel_credentials') is not null,
     'blocks', to_regclass('public.contact_blocks') is not null,
+    'claims_sweep', to_regprocedure(
+      'private.calendar_claims_due(integer, integer, integer)') is not null,
     'websites', exists (
       select from pg_attribute where attrelid = to_regclass('public.knowledge_sources')
         and attname = 'address' and not attisdropped)
@@ -1496,6 +1511,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "inbox": False,
         "channel_token": False,
         "blocks": False,
+        "claims_sweep": False,
         "worker": False,
     }
 
@@ -1545,6 +1561,8 @@ def wanted_definers(job: Mapping[str, Any]) -> dict[str, str | tuple[str, ...]]:
         wanted[DUE_SIG] = "aibos_worker" if worker else "aibos_api"
     if job.get("payments"):
         wanted[COLLECT_SIG] = "aibos_worker" if worker else "aibos_api"
+    if job.get("claims_sweep"):
+        wanted[CLAIMS_DUE_SIG] = "aibos_worker"  # born after T043: the worker's only
     if worker:
         wanted[TOKEN_SIG] = "job"
     return wanted
@@ -1936,6 +1954,7 @@ def tenant_findings(
                     else ()
                 )
                 | set(JOB_GRANTS_T321.get(name, ()) if job.get("blocks") else ())
+                | set(JOB_GRANTS_T331.get(name, ()) if job.get("claims_sweep") else ())
             )
             if privilege not in held
         ]
@@ -2541,6 +2560,8 @@ def test_public_and_private_hold_no_other_function(
         expected.add(DUE_SIG)
     if facts["job"].get("payments"):
         expected.add(COLLECT_SIG)
+    if facts["job"].get("claims_sweep"):
+        expected.add(CLAIMS_DUE_SIG)
     if facts["job"].get("worker"):
         expected.add(TOKEN_SIG)  # T043: the job role's sealed-token read
     assert {sig for s, sig in found if s == "private"} == expected
@@ -3288,6 +3309,20 @@ JOB_PLANTS: dict[str, tuple[str, str | tuple[str, ...]]] = {
             "text, text) to {api};"
         ),
         "private.channel_connection_for_webhook(text, text): ACL is",
+    ),
+    "worker login lost the claims sweep's lookup": (
+        (
+            "revoke execute on function private.calendar_claims_due(integer, integer, "
+            "integer) from {worker};"
+        ),
+        "private.calendar_claims_due(integer, integer, integer): ACL is",
+    ),
+    "API login gained the claims sweep's lookup": (
+        (
+            "grant execute on function private.calendar_claims_due(integer, integer, "
+            "integer) to {api};"
+        ),
+        "private.calendar_claims_due(integer, integer, integer): ACL is",
     ),
     "worker login lost the collection's lookup": (
         (

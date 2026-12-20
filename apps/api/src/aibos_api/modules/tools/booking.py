@@ -131,6 +131,7 @@ __all__ = [
     "CALENDAR_TOOLS",
     "CHECK_AVAILABILITY",
     "CREATE_BOOKING",
+    "CREATE_BOOKING_KEY_PREFIX",
     "HORIZON_DAYS",
     "MAX_ALTERNATIVES",
     "MAX_SLOTS",
@@ -163,6 +164,9 @@ MAX_BOOKINGS_PER_TURN = 1
 # Also the lease of a booking claim (`booking_claims.lease_ends_at`'s default and bound,
 # pinned together by a test).
 BOOKING_SECONDS = 60.0
+# What every booking key starts with. The calendar reconciler (`claims.py`, T331)
+# touches only claims whose key starts with it: any other shape is not a booking's.
+CREATE_BOOKING_KEY_PREFIX = "create_booking:"
 # The SQLSTATE of an exclusion constraint's refusal (`booking_claims_no_overlap`).
 _EXCLUSION_VIOLATION = "23P01"
 # One calendar call. Beyond it the call counts as a timeout: its result is unknown.
@@ -327,7 +331,7 @@ def _plan(
     start = given.start.astimezone(datetime.UTC)
     # By code, from what makes the booking this one: never from the model's words.
     wanted = f"{context.conversation_id}|{service.id}|{start.isoformat()}"
-    key = "create_booking:" + hashlib.sha256(wanted.encode("utf-8")).hexdigest()
+    key = CREATE_BOOKING_KEY_PREFIX + hashlib.sha256(wanted.encode("utf-8")).hexdigest()
     # Code decides that the customer agreed to this booking (ADR-030 decision 15): her
     # previous reply read all of it back and the customer's message is a yes. Its
     # refusal is HELD on the plan, not raised: `execute_calendar_tool` first looks for a

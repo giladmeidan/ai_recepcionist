@@ -322,6 +322,7 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "knowledge_source.queued_again",
         "knowledge_source.read",
         "knowledge_source.failed",
+        "calendar_event.removed",
         "channel.message_skipped",
         "channel.connected",
         "channel.disconnected",
@@ -375,6 +376,7 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "staff_reply",
         "conversation",
         "contact_block",
+        "booking_claim",
     }
 
 

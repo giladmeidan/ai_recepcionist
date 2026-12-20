@@ -6,10 +6,13 @@ the window are `apps/api/tests/test_whatsapp_sim.py`."""
 import logging
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from aibos_api.core.settings import Settings, load_settings
 from aibos_api.modules.channels import SimulatorMessaging
+from aibos_api.modules.integrations.calendars import same_calendar_for_all
 from aibos_workers import worker
 from pydantic import SecretStr
 
@@ -63,8 +66,10 @@ def test_the_worker_starts_with_the_simulators_adapter_only_when_the_flag_is_on(
     async def nothing(*args: object, **kwargs: object) -> None:
         return None
 
-    def keep(_settings: Settings, *, messaging: object = None) -> None:
+    def keep(_settings: Settings, *, messaging: object = None) -> Any:
         seen.append(messaging)
+        # What `configure` returns, as far as the worker reads it (T331: the calendars).
+        return SimpleNamespace(calendars=same_calendar_for_all(None))
 
     monkeypatch.setattr(worker, "load_settings", lambda: settings)
     monkeypatch.setattr(worker, "_serve", nothing)

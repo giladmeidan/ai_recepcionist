@@ -1,0 +1,42 @@
+== 1 orphan removed
+    HTTP GET /calendars/primary/events/87ntu6aubq14a1?timeZone=Asia%2FJerusalem If-Match=None -> 200
+    HTTP DELETE /calendars/primary/events/87ntu6aubq14a1?sendUpdates=none If-Match="1" -> 204
+    result: removed=1 changed=0 skipped_past=0 late=0 stopped=None
+    event cancelled in Google: True; claims left: []; audits: 1
+== 2a renamed (summary edited, same times)
+    HTTP GET /calendars/primary/events/87ntu6aubq14a1?timeZone=Asia%2FJerusalem If-Match=None -> 200
+    result: removed=0 changed=1 skipped_past=0 late=0 stopped=None
+    event cancelled in Google: False; claims left: []; audits: 0
+== 2b weekly (recurrence added)
+    HTTP GET /calendars/primary/events/87ntu6aubq14a1?timeZone=Asia%2FJerusalem If-Match=None -> 200
+    result: removed=0 changed=1 skipped_past=0 late=0 stopped=None
+    event cancelled in Google: False; claims left: []; audits: 0
+== 2c all-day
+    HTTP GET /calendars/primary/events/87ntu6aubq14a1?timeZone=Asia%2FJerusalem If-Match=None -> 200
+    result: removed=0 changed=1 skipped_past=0 late=0 stopped=None
+    event cancelled in Google: False; claims left: []; audits: 0
+== 2d moved (start/end differ)
+    HTTP GET /calendars/primary/events/87ntu6aubq14a1?timeZone=Asia%2FJerusalem If-Match=None -> 200
+    result: removed=0 changed=1 skipped_past=0 late=0 stopped=None
+    event cancelled in Google: False; claims left: []; audits: 0
+== 2e past slot (ended yesterday)
+    (no HTTP request)
+    result: removed=0 changed=0 skipped_past=0 late=0 stopped=None
+    event cancelled in Google: False; claims left: ['create_booking:000..']; audits: 0
+== 3 owner edits between our read and our delete -> 412
+    HTTP GET /calendars/primary/events/87ntu6aubq14a1?timeZone=Asia%2FJerusalem If-Match=None -> 200
+    HTTP DELETE /calendars/primary/events/87ntu6aubq14a1?sendUpdates=none If-Match="1" -> 412
+    result: removed=0 changed=1 skipped_past=0 late=0 stopped=None
+    event cancelled in Google: False; claims left: []; audits: 0
+== 4 delete times out (applied by Google but answer lost)
+    HTTP GET /calendars/primary/events/87ntu6aubq14a1?timeZone=Asia%2FJerusalem If-Match=None -> 200
+    HTTP DELETE /calendars/primary/events/87ntu6aubq14a1?sendUpdates=none If-Match="1" -> (no answer: timeout)
+    result: removed=0 changed=0 skipped_past=0 late=0 stopped=timeout
+    event cancelled in Google: True; claims left: ['create_booking:000..', 'reconcile:create_b..']; audits: 0
+== 5 second look stalls 60 s (past the lease margin)
+    HTTP GET /calendars/primary/events/87ntu6aubq14a1?timeZone=Asia%2FJerusalem If-Match=None -> 200
+    result: removed=0 changed=0 skipped_past=0 late=1 stopped=None
+    event cancelled in Google: False; claims left: ['create_booking:000..']; audits: 0
+== 6 demo calendar: calendar calls=[] unreached=1 claims kept=1
+== 6 simulated google-shaped calendar: calendar calls=[] unreached=1 claims kept=1
+ALL ASSERTIONS HELD

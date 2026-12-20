@@ -38,6 +38,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
@@ -61,6 +62,7 @@ from aibos_api.modules.billing.charges import collect_due_businesses
 from aibos_api.modules.billing.demo_payments import DemoPayments
 from aibos_api.modules.billing.statements import due_businesses
 from aibos_api.modules.channels import simulator_messaging
+from aibos_api.modules.tools import calendar_due_businesses
 from pydantic import ValidationError
 
 from aibos_workers.billing import (
@@ -77,6 +79,14 @@ from aibos_workers.billing import (
     handle_billing_collect,
     payments_configured,
 )
+from aibos_workers.calendar_reconcile import (
+    CALENDAR_RECONCILE,
+    CALENDAR_RECONCILE_LOCK,
+    ReconcilePayload,
+    handle_calendar_reconcile,
+)
+from aibos_workers.calendar_reconcile import configure as configure_reconcile
+from aibos_workers.calendar_reconcile import enqueue_due as enqueue_reconciles
 from aibos_workers.extract import EXTRACT, configure_llm, handle_extract
 from aibos_workers.sample import PING, PingPayload, handle_ping
 from aibos_workers.simulation import (
@@ -115,6 +125,7 @@ HANDLERS: tuple[Binding[Any], ...] = (
     Binding(SIMULATION_SCENARIO, handle_simulation_scenario),
     Binding(BILLING_CLOSE, handle_billing_close),
     Binding(BILLING_COLLECT, handle_billing_collect),
+    Binding(CALENDAR_RECONCILE, handle_calendar_reconcile),  # T331
 )
 DEFINITIONS: tuple[JobDefinition[Any], ...] = tuple(b.definition for b in HANDLERS)
 
@@ -259,20 +270,58 @@ async def billing_ticks(
         await collect_tick(session_factory, queue, scope)
 
 
+async def calendar_reconcile_tick(
+    session_factory: db.SessionFactory,
+    queue: ProcrastinateJobQueue,
+    scope: BusinessScope,
+    *,
+    grace: timedelta,
+    keep_age: timedelta,
+    limit: int,
+) -> TickResult:
+    """One tick of the calendar reconciler (T331). The lookup
+    (`private.calendar_claims_due`) runs on the worker's login, in a transaction of its
+    own, and returns business ids only; each run is then queued in that business's own
+    job-principal transaction, once while one waits (the queueing lock, which the queue
+    scopes by business, so one business's waiting job never stops another's)."""
+
+    async def due() -> Sequence[UUID]:
+        async with db.session_scope(session_factory) as session:
+            return await calendar_due_businesses(
+                session, grace=grace, keep_age=keep_age, limit=limit
+            )
+
+    async def enqueue_one(business_id: UUID) -> bool:
+        async with scope(business_id) as session:
+            job = await queue.enqueue_once(
+                session,
+                CALENDAR_RECONCILE,
+                business_id=business_id,
+                payload=ReconcilePayload(),
+                queueing_lock=CALENDAR_RECONCILE_LOCK,
+            )
+        return job is not None
+
+    return await enqueue_reconciles(due, enqueue_one)
+
+
 async def tick_forever(
     tick: Callable[[], Awaitable[object]],
     interval: float,
     stop: asyncio.Event | None = None,
+    *,
+    what: str = "billing",
 ) -> None:
     """`tick` now and then every `interval` seconds, until cancelled or until `stop` is
-    set. A tick that raises (`billing_tick` does not) is one log line, never the end of
-    the loop. The process stops it with `stop`, not by cancelling: a query cut off in
-    flight makes the driver log a warning, and a shutdown ends with its own line."""
+    set. A tick that raises (`billing_tick` does not) is one log line, named by `what`,
+    never the end of the loop. The process stops it with `stop`, not by cancelling: a
+    query cut off in flight makes the driver log a warning, and a shutdown ends with its
+    own line."""
     while stop is None or not stop.is_set():
         try:
             await tick()
         except Exception as error:  # noqa: BLE001 - only the class goes in the log
-            logger.warning(f"the billing tick failed ({type(error).__name__})")
+            logger.warning(f"the {what} tick failed ({type(error).__name__})")
         if stop is None:
             await asyncio.sleep(interval)
             continue
@@ -335,6 +384,7 @@ def run_process(
     handlers: Sequence[Binding[Any]] = HANDLERS,
     sweep_interval: float = STALLED_SWEEP_SECONDS,
     billing_interval: float | None = None,
+    reconcile_interval: float | None = None,
 ) -> int:
     """Settings, logging, the run and the error mapping; returns the exit code.
 
@@ -376,8 +426,12 @@ def run_process(
         # T315: the WhatsApp turn's cap, quiet gap, calendars and adapter. The
         # simulator's only with `WHATSAPP_SIM=1` (the settings allow that on a local
         # stack only); Meta's is T318.
-        configure(settings, messaging=simulator_messaging(settings))
+        whatsapp = configure(settings, messaging=simulator_messaging(settings))
         configure_simulation(settings)  # T306: the day's cap of a run's cost
+        # T331: the calendar reconciler's policy (bounded settings) and the same
+        # calendars a WhatsApp turn reaches (a connected Google calendar, opened under
+        # the job principal).
+        configure_reconcile(settings, whatsapp.calendars)
         # T457: the payment gateway. Only the local demo's exists before a real adapter
         # (a later task); with none, nothing is charged and the collection tick is off.
         configure_payments(
@@ -395,6 +449,7 @@ def run_process(
                 handlers=handlers,
                 sweep_interval=sweep_interval,
                 billing_interval=billing_interval,
+                reconcile_interval=reconcile_interval,
             )
         )
     except KeyboardInterrupt:
@@ -436,6 +491,7 @@ async def _serve(
     handlers: Sequence[Binding[Any]] = HANDLERS,
     sweep_interval: float = STALLED_SWEEP_SECONDS,
     billing_interval: float | None = None,
+    reconcile_interval: float | None = None,
 ) -> None:
     """The run step: check, open, optionally enqueue the sample, run, close.
 
@@ -456,6 +512,7 @@ async def _serve(
             handlers=handlers,
             sweep_interval=sweep_interval,
             billing_interval=billing_interval,
+            reconcile_interval=reconcile_interval,
         )
     except Exception:
         task = asyncio.current_task()
@@ -475,6 +532,7 @@ async def _run(
     handlers: Sequence[Binding[Any]],
     sweep_interval: float,
     billing_interval: float | None = None,
+    reconcile_interval: float | None = None,
 ) -> None:
     definitions = tuple(binding.definition for binding in handlers)
     queue = ProcrastinateJobQueue(
@@ -490,6 +548,7 @@ async def _run(
     async with open_business_scope(settings, job_role=job_role) as scope:
         sweeper: asyncio.Future[None] | None = None
         biller: asyncio.Future[None] | None = None
+        reconciler: asyncio.Future[None] | None = None
         stop_ticking = asyncio.Event()
         try:
             if options.enqueue_sample:
@@ -507,8 +566,8 @@ async def _run(
             await sweep_stalled(queue)
             if not options.drain:
                 sweeper = asyncio.ensure_future(sweep_forever(queue, sweep_interval))
+                factory = db.create_session_factory(lookup_engine)
                 if any(b.definition == BILLING_CLOSE for b in handlers):
-                    factory = db.create_session_factory(lookup_engine)
                     biller = asyncio.ensure_future(
                         tick_forever(
                             lambda: billing_ticks(
@@ -524,6 +583,31 @@ async def _run(
                             if billing_interval is None
                             else billing_interval,
                             stop_ticking,
+                        )
+                    )
+                if any(b.definition == CALENDAR_RECONCILE for b in handlers):
+                    # T331: a serving worker only (a draining one is done when the queue
+                    # is). Its own loop beside billing's, so a slow lookup of one never
+                    # delays the other's.
+                    reconciler = asyncio.ensure_future(
+                        tick_forever(
+                            lambda: calendar_reconcile_tick(
+                                factory,
+                                queue,
+                                scope,
+                                grace=timedelta(
+                                    seconds=settings.calendar_reconcile_grace_seconds
+                                ),
+                                keep_age=timedelta(
+                                    days=settings.calendar_claims_keep_days
+                                ),
+                                limit=settings.calendar_reconcile_businesses_per_tick,
+                            ),
+                            settings.calendar_reconcile_tick_seconds
+                            if reconcile_interval is None
+                            else reconcile_interval,
+                            stop_ticking,
+                            what="calendar reconcile",
                         )
                     )
             started = {
@@ -549,6 +633,8 @@ async def _run(
             # after it (and its connection is closed only below).
             if biller is not None:
                 await stop_ticks(biller, stop_ticking)
+            if reconciler is not None:
+                await stop_ticks(reconciler, stop_ticking)
             logger.info("worker stopped")
         finally:
             if sweeper is not None:
@@ -556,5 +642,7 @@ async def _run(
                 await asyncio.gather(sweeper, return_exceptions=True)
             if biller is not None:
                 await stop_ticks(biller, stop_ticking)
+            if reconciler is not None:
+                await stop_ticks(reconciler, stop_ticking)
             await lookup_engine.dispose()
             await queue.close()

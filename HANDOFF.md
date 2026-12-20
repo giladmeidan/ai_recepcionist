@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-19 (T313 and T043 merged; the live demo is next).
+`docs/process/gotchas.md`. Last updated: 2026-12-20 (T043 and T331 merged; the live demo is next).
 
 ## Where we are
 
@@ -33,7 +33,8 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 - T459's review fixes (32b81682) sit unmerged on `task/T459-billing-page-redesign`, no PR: ask the owner whether that session still owns it.
 - **T043 (#179, ADR-044) moved the database logins:** the worker logs in as `aibos_worker` (`WORKER_DATABASE_URL`); `aibos_api` can no longer
   become the job or queue role. The local database has it, so in every checkout bring `main` in and run `make up` once before using the stack.
-- Building (owner's batch, 2026-12-18): T330 (she books only on a full read-back and a real yes), T331 (orphan Google events; next migration).
+- **T331 (#181):** the worker's `calendar.reconcile` (every 5 minutes) removes a Google event of ours with no booking. Needs its migration (local: applied).
+- Building (#180): T330, she books only on a full read-back and a real yes; its evals and recordings use the shared stack.
 - The local demo salon's draft holds T303's verifier edits (a test service, a removed FAQ, Friday to 14:00, men's haircut 85,
   detailed replies, upselling on; live is v23): undo them on "מוח עסקי" before `make demo-versions`.
 - Leave the owner's untracked files alone (`docs/product/knowledge_acquisition_notes.md`, `overview/`, two evidence folders).
@@ -41,20 +42,20 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 ## Next
 
 1. The owner's live demo (T313 criterion 14, guide `docs/runbooks/demo-phase-3.md`), then the verdict, the retro and the phase close
-   (criterion 15, `phase-demo`), then `plan-phase` 4. T330 and T331 merge one at a time.
+   (criterion 15, `phase-demo`), then `plan-phase` 4. T330 (#180) merges when its evals are in.
 2. Setup Agent v2: T236 (partial hours, checks 11–12, full track), then V5/V6 as the owner decides.
 3. Before the first real salon: T322 (WhatsApp cost), then T232 (a salon's own number, 360dialog: the owner's yes).
 4. Billing, only on the owner's word: `enforce` (its own row and yes), a real gateway (paid account: the owner's yes).
 
 ## Waiting on the owner (the board's table is the list)
 
-- The live demo (T313 14). Criteria: T326 6 and T328 10 (your phone) and the Hebrew drafts; T309 20; T323 12; T320 19; T051 9; T321 19.
+- The live demo (T313 14). Criteria: T326 6 and T328 10 (your phone) and the Hebrew drafts; T309 20; T323 12; T320 19; T051 9; T321 19; T331 14 (a real Google calendar).
 - T232's 360dialog fee and business question; GitGuardian false positives; the account page's raw time zone.
 - The WhatsApp token expires about 2027-02-09; the owner plans a no-expiry system-user token for later testing (runbook).
 
 ## Known issues (not blocking)
 
 - Flaky: `test_extraction.py::test_a_rolled_back_attempt_keeps_the_cost_of_the_calls_it_made`; `make up` port clash on a runner.
-- `test_evals.py::test_the_real_sets_all_run_on_the_shared_port...` fails on a laptop worktree without a model key (CI passes it).
+- The eval-tool tests fail in a worktree whose `.env` has no `APP_ENV=local` (one also wants a model key); CI passes them.
 - e2e `--repeat-each` fails every spec on its second round (one `E2E_RUN` tag per run; T318's verifier, V1).
 - T223: "בטלефון" (Cyrillic in Hebrew) seen once; a not-known turn showed a sources panel; `make demo-brain FRESH=1` empties the demo account.
