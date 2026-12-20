@@ -94,8 +94,8 @@ while a model works (a user transaction lasts about 4.5 s; a model call can last
     are built from stored texts and actions only.
 15. **Past actions are visible to the model as our own data.** A past turn's user message holds the customer's text, then
     `<completed_actions>` (tool, version, outcome; never a name, number or text), written by code from the stored `action`
-    events; a repeat is not listed. A booking the calendar did not let through (`calendar_unavailable`, `slot_taken`) is
-    there too, as `<failed_actions>` (T330): without it she took back a failure she had told the customer about. A turn is rendered from its own stored data only, so the system text, the tools and the
+    events; a repeat is not listed. A booking the calendar did not let through (`calendar_unavailable`, `slot_taken`,
+    `booking_unconfirmed`) is there too, as `<failed_actions>`, with what code knows (it failed, or its result is unknown; T330): without it she took back a failure she had told the customer about. A turn is rendered from its own stored data only, so the system text, the tools and the
     earlier messages are byte for byte the same in every later turn, and the cache holds. `max_tokens` is 4,000 per call,
     because thinking tokens count against it.
 

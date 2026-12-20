@@ -467,7 +467,8 @@ async def test_a_calendar_failure_is_never_a_booking_and_a_retry_completes_it(
     failed = await world.book(conversation)
     assert (failed.status, failed.error_code, failed.outcome) == (
         "refused",
-        "calendar_unavailable",
+        # Only the live look fails before anything could have been sent (T330).
+        "calendar_unavailable" if failing == "free_busy" else "booking_unconfirmed",
         None,
     )
     assert failed.action is None
@@ -504,7 +505,7 @@ async def test_a_timeout_and_a_failed_read_back_is_not_a_booking_a_retry_finds_i
 
     world.calendar.before_call = hook
     failed = await world.book(conversation)
-    assert failed.error_code == "calendar_unavailable"
+    assert failed.error_code == "booking_unconfirmed"
     assert (world.count("bookings"), len(world.calendar.events)) == (
         0,
         1,
@@ -529,7 +530,7 @@ async def test_a_calendar_that_hangs_is_a_timeout_not_a_booking(
 
     world.calendar.before_call = hook
     failed = await asyncio.wait_for(world.book(conversation), 5)
-    assert failed.error_code == "calendar_unavailable"
+    assert failed.error_code == "booking_unconfirmed"
     assert (world.count("bookings"), len(world.calendar.events)) == (0, 0)
 
 

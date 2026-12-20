@@ -60,6 +60,11 @@ TIME_RANGE = re.compile(
 SHE_RANGE = re.compile(
     rf"{_LETTER}שבין\s*({_T})\s*(?:[-–־]|ל-?|and|{_LETTER}(?:עד|until|till|to))\s*({_T})"
 )
+# The same with a ו: "פתוחה מ-09:00 ועד 13:00" (T330). As in `SHE_RANGE`, only when both
+# ends are the salon's own hours: "פנוי מ-10:15 ועד 11:45" is two offers.
+AND_UNTIL_RANGE = re.compile(
+    rf"(?:{_LETTER}(?:בין|מ-?)\s*)?({_T})\s*{_LETTER}ועד(?:\s+השעה)?\s*({_T})"
+)
 # A time the salon's own hours name, after a word that makes it a bound, not an offer:
 # "משעה 09:00", "עד השעה 13:00", "עד 19:00", "until 19:00", "בשעות שלפני 19:00",
 # "before 19:00", "we close at 13:00". It counts as stated hours only when the time IS
@@ -473,7 +478,8 @@ def split_times(
         ends = (_clock(*TIME.fullmatch(m.group(i)).groups()) for i in (1, 2))  # type: ignore[union-attr]
         return " " if all(end in bounds for end in ends) else m.group(0)
 
-    text = TIME_RANGE.sub(" ", SHE_RANGE.sub(own_stretch, text))
+    text = AND_UNTIL_RANGE.sub(own_stretch, SHE_RANGE.sub(own_stretch, text))
+    text = TIME_RANGE.sub(" ", text)
     stated_at = {
         m.start("t")
         for m in re.finditer(

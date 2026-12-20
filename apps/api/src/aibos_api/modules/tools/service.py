@@ -163,6 +163,14 @@ HINTS: Mapping[str, str] = {
         "is booked: say plainly that you could not book it now and offer to take a "
         "message."
     ),
+    # T330: the create was sent (or an earlier one may have been) and nothing confirmed
+    # it, so neither "booked" nor "not booked" is known to be true.
+    "booking_unconfirmed": (
+        "The calendar did not answer, so it is not known whether this appointment was "
+        "made. Do not say it is booked, and do not say that it is not booked or that "
+        "there is no appointment: say plainly that you could not confirm the booking "
+        "now, and offer to take a message so that the team checks it."
+    ),
     "booking_limit": (
         "No more bookings can be made in this chat now. Do not try again: tell the "
         "customer plainly and offer to take a message."

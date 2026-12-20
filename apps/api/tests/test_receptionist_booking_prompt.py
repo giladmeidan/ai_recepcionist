@@ -269,10 +269,13 @@ def test_a_booking_the_calendar_did_not_let_through_is_in_the_record_of_its_turn
         return content.split("</customer_message>\n")[1] if codes else content
 
     assert failing("calendar_unavailable", "calendar_unavailable") == (
-        "<failed_actions>\n- create_booking: tried in this turn, nothing was booked, "
-        "because the calendar did not answer\n</failed_actions>"
+        "<failed_actions>\n- create_booking: tried in this turn; it failed, the "
+        "calendar did not answer\n</failed_actions>"
     )
-    assert "because the time had just been taken" in failing("slot_taken")
+    assert "it failed, the time had just been taken" in failing("slot_taken")
+    # A result nobody knows is told as that: neither "booked" nor "not booked".
+    unknown = failing("booking_unconfirmed")
+    assert "its result is unknown" in unknown and "failed," not in unknown
     # The read-back guard's refusal is not kept, and a customer cannot write a record.
     assert "<failed_actions>" not in failing()
 

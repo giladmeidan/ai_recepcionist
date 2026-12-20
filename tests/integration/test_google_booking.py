@@ -1110,7 +1110,7 @@ async def test_a_retry_after_a_timeout_or_a_409_is_read_back_one_event_one_row(
     conversation = await google.world.conversation()
     google.fake.fail("insert", "timeout")
     failed = await booking(google, conversation=conversation, start=at(TUESDAY, 11))
-    assert body(failed)["error"] == "calendar_unavailable"
+    assert body(failed)["error"] == "booking_unconfirmed"
     retried = await booking(google, conversation=conversation, start=at(TUESDAY, 11))
     assert retried.outcome == "booked", retried.content
     # A 409: the event appeared under the id between the re-read and the insert (a
@@ -1217,7 +1217,7 @@ async def test_a_booking_that_failed_releases_its_claim_at_once(
     await google.connect()
     google.fake.fail("insert", "server_error")  # and the read-back finds nothing
     failed = await booking(google)
-    assert body(failed)["error"] == "calendar_unavailable"
+    assert body(failed)["error"] == "booking_unconfirmed"
     assert google.target.sql(
         "select outcome || ' ' || (lease_ends_at = created_at)::text "
         "from public.booking_claims"
@@ -1331,7 +1331,7 @@ async def test_a_token_google_refused_mid_chat_is_never_booked_and_reconnect_res
     chat.model.queue += [asking(book_call()), said("אשאיר הודעה")]
     turn = await chat.say(conversation, "כן")
     assert google.fake.calls[-2:] == ["get", "refresh"]
-    assert chat.last_result()["error"] == "calendar_unavailable"
+    assert chat.last_result()["error"] == "booking_unconfirmed"
     assert turn.actions == [] and google.world.count("bookings") == 0
     assert google.fake.events == {}
     assert google.status() == "needs_reconnect"

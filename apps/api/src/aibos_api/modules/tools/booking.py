@@ -22,12 +22,13 @@ booking). Nothing is reported to the model before C commits.
 WHAT THE CALENDAR CONFIRMED. A booking exists only after the calendar answered for its
 event: `create_event` returned it, or `get_event` read it back by the id made from the
 booking key. A timeout or an unknown answer is read back once; an event that is there is
-confirmed, and one that is not (or a read that fails too) is `calendar_unavailable`,
-never a success. The event id is made from the key, which is made by CODE from
-(conversation, service, start) and never from the model's text, so a retry asks for the
-same event: the first thing a call does is read it back, so a retry after a crash
-between B and C finds its own event and writes the row, and one call makes at most one
-event and one booking.
+confirmed, and one that is not (or a read that fails too) is `booking_unconfirmed`: its
+result is not known, so it is never a success and never told as "not booked" (T330).
+`calendar_unavailable` is a call that failed before anything was sent. The event id is
+made from the key, which is made by CODE from (conversation, service, start) and never
+from the model's text, so a retry asks for the same event: the first thing a call does
+is read it back, so a retry after a crash between B and C finds its own event and writes
+the row, and one call makes at most one event and one booking.
 
 NO DOUBLE BOOKING. Right before it creates, the call reads live free/busy and checks the
 start with `is_open_slot` (the same function that made the offer), so a time taken since
@@ -479,14 +480,15 @@ def _same_event(event: CalendarEvent, plan: _Plan) -> bool:
 
 async def _read_back(plan: _Plan) -> _Verdict:
     """Ask the calendar for the event by its id: the answer to a result that is not
-    known. An event that is there is the booking's own; anything else is no success."""
+    known. An event that is there is the booking's own; anything else is no success, and
+    still not known (a create that timed out may land later)."""
     try:
         found = await _call(plan.calendar.get_event(plan.event_id))
     except CalendarError:
-        return _Verdict(code="calendar_unavailable")
+        return _Verdict(code="booking_unconfirmed")
     if found is not None and _same_event(found, plan):
         return _Verdict(event=found)
-    return _Verdict(code="calendar_unavailable")
+    return _Verdict(code="booking_unconfirmed")
 
 
 async def _not_bookable(plan: _Plan) -> _Verdict:
@@ -521,15 +523,16 @@ async def _confirm(plan: _Plan, name: str) -> _Verdict:
     assert plan.start is not None and plan.end is not None
     calendar = plan.calendar
     # 1. A retry after a crash, or an event this call made before: it is already there.
+    # With no answer, an earlier try of this booking may have made it: not known.
     try:
         own = await _call(calendar.get_event(plan.event_id))
     except CalendarError:
-        return _Verdict(code="calendar_unavailable")
+        return _Verdict(code="booking_unconfirmed")
     if own is not None:
         return (
             _Verdict(event=own)
             if _same_event(own, plan)
-            else _Verdict(code="calendar_unavailable")
+            else _Verdict(code="booking_unconfirmed")
         )
     # 2. The live check: the start must still be a free slot (not the offer's memory).
     local_day = plan.start.astimezone(plan.zone).date()

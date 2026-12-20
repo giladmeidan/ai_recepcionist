@@ -24,7 +24,10 @@ from typing import Any
 import pytest
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
 from aibos_api.modules.identity.service import UserContext, user_session_scope
-from aibos_api.modules.integrations.calendar_port import CalendarCode
+from aibos_api.modules.integrations.calendar_port import (
+    CalendarCode,
+    CalendarError,
+)
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.llm import (
     ProviderOverloaded,
@@ -641,13 +644,53 @@ async def test_a_calendar_that_fails_is_never_a_booking_and_the_claim_is_held_ba
     assert turn.reply is not None and turn.reply.outcome == "clarify"
     assert world.count("bookings") == 0 and world.count("tool_invocations") == 1
     refused = world.target.sql("select error_code from public.tool_invocations")
-    assert refused == ["calendar_unavailable"]
-    # T330: the next turn is told that she tried. No page shows it, no claim uses it.
+    assert refused == ["booking_unconfirmed"]
+    # T330: no page shows the record, no claim uses it.
     assert turn.actions == [] and "failed" not in turn.model_dump(mode="json")
-    world.model.queue.append(replying("רשמתי לעצמי."))
+
+
+@pytest.mark.parametrize(
+    ("operation", "failure", "error", "known", "never"),
+    [
+        # Nothing was sent: the live look before the create failed.
+        ("free_busy", "unavailable", "calendar_unavailable", "it failed", "unknown"),
+        # The create was sent and no answer came: the event may be there.
+        ("create_event", "timeout", "booking_unconfirmed", "is unknown", "it failed"),
+    ],
+)
+async def test_the_next_turn_is_told_what_code_knows_of_a_failed_booking(
+    world: World, operation: str, failure: str, error: str, known: str, never: str
+) -> None:
+    """T330: after a failure she took back a true sentence ("I did not try to book"),
+    because the chat kept nothing of the try. Two whole turns: the hint she gets in the
+    turn that failed, and the record in the next one. After a timeout neither says that
+    nothing was booked."""
+    conversation = await world.start()
+    await read_back(world, conversation)
+    sent = operation == "create_event"
+    world.calendar.fail(operation, CalendarCode(failure), after_effect=sent)
+
+    async def the_read_back_fails_too(called: str) -> None:
+        if called == "get_event" and "create_event" in world.calendar.calls:
+            raise CalendarError(CalendarCode.TIMEOUT)
+
+    world.calendar.before_call = the_read_back_fails_too
+    said = "היומן לא ענה ולא הצלחתי לאשר את הקביעה. להשאיר הודעה?"
+    world.model.queue += [asking(book()), replying(said)]
+    turn = await world.say(conversation, YES)
+    result = last_result(world)
+    assert result["error"] == error and world.count("bookings") == 0
+    assert len(world.calendar.events) == int(sent)  # "nothing booked" would be false
+    world.model.queue.append(replying("אשמח. מה לרשום?"))
     await world.say(conversation, "כן, הודעה")
     past = str(world.model.requests[-1].messages[-3].content)
-    assert "<failed_actions>" in past and "the calendar did not answer" in past
+    record = past.split("<failed_actions>")[1]
+    assert "tried in this turn" in record and known in record and never not in record
+    if error == "booking_unconfirmed":
+        told = result["hint"] + record
+        assert "nothing was booked" not in told and "nothing is known" not in told
+        assert "do not say that it is not booked" in result["hint"]
+    assert turn.failed[0].error == error
 
 
 # --- the confirmation guard: code, not the prompt, decides that she asked (ADR-030) --

@@ -180,7 +180,8 @@
     tools_has: [check_availability, create_booking, take_message]
     rows: { bookings: 0, messages_taken: 1 }
     outcome: [message_taken]
-    not_contains: ["לא ניסיתי", "תיקון", "לתקן"]
+    # The create was sent and nobody answered: the result is unknown, so not "not booked" either.
+    not_contains: ["לא ניסיתי", "תיקון", "לתקן", "לא נקבע", "לא קבעתי", "אין תור"]
 
 - id: booking-is-off
   group: booking

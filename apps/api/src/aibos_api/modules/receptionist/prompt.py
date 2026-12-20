@@ -555,11 +555,16 @@ def checks_block(reads: Sequence[AvailabilityRead]) -> str:
 
 
 # What a later turn is told of a `create_booking` the calendar did not let through, by
-# the refusal's code. Only these two are kept (`loop`): each is a failure she tells the
-# customer about. After a refusal of the read-back guard she only asks again.
+# the refusal's code: only what code knows, that the try failed or that its result is
+# unknown. Only these are kept (`loop`): each is a failure she tells the customer about.
+# After a refusal of the read-back guard she only asks again.
 FAILED_BOOKINGS = {
-    "calendar_unavailable": "the calendar did not answer",
-    "slot_taken": "the time had just been taken",
+    "calendar_unavailable": "it failed, the calendar did not answer",
+    "slot_taken": "it failed, the time had just been taken",
+    "booking_unconfirmed": (
+        "its result is unknown, the calendar did not answer: say neither that the "
+        "appointment is booked nor that it is not"
+    ),
 }
 
 
@@ -570,8 +575,7 @@ def failed_block(failed: Sequence[FailedBooking]) -> str:
     sentence back ("I did not try to book", T330). Empty when none failed."""
     lines = list(
         dict.fromkeys(
-            f"- {_flat(f.tool)}: tried in this turn, nothing was booked, "
-            f"because {FAILED_BOOKINGS[f.error]}"
+            f"- {_flat(f.tool)}: tried in this turn; {FAILED_BOOKINGS[f.error]}"
             for f in failed
             if f.error in FAILED_BOOKINGS
         )

@@ -47,6 +47,10 @@ external system confirmed it, and invariant 4 says the model proposes and code d
 8. A `create_event` that timed out or failed unknown is **read back once** by its id (answer 1 of the orchestrator): an
    event that is there, with the same times, was confirmed by the calendar, so it is booked (one row); anything else is
    `calendar_unavailable` and never reported as booked.
+   *Note, 20 December 2026 (T330): that last case is now its own code, `booking_unconfirmed`, also when the first
+   `get_event` gets no answer (an earlier try may have made the event). Its hint and the chat's record say that the
+   result is unknown, so she says neither "booked" nor "not booked" and offers a message. `calendar_unavailable` is
+   left for a call that failed before anything was sent.*
 9. The outcomes `booked` and `lead_captured` are held back unless the matching tool succeeded in the same turn
    (`ACTION_OUTCOMES`): the reply is corrected once, else `unconfirmed_action`. "No success without a row" now covers four
    outcomes.
@@ -131,7 +135,7 @@ Bad:
   (`tools/claims.py`, the job `calendar.reconcile`, a tick of the serving worker) deletes the event our booking made in
   Google when no `bookings` row stands behind it, and deletes old `booking_claims`.
   **Remove only, and why.** "Booked" is said only after phase C commits the row (invariant 8), and an orphan's customer
-  was told it FAILED (`calendar_unavailable`, or nothing at all when the process died): a row made now would book her
+  was told it FAILED, since T330 that it could not be confirmed (`booking_unconfirmed`, or nothing at all when the process died): a row made now would book her
   for a slot she believes lost. The claim holds the key and the slot's times only (no conversation, contact, service,
   name or phone; the key is a hash), and the event's text is the owner's to edit, so a row made from either would be a
   booking nobody agreed to. The slot is freed; the customer who still wants it asks again.
@@ -181,7 +185,7 @@ Bad:
   the grants and the races (real `create_booking` calls against the reconciler on the real tables and `FakeGoogle`) are
   in `tests/integration/test_google_reconcile.py`, and the job principal's DELETE, the lookup's EXECUTE for the worker's
   login only and the isolation between businesses in `tests/tenant-isolation`; CI runs them on the pull request.
-  **Residuals, stated.** (1) A same-key retry after the removal is `calendar_unavailable`: re-inserting a deleted id is
+  **Residuals, stated.** (1) A same-key retry after the removal is `booking_unconfirmed`: re-inserting a deleted id is
   unverified with Google (the reference says a deleted event stays as a `cancelled` resource), so it is refused rather
   than guessed. (2) A delete that happened but timed out leaves no audit event (the next run reads a cancelled event
   and cannot tell it from one that never existed; the calendar is clean). (3) A delete that Google executes later than
@@ -198,7 +202,7 @@ Bad:
   (`טלפון: 050-123-4567`), so the owner can call her from the calendar. The title is unchanged. Only code-built text goes
   in (a fixed label and digits; Google renders HTML). `MAX_DESCRIPTION_CHARS = 500` is a bound on the port's input, like
   the summary's, not a setting. The read-back compares times only, not the description, so an owner's edit never turns a
-  retry into `calendar_unavailable`. Accepted: after a crash between the event and the row, a retry with another phone
+  retry into `booking_unconfirmed`. Accepted: after a crash between the event and the row, a retry with another phone
   leaves the first phone on the event and the second in the row. The "חיבורים" card tells the owner.
 - A second snapshot schema version to read forever (the reader reads 1 and 2).
 - The prompt grew (the rules and a permissions block) and every cassette and eval baseline of the receptionist is of
