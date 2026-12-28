@@ -164,6 +164,8 @@ GATE_STEP_IF: dict[str, str | None] = {
     "make up": f"{FULL_RUN} && matrix.stack",
     "make (the leg's targets)": FULL_RUN,
     "make secrets (docs-only pull requests)": f"{DOCS_ONLY} && matrix.leg == 'checks'",
+    # T332: `make lint` checks the status blocks on a full run; this covers the rest
+    "flow check (docs-only pull requests)": f"{DOCS_ONLY} && matrix.leg == 'checks'",
     "Diagnostics (on failure or cancel)": "failure() || cancelled()",
 }
 
@@ -212,6 +214,7 @@ def test_a_docs_only_run_scans_once_installs_gitleaks_once_and_starts_nothing() 
                 *always,
                 "Install gitleaks (SHA-256 checked)",
                 "make secrets (docs-only pull requests)",
+                "flow check (docs-only pull requests)",
             ]
         else:
             assert ran == always, leg["leg"]
@@ -236,6 +239,9 @@ def test_the_leg_step_runs_the_targets_of_the_matrix_through_env() -> None:
     assert runs["make up"] == "make up"
     assert runs["make setup"] == "make setup"
     assert runs["make secrets (docs-only pull requests)"] == "make secrets"
+    assert runs["flow check (docs-only pull requests)"] == (
+        "python3 scripts/flow.py check"
+    )
     assert "playwright install-deps" in runs["Install Playwright's Linux libraries"]
 
 
