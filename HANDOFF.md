@@ -32,7 +32,7 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 
 - **The process changed on 2026-12-28** (T332, T333; `docs/plan/dev-process-v3-plan.md`, phase A): a session lands its own work (`land` skill), nobody edits
   the board or this page for a task, questions go to the inbox, "the window" is now the slot. An older session still working by the old rules
-  should read `docs/process/workflow.md`, "Coordinator and lanes". The hooks (T333, once merged) start in `warn`; `python3 scripts/hooks/report.py` shows their hits.
+  should read `docs/process/workflow.md`, "Coordinator and lanes". Hooks refuse a force push and `make down` (T334) and only warn of the rest; hits: `python3 scripts/hooks/report.py`.
 - **T043 (#179, ADR-044) moved the database logins:** the worker logs in as `aibos_worker` (`WORKER_DATABASE_URL`); `aibos_api` can no longer
   become the job or queue role. The local database has it, so in every checkout bring `main` in and run `make up` once before using the stack.
 - **T331 (#181):** the worker's `calendar.reconcile` (every 5 minutes) removes a Google event of ours with no booking. Needs its migration (local: applied).

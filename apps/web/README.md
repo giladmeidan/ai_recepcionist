@@ -317,8 +317,8 @@ is T214's: `auth-heading` (title and one line), a ruled line before the link to 
   `otp_length` 6, `max_frequency` "60s", and `template.magic_link` →
   `supabase/templates/magic_link.html` (Hebrew, then English, the code, no link). They equal the
   constants in `src/auth/code.ts`; `otp-config.test.ts` fails if they drift. **Auth's default mail holds
-  only a link and no code**, so a stack still on the old config cannot sign in by code: restart it
-  (`make down`, `make up`) after this change.
+  only a link and no code**, so a stack still on the old config cannot sign in by code: the owner
+  restarts it (`make down`, `make up`) after this change.
 - **Tests**: `code.test.ts`, `code-actions.test.ts` (units), `code-real-library.test.ts` (the real
   `@supabase/ssr` and auth-js, only `fetch` and `next/headers` replaced; the jar is read back with a new
   client), the component tests next to the components, and `tests/e2e/sign-in-code.spec.ts` (through

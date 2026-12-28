@@ -1,1 +1,1 @@
-{ "destructive": "warn", "sleep": "warn", "stop": "warn" }
+{ "destructive": "enforce", "sleep": "warn", "stop": "warn" }
