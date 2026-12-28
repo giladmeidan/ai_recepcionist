@@ -405,6 +405,9 @@ class Plan:
     partial_days: bool = False
     # filled by `add_day_copies` (T236, v2 only)
     day_copies: list[DayCopy] = field(default_factory=list)
+    # the weekdays `plan` was told something about and did not take whole: a fact that
+    # was unsure, inferred, unreadable or had a field left out (T236 A2: never copied)
+    unsettled_days: set[int] = field(default_factory=set)
 
 
 def _key(kind: EntryKind, fields: Mapping[str, Any]) -> tuple[EntryKind, str | None]:
@@ -415,7 +418,8 @@ def without_echoes[E: Extraction](extraction: E, brain: Brain) -> E:
     """T236 rule 2 (v2 only, before `plan`): a digit-bearing value equal to what the
     Brain holds now for the same field of the same entry, and not in the fact's quote,
     is not part of the fact (a price's kind and amount together): the model copied it,
-    the owner did not say it. It only takes out. A fact with nothing left but its key
+    the owner did not say it. It only takes out, and only when the quote shows every
+    number that is left, or nothing is left (A3). A fact with nothing left but its key
     is already known: it is dropped, neither written nor counted as refused."""
     known = KnownEntries(
         {
@@ -455,11 +459,16 @@ def _without_echo(fact: FactOut, known: KnownEntries) -> FactOut | None:
             echoed.discard("price_amount")
     if not echoed:
         return fact
-    left = set(fields) - echoed - set(_KEYS[kind])
+    rest = {name: value for name, value in fields.items() if name not in echoed}
+    left = set(rest) - set(_KEYS[kind])
     if fields.get("is_closed") is False and now.get("is_closed") is False:
         left.discard("is_closed")  # "open" about an open day says nothing new
     if not left and not dropped:
         return None
+    # A3: what is left must be the owner's own words. Else the model worked it out from
+    # what it copied, and the fact stays whole (it becomes a suggestion).
+    if left and not digits_shown(rest, fact.quote):
+        return fact
     return fact.model_copy(
         update={"fields": [f for f in fact.fields if f.name not in echoed]}
     )
@@ -484,20 +493,24 @@ def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:
             fields, dropped = fields_of(fact)
         except Unreadable:
             out.refused += 1
+            out.unsettled_days |= _days_of(fact)
             continue
         if any(fields.get(name) is None for name in _KEYS[kind]):
             out.refused += 1  # a fact must name its entry
             continue
         if dropped:
             out.refused += 1
+            out.unsettled_days |= _days_of(fact)
             if not set(fields) - set(_KEYS[kind]):
                 continue  # what it said was left out: only its key is left
         if fact.hedged or is_hedged(fact.quote, owner_text):
             out.hedged += 1
+            out.unsettled_days |= _days_of(fact)
             continue
         if not is_verbatim(fact.quote, owner_text) or not digits_shown(
             fields, fact.quote
         ):
+            out.unsettled_days |= _days_of(fact)
             out.inferred.append(InferredFact(kind, fields))
             continue
         key = _key(kind, fields)
@@ -525,6 +538,18 @@ def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:
             else:
                 out.nones.append(SaidNoneFact(target, none.quote.strip()))
     return out
+
+
+def _days_of(fact: FactOut) -> set[int]:
+    """The weekday an hours fact is about, read from the fact as the model gave it (one
+    that cannot be read whole still says its day)."""
+    if _KIND[fact.kind] != EntryKind.HOURS:
+        return set()
+    return {
+        WEEKDAYS.index(one.value)
+        for one in fact.fields
+        if one.name == "weekday" and one.value in WEEKDAYS
+    }
 
 
 def set_aside(
@@ -792,6 +817,11 @@ _FIRST_PERSON_CLASS: dict[str, str] = {
             "הגדרנו",
             "קבעתי",
             "קבענו",
+            # T236 A7: what a model says after "like Thursday": a copy writes no row
+            "העתקתי",
+            "העתקנו",
+            "שיניתי",
+            "שינינו",
         ],
         "said",
     ),
@@ -833,6 +863,9 @@ _PASSIVE_CLASS: dict[str, str] = {
             "מעודכנת",
             "מעודכנים",
             "מעודכנות",
+            "הועתק",
+            "הועתקה",
+            "הועתקו",
         ],
         "said",
     ),
@@ -1143,23 +1176,38 @@ def row_of(
 # --- the words of an entry -----------------------------------------------------------
 
 
-def add_day_copies(out: Plan, items: Sequence[LikeDayOut], owner_text: str) -> None:
+def add_day_copies(
+    out: Plan,
+    items: Sequence[LikeDayOut],
+    owner_text: str,
+    facts: Sequence[FactOut] = (),
+) -> None:
     """T236 rules 3 and 4 (v2 only, after `plan`): the model's "this day is like that
-    day" items. One is kept only when it is certain: not hedged, its quote verbatim and
-    naming both days, two different days, one day to copy for each day, a day this
-    message does not also state, and a copied day that is not itself to be copied onto
-    (the order of the items then changes nothing). Anything else is counted."""
+    day" items. One is kept only when it is certain: not hedged, its quote verbatim,
+    naming both days and with no negation, two different days, one day to copy for each
+    day, a day this message does not also state, and a copied day that is not itself to
+    be copied onto (the order of the items then changes nothing) and that nothing said
+    here was left unrecorded about (A2: `plan`'s own, a dropped item of its own, or an
+    unsure fact of `facts`, the extraction before its echoes were taken out). Anything
+    else is counted."""
     found: dict[int, set[int]] = {}  # day -> the days it was said to be like
+    unsettled = set(out.unsettled_days)
+    for fact in facts[:MAX_FACTS]:
+        if fact.hedged or is_hedged(fact.quote, owner_text):
+            unsettled |= _days_of(fact)
     for item in items[:MAX_DAY_COPIES]:
         day, like = WEEKDAYS.index(item.day), WEEKDAYS.index(item.like)
         if item.hedged or is_hedged(item.quote, owner_text):
             out.hedged += 1
+            unsettled.add(day)
         elif (
             day == like
             or not is_verbatim(item.quote, owner_text)
+            or _NEGATION.search(normal(item.quote)) is not None
             or not (_names_day(item.quote, day) and _names_day(item.quote, like))
         ):
             out.refused += 1
+            unsettled.add(day)
         else:
             found.setdefault(day, set()).add(like)
     stated = {
@@ -1169,7 +1217,7 @@ def add_day_copies(out: Plan, items: Sequence[LikeDayOut], owner_text: str) -> N
         if f.kind == EntryKind.HOURS
     }
     for day, likes in found.items():
-        if len(likes) > 1 or day in stated or likes & found.keys():
+        if len(likes) > 1 or day in stated or likes & (found.keys() | unsettled):
             out.refused += 1
             continue
         (like,) = likes
@@ -1177,14 +1225,17 @@ def add_day_copies(out: Plan, items: Sequence[LikeDayOut], owner_text: str) -> N
 
 
 def _names_day(text: str, day: int) -> bool:
-    """The text names this weekday: in words (`_DAY_WORDS`, or in English), or by its
-    letter with a geresh."""
+    """The text of a day copy names this weekday: in words, the bare name too ("שני
+    כמו ראשון": a copy's quote is about days), or in English, or by its letter with a
+    geresh or after "יום"."""
     tokens = [token.casefold() for token in words_of(text)]
-    if _names(tokens, _DAY_WORDS[day]) or _names(tokens, (WEEKDAYS[day],)):
+    name = _DAY_WORDS[day][-1]
+    if _names(tokens, (name,)) or _names(tokens, (WEEKDAYS[day],)):
         return True
+    plain = normal(text)
     return any(
         _DAY_LETTERS.index(letter) == day
-        for letter in _DAY_LETTER.findall(normal(text))
+        for letter in [*_DAY_LETTER.findall(plain), *_LETTER_AFTER_DAY.findall(plain)]
     )
 
 
@@ -1208,6 +1259,16 @@ _DAY_WORDS: tuple[tuple[str, ...], ...] = (
 _DAY_LETTERS = "אבגדהוש"
 _DAY_LETTER = re.compile(
     rf"(?<![א-ת])(?:[ובהלמש]{{1,2}}-?)?([{_DAY_LETTERS}])[׳'’](?![א-ת])"
+)
+# The same with no geresh, after "יום" only ("ביום ו").
+_LETTER_AFTER_DAY = re.compile(
+    rf"(?<![א-ת])[ובהלמכש]{{0,2}}יום[ \-־]([{_DAY_LETTERS}])(?![א-ת])"
+)
+# A "like another day" that says it is not: "שישי לא כמו חמישי" (A6).
+_NEGATION = re.compile(
+    r"(?<![א-ת])[ושה]{0,2}(?:לא|אין|אינו|אינה|אינם|טרם|בלי|ללא)(?![א-ת])"
+    r"|\bnot\b|n't\b",
+    re.IGNORECASE,
 )
 _TEXT_VALUE_MAX = 80
 

@@ -1135,6 +1135,19 @@ THU = {"weekday": "thursday"}
             [],
             id="nothing-but-the-key-and-the-open-flag",
         ),
+        # A3: what would be left is not in the quote (the model computed it from
+        # the value it copied), so the fact stays whole and becomes a suggestion
+        pytest.param(
+            fact(
+                "hours",
+                "בחמישי נסגור שעה מוקדם יותר",
+                **THU,
+                opens_at="9",
+                closes_at="18",
+            ),
+            [THU | {"opens_at": "9", "closes_at": "18"}],
+            id="the-rest-is-not-shown",
+        ),
         pytest.param(
             fact("hours", "מ-9 עד 19", **THU, opens_at="9", closes_at="19"),
             [THU | {"opens_at": "9", "closes_at": "19"}],
@@ -1235,6 +1248,13 @@ def copied(message: str, *items: LikeDayOut, out: Plan | None = None) -> Plan:
         ("monday", "sunday", "ב-ב' כמו ב-א'"),
         ("saturday", "thursday", "ש׳ כמו יום ה׳"),
         ("friday", "thursday", "Friday like Thursday"),
+        # A6: in a copy's quote a day's bare name counts, and a letter after "יום"
+        ("monday", "sunday", "שני כמו ראשון"),
+        ("tuesday", "monday", "ושלישי כמו שני"),
+        ("monday", "sunday", "יום שני כמו ראשון"),
+        ("wednesday", "thursday", "ברביעי כמו בחמישי"),
+        ("friday", "thursday", "ביום ו כמו ביום ה"),
+        ("monday", "sunday", "יום ב כמו יום א"),
     ],
 )
 def test_a_reference_whose_words_name_both_days_is_kept(
@@ -1257,8 +1277,22 @@ def test_a_reference_whose_words_name_both_days_is_kept(
         pytest.param(
             "friday", "thursday", "שישי אותו דבר", "שישי אותו דבר", id="one-day"
         ),
+        *(
+            pytest.param("friday", "thursday", quote, quote, id=name)
+            for name, quote in [
+                ("not-like", "שישי לא כמו חמישי"),
+                ("not-like-this-one", "ושישי זה לא כמו חמישי"),
+                ("is-not-like", "שישי אינו כמו חמישי"),
+                ("that-not", "שישי שלא כמו חמישי"),
+                ("english-not", "Friday not like Thursday"),
+            ]
+        ),
         pytest.param(
-            "monday", "sunday", "שני כמו ראשון", "שני כמו ראשון", id="bare-ordinals"
+            "friday",
+            "thursday",
+            "ביום העצמאות כמו ביום הזיכרון",
+            "ביום העצמאות כמו ביום הזיכרון",
+            id="a-letter-starting-a-word",
         ),
         pytest.param(
             "friday", "thursday", "וכו׳ כמו חמישי", "וכו׳ כמו חמישי", id="etc"
@@ -1298,6 +1332,82 @@ def test_a_day_the_owner_also_states_in_this_message_is_not_copied_over() -> Non
     )
     result = copied(message, like_item("friday", "thursday", message), out=said)
     assert (result.day_copies, result.refused) == ([], 1)
+
+
+def read_and_copied(
+    message: str, facts: list[dict[str, Any]], *items: LikeDayOut
+) -> Plan:
+    """As the v2 turn does it: echoes out, `plan`, then the day copies."""
+    raw = extraction(facts)
+    said = plan(without_echoes(raw, known_brain()), message, known_brain())
+    add_day_copies(said, items, message, raw.facts)
+    return said
+
+
+ALIKE = "שישי כמו חמישי"
+
+
+@pytest.mark.parametrize(
+    ("message", "given"),
+    [
+        pytest.param(
+            f"בחמישי סוגרים ב-5, ו{ALIKE}",
+            fact("hours", "בחמישי סוגרים ב-5", **THU, closes_at="17"),
+            id="inferred",
+        ),
+        pytest.param(
+            f"נראה לי שבחמישי נסגור ב-17 מעכשיו. {ALIKE}.",
+            fact("hours", "בחמישי נסגור ב-17", **THU, closes_at="17"),
+            id="a-word-of-doubt",
+        ),
+        pytest.param(
+            f"חמישי עוד משתנה. {ALIKE}",
+            fact(
+                "hours",
+                "חמישי עוד משתנה",
+                True,
+                **THU,
+                opens_at="9",
+                closes_at="19",
+            ),
+            id="doubted-and-equal-to-what-is-held",
+        ),
+        pytest.param(
+            f"בחמישי נסגור ב-17. {ALIKE}",
+            fact("hours", "בחמישי נסגור ב-17", **THU, closes_at="17", statement="x"),
+            id="a-field-left-out",
+        ),
+        pytest.param(
+            f"בחמישי נסגור ב-זמן. {ALIKE}",
+            fact("hours", "בחמישי נסגור ב-זמן", **THU, closes_at="זמן"),
+            id="unreadable",
+        ),
+    ],
+)
+def test_no_copy_of_a_day_this_message_left_something_unrecorded_about(
+    message: str, given: dict[str, Any]
+) -> None:
+    result = read_and_copied(message, [given], like_item("friday", "thursday", ALIKE))
+    assert result.day_copies == []
+    assert result.refused >= 1
+
+
+def test_no_copy_of_a_day_whose_own_reference_was_dropped() -> None:
+    other = "חמישי כמו שלישי"
+    result = read_and_copied(
+        f"{other}. {ALIKE}",
+        [],
+        like_item("thursday", "tuesday", other, hedged=True),
+        like_item("friday", "thursday", ALIKE),
+    )
+    assert (result.day_copies, result.refused, result.hedged) == ([], 1, 1)
+
+
+def test_something_unrecorded_about_another_day_blocks_no_copy() -> None:
+    message = f"בשבת נפתח. {ALIKE}"
+    said = fact("hours", "בשבת נפתח", True, weekday="saturday", is_closed="false")
+    result = read_and_copied(message, [said], like_item("friday", "thursday", ALIKE))
+    assert [(c.day, c.like) for c in result.day_copies] == [(5, 4)]
 
 
 def test_a_reference_has_no_room_for_a_time() -> None:

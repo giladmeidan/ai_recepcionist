@@ -272,6 +272,31 @@ def test_a_negated_other_verb_claims_nothing() -> None:
     assert check("עוד לא הוגדר מחיר לפן.", brain="") is None
 
 
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "העתקתי את השעות של חמישי לשישי.",
+        "העתקנו את השעות.",
+        "הועתקו השעות של חמישי לשישי.",
+        "השעות של חמישי הועתקו לשישי.",
+        "הועתק יום חמישי.",
+        "הועתקה שעת הסגירה.",
+        "שיניתי את שישי ל-09:00 עד 19:00.",
+        "ושינינו את השעות.",
+    ],
+)
+def test_saying_the_hours_were_copied_or_changed_needs_a_row(claim: str) -> None:
+    """T236 A7 (S1): a copy writes no row, so "I copied it" is a claim of nothing."""
+    refused = check(claim, brain="", message="09:00 19:00")
+    assert refused is not None and refused.code == "ungrounded"
+    assert not said.claims_a_record(claim)
+
+
+def test_saying_nothing_was_copied_claims_nothing() -> None:
+    assert check("לא העתקתי את השעות.", brain="") is None
+    assert check("עוד לא שיניתי כלום.", brain="") is None
+
+
 def test_where_a_thing_is_set_is_not_a_claim_that_it_was_recorded() -> None:
     """Haiku says "אופן הדיבור נקבע במסך ההגדרות שלה": the place of a setting. The new
     claim words must not refuse it (the first full run after them did, 2 of 3)."""
