@@ -90,10 +90,18 @@ def recording_requested(
 
 def names_to_clear(env: Mapping[str, str], recording: bool) -> list[str]:
     """The `ANTHROPIC_*` and `LLM_*` variables a test must not see. While recording, the
-    command line's key, budget and switch are kept."""
+    command line's key, budget and switch are kept, and a proxy with them: the recording
+    needs the network. Any other test loses every `*_proxy` variable: behind a proxy on
+    this machine (a cloud machine has one) the guard would see only loopback, not the
+    real host."""
     keep = (
         {"LLM_RECORD", "LLM_RUN_BUDGET_USD", "ANTHROPIC_API_KEY"}
         if recording
         else set()
     )
-    return [n for n in env if n.startswith(("ANTHROPIC_", "LLM_")) and n not in keep]
+    return [
+        n
+        for n in env
+        if (n.startswith(("ANTHROPIC_", "LLM_")) and n not in keep)
+        or (n.lower().endswith("_proxy") and not recording)
+    ]
