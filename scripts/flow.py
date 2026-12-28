@@ -416,7 +416,8 @@ def flow_lines(root: Path) -> list[str]:
             except FlowError as error:
                 ci, trouble = "?", str(error)
         idle = time.time() - max(times, default=time.time())
-        marks = ["READY"] if ci == "green" else []
+        draft = bool(lane.pull and lane.pull["draft"])
+        marks = ["READY"] if ci == "green" and not draft else []
         if status not in ("done", "dropped") and idle >= QUIET_MINUTES * 60:
             marks.append("QUIET")
         waits = [one_line(lane.meta.get("waits", ""), 90)]
@@ -444,23 +445,35 @@ def flow_lines(root: Path) -> list[str]:
 
 
 def quiet(cwd: Path) -> dict[str, Any]:
-    """May this session stop? No only for unfinished work with nothing asked."""
+    """May this session stop? No for unfinished or unmerged work with nothing asked."""
     root = repo_root(cwd)
     task = task_of(git(root, "rev-parse", "--abbrev-ref", "HEAD").strip())
     meta = block_of(root, task) if task else None
     status = (meta or {}).get("status", "")
-    if status not in IN_FLIGHT:
+    if task and status in IN_FLIGHT:
+        reason = (
+            f"{task} is {status} and nothing says why it stopped. Finish it, or put "
+            f"the question in the inbox: python3 scripts/flow.py ask {task} --kind "
+            "decision|choice --question ... --recommend ... --stops ..."
+        )
+    elif (
+        task
+        and status == "done"  # the land step writes it before the merge
+        and main_refs(root)
+        and main_blocks(root).get(task, {}).get("status") != "done"
+    ):
+        reason = (
+            f"{task} is finished but not on main: land it (the land skill), or start "
+            "its CI wait in the background. If it is merged already, run git fetch."
+        )
+    else:
         return {"ok": True}
-    if any(q.status == "open" and q.task == task for q in questions(root)):
+    if any(
+        q.status == "open" and q.task == task and q.kind in ("decision", "choice")
+        for q in questions(root)
+    ):
         return {"ok": True}
-    return {
-        "ok": False,
-        "task": task,
-        "status": status,
-        "reason": f"{task} is {status} and nothing says why it stopped. Finish it, "
-        f"or put the question in the inbox: python3 scripts/flow.py ask {task} "
-        "--kind ... --question ... --recommend ... --stops ...",
-    }
+    return {"ok": False, "task": task, "status": status, "reason": reason}
 
 
 def brief(cwd: Path) -> list[str]:

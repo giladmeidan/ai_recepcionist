@@ -16,6 +16,7 @@ from flow_files import (
     parse,
     questions,
     read,
+    run,
     task_of,
     worktrees,
 )
@@ -32,13 +33,23 @@ GUARDED_FILES = ("Makefile", ".pre-commit-config.yaml", ".claude/settings.json")
 GUARD_TESTS = ("test_ci_workflow.py", "test_docs_only.py")
 # Comments go, string literals stay (dynamic SQL hides in them).
 SQL_COMMENT = re.compile(r"('(?:[^']|'')*')|/\*.*?\*/|--[^\n]*", re.DOTALL)
+# Red is what loses data or opens access. Replacing a constraint, index, function or
+# trigger is not: the full-track review covers those (orchestrator, 2026-12-28).
 RED_SQL = (
-    ("drops", r"\bdrop\b"),
-    ("truncates", r"\btruncate\b"),
+    (
+        "drops",
+        (
+            r"\bdrop\s+(table|schema|column|materialized\s+view|type|database|owned)\b"
+            # `alter table a drop b`: the word COLUMN is optional
+            r"|\balter\s+table\b[^;]*?\bdrop(?!\s+(constraint|not|default|expression"
+            r"|identity)\b)\s"
+        ),
+    ),
     ("deletes rows", r"\bdelete\s+from\b"),
     ("turns row security off", r"\b(disable|no\s+force)\s+row\s+level\s+security\b"),
     ("grants to anon", r"\bgrant\b[^;]*\bto\b[^;]*\banon\b"),
 )
+POLICY = r'\bpolicy\s+(?:if\s+exists\s+)?("[^"]+"|\w+)\s+on\s+(?:public\.)?([\w."]+)'
 NO_EVIDENCE = (  # the placeholder of tasks/TEMPLATE.md
     "Per acceptance criterion: the command or steps, "
     "and the output lines that prove it."
@@ -109,10 +120,17 @@ def has_evidence(body: str) -> bool:
 
 def red_words(sql: str) -> list[str]:
     sql = SQL_COMMENT.sub(lambda m: m.group(1) or " ", sql).lower()
-    # Naming a privilege or a trigger event is not doing it.
-    sql = re.sub(r"\b(grant|revoke)\b[^;]*?\bon\b", r"\1 on", sql)
-    sql = re.sub(r"\b(before|after)\b[^;]*?\btruncate\b[^;]*?\bon\b", "on", sql)
-    return [what for what, pattern in RED_SQL if re.search(pattern, sql)]
+    found = [what for what, pattern in RED_SQL if re.search(pattern, sql)]
+    made_again = set(re.findall(r"\bcreate\s+" + POLICY, sql))
+    if set(re.findall(r"\bdrop\s+" + POLICY, sql)) - made_again:
+        found.append("drops a policy for good")
+    # A string, a privilege list or a trigger event only names truncating.
+    code = re.sub(r"'(?:[^']|'')*'", "''", sql)
+    code = re.sub(r"\b(grant|revoke)\b[^;]*?\bon\b", r"\1 on", code)
+    code = re.sub(r"\b(before|after)\b[^;]*?\btruncate\b[^;]*?\bon\b", "on", code)
+    if re.search(r"\btruncate\b", code):
+        found.append("truncates")
+    return found
 
 
 def red_changes(files: list[dict[str, Any]]) -> list[str]:
@@ -141,6 +159,17 @@ def is_guarded(path: str) -> bool:
         or path in GUARDED_FILES
         or path.rsplit("/", 1)[-1] in GUARD_TESTS
     )
+
+
+def docs_only(paths: list[str]) -> bool:
+    """CI's own rule, from the copy beside this script (not the pull request's)."""
+    script = Path(__file__).with_name("docs-only.sh")
+    said = "".join(f"{path}\n" for path in paths).encode()
+    try:
+        run(["sh", str(script)], script.parent, 20, said)
+    except FlowError:
+        return False
+    return True
 
 
 def changed_files(root: Path, number: int) -> list[dict[str, Any]]:
@@ -203,8 +232,23 @@ def land(root: Path, number: int, coordinator_read: str) -> tuple[bool, list[str
     path = next(iter(sorted((tree / "tasks").glob(f"{task}-*.md"))), None)
     meta, _, body = parse(read(path)) if path else ({}, [], "")
     asked = [q for q in questions(root) if q.task == task and q.kind == "decision"]
-    if task is None:
-        reasons.append(f"the branch {branch} names no task (task/T###-slug)")
+    tiers = ["Amber" if meta.get("track") == "full" else "Green"]
+    try:
+        files = changed_files(root, number)
+    except FlowError as error:
+        files, tiers = [], ["unknown"]
+        reasons.append(f"cannot list the changed files: {error}")
+    paths = [f["filename"] for f in files]
+    paths += [f["previous_filename"] for f in files if "previous_filename" in f]
+    # The coordinator's documentation branches have no task.
+    documentation = branch.startswith("docs/") and docs_only(paths)
+    if task is None and not documentation:
+        reasons.append(
+            f"the branch {branch} names no task (task/T###-slug), and it is not a "
+            "docs/ branch that changes documentation only"
+        )
+    elif task is None:
+        pass
     elif not meta:
         reasons.append(f"{task} has no task file with a status block")
     else:
@@ -226,14 +270,6 @@ def land(root: Path, number: int, coordinator_read: str) -> tuple[bool, list[str
         elif meta["track"] == "full" and not has_evidence(body):
             reasons.append("full track, and the Verification section is empty")
 
-    tiers = ["Amber" if meta.get("track") == "full" else "Green"]
-    try:
-        files = changed_files(root, number)
-    except FlowError as error:
-        files, tiers = [], ["unknown"]
-        reasons.append(f"cannot list the changed files: {error}")
-    paths = [f["filename"] for f in files]
-    paths += [f["previous_filename"] for f in files if "previous_filename" in f]
     red = red_changes(files)
     if red:
         tiers.append("Red")

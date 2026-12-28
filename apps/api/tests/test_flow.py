@@ -5,6 +5,7 @@ first on PATH: no network, no stack. It runs under /usr/bin/python3 where that e
 because the hooks call it with macOS's own Python (3.9).
 """
 
+import importlib
 import json
 import os
 import shutil
@@ -471,7 +472,32 @@ def test_quiet_is_not_ok_for_unfinished_work_with_no_question(
     said = quiet(repo, tree)
     assert (said["ok"], said["task"], said["status"]) == (False, "T001", status)
     assert said["reason"]
-    repo.write("tasks/inbox/T001-1-q.md", question("T001-1"), cwd=tree)
+    # a check or a wording stops nothing, and every landing creates them
+    repo.write("tasks/inbox/T001-1-q.md", question("T001-1", kind="check"), cwd=tree)
+    repo.write("tasks/inbox/T001-2-q.md", question("T001-2", kind="wording"), cwd=tree)
+    assert quiet(repo, tree)["ok"] is False
+    repo.write("tasks/inbox/T001-3-q.md", question("T001-3"), cwd=tree)
+    assert quiet(repo, tree) == {"ok": True}
+
+
+def test_quiet_is_not_ok_for_a_finished_task_that_is_not_on_main(repo: Repo) -> None:
+    repo.write("tasks/T001-a.md", block("T001", status="review"))
+    repo.commit()
+    tree = repo.worktree("lane", "task/T001-x")
+    finished = block("T001", status="done", pr="5", done="2026-12-28")
+    repo.write("tasks/T001-a.md", finished, cwd=tree)
+    repo.commit(cwd=tree)
+    said = quiet(repo, tree)
+    assert (said["ok"], said["status"]) == (False, "done")
+    assert said["reason"] == (
+        "T001 is finished but not on main: land it (the land skill), or start its "
+        "CI wait in the background. If it is merged already, run git fetch."
+    )
+    choice = question("T001-1", kind="choice", go_after=stamp())
+    asked = repo.write("tasks/inbox/T001-1-q.md", choice, cwd=tree)
+    assert quiet(repo, tree) == {"ok": True}
+    asked.unlink()
+    repo.git("merge", "-q", "task/T001-x")  # landed
     assert quiet(repo, tree) == {"ok": True}
 
 
@@ -566,7 +592,11 @@ def test_flow_shows_each_lane_and_marks_ready_and_quiet(repo: Repo) -> None:
         os.utime(path, (0, 0))
     repo.say(
         {
-            OPEN_PULLS: [pull(7, "task/T001-x", sha), pull(8, "task/T003-y", "b" * 40)],
+            OPEN_PULLS: [
+                pull(7, "task/T001-x", sha),
+                pull(8, "task/T003-y", "b" * 40),
+                pull(9, "task/T004-z", sha, draft=True),
+            ],
             checks_of(sha): check_runs(),
             checks_of("b" * 40): check_runs("failure"),
         }
@@ -581,6 +611,8 @@ def test_flow_shows_each_lane_and_marks_ready_and_quiet(repo: Repo) -> None:
     assert "QUIET" in lines["T002"] and "the owner" in lines["T002"]
     assert "T002-1" in lines["T002"]
     assert "red" in lines["T003"] and "#8" in lines["T003"]  # no worktree
+    assert "#9 draft" in lines["T004"] and "green" in lines["T004"]
+    assert "READY" not in lines["T004"]
     assert "held by T002" in result.stdout
     assert "0.60 of 5.00" in result.stdout  # counted once across worktrees
     assert "1 decision" in result.stdout
@@ -805,7 +837,23 @@ def test_a_guarded_change_needs_the_coordinators_read_of_this_head(
     ("added", "red"),
     [
         ("drop table public.a;", True),
+        ("drop schema if exists s cascade;", True),
+        ("drop materialized view v;", True),
+        ("drop type t;", True),
+        ("drop owned by r;", True),
         ("alter table public.a drop column b;", True),
+        ("alter table public.a\n  drop if exists b;", True),  # COLUMN is optional
+        ("drop policy p on public.a;", True),
+        ("drop policy p on a;\ncreate policy p on public.b using (true);", True),
+        (
+            "drop policy if exists p on public.a;\ncreate policy p on a using (1=1);",
+            False,
+        ),
+        ("alter table public.a drop constraint a_check;", False),
+        ("alter table public.a alter column b drop not null;", False),
+        ("alter table public.a alter column b drop default;", False),
+        ("drop index public.i;\ndrop function f();\ndrop trigger t on a;", False),
+        ("comment on table a is 'no UPDATE, DELETE or TRUNCATE is granted';", False),
         ("truncate public.a;", True),
         ("delete from public.a where true;", True),
         ("alter table public.a disable row level security;", True),
@@ -842,3 +890,45 @@ def test_a_migration_whose_diff_github_does_not_show_is_red(
     landing.files = [{"filename": "supabase/migrations/1_x.sql", "additions": 900}]
     result = landing.run()
     assert result.returncode == 1 and "Red" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("path", "ready"),
+    [("docs/plan/notes.md", True), ("apps/api/src/app.py", False)],
+)
+def test_a_docs_branch_lands_without_a_task_when_it_changes_documentation_only(
+    landing: Landing, path: str, ready: bool
+) -> None:
+    landing.tree = landing.repo.worktree("notes", "docs/notes")
+    landing.sha = landing.repo.git("rev-parse", "HEAD", cwd=landing.tree)
+    landing.pr = pull(5, "docs/notes", landing.sha)
+    landing.files = [{"filename": path}]
+    result = landing.run()
+    assert (result.returncode == 0) is ready, result.stdout
+    assert ("names no task" in result.stdout) is not ready
+
+
+# Every migration `land` would call Red, and why. A new Red one is added here, with its
+# reason; it needs the owner's decision anyway.
+RED_MIGRATIONS = {
+    # the job queue library's own functions delete finished jobs and dead workers
+    "20261128164214_procrastinate_schema.sql": ["deletes rows"],
+    # drops the table and the schema of a test-only spike (`rls_probe`)
+    "20261129145405_drop_rls_probe_and_business_id_grant.sql": ["drops"],
+    # drops the job role's read policy on the sealed tokens and grants nothing in its
+    # place (a narrowing, but a policy that goes for good is shown to the owner)
+    "20261218100001_worker_login_grants.sql": ["drops a policy for good"],
+}
+
+
+def test_of_the_merged_migrations_only_these_are_red() -> None:
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    try:
+        red_words = importlib.import_module("flow_land").red_words
+    finally:
+        sys.path.remove(str(REPO_ROOT / "scripts"))
+    said = {
+        path.name: red_words(path.read_text("utf-8"))
+        for path in (REPO_ROOT / "supabase" / "migrations").glob("*.sql")
+    }
+    assert {name: words for name, words in said.items() if words} == RED_MIGRATIONS
