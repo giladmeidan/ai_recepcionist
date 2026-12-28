@@ -54,7 +54,7 @@ import uuid
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from aibos_api.modules.brain.catalog import AskedIn, Catalog, Tier
 from aibos_api.modules.brain.models import OWNER_ONLY, Brain, EntryKind
@@ -65,6 +65,7 @@ from aibos_api.modules.onboarding.prompts import (
     Asked,
     Extraction,
     FactOut,
+    LikeDayOut,
     NoneOut,
     SetAsideOut,
 )
@@ -76,6 +77,7 @@ MIN_QUOTE_CHARS = 2
 # At most this many facts and nones of one message are read; the rest are dropped.
 MAX_FACTS = 30
 MAX_NONES = 10
+MAX_DAY_COPIES = 14  # two a day: a week is never more
 # At most this many set-asides of one message are read (T234); the rest are dropped.
 MAX_SET_ASIDE = 5
 MAX_ASK_CHARS = 1000
@@ -363,6 +365,18 @@ class SaidNoneFact:
 
 
 @dataclass(frozen=True)
+class DayCopy:
+    """The owner said one weekday has the hours of another (T236 rule 3). It holds no
+    time: the write copies the Brain's day `like` and only suggests it. `stated` is
+    what this same message stated of `like`: the copy needs the Brain to hold it."""
+
+    day: int
+    like: int
+    stated: Mapping[str, Any] = field(default_factory=dict)
+    kind: ClassVar[EntryKind] = EntryKind.HOURS
+
+
+@dataclass(frozen=True)
 class SetAside:
     """A topic the owner declined or put off, as code keeps it (`set_aside`): the
     requirement, why, the owner's words, and whether the catalog calls it critical
@@ -389,6 +403,8 @@ class Plan:
     hedged: int = 0
     set_aside: list[SetAside] = field(default_factory=list)
     partial_days: bool = False
+    # filled by `add_day_copies` (T236, v2 only)
+    day_copies: list[DayCopy] = field(default_factory=list)
 
 
 def _key(kind: EntryKind, fields: Mapping[str, Any]) -> tuple[EntryKind, str | None]:
@@ -1126,6 +1142,52 @@ def row_of(
 
 # --- the words of an entry -----------------------------------------------------------
 
+
+def add_day_copies(out: Plan, items: Sequence[LikeDayOut], owner_text: str) -> None:
+    """T236 rules 3 and 4 (v2 only, after `plan`): the model's "this day is like that
+    day" items. One is kept only when it is certain: not hedged, its quote verbatim and
+    naming both days, two different days, one day to copy for each day, a day this
+    message does not also state, and a copied day that is not itself to be copied onto
+    (the order of the items then changes nothing). Anything else is counted."""
+    found: dict[int, set[int]] = {}  # day -> the days it was said to be like
+    for item in items[:MAX_DAY_COPIES]:
+        day, like = WEEKDAYS.index(item.day), WEEKDAYS.index(item.like)
+        if item.hedged or is_hedged(item.quote, owner_text):
+            out.hedged += 1
+        elif (
+            day == like
+            or not is_verbatim(item.quote, owner_text)
+            or not (_names_day(item.quote, day) and _names_day(item.quote, like))
+        ):
+            out.refused += 1
+        else:
+            found.setdefault(day, set()).add(like)
+    stated = {
+        int(f.fields["weekday"]): f.fields
+        for change in out.changes
+        for f in change
+        if f.kind == EntryKind.HOURS
+    }
+    for day, likes in found.items():
+        if len(likes) > 1 or day in stated or likes & found.keys():
+            out.refused += 1
+            continue
+        (like,) = likes
+        out.day_copies.append(DayCopy(day, like, stated.get(like, {})))
+
+
+def _names_day(text: str, day: int) -> bool:
+    """The text names this weekday: in words (`_DAY_WORDS`, or in English), or by its
+    letter with a geresh."""
+    tokens = [token.casefold() for token in words_of(text)]
+    if _names(tokens, _DAY_WORDS[day]) or _names(tokens, (WEEKDAYS[day],)):
+        return True
+    return any(
+        _DAY_LETTERS.index(letter) == day
+        for letter in _DAY_LETTER.findall(normal(text))
+    )
+
+
 _WORD = re.compile(r"[^\W\d_]{2,}")
 # A one- or two-letter prefix of a Hebrew word: "ו", "ב", "ל", "ה", "כ", "מ", "ש" and
 # their pairs ("וב", "שה", "כש", "מה"...).
@@ -1141,6 +1203,11 @@ _DAY_WORDS: tuple[tuple[str, ...], ...] = (
     ("חמישי",),
     ("שישי",),
     ("שבת",),
+)
+# A day by its letter ("ו׳", "ב-ה'"): א is Sunday, ש Saturday.
+_DAY_LETTERS = "אבגדהוש"
+_DAY_LETTER = re.compile(
+    rf"(?<![א-ת])(?:[ובהלמש]{{1,2}}-?)?([{_DAY_LETTERS}])[׳'’](?![א-ת])"
 )
 _TEXT_VALUE_MAX = 80
 

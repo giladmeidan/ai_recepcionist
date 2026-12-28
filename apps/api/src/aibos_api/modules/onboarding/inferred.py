@@ -14,14 +14,20 @@ counted, never suggested.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aibos_api.modules.brain.models import Source
-from aibos_api.modules.onboarding.said import InferredFact
+from aibos_api.modules.brain.models import EntryKind, Source
+from aibos_api.modules.brain.service import take_write_lock
+from aibos_api.modules.onboarding.said import DayCopy, InferredFact
+from aibos_api.modules.proposals.entries import match_key
+from aibos_api.modules.proposals.reads import read_open_for_rules
+from aibos_api.modules.proposals.rules import KnownEntries
+from aibos_api.modules.proposals.rules import Suggested as About
 from aibos_api.modules.proposals.suggest import Suggestion, suggest
 
 
@@ -68,3 +74,90 @@ async def suggest_inferred(
         return Suggested([], refused)
     result = await suggest(session, business_id, made)
     return Suggested(result.added, refused)
+
+
+# A day's hours, as one whole: what "like another day" copies (never its note).
+_DAY_HOURS = (
+    "is_closed",
+    "opens_at",
+    "closes_at",
+    "break_starts_at",
+    "break_ends_at",
+)
+
+
+@dataclass(frozen=True)
+class Copied:
+    """The suggestions the day copies added, how many were refused, and the waiting
+    suggestions that stood in the way of one (Q2: offered first, when there is only one
+    for that day; whether it may be offered at all stays rule C's decision)."""
+
+    added: list[uuid.UUID]
+    refused: int
+    offer_first: frozenset[uuid.UUID] = frozenset()
+
+
+async def suggest_day_copies(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    copies: Sequence[DayCopy],
+    owner_text: str,
+) -> Copied:
+    """T236 rules 3 and 4: copy one day's hours from the Brain onto another, as an
+    `interview` suggestion with the owner's message as its quote. Never the owner's own
+    change. Reads under the Brain's write lock, after this turn's own facts. Nothing is
+    copied when either day has no row, when the copied day does not hold what this
+    message said of it, or while a suggestion with another value waits for it."""
+    await take_write_lock(session, business_id)
+    now = await read_open_for_rules(session, business_id)
+    if not now.complete:  # more waiting than can be read: nothing is certain
+        return Copied([], len(copies))
+    facts: list[InferredFact] = []
+    refused = 0
+    in_the_way: set[uuid.UUID] = set()
+    for copy in copies:
+        source = _row(now.known, copy.like)
+        if source is None or _row(now.known, copy.day) is None:
+            refused += 1
+            continue
+        source_id, row = source
+        others = [
+            w.suggested.id
+            for w in now.waiting
+            if w.suggested.kind == EntryKind.HOURS
+            and _about(now.known, w.suggested) == source_id
+            and _differs(w.suggested.fields, row)
+        ]
+        if len(others) == 1:
+            in_the_way.add(others[0])
+        if others or _differs(copy.stated, row):
+            refused += 1
+            continue
+        hours = {name: row.get(name) for name in _DAY_HOURS}
+        facts.append(InferredFact(copy.kind, {"weekday": copy.day, **hours}))
+    made = await suggest_inferred(session, business_id, facts, owner_text)
+    return Copied(made.added, refused + made.refused, frozenset(in_the_way))
+
+
+def _about(known: KnownEntries, suggested: About) -> uuid.UUID | None:
+    entry = known.target(suggested).entry
+    return None if entry is None else getattr(entry, "id", None)
+
+
+def _row(
+    known: KnownEntries, weekday: int
+) -> tuple[uuid.UUID | None, dict[str, Any]] | None:
+    """The Brain's row of this weekday: its id and fields."""
+    key = {"weekday": weekday}
+    asked = About(
+        uuid.uuid4(), EntryKind.HOURS, None, match_key(EntryKind.HOURS, key), key
+    )
+    entry = known.target(asked).entry
+    if entry is None:
+        return None
+    return _about(known, asked), known.fields(EntryKind.HOURS, entry)
+
+
+def _differs(said: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
+    """A time or the open flag stated here is not the row's."""
+    return any(name in said and said[name] != row.get(name) for name in _DAY_HOURS)

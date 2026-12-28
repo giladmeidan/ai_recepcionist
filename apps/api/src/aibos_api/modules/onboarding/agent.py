@@ -9,14 +9,18 @@ bare yes or no is read against the question asked and never against the window.
 
     (a) read, one short transaction: the cap, the Brain, the nones, the question the
         owner has in front of them, the recent turns;
-    (b) `interview-extract-v8` through `LLMPort`, unless the message is a bare yes or no
+    (b) `interview-extract-v9` through `LLMPort`, unless the message is a bare yes or no
         and nothing was asked (then nothing reads it: no call, nothing written);
-    (c) `said.plan(extraction, turn.text, brain)` on THIS message only, then
+    (c) `said.without_echoes` (T236: a value the model copied from the Brain is taken
+        out), then `said.plan(extraction, turn.text, brain)` on THIS message only, the
+        days said to be like another (`said.add_day_copies`, T236) and
         `drop_window_numbers`; the set-asides pass `said.set_aside` (T234), again on
         this message only;
     (d) ONE write transaction, never cut by the deadline (`interview.write_whole`); on a
         rule-C turn (a bare yes after an offer, T235) the plan is empty and the one
-        transaction is `confirm.apply`, under the same lock, after the same open check;
+        transaction is `confirm.apply`, under the same lock, after the same open check.
+        In it a change of part of a day is completed from the Brain (the owner's own),
+        and a day copy reads the Brain and only suggests (`inferred`, T236);
     (e) `recorded`, then a read of what the reply is told and judged against: the
         candidates, the rows this turn wrote (a set-aside the write kept is a row of
         class `set_aside`), the waiting suggestions, what the owner put off or passed;
@@ -103,7 +107,7 @@ from aibos_api.modules.onboarding.messages import (
 )
 from aibos_api.modules.onboarding.prompts import (
     CONFIRM_ALIAS,
-    ExtractionV8,
+    ExtractionV9,
     extract_request_v2,
     render_brain,
     reply_request,
@@ -112,6 +116,7 @@ from aibos_api.modules.onboarding.question import read_open_question
 from aibos_api.modules.onboarding.said import (
     InferredFact,
     Plan,
+    add_day_copies,
     hedged_keys,
     is_bare_answer,
     number_keys,
@@ -338,8 +343,10 @@ async def _extract(
         )
     )
     # T236: a value the model copied from the Brain is taken out before it is read
-    parsed = without_echoes(cast(ExtractionV8, extracted.parsed), got.brain)
+    parsed = without_echoes(cast(ExtractionV9, extracted.parsed), got.brain)
     said = plan(parsed, turn.text, got.brain)
+    # T236: "this day is like that day": checked here, copied at the write
+    add_day_copies(said, parsed.like_days, turn.text)
     # T236 (the owner's Q1): on this path a change of part of a day is completed from
     # the Brain at the write
     said.partial_days = True
@@ -519,13 +526,13 @@ async def _asking(
     # a turn that answered an offer makes no new one
     offer = None
     if code is None:
-        offer = confirm.next_offer(
-            confirm.eligible(
-                waiting.known, waiting.waiting, catalog, complete=waiting.complete
-            ),
-            got.history,
-            turn.turn,
+        offers = confirm.eligible(
+            waiting.known, waiting.waiting, catalog, complete=waiting.complete
         )
+        # T236 (the owner's Q2): a suggestion that stood in the way of a day copy goes
+        # first; only the order changes, never what may be offered
+        offers.sort(key=lambda o: o.id not in done.offer_first)
+        offer = confirm.next_offer(offers, got.history, turn.turn)
     previous = got.window[-1] if got.window else None
     if previous is not None and previous.turn != turn.turn - 1:
         previous = None

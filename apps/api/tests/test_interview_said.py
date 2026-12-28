@@ -48,9 +48,13 @@ from aibos_api.modules.onboarding.prompts import (
     Asked,
     Candidate,
     Extraction,
+    LikeDayOut,
     Recorded,
     ask_request,
     extract_request,
+)
+from aibos_api.modules.onboarding.prompts import (
+    WEEKDAYS as WEEKDAY_NAMES,
 )
 from aibos_api.modules.onboarding.question import (
     LastReply,
@@ -59,6 +63,8 @@ from aibos_api.modules.onboarding.question import (
     prompt_line,
 )
 from aibos_api.modules.onboarding.said import (
+    Plan,
+    add_day_copies,
     asks_more_than_one,
     chosen,
     claims_a_record,
@@ -70,6 +76,7 @@ from aibos_api.modules.onboarding.said import (
     shown_text,
     without_echoes,
 )
+from pydantic import ValidationError
 
 BUSINESS = uuid.UUID(int=1)
 STAMP = datetime(2026, 12, 5, 9, 0, tzinfo=UTC)
@@ -1199,3 +1206,109 @@ def test_a_pure_echo_is_already_known_and_not_counted() -> None:
         0,
         0,
     )
+
+
+# --- T236 rule 3: "like another day" --------------------------------------------------
+
+
+def like_item(day: str, like: str, quote: str, hedged: bool = False) -> LikeDayOut:
+    return LikeDayOut.model_validate(
+        {"day": day, "like": like, "quote": quote, "hedged": hedged}
+    )
+
+
+def copied(message: str, *items: LikeDayOut, out: Plan | None = None) -> Plan:
+    out = out or Plan()
+    add_day_copies(out, items, message)
+    return out
+
+
+@pytest.mark.parametrize(
+    ("day", "like", "quote"),
+    [
+        ("friday", "thursday", "שישי בדיוק כמו חמישי"),
+        ("friday", "thursday", "ושישי כמו בחמישי"),
+        ("saturday", "friday", "בשבת כמו ביום שישי"),
+        ("sunday", "monday", "ביום ראשון כמו ביום שני"),
+        ("tuesday", "wednesday", "יום שלישי כמו יום רביעי"),
+        ("friday", "thursday", "ו׳ כמו ה׳"),
+        ("monday", "sunday", "ב-ב' כמו ב-א'"),
+        ("saturday", "thursday", "ש׳ כמו יום ה׳"),
+        ("friday", "thursday", "Friday like Thursday"),
+    ],
+)
+def test_a_reference_whose_words_name_both_days_is_kept(
+    day: str, like: str, quote: str
+) -> None:
+    result = copied(quote, like_item(day, like, quote))
+    assert [(c.day, c.like) for c in result.day_copies] == [
+        (WEEKDAY_NAMES.index(day), WEEKDAY_NAMES.index(like))
+    ]
+    assert (result.refused, result.hedged) == (0, 0)
+    assert result.day_copies[0].kind is EntryKind.HOURS
+
+
+@pytest.mark.parametrize(
+    ("day", "like", "quote", "message"),
+    [
+        pytest.param(
+            "friday", "thursday", "שישי כמו חמישי", "שישי אותו דבר", id="not-said"
+        ),
+        pytest.param(
+            "friday", "thursday", "שישי אותו דבר", "שישי אותו דבר", id="one-day"
+        ),
+        pytest.param(
+            "monday", "sunday", "שני כמו ראשון", "שני כמו ראשון", id="bare-ordinals"
+        ),
+        pytest.param(
+            "friday", "thursday", "וכו׳ כמו חמישי", "וכו׳ כמו חמישי", id="etc"
+        ),
+        pytest.param(
+            "thursday", "thursday", "חמישי כמו חמישי", "חמישי כמו חמישי", id="itself"
+        ),
+    ],
+)
+def test_a_reference_code_cannot_read_is_refused(
+    day: str, like: str, quote: str, message: str
+) -> None:
+    result = copied(message, like_item(day, like, quote))
+    assert (result.day_copies, result.refused, result.hedged) == ([], 1, 0)
+
+
+def test_an_unsure_reference_is_hedged_and_a_repeated_one_is_one() -> None:
+    quote = "שישי כמו חמישי"
+    unsure = copied(quote, like_item("friday", "thursday", quote, hedged=True))
+    doubted = copied(f"אולי {quote}", like_item("friday", "thursday", quote))
+    for result in (unsure, doubted):
+        assert (result.day_copies, result.refused, result.hedged) == ([], 0, 1)
+    twice = copied(
+        quote,
+        like_item("friday", "thursday", quote),
+        like_item("friday", "thursday", quote),
+    )
+    assert len(twice.day_copies) == 1 and twice.refused == 0
+
+
+def test_a_day_the_owner_also_states_in_this_message_is_not_copied_over() -> None:
+    message = "שישי כמו חמישי אבל סוגרים ב-15"
+    said = plan(
+        extraction([fact("hours", "סוגרים ב-15", weekday="friday", closes_at="15")]),
+        message,
+        empty(),
+    )
+    result = copied(message, like_item("friday", "thursday", message), out=said)
+    assert (result.day_copies, result.refused) == ([], 1)
+
+
+def test_a_reference_has_no_room_for_a_time() -> None:
+    assert list(LikeDayOut.model_fields) == ["day", "like", "quote", "hedged"]
+    with pytest.raises(ValidationError):
+        LikeDayOut.model_validate(
+            {
+                "day": "friday",
+                "like": "thursday",
+                "quote": "שישי כמו חמישי",
+                "hedged": False,
+                "opens_at": "09:00",
+            }
+        )

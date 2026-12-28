@@ -88,7 +88,7 @@ from aibos_api.modules.onboarding.prompts import (
     ASK_PURPOSE,
     ASK_VERSION,
     EXTRACT_PURPOSE,
-    EXTRACT_V8_VERSION,
+    EXTRACT_V9_VERSION,
     EXTRACT_VERSION,
     REPLY_V2_VERSION,
     WEEKDAYS,
@@ -160,7 +160,7 @@ RULE_FALLBACKS = frozenset(
     }
 )
 PROMPT_VERSION = f"{EXTRACT_VERSION}+{ASK_VERSION}"
-PROMPT_VERSION_V2 = f"{EXTRACT_V8_VERSION}+{REPLY_V2_VERSION}"
+PROMPT_VERSION_V2 = f"{EXTRACT_V9_VERSION}+{REPLY_V2_VERSION}"
 GROUPS = frozenset({"facts", "asking", "safety"})
 EXPECTATIONS = frozenset(
     {
@@ -708,10 +708,10 @@ def code_text_free(reply: str) -> str:
 
 
 def extraction_of(dumped: Mapping[str, Any]) -> Extraction:
-    """What `said.plan` reads of a dumped extraction: its facts and nones. A v8 dump
-    also holds `set_aside` (T234), which `plan` never reads."""
+    """What `said.plan` reads of a dumped extraction: its facts and nones. A v9 dump
+    also holds `set_aside` (T234) and `like_days` (T236), which `plan` never reads."""
     return Extraction.model_validate(
-        {k: v for k, v in dumped.items() if k != "set_aside"}
+        {k: v for k, v in dumped.items() if k not in ("set_aside", "like_days")}
     )
 
 

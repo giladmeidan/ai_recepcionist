@@ -108,7 +108,10 @@ from aibos_api.modules.llm import (
 )
 from aibos_api.modules.onboarding import messages
 from aibos_api.modules.onboarding.events import InterviewRecorded
-from aibos_api.modules.onboarding.inferred import suggest_inferred
+from aibos_api.modules.onboarding.inferred import (
+    suggest_day_copies,
+    suggest_inferred,
+)
 from aibos_api.modules.onboarding.messages import (
     BegunTurn,
     Ending,
@@ -311,6 +314,8 @@ class _Done:
     # only: a v1 plan has none). Never a Brain row.
     set_aside: list[SetAside] = field(default_factory=list)
     refused: int = 0
+    # Waiting suggestions to offer before older ones this turn (T236 Q2, v2 only).
+    offer_first: frozenset[uuid.UUID] = frozenset()
     # The Brain rows those changes wrote (a week is one change of several rows): what
     # the finished turn lists as `changes`.
     rows: int = 0
@@ -411,6 +416,13 @@ async def _write(scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done) 
             )
             found.suggestion_ids += suggested.added
             found.refused += suggested.refused
+        if said.day_copies:  # T236: after this turn's own facts
+            copied = await suggest_day_copies(
+                session, turn.business_id, said.day_copies, turn.text
+            )
+            found.suggestion_ids += copied.added
+            found.refused += copied.refused
+            found.offer_first = copied.offer_first
         if said.set_aside:
             found.set_aside = await _set_aside(session, turn, said.set_aside, found)
         found.rows = len(
@@ -420,6 +432,7 @@ async def _write(scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done) 
     done.set_aside = found.set_aside
     done.change_ids, done.none_ids = found.change_ids, found.none_ids
     done.suggestion_ids, done.refused = found.suggestion_ids, found.refused
+    done.offer_first = found.offer_first
 
 
 async def _set_aside(
@@ -497,6 +510,7 @@ def touched(said: Plan) -> frozenset[str]:
     gave as a fact to suggest, whatever became of it."""
     kinds = {f.kind for change in said.changes for f in change}
     kinds |= {n.target.kind for n in said.nones} | {f.kind for f in said.inferred}
+    kinds |= {c.kind for c in said.day_copies}
     return frozenset(GROUP_OF[k] for k in kinds)
 
 

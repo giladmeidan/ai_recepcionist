@@ -41,7 +41,7 @@ from aibos_api.modules.onboarding.agent import run_turn_v2
 from aibos_api.modules.onboarding.events import InterviewDone, closing
 from aibos_api.modules.onboarding.messages import InterviewTurn, begin_turn
 from aibos_api.modules.onboarding.prompts import (
-    EXTRACT_V8_VERSION,
+    EXTRACT_V9_VERSION,
     NO_QUESTION,
     REPLY_V2_VERSION,
 )
@@ -167,15 +167,15 @@ MONDAY = fact(
 
 
 def with_set_aside(item: Any) -> Any:
-    """v1's `extracted()` has no `set_aside`; the v2 turn's extract call (v8) returns
-    one, empty unless the test wrote it. Any other scripted item is returned as is."""
+    """v1's `extracted()` has no `set_aside` and no `like_days`; the v2 turn's extract
+    call (v9) returns both, empty unless the test wrote them. Any other scripted item is
+    returned as is."""
     text = getattr(item, "text", None)
     if not isinstance(text, str) or not text.startswith('{"facts"'):
         return item
     body = json.loads(text)
-    if "set_aside" in body:
-        return item
-    body["set_aside"] = []
+    body.setdefault("set_aside", [])
+    body.setdefault("like_days", [])
     return dataclasses.replace(item, text=json.dumps(body, ensure_ascii=False))
 
 
@@ -254,7 +254,7 @@ async def test_a_plain_v2_turn_records_the_answer_and_leaves_its_two_calls(
     assert heard.order == ["recorded", "partial", "partial"]
     assert heard.texts == ["נרשם: תספורת נשים 120.", turn.reply]
     assert rig.calls() == [
-        f"interview_extract:{EXTRACT_V8_VERSION}:ok",
+        f"interview_extract:{EXTRACT_V9_VERSION}:ok",
         f"interview_ask:{REPLY_V2_VERSION}:ok",
     ]
 
@@ -627,7 +627,7 @@ async def test_a_thanks_is_stored_as_a_reply_with_no_question_and_writes_nothing
     )
     assert rig.nothing_written() and heard.texts == ["בשמחה.", turn.reply]
     assert rig.calls() == [
-        f"interview_extract:{EXTRACT_V8_VERSION}:ok",
+        f"interview_extract:{EXTRACT_V9_VERSION}:ok",
         f"interview_ask:{REPLY_V2_VERSION}:ok",
     ]
     view = (await rig.salon.call("GET", "/onboarding/messages", ok=200)).json()
@@ -702,7 +702,7 @@ async def test_a_bare_yes_with_nothing_asked_writes_nothing_and_makes_no_extract
     assert "<system_note>\nbare_answer_without_question" in text_of(new[0])
     assert rig.nothing_written()
     assert rig.calls()[-1] == f"interview_ask:{REPLY_V2_VERSION}:ok"
-    assert rig.calls().count(f"interview_extract:{EXTRACT_V8_VERSION}:ok") == 1
+    assert rig.calls().count(f"interview_extract:{EXTRACT_V9_VERSION}:ok") == 1
 
 
 async def test_a_bare_yes_is_read_against_the_last_question_only(rig: V2Rig) -> None:

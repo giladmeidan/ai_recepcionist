@@ -167,7 +167,12 @@ def ex(
     set_aside: list[dict[str, Any]] | None = None,
     nones: list[dict[str, Any]] | None = None,
 ) -> Any:
-    body = {"facts": facts or [], "nones": nones or [], "set_aside": set_aside or []}
+    body = {
+        "facts": facts or [],
+        "nones": nones or [],
+        "set_aside": set_aside or [],
+        "like_days": [],
+    }
     return scripted_reply(json.dumps(body, ensure_ascii=False))
 
 

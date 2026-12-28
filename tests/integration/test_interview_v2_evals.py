@@ -32,7 +32,7 @@ from tests.support.throwaway_db import MIGRATIONS, throwaway_database
 __all__ = ["no_real_call", "throwaway"]
 
 CE: Any = conversation_evals
-NOTHING = json.dumps({"facts": [], "nones": [], "set_aside": []})
+NOTHING = json.dumps({"facts": [], "nones": [], "set_aside": [], "like_days": []})
 
 
 @pytest.fixture(autouse=True)
@@ -309,7 +309,7 @@ async def test_a_v2_attempt_seeds_the_case_plays_the_v2_turn_and_judges_the_rows
     assert result.status == status, result.findings
     assert sorted({f.name for f in result.findings}) == sorted(findings)
     assert [r.prompt_version for r in port.requests] == [
-        "interview-extract-v8",
+        "interview-extract-v9",
         "interview-reply-v7",
     ]
     extract, ask = (str(r.messages[0].content) for r in port.requests)
@@ -328,6 +328,7 @@ def aside_extraction(requirement: str, quote: str, why: str) -> ScriptItem:
         "facts": [],
         "nones": [],
         "set_aside": [{"requirement": requirement, "quote": quote, "why": why}],
+        "like_days": [],
     }
     return scripted_reply(json.dumps(body, ensure_ascii=False))
 
@@ -490,10 +491,10 @@ def test_an_interview_run_on_v2_plays_the_v2_files_and_the_v2_prompts(
     out = capsys.readouterr().out
     assert code == 0, out
     assert "thanks-no-question" in out and "3/3" in out
-    assert "interview-extract-v8+interview-reply-v7" in out
+    assert "interview-extract-v9+interview-reply-v7" in out
     (results,) = (tmp_path / "out").glob("interview-*.json")
     data = json.loads(results.read_text(encoding="utf-8"))
-    assert data["prompt_version"] == "interview-extract-v8+interview-reply-v7"
+    assert data["prompt_version"] == "interview-extract-v9+interview-reply-v7"
     assert not (tmp_path / "interview.v2.baseline.json").exists()
 
 
