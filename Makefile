@@ -19,7 +19,8 @@ setup: ## Install Python and JS dependencies and the git pre-commit hook (idempo
 	@sh scripts/doctor.sh
 	uv sync --locked --all-packages
 	pnpm install --frozen-lockfile
-	$(PNPM) exec playwright install chromium
+	@if [ "$$CLAUDE_CODE_REMOTE" = true ]; then echo "a cloud machine: the browser tests use its own Chrome (T336)"; \
+	else set -x; $(PNPM) exec playwright install chromium; fi
 	uv run --locked pre-commit install
 
 doctor: ## Check that uv (at the version pinned in pyproject.toml), Python 3.12, Node 24, pnpm 12, gitleaks and pre-commit are present
