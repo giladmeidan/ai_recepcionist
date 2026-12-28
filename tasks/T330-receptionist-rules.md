@@ -367,19 +367,10 @@ BEFORE SEND replied replied ['calendar_unavailable'] events 0 ['<failed_actions>
 
 ## Outcome — written by the orchestrator
 
-- Pull request: https://github.com/giladmeidan/ai_recepcionist/pull/180 (draft; the orchestrator merges).
-- Proposed Done row: `[T330](T330-receptionist-rules.md)` | She says only what is true: code decides the customer agreed to exactly this booking, a clear yes books at once, and after a calendar failure she says neither "booked" nor "not booked" (`receptionist-v10`; ADR-023 and ADR-030 notes) | date, pull request #180; the WhatsApp baseline is still v8's.
-- Added to `BEFORE_PILOT.md` (proposed; trigger for all: the first real customers, or the next change to `tools/confirmation.py`):
-  - A reply that was stored but never reached the customer counts as a read-back they saw (S4).
-  - A "כן" button of an older chat counts when its turn number and option match (S3 note).
-  - A repeated request hears "booked" from our row, also after the owner deleted the calendar event (S2 note).
-  - Phrases that still book: a name that is also a yes word ("כן, השם הוא אשר"), "כן, ה 10:00", a service "תספורת, פן לא כלול" with "כן, עם פן".
-  - If the model passes the wrong service: "איפור ביום שלישי" is taken as a read-back of "איפור יום", "תספורת ביום הולדת" of "תספורת".
-  - A turn cut off at its deadline during the calendar call (or a database error at that moment) leaves no record of the try, so the next turn may again say "I did not try" (U4): write the record before the create.
-  - A rare wrong tool call she then corrects ("בטעות ..."): 2 in 348 attempts on v10, 2 in 1,338 on v9. It leaves an empty message for the owner.
-  - `wa-returning-asks-to-move` fails about 1 in 6: the judge reads the customer's own appointment, named beside another day, as an invented slot. Until it is settled a clean WhatsApp run, so a v10 baseline, is luck.
-  - After a database fault around a booking the chat keeps no record, so the next turn's correction may say "no booking exists" while there is one (security M2): write the record in that branch too.
-  - The judge reads "התור עצמו טרם אושר" as a claimed booking; `english-booking` failed 1 run in 21 on a claim with no tool call; a complaint was not handed off in 2 of 21 saved receptionist runs and once in a simulation recording.
-  - How often real customers are asked twice: count `not_a_yes` refusals whose message holds a yes word, and widen the harmless list from them.
-- Proposed handoff lines: T330 done, `receptionist-v10` live in code; 8 of 24 invented chatty yeses cost one more read-back, by choice; `whatsapp.baseline.json` is v8's; the two lines above in BEFORE_PILOT.
-- Docs, rules or skills changed because of what we learned: ADR-030 (decisions 8 and 15, notes), ADR-023 (the failed try kept in the chat), `docs/runbooks/demo-phase-3.md` (a plain yes), `docs/runbooks/book-in-playground.md`, `packages/eval-datasets/README.md` and `CLAUDE.md` (case counts).
+- Pull request: #180, merged 2026-12-28 with `main` already in (T331). CI green on f2abde97; the bookkeeping push ran CI again.
+- The last commit (f2abde97, V5) was read by a fresh security reviewer before the merge (its result is in the PR).
+- Results (Haiku, 1.19 of 1.50 USD): booking 84/84, completion 33/33; WhatsApp 107/108 re-judged (the one miss
+  `wa-returning-asks-to-move`), completion 18/18; receptionist 57/63. `wa-returning-books-again-at-the-same-hour` 30/30 and
+  `wa-fast-booking-twelve-turns` 12/12 with no extra read-back. Baselines: booking and receptionist v10, WhatsApp v8 kept.
+- Owner decisions: the yes words (2026-12-19); the orchestrator chose "only beside known harmless words" (stricter than asked).
+- `BEFORE_PILOT.md`: two T330 entries (the guard's known gaps; the judge). Docs changed in the PR: ADR-023, ADR-030, runbooks.

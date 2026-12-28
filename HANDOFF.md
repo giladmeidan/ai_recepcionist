@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-20 (T043 and T331 merged; the live demo is next).
+`docs/process/gotchas.md`. Last updated: 2026-12-28 (T043, T331 and T330 merged; the live demo is next).
 
 ## Where we are
 
@@ -34,15 +34,14 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 - **T043 (#179, ADR-044) moved the database logins:** the worker logs in as `aibos_worker` (`WORKER_DATABASE_URL`); `aibos_api` can no longer
   become the job or queue role. The local database has it, so in every checkout bring `main` in and run `make up` once before using the stack.
 - **T331 (#181):** the worker's `calendar.reconcile` (every 5 minutes) removes a Google event of ours with no booking. Needs its migration (local: applied).
-- Building (#180): T330, she books only on a full read-back and a real yes; its evals and recordings use the shared stack.
-- The local demo salon's draft holds T303's verifier edits (a test service, a removed FAQ, Friday to 14:00, men's haircut 85,
-  detailed replies, upselling on; live is v23): undo them on "מוח עסקי" before `make demo-versions`.
+- **T330 (#180):** `receptionist-v10`, she books only on a full read-back and a plain yes; `whatsapp.baseline.json` is still v8's.
+- The demo salon's draft holds T303's verifier edits (a test service, a removed FAQ, Friday to 14:00): undo them before `make demo-versions`.
 - Leave the owner's untracked files alone (`docs/product/knowledge_acquisition_notes.md`, `overview/`, two evidence folders).
 
 ## Next
 
 1. The owner's live demo (T313 criterion 14, guide `docs/runbooks/demo-phase-3.md`), then the verdict, the retro and the phase close
-   (criterion 15, `phase-demo`), then `plan-phase` 4. T330 (#180) merges when its evals are in.
+   (criterion 15, `phase-demo`), then `plan-phase` 4. Before it, a short live re-check on `main` (v10 changes booking).
 2. Setup Agent v2: T236 (partial hours, checks 11–12, full track), then V5/V6 as the owner decides.
 3. Before the first real salon: T322 (WhatsApp cost), then T232 (a salon's own number, 360dialog: the owner's yes).
 4. Billing, only on the owner's word: `enforce` (its own row and yes), a real gateway (paid account: the owner's yes).
