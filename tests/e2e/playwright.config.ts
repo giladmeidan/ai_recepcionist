@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { defineConfig } from "@playwright/test";
-import { cloudBrowser } from "./support/cloud-browser";
+import { cloudBrowser } from "./support/cloud-browser.mjs";
 import { ports } from "./support/ports";
 
 // `make e2e` builds the web app, picks six free ports and runs this. Seven processes, six of them on

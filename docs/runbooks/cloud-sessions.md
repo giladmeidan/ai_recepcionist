@@ -5,13 +5,13 @@ The script never runs on the Mac or in CI.
 
 ## Use it
 
-At the start of **every** session, from the repository (33 s on a new machine, 2 s when all is there):
+At the start of **every** session, from the repository (about half a minute the first time, 2 s when all is there; it stops by itself after about 4 minutes):
 
 ```bash
 sh scripts/cloud-setup.sh
 ```
 
-It must end with `CLOUD SETUP: ready`; a `FAIL` line names what is missing. Then:
+It must end with `CLOUD SETUP: ready`; a `FAIL` line names what is missing. Run it once more then; if Docker is what fails, read `/var/log/dockerd.log`. Then:
 
 ```bash
 make setup && make up
@@ -19,7 +19,8 @@ make setup && make up
 
 - Why every session: files can be kept between sessions, but a running Docker and the reserved ports (54320 to 54329, so that no outgoing connection takes
   a port of the stack, T335) live in memory. Both must be there before `make up`.
-- Optional, to have the images ready when a session starts: in the environment's settings, **Setup script**, one line. It runs one folder above the repository:
+- **Not tried yet:** having the images ready when a session starts, through the environment's settings, **Setup script**. The guide built into cloud sessions says the
+  script starts one folder above the repository; if that is wrong, this line does nothing and says nothing. The script above is still needed in every session:
 
 ```bash
 if [ -f ai_recepcionist/scripts/cloud-setup.sh ]; then sh ai_recepcionist/scripts/cloud-setup.sh --cloud; fi
@@ -36,7 +37,7 @@ if [ -f ai_recepcionist/scripts/cloud-setup.sh ]; then sh ai_recepcionist/script
 
 | Item | Command | Result | Time |
 |---|---|---|---|
-| Setup script, first run | `sh scripts/cloud-setup.sh` | **go**: `CLOUD SETUP: ready` | 33 s |
+| Setup script, first run | `sh scripts/cloud-setup.sh` | **go**: `CLOUD SETUP: ready` (on a machine cleaned by hand after an earlier attempt) | 33 s |
 | Setup script, second run | the same | **go** | 1.5 s |
 | Script as the environment's Setup script | the line above | **not tried**: a session cannot start another one to test it | |
 | Dependencies | `make setup` | **go with a workaround** (in the Makefile): no Playwright download, `cdn.playwright.dev` is blocked | 12 s |

@@ -8,6 +8,8 @@
 # Safe to run twice. Run it again at the start of a session: the machine keeps files, not a running Docker nor the
 # reserved ports. What it could not do is a `FAIL` line and the exit code is still 0, because a setup script that
 # fails stops the session from starting. Only a refusal to run (not a cloud machine) exits 1.
+# It ends within BUDGET seconds and some: a setup script over about 5 minutes is not kept for later sessions, and one
+# that hangs stops the session too. So the parts run side by side, and what may wait for something runs in `limited`.
 #
 # Every version comes from the file that pins it: uv from pyproject.toml, pnpm from package.json, Node from .nvmrc,
 # gitleaks and its SHA-256 from .github/workflows/ci.yml.
@@ -22,6 +24,8 @@ public.ecr.aws/supabase/kong:2.8.1 kong@sha256:e21b0b793879ab96720ed4188f9441260
 public.ecr.aws/supabase/mailpit:v1.31.3 axllent/mailpit@sha256:13de4ffbd28f3089be6dff32afbc8210edb5a593d738fa877ae7272cc73aeb67
 '
 STACK_PORTS=54320-54329 # as in ci.yml, "Reserve the stack's ports"
+BUDGET=240
+START=$(date +%s)
 
 if [ "${CLAUDE_CODE_REMOTE:-}" != true ] && [ "${1:-}" != --cloud ]; then
   echo "cloud-setup: this is not a Claude Code cloud machine; nothing was done (in an environment's setup script, pass --cloud)" >&2
@@ -36,17 +40,29 @@ cd "$(dirname "$0")/.." || exit 1
 BIN=$HOME/.local/bin # early on a cloud session's PATH, before the machine's own Node 22
 PATH=$BIN:$PATH
 export PATH
-TMP=$(mktemp -d) || exit 0
+if ! TMP=$(mktemp -d) || ! mkdir -p "$BIN"; then
+  echo "  FAIL  disk      cannot write a temporary folder or $BIN"
+  echo "CLOUD SETUP: 1 problem(s), see the FAIL lines"
+  exit 0
+fi
 trap 'rm -rf "$TMP"' EXIT
-mkdir -p "$BIN"
 
-problems=0
 ok() { printf '  ok    %-9s %s\n' "$1" "$2"; }
-bad() {
-  printf '  FAIL  %-9s %s\n' "$1" "$2"
-  problems=$((problems + 1))
+bad() { printf '  FAIL  %-9s %s\n' "$1" "$2"; }
+last_line() { grep . "$1" 2>/dev/null | tail -n 1 | cut -c1-300; }
+
+# limited SECONDS COMMAND...: stops the command after that time, or sooner when the whole script is out of time.
+limited() {
+  most=$1
+  shift
+  left=$((START + BUDGET - $(date +%s)))
+  [ "$left" -ge 1 ] || left=1
+  [ "$left" -le "$most" ] || left=$most
+  timeout -k 3 "$left" "$@"
+  code=$?
+  case $code in 124 | 137) echo "no answer in $left s: $1 ${2:-}" >&2 ;; esac
+  return "$code"
 }
-last_line() { grep . "$1" | tail -n 1 | cut -c1-300; }
 
 setup_node() {
   major=$(cat .nvmrc)
@@ -56,25 +72,29 @@ setup_node() {
     return
   fi
   for tool in node npm npx; do ln -sf "$from/$tool" "$BIN/$tool"; done
-  ok node "$(node --version)"
+  have=$(limited 20 node --version 2>/dev/null)
+  case $have in
+    "v$major".*) ok node "$have" ;;
+    *) bad node "wanted $major, have ${have:-one that does not run}" ;;
+  esac
 }
 
 setup_pnpm() {
   want=$(sed -n 's/.*"packageManager": "pnpm@\([0-9.]*\)".*/\1/p' package.json)
-  if [ "$(cd / && pnpm --version 2>/dev/null)" != "$want" ]; then
-    timeout 60 npm install -g --prefix "$HOME/.local" "pnpm@$want" >"$TMP/pnpm" 2>&1
+  if [ "$(cd / && limited 20 pnpm --version 2>/dev/null)" != "$want" ]; then
+    limited 90 npm install -g --prefix "$HOME/.local" "pnpm@$want" >"$TMP/pnpm" 2>&1
   fi
-  have=$(cd / && pnpm --version 2>/dev/null)
+  have=$(cd / && limited 20 pnpm --version 2>/dev/null)
   if [ -n "$want" ] && [ "$have" = "$want" ]; then ok pnpm "$have"; else bad pnpm "wanted ${want:-an exact pin}, have ${have:-none}: $(last_line "$TMP/pnpm")"; fi
 }
 
 # From PyPI: astral.sh is blocked here. Runs outside the repository, where uv does not check its own pin.
 setup_uv() {
   want=$(sed -n 's/^required-version = "==\([0-9.]*\)"$/\1/p' pyproject.toml)
-  have=$(cd / && uv --version 2>/dev/null | cut -d' ' -f2)
+  have=$(cd / && limited 20 uv --version 2>/dev/null | cut -d' ' -f2)
   if [ -n "$want" ] && [ "$have" != "$want" ]; then
-    (cd / && timeout 60 uv tool install --force "uv==$want") >"$TMP/uv" 2>&1
-    have=$(cd / && uv --version 2>/dev/null | cut -d' ' -f2)
+    (cd / && limited 90 uv tool install --force "uv==$want") >"$TMP/uv" 2>&1
+    have=$(cd / && limited 20 uv --version 2>/dev/null | cut -d' ' -f2)
   fi
   if [ -n "$want" ] && [ "$have" = "$want" ]; then ok uv "$have"; else bad uv "wanted ${want:-an exact pin}, have ${have:-none}: $(last_line "$TMP/uv")"; fi
 }
@@ -82,8 +102,8 @@ setup_uv() {
 setup_gitleaks() {
   want=$(sed -n 's/^ *GITLEAKS_VERSION: //p' .github/workflows/ci.yml)
   sum=$(sed -n 's/^ *GITLEAKS_SHA256: //p' .github/workflows/ci.yml)
-  if [ "$(gitleaks version 2>/dev/null)" != "$want" ]; then
-    if ! curl -fsSL --max-time 60 -o "$TMP/gitleaks.tar.gz" \
+  if [ "$(limited 20 gitleaks version 2>/dev/null)" != "$want" ]; then
+    if ! limited 90 curl -fsSL -o "$TMP/gitleaks.tar.gz" \
       "https://github.com/gitleaks/gitleaks/releases/download/v$want/gitleaks_${want}_linux_x64.tar.gz" 2>"$TMP/gitleaks"; then
       bad gitleaks "download failed: $(last_line "$TMP/gitleaks")"
       return
@@ -94,7 +114,7 @@ setup_gitleaks() {
     fi
     tar -xzf "$TMP/gitleaks.tar.gz" -C "$BIN" gitleaks
   fi
-  if [ "$(gitleaks version 2>/dev/null)" = "$want" ]; then ok gitleaks "$want"; else bad gitleaks "version $want does not run"; fi
+  if [ "$(limited 20 gitleaks version 2>/dev/null)" = "$want" ]; then ok gitleaks "$want"; else bad gitleaks "version $want does not run"; fi
 }
 
 # Linux may give one of the stack's ports to an outgoing connection (T335). A kernel setting: gone with the machine.
@@ -111,20 +131,21 @@ reserve_ports() {
   esac
 }
 
+docker_answers() { limited 10 docker info >/dev/null 2>&1; }
+
 start_docker() {
-  if ! docker info >/dev/null 2>&1; then
-    # setsid, so Docker outlives this script; the subshell keeps it out of the `wait` in pull_images.
+  if ! docker_answers; then
+    # A kept disk can bring back the last session's pid file, and Docker does not start while it names a live process.
+    pgrep -x dockerd >/dev/null 2>&1 || rm -f /var/run/docker.pid
+    # setsid, so Docker outlives this script; the subshell keeps it out of every `wait`.
     (setsid nohup dockerd >/var/log/dockerd.log 2>&1 </dev/null &)
-    waited=0
-    while ! docker info >/dev/null 2>&1 && [ "$waited" -lt 30 ]; do
-      sleep 1
-      waited=$((waited + 1))
-    done
+    until=$(($(date +%s) + 40))
+    while ! docker_answers && [ "$(date +%s)" -lt "$until" ]; do sleep 1; done
   fi
-  if docker info >/dev/null 2>&1; then
-    ok docker "$(docker version --format '{{.Server.Version}}')"
+  if docker_answers; then
+    ok docker "$(limited 10 docker version --format '{{.Server.Version}}')"
   else
-    bad docker "not running after 30 s: $(last_line /var/log/dockerd.log)"
+    bad docker "not running after 40 s: $(last_line /var/log/dockerd.log)"
     return 1
   fi
 }
@@ -135,8 +156,8 @@ pull_images() {
     [ -n "$name" ] || continue
     n=$((n + 1))
     (
-      docker image inspect "$name" >/dev/null 2>&1 ||
-        { timeout 200 docker pull -q "$source" && docker tag "$source" "$name"; } >"$TMP/image$n" 2>&1
+      limited 10 docker image inspect "$name" >/dev/null 2>&1 ||
+        { limited 200 docker pull -q "$source" && limited 10 docker tag "$source" "$name"; } >"$TMP/image$n" 2>&1
     ) &
   done <<LIST
 $IMAGES
@@ -146,7 +167,7 @@ LIST
   while read -r name source; do
     [ -n "$name" ] || continue
     n=$((n + 1))
-    if docker image inspect "$name" >/dev/null 2>&1; then
+    if limited 10 docker image inspect "$name" >/dev/null 2>&1; then
       ok image "$name"
     else
       bad image "$name: $(last_line "$TMP/image$n")"
@@ -156,12 +177,24 @@ $IMAGES
 LIST
 }
 
-setup_node
-setup_pnpm
-setup_uv
-setup_gitleaks
-reserve_ports
-if start_docker; then pull_images; else echo "  note  the images were not pulled"; fi
+javascript() {
+  setup_node
+  setup_pnpm
+}
+containers() {
+  reserve_ports
+  if start_docker; then pull_images; else echo "  note  the images were not pulled"; fi
+}
 
-if [ "$problems" -eq 0 ]; then echo "CLOUD SETUP: ready"; else echo "CLOUD SETUP: $problems problem(s), see the FAIL lines"; fi
+javascript >"$TMP/1.out" 2>&1 &
+setup_uv >"$TMP/2.out" 2>&1 &
+setup_gitleaks >"$TMP/3.out" 2>&1 &
+containers >"$TMP/4.out" 2>&1 &
+wait
+cat "$TMP"/?.out
+
+# Ready means that everything said `ok`, not that nothing said FAIL: node, pnpm, uv, gitleaks, ports, Docker, the images.
+wanted=$((6 + $(echo "$IMAGES" | grep -c sha256)))
+good=$(cat "$TMP"/?.out | grep -c '^  ok ')
+if [ "$good" -eq "$wanted" ]; then echo "CLOUD SETUP: ready"; else echo "CLOUD SETUP: $((wanted - good)) problem(s), see the FAIL lines"; fi
 exit 0
