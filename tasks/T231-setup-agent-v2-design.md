@@ -1,3 +1,19 @@
+---
+id: T231
+title: Read the Setup Agent v2 design: six Hebrew example conversations (drafts), D1–D7 decided against the code, a confirmation rule where code picks the value and writes the question and a bare "כן" approves only that, context blocks instead of tools, limits and cost against the 0.50 USD cap, rollback by flag, a case-by-case eval plan, the property-management paper test, and build rows V1–V7; ADR-035 (Proposed): plain code, no LangGraph. Docs only
+group: upgrades
+track: full
+tags: ai
+depends: T229 (#135, the baseline), T230 (#134, the setup spend cap)
+touches:
+status: done
+lane:
+branch: task/T231-setup-agent-v2-design
+pr: 136
+done: 2026-12-12
+waits:
+spend:
+---
 # T231 — Setup Agent v2: technical design and ADR-035
 
 | | |

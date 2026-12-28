@@ -1,3 +1,19 @@
+---
+id: T096
+title: Faster CI: the gate in five parallel legs, 9 min 25 s down to 3 min 36 s
+group: phase-0
+track: fast
+tags:
+depends:
+touches:
+status: done
+lane:
+branch: task/T096-faster-ci
+pr: 86, 87
+done: 2026-12-02
+waits:
+spend:
+---
 # T096 — Faster CI
 
 | | |

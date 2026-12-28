@@ -1,3 +1,19 @@
+---
+id: T098
+title: Four more policy topics, and the owner's schema-retro decisions
+group: phase-0
+track: fast
+tags: ui
+depends: T097
+touches:
+status: done
+lane:
+branch: task/T098-policy-topics
+pr: 93
+done: 2026-12-04
+waits:
+spend:
+---
 # T098 — Four more policy topics
 
 | | |

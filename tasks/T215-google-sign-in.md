@@ -1,3 +1,19 @@
+---
+id: T215
+title: Continue with Google on sign-in and sign-up: a new account or the existing one with the same address, through Auth's Google provider (ADR-028); shown only when the owner's Google client is in `.env`. The owner's real try (criterion 11) waits for the stack restart
+group: upgrades
+track: full
+tags: security, ui, owner
+depends: T214 merged (same screens and auth code; never side by side). The owner's Google OAuth client, for the real try at the end only
+touches:
+status: done
+lane:
+branch: task/T215-google-sign-in
+pr: 103
+done: 2026-12-07
+waits:
+spend:
+---
 # T215 — Continue with Google
 
 | | |

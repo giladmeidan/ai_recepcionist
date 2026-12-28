@@ -1,3 +1,19 @@
+---
+id: T459
+title: "חיוב ומנוי" laid out after the owner's mockup: a blue banner (plan, price, trial, estimate), usage bars, the expected charge, card, statements and invoice details; what is not built yet disabled and marked "בקרוב"; no price id shown
+group: billing
+track: fast
+tags: ui
+depends: T452–T458
+touches: web, messages, design-system
+status: building
+lane:
+branch: task/T459-billing-page-redesign
+pr:
+done:
+waits: #164 merged 2026-12-17 (styling approved); its review fixes (32b81682) are on `task/T459-billing-page-redesign`, not merged
+spend:
+---
 # T459 — "חיוב ומנוי": the billing page laid out again after the owner's mockup
 
 | | |

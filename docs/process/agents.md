@@ -15,7 +15,7 @@ brief. The **full track** uses the planner, the panel and the verifier. Which ta
 | Agent | Stage | Model · effort | Writes to | Never |
 |---|---|---|---|---|
 | `planner` | 1 Plan (full track) | Opus · high | `tasks/`, `docs/` | Writes application code |
-| `builder` | 2 Build | Sonnet · high | Code, tests, migrations on its task branch; Build log | Commits to `main`, edits the board, uses paid services |
+| `builder` | 2 Build | Sonnet · high | Code, tests, migrations on its task branch; Build log | Commits to `main`, edits the status block, uses paid services |
 | `reviewer` | 3 Review panel (always): code | Opus · high | Review section of the task file | Fixes code |
 | `security-reviewer` | 3 Review panel (`security` tasks; full pass before each milestone): security | Opus · high | Review section | Fixes code |
 | `qa-reviewer` | 3 Review panel (`schema`, `security`, `ai` tasks; new test layers): tests | Sonnet · high | Review section | Fixes code, writes the missing tests |
@@ -23,10 +23,8 @@ brief. The **full track** uses the planner, the panel and the verifier. Which ta
 | `eval-engineer` | 3 Review panel (`ai` tasks): AI behaviour; owns eval datasets | Sonnet · high | `packages/eval-datasets`, Review section | Loosens a case to raise a score |
 | `verifier` | 4 Verify (full track) | Sonnet · medium | Verification section, `tasks/evidence/` | Fixes code, says "should work" |
 
-The **orchestrator** is the main session. It is the only one that talks to the owner, updates
-`tasks/BOARD.md`, merges (including bringing `main` into a task branch), and updates
-`HANDOFF.md`. Task sessions it starts stop at an open pull request; see workflow.md "One
-orchestrator, several task sessions".
+The **orchestrator** is the session that runs a task and lands it. When several sessions work, each is a **lane** with its own tasks, and the
+one the owner talks to is also the **coordinator**; see [workflow.md, "Coordinator and lanes"](workflow.md#coordinator-and-lanes).
 
 Stage 3 is one round: `reviewer` alone on the fast track; on the full track a **review panel**, which
 is `reviewer` plus the specialists the task needs, all in parallel and once. Which agents join for which task is in
@@ -40,7 +38,8 @@ software instead of reading it.
 
 | Skill | Who uses it | What it does |
 |---|---|---|
-| `next-task` | orchestrator | Runs one task through its track, from brief to merge |
+| `next-task` | orchestrator | Runs one task, or a lane of tasks, through its track, from brief to merged |
+| `land` | orchestrator | Lands a finished pull request: `main` in once, CI, the readiness check, merge, clean up |
 | `plan-phase` | orchestrator + planner | Breaks the next phase into board rows at the start of a phase |
 | `verify` | anyone, when the owner asks or CI cannot run (not a task step: CI runs the gate) | Runs `make verify` and reports the result |
 | `db-migration` | builder | Checklist for a schema change: migration, RLS, isolation test, snapshot schema |

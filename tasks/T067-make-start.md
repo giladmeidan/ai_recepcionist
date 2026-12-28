@@ -1,3 +1,19 @@
+---
+id: T067
+title: `make start`
+group: phase-0
+track:
+tags:
+depends: T002, T004
+touches:
+status: done
+lane:
+branch: task/T067-make-start
+pr: 62
+done: 2026-11-29
+waits:
+spend:
+---
 # T067 — `make start`
 
 | | |

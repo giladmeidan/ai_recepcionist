@@ -1,3 +1,19 @@
+---
+id: T033
+title: Job business scope
+group: phase-0
+track:
+tags: security
+depends: T019 (queue schema, `aibos_queue`, `aibos_enqueue_v1`, `apply_job_business`; merged as #30)
+touches:
+status: done
+lane:
+branch: task/T033-business-scope
+pr: 33
+done: 2026-11-28
+waits:
+spend:
+---
 # T033 — Job business scope: handlers receive one session whose transaction starts with `apply_job_business`
 
 | | |

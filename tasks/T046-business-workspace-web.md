@@ -1,3 +1,19 @@
+---
+id: T046
+title: Business workspace web, part A: the businesses list and the read-only dashboard
+group: phase-0
+track:
+tags: ui, security
+depends: T008 (done: `POST/GET /v1/businesses`, `GET /v1/businesses/{id}`), T028 (done: `requireUser`, `next`), T031 (done: sign-up), T063 (done: dark tokens, `Button`/`Input`/`Label`, `auth-card.tsx`)
+touches:
+status: done
+lane:
+branch: task/T046-business-workspace-web
+pr: 68
+done: 2026-12-01
+waits:
+spend:
+---
 # T046 — Business workspace web: businesses list, create-business page, dashboard, app-shell sidebar and a shared `Card`
 
 | | |

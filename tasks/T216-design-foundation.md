@@ -1,3 +1,19 @@
+---
+id: T216
+title: The new look everywhere: light navy-and-cobalt tokens, Inter and Heebo, the two-facet logo and favicon, the kit in `packages/ui` (buttons, fields, badge, alert, tabs, segmented control, dialog, empty state, skeleton, page header), the sidebar and header, AuthFrame, `docs/design-system.md` (ADR-029)
+group: upgrades
+track: fast
+tags: ui
+depends: nothing; T217 to T220 start after this merges
+touches:
+status: done
+lane:
+branch: task/T216-design-foundation
+pr: 107
+done: 2026-12-08
+waits:
+spend:
+---
 # T216 — Design foundation: tokens, type, logo, kit, frames
 
 | | |

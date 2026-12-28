@@ -1,3 +1,19 @@
+---
+id: T212
+title: Judge Phase 2: `make eval EVAL_ARGS="--set all"` runs every set under one cap against pass marks (conflicts, interview and preferences 0.90, page attribution 0.95) with the D8 count; on Haiku every set passed; "no landline, only WhatsApp" no longer a none (`interview-extract-v5` and a phone-only check); the setup screen's empty red alert gone; `make demo-brain` and `docs/runbooks/demo-phase-2.md`, rehearsed
+group: phase-2
+track: full
+tags: ai, owner
+depends: T201, T203, T206, T207, T209, T211 (all done). No migration
+touches:
+status: done
+lane:
+branch: task/T212-judge-and-demo
+pr: 116
+done: 2026-12-09
+waits:
+spend:
+---
 # T212 — Judge it and run the Brain demo
 
 | | |

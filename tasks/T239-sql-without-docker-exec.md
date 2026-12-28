@@ -1,3 +1,19 @@
+---
+id: T239
+title: Faster CI: the test helpers' `psql()` runs each statement over a kept local connection as `postgres` (identity checked, PG* env shut out, COPY and backslash commands refused) instead of a `docker exec psql` per call; migrations, `-1` and `\warn` scripts stay on docker; `isolation-matrix` 11.8 → 3.1 min, CI 12.0 → 8.2 min
+group: upgrades
+track: fast
+tags:
+depends: T238 (#146, merged)
+touches:
+status: done
+lane:
+branch: task/T239-sql-without-docker-exec
+pr: 147
+done: 2026-12-14
+waits:
+spend:
+---
 # T239 — Faster CI: the test helpers talk to Postgres over one connection, not `docker exec psql`
 
 | | |

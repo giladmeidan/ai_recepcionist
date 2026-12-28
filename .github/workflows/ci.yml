@@ -208,6 +208,11 @@ jobs:
         if: steps.changes.outputs.docs_only == 'true' && matrix.leg == 'checks'
         run: make secrets
 
+      # Task files and inbox questions are documentation too, and a broken one breaks the board (T332).
+      - name: flow check (docs-only pull requests)
+        if: steps.changes.outputs.docs_only == 'true' && matrix.leg == 'checks'
+        run: python3 scripts/flow.py check
+
       # Container states and disk only. Never print .env, `supabase status` or the environment.
       # cancelled() covers the timeout-minutes limit, when these lines matter most.
       - name: Diagnostics (on failure or cancel)

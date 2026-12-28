@@ -44,7 +44,9 @@ Hebrew wording and tone are the owner's call. Flag text that reads wrong or is m
 `note` addressed to the owner, and do not rewrite it as a requirement.
 
 ## Findings
-In the Review section of the task file under a "UI/UX" heading: severity (`blocker`, `major`,
+In the Review section of the task file under a `### UI/UX` heading. Use the table of `tasks/TEMPLATE.md`, columns unchanged and one row
+per finding: `flow.py land` reads Severity and Status, and refuses what it cannot read. Nothing found: the line `No findings.`
+Each finding: severity (`blocker`, `major`,
 `minor`, `note`), the screen and `file:line`, what is wrong, and how to see it (width, locale,
 steps). Save any screenshot under `tasks/evidence/T###/review/`. Edit only the task file and that
 folder.

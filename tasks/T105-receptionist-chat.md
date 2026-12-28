@@ -1,3 +1,19 @@
+---
+id: T105
+title: Chat with the receptionist in a Hebrew playground: answers from the pinned version, takes a message, hands off, shows its facts and actions
+group: phase-1
+track: full
+tags: ai, schema, security, ui
+depends: T101 (done). Holds the migration slot. Step 4 waits for T102
+touches:
+status: done
+lane:
+branch: task/T105-receptionist-chat
+pr: 90
+done: 2026-12-03
+waits:
+spend:
+---
 # T105 — Chat with the receptionist
 
 | | |

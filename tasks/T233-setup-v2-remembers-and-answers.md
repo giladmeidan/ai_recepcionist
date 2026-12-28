@@ -1,3 +1,19 @@
+---
+id: T233
+title: Setup Agent v2, row V1, behind `SETUP_AGENT_V2=1`: the setup chat remembers the last 8 exchanges (a price the owner was unsure of, confirmed turns later, lands on the right service), says only what this turn recorded (code checks every sentence against the rows written, the Brain and the owner's words; links only if given), answers the owner's own questions from the Brain or with "עוד לא נרשם", and "תודה" gets no question and no end card. Flag off: v1 unchanged. Owner questions 21/21 (T229: 0/21), retention 80 % (47 %). ADR-035 Accepted; Hebrew drafts
+group: upgrades
+track: full
+tags: ai, ui
+depends: T229, T230, T231 (all merged)
+touches:
+status: done
+lane:
+branch: task/T233-setup-v2-remembers-and-answers
+pr: 140
+done: 2026-12-13
+waits:
+spend:
+---
 # T233 — Setup Agent v2, row V1: remembers and answers
 
 | | |

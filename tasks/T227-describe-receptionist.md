@@ -1,3 +1,19 @@
+---
+id: T227
+title: Describe the receptionist in your own words on "הגדרות מזכירה": per-field suggestions with current vs proposed, reason, source and the verified quote; approve, edit or reject each, or approve all; a held value changes only by its own approval; a declined value is not suggested again (prompt `preferences-suggest-v3`)
+group: upgrades
+track: full
+tags: ai, ui
+depends: T211 (done); the web step needs T226 merged into this branch
+touches:
+status: done
+lane:
+branch: task/T227-describe-receptionist
+pr: 122
+done: 2026-12-09
+waits:
+spend:
+---
 # T227 — Describe the receptionist in your own words
 
 | | |

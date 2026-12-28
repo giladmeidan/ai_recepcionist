@@ -1,3 +1,19 @@
+---
+id: T224
+title: Setup in short chapters: a chapter header and bar, a clean chat per chapter with recaps whose undos work, thinking stages moved by a real `recorded` event, end cards with "ממשיכים", optional questions passed, "לפרק הקודם", "להשלמה" asks the clicked item first, a smaller readiness panel and the phone "N%" `Dialog`; one migration (`chapter`, `passed`, backfill); prompts unchanged, cassette re-recorded
+group: upgrades
+track: full
+tags: schema, ai, ui
+depends: T223 (merged, #121). T225 depends on this
+touches:
+status: done
+lane:
+branch: task/T224-chapters
+pr: 124
+done: 2026-12-10
+waits:
+spend:
+---
 # T224 — Setup in short chapters: a clean chat for each, real thinking stages, the way forward in the chat
 
 | | |

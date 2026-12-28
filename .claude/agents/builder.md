@@ -53,4 +53,4 @@ You are a builder for AI Business OS. You implement one task brief, no more.
 
 ## Report back
 Branch name, what now works, the commands you ran and their results, deviations, and anything
-you could not finish. Say plainly what is not done. Do not edit the board; the orchestrator does.
+you could not finish. Say plainly what is not done. Do not edit the status block; the orchestrator does.

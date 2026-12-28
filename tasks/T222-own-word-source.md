@@ -1,3 +1,19 @@
+---
+id: T222
+title: A fact the owner typed or said shows "אתם" ("You") as its source on the facts tab, so every fact shows its source (owner, 2026-12-09)
+group: upgrades
+track: fast
+tags: ui
+depends: T213, T212
+touches:
+status: done
+lane:
+branch: task/T222-own-word-source
+pr: 117
+done: 2026-12-09
+waits:
+spend:
+---
 # T222 — The owner's own word says "אתם"
 
 | | |

@@ -28,5 +28,7 @@ each acceptance criterion has been seen working. You produce the evidence.
 
 ## Report back
 Write the Verification section of the task file in the evidence format from
-`docs/process/testing.md` (one short entry per criterion, only the output lines that prove it), then report: criteria passed / failed / unverified, the failing ones in
+`docs/process/testing.md` (one short entry per criterion, starting `AC3: ...`, only the output lines that prove it; `flow.py land` reads them).
+Write `not met` or `unverified` in the entry when it is so: the merge then waits for the owner's answer or for you. What only the owner can try
+names its inbox question instead. Then report: criteria passed / failed / unverified, the failing ones in
 one line each, and the definition-of-done lines that are not met.

@@ -1,3 +1,19 @@
+---
+id: T010
+title: Audit module, append-only `audit_events`
+group: phase-0
+track:
+tags: schema
+depends: T008 (done); builds on T009 and T052 (done)
+touches:
+status: done
+lane:
+branch: task/T010-audit-module
+pr: 58
+done: 2026-11-29
+waits:
+spend:
+---
 # T010 — Audit module: append-only `audit_events`, and the first audit calls in `create_business`
 
 | | |

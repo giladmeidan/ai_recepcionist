@@ -1,3 +1,19 @@
+---
+id: T034
+title: Runnable worker
+group: phase-0
+track:
+tags:
+depends: T019 (queue schema, `aibos_queue`, `aibos_enqueue_v1`, the pool's bypass check; #30), T033 (`business_scope`, `JobContext.session`, no default scope; #33)
+touches:
+status: done
+lane:
+branch: task/T034-runnable-worker
+pr: 38
+done: 2026-11-28
+waits:
+spend:
+---
 # T034 — Runnable worker: `python -m aibos_workers`, startup checks, signals, `make worker`
 
 | | |

@@ -1,3 +1,19 @@
+---
+id: T073
+title: App-shell sidebar, and the way back to the businesses list
+group: phase-0
+track:
+tags: ui
+depends: T046 (done), T072 (done), T092 (must be merged first: it owns `apps/web` and `tests/e2e`, and adds a page this task must frame)
+touches:
+status: done
+lane:
+branch: task/T073-app-shell-sidebar
+pr: 83
+done: 2026-12-02
+waits:
+spend:
+---
 # T073 — App-shell sidebar on the dashboard, and a way back to the businesses list
 
 | | |

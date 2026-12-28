@@ -1,3 +1,19 @@
+---
+id: T047
+title: Job tenant security (with T045, T048)
+group: phase-0
+track:
+tags: schema, security
+depends: T008, T033 (done); builds on T019, T034, T052, T053, T010 (done)
+touches:
+status: done
+lane:
+branch: task/T047-job-tenant-security
+pr: 65
+done: 2026-12-01
+waits:
+spend:
+---
 # T047 — Job tenant security: the job principal, the handler session guard, the enqueue prefix refusal
 
 | | |

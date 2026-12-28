@@ -1,3 +1,19 @@
+---
+id: T051
+title: A request body over 256 KB is refused before it is read; per account 120 Brain writes a minute and 20 publishes or rollbacks in 10 minutes; at most 10 businesses per account (a Hebrew line on the create form); a failed source's bytes count in the daily upload cap; a Storage refusal is a 403
+group: phase-0
+track: full
+tags: security
+depends: nothing open (T323 merged). **No migration.** Beside T321 and T038: shared files under "Files"
+touches:
+status: done
+lane:
+branch: task/T051-request-limits
+pr: 170
+done: 2026-12-17
+waits:
+spend:
+---
 # T051 — Request limits and a cap on businesses per account
 
 | | |

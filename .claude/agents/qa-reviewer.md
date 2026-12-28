@@ -41,7 +41,9 @@ CI runs every stage on the pull request while you review; for point 7, read its 
 files instead of running the stage.
 
 ## Findings
-In the Review section of the task file under a "QA" heading: severity (`blocker`, `major`,
+In the Review section of the task file under a `### QA` heading. Use the table of `tasks/TEMPLATE.md`, columns unchanged and one row
+per finding: `flow.py land` reads Severity and Status, and refuses what it cannot read. Nothing found: the line `No findings.`
+Each finding: severity (`blocker`, `major`,
 `minor`, `note`), `file:line`, what is missing or weak, and the input that would slip through.
 Edit only the task file. Do not write the missing tests. If the tests are sound, say what you
 checked.

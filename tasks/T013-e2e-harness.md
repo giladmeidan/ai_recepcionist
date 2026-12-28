@@ -1,3 +1,19 @@
+---
+id: T013
+title: E2E harness (Playwright), `make e2e` in CI
+group: phase-0
+track:
+tags: ui
+depends: T008 (done: `POST /v1/businesses`), T012 (done: contracts), T031 (done: sign-up), T046 (done, #68: list and dashboard), T072 (done, #77: create page)
+touches:
+status: done
+lane:
+branch: task/T013-e2e-harness
+pr: 80
+done: 2026-12-02
+waits:
+spend:
+---
 # T013 — E2E harness: Playwright, the Phase 0 journey, and the folded-in browser checks
 
 | | |

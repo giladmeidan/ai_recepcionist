@@ -1,3 +1,19 @@
+---
+id: T092
+title: Password recovery, part B: link callback, new password, sign-in link, e2e journey
+group: phase-0
+track:
+tags: security, ui
+depends: T029 part A (done, #81), T013 (done, #80)
+touches:
+status: done
+lane:
+branch: task/T092-password-reset
+pr: 82
+done: 2026-12-02
+waits:
+spend:
+---
 # T092 — Password recovery part 2: callback, set-new-password page, sign-in link, e2e journey
 
 | | |

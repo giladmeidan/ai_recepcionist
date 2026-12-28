@@ -1,3 +1,19 @@
+---
+id: T327
+title: "שיחות" opens no chat by itself: the list and one soft line beside it ("בחרו שיחה מהרשימה כדי לפתוח אותה."), no details panel until a chat is chosen; an open chat spreads to the left edge (the page is not held to 1200 px)
+group: phase-3
+track: fast
+tags:
+depends: T325
+touches:
+status: done
+lane:
+branch: task/T327-conversations-no-default-chat
+pr: 174
+done: 2026-12-17
+waits:
+spend:
+---
 # T327 — "שיחות" opens no chat by itself, and the open chat takes the width
 
 | | |

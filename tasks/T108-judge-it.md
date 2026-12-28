@@ -1,3 +1,19 @@
+---
+id: T108
+title: Judge it: light evals with a baseline, `make demo`, the schema retro
+group: phase-1
+track: full
+tags: ai, owner
+depends: T102, T105 (done). Does not take the migration slot
+touches:
+status: done
+lane:
+branch: task/T108-judge-it
+pr: 91
+done: 2026-12-04
+waits:
+spend:
+---
 # T108 — Judge it
 
 | | |

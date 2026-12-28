@@ -1,3 +1,19 @@
+---
+id: T238
+title: Faster CI: ten legs instead of five (integration in six groups by file family, tenant-isolation in two, e2e alone), every test still run once (guarded by `test_ci_workflow.py`); 30 min down to 10.8 min on the pull request's run
+group: upgrades
+track: fast
+tags:
+depends:
+touches:
+status: done
+lane:
+branch: task/T238-split-ci-legs
+pr: 146
+done: 2026-12-14
+waits:
+spend:
+---
 # T238 — Faster CI: split the two long legs
 
 | | |

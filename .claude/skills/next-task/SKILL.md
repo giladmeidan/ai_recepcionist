@@ -1,16 +1,22 @@
 ---
 name: next-task
-description: Run one task from tasks/BOARD.md from brief to merge, on its track (fast or full). Use when the owner says "next task", "continue", "do T###", or asks to keep building.
+description: Run one task, or a lane of related tasks, from brief to merged, on its track (fast or full). Use when the owner says "next task", "continue", "do T###", or asks to keep building.
 argument-hint: "[task-id]"
 ---
-Run one task as defined in `docs/process/workflow.md`. You are the orchestrator.
-Task: $ARGUMENTS (if empty, pick the first `todo` row on `tasks/BOARD.md` whose dependencies are `done`).
+Run one task as defined in `docs/process/workflow.md`. You are its orchestrator, and you take it all the way to merged.
+Task: $ARGUMENTS (if empty, the first `todo` task of `make board` whose dependencies are `done`). With several tasks you are a
+**lane** (workflow.md "Coordinator and lanes"): one after another, and a blocked one never stops the next.
 
 ## 0. Orient
-Read `HANDOFF.md` and `tasks/BOARD.md`. If a task is already `building`, `review` or `verifying`,
-finish that one first. If the chosen task is tagged `paid` or `owner`, ask the owner before anything else.
+Read `HANDOFF.md`, `docs/process/standing-answers.md` and `make flow`. If a task of yours is already `building`, `review` or
+`verifying`, finish that one first. Another lane's task is not yours, unless its lane is `QUIET` and does not answer.
+If the chosen task is tagged `paid` or `owner`, ask the owner before anything else.
 
-Check the row's track against workflow.md "Two tracks". When in doubt, it is full.
+**Ask once.** For every task of the lane, write down now the questions that only the owner can answer, each with a recommendation, and
+show them as one list (inbox files, `flow.py ask`). Later questions go to the inbox too; go on with what does not depend on them.
+
+Check the task's track against workflow.md "Two tracks". When in doubt, it is full. Keep the status block current:
+`status`, `lane`, `branch`, `pr`, `waits`.
 
 Create the branch `task/T###-slug` in its own git worktree from the latest `origin/main` (workflow
 "One task, one branch, one worktree"). Never build in the main checkout or on another task's branch.
@@ -32,45 +38,29 @@ track: add the missing reviewers, and the verifier.
 ## Full track
 1. **Brief.** Start `planner` with the task ID and read the brief yourself. Tagged `schema`, `security`,
    `paid` or `owner`, or it changes scope → show the owner the goal, scope and acceptance criteria, and
-   wait for a yes. Otherwise continue. Set the row to `planned`.
-2. **Build.** Start `builder` with the task file path and set the row to `building`. Give a brief with
+   wait for a yes. Otherwise continue. Set `status: planned`.
+2. **Build.** Start `builder` with the task file path and set `status: building`. Give a brief with
    steps one step at a time; use a fresh builder when the context is full. Nobody runs `make verify` locally: when the last
    step reports, push the branch and open the pull request as a draft (`gh pr create --draft`), so CI runs
    the whole gate while the panel reviews. A red stage goes back to the builder with the review findings.
 3. **Review.** Start the panel without waiting for CI. Confirm the panel against workflow.md "The review panel": add an agent if the diff touches
    more than the brief said, never drop a required one. Start them all in parallel on the same commit, and
-   set the row to `review`. One round; nobody runs again. Blockers and majors from everyone go to the
+   set `status: review`. One round; nobody runs again. Blockers and majors from everyone go to the
    same builder in one fix pass; read the fix diff against each finding and record `fixed in <commit>` or
    `not fixed`.
-4. **Verify.** Start `verifier` and set the row to `verifying`. A failed criterion goes back to the builder,
+4. **Verify.** Start `verifier` and set `status: verifying`. A failed criterion goes back to the builder,
    then to the verifier again. It does not start a second review.
 
 ## Both tracks
 - What happens to a finding: workflow.md "What happens to a finding". Minors never become board rows.
-- The builder disputes a blocker or major, cannot fix it, or the fix does not address it → stop and
-  bring it to the owner.
+- The builder disputes a blocker or major, cannot fix it, or the fix does not address it → a `decision` in the inbox, and the lane's
+  next task meanwhile.
+- Waiting for CI, an answer or the slot happens in the background, never by going quiet and never in a sleep loop.
 - Two builders run at once only when the parallel rules in the workflow doc all hold.
 
 ## Ship
-1. Read the diff summary yourself. Agent reports are claims; check them.
-2. On the branch, in one last commit: write the Outcome section (10 lines at most), move the row to the
-   board's Done table, add the `tasks/BEFORE_PILOT.md` entries, and rewrite the lines of `HANDOFF.md`
-   that changed (one page, 60 lines at most).
-3. Finish the draft pull request from `task/T###-slug` and mark it ready (`gh pr ready <N>`). Its body
-   links the task file and says in a few lines what now works. Put its number in the Done table and the Outcome, and push.
-4. If `main` moved: `git fetch && git merge origin/main` (never rebase or force-push a pushed branch), keep
-   both sides in `tasks/BOARD.md`, and push. CI tests the merged commit.
-5. Merge (squash) when the `verify` job is green on the latest push (`gh pr checks <N>`); do not ask the
-   owner. Do not run `make verify` again. A run that did not start is not green, and a `SKIP` stage is
-   not a pass. No docs pull request follows the merge.
-6. Delete the remote branch, archive the task's session if it ran in its own, and remove the worktree and
-   the local branch.
-
-When this task runs as a session started by an orchestrator session (workflow.md "One orchestrator,
-several task sessions"), stop after opening the pull request. Put the proposed board, `BEFORE_PILOT.md`
-and handoff lines in the task file's Outcome draft instead of editing those files, report the URL, and do
-not merge `main` in, merge, or clean up. Pass this rule to every agent you start. If the build needs code
-that is on `main`, ask the orchestrator.
+Use the `land` skill: bookkeeping in the status block and Outcome, `main` in once, CI, `flow.py land <N>`, merge, clean up. Then the lane's
+next task.
 
 ## Report to the owner
 Three or four lines: what now works, how they can see it, what is not done, what is next.

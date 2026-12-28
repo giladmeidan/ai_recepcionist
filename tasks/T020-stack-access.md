@@ -1,3 +1,19 @@
+---
+id: T020
+title: Stack access surface
+group: phase-0
+track:
+tags: security
+depends: T006 (done), T007 (done)
+touches:
+status: done
+lane:
+branch: task/T020-stack-access
+pr: 29
+done: 2026-11-28
+waits:
+spend:
+---
 # T020 — Stack access surface: per-machine local secrets, PostgREST and Studio off, database hardening
 
 | | |

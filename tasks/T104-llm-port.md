@@ -1,3 +1,19 @@
+---
+id: T104
+title: `LLMPort`: Claude adapter, fake, record and replay, `llm_calls`, cost cap
+group: phase-1
+track:
+tags: ai, owner, schema
+depends: T003 (done)
+touches:
+status: done
+lane:
+branch: task/T104-llm-port
+pr: 73
+done: 2026-12-01
+waits:
+spend:
+---
 # T104 — `LLMPort`: Claude adapter, scripted fake, record/replay, cost cap, call logging (`llm_calls` in stage 2)
 
 | | |

@@ -1,3 +1,19 @@
+---
+id: T002
+title: Local stack
+group: phase-0
+track:
+tags:
+depends: T001 (merged, pull request #2)
+touches:
+status: done
+lane:
+branch: task/T002-local-stack
+pr: 3
+done: 2026-11-28
+waits:
+spend:
+---
 # T002 — Local stack: Supabase CLI project, `make up` with health output
 
 | | |

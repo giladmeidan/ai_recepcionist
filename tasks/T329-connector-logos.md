@@ -1,3 +1,19 @@
+---
+id: T329
+title: Each card on "חיבורים" starts its heading with its connector's official logo (Google Calendar from Google's Workspace pack, the WhatsApp glyph from Meta's), unchanged, 32 px, in place of the grey "G" / "WA"; sources and rules in `docs/references/connector-logos.md`
+group: phase-3
+track: fast
+tags:
+depends:
+touches:
+status: done
+lane:
+branch: task/T329-connector-logos
+pr: 175
+done: 2026-12-17
+waits:
+spend:
+---
 # T329 — Each connector's official logo on its "חיבורים" card
 
 | | |

@@ -1,3 +1,19 @@
+---
+id: T324
+title: A returning WhatsApp customer's bookings (customer context phase 1): `bookings.contact_id`; code reads the contact's upcoming bookings into the prompt, checked against the calendar once per chat; code refuses a second booking until she has named the first by day and time; `/newchat` in `make whatsapp-sim`; `receptionist-v8`; ADR-037
+group: phase-3
+track: full
+tags: schema, security, ai
+depends: T315 (merged)
+touches:
+status: done
+lane:
+branch: task/T324-returning-customer-bookings
+pr: 153
+done: 2026-12-15
+waits:
+spend:
+---
 # T324 — A returning WhatsApp customer's bookings (customer context, phase 1)
 
 | | |

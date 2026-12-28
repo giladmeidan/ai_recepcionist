@@ -1,3 +1,19 @@
+---
+id: T330
+title: She says only what is true: code decides the customer agreed to exactly this booking (a full read-back, then a plain yes beside known harmless words only), a clear yes books at once, and after a calendar failure she says neither "booked" nor "not booked" (`receptionist-v10`; ADR-023 and ADR-030 notes)
+group: phase-3
+track: full
+tags: ai
+depends: T324 (merged), **T313 (draft PR #177, not merged: the build starts after it merges)**. No migration
+touches:
+status: done
+lane:
+branch: task/T330-receptionist-rules
+pr: 180
+done: 2026-12-28
+waits: the WhatsApp baseline is still v8's
+spend:
+---
 # T330 — The receptionist says only what is true
 
 | | |

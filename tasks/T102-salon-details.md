@@ -1,3 +1,19 @@
+---
+id: T102
+title: Fill in the salon's details and publish them: the Brain API, the Hebrew edit screens, the publish button with the live version
+group: phase-1
+track: full
+tags: ui, security
+depends: T101 (done). Runs beside T105, which holds the migration slot; T105's playground page waits for this
+touches:
+status: done
+lane:
+branch: task/T102-salon-details
+pr: 89
+done: 2026-12-03
+waits:
+spend:
+---
 # T102 — Fill in the salon's details and publish them
 
 | | |

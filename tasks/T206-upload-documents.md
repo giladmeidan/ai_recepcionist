@@ -1,3 +1,19 @@
+---
+id: T206
+title: Upload business documents (PDF, DOCX, TXT, CSV) from "מוח עסקי" → "מקורות" or the setup chat; suggestions with the file, page and quoted words, checked by code against the quote (ADR-026)
+group: phase-2
+track: full
+tags: schema, security, ai, ui
+depends: T201, T203 (done). Holds the migration slot until it merges
+touches:
+status: done
+lane:
+branch: task/T206-upload-documents
+pr: 99
+done: 2026-12-06
+waits:
+spend:
+---
 # T206 — Upload business documents
 
 | | |

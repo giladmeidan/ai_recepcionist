@@ -1,3 +1,19 @@
+---
+id: T303
+title: Connect Google Calendar on "חיבורים" (OAuth through the web, state + PKCE, fixed redirect `127.0.0.1:3000/auth/google-calendar`): the card shows the account, what she can do, "בדיקת חיבור" and "ניתוק"; bookings from the playground (owner and administrator only) and the WhatsApp worker land in Google (free/busy, insert with the booking key's id, read back on retry), a database claim stops two chats double-booking; an expired or revoked connection says "צריך חיבור מחדש" and she takes a message; the `calendar` publish gate; the refresh token sealed with AES-256-GCM bound to its row, the key made by `make up`; four tables, ADR-033, ADR-034; CI on a fake Google
+group: phase-3
+track: full
+tags: schema, security, ui, owner
+depends: T301 (merged); **T315 merged first** (it holds the migration slot and changes the same booking files)
+touches:
+status: done
+lane:
+branch: task/T303-google-calendar
+pr: 133
+done: 2026-12-12
+waits:
+spend:
+---
 # T303 — Connect your Google Calendar
 
 | | |

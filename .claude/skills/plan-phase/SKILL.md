@@ -17,8 +17,9 @@ Prepare phase $ARGUMENTS of `docs/plan/mvp_dev_plan.md` for building.
    task, and no task should deliver nothing an exit criterion needs. Cut those. Take from
    `tasks/BEFORE_PILOT.md` only the entries whose trigger is a task in this phase.
 5. List what the owner must provide for this phase (accounts, keys, decisions) and its cost.
-6. Show the owner the rows and the owner actions. After their yes, write the rows to
-   `tasks/BOARD.md` and update the dev plan if tasks changed.
+6. Show the owner the rows, the owner actions, and every question the tasks will raise, in one list. After their yes, make one file per row
+   from `tasks/TEMPLATE.md` (the status block is the board row), add the phase's section to `tasks/BOARD.md` with its `<!-- rows: -->`
+   marker, and update the dev plan if tasks changed. Propose the lanes: which tasks one session takes, in which order.
 
 Briefs are written one task at a time by `next-task`, not here; what is learned building T201
 should shape T202's brief.

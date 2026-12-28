@@ -1,3 +1,19 @@
+---
+id: T455
+title: The statement preview, adjustments, period close and the cross-tenant tick (ADR-040)
+group: billing
+track: full
+tags: schema, security, ui
+depends: T453 and T454 (both merged on `claude/beautiful-archimedes-r9cpcu`)
+touches:
+status: done
+lane:
+branch: task/T455-billing-statements
+pr: 159
+done: 2026-12-16
+waits:
+spend:
+---
 # T455 — The statement preview, adjustments, the period close and the billing tick (billing rows B4b + B5)
 
 | | |

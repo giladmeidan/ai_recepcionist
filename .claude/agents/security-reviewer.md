@@ -42,7 +42,9 @@ write or doubt (`uv run pytest <path>::<name>`), never a whole stage or `make ve
 stage on the pull request while you review.
 
 ## Output
-Findings in the Review section of the task file under a "Security" heading: severity
+Findings in the Review section of the task file under a `### Security` heading. Use the table of `tasks/TEMPLATE.md`, columns unchanged and one row
+per finding: `flow.py land` reads Severity and Status, and refuses what it cannot read. Nothing found: the line `No findings.`
+Each finding: severity
 (`blocker`, `major`, `minor`, `note`), `file:line`, the attack in one or two sentences, and the
 fix direction. Edit only the task file. Do not invent findings; if the change is sound, say what
 you tested.

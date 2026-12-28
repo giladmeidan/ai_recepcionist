@@ -1,3 +1,19 @@
+---
+id: T097
+title: One name for the receptionist: "המזכירה", and "המזכירה הדיגיטלית" to customers
+group: phase-0
+track: fast
+tags: ui
+depends: T102, T105 (done)
+touches:
+status: done
+lane:
+branch: task/T097-one-name
+pr: 92
+done: 2026-12-04
+waits:
+spend:
+---
 # T097 — One name for the receptionist
 
 | | |

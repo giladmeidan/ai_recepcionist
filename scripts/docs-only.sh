@@ -4,8 +4,9 @@
 # 2026-11-29). Exits 1 otherwise, and for an empty list. POSIX sh.
 #
 # Fast path: HANDOFF.md, CLAUDE.md, any README.md, tasks/**, .claude/**/*.md, and docs/** except
-# docs/architecture/** and docs/runbooks/**, which tests read (test_import_boundaries.py reads
-# overview.md; test_worker_process.py reads the job-queue runbook).
+# docs/architecture/**, docs/runbooks/** and tasks/TEMPLATE.md, which tests read
+# (test_import_boundaries.py reads overview.md; test_worker_process.py the job-queue runbook;
+# test_flow.py the template).
 # apps/api/tests/test_docs_only.py keeps this list and those reads in step.
 
 seen=0
@@ -13,7 +14,7 @@ while IFS= read -r path; do
   [ -z "$path" ] && continue
   seen=1
   case "$path" in
-    docs/architecture/* | docs/runbooks/*) exit 1 ;;
+    docs/architecture/* | docs/runbooks/* | tasks/TEMPLATE.md) exit 1 ;;
     HANDOFF.md | CLAUDE.md | README.md | */README.md | tasks/* | docs/*) ;;
     .claude/*.md) ;;
     *) exit 1 ;;

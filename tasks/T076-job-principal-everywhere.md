@@ -1,3 +1,19 @@
+---
+id: T076
+title: Job principal everywhere
+group: phase-0
+track:
+tags:
+depends: T047 (#65), T049 (#64); builds on T070 (#71)
+touches:
+status: done
+lane:
+branch: task/T076-job-principal-everywhere
+pr: 76
+done: 2026-12-01
+waits:
+spend:
+---
 # T076 — Job principal everywhere (from T047)
 
 | | |

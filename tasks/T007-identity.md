@@ -1,3 +1,19 @@
+---
+id: T007
+title: Identity API
+group: phase-0
+track:
+tags: security, ui
+depends: T006 (T004 is needed only by the web part, T028)
+touches:
+status: done
+lane:
+branch: task/T007-identity
+pr: 23
+done: 2026-11-28
+waits:
+spend:
+---
 # T007 — Identity API: JWT verification, `UserContext`, `GET /v1/me`, startup role guard
 
 | | |

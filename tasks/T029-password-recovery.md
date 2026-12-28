@@ -1,3 +1,19 @@
+---
+id: T029
+title: Password recovery, part A: request and emailed link
+group: phase-0
+track:
+tags: security, ui
+depends: T028 (done: sign-in, sign-out, session refresh, `next` guard), T031 (done: sign-up, password rules)
+touches:
+status: done
+lane:
+branch: task/T029-password-recovery
+pr: 81
+done: 2026-12-02
+waits:
+spend:
+---
 # T029 — Password recovery: forgot-password page, emailed link, callback, set-new-password page
 
 | | |
