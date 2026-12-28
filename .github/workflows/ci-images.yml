@@ -98,7 +98,7 @@ jobs:
           path: ${{ runner.temp }}/supabase-images
           key: ${{ steps.images-key.outputs.key }}
 
-      # Container states and disk only. Never print .env, `supabase status` or the environment.
+      # Container states, disk and who holds a port of the stack. Never print .env, `supabase status` or the environment.
       - name: Diagnostics (on failure or cancel)
         if: failure() || cancelled()
         run: |

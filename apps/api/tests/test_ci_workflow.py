@@ -246,8 +246,18 @@ def test_the_stacks_ports_are_reserved_before_anything_can_take_them(
     assert names.index(reserve["name"]) < names.index(
         "Set up Node (version from .nvmrc)"
     )
-    (first, last), *more = re.findall(r"\b(\d{5})-(\d{5})\b", reserve["run"])
-    assert not more
+    if path == IMAGES_WORKFLOW:  # GATE_STEP_IF holds the condition in ci.yml
+        assert "if" not in reserve
+    # Exact, so that a line commented out or another setting is seen.
+    read, write, _ = reserve["run"].strip().split("\n")
+    assert read == "reserved=$(cat /proc/sys/net/ipv4/ip_local_reserved_ports)"
+    setting = (
+        r'sudo sysctl -w "net\.ipv4\.ip_local_reserved_ports='
+        r'\$\{reserved:\+\$reserved,\}(\d+)-(\d+)"'
+    )
+    found = re.fullmatch(setting, write)
+    assert found, write
+    first, last = found.groups()
     config = (REPO_ROOT / "supabase" / "config.jsonc").read_text(encoding="utf-8")
     ports = {int(p) for p in re.findall(r'(?m)^\s*"(?:\w+_)?port": (\d+)', config)}
     given_out = {port for port in ports if 32768 <= port <= 60999}
