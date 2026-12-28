@@ -14,14 +14,23 @@ Land pull request $ARGUMENTS. The session that built the task lands it; the rule
 4. **Wait for CI in the background** (`gh pr checks <N> --watch` with `run_in_background`, or the app's Auto-fix) and do something else: the next
    task's brief. A red leg: read the first real error. In tests this branch does not touch, one re-run of that leg; twice red is a bug to fix.
 5. **Ask the script**: `python3 scripts/flow.py land <N>`. It prints the kind (Green, Amber, Guarded, Red) and everything missing.
-   - *Guarded*: send the coordinator the number and one line on what changed in the checks; it reads the diff and runs the same command with
-     `--coordinator-read <head sha>`. A new push needs a new read. Take other work meanwhile. The coordinator's own Guarded work is read
-     by a fresh `reviewer` first.
-   - *Red*: a `decision` in the inbox, and other work until it is answered.
    - *Behind `main`*: back to step 3.
-6. **Merge exactly what was checked**: `gh pr merge <N> --squash --match-head-commit <head sha>`. Do not ask the owner.
-7. **Clean up**: delete the remote branch, release the slot if held (`flow.py slot release migration --task T###`), remove the worktree and the
-   local branch once `git status` there is clean. Never remove a worktree you did not make.
-8. **Take the lane's next task.** Report to the owner only when the lane is empty: what works now, how to see it, what is not done.
+   - *Guarded, and nothing else missing*: stop here. The coordinator sees "coordinator reads #N" in `make flow`; it reads and merges it
+     (below). Take the lane's next task; clean up when it is merged. A new push needs a new read.
+   - *A criterion or quality mark is not met*: a `decision` in the inbox; after a yes, its id goes on that line of the Verification.
+   - *Red*: a `decision` in the inbox that names the pull request and says exactly what is deleted, spent or loosened. Take other work. The session
+     the owner answers in merges it, with `--owner-said <question id>`.
+6. **A migration?** Now, not earlier: `flow.py slot take migration --task T###`; apply it to the shared database (`pnpm exec supabase --agent no
+   migration up`, never a reset) and run the zero-skip suite with the `REQUIRE_*` flags (`docs/process/gotchas.md`, "Applying a migration"). It fails:
+   fix it with the slot still held, and merge nothing. The slot is taken: other work, or `flow.py wait slot` in the background, then step 3 again.
+7. **Merge exactly what was checked**: `gh pr merge <N> --squash --match-head-commit <head sha>`. Do not ask the owner.
+8. **Clean up**: release the slot (`flow.py slot release migration --task T###`), delete the remote branch, remove the worktree and the
+   local branch once `git status` there is clean. Never remove a worktree you did not make. Then `git fetch`.
+9. **Take the lane's next task.** Report to the owner only when the lane is empty: what works now, how to see it, what is not done.
+
+## You are the coordinator, and the pull request is Guarded
+1. Bring the **main checkout** up to date (`git pull --ff-only`) and work from there: in the lane's worktree the pull request's own script would
+   judge itself. Read the whole diff of the guarded files (`gh pr diff <N>`): does any check get weaker, any rule looser? Then it is Red.
+2. `python3 scripts/flow.py land <N> --coordinator-read <head sha>`, and on READY steps 6 to 8 above, a migration included.
 
 If the merge is refused by a permission check, do not try another way: put a `decision` in the inbox that names the pull request.

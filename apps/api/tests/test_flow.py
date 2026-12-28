@@ -1067,6 +1067,10 @@ def test_land_accepts_a_review_in_the_form_it_reads(
         ("Criterion 1: seen.\n", "criterion 2"),
         ("### By hand\n\nAll of it works.\n", "criterion 1, 2"),
         ("AC 1: seen.\nAC 2: not run yet.\n", "not run"),
+        ("AC1: seen.\nAC2: 96%, the 98% mark is not met.\n", "not met"),
+        ("AC1: seen.\nAC2: NOT MET (T001-7).\n", "NOT MET"),
+        ("AC1: seen.\nAC2: 96%, not met, accepted by the owner (T001-9).\n", ""),
+        ("AC1: seen.\nAC2: met.\n", ""),
         (
             "| AC | Result |\n|---|---|\n| 1 | pass |\n| 2 | UNVERIFIED |\n",
             "UNVERIFIED",

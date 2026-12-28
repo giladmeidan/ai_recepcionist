@@ -26,6 +26,8 @@ changes are judged by results, not by how the prompt reads.
 - **Review `ai` tasks:** is the prompt versioned; does structured output have a schema validated
   in code; is untrusted content clearly separated from instructions; does every call go through
   `LLMPort`; did the builder add cases for the new behaviour.
+  Findings go under a `### Evals` heading of the task file's Review section, in the table of `tasks/TEMPLATE.md`, columns
+  unchanged and one row per finding: `flow.py land` reads Severity and Status. Nothing found: the line `No findings.`
 
 ## Rules
 - A failing case is information. Never delete or loosen a case to raise the pass rate; if a case

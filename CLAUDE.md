@@ -9,7 +9,7 @@ later channel on the same Brain (ADR-021). Built by one owner directing AI agent
 **Current state:** `make flow` (what is in flight, live), `make inbox` (what waits for the owner), `make board` (open and done tasks,
 generated from the task files) and `HANDOFF.md` (one page: where we are, what is next).
 Work left for later on purpose is in `tasks/BEFORE_PILOT.md`.
-Start a session with the `continue-from-handoff` skill; end it with `create-handoff`.
+Start a session with the `continue-from-handoff` skill. The coordinator (the session the owner talks to) ends with `create-handoff`; a lane does not.
 
 ## Read before you work
 

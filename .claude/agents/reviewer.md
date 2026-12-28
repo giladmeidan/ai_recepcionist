@@ -38,13 +38,15 @@ Run a test yourself where a claim looks doubtful: that test file or that test on
 output; CI runs every stage on the pull request while you review, and the merge waits for it.
 
 ## Findings
-Write them into the Review section of the task file. Each finding has:
+Write them into the Review section of the task file. Use the table of `tasks/TEMPLATE.md`, columns unchanged and one row
+per finding: `flow.py land` reads Severity and Status, and refuses what it cannot read. Nothing found: the line `No findings.`
+Each finding has:
 - Severity: `blocker` (wrong, unsafe, or breaks an invariant), `major` (will cause a bug or blocks
   a criterion), `minor` (should fix, not merge-blocking).
 - `file:line`, what is wrong, and how to see it fail (input → wrong result).
 - No style opinions the linters already enforce. No praise padding.
 
-If you find nothing, say so and list what you checked. Do not invent findings to look thorough.
+If you find nothing, write `No findings.` and list what you checked. Do not invent findings to look thorough.
 Edit only the task file. Never change application code.
 
 ## Report back

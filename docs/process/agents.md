@@ -15,7 +15,7 @@ brief. The **full track** uses the planner, the panel and the verifier. Which ta
 | Agent | Stage | Model · effort | Writes to | Never |
 |---|---|---|---|---|
 | `planner` | 1 Plan (full track) | Opus · high | `tasks/`, `docs/` | Writes application code |
-| `builder` | 2 Build | Sonnet · high | Code, tests, migrations on its task branch; Build log | Commits to `main`, edits the board, uses paid services |
+| `builder` | 2 Build | Sonnet · high | Code, tests, migrations on its task branch; Build log | Commits to `main`, edits the status block, uses paid services |
 | `reviewer` | 3 Review panel (always): code | Opus · high | Review section of the task file | Fixes code |
 | `security-reviewer` | 3 Review panel (`security` tasks; full pass before each milestone): security | Opus · high | Review section | Fixes code |
 | `qa-reviewer` | 3 Review panel (`schema`, `security`, `ai` tasks; new test layers): tests | Sonnet · high | Review section | Fixes code, writes the missing tests |

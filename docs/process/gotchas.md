@@ -167,6 +167,6 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 
 - The repository is public, so commit emails and paths in task files are public too. There is no licence.
 - GitHub's auto-merge is allowed on the repository, but we do not use it: it would merge without `flow.py land` (the `land` skill). Using it is the owner's call.
-- GitGuardian is not a required check and fails on known false positives (listed on the board until the owner marks
+- GitGuardian is not a required check and fails on known false positives (inbox item T043-1 until the owner marks
   them). Read any other hit.
 - `docs/references/` came through a summarising tool; confirm a detail before you rely on it.

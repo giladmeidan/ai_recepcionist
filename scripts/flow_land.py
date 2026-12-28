@@ -250,7 +250,7 @@ def covered(lines: list[str]) -> set[int]:
     return found
 
 
-def verification_problems(body: str) -> list[str]:
+def verification_problems(body: str, answered: set[str]) -> list[str]:
     lines = section(body, r"^verification") or []
     wanted = criteria(body)
     if not wanted:
@@ -271,6 +271,18 @@ def verification_problems(body: str) -> list[str]:
     if unproved:
         reasons.append(
             f"full track: Verification says it was not done: {'; '.join(unproved[:3])}"
+        )
+    # A missed mark merges only on the owner's yes, named on the line itself.
+    missed = [
+        f"'{one_line(line, 60)}'"
+        for line in lines
+        if re.search(r"\bnot met\b", line, re.IGNORECASE)
+        and not answered & set(re.findall(r"T\d{3,}-\d+", line))
+    ]
+    if missed:
+        reasons.append(
+            "full track: a criterion is not met, and the line names no answered "
+            f"decision of this task: {'; '.join(missed[:3])}"
         )
     return reasons
 
@@ -446,7 +458,7 @@ def land(
         if meta.get("track") not in ("fast", "full"):
             reasons.append("the block has no track (fast or full)")
         elif meta["track"] == "full":
-            reasons += verification_problems(body)
+            reasons += verification_problems(body, set(answered))
 
     red = red_changes(files)
     if red:

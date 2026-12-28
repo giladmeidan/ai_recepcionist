@@ -52,7 +52,7 @@ reviewers and the verifier. A full task never becomes fast to save time.
 | 2 | Build | `builder` | Branch `task/T###-slug`, code and tests, a short build log | The tests and checks for what changed pass locally, each whole stage run once at the end (testing.md, "Running tests as an agent"). Nobody runs `make verify` locally: the orchestrator pushes and opens a draft pull request, and CI runs the whole gate while the review runs |
 | 3 | Review | Fast: `reviewer`. Full: the panel | Findings in the task file, each with a severity | Starts at once, without waiting for CI. Reviewers run only the tests they doubt, never a whole stage. One round only. Every blocker and major is fixed by the builder, and the orchestrator checks each fix against the fix diff; reviewers do not run again |
 | 4 | Verify | Full track only: `verifier` | Each acceptance criterion exercised on the running software | Every criterion seen working, not just tested |
-| 5 | Ship | The session that built it (`land` skill) | Pull request merged to `main`; status block, Outcome and any ADR in the same pull request | `python3 scripts/flow.py land <N>` has nothing left to list, `verify` green on the latest push included. **The CI run is the evidence for the gate**; nobody runs `make verify` again before merging. A `SKIP` line is not a pass for that stage, and a run that did not start (merge conflict, billing) is not green. Changes to the checks themselves are read by the coordinator first, and some things are always the owner's: [who lands a change](standing-answers.md#who-lands-a-change-owner-2026-12-28) |
+| 5 | Ship | The session that built it (`land` skill) | Pull request merged to `main`; status block, Outcome and any ADR in the same pull request | `python3 scripts/flow.py land <N>` has nothing left to list, `verify` green on the latest push included. **The CI run is the evidence for the gate**; nobody runs `make verify` again before merging. A `SKIP` line is not a pass for that stage, and a run that did not start (merge conflict, billing) is not green. Changes to the checks themselves are read and merged by the coordinator, and some things are always the owner's: [who lands a change](standing-answers.md#who-lands-a-change-owner-2026-12-28) |
 | 6 | Demo | Owner | Accepted, or a list of fixes that become tasks | The owner says the phase is done |
 | 7 | Deploy | Orchestrator, owner approves | From Phase 4 (Pilot) only: staging → smoke tests → production, release note, rollback point | The owner approves each production release |
 
@@ -241,19 +241,23 @@ whose questions are not answered is not started; the others are.
 
 **A lane:**
 
-- **Lands its own work** with the `land` skill. It does not wait for the coordinator, except to read changes to the checks.
+- **Lands its own work** with the `land` skill. Changes to the checks it prepares until only the coordinator's read is missing, and goes on.
 - **Never waits behind another task.** Blocked means: put a question in the inbox (or `status: blocked` with `waits`), then take the lane's
   next task. "Tell me when X is merged" is not a state; `flow.py wait` in the background is.
 - **Goes quiet only** when something it started still runs in the background, a question of its own is open and no other work is left, or the lane is empty.
-- **Messages another session** only to have a change to the checks read, or to settle a file both need. Status is in `make flow`.
+- **Messages another session** only to settle a file both need. Status, and what the coordinator has to read, is in `make flow`.
 - Edits only its own tasks' files, and never `HANDOFF.md` or `tasks/BOARD.md`.
 
 **The coordinator:**
 
 - Hands out lanes and watches `make flow`: `READY` for long means a lane forgot to land; `QUIET` means a lane stopped. It wakes that session; if it does not
   answer, another session goes on from the task file.
-- Reads every change to the checks before it lands, on the exact commit (`flow.py land <N> --coordinator-read <sha>`).
+- Reads every change to the checks and merges it, on the exact commit and from the main checkout (`land` skill, last part). `make flow` lists them.
 - Brings the owner the inbox in one go, what stops work first, and records the answers (`flow.py answer`). The waiting lane notices by itself.
+  An answer to a task that is not merged lands in that task's worktree, and its lane commits it. Any other answer, and `HANDOFF.md`, goes
+  into the coordinator's own worktree on a `docs/<slug>` branch, landed like any pull request; `flow.py` refuses to write on `main`.
+- Frees the slot when its holder's worktree is gone (`make flow` marks it): `flow.py slot release migration --task <holder>`, after looking at
+  whether its migration was applied.
 - Never starts a task tagged `owner` without the owner's yes.
 - **Starts every session in a turn the owner typed** (2026-11-29). The desktop app refuses to start a session from a turn that a
   notification or another session's message started, so the owner clicks a card for those.

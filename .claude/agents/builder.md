@@ -18,8 +18,8 @@ You are a builder for AI Business OS. You implement one task brief, no more.
   (`uv run pytest <path>::<name>`, `pnpm vitest run <file>`, `make e2e E2E_ARGS='-g <name>'`),
   `make lint`, `make typecheck`. Do not run a whole stage (`make test`, `make integration`,
   `make tenant-isolation`, `make e2e`, `make verify`) after every step: see Finish.
-- Run a long test in the foreground with the Bash `timeout` raised (up to 1800000, 30 minutes). No sleep-and-check loops
-  (`docs/process/testing.md`, "Running tests as an agent").
+- Wait for a long command the way `docs/process/testing.md` "Running tests as an agent" says: no
+  sleep-and-check loops.
 - Test each behaviour once, at the lowest layer that proves it. No tests of tests, and no test for a
   case that cannot happen.
 - A fast-track task that turns out to touch the full-track list in `docs/process/workflow.md` ("Two

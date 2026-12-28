@@ -264,7 +264,7 @@ the local mail catcher are free. The evals behind the marks are the orchestrator
 
 ## The open owner checks this demo also closes
 
-Doing the demo as written closes these rows of `tasks/BOARD.md` ("Waiting for you"); tell the orchestrator what you saw:
+Doing the demo as written closes these items of your inbox (`make inbox`); tell the coordinator what you saw:
 - **T309 criterion 20** (a handoff answered in "שיחות", the silence, the give-back): step 7, in rehearsal or live.
 - **T326 criterion 6** ("מקליד/ה..." and blue ticks before her reply): step 6, **live only**.
 - **T323 criterion 12** (the live paths: a setup turn, a preferences suggestion, a document, the `dana-salon.example` website, a
