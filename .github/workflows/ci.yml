@@ -114,6 +114,15 @@ jobs:
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # Linux gives outgoing connections any free port from 32768 to 60999, so one could hold a port of
+      # the stack and `make up` failed: "address already in use" (T335). Keeps what is reserved already.
+      - name: Reserve the stack's ports
+        if: steps.changes.outputs.docs_only != 'true' && matrix.stack
+        run: |
+          reserved=$(cat /proc/sys/net/ipv4/ip_local_reserved_ports)
+          sudo sysctl -w "net.ipv4.ip_local_reserved_ports=${reserved:+$reserved,}54320-54329"
+          sudo ss -tanp '( sport >= :54320 and sport <= :54329 )' # one held already stays held
+
       - name: Set up Node (version from .nvmrc)
         if: steps.changes.outputs.docs_only != 'true'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -221,6 +230,7 @@ jobs:
         run: |
           docker ps -a --format 'table {{.Names}}\t{{.Status}}'
           df -h /
+          sudo ss -tanp '( sport >= :54320 and sport <= :54329 )' # who holds a port of the stack
 
   # The one required check. `needs` alone would skip this job when a leg fails, and GitHub counts
   # a skipped required check as passed, so it runs always and decides from the result itself.
