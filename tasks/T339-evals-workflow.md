@@ -6,11 +6,11 @@ track: full
 tags: security
 depends: T338
 touches: .github/workflows/evals.yml, scripts/evals_guard.py, apps/api/tests/test_ci_workflow.py, apps/api/tests/test_evals_guard.py, docs/runbooks, docs/references/github-actions.md, docs/process/testing.md, .claude/skills/run-evals, CLAUDE.md
-status: building
+status: done
 lane: coordinator
 branch: task/T339-evals-workflow
-pr:
-done:
+pr: 191
+done: 2026-12-28
 waits:
 spend:
 ---
@@ -186,12 +186,37 @@ Verdict: ready
 
 ## Verification — written by `verifier` (full track only)
 
-Per acceptance criterion: the command or steps, and the output lines that prove it.
+Verifier, 2026-12-28, commit 21f827ae. No paid call, no `make eval`. No local stack: no criterion touches it.
+
+AC 1: `uv run pytest apps/api/tests/test_ci_workflow.py apps/api/tests/test_evals_guard.py -q` -> `142 passed in 58.43s`. Copies of the repo broken one way each (action unpinned, `ubuntu-latest`, `persist-credentials: true`, `continue-on-error`, `${{` in `run:`, a step before the port reservation, cache not restore-only, `contents: write`, a `ref:`): each `exit 1`; unchanged copy `34 passed`.
+
+AC 2: same copies: key at job level of `evals.yml` -> `test_only_the_paid_step_of_evals_names_the_key_or_an_environment` fails; key in `ci.yml` -> the same test fails; new file `x.yml` or a `push` trigger -> `test_every_workflow_has_exactly_its_triggers` fails.
+
+AC 3: copies with `--model x` in the paid step, a budget `2.00`, or the `conversation` choice removed -> each fails `test_the_inputs_offer_the_known_sets_haiku_only_and_1_00_at_most`; the unchanged file passes it.
+
+AC 4: `evals_guard.py check` by hand, fake `gh` on PATH: the 4 refs -> `1 ::error::This runs only from main.`; the 5 cases -> `1 ::error::The case must be a case id: ...`; all+case -> `A case cannot be named with the set all.`; v2 whatsapp -> `Agent v2 works only with the sets interview and conversation.` Empty case -> `it may start`; `distinct ids: 299 refused: []` (ids of `packages/eval-datasets`).
+
+AC 5: same CLI on made-up GitHub answers, dates relative to the real clock (fixed clock: the unit tests): `4.75 ... it may start`; `+0.50 would pass 5.00`; booked: skipped 0.00, cancelled 0.50, failed 0.50, both attempts 2.00, 20-day-old run re-run 1.00, 8 days ago 0.00, unreadable name 1.00, two pages 0.75 (pages asked 1, 2); `gh` error, bad JSON and missing page each exit 1.
+
+AC 6: the paid step's script from `evals.yml`, fake `make` exiting 7: `exit 7`, `::stop-commands::387b...`, `::error::x`, `::warning::err`, `::387b...::`. `report`: `cost 0.0133 USD` (real+assumed), `cost 0.0200 USD` (cost_usd), both `0.0333`; none, broken, text amount, cancelled -> `cost unknown: book the whole budget, 0.25 USD`; no text of a file in any notice. Two real past result files of this laptop sum to their own figures.
+
+AC 7: `gh api` on run 52362616346 (`push`, probe/T339-lock, only change `evals.yml`: push trigger, no `guard`): `job evals completed/failure runner=0 steps=0`, annotation `Branch "probe/T339-lock" is not allowed to deploy to evals due to environment protection rules.`
+
+AC 8: run 52362700841 (9802ab6f) and 52364686417 (21f827ae), `workflow_dispatch` on the task branch: `guard completed/failure` at `May this run start?`, annotation `This runs only from main.`; `evals completed/skipped`, no runner, 0 steps.
+
+AC 9: `gh api .../environments/evals` -> `can_admins_bypass:false`; policies `total_count 1`, `main`, `branch`; environment secrets `total_count 0`; repository secrets `total_count 0`; `main` protection `enforce_admins:true`, check `verify`. The runbook's "Check the lock" commands pasted in zsh give the same.
+
+AC 10: run 52364688598 (bc6971fe, parent 21f827ae; only `evals.yml`: push trigger, no `guard`, second check or environment, fixed inputs): `success`, one notice `... case wa-voice-note-no-model-call, budget 0.25 USD, commit bc6971fe..., cost 0.0000 USD`; log `whatsapp: 3 of 3 runs passed`, `sk-ant` 0 matches. (52362702721, first version: the same.) `python3 scripts/evals_guard.py count` -> runs 52364688598 and 52362702721, `booked ... 0.50 USD of 5.00`; no run of AC 7 or 8. Deleting the probe branches is left to the coordinator.
+
+AC 11: diff read: runbook `evals-on-github.md` (says it tests what is on `main`; start, read, book, lock check, cancel or replace, `make flow` first) and its README line, `github-actions.md`, `testing.md`, `run-evals`, `CLAUDE.md`, plan status. `python3 scripts/flow.py check` -> exit 0. CI run 52364677973 on pull request 191 at 21f827ae: `completed success`, the ten `gate` legs and `verify` SUCCESS.
 
 ---
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- `make eval` can be started by hand on GitHub from `main`, at most 1.00 USD a run and 5.00 in seven days. The environment refused a branch by itself, and the free case is green on a runner.
+- **Not proven yet:** a paid run from `main`, and the second check on a re-run. They need the merge and the owner's key ("After the merge"); the results go here in a pull request of their own.
+- The limits (5.00, 1.00, 38 days) are constants in `scripts/evals_guard.py`, against the owner's rule that limits are settings: a setting on GitHub could be raised with no pull
+  request. The owner is told.
+- A well-formed case name that does not exist passes the guard, stops before any call, and still books its budget. Left so: the runbook says it.
+- Commits of the builder carry its own model's name. The probe branches are deleted; their runs stay as evidence. `BEFORE_PILOT.md`: nothing added. Spend: 0.
