@@ -12,7 +12,7 @@ branch: claude/nifty-noether-4kx62c
 pr: 187
 done:
 waits: the paid runs, the cassette, the screen and the verifier, on the owner's computer (inbox T236-4); no Claude API in the cloud session
-spend: 2026-12-28 0.1686
+spend: 2026-12-28 0.3194
 ---
 # T236 — Setup agent v2: a partial hours change, and "like Thursday"
 

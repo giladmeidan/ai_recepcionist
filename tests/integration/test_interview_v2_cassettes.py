@@ -132,7 +132,7 @@ TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TWO_CALLS = ["interview-extract-v9", "interview-reply-v7"]
 # The replies a guard refused that the recording holds (asked once more): what the
 # model did in that one recording, pinned so the replay is exact.
-RETRIES = {FIRST: 0}  # T237: reply-v7 recording: none (13 calls)
+RETRIES = {FIRST: 0}  # T236: extract-v9 recording: none (13 calls)
 
 
 def cassette(name: str) -> Path:
