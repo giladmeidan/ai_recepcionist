@@ -6,12 +6,12 @@ track: fast
 tags: ui
 depends: T452–T458
 touches: web, messages, design-system
-status: building
+status: done
 lane:
 branch: task/T459-billing-page-redesign
-pr:
-done:
-waits: #164 merged 2026-12-17 (styling approved); its review fixes (32b81682) are on `task/T459-billing-page-redesign`, not merged
+pr: 164
+done: 2026-12-17
+waits:
 spend:
 ---
 # T459 — "חיוב ומנוי": the billing page laid out again after the owner's mockup
@@ -110,3 +110,9 @@ id or provider shown; keys in he and en; tests lose only price-id asserts. Fast 
   unused `banner.changePlanSoon`, `usage.inTrial` and `subscription.{title,cycle,cycles,items}`; tests added for the
   over-allowance row, the read view after a refusal and a save, "not entered" and the form's opening, the trial strip's
   card line, the banner estimate, and the control's name and audience. Web suite 4,626 passed; tsc, eslint, prettier clean.
+
+## Outcome
+- Merged by #164 on 2026-12-17, review fixes included: the pull request's last commit is 32b81682, and the files of the squash
+  commit (377cbcd7) are identical to it. The note that the fixes were "not merged" was wrong (checked 2026-12-28).
+- CI on 32b81682: `verify` and all its legs green, `e2e` among them.
+- Not re-run on 2026-12-28: the screen itself; nothing in its components or its e2e spec has changed on `main` since.
