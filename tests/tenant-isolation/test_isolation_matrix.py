@@ -1664,6 +1664,8 @@ NOT_PER_TABLE = {
     "test_one_user_in_two_businesses_never_mixes_the_window_the_open_items_or_a_confirmation",
     "test_a_viewer_of_a_still_cannot_send_to_the_v2_interview",
     "test_a_decline_in_a_leaves_the_session_of_b_unchanged",
+    # T236: a scripted v2 chat of one user's two businesses, not a table's
+    "test_a_day_like_another_copies_only_from_the_business_of_the_turn",
     # the two "yes" cases (T235): a scripted v2 chat of A's each, not a table's
     "test_a_viewers_yes_is_a_403_and_approves_nothing",
     "test_a_yes_to_b_with_the_after_turn_of_as_offer_approves_nothing_anywhere",
