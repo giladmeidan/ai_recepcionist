@@ -4,12 +4,15 @@ no leg runs, an integration or tenant-isolation group that is not in the Makefil
 `verify` job that would accept a failed, cancelled or skipped `gate`, or a
 `make verify` that a variable could shorten. T241 adds the Docker image cache: the
 pull request legs only restore it, the writer workflow on main is the only one that
-saves, and `scripts/ci-images.sh load` never fails a leg.
+saves, and `scripts/ci-images.sh load` never fails a leg. T339 adds `evals.yml`, the
+hand-started real-model evals: the one workflow with a secret, and what holds it.
 
 The real runs (time, a red `verify`, a docs-only run) are checked on GitHub, not here.
 """
 
+import ast
 import importlib
+import importlib.util
 import os
 import re
 import shlex
@@ -28,6 +31,14 @@ yaml: Any = importlib.import_module("yaml")
 REPO_ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 IMAGES_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci-images.yml"
+EVALS_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "evals.yml"
+EVERY_WORKFLOW = [WORKFLOW, IMAGES_WORKFLOW, EVALS_WORKFLOW]
+_spec = importlib.util.spec_from_file_location(
+    "evals_guard", REPO_ROOT / "scripts" / "evals_guard.py"
+)
+assert _spec is not None and _spec.loader is not None
+guard: Any = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(guard)
 CI_IMAGES = REPO_ROOT / "scripts" / "ci-images.sh"
 MAKEFILE = REPO_ROOT / "Makefile"
 VERIFY_SH = REPO_ROOT / "scripts" / "verify.sh"
@@ -233,7 +244,7 @@ def test_a_full_run_installs_gitleaks_and_runs_the_stages_in_every_leg() -> None
         assert ("Install Playwright's Linux libraries" in ran) is leg["browser"]
 
 
-@pytest.mark.parametrize("path", [WORKFLOW, IMAGES_WORKFLOW], ids=lambda p: p.name)
+@pytest.mark.parametrize("path", EVERY_WORKFLOW, ids=lambda p: p.name)
 def test_the_stacks_ports_are_reserved_before_anything_can_take_them(
     path: Path,
 ) -> None:
@@ -246,7 +257,7 @@ def test_the_stacks_ports_are_reserved_before_anything_can_take_them(
     assert names.index(reserve["name"]) < names.index(
         "Set up Node (version from .nvmrc)"
     )
-    if path == IMAGES_WORKFLOW:  # GATE_STEP_IF holds the condition in ci.yml
+    if path != WORKFLOW:  # GATE_STEP_IF holds the condition in ci.yml
         assert "if" not in reserve
     # Exact, so that a line commented out or another setting is seen.
     read, write, _ = reserve["run"].strip().split("\n")
@@ -279,8 +290,9 @@ def test_the_leg_step_runs_the_targets_of_the_matrix_through_env() -> None:
     assert "playwright install-deps" in runs["Install Playwright's Linux libraries"]
 
 
-def test_nothing_in_the_workflow_may_let_a_failure_pass() -> None:
-    for name, job in workflow()["jobs"].items():
+@pytest.mark.parametrize("path", EVERY_WORKFLOW, ids=lambda p: p.name)
+def test_nothing_in_the_workflow_may_let_a_failure_pass(path: Path) -> None:
+    for name, job in workflow(path)["jobs"].items():
         assert "continue-on-error" not in job, name
         for step in job["steps"]:
             assert "continue-on-error" not in step, (name, step.get("name"))
@@ -338,13 +350,16 @@ def test_verify_passes_only_when_every_gate_leg_succeeded(
 # --------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("path", [WORKFLOW, IMAGES_WORKFLOW], ids=lambda p: p.name)
+@pytest.mark.parametrize("path", EVERY_WORKFLOW, ids=lambda p: p.name)
 def test_the_workflow_keeps_its_pins_and_least_privilege(path: Path) -> None:
     wf = workflow(path)
     assert wf["permissions"] == {"contents": "read"}
     for name, job in wf["jobs"].items():
         assert job["runs-on"] == "ubuntu-24.04", name
-        assert "permissions" not in job, name
+        if path == EVALS_WORKFLOW:  # `actions: read` lists the runs of the count
+            assert job["permissions"] == {"contents": "read", "actions": "read"}, name
+        else:
+            assert "permissions" not in job, name
         assert "cache-mode" not in job, name
         for step in job["steps"]:
             if "uses" in step:
@@ -353,14 +368,17 @@ def test_the_workflow_keeps_its_pins_and_least_privilege(path: Path) -> None:
     checkout = next(
         s for s in steps if s.get("uses", "").startswith("actions/checkout@")
     )
-    assert checkout["with"]["persist-credentials"] is False
+    for step in steps:
+        if step.get("uses", "").startswith("actions/checkout@"):
+            assert step["with"]["persist-credentials"] is False
     if path == WORKFLOW:
         assert checkout["with"]["fetch-depth"] == 0
         assert checkout["timeout-minutes"] == 5  # takes 10 s; one hung for 22 minutes
-    assert "secrets." not in path.read_text(encoding="utf-8")
+    if path != EVALS_WORKFLOW:  # its one secret is held by the test of T339 below
+        assert "secrets." not in path.read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("path", [WORKFLOW, IMAGES_WORKFLOW], ids=lambda p: p.name)
+@pytest.mark.parametrize("path", EVERY_WORKFLOW, ids=lambda p: p.name)
 def test_no_expression_is_expanded_inline_in_a_run_script(path: Path) -> None:
     """Matrix values, SHAs and everything else reach a script through `env` only."""
     for name, job in workflow(path)["jobs"].items():
@@ -740,4 +758,323 @@ def test_make_verify_runs_every_stage_in_full_whatever_the_group_variable_says(
     assert [ln.split(" pytest ", 1)[1].split() for ln in pytest_lines] == [
         [INTEGRATION_DIR],
         [TENANT_ISOLATION_DIR, "-rs"],
+    ]
+
+
+# --------------------------------------------------------------------------------------
+# Which workflow may be started how, and which may hold a secret (T339)
+# --------------------------------------------------------------------------------------
+
+WORKFLOWS = REPO_ROOT / ".github" / "workflows"
+# Every workflow file and its exact triggers. `pull_request_target`, `workflow_run` and
+# `schedule` run with the ref of main, so the environment of the key would let them in.
+TRIGGERS = {
+    "ci.yml": {"pull_request", "workflow_dispatch"},
+    "ci-images.yml": {"push", "workflow_dispatch", "schedule"},
+    "evals.yml": {"workflow_dispatch"},
+}
+KEY = "${{ secrets.ANTHROPIC_API_KEY }}"
+KEY_AT = ("evals.yml", f"jobs.evals.steps.{guard.PAID_STEP}.env.ANTHROPIC_API_KEY", KEY)
+
+
+def workflow_files(directory: Path) -> list[Path]:
+    return sorted([*directory.glob("*.yml"), *directory.glob("*.yaml")])
+
+
+def secret_uses(node: Any, at: str = "") -> list[tuple[str, str]]:
+    """(where, what) of every use of the `secrets` context in a workflow, in any form:
+    `secrets.X`, `secrets['X']`, `toJSON(secrets)`, an `if` without the braces, and the
+    `secrets:` key of a reusable workflow (`inherit`)."""
+    found: list[tuple[str, str]] = []
+    if isinstance(node, dict):
+        for name, value in node.items():
+            here = f"{at}.{name}" if at else str(name)
+            bare_if = name == "if" and re.search(r"(?i)\bsecrets\b", str(value))
+            if str(name).lower() == "secrets" or bare_if:
+                found.append((here, str(value)))
+            else:
+                found += secret_uses(value, here)
+    elif isinstance(node, list):
+        for number, item in enumerate(node):
+            name = item.get("name", number) if isinstance(item, dict) else number
+            found += secret_uses(item, f"{at}.{name}")
+    elif isinstance(node, str) and re.search(r"(?is)\$\{\{.*\bsecrets\b", node):
+        found.append((at, node))
+    return found
+
+
+def assert_only_the_paid_step_has_the_key(directory: Path) -> None:
+    keys, environments = [], []
+    for path in workflow_files(directory):
+        wf = workflow(path)
+        keys += [(path.name, at, what) for at, what in secret_uses(wf)]
+        environments += [
+            (path.name, name, job["environment"])
+            for name, job in wf["jobs"].items()
+            if "environment" in job
+        ]
+    assert keys == [KEY_AT]
+    assert environments == [("evals.yml", "evals", "evals")]
+
+
+def assert_the_triggers(directory: Path) -> None:
+    files = workflow_files(directory)
+    assert [p.name for p in files] == sorted(TRIGGERS), "a workflow with no entry"
+    for path in files:
+        assert set(triggers(path)) == TRIGGERS[path.name], path.name
+
+
+def test_every_workflow_has_exactly_its_triggers() -> None:
+    assert_the_triggers(WORKFLOWS)
+
+
+def test_only_the_paid_step_of_evals_names_the_key_or_an_environment() -> None:
+    assert_only_the_paid_step_has_the_key(WORKFLOWS)
+
+
+def changed_copy(tmp_path: Path, name: str, after: str, added: str) -> Path:
+    """A copy of the workflows with `added` put after the line `after` of one file."""
+    copy = tmp_path / "workflows"
+    shutil.copytree(WORKFLOWS, copy)
+    before = (copy / name).read_text(encoding="utf-8") if (copy / name).exists() else ""
+    assert after in before
+    (copy / name).write_text(before.replace(after, after + added, 1), encoding="utf-8")
+    return copy
+
+
+@pytest.mark.parametrize(
+    ("name", "after", "added"),
+    [
+        ("evals.yml", "    environment: evals\n", f"    env:\n      K: {KEY}\n"),
+        ("ci.yml", '  DO_NOT_TRACK: "1"\n', f"  K: {KEY}\n"),
+        ("ci.yml", "    needs: gate\n", "    secrets: inherit\n"),
+        ("ci.yml", '  DO_NOT_TRACK: "1"\n', "  K: ${{ toJSON(secrets) }}\n"),
+        ("ci.yml", '  DO_NOT_TRACK: "1"\n', "  K: ${{ Secrets['K'] }}\n"),
+        ("ci.yml", "    needs: gate\n", "    environment: evals\n"),
+        ("ci-images.yml", "  save:\n", "    if: secrets.K != ''\n"),
+    ],
+    ids=["job env", "ci.yml", "inherit", "toJSON", "index", "environment", "if"],
+)
+def test_a_key_or_an_environment_anywhere_else_is_seen(
+    tmp_path: Path, name: str, after: str, added: str
+) -> None:
+    with pytest.raises(AssertionError):
+        assert_only_the_paid_step_has_the_key(
+            changed_copy(tmp_path, name, after, added)
+        )
+
+
+def test_a_new_trigger_or_a_new_workflow_file_is_seen(tmp_path: Path) -> None:
+    more = changed_copy(
+        tmp_path / "a", "evals.yml", "\non:\n", "  pull_request_target:\n"
+    )
+    with pytest.raises(AssertionError):
+        assert_the_triggers(more)
+    new = changed_copy(tmp_path / "b", "ci.yml", "", "")
+    (new / "other.yaml").write_text("on:\n  push:\njobs: {}\n", encoding="utf-8")
+    with pytest.raises(AssertionError):
+        assert_the_triggers(new)
+
+
+# --------------------------------------------------------------------------------------
+# evals.yml: the real-model evals, started by hand (T339)
+# --------------------------------------------------------------------------------------
+
+# What the guard reads, from the inputs, through `env` only.
+INPUT_ENV = {
+    "EVAL_SET": "${{ inputs.set }}",
+    "EVAL_AGENT": "${{ inputs.agent }}",
+    "EVAL_CASE": "${{ inputs.case }}",
+    "EVAL_BUDGET_USD": "${{ inputs.budget }}",
+}
+CHECK_ENV = {"GH_TOKEN": "${{ github.token }}", **INPUT_ENV}
+CHECK_RUN = "python3 scripts/evals_guard.py check"
+# Every step of the `evals` job, in order, and its exact `if` (None: it runs only when
+# all before it passed).
+EVALS_STEP_IF: dict[str, str | None] = {
+    "Check out": None,
+    "Reserve the stack's ports": None,
+    "Set up Node (version from .nvmrc)": None,
+    "Install pnpm (version from package.json packageManager)": None,
+    "Set up uv": None,
+    "Install gitleaks (SHA-256 checked)": None,
+    "make setup": None,
+    "Supabase images cache key": None,
+    "Restore the Supabase images (read only; main writes them)": None,
+    "Load the Supabase images": None,
+    "make up": None,
+    "May this run still start?": None,
+    guard.PAID_STEP: None,
+    "Say what it cost": "always() && steps.paid.outcome != 'skipped'",
+    "Diagnostics (on failure or cancel)": "failure() || cancelled()",
+}
+
+
+def evals_job(name: str = "evals") -> dict[str, Any]:
+    return dict(workflow(EVALS_WORKFLOW)["jobs"][name])
+
+
+def evals_steps() -> dict[str, Any]:
+    return {step["name"]: step for step in evals_job()["steps"]}
+
+
+def test_the_guard_runs_first_and_then_the_one_job_with_the_environment() -> None:
+    wf = workflow(EVALS_WORKFLOW)
+    assert list(wf["jobs"]) == ["guard", guard.PAID_JOB]
+    assert evals_job().get("name", guard.PAID_JOB) == guard.PAID_JOB
+    assert wf["cache-mode"] == "read"
+    assert wf["concurrency"] == {"group": "evals", "cancel-in-progress": False}
+    assert wf["env"] == {"DO_NOT_TRACK": "1"}
+    first = evals_job("guard")
+    assert first["timeout-minutes"] == 5
+    assert "environment" not in first and "if" not in first
+    checkout, check = first["steps"]
+    assert "if" not in checkout and "if" not in check
+    assert check["run"] == CHECK_RUN and check["env"] == CHECK_ENV
+    job = evals_job()
+    assert job["needs"] == "guard" and "if" not in job
+    assert job["timeout-minutes"] == 120
+
+
+def test_every_evals_step_has_exactly_the_condition_it_is_meant_to_have() -> None:
+    steps = evals_job()["steps"]
+    assert [s["name"] for s in steps] == list(EVALS_STEP_IF)
+    for step in steps:
+        assert step.get("if") == EVALS_STEP_IF[step["name"]], step["name"]
+
+
+def test_evals_checks_out_the_ref_it_was_started_on_and_nothing_else() -> None:
+    for job in workflow(EVALS_WORKFLOW)["jobs"].values():
+        checkout = job["steps"][0]
+        assert checkout["uses"].startswith("actions/checkout@")
+        assert checkout["with"] == {"persist-credentials": False}  # no ref, no repo
+
+
+def test_the_stack_steps_of_evals_are_those_of_ci() -> None:
+    """So that the two cannot drift: a new pin or a changed step is made in both."""
+    ci = {step["name"]: step for step in gate_steps()}
+    shared = [name for name in evals_steps() if name in ci]
+    assert len(shared) == 11, shared  # ports to `make up`, and Diagnostics
+    for name in shared:
+        ours = {k: v for k, v in evals_steps()[name].items() if k != "if"}
+        theirs = {k: v for k, v in ci[name].items() if k != "if"}
+        assert ours == theirs, name
+    uses = {s["uses"] for s in gate_steps() if "uses" in s}
+    for job in workflow(EVALS_WORKFLOW)["jobs"].values():
+        assert {s["uses"] for s in job["steps"] if "uses" in s} <= uses
+    (restore,) = cache_steps(EVALS_WORKFLOW)
+    assert restore["uses"].startswith("actions/cache/restore@")
+
+
+def test_the_second_check_the_paid_step_and_the_report_read_the_inputs_by_env() -> None:
+    steps = evals_steps()
+    again = steps["May this run still start?"]
+    assert again["run"] == CHECK_RUN and again["env"] == CHECK_ENV
+    paid = steps[guard.PAID_STEP]
+    assert paid["id"] == "paid"
+    assert paid["env"] == {**INPUT_ENV, "ANTHROPIC_API_KEY": KEY}
+    report = steps["Say what it cost"]
+    assert report["run"] == "python3 scripts/evals_guard.py report"
+    assert report["env"] == {**INPUT_ENV, "EVAL_OUTCOME": "${{ steps.paid.outcome }}"}
+    runs = [
+        s.get("run", "")
+        for job in workflow(EVALS_WORKFLOW)["jobs"].values()
+        for s in job["steps"]
+    ]
+    assert [r for r in runs if "make eval" in r or "run_evals" in r] == [paid["run"]]
+
+
+def test_the_name_of_a_run_holds_what_the_count_reads_and_not_the_case() -> None:
+    assert workflow(EVALS_WORKFLOW)["run-name"] == guard.RUN_NAME.format(
+        set="${{ inputs.set }}",
+        agent="${{ inputs.agent }}",
+        budget="${{ inputs.budget }}",
+    )
+
+
+def run_evals_sets() -> list[str]:
+    """The `choices` of `--set` in scripts/run_evals.py, read without importing it."""
+    source = (REPO_ROOT / "scripts" / "run_evals.py").read_text(encoding="utf-8")
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call) and node.args:
+            first = node.args[0]
+            if isinstance(first, ast.Constant) and first.value == "--set":
+                (choices,) = [k.value for k in node.keywords if k.arg == "choices"]
+                return list(ast.literal_eval(choices))
+    raise AssertionError("run_evals.py has no --set")
+
+
+def test_the_inputs_offer_the_known_sets_haiku_only_and_1_00_at_most() -> None:
+    inputs = triggers(EVALS_WORKFLOW)["workflow_dispatch"]["inputs"]
+    assert list(inputs) == ["set", "agent", "case", "budget"]
+    assert inputs["set"]["type"] == "choice"
+    assert inputs["set"]["options"] == run_evals_sets() == list(guard.SETS)
+    assert inputs["agent"]["type"] == "choice"
+    assert inputs["agent"]["options"] == list(guard.AGENTS)
+    assert inputs["case"]["type"] == "string" and inputs["case"]["default"] == ""
+    assert inputs["budget"]["type"] == "choice"
+    assert (
+        inputs["budget"]["options"] == list(guard.BUDGETS) == ["0.25", "0.50", "1.00"]
+    )
+    assert inputs["budget"]["default"] == "0.25"
+    text = EVALS_WORKFLOW.read_text(encoding="utf-8")
+    for flag in (
+        "--model",
+        "--write-baseline",
+        "--owner-approved-run",
+        "--runs",
+        "--export",
+        "EVAL_MODEL",
+    ):
+        assert flag not in text, flag
+
+
+FAKE_MAKE = """#!/bin/sh
+printf '%s\\n' "$@" > "$FAKE_ARGS"
+echo "::error::x"
+echo "::error::y" >&2
+exit "$FAKE_RC"
+"""
+
+
+@pytest.mark.parametrize(("case", "code"), [("a-case", 0), ("", 1), ("a-case", 2)])
+def test_what_make_eval_prints_cannot_command_the_runner(
+    tmp_path: Path, case: str, code: int
+) -> None:
+    """The paid step's own script, as GitHub runs `shell: bash`, with a fake `make`."""
+    make = tmp_path / "make"
+    make.write_text(FAKE_MAKE, encoding="utf-8")
+    make.chmod(0o755)
+    env = {
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "FAKE_ARGS": str(tmp_path / "args"),
+        "FAKE_RC": str(code),
+        "EVAL_SET": "whatsapp",
+        "EVAL_AGENT": "v1",
+        "EVAL_CASE": case,
+        "EVAL_BUDGET_USD": "0.25",
+    }
+    script = evals_steps()[guard.PAID_STEP]["run"]
+    tokens = []
+    for _ in range(2):
+        done = subprocess.run(
+            ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode == code, done.stderr
+        lines = done.stdout.splitlines()
+        stop = re.fullmatch(r"::stop-commands::([0-9a-f]{32})", lines[0])
+        assert stop, lines
+        assert lines[-1] == f"::{stop[1]}::"
+        # stderr joins stdout, so no line of it can be read outside the two
+        assert lines[1:-1] == ["::error::x", "::error::y"] and done.stderr == ""
+        tokens.append(stop[1])
+    assert tokens[0] != tokens[1]
+    args = "--set whatsapp --agent v1" + (f" --case {case}" if case else "")
+    assert (tmp_path / "args").read_text().splitlines() == [
+        "eval",
+        f"EVAL_ARGS={args}",
     ]

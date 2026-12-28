@@ -1,0 +1,216 @@
+# The real-model evals (task T339): `make eval` on GitHub, started by hand, Haiku only, with a key
+# that only a run of main can read. It tests what is on main: a branch's prompt change still needs
+# `make eval` where a key is, before its merge. How to start and read one:
+# docs/runbooks/evals-on-github.md. Facts behind the choices: docs/references/github-actions.md.
+#
+# The key is a secret of the environment `evals`, whose one deployment branch rule is `main`: that
+# rule, set on GitHub and not in this file, is what keeps a branch from it. The job `guard` and the
+# same check before the paid step say why in plain words and keep the money rule
+# (scripts/evals_guard.py: 5.00 USD of budgets in seven days, at most 1.00 a run).
+name: Evals
+
+# The count reads the budget from this name (RUN_NAME in the script). The case is not in it: it is
+# free text until the guard has read it.
+run-name: evals ${{ inputs.set }} agent ${{ inputs.agent }} budget ${{ inputs.budget }} USD
+
+on:
+  workflow_dispatch:
+    inputs:
+      set:
+        description: Which set (`make eval --set`)
+        type: choice
+        required: true
+        default: receptionist
+        options:
+          - receptionist
+          - interview
+          - documents
+          - websites
+          - conflicts
+          - preferences
+          - booking
+          - whatsapp
+          - conversation
+          - all
+      agent:
+        description: The setup agent (v2 only with interview or conversation)
+        type: choice
+        default: v1
+        options: [v1, v2]
+      case:
+        description: One case id (empty for the whole set)
+        type: string
+        default: ""
+      budget:
+        description: The most this run may spend, in USD
+        type: choice
+        default: "0.25"
+        options: ["0.25", "0.50", "1.00"]
+
+# One run at a time, so that two cannot both read the same seven-day count.
+concurrency:
+  group: evals
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+# As in ci.yml: the Actions cache is only read.
+cache-mode: read
+
+env:
+  # As in ci.yml: Supabase CLI telemetry off in CI only (owner decision, 2026-11-28).
+  DO_NOT_TRACK: "1"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # No secret and no environment here. This is not the lock: a branch can edit it away.
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the list of earlier runs, for the seven-day count
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: May this run start?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVAL_SET: ${{ inputs.set }}
+          EVAL_AGENT: ${{ inputs.agent }}
+          EVAL_CASE: ${{ inputs.case }}
+          EVAL_BUDGET_USD: ${{ inputs.budget }}
+        run: python3 scripts/evals_guard.py check
+
+  evals:
+    needs: guard
+    runs-on: ubuntu-24.04
+    environment: evals
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # From here to `make up`, and Diagnostics: the steps of a stack leg in ci.yml, which says why.
+      - name: Reserve the stack's ports
+        run: |
+          reserved=$(cat /proc/sys/net/ipv4/ip_local_reserved_ports)
+          sudo sysctl -w "net.ipv4.ip_local_reserved_ports=${reserved:+$reserved,}54320-54329"
+          sudo ss -tanp '( sport >= :54320 and sport <= :54329 )' # one held already stays held
+
+      - name: Set up Node (version from .nvmrc)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install pnpm (version from package.json packageManager)
+        run: npm install -g "$(node -p "require('./package.json').packageManager")"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.12.16"
+          require-checksums: true
+          enable-cache: false
+
+      - name: Install gitleaks (SHA-256 checked)
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          # From gitleaks_8.30.1_checksums.txt, read 2026-11-28. Written here, not fetched,
+          # so a replaced release asset fails this step.
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          mkdir -p bin
+          tar -xzf gitleaks.tar.gz -C bin gitleaks
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: make setup
+        run: make setup
+
+      - name: Supabase images cache key
+        id: images-key
+        run: sh scripts/ci-images.sh key >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Supabase images (read only; main writes them)
+        id: images-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        env:
+          # A stalled download gives up after 3 minutes (default 10) and becomes a miss.
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "3"
+        with:
+          path: ${{ runner.temp }}/supabase-images
+          key: ${{ steps.images-key.outputs.key }}
+          restore-keys: ${{ steps.images-key.outputs.prefix }}
+
+      - name: Load the Supabase images
+        env:
+          IMAGES_DIR: ${{ runner.temp }}/supabase-images
+          MATCHED_KEY: ${{ steps.images-cache.outputs.cache-matched-key }}
+        run: sh scripts/ci-images.sh load "$IMAGES_DIR"
+
+      - name: make up
+        run: make up
+
+      # Again: "Re-run failed jobs" runs this job without `guard`.
+      - name: May this run still start?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVAL_SET: ${{ inputs.set }}
+          EVAL_AGENT: ${{ inputs.agent }}
+          EVAL_CASE: ${{ inputs.case }}
+          EVAL_BUDGET_USD: ${{ inputs.budget }}
+        run: python3 scripts/evals_guard.py check
+
+      # The one step with the key, and the one that costs money. Its name is how the count finds it.
+      # What the model wrote is printed between `stop-commands` and the random token, on one stream,
+      # so that no line of it commands the runner; the trap ends that also when `make eval` fails,
+      # and its exit code stays the step's.
+      - name: Real-model evals (the paid step)
+        id: paid
+        env:
+          EVAL_SET: ${{ inputs.set }}
+          EVAL_AGENT: ${{ inputs.agent }}
+          EVAL_CASE: ${{ inputs.case }}
+          EVAL_BUDGET_USD: ${{ inputs.budget }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          token=$(openssl rand -hex 16)
+          trap 'echo "::$token::"' EXIT
+          echo "::stop-commands::$token"
+          args="--set $EVAL_SET --agent $EVAL_AGENT"
+          if [ -n "$EVAL_CASE" ]; then args="$args --case $EVAL_CASE"; fi
+          make eval EVAL_ARGS="$args" 2>&1
+
+      - name: Say what it cost
+        if: always() && steps.paid.outcome != 'skipped'
+        env:
+          EVAL_SET: ${{ inputs.set }}
+          EVAL_AGENT: ${{ inputs.agent }}
+          EVAL_CASE: ${{ inputs.case }}
+          EVAL_BUDGET_USD: ${{ inputs.budget }}
+          EVAL_OUTCOME: ${{ steps.paid.outcome }}
+        run: python3 scripts/evals_guard.py report
+
+      - name: Diagnostics (on failure or cancel)
+        if: failure() || cancelled()
+        run: |
+          docker ps -a --format 'table {{.Names}}\t{{.Status}}'
+          df -h /
+          sudo ss -tanp '( sport >= :54320 and sport <= :54329 )' # who holds a port of the stack
