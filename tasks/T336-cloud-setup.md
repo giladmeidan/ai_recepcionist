@@ -75,6 +75,29 @@ Given on 2026-12-28: "start Phase B".
 
 ## Build log (written by the cloud session that builds and runs it)
 
+2026-12-28, on a cloud machine with default network access. Results and times per item: `docs/runbooks/cloud-sessions.md`.
+
+- **Verdict:** go for building a task there (stack, single tests, commit, push). No-go for the whole gate: `make test` has 3 failures and `make e2e` 2 that CI does not have,
+  and the stages take about 73 minutes. CI stays the gate.
+- **Built:** `scripts/cloud-setup.sh` (every version read from the file that pins it; tools linked into `~/.local/bin`, which is already on the PATH before Node 22; ports reserved as
+  in T335); `tests/e2e/support/cloud-browser.ts`, used by the Playwright config and `check-browser.mjs`; `make setup` skips the browser download. The last three act only where
+  `CLAUDE_CODE_REMOTE=true`. The Makefile and `tests/e2e` are not in this file's `touches`.
+- **Test:** `apps/api/tests/test_cloud_setup.py`, 5 passed. The five names are compared with the image list inside the pinned CLI's program and the Postgres version in `config.jsonc`;
+  another test fails if a switched-off service is turned on.
+- **Script:** 33 s, then 1.5 s, exit 0 both times; outside a cloud machine it exits 1 and does nothing. The timed first run came after I removed what an earlier attempt had
+  installed; that attempt hung because `wait` also waited for Docker (fixed).
+- **Stack:** `STACK: up` in 22 s from the pinned images. Integration 3,672 passed, tenant isolation 2,014 passed.
+- **Failures, each looked into (details in the runbook):** the proxy hides a request from the LLM guard test; two worker timing tests miss their limit because processes start slowly;
+  two long browser tests pass only with one worker; the machine's browser sometimes opens no file dialog on Enter, also on a bare page.
+- **Beyond "two attempts":** `make e2e` stayed no-go after two full runs (as it is, and with `--trace off`). The later runs of single specs were to find the cause.
+
+Not checked:
+- Criterion 5: CI has not run on this branch, because it starts only with a pull request. Nothing was run on a Mac.
+- The script as the environment's Setup script: whether `CLAUDE_CODE_REMOTE` is set there (hence `--cloud`) and whether the images are kept for later sessions.
+- The reason for the 8 skips in integration and the 5 in the browser tests.
+
+For the coordinator: the script must run at the start of each session. A SessionStart hook could do it; not added, because it is not in the brief.
+
 ## Review (one round)
 
 ## Outcome (written by the orchestrator)
