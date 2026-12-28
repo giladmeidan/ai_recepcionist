@@ -618,10 +618,12 @@ every pull request (CI) and drop only the repeats (owner, 2026-12-05).
   it to be green on the latest push. A red stage goes to the builder with the review findings.
 - **Reviewers, QA, security and the verifier:** only the test files or tests they doubt or write.
   Never a whole stage; CI's run is the evidence that the suites pass.
-- **Waiting:** a command that ends within 10 minutes runs in the foreground with the Bash timeout
-  raised (up to 600000 ms). A longer one runs with `run_in_background` and the agent waits for the
-  completion notice, doing other work meanwhile. No `sleep`, `until` or `for ... sleep` loops that
-  poll a log: each check can waste up to 3 minutes after the run has ended.
+- **Waiting:** run the command in the foreground with the Bash timeout raised, up to 1800000 ms
+  (30 minutes; `.claude/settings.json` sets that maximum). To carry on with other work, or for anything
+  longer, use `run_in_background` and wait for the completion notice. No `sleep`, `until` or
+  `for ... sleep` loops that poll a log: each check can waste up to 3 minutes after the run has ended.
+  The hook `scripts/hooks/bash_guard.py` says so when it sees one (`scripts/hooks/modes.json` sets
+  whether it warns or refuses; `python3 scripts/hooks/report.py` shows what it caught).
 
 Faster runs themselves (parallel pytest, parallel local stages) wait in `tasks/BEFORE_PILOT.md`,
 "Faster test runs".
