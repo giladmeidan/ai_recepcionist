@@ -71,7 +71,7 @@ Decisions and deviations:
 - Settings commands end in `|| true`: python3 exits 2 for a missing script and exit 2 on PreToolUse blocks the call, so an older checkout would lose Bash.
 - Not `destructive`: a stack stop inside a temporary folder (`cd`, `-C`, `--workdir`, session cwd), and `supabase_<svc>_<other project>` containers. A force push always is.
 - `sh|bash|zsh -c '...'` is read as commands (32 of the past sleep waits use it).
-- Size: about 610 lines of hook code plus 110 for report and replay, against "about 300" asked; the shell tokeniser is about 170 of it (formatting included).
+- Size: about 620 lines of hook code plus 110 for report and replay, against "about 300" asked; the shell tokeniser is about 170 of it (formatting included).
 
 Replay (1,020 transcripts, 53,333 Bash calls), counts only:
 - `destructive`: 45 calls (42 distinct), 0 false alarms: 4 force pushes of task branches, 41 stops of the shared stack. Without the folder rule: 90, of them 43 throwaway probe
