@@ -47,12 +47,15 @@ python3 scripts/flow.py land <N>
 ```
 
 - These three worked. Open it ready for review: a draft was not tried. A session can subscribe to the pull request's events, so it is woken when CI ends.
-- **Not proven: the merge.** T337 turned out Guarded (it changes a `conftest.py`), so the script says `the coordinator reads the diff`, and the session stopped there as the
-  rules say. No permission check or GitHub refused anything: the merge was not tried. For a Green task the command would be:
+- **Not proven: the merge by the cloud session itself.** T337 turned out Guarded (it changes a `conftest.py`), so the script says `the coordinator reads the diff`, and the
+  session stopped there as the rules say. No permission check or GitHub refused anything: the merge was not tried. For a Green task the command would be:
 
 ```bash
 gh api -X PUT repos/giladmeidan/ai_recepcionist/pulls/<N>/merge -f merge_method=squash -f sha=<sha>
 ```
+
+**The coordinator lands a Guarded one from the owner's computer**, as #188 was. `flow.py land` reads the task file from a checkout of the branch, and a branch built in the
+cloud has none there: the script says so and prints the command that makes one (T338). Then run it again from the main checkout, merge, and remove that worktree.
 
 ## The trial
 

@@ -7,6 +7,7 @@ import json
 import re
 from collections.abc import Callable
 from pathlib import Path
+from shlex import quote
 from typing import Any
 
 from flow_files import (
@@ -382,13 +383,33 @@ def land(
         reasons.append("it is a draft")
     if base["ref"] != "main":
         reasons.append(f"its base is {base['ref']}, not main")
-    if (head.get("repo") or {}).get("full_name") != base["repo"]["full_name"]:
+    fork = (head.get("repo") or {}).get("full_name") != base["repo"]["full_name"]
+    if fork:
         reasons.append("its branch is in another repository")
 
-    tree = next((t.path for t in worktrees(root) if t.branch == branch), root)
+    trees = worktrees(root)
+    checkout = next((t.path for t in trees if t.branch == branch), None)
+    tree = checkout or root
+    local = git(tree, "rev-parse", "HEAD").strip()
+    if checkout is None and local != sha:
+        # Built on another machine. Reading `root` instead would give main's task file
+        # and main's changes as this pull request's.
+        missing = f"no checkout of {branch} here, and its task file is read from one"
+        if not fork:
+            # git lists the main checkout first, wherever this runs.
+            slug = branch.rsplit("/", 1)[-1]
+            folder = trees[0].path / ".claude" / "worktrees" / slug
+            missing += (
+                "; make one, then run this again: "
+                f"git fetch origin {quote(f'{branch}:{branch}')} && "
+                f"git worktree add {quote(str(folder))} {quote(branch)}"
+            )
+        reasons.append(missing)
+        waiting_file(root, number).unlink(missing_ok=True)
+        lines = [f"pull request #{number} at {sha[:8]}", "NOT READY"]
+        return False, lines + [f"- {reason}" for reason in reasons]
     if git(tree, "status", "--porcelain").strip():
         reasons.append(f"uncommitted changes in {tree}")
-    local = git(tree, "rev-parse", "HEAD").strip()
     if local != sha:
         reasons.append(
             f"the local head {local[:8]} in {tree} is not the pull request head "
