@@ -526,7 +526,7 @@ def token_clock_skew(token: str, now: float) -> str | None:
     return (
         f"clock skew: the token was issued {skew:+.0f} s from this machine's clock, "
         f"more than the API's {LEEWAY_SECONDS} s leeway. The Docker VM clock is off: "
-        "the owner restarts Docker Desktop (make down, make up)."
+        "ask the owner to restart Docker Desktop (make down, make up)."
     )
 
 

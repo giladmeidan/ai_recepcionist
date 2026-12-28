@@ -83,4 +83,6 @@ Verdict: **changes needed**. 0 blockers, 1 major, 3 minors.
 - Changed from the brief by the orchestrator: a session asks the owner first and holds the slot only during the restart (finding 2).
 - Still not seen: a `make down` from a scratch clone of this repository (T333).
 - Criterion 5 (a live session) comes after the merge, because hooks load from the main checkout. Its result goes to the owner in chat.
+- First full CI run red on two legs: `integration-rest` (a test reads the clock-skew text I had reworded; the text is fixed, the test unchanged) and
+  `isolation-matrix` (`make up`: port 54324 already in use on the runner; also seen on 2026-12-20 and on #182).
 - `BEFORE_PILOT.md`: nothing added.
