@@ -6,10 +6,10 @@ track: fast
 tags:
 depends: T336
 touches: apps/workers/tests/test_worker_process.py, apps/api/tests/llm, docs/runbooks/cloud-sessions.md
-status: building
+status: review
 lane: cloud-1
 branch: task/T337-tests-any-machine
-pr:
+pr: 188
 done:
 waits:
 spend:
@@ -60,5 +60,10 @@ another branch name. Follow the `next-task` and `land` skills from building to t
 ## Build log
 
 ## Review (one round)
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | major | `apps/workers/tests/test_worker_process.py:331-332` | The second limit, `exited - answered < 11`, still measures the machine. All the time after the hang-up is Python shutting down, after the error line is already printed: 0.9 to 1.3 s of the 3 s on a quiet cloud machine. On a busy one the test fails with the product right, the fault this task removes (scope item 2). | 4 cores, busy loops beside the test. 4 loops: 9.6 and 10.4 s. 8 loops: the first case fails at 12.2 s (the loops ended during the second, which passed). 12 loops: both cases fail, 12.3 and 12.8 s (two later runs passed; the loops ended during the first of them). `held` was 7.99 to 8.00 s wherever it was printed. To keep the check without the shutdown: compare the error line's own timestamp with the hang-up (they agreed to 0.01 s in the five cases where both were printed), and leave the process's end to the 48 s limit. | fixed in 49bdca7 |
+| 2 | minor | `apps/api/tests/llm/support.py:91-107` | On a Mac the guard can still be blind: with no `*_proxy` variable, `urllib.request.getproxies()`, which httpx uses, falls back to the proxy in the system settings. A Mac with a local proxy there has the same hole, and the guard test and the new proxy test fail on it. | Simulated on Linux, not run on a Mac: a plugin that makes `getproxies` return `http://127.0.0.1:1` when no variable is set; `test_the_guard_fires_even_when_the_sdk_wraps_the_error` fails with `hits == []`. With `NO_PROXY=*` set by the fixture outside a recording, it passes. | fixed in 49bdca7 |
 
 ## Outcome (written by the session that lands it)
