@@ -23,8 +23,8 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 
 ## The shared local stack
 
-- All worktrees use one stack. A worktree has no `.env` until `make up` runs in it. Never run `make down` while
-  another task may be testing.
+- All worktrees use one stack. A worktree has no `.env` until `make up` runs in it. Never run `make down`: a hook
+  refuses it, and a restart is the owner's (`docs/runbooks/local-stack.md`, "Restart").
 - Never a bare `supabase start`; `make up` supplies the per-machine secrets. `supabase status` fails in a
   worktree; use `make status`.
 - A checkout older than the running stack's config must bring `main` in before `make up`, `make down` or
@@ -58,7 +58,7 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 - After T043 (ADR-044) the older role files (`queue_role`, `job_role`) cannot be replayed on a cluster where `aibos_worker`
   exists: they grant `aibos_api` the job and queue roles again, and their own member checks refuse the worker as a member.
   Roles outlive a database, so a `supabase db reset` on that cluster fails at those files. Do nothing (the shared stack is
-  never reset), or start from a new cluster (a new Docker volume, `make down` then a fresh `make up`). The test fixture
+  never reset), or start from a new cluster (a new Docker volume, `make down` then a fresh `make up`: the owner's to run). The test fixture
   already leaves both files out where `aibos_worker` exists (`SUPERSEDED_ROLE_FILES`).
 - The tests' `psql(database, sql)` (T239) is not psql: it cuts the script at `;` and sends each statement over a
   connection kept per database, so a psql backslash command, `COPY` or a `begin atomic` body raises; use `run_psql` (docker

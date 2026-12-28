@@ -98,6 +98,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+        timeout-minutes: 5 # takes 10 seconds; on 2026-12-28 one hung for 22 minutes
 
       # Base and head come in through env, never inline in the script (no expression injection).
       - name: Docs-only change?

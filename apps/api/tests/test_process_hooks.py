@@ -382,6 +382,21 @@ def test_exception_is_logged(hooks: Hooks) -> None:
     assert entry["rule"] == "error" and "bash_guard" in entry["command"]
 
 
+def test_the_committed_modes_refuse_the_destructive_and_warn_of_the_rest(
+    hooks: Hooks,
+) -> None:
+    committed = (REPO_ROOT / "scripts" / "hooks" / "modes.json").read_text("utf-8")
+    hooks.modes(**json.loads(committed))
+
+    for command in ("make down", "git push --force-with-lease origin task/T001-x"):
+        refused = hooks.bash(command)["hookSpecificOutput"]
+        assert refused["permissionDecision"] == "deny", command
+    warned = hooks.bash("while true; do sleep 5; done")["hookSpecificOutput"]
+    assert "permissionDecision" not in warned
+    assert "a warning" in warned["additionalContext"]
+    assert json.loads(committed)["stop"] == "warn"
+
+
 def test_missing_modes_blocks_nothing_and_is_logged(hooks: Hooks) -> None:
     (hooks.root / "scripts" / "hooks" / "modes.json").unlink()
     hooks.flow('print(\'{"ok": false, "reason": "r"}\')\n')

@@ -390,7 +390,9 @@ def check(command: str, background: bool = False, cwd: str = "") -> dict[str, st
         elif not throwaway and _stops_stack(name, argv[1:], piped):
             destructive = (
                 "The local Supabase stack is shared by every session and worktree."
-                " Leave it running; if it has to stop, the owner stops it."
+                " Leave it running. If it must restart, take the slot (`python3"
+                " scripts/flow.py slot take migration --task T###`) and ask the owner"
+                " to run `make down && make up`."
             )
 
     broken = {"destructive": destructive} if destructive else {}

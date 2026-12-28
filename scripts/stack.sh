@@ -37,7 +37,7 @@ WORKER_ROLE=${STACK_WORKER_ROLE:-aibos_worker}
 # checked by its own line (data api), Studio and pg_meta by WARN studio (a deliberate toggle).
 FORBIDDEN='realtime|edge_runtime|edge-runtime|analytics|logflare|vector|pooler|supavisor|imgproxy'
 DEMO_KID=b81269f1-21d8-4f2e-b719-c2240a840d90 # the CLI's built-in signing key (public, with its private part)
-RESTART_MSG="restart it with make down && make up when nothing else is using it (the orchestrator schedules it, see docs/runbooks/local-stack.md)"
+RESTART_MSG="restart it with make down && make up when nothing else is using it (the owner runs it, see docs/runbooks/local-stack.md)"
 
 cmd=${1:-}
 TMP=""

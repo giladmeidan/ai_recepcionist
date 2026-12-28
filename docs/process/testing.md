@@ -335,7 +335,7 @@ migration has been on every database for good.
   and the Docker VM's clocks say (`test_job_queue.py` proves it with a worker clock an hour ahead). A retry with a wait
   is still stamped by the worker's clock: a skew lengthens or shortens that wait by the skew, never hangs it. A Docker
   VM clock drift now shows only in the token check (`clock skew: the token was issued ...`, the API's
-  `LEEWAY_SECONDS`, 10 s, in `tests/integration/conftest.py`); restart Docker Desktop (`make down`, `make up`).
+  `LEEWAY_SECONDS`, 10 s, in `tests/integration/conftest.py`); the owner restarts Docker Desktop (`make down`, `make up`).
 - *The proxy.* `FreezableProxy.freeze()` returns only when nothing more will be forwarded (each pump parks, bounded at
   2 s, then "did not go quiet"). A test needs no sleep after it.
 
@@ -624,8 +624,8 @@ every pull request (CI) and drop only the repeats (owner, 2026-12-05).
   minutes). Then do not start it again and do not poll: its end is announced; do other work or end the
   turn meanwhile. No `sleep`, `until` or `for ... sleep` loops that poll a log: each check can waste up
   to 3 minutes after the run has ended. The hook `scripts/hooks/bash_guard.py` says so when it sees one
-  (`scripts/hooks/modes.json` sets whether it warns or refuses; `python3 scripts/hooks/report.py` shows
-  what it caught).
+  (a warning for now: `scripts/hooks/modes.json`; `python3 scripts/hooks/report.py` shows what it
+  caught).
 
 Faster runs themselves (parallel pytest, parallel local stages) wait in `tasks/BEFORE_PILOT.md`,
 "Faster test runs".

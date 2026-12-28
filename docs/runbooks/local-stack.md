@@ -133,11 +133,12 @@ the web dev server. Local data is kept; every signed-in session ends.
 ## Restart
 
 Needed when `make status` says `restart it with make down && make up`, or after any change to
-`supabase/config.jsonc`. In this project the orchestrator schedules it, because every worktree uses
-the stack. Data is kept; no wipe is needed (`supabase-local.md`, F5).
+`supabase/config.jsonc`. The owner runs it, because every worktree uses the stack: a hook refuses
+`make down` to an agent (T334). Data is kept; no wipe is needed (`supabase-local.md`, F5).
 
-1. Say that the stack is down for about a minute.
-2. `make down` (data is kept), then `make up` from a checkout that has this runbook.
+1. The session that needs it takes the slot (`python3 scripts/flow.py slot take migration --task T###`), so no
+   migration runs meanwhile, and asks the owner. The stack is down for about a minute.
+2. The owner, in a terminal: `make down` (data is kept), then `make up` from a checkout that has this runbook.
 3. In every other worktree: `make up`, then restart the running API, worker and web dev server, and
    `pnpm exec supabase --agent no migration up` when it has pending migrations.
 
@@ -152,14 +153,14 @@ fix pass, Q2). With every container running, its `status` and `up` print `FAIL a
 Rule: until a worktree has T020 (`main` brought in), do not run `make up`, `make down` or `make verify`
 in it. To recover from a T020 checkout: `make down && make up`, then `make up` in every worktree.
 A T020 `make up` on a stack that still runs the old config with a stopped container also restarts it, on
-the new config: that is the scheduled restart, so do not run it early.
+the new config: that is a restart too, so do not run it early.
 
 ## Studio on, then off
 
 Studio and pg_meta give SQL access with no login on a published port, so they are off. To use Studio:
 
 1. Set `studio.enabled` to `true` in the main checkout's `supabase/config.jsonc`. Do not commit it.
-2. `make down && make up` (scheduled with the orchestrator).
+2. `make down && make up` (the owner; see "Restart").
 3. Use Studio at `http://127.0.0.1:54323`. Every checkout's `make status` prints `WARN studio`
    meanwhile; it does not make the stack unhealthy.
 4. Revert the line and restart again.

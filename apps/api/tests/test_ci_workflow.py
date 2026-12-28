@@ -322,6 +322,7 @@ def test_the_workflow_keeps_its_pins_and_least_privilege(path: Path) -> None:
     assert checkout["with"]["persist-credentials"] is False
     if path == WORKFLOW:
         assert checkout["with"]["fetch-depth"] == 0
+        assert checkout["timeout-minutes"] == 5  # takes 10 s; one hung for 22 minutes
     assert "secrets." not in path.read_text(encoding="utf-8")
 
 
