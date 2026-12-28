@@ -37,8 +37,8 @@ if [ -f ai_recepcionist/scripts/cloud-setup.sh ]; then sh ai_recepcionist/script
 
 | Item | Command | Result | Time |
 |---|---|---|---|
-| Setup script, first run | `sh scripts/cloud-setup.sh` | **go**: `CLOUD SETUP: ready` (on a machine cleaned by hand after an earlier attempt) | 33 s |
-| Setup script, second run | the same | **go** | 1.5 s |
+| Setup script, first run | `sh scripts/cloud-setup.sh` | **go**: `CLOUD SETUP: ready` (on a machine cleaned by hand after an earlier attempt) | 35 s |
+| Setup script, second run | the same | **go** | 1.2 s |
 | Script as the environment's Setup script | the line above | **not tried**: a session cannot start another one to test it | |
 | Dependencies | `make setup` | **go with a workaround** (in the Makefile): no Playwright download, `cdn.playwright.dev` is blocked | 12 s |
 | Stack | `make up` | **go**: `STACK: up`, all migrations applied | 22 s |

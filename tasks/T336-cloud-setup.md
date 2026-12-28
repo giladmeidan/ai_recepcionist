@@ -98,6 +98,13 @@ Not checked:
 
 For the coordinator: the script must run at the start of each session. A SessionStart hook could do it; not added, because it is not in the brief.
 
+### After the review
+- The reworked script (4c52d3d), first run: 35 s, exit 0, `CLOUD SETUP: ready`; second run: 1.2 s, exit 0, `CLOUD SETUP: ready`. All 11 lines said ok both times.
+- Before the first run everything the script had installed was gone: Node links, pnpm, uv (back to 0.11.32), gitleaks, ports, Docker's data. The earlier 33 s still had pnpm from the attempt before it.
+- Not asked, but it happened: the machine had restarted with its disk kept (no Docker, no reserved ports, an old `docker.pid`). There the script took 10 s, exit 0, `CLOUD SETUP: ready`.
+- `make setup`: 9 s, `pre-commit installed at .git/hooks/pre-commit`. `make up` on an empty database: 22 s, `STACK: up`.
+- `check-browser.mjs`: exit 0. `test_cloud_setup.py`: 7 passed. No time limit was reached, so the limits themselves are not proven on a real machine.
+
 ## Review (one round)
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
