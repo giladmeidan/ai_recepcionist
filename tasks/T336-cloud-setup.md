@@ -6,12 +6,12 @@ track: fast
 tags: owner
 depends: T335
 touches: scripts/cloud-setup.sh, docs/runbooks/cloud-sessions.md, apps/api/tests
-status: building
+status: blocked
 lane: process-v3
 branch: task/T336-cloud-setup
 pr:
 done:
-waits:
+waits: the owner starts the cloud session (the app cannot start one over Remote Control)
 spend:
 ---
 # T336: The project on a cloud machine
@@ -49,6 +49,15 @@ on the Mac (stack, full gate, browser tests), with one script that prepares it. 
 
 ### Out of scope
 Merging anything; the cloud environment's settings (the owner's); wider network access; any API key, model call or real data; a real lane in the cloud (next task); evals (B3).
+
+### For the cloud session that runs this
+You build and run this task from start to end, without stopping for questions. Read `CLAUDE.md`, `docs/process/gotchas.md` and `docs/process/testing.md`
+("Running tests as an agent") first. Deliver, on this branch: the script with its test, the trial, the runbook, and the Build log below (at most 30 lines).
+- Work on `task/T336-cloud-setup` and push to it, even if you were given another branch name. Push after every item: this machine can be paused or reclaimed.
+- Do not merge, open or change a pull request, touch `main`, rebase, amend or force-push. Leave the status block and the other sections of this file alone: the
+  coordinator opens the pull request and has it reviewed.
+- No API key, model call or real data. The repository is public: no token and no environment dump in a file, a commit or a log you commit.
+- End with a short report: what is go, what is no-go and why, the times, and what you could not check.
 
 ### Rules for the trial
 - An item that fails after two different attempts is written down as no-go with its error, and the trial goes on. Do not weaken or skip a check to get a "go".
