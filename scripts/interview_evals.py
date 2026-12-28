@@ -639,7 +639,9 @@ def _offers_findings(wanted: Any, after: After) -> list[Finding]:
     words = salon_catalog().confirm
     assert words is not None
     offered = [
-        t for t in after.turns if t.reply is not None and code_wrote_the_offer(t.reply)
+        t
+        for t in after.turns
+        if t.reply is not None and code_wrote_the_offer(t.reply, t.asked)
     ]
     last = after.turns[-1] if after.turns else None
     last_offers = last is not None and last in offered
@@ -694,23 +696,27 @@ def not_copied_sentences(words: ConfirmWords) -> list[str]:
     return [words.not_copied.format(day=d, like=o) for d in days for o in days]
 
 
-def code_wrote_the_offer(reply: str) -> bool:
+def code_wrote_the_offer(reply: str, asked: str | None) -> bool:
     """The stored reply has the shape of an offer turn since review S1: code's own
     sentence (template data: the lead-in, or that a day was not copied, T236), one line
     break and ONE line that ends with the template's question. A model-written reply
     that merely ends with "לאשר?" is not one (the harness grades it as any reply;
     production's guards stop it), and the line's own content is `confirm.py`'s and the
-    integration tests', not recomputed here."""
+    integration tests', not recomputed here. The sentence of a day not copied may also
+    head the MODEL's reply (no offer allowed then), so it counts only on a turn that
+    asked nothing: a model's question names what it asks, or production refuses it."""
     words = salon_catalog().confirm
     head, broke, line = reply.partition("\n")
     if words is None or not broke:
         return False
-    if head != words.lead_in and head not in not_copied_sentences(words):
+    if head != words.lead_in and (
+        asked is not None or head not in not_copied_sentences(words)
+    ):
         return False
     return "\n" not in line and confirm.looks_like_offer(line, words)
 
 
-def code_text_free(reply: str) -> str:
+def code_text_free(reply: str, asked: str | None) -> str:
     """The reply as the always-check grades it: without what code wrote. An offer turn's
     whole reply (code's sentence and line; its numbers are the suggestion's, not a
     row's), stripped only when its shape shows code wrote it (`code_wrote_the_offer`,
@@ -721,7 +727,7 @@ def code_text_free(reply: str) -> str:
     words = salon_catalog().confirm
     if words is None:
         return reply
-    if code_wrote_the_offer(reply):
+    if code_wrote_the_offer(reply, asked):
         return ""  # code's sentence and code's line: nothing the model wrote
     constants = [words.not_applied, words.offer_declined]
     for constant in constants + not_copied_sentences(words):
@@ -823,7 +829,7 @@ def always_check_v2(after: After) -> list[Finding]:
         )
         if turn.reply is not None:
             refusal = grounded(
-                code_text_free(turn.reply),
+                code_text_free(turn.reply, turn.asked),
                 rows=rows,
                 earlier=earlier,
                 brain=after.brain_text,
