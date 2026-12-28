@@ -5,13 +5,14 @@ quotes, comments and heredoc bodies are arguments or nothing, never commands. Co
 inside `$( )`, backticks and `sh -c '...'` are commands. It reads the text and runs
 nothing.
 
-A stop or a force push inside a temporary folder, or of a container of another project,
-is a throwaway one (the stack tasks make such stacks to test), so it is not
-`destructive`."""
+A stack stop inside a temporary folder, or of a container of another project, is of a
+throwaway stack (the stack tasks make such stacks to test), so it is not `destructive`.
+A force push always is: a clone in a temporary folder has the real remote."""
 
 from __future__ import annotations
 
 import importlib
+import itertools
 import os
 import re
 from typing import Any
@@ -46,6 +47,9 @@ def _scan(src: str, i: int, closer: str, out: list[Command]) -> int:
         nonlocal word, redirected
         if word is not None:
             if not redirected:
+                if words == [")"]:  # `f() {`, or the body of a `case` arm
+                    out.append(([")"], ""))
+                    words.clear()
                 words.append(word)
             word, redirected = None, False
 
@@ -287,18 +291,21 @@ def _moved(scratch: bool, target: str) -> bool:
 class _Frame:
     """An open loop or group, and what the commands in it did."""
 
-    def __init__(self, closer: str, ends_early: bool = False, item: str = "") -> None:
+    def __init__(self, closer: str, kind: str = "", item: str = "") -> None:
         self.closer = closer
-        self.ends_early = ends_early
+        self.kind = kind  # of a loop: "for", "while" (or `until`), "read"
+        self.broke = False
         self.item = rf"\$\{{?{re.escape(item)}\b" if item else r"(?!)"
         self.uses_item = False
         self.sleeps = False
         self.waits = False
 
     def polls(self) -> bool:
-        """`while` and `until` wait for something. A `for` that works on its items and
-        only pauses between them does not; one that counts, or can stop early, does."""
-        return self.closer == "done" and (self.ends_early or not self.uses_item)
+        """`while` and `until` wait for something; `while read` works through lines.
+        A `for` waits when it can `break` out, or only prints its item, if anything."""
+        if self.kind == "for":
+            return self.broke or not self.uses_item
+        return self.kind == "while"
 
 
 def check(command: str, background: bool = False, cwd: str = "") -> dict[str, str]:
@@ -325,27 +332,37 @@ def check(command: str, background: bool = False, cwd: str = "") -> dict[str, st
             if _ASSIGNMENT.match(word):
                 key, value = word.split("=", 1)
                 variables[key] = _expand(value, variables)
+        if words[:1] == ["function"]:
+            words = words[2:]
         argv = _argv(words)
-        first = next((w for w in words if w not in _PREFIXES - {"{"}), "")
-        if first in ("for", "while", "until"):
-            frames.append(_Frame("done", first != "for", "".join(argv[1:2])))
-            argv = _argv(argv[1:]) if first != "for" else []
-        elif "{" in words[:2] or first == "(":
-            frames.append(_Frame("}" if "{" in words[:2] else ")"))
-        for frame in frames:
-            frame.uses_item |= any(re.search(frame.item, word) for word in words)
+        lead = list(itertools.takewhile(_PREFIXES.__contains__, words))
+        rest = words[len(lead) :]
+        frames.extend(_Frame("}") for _ in range(lead.count("{")))
+        if words == ["("]:
+            frames.append(_Frame(")"))
+        if rest[:1] in (["for"], ["while"], ["until"]):
+            argv = [] if rest[0] == "for" else _argv(rest[1:])
+            kind = "for" if rest[0] == "for" else "while"
+            if rest[0] == "while" and argv[:1] == ["read"]:
+                kind = "read"
+            frames.append(_Frame("done", kind, "".join(rest[1:2])))
+        name = os.path.basename(argv[0]) if argv else ""
+        # Printing the item is not working on it, unless the print is piped on.
+        if name not in ("echo", "printf") or operator == "|":
+            for frame in frames:
+                frame.uses_item |= any(re.search(frame.item, word) for word in words)
         if not argv:
             continue
-        name = os.path.basename(argv[0])
-        if name == frames[-1].closer:
+        if len(frames) > 1 and name == frames[-1].closer:
             closed = frames.pop()
             if operator != "&":  # `... done &` blocks nothing
                 frames[-1].waits |= closed.waits or (closed.sleeps and closed.polls())
                 frames[-1].sleeps |= closed.sleeps
             continue
-        if name in ("break", "exit", "return"):
-            for frame in frames:
-                frame.ends_early = True
+        if name == "break":
+            levels = int(argv[1]) if "".join(argv[1:2]).isdigit() else 1
+            for frame in [f for f in reversed(frames) if f.kind][:levels]:
+                frame.broke = True
         if name == "sleep" and operator != "&":
             seconds = sum(
                 float(m[1]) * _SECONDS[m[2] or "s"]
@@ -356,21 +373,21 @@ def check(command: str, background: bool = False, cwd: str = "") -> dict[str, st
             frames[-1].waits |= seconds >= 20
         # `xargs docker stop` gets its container names from the rest of the line.
         piped = [w for ws, _ in found for w in ws] if "xargs" in words else []
-        if name == "cd" and argv[1:]:
-            scratch[-1] = _moved(scratch[-1], _expand(argv[1], variables))
+        if name == "cd":  # bare `cd` and `cd -` leave the temporary folder
+            target = _expand("".join(argv[1:2]), variables)
+            scratch[-1] = _moved(scratch[-1], "~" if target in ("", "-") else target)
         there = scratch[-1]  # where this command acts
         for flag, value in zip(argv[1:], argv[2:]):  # noqa: B905, RUF007 (3.9)
             if flag in ("-C", "--workdir"):
                 there = _moved(there, _expand(value, variables))
-        if there and name not in ("docker", "docker-compose"):
-            continue
+        throwaway = there and name not in ("docker", "docker-compose")
         if name == "git" and _force_push(argv[1:]):
             destructive = (
                 "A force push rewrites a pushed branch, which this repository never"
                 " does. To bring main in: `git fetch`, `git merge origin/main`,"
                 " `git push`."
             )
-        elif _stops_stack(name, argv[1:], piped):
+        elif not throwaway and _stops_stack(name, argv[1:], piped):
             destructive = (
                 "The local Supabase stack is shared by every session and worktree."
                 " Leave it running; if it has to stop, the owner stops it."
@@ -381,9 +398,10 @@ def check(command: str, background: bool = False, cwd: str = "") -> dict[str, st
         frame.waits or (frame.sleeps and frame.polls()) for frame in frames
     ):
         broken["sleep"] = (
-            "Waiting with sleep costs more time than the run it waits for. Run the"
-            " command itself in the foreground with a Bash `timeout` of up to 1800000"
-            " ms, or with `run_in_background` and carry on: its end is announced."
+            "Do not wait with sleep. Run the command once in the foreground with a"
+            " Bash `timeout` of up to 1800000 ms, or with `run_in_background`. If"
+            " Claude Code moves it to the background, do not start it again and do not"
+            " poll: its end is announced. Do other work or end the turn meanwhile."
         )
     return broken
 

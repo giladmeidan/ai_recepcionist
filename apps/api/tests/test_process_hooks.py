@@ -105,6 +105,9 @@ def hooks(tmp_path: Path) -> Hooks:
         tmp_path / "scripts" / "hooks",
         ignore=shutil.ignore_patterns("__pycache__"),
     )
+    # The guard reads the shared stack's name from its own checkout.
+    (tmp_path / "supabase").mkdir()
+    shutil.copy(REPO_ROOT / "supabase" / "config.jsonc", tmp_path / "supabase")
     (tmp_path / "home").mkdir()
     return Hooks(tmp_path)
 
@@ -127,8 +130,8 @@ def rules(hooks: Hooks) -> list[str]:
         "cd /a; make -C /a down",
         "supabase stop",
         "pnpm exec supabase --agent no stop",
-        "docker stop supabase_db_aibos",
-        "docker rm -f supabase_auth_aibos",
+        "docker stop supabase_db_ai_recepcionist",
+        "docker rm -f supabase_auth_ai_recepcionist",
         "docker kill $(docker ps -q --filter name=supabase)",
         "docker ps -q --filter name=supabase | xargs docker stop",
         "docker compose -p supabase_aibos down",
@@ -137,6 +140,16 @@ def rules(hooks: Hooks) -> list[str]:
         "docker stop supabase_auth_ai_recepcionist",
         "(cd /tmp/probe && make up); make down",
         "x=$(cd /tmp && pwd); make down",
+        "d=$(mktemp -d); git -C $d/clone push -f",
+        "cd /private/tmp/x/scratchpad/clone && git push --force origin main",
+        "cd /tmp/x && cd - && make down",
+        "cd /tmp/x; cd; make down",
+        # Function bodies, `case` arms and an empty program name.
+        "f() { make down; }; f",
+        "function f { make down; }; f",
+        "case x in a) make down;; esac",
+        '"" ; make down',
+        "dir/\nmake down",
     ],
 )
 def test_destructive_hits(hooks: Hooks, command: str) -> None:
@@ -154,7 +167,6 @@ SCRATCH_STOPS = [
     "S=/tmp/s\ncd $S/probe && pnpm exec supabase --agent no stop --no-backup",
     "cd /tmp/a && cd $UNSET && supabase stop",
     "pnpm exec supabase --workdir /tmp/probe stop",
-    "d=$(mktemp -d); git -C $d/clone push -f",
     "make -C /var/folders/ab/T/x down",
     "docker stop supabase_auth_aibos_t020_probe",
 ]
@@ -179,15 +191,12 @@ SCRATCH_STOPS = [
         "supabase status",
         "docker stop my-scratch-pg",
         "docker rm -f t043-pg; docker ps --filter name=supabase",
-        "docker exec -i supabase_db_aibos psql -c 'drop table x'",
+        "docker exec -i supabase_db_ai_recepcionist psql -c 'drop table x'",
         "docker compose down",
     ],
 )
 def test_destructive_look_alikes_pass(hooks: Hooks, command: str) -> None:
     hooks.modes(destructive="enforce")
-    # The guard reads the shared stack's name from its own checkout.
-    (hooks.root / "supabase").mkdir()
-    shutil.copy(REPO_ROOT / "supabase" / "config.jsonc", hooks.root / "supabase")
 
     assert hooks.bash(command) is None
     assert hooks.log() == []
@@ -206,6 +215,10 @@ def test_destructive_look_alikes_pass(hooks: Hooks, command: str) -> None:
         "while true; do for f in a b; do cat $f; sleep 5; done; done",
         "timeout 900 bash -c 'while true; do sleep 5; done'",
         "x=$(sleep 45; cat log)",
+        'for i in $(seq 1 60); do echo "try $i"; gh pr checks 5; sleep 10; done',
+        "for i in 1 2 3; do case $(cat f) in ok) break;; esac; sleep 5; done",
+        "{ until grep -q ok log; do sleep 1; done; }",
+        "up() { while ! nc -z localhost 1; do sleep 1; done; }; up",
     ],
 )
 def test_sleep_hits(hooks: Hooks, command: str) -> None:
@@ -215,6 +228,7 @@ def test_sleep_hits(hooks: Hooks, command: str) -> None:
 
     reason = answer["hookSpecificOutput"]["permissionDecisionReason"]
     assert "1800000" in reason and "run_in_background" in reason
+    assert "do not start it again" in reason
     assert rules(hooks) == ["sleep"]
 
 
@@ -223,6 +237,9 @@ def test_sleep_hits(hooks: Hooks, command: str) -> None:
     [
         "sleep 5 && curl localhost:8010",
         "for f in a b; do echo $f; done; sleep 3",
+        'while read -r u; do curl "$u"; sleep 1; done < urls.txt',
+        'while IFS= read -r u; do curl "$u"; sleep 1; done < urls.txt',
+        'for f in a b; do upload "$f" || exit 1; sleep 1; done',
         "for s in INT TERM; do ./run.sh & sleep 2; kill -$s $!; wait; done",
         'for port in 3000 3001; do serve "${port}" & sleep 1; done',
         "make start > log 2>&1 & sleep 10; curl localhost:3000",
