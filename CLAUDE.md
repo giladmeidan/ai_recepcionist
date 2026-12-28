@@ -100,6 +100,7 @@ writes the four local Supabase values, and `WORKER_DATABASE_URL`, the worker's o
 API on port 8010, the job worker that reads uploaded documents (T206) and the web app on port 3000;
 Ctrl-C stops all three) (`SETUP_AGENT_V2=1 make start` turns on the v2 setup agent, T233, ADR-035; off by default) · `make status` (health only, starts
 nothing) · `make down` (stop, data kept).
+On a Claude Code cloud machine run `sh scripts/cloud-setup.sh` first, in every session, then `make setup && make up` (T336; what works there and what does not: `docs/runbooks/cloud-sessions.md`).
 Needs Node 24 (`nvm use`); commits run the pre-commit hook, so commit from a shell with Node 24.
 uv is pinned: `required-version` in the root `pyproject.toml` equals the version CI installs, uv
 refuses any other, and `make doctor` names the fix. Do not `brew upgrade uv`; a task bumps the pin.
