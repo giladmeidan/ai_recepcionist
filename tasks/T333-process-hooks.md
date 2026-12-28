@@ -69,9 +69,9 @@ Built: `scripts/hooks` (`bash_guard`, `stop_guard`, `session_start`, `hooklib`, 
 
 Decisions and deviations:
 - Settings commands end in `|| true`: python3 exits 2 for a missing script and exit 2 on PreToolUse blocks the call, so an older checkout would lose Bash.
-- Not `destructive`: a stop or force push inside a temporary folder (`cd`, `-C`, `--workdir`, session cwd), and `supabase_<svc>_<other project>` containers. The replay's only false alarms.
+- Not `destructive`: a stack stop inside a temporary folder (`cd`, `-C`, `--workdir`, session cwd), and `supabase_<svc>_<other project>` containers. A force push always is.
 - `sh|bash|zsh -c '...'` is read as commands (32 of the past sleep waits use it).
-- Size: about 560 lines of hook code plus 110 for report and replay, against "about 300" asked; the shell tokeniser is about 170 of it (formatting included).
+- Size: about 610 lines of hook code plus 110 for report and replay, against "about 300" asked; the shell tokeniser is about 170 of it (formatting included).
 
 Replay (1,020 transcripts, 53,333 Bash calls), counts only:
 - `destructive`: 45 calls (42 distinct), 0 false alarms: 4 force pushes of task branches, 41 stops of the shared stack. Without the folder rule: 90, of them 43 throwaway probe
@@ -80,16 +80,55 @@ Replay (1,020 transcripts, 53,333 Bash calls), counts only:
   itself had refused them. After the build the orchestrator narrowed the rule: a `for` loop that works on its items and only pauses between them is no wait.
   Old rule against new on the same history: `sleep` 1,292 → 1,285 (the 7 dropped were read, all false alarms), nothing newly flagged, `destructive` 45 → 45.
 
-Misses left on purpose: heredoc fed to `bash`, `sh scripts/stack.sh down`, container names held in variables.
+After the review fix pass (1,022 transcripts, 53,461 calls), old rule against new: `destructive` 45 → 45 (4 force pushes, 41 stack stops, no false alarm), `sleep`
+1,287 → 1,287, no call changed verdict: the history holds none of the shapes the fixes decide differently.
+
+Misses left on purpose: heredoc fed to `bash`, `sh scripts/stack.sh down`, container names held in variables, a stack stop from a scratch clone of the repo.
 
 Evidence:
-- `uv run pytest apps/api/tests/test_process_hooks.py apps/api/tests/test_docs_only.py`: 119 passed (hooks run under `/usr/bin/python3` 3.9.6).
-- `make test`: 6885 passed, 1 skipped; web 4963, ui 279, api-contracts 5 passed. `make lint`, `make typecheck` (412 files), `make imports` (26 kept): pass.
+- `uv run pytest apps/api/tests/test_process_hooks.py`: 130 passed after the fix pass (hooks run under `/usr/bin/python3` 3.9.6).
+- `make test` (before the fix pass): 6885 passed, 1 skipped; web 4963, ui 279, api-contracts 5 passed. `make lint`, `make typecheck` (412 files), `make imports` (26 kept): pass.
 - `bash_guard`, median of 20 runs: 33 ms with `python3` (3.14), 101 ms with `/usr/bin/python3` (first run 200 ms).
 - Not run: `make integration`, `tenant-isolation`, `e2e`, `contracts` (nothing they cover changed). Not tried: the hooks inside a live Claude Code session.
 
 Open: `flow.py` is T332's; until it lands `stop` and `session_start` only log an `error` line per run.
 
 ## Review (one round)
+
+Verdict: **changes needed**. 0 blockers, 2 majors, 5 minors. Nothing found that blocks or crashes a session while all rules are `warn`.
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | major | `scripts/hooks/bash_guard.py:365`, the scratch-folder exemption (not in the brief) | It also lets force pushes through, and a scratch clone has the real `origin`. `_moved` keeps "scratch" after `cd -`, and the build log names 2 real stops of the shared stack from a scratch clone. The owner's transcripts hold no real force push that needed the exemption. Fix: exempt stack stops only, never `git push`; `cd -` leaves the folder; move the `git -C $d/clone push -f` test case to the hits | `cd /private/tmp/x/scratchpad/clone && git push --force origin main` gives no hit; `cd /tmp/x && cd - && make down` passes too | fixed in 10a47a26 (a bare `cd` leaves the folder too) |
+| 2 | major | `scripts/hooks/bash_guard.py:384` and `docs/process/testing.md`, "Waiting" | Both promise 30 minutes in the foreground. A background subagent's command is moved to the background after 3 minutes whatever its `timeout` (tools-reference.md, "Foreground commands that move to the background"). By the v3 plan nearly all waits are subagents', so an agent told this can start the run again. Fix both texts: do not start it again, do not poll, its end is announced | A background subagent runs a command with `timeout` 240000: it is moved at 180 s (seen in this review) | fixed in 10a47a26 |
+
+**Minors**
+1. `bash_guard.py:293-301, 346` (the `_Frame` rule). Missed poll: `for i in $(seq 1 60); do echo "try $i"; gh pr checks 5; sleep 10; done`, because printing the counter counts as
+   working on the item. False alarms once enforced: `while read -r u; do curl "$u"; sleep 1; done < urls.txt` and `for f in a b; do upload "$f" || exit 1; sleep 1; done`.
+   Suggest: a `for` over `$(seq ...)` or `{1..N}` polls; `while read` and a `for` over other words do not, unless they `break`.
+   **Status:** fixed in 10a47a26, by the orchestrator's rule: `while read` works through items; a `for` waits when it breaks out or only prints its item.
+2. `bash_guard.py:109, 329, 340` (words after `)` or `{`). Not seen: `f() { make down; }; f`, `case x in a) make down;; esac`, a `break` in a `case` arm, `{ until x; do sleep 1; done; }`.
+   An empty program name (`"" ; ls`, a line `dir/`) equals the base frame's closer and pops it: `IndexError`, so the whole check is lost (fails open, logged).
+   **Status:** fixed in 10a47a26 (`function f {` too).
+3. `hooklib.py:21, 63`. `DB_PASS=x`, `passphrase=x`, `curl -u user:x`, `Authorization: token x` and `gh secret set N --body x` reach the log unmasked, and a new log is
+   `-rw-r--r--` in a `drwxr-xr-x` folder. Create them 0600 and 0700 and add those patterns.
+   **Status:** fixed in 17caa139 (an existing folder keeps its mode).
+4. `test_process_hooks.py:140`. The hit cases run without `supabase/config.jsonc`, which the real checkout always has. With `other[1] != shared` removed from
+   `bash_guard.py:249` (no `supabase_*_ai_recepcionist` container is ever protected) all 45 destructive tests still pass. Copy the config in the hit test too.
+   **Status:** fixed in 10a47a26; with that mutation 3 hit cases now fail.
+5. Before `stop` is `enforce`: `stop_hook_active` covers one turn only, so on a branch with work in flight every reply to the owner, even to a plain question, is pushed on once.
+   The hook has `last_assistant_message` but passes only `--cwd`. Decide how a session in conversation is told apart; harmless in `warn`.
+   **Status:** dropped: the orchestrator keeps one nudge a turn, and T332's reason text says how to pause.
+
+**Checked, no finding**
+- Field names, exit codes and the `settings.json` shape against hooks.md; the settings commands run by hand with a normal, a non-UTF-8 and a lone-surrogate input: always exit 0.
+- `|| true` is needed (exit 2 of a missing script blocks PreToolUse) and loses no decision. A PreToolUse timeout lets the call run.
+- Speed: inputs of 100 KB to 900 KB took under 2 s. Only thousands of nested loops, a hundred `xargs docker`, or `a=$a$a` repeated about 30 times get slow; the 10 s timeout ends those.
+- 80 parallel runs of the hook: every log line parses.
+- The `env` timeouts do what the brief says. Their price: a command that hangs with no `timeout` holds the main session for 10 minutes, not 2.
+- Tests: 107 passed here; they run nothing guarded and write only under a temporary HOME. No clearly simpler parser that keeps the tested behaviours (`shlex` lacks heredocs and `$( )`).
+- Not tried: the hooks inside a live Claude Code session. CI not looked at.
 
 ## Outcome (written by the orchestrator)
