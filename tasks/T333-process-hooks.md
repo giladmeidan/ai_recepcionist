@@ -6,11 +6,11 @@ track: fast
 tags: owner
 depends: T332
 touches: scripts/hooks, .claude/settings.json, docs/process/testing.md
-status: building
+status: done
 lane: process-v3
 branch: task/T333-hooks
-pr:
-done:
+pr: 182
+done: 2026-12-28
 waits:
 spend:
 ---
@@ -132,3 +132,12 @@ Verdict: **changes needed**. 0 blockers, 2 majors, 5 minors. Nothing found that 
 - Not tried: the hooks inside a live Claude Code session. CI not looked at.
 
 ## Outcome (written by the orchestrator)
+
+- All three rules start in `warn`: they log to `~/.cache/aibos/hooks.jsonl` and change nothing. `python3 scripts/hooks/report.py` shows the hits.
+- Replay over 53,461 past commands: `destructive` 45 hits, no false alarm; `sleep` 1,287 hits.
+- Tried together with T332 in a throwaway copy, with `enforce` on: an unfinished task is told to go on once, a session waiting for a background run is left
+  alone, `make down` is refused, a normal push passes.
+- In a real Claude Code session only the start hook has run (it ended cleanly); the command-line login had expired before a command could run.
+  **Not verified yet:** the Bash and Stop hooks in a live session. That comes first after the merge, and `enforce` only after it.
+- Known gap: `make down` from a scratch clone of this repository is not seen.
+- `BEFORE_PILOT.md`: nothing added.
