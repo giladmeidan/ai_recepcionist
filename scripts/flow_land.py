@@ -7,6 +7,7 @@ import json
 import re
 from collections.abc import Callable
 from pathlib import Path
+from shlex import quote
 from typing import Any
 
 from flow_files import (
@@ -385,10 +386,22 @@ def land(
     if (head.get("repo") or {}).get("full_name") != base["repo"]["full_name"]:
         reasons.append("its branch is in another repository")
 
-    tree = next((t.path for t in worktrees(root) if t.branch == branch), root)
+    trees = {t.branch: t.path for t in worktrees(root)}
+    tree = trees.get(branch, root)
+    local = git(tree, "rev-parse", "HEAD").strip()
+    if branch not in trees and local != sha:
+        # Built on another machine. Reading `root` instead would give main's task file
+        # and main's changes as this pull request's.
+        folder = f".claude/worktrees/{branch.rsplit('/', 1)[-1]}"
+        reasons.append(
+            f"no checkout of {branch} here, and its task file is read from one: "
+            f"git fetch origin && git worktree add {quote(folder)} {quote(branch)}, "
+            "then run this again"
+        )
+        lines = [f"pull request #{number} at {sha[:8]}", "NOT READY"]
+        return False, lines + [f"- {reason}" for reason in reasons]
     if git(tree, "status", "--porcelain").strip():
         reasons.append(f"uncommitted changes in {tree}")
-    local = git(tree, "rev-parse", "HEAD").strip()
     if local != sha:
         reasons.append(
             f"the local head {local[:8]} in {tree} is not the pull request head "

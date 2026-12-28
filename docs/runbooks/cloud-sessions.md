@@ -54,17 +54,8 @@ python3 scripts/flow.py land <N>
 gh api -X PUT repos/giladmeidan/ai_recepcionist/pulls/<N>/merge -f merge_method=squash -f sha=<sha>
 ```
 
-**The coordinator lands a Guarded one from the owner's computer**, as #188 was. `flow.py land` reads the branch from a checkout on that computer, and a branch built in the
-cloud has none: the script then reads `main` instead and says NOT READY for reasons that are not the pull request's (`the block's status is planned`). So check the branch out
-first, then run the script from the main checkout:
-
-```bash
-git fetch origin && git worktree add .claude/worktrees/<slug> task/T###-slug
-```
-
-```bash
-python3 scripts/flow.py land <N> --coordinator-read <sha>
-```
+**The coordinator lands a Guarded one from the owner's computer**, as #188 was. `flow.py land` reads the task file from a checkout of the branch, and a branch built in the
+cloud has none there: the script says so and prints the command that makes one (T338). Then run it again from the main checkout, merge, and remove that worktree.
 
 ## The trial
 

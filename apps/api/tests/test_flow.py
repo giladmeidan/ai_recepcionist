@@ -1139,6 +1139,40 @@ def test_the_marker_goes_once_the_read_is_done_or_more_is_wrong(
     assert quiet(repo, landing.tree)["ok"] is False
 
 
+def test_a_branch_with_no_checkout_here_is_the_one_reason(landing: Landing) -> None:
+    """A branch built on a cloud machine. The script read main in its place, and gave
+    main's state as the pull request's: "the block's status is planned" (#188)."""
+    landing.repo.git("worktree", "remove", "--force", str(landing.tree))
+    result = landing.run()
+    assert result.returncode == 1
+    first, verdict, *reasons = result.stdout.splitlines()
+    assert "#5" in first and verdict == "NOT READY"
+    assert len(reasons) == 1, reasons
+    assert "no checkout of task/T001-x" in reasons[0]
+    add = "git worktree add .claude/worktrees/T001-x task/T001-x"
+    assert add in reasons[0]
+    landing.pr["draft"] = True  # what GitHub alone can say is still said
+    assert "it is a draft" in landing.run().stdout
+
+
+def test_the_command_for_a_checkout_quotes_the_branch(landing: Landing) -> None:
+    """The name comes from GitHub, and an agent runs the line it is given."""
+    landing.pr["head"]["ref"] = "task/T001-x;id"
+    result = landing.run()
+    assert result.returncode == 1
+    assert "git worktree add '.claude/worktrees/T001-x;id' 'task/T001-x;id'" in (
+        result.stdout
+    )
+
+
+def test_a_checkout_at_the_head_with_no_branch_is_read(landing: Landing) -> None:
+    landing.repo.git("worktree", "remove", "--force", str(landing.tree))
+    landing.repo.git("checkout", "--quiet", "--detach", landing.sha)
+    said = landing.run().stdout
+    assert "no checkout" not in said
+    assert "tier Amber" in said  # the full track: its own task file was read
+
+
 def test_land_is_not_ready_when_github_cannot_be_read(landing: Landing) -> None:
     landing.repo.say({})
     result = landing.repo.run("land", "5")
