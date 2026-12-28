@@ -6,11 +6,11 @@ track: fast
 tags: owner
 depends: T334
 touches: .github/workflows, apps/api/tests/test_ci_workflow.py, docs/references
-status: building
+status: done
 lane: process-v3
 branch: task/T335-ci-ports
-pr:
-done:
+pr: 185
+done: 2026-12-28
 waits:
 spend:
 ---
@@ -57,4 +57,27 @@ Given on 2026-12-28: "keep going until T334 is merged, then fix the port problem
 
 ## Review (one round)
 
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | minor | `apps/api/tests/test_ci_workflow.py:236-255` | The new test looks for `54320-54329` anywhere in the step's text, so it passes when the step reserves nothing, and it never checks that the step in `ci-images.yml` has no `if` (criterion 1 says both workflows are held by a test). | On a copy, each of these alone breaks no test: `# ` before the `sudo sysctl` line; the key changed to `ip_local_port_range`; `${reserved:+$reserved,}` removed; `if: false` on the step in `ci-images.yml`. Comparing the exact `sysctl` line and asserting no `if` there catches all four. | fixed in 2df10cca |
+| 2 | minor | `docs/references/github-actions.md:203-204`; `.github/workflows/ci.yml:117-118` | Both say as fact that an outgoing connection made `make up` fail on 2026-12-28. The brief says the holder is not known. The logs show only the bind error. | Read them beside "Which program held the port in the two real failures is not known" in the brief. "Can make `make up` fail; the likely cause of ..." is what was shown. | fixed in 2df10cca |
+| 3 | minor | `.github/workflows/ci.yml:226`; `.github/workflows/ci-images.yml:101` | The comment that limits what Diagnostics may print still says "Container states and disk only". The step now also prints sockets, with peer addresses and process names, in a public log. Nothing secret, but the rule no longer describes the step. | Read the comment above the step. | fixed in 2df10cca |
+
+Checked, no finding:
+- Cause: reproduced here in a container with no network and the range 54312-54337. As today, 10 of 26 connections took a stack port and the listen gave `EADDRINUSE`; reserved, 0 of 16 and the listen worked. The two real errors are in the logs (54324, job 161714534359; 54322, job 161647383547).
+- Run 52295824826, read while still running: five stack legs (timeouts, setup, sources, both isolation legs) are green, print `ip_local_reserved_ports = 54320-54329` and an empty `ss` list with exit 0. In `checks` the step is skipped. The worker, receptionist, rest, e2e and checks legs had not finished.
+- The runner's reserved list was empty before, so the branch that keeps an existing value has not run in CI. A connection opened before the step can still hold a port, as the docs say.
+- Mutations of the range (both files), the order and the `if` in `ci.yml` fail the tests. `test_ci_workflow.py`: 41 passed.
+- A search of the Makefile, scripts, tests, apps and `supabase/` found no other port in 32768-60999 that CI listens on. Not on the full-track list.
+
+Verdict: **ready**. 0 blockers, 0 majors, 3 minors.
+
 ## Outcome (written by the orchestrator)
+
+- The stack legs reserve the ports and print who holds one. In run 52295824826 every stack leg read by the reviewer showed the range reserved and nobody holding a port.
+- After the review, nine ways of breaking the step (commented out, another setting, a shorter range, `if: false`, ...) each turn the test red.
+- A rare clash cannot be shown to be gone by one green run. If `make up` fails on a port again, the Diagnostics step names the program.
+- `ci-images.yml` runs only on `main`; its first run with the step follows the merge.
+- `BEFORE_PILOT.md`: nothing added.
