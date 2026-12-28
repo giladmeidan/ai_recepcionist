@@ -302,6 +302,22 @@ async def test_a_day_that_takes_a_day_which_is_itself_waiting_to_change_is_refus
     assert waiting["fields"]["weekday"] == FRIDAY
 
 
+async def test_a_copied_day_that_did_not_take_what_was_just_said_is_not_copied(
+    rig: V2Rig,
+) -> None:
+    # Thursday is closed, so a lone closing time is refused: copying its old value
+    # would offer Friday something other than what was just said of Thursday.
+    seed(rig, THURSDAY, None)
+    seed(rig, FRIDAY, "09:00", "13:00")
+    message = "בחמישי סוגרים ב-17, ושישי כמו חמישי"
+    said = hours_fact("בחמישי סוגרים ב-17", "thursday", closes_at="17")
+    turn = await rig.turn(
+        message, named(like("ושישי כמו חמישי"), facts=[said]), says("בסדר.")
+    )
+    nothing_written(rig, turn)
+    assert turn.refused == 2 and rig.proposals() == []
+
+
 # --- criterion 8: a closed or split day is copied and never offered -------------------
 
 
