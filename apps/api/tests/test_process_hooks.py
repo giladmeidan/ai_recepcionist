@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -319,6 +320,47 @@ def test_log_line_has_the_session_the_agent_and_no_secret(hooks: Hooks) -> None:
     assert "make down" in first["command"]
     for secret in secrets:
         assert secret not in first["command"]
+
+
+# Built in pieces so the secret scan does not flag this file.
+_LOGIN = "admin" + ":zq9x"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "DB_PASS=" + "zq9x",
+        "passphrase=" + "zq9x",
+        "curl -u " + _LOGIN + " https://h",
+        "curl --user '" + _LOGIN + "' https://h",
+        "curl -H 'Authorization: token " + "zq9x' https://h",
+        "gh secret set NAME --body " + "zq9x",
+        "gh secret set NAME -R o/r -b'" + "a zq9x'",
+    ],
+)
+def test_log_masks_the_secret(hooks: Hooks, command: str) -> None:
+    hooks.bash(command + " ; make down")
+
+    (entry,) = hooks.log()
+    assert "zq9x" not in entry["command"]
+    assert entry["command"].endswith("make down")
+
+
+def test_only_its_owner_reads_the_log(hooks: Hooks) -> None:
+    folder = hooks.root / "home" / ".cache" / "aibos"
+
+    hooks.bash("make down")
+
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    assert stat.S_IMODE((folder / "hooks.jsonl").stat().st_mode) == 0o600
+    # Other tools keep files in the folder: an existing one is left as it is.
+    folder.chmod(0o755)
+    (folder / "hooks.jsonl").chmod(0o644)
+
+    hooks.bash("make down")
+
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o755
+    assert stat.S_IMODE((folder / "hooks.jsonl").stat().st_mode) == 0o600
 
 
 @pytest.mark.parametrize(

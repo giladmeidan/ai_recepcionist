@@ -7,6 +7,7 @@ work go on: exit 0, nothing blocked, a line in the log."""
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -18,8 +19,27 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 LOG = Path.home() / ".cache" / "aibos" / "hooks.jsonl"
 
-_WORD = r"(?:key|token|secret|passw(?:or)?d|pwd|credential|auth)"
+_WORD = r"(?:key|token|secret|pass(?:w(?:or)?d|phrase)?(?![a-z])|pwd|credential|auth)"
 _SECRETS = [
+    (
+        re.compile(
+            r"(?i)(authorization:\s*(?:(?:bearer|basic|token|apikey|digest)\s+)?)"
+            r"[^\s\"']+"
+        ),
+        r"\1***",
+    ),
+    # `curl -u name:password`
+    (
+        re.compile(r"((?<!\S)(?:-u|--user)[\s=]*[\"']?[^\s:\"'/]*:)[^\s\"']+"),
+        r"\1***",
+    ),
+    (
+        re.compile(
+            r"(\bgh\s+(?:secret|variable)\s+set\b[^\n;&|]*?(?<!\S)(?:--body|-b)[\s=]*)"
+            r"(\"[^\"]*\"|'[^']*'|[^\s;&|]+)"
+        ),
+        r"\1***",
+    ),
     (re.compile(r"(?i)\b(bearer|basic)\s+[\w.~+/=-]{8,}"), r"\1 ***"),
     (re.compile(r"(://[^/\s:@]*):[^/\s@]+@"), r"\1:***@"),
     (
@@ -60,8 +80,10 @@ def log(rule: str, mode: str, data: dict[str, Any], text: str) -> None:
         "command": scrub(text[:2000])[:200],
     }
     try:
-        LOG.parent.mkdir(parents=True, exist_ok=True)
-        with LOG.open("a", encoding="utf-8") as file:
+        LOG.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        handle = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        with os.fdopen(handle, "a", encoding="utf-8") as file:
+            os.fchmod(handle, 0o600)  # one that was there before, too
             file.write(json.dumps(entry) + "\n")
     except OSError:
         pass
