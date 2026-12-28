@@ -147,7 +147,7 @@ Paid runs on the owner's computer (orchestrator, 2026-12-28, Haiku, `interview-e
 
 ### reviewer
 
-`m/` = `apps/api/src/aibos_api/modules/`. Majors 1 to 3 were run on the pure functions (`without_echoes`, `plan`, `add_day_copies`; 1 also through `suggest_day_copies` with the database reads faked).
+`m/` = `apps/api/src/aibos_api/modules/`. Rows R1 to R3 were run on the pure functions (`without_echoes`, `plan`, `add_day_copies`; 1 also through `suggest_day_copies` with the database reads faked).
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
@@ -285,7 +285,7 @@ AC 14: met. `screen.mjs` at 375 and 1280, `dir rtl`, `sideways 0`, `page errors 
 2. "חמישי 9 עד 17" (both ends) removed Thursday's 13:00-14:00 break, and the reply did not say so. It is the whole-day rule in `suggest.stated_fields` (unchanged from main); only a one-end change keeps the break.
 3. One reply after "כן" asked "באיזו עיר נמצא הספר?" (odd model Hebrew).
 4. `screen.mjs`'s last picture (`5-brain-approved`) lands on the address tab, so it does not show Friday; the two Brain pictures above do.
-5. The branch gained local commit `e96184b6` (eval judge: `scripts/interview_evals.py` and its test) during this verification. It is not pushed and CI has not run on it; here `test_always_check.py` and `test_interview_v2_evals.py`: 95 passed. Its "no verdict of the recorded runs changes" was not re-checked by me.
+5. The branch gained local commit `e96184b6` (eval judge: `scripts/interview_evals.py` and its test) during this verification. It is newer than `f97fb309`, so CI covers it from pull request #192 on (orchestrator's wording); here `test_always_check.py` and `test_interview_v2_evals.py`: 95 passed. Its "no verdict of the recorded runs changes" was not re-checked by me.
 
 **Definition of done, lines still open:** CI green on the latest push (holds for `f97fb309`, to be repeated after `e96184b6` is pushed); bookkeeping (Outcome, `done`, inbox T236-4, the pull request text "Not ready to merge", E1 still marked "not fixed" in the Review table).
 
