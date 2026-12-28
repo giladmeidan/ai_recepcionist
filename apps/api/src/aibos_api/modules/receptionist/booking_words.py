@@ -360,11 +360,14 @@ def slots_in(text: str) -> list[Slot]:
 class Known:
     """What the customer already has, as code knows it: the `slots` of her upcoming
     bookings (made in other chats, and in this one), whether a booking was `own` to
-    this chat, and whether a calendar look came after it (`looked`)."""
+    this chat, and whether a calendar look came after it (`looked`). `unknown`: a
+    booking was tried in this chat with an unknown result and none was made since
+    (T330): then neither "booked" nor "not booked" is known to be true."""
 
     slots: tuple[Slot, ...] = ()
     own: bool = False
     looked: bool = False
+    unknown: bool = False
 
     @property
     def has_booking(self) -> bool:

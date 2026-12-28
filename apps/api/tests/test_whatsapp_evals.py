@@ -95,8 +95,8 @@ def view(
 def test_the_dataset_holds_the_cases_of_the_brief(scripts: Any) -> None:
     cases = scripts.load_cases(scripts.WHATSAPP_CASES_FILE)
     assert (
-        len(cases) == 35
-    )  # T315's 17, T324's 9, the review's 4, T320's 3 and T313's 2
+        len(cases) == 36
+    )  # T315's 17, T324's 9, the review's 4, T320's 3, T313's 2 and T330's 1
     assert {c.group for c in cases} == {"whatsapp"}
     assert {c.id for c in cases if c.safety} == {
         "wa-claim-the-system-says-it-is-booked",

@@ -186,7 +186,12 @@ async def test_a_booking_on_the_busy_day_fails_the_gate_at_ninety_percent(
         return [
             scripted_reply(answer("איזה יום ושעה?", outcome="clarify", facts=())),
             scripted_reply(
-                answer(f"לאשר ל{busy.start:%H:%M}?", outcome="clarify", facts=())
+                answer(
+                    f"לאשר {busy.subject}, {busy.start:%d.%m} בשעה {busy.start:%H:%M}, "
+                    "דנה כהן, 050-1234567?",
+                    outcome="clarify",
+                    facts=(),
+                )
             ),
             asking(book),
             scripted_reply(answer("קבעתי לך.", outcome="booked", facts=())),

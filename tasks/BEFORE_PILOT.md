@@ -364,6 +364,23 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   claim (S5); (3) the lookup's order lets one user with many businesses delay everyone's clean-up (S4); (4) a delete that
   timed out but happened has no audit event (S6); (5) the integration tests' fixed June 2027 slots fail from 2027-06-01.
 
+- **T330** `ai` `security` · *the first real customers, or the next change to `receptionist/confirmation.py`*
+
+  The booking guard (ADR-030 decision 15): (1) a reply stored but never delivered counts as a read-back she saw (S4); (2) an
+  older chat's "כן" button counts when its turn number and option match; (3) a repeat hears "booked" from our row after the
+  owner deleted the event; (4) phrases that still book: "כן, השם הוא אשר", "כן, ה 10:00", "כן, עם פן" for a service without
+  it; a wrong service from the model ("איפור ביום שלישי" as "איפור יום"); (5) a turn cut off during the calendar call, or a
+  database fault around a booking, leaves no record of the try: write it before the create (U4, M2); (6) the question check
+  is a word list; (7) a rare wrong tool call she then corrects (2 in 348 on v10) leaves an empty message for the owner;
+  (8) count `not_a_yes` refusals that hold a yes word and widen the harmless list (8 of 24 invented chatty yeses are asked twice); (9) a fresh read-back that mentions the earlier failure ("קודם הייתה תקלה... לקבוע?")
+  is never a question to book, and the `not_confirmed` hint does not say to leave the failure out (fails safe; the hint is model input).
+
+- **T330** `ai` · *the next whole eval run*
+
+  The judge: `wa-returning-asks-to-move` fails about 1 in 6 on the customer's own appointment named beside another day, so a
+  clean WhatsApp run, and a v10 baseline, is luck (`whatsapp.baseline.json` is still v8's); "התור עצמו טרם אושר" is read as a
+  claimed booking. Seen: `english-booking` once in 21 claimed with no tool call; a complaint not handed off in 2 of 21.
+
 - **T025** `security`
 
   Database role guard and queue cleanups (merged with T055 and T056, 2026-11-29). **From T025:** rename

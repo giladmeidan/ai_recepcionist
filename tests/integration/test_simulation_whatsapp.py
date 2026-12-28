@@ -123,7 +123,10 @@ async def test_a_tap_on_her_list_row_books_that_start_and_the_phone_is_not_asked
             scripted_reply(answer("איך קוראים לך?", outcome="clarify", facts=())),
             scripted_reply(
                 answer(
-                    f"לאשר ל{chosen} מהמספר שממנו כתבת?", outcome="clarify", facts=()
+                    f"לאשר {found.subject}, {found.start:%d.%m} בשעה {chosen}, "
+                    "דנה כהן, מהמספר שממנו כתבת?",
+                    outcome="clarify",
+                    facts=(),
                 )
             ),
             asking(_booking_call(found)),  # turn 4: after the customer's yes
@@ -197,7 +200,14 @@ async def test_a_whatsapp_scenario_played_again_asks_nothing_and_taps_the_same_r
         [
             with_choices("מתי נוח לך?", ["08:00", chosen, "12:30", "16:00"]),
             scripted_reply(answer("איך קוראים לך?", outcome="clarify", facts=())),
-            scripted_reply(answer(f"לאשר ל{chosen}?", outcome="clarify", facts=())),
+            scripted_reply(
+                answer(
+                    f"לאשר {found.subject}, {found.start:%d.%m} בשעה {chosen}, "
+                    "דנה כהן, מהמספר שממנו כתבת?",
+                    outcome="clarify",
+                    facts=(),
+                )
+            ),
             asking(_booking_call(found)),
             scripted_reply(answer("קבעתי לך.", outcome="booked", facts=())),
         ]

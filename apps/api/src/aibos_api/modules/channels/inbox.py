@@ -26,6 +26,7 @@ data, never instructions, cleaned of what a person could not read
 (`receptionist.sanitize_customer_text`) and cut to the core's limit."""
 
 import re
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -41,6 +42,7 @@ from aibos_api.modules.receptionist.models import MAX_TEXT_CHARS, ChoicesPart
 
 __all__ = [
     "NOT_TAKEN_SQL",
+    "UNKNOWN_TURN",
     "Folded",
     "Pending",
     "PreviousOptions",
@@ -173,6 +175,8 @@ class PreviousOptions:
 
 
 NO_OPTIONS: Final = PreviousOptions({})
+# Turns count from 1: 0 is a tap that answers no reply of this chat.
+UNKNOWN_TURN: Final = 0
 
 
 def options_of(parts: list[Any], turn: int) -> dict[tuple[int, str], str]:
@@ -188,11 +192,15 @@ def options_of(parts: list[Any], turn: int) -> dict[tuple[int, str], str]:
 class Folded:
     """The messages as one turn's input. `text` is empty when nothing readable came
     (voice notes only); `sources` are all the provider ids taken, in order;
-    `non_text` is whether any of them was not text."""
+    `non_text` is whether any of them was not text. `tapped_turns` has one entry per tap
+    among them, in order: the turn of the reply the tap was made on, or `UNKNOWN_TURN`
+    when the id is not one of this chat's or the echoed title is not that option's
+    (T330 review S3: the booking guard reads a tap on an older reply as no yes)."""
 
     text: str
     sources: tuple[str, ...]
     non_text: bool
+    tapped_turns: tuple[int, ...] = ()
 
 
 def _bare_number(value: str) -> int | None:
@@ -225,16 +233,44 @@ def _words_of(message: Pending, previous: PreviousOptions) -> str:
     return body
 
 
+def _same_title(echoed: str, label: str) -> bool:
+    """The title WhatsApp echoed is the option's label as we sent it (titles are never
+    shortened: a label that does not fit goes out as numbered text), up to spaces."""
+
+    def plain(value: str) -> str:
+        return " ".join(unicodedata.normalize("NFC", value).split())
+
+    return plain(echoed) == plain(label)
+
+
+def _tapped_turn(message: Pending, previous: PreviousOptions) -> int | None:
+    """None when `message` is not a tap; else the turn of the reply it was made on, or
+    `UNKNOWN_TURN` for an id we did not give (an old chat's can collide with this
+    chat's, so the echoed title must be the option's too)."""
+    if message.reply_id is None:
+        return None
+    tap = parse_tap_id(message.reply_id)
+    if tap is None or tap not in previous.by_id:
+        return UNKNOWN_TURN
+    if not _same_title(message.body or "", previous.by_id[tap]):
+        return UNKNOWN_TURN
+    return tap[0]
+
+
 def fold(messages: list[Pending], previous: PreviousOptions) -> Folded:
     """Everything in `messages` (already in the order it was sent) as one customer
     text. The text is cut to the core's limit by dropping the OLDEST lines first: the
     newest words are the ones to answer, and the ids of all of them are kept."""
     lines: list[str] = []
+    taps: list[int] = []
     non_text = False
     for message in messages:
         if message.handled_as == HANDLED_FIXED_REPLY:
             non_text = True
             continue
+        tapped = _tapped_turn(message, previous)
+        if tapped is not None:
+            taps.append(tapped)
         line = sanitize_customer_text(_words_of(message, previous))[:MAX_TEXT_CHARS]
         if line:
             lines.append(line)
@@ -246,4 +282,5 @@ def fold(messages: list[Pending], previous: PreviousOptions) -> Folded:
         "\n".join(lines),
         tuple(m.provider_message_id for m in messages),
         non_text,
+        tuple(taps),
     )

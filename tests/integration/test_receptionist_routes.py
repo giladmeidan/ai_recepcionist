@@ -325,7 +325,11 @@ async def test_a_booking_over_the_route_uses_the_apps_calendar_and_clock_and_str
     # Her previous reply reads the time back: the guard of `create_booking` (ADR-030).
     rig.model.queue += [
         scripted_reply(
-            answer("לאשר תספורת, שלישי ב-10:00, דנה כהן?", outcome="clarify", facts=())
+            answer(
+                "לאשר תספורת אישה, שלישי 1.6 ב-10:00, דנה כהן, 050-1234567?",
+                outcome="clarify",
+                facts=(),
+            )
         )
     ]
     await rig.send(conversation, "אפשר תספורת בשלישי בעשר? דנה כהן, 050-1234567")

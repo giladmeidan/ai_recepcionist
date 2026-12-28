@@ -267,8 +267,10 @@ def test_unanswered_messages_become_one_text_in_the_order_given() -> None:
 
 def test_a_tap_is_the_options_stored_label_and_an_unknown_id_is_plain_text() -> None:
     previous = PreviousOptions(options_of(reply("מתי?", "בוקר מוקדם", "ערב"), 3))
-    known = message("a", "בוקר", kind="button_reply", reply_id="3:c1")
-    assert fold([known], previous).text == "בוקר מוקדם"  # the label, not the title
+    known = message("a", "בוקר מוקדם", kind="button_reply", reply_id="3:c1")
+    assert fold([known], previous).text == "בוקר מוקדם"
+    shortened = message("a", "בוקר", kind="button_reply", reply_id="3:c1")
+    assert fold([shortened], previous).text == "בוקר מוקדם"  # the label, not the title
     for stranger in ("9:c1", "3:c9", "c1", "forged"):
         tap = message("b", "כותרת", kind="button_reply", reply_id=stranger)
         assert fold([tap], previous).text == "כותרת"

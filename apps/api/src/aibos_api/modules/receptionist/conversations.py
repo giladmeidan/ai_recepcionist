@@ -41,6 +41,7 @@ from aibos_api.modules.receptionist.models import (
     Channel,
     ConversationStart,
     ConversationView,
+    FailedBooking,
     Inbound,
     SimulationTranscript,
     StoredReply,
@@ -245,10 +246,12 @@ def is_open(rows: list[EventRow], turn: int) -> bool:
 
 # An `action` event whose payload has one of these keys is a record code keeps with the
 # chat, not an action: `read` is what `check_availability` found (T301), `bookings_read`
-# what the calendar said of the contact's earlier bookings (T324, `earlier.py`). Neither
-# backs a claim; the second is never shown to the model or a page.
+# what the calendar said of the contact's earlier bookings (T324, `earlier.py`),
+# `failed` a booking the calendar did not let through (T330). None backs a claim; the
+# second is never shown to the model or a page.
 BOOKINGS_READ = "bookings_read"
-_RECORD_KEYS = ("read", BOOKINGS_READ)
+FAILED = "failed"
+_RECORD_KEYS = ("read", BOOKINGS_READ, FAILED)
 
 
 def _is_record(payload: Mapping[str, Any]) -> bool:
@@ -301,6 +304,11 @@ def turn_views(
                     AvailabilityRead.model_validate(r.payload["read"])
                     for r in mine
                     if r.kind == "action" and "read" in r.payload
+                ],
+                failed=[
+                    FailedBooking.model_validate(r.payload[FAILED])
+                    for r in mine
+                    if r.kind == "action" and FAILED in r.payload
                 ],
             )
         )
@@ -394,11 +402,13 @@ class BegunTurn:
 
 def _claim_payload(inbound: Inbound) -> dict[str, Any]:
     """What a turn's first event holds: the words, the channel's ids of the messages
-    they are made of, and the greeting its reply opens with (each only when there is
-    one, so a playground turn is unchanged)."""
+    they are made of, which reply each tap answered, and the greeting its reply opens
+    with (each only when there is one, so a playground turn is unchanged)."""
     payload: dict[str, Any] = {"text": inbound.text}
     if inbound.sources:
         payload["sources"] = list(inbound.sources)
+    if inbound.tapped_turns:
+        payload["tapped_turns"] = list(inbound.tapped_turns)
     if inbound.greeting:
         payload["greeting"] = inbound.greeting
     return payload

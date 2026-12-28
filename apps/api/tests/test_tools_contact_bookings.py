@@ -42,6 +42,8 @@ from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at, do
 
 NOW = MONDAY_MORNING
 ZONE = business_zone("Asia/Jerusalem")
+# Her read-back of the booking these tests make (T330: all of it).
+READ_BACK = "לאשר תספורת אישה ביום שלישי 1.6 ב-11:00, על שם דנה, 050-123-4567?"
 
 
 def context(**more: Any) -> ToolContext:
@@ -49,7 +51,7 @@ def context(**more: Any) -> ToolContext:
         business_id=uuid.UUID(int=2),
         conversation_id=uuid.UUID(int=1),
         turn=3,
-        customer_texts=("הטלפון 050-1234567",),
+        customer_texts=("הטלפון 050-1234567", "כן, תקבעי"),
         permissions=frozenset({PERMISSION_BOOK}),
         document=document(),
         calendar=FakeCalendar(),
@@ -291,7 +293,7 @@ def test_a_booking_after_the_autumn_clock_change_is_named_at_its_local_time() ->
 
 
 def plan_with(**more: Any) -> Any:
-    ctx: ToolContext = context(previous_reply="לאשר תספורת ביום שלישי ב-11:00?", **more)
+    ctx: ToolContext = context(previous_reply=READ_BACK, **more)
     return _plan(ctx, CALENDAR_TOOLS["create_booking"], book(start=at(TUESDAY, 11)))
 
 
@@ -319,9 +321,9 @@ def test_create_booking_goes_on_once_a_reply_named_it_and_with_none() -> None:
 def test_a_not_confirmed_time_is_still_refused_first() -> None:
     other = earlier(at(TUESDAY, 10))
     ctx = context(previous_reply="שלום", earlier_bookings=(other,))
-    with pytest.raises(ToolRefusal) as caught:
-        _plan(ctx, CALENDAR_TOOLS["create_booking"], book(start=at(TUESDAY, 11)))
-    assert caught.value.code == "not_confirmed"
+    # The guard's refusal is held (not raised) and the unnamed booking is not looked at.
+    plan = _plan(ctx, CALENDAR_TOOLS["create_booking"], book(start=at(TUESDAY, 11)))
+    assert plan.held is not None and plan.held.code == "not_confirmed"
 
 
 def test_an_unconfirmed_booking_is_listed_at_the_time_its_row_holds() -> None:

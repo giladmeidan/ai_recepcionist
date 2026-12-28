@@ -255,7 +255,7 @@ class Rig:
         fake.before = then_the_read_back_times_out
         failed = await booking(self.google, start=start)
         fake.before = None
-        assert failed.outcome is None and "calendar_unavailable" in failed.content
+        assert failed.outcome is None and "booking_unconfirmed" in failed.content
         key = self.google.one(
             "select booking_key from public.booking_claims "
             "order by created_at desc, id limit 1"

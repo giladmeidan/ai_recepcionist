@@ -158,8 +158,10 @@ class CreateBookingInput(_Strict):
         AwareDatetime,
         Field(
             description=(
-                "The start of the time the customer chose, copied exactly as "
-                "check_availability gave it, with its offset."
+                "The start of the time the customer chose, exactly as "
+                "check_availability gave it, with its offset. A line of "
+                "<calendar_checks> gives it in parts: 'Wednesday 2026-12-09 (+02:00) "
+                "10:00' is 2026-12-09T10:00:00+02:00."
             )
         ),
     ]
@@ -292,8 +294,20 @@ class ToolContext:
     calendar: CalendarPort | None = None
     # T301: the text of her reply to the customer's PREVIOUS message in this chat (the
     # last reply before the current turn; its text parts, never its choices), None on
-    # the first turn. `create_booking` is refused unless it names the time booked.
+    # the first turn. The guard (`confirmation.py`) refuses `create_booking` unless it
+    # reads all five parts back and the customer's message is a yes.
     previous_reply: str | None = None
+    # T330: the customer's messages written after that reply and before the current one,
+    # in order: turns that ended with no reply (failed, paused, limited) leave them
+    # unanswered, and the guard reads them with the yes so that an earlier "לא, ביום
+    # רביעי" is not lost under a later "כן". Empty when there are none.
+    unanswered_texts: tuple[str, ...] = ()
+    # T330 (review S3): the current message holds a tap on a choice of an OLDER reply of
+    # hers than `previous_reply`. Its "כן" answered that one, so it is no yes to this.
+    stale_tap: bool = False
+    # T330: the keys of this chat's bookings that were tried with an unknown result
+    # (`booking_unconfirmed`). A later try of one that fails is still unknown.
+    unconfirmed: frozenset[str] = frozenset()
     # T315: where the chat is (`playground`, `simulation`, `whatsapp`), for the few
     # results that say something only some channels need.
     channel: str | None = None
@@ -355,7 +369,8 @@ class ToolOutcome:
     transaction (None for a refusal). `outcome` is set for a success. `read` is what a
     successful look at a calendar found, for the caller to keep as an `action` event of
     its own kind (the chat shows it to the model in later turns): a read backs no claim
-    and is never an `action`."""
+    and is never an `action`. `booking_key` is set for a booking the calendar did not
+    let through, which the caller keeps with the chat (T330): code's own, not shown."""
 
     status: Literal["succeeded", "refused"]
     content: str
@@ -368,3 +383,4 @@ class ToolOutcome:
     repeat: bool = False
     action: dict[str, Any] | None = None
     read: dict[str, Any] | None = None
+    booking_key: str | None = None

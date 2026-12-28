@@ -9,6 +9,7 @@ is the independent judge of this guard and shares none of them.
 """
 
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -21,7 +22,12 @@ from aibos_api.modules.receptionist.booking_words import (
     slots_in,
     unbacked_claim,
 )
-from aibos_api.modules.receptionist.models import ActionRecord, StoredReply, TurnView
+from aibos_api.modules.receptionist.models import (
+    ActionRecord,
+    FailedBooking,
+    StoredReply,
+    TurnView,
+)
 from aibos_api.modules.receptionist.turn import known_bookings
 from aibos_api.modules.tools import EarlierBooking
 
@@ -149,6 +155,22 @@ def test_the_stream_waits_while_a_verb_may_still_become_a_claim() -> None:
 CASSETTES = Path(__file__).parents[3] / "tests" / "integration" / "cassettes"
 
 
+def _skip_while_the_cassettes_are_pending(replies: list[tuple[str, str, str]]) -> None:
+    """T330: a change of the RULES deletes the cassettes until the orchestrator records
+    them again (`PENDING_RECORDING` of each set's own test names them): only that marker
+    excuses an absence, as in `test_channels_parts.py`."""
+    if replies:
+        return
+    for name in ("receptionist", "whatsapp", "simulation"):
+        source = (CASSETTES.parent / f"test_{name}_cassettes.py").read_text(
+            encoding="utf-8"
+        )
+        line = re.search(r"^PENDING_RECORDING[^=]*=\s*(.*)$", source, re.MULTILINE)
+        assert line is not None, name
+        if "frozenset()" not in line.group(1):
+            pytest.skip("the cassettes are pending re-recording")
+
+
 def _cassette_replies() -> list[tuple[str, str, str]]:
     found: list[tuple[str, str, str]] = []
     for path in sorted(
@@ -198,6 +220,7 @@ def test_no_recorded_reply_that_is_not_a_booking_trips_the_guard() -> None:
     the model said it before a booking (the guard is right and the recording is the
     evidence)."""
     replies = _cassette_replies()
+    _skip_while_the_cassettes_are_pending(replies)
     assert len(replies) > 50
     held = [
         (n, t) for n, outcome, t in replies if outcome != "booked" and booking_claim(t)
@@ -332,12 +355,22 @@ def test_known_bookings_reads_the_chat_and_the_earlier_ones() -> None:
     assert after.looked
     before = known_bookings([_view(1, reads=1), booked], (), zone)
     assert before.own and not before.looked  # a look BEFORE the booking does not count
+    # T330: an unknown result stays unknown until a booking is made.
+    tried = _view(1)
+    for code in ("booking_unconfirmed", "slot_taken"):
+        tried.failed.append(
+            FailedBooking(tool="create_booking", version=1, error=code, booking_key="k")
+        )
+    assert known_bookings([tried, _view(2)], (), zone).unknown
+    assert not known_bookings([tried, booked], (), zone).unknown
+    assert not here.unknown
 
 
 def test_every_recorded_booked_reply_reads_past_with_nothing_backing_it() -> None:
     """G2/G3: what she writes after `create_booking` is the sentence she would write
     without it; the guard must stop it for good (a `future` is let through twice)."""
     replies = _cassette_replies()
+    _skip_while_the_cassettes_are_pending(replies)
     booked = [t for _, outcome, t in replies if outcome == "booked"]
     assert booked
     for text in booked:

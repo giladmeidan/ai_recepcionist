@@ -112,26 +112,67 @@ HINTS: Mapping[str, str] = {
         "That time is no longer free. Offer the other times in this result, or call "
         "check_availability again. Do not say it is booked."
     ),
+    # T301 and T330 (ADR-030 decision 15): code decides that the customer agreed to this
+    # booking. Each hint says nothing was booked, not to call again in this message, and
+    # what to write next, so a refusal costs one message and not a turn's last calls.
     "not_confirmed": (
-        "Nothing was booked: the customer has not confirmed this time yet. Do not "
-        "call create_booking again in this message. Write all five in one message, "
-        "the service, the day, the time as digits (for example 10:00), their name and "
-        "their phone, ask for a yes with a yes and a no as the choices, and call it "
-        "only after their next message says yes."
+        "Nothing was booked by this call: your previous message did not read this "
+        "booking back and ask only whether to book it, so the customer has not agreed "
+        "to it yet. Do not call "
+        "create_booking again in this message. If the day, the time or the service is "
+        "one you have not read back yet, call check_availability for it first and "
+        "read back only a time it returned. Write one message that reads back the "
+        "service named exactly as in the salon's data, the day, the time as digits "
+        "(for example 10:00), the customer's name exactly as you pass it to "
+        "create_booking and their phone if they typed it, and ends with one question, "
+        "whether to book it, and no other question, with a yes and a no as the "
+        "choices. Call create_booking only after their next "
+        "message says yes."
+    ),
+    "read_back_incomplete": (
+        "Nothing was booked by this call: your previous message left out part of the "
+        "booking (the parts are listed in `missing`), so the customer has not agreed "
+        "to all of it. Do not call create_booking again in this message. Write one "
+        "message that reads back all of it, the service named exactly as in the "
+        "salon's data, the day, the time as digits (for example 10:00), the "
+        "customer's name exactly as you pass it to create_booking and their phone if "
+        "they typed it, ask for a yes with a yes and a no as the choices, and call "
+        "create_booking only after their next message says yes."
+    ),
+    "not_a_yes": (
+        "Nothing was booked by this call: the customer's message is not a plain yes "
+        "to what you read back (it may be a question, a change, a no or a doubt, a "
+        "yes with something else beside it, an earlier message you never answered, or"
+        " a tap on an older message of yours). Do not call create_booking again in "
+        "this message. First answer what they actually said, then write the whole "
+        "booking back in one message, also when nothing changed. If they changed the "
+        "day, the time or the service, call check_availability for it first and read "
+        "back only a time it returned. If they said no, ask what to change. Ask for a"
+        " yes with a yes and a no as the choices, and call create_booking only after "
+        "a message that says yes."
     ),
     # T324 (ADR-037 decision 5).
     "existing_booking": (
-        "Nothing was booked: this customer already has the booking listed here, made "
-        "in an earlier chat, and you have not named it in this chat. Do not call "
+        "Nothing was booked by this call: this customer already has the booking "
+        "listed here, made in an earlier chat, and you have not named it in this "
+        "chat. Do not call "
         "create_booking again in this message. Name that booking (its service, day "
         "and time as digits) and ask whether this is an additional booking, for "
         "example for someone else; read the new booking back too, and call it only "
         "after their next message says yes."
     ),
     "calendar_unavailable": (
-        "The calendar did not answer, so nothing is known to be booked. Do not say it "
-        "is booked: say plainly that you could not book it now and offer to take a "
+        "The calendar did not answer. Do not say that an appointment was booked now: "
+        "say plainly that you cannot reach the calendar now and offer to take a "
         "message."
+    ),
+    # T330: the create was sent (or an earlier one may have been) and nothing confirmed
+    # it, so neither "booked" nor "not booked" is known to be true.
+    "booking_unconfirmed": (
+        "The calendar did not answer, so it is not known whether this appointment was "
+        "made. Do not say it is booked, and do not say that it is not booked or that "
+        "there is no appointment: say plainly that you could not confirm the booking "
+        "now, and offer to take a message so that the team checks it."
     ),
     "booking_limit": (
         "No more bookings can be made in this chat now. Do not try again: tell the "

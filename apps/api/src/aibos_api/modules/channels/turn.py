@@ -1148,6 +1148,7 @@ async def _claim(
             text=folded.text,
             contact=contact,
             sources=sources,
+            tapped_turns=folded.tapped_turns,
             greeting=await _greeting_due(session, business_id, conversation),
         )
         try:

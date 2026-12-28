@@ -141,7 +141,7 @@ the up to 5 numbers on your list).
 
 ### Step 5 - "סימולציה", then "פרסום" (publish waits for the simulation)
 
-**The simulation must be run again on `receptionist-v9`.** T313 changed the receptionist's rules (prompt version v9). A simulation run
+**The simulation must be run again on `receptionist-v10`.** T330 changed the receptionist's rules (prompt version v10). A simulation run
 belongs to one draft and one prompt version: a run from before shows as stale, and "פרסום" says "הטיוטה או המזכירה השתנו מאז הסימולציה האחרונה.
 צריך להריץ אותה שוב." Run it now, on this draft, even if you ran it yesterday.
 
@@ -176,7 +176,8 @@ made". Type Hebrew as a customer (Terminal.app shows Hebrew back to front; the w
    the salon is open).
 2. She offers free times as buttons or a list (in rehearsal `[1] ...` and `(1) ...`; tap with `/tap 2`). Pick one.
 3. Give a name and, if she asks, a phone (a customer whose number WhatsApp shares needs no phone). She reads the details back and asks.
-   Say `כן`.
+   Answer with a plain yes: `כן`, `כן, תקבעי`, a tap on her "כן" button, or 👍. A yes with anything else beside it (another day, a
+   question, "גם לבת שלי") books nothing: she reads the details back once more and asks again.
 4. She says it is booked only after the calendar took it. Rehearsal: the demo calendar (a second customer or the playground then sees the
    slot taken). Live: open Google Calendar (the connected account): the event is there with the service and the name.
 5. Ask for **the same slot again**. Clearest as a new customer (rehearsal: `/quit`, then
