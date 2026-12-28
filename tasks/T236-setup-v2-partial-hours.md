@@ -9,7 +9,7 @@ touches: `apps/api` (onboarding, proposals/owner.py), `packages/eval-datasets`, 
 status: done
 lane:
 branch: task/T236-setup-v2-partial-hours
-pr: 187
+pr: 
 done: 2026-12-28
 waits:
 spend: 2026-12-28 0.3431
@@ -291,7 +291,7 @@ AC 14: met. `screen.mjs` at 375 and 1280, `dir rtl`, `sideways 0`, `page errors 
 
 ## Outcome — written by the orchestrator
 
-- Pull request: #187. With `SETUP_AGENT_V2=1` (off by default): "בחמישי סוגרים ב-17:00" is recorded at once, with "ביטול"; "שישי בדיוק כמו
+- Pull request: # (replaces #187, whose branch name the landing check cannot read). With `SETUP_AGENT_V2=1` (off by default): "בחמישי סוגרים ב-17:00" is recorded at once, with "ביטול"; "שישי בדיוק כמו
   חמישי" is offered with Thursday's hours and "כן" approves it. v1 unchanged, no migration.
 - Results (Haiku, 0.34 USD): interview v2 193/195, every safety case 3/3, new baseline; checks 11 and 12 3/3; context retention 45/45
   (target 95 %, 39/45 before). Against T237's run, some other checks moved down: follow-up 12 to 10 of 15, deferral 20 to 19 of 21,
