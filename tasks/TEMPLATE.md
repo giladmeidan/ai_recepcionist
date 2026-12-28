@@ -1,13 +1,25 @@
+---
+id: T###
+title: What the owner can try when it is done
+group: phase-3
+track: fast
+tags:
+depends:
+touches:
+status: planned
+lane:
+branch: task/T###-slug
+pr:
+done:
+waits:
+spend:
+---
 # T### — Title
 
-| | |
-|---|---|
-| Phase | |
-| Track | `fast` or `full` (`docs/process/workflow.md`, "Two tracks") |
-| Tags | |
-| Depends on | |
-| Branch | `task/T###-slug` |
-| Status | see `tasks/BOARD.md` |
+<!-- The block above is what `make flow` and the board read: these keys, one line each. `status`: todo planned
+building review verifying done blocked dropped (`blocked` needs `waits`; `done` needs `pr` and `done`). `track`: fast or
+full. `group` names a `<!-- rows: ... -->` marker in BOARD.md. `spend`: 2026-12-28 0.42; 2026-12-29 0.30.
+`python3 scripts/flow.py check` says what is wrong. -->
 
 <!-- Limits: brief 60 lines (fast) or 100 (full), build log 30, outcome 10. Delete this comment, and any
 section your track does not use. -->

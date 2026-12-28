@@ -1,3 +1,19 @@
+---
+id: T220
+title: The Business Brain in the new look: version bar and draft banner, counters, kit tabs, waiting suggestions (conflicts first, folded groups, sticky bulk bar), the facts table that scrolls in its box on a phone with a sticky name column, changes and undo, the section, entry and suggestion forms on kit fields; status pills are the kit Badge
+group: upgrades
+track: fast
+tags: ui
+depends: T216
+touches:
+status: done
+lane:
+branch: task/T220-brain-screens
+pr: 108
+done: 2026-12-08
+waits:
+spend:
+---
 # T220 — Keep the Brain in the new look
 
 | | |

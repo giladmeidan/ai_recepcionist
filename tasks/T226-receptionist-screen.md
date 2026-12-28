@@ -1,3 +1,19 @@
+---
+id: T226
+title: The receptionist's profile on "הגדרות מזכירה": a summary built by code from the saved settings, what is missing and what to improve, three groups with a greeting preview, saved vs published in one line (owner's plan `docs/plan/receptionist-settings-plan.md`)
+group: upgrades
+track: fast
+tags: ui
+depends: T211 (#115)
+touches:
+status: done
+lane:
+branch: task/T226-receptionist-screen
+pr: 120
+done: 2026-12-09
+waits:
+spend:
+---
 # T226 — The receptionist's profile screen
 
 | | |

@@ -1,3 +1,19 @@
+---
+id: T018
+title: Web follow-ups from T015
+group: phase-0
+track:
+tags: ui
+depends: T015
+touches:
+status: done
+lane:
+branch: task/T018-web-followups
+pr: 16
+done: 2026-11-28
+waits:
+spend:
+---
 # T018 — Web follow-ups from T015: control characters in the path get the 404 page; one name for the locale header
 
 | | |

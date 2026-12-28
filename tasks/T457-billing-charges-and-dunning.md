@@ -1,3 +1,19 @@
+---
+id: T457
+title: Charges on the fake: a card on file, a closed statement charged, dunning to suspended, an unusual bill held for review (ADR-041)
+group: billing
+track: full
+tags: schema, security, ui, security, schema, ui
+depends: T455 and T456 (merged, 7641103)
+touches:
+status: done
+lane:
+branch: task/T457-billing-charges
+pr: 160
+done: 2026-12-16
+waits:
+spend:
+---
 # T457 — Charges on the fake, the card on file, dunning and the usage hold (billing row B6b, first part)
 
 | | |

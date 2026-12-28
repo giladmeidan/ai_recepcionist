@@ -1,3 +1,19 @@
+---
+id: T063
+title: Design tokens and app shell (dark only)
+group: phase-0
+track:
+tags: ui
+depends: T004 (done)
+touches:
+status: done
+lane:
+branch: task/T063-design-tokens
+pr: 56
+done: 2026-11-29
+waits:
+spend:
+---
 # T063 — Design tokens and app shell from the owner's design
 
 | | |

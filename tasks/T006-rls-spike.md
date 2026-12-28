@@ -1,3 +1,19 @@
+---
+id: T006
+title: Spike: RLS from FastAPI
+group: phase-0
+track:
+tags: spike, security, schema
+depends: T014 (done, pull request #12)
+touches:
+status: done
+lane:
+branch: task/T006-rls-spike
+pr: 19
+done: 2026-11-28
+waits:
+spend:
+---
 # T006 — Spike: RLS from FastAPI (application role, per-transaction auth context, pooling)
 
 | | |

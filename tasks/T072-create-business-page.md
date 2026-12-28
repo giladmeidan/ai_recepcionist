@@ -1,3 +1,19 @@
+---
+id: T072
+title: Create-business page
+group: phase-0
+track:
+tags: ui, security
+depends: T046 (done, #68: `/businesses` list, `/businesses/[id]` dashboard, `api/businesses.ts`, `api/envelope.ts`, `Card`), T008 (done: `POST /v1/businesses`), T028 (done: `requireUser`), T031 (done: server-action form pattern), T063 (done: tokens, `Button`/`Input`/`Label`)
+touches:
+status: done
+lane:
+branch: task/T072-create-business-page
+pr: 77
+done: 2026-12-01
+waits:
+spend:
+---
 # T072 — Create-business page (split from T046, Part B)
 
 | | |

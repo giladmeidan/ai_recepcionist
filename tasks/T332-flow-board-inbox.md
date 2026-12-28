@@ -46,6 +46,9 @@ choices as written. Two holes close: work stopped on a question to the owner (H1
    - `wait <question-id>` / `wait slot`: returns when answered, at `go_after`, or when the slot is free (for `run_in_background`).
    - `slot take|release|show migration --task T###`: one atomic holder for the shared database, kept under `git rev-parse --git-common-dir`,
      so all worktrees see it. A second `take` fails and names the holder; only the holder releases.
+   - `answer <question-id> --answer "<the owner's words>"`: finds the live copy (the owning task's branch first), sets `answered`
+     and prints the path; refuses a question that is not open. `default <question-id>`: only a `choice`, only after `go_after`.
+     (Added by the orchestrator during the build.)
    - `land <pr>`: **reads only, never merges.** Prints the tier and every reason it is not ready, exit 1 if any. Checks: open, not a draft,
      base `main`, from this repository, clean tree, local head = pull request head, not behind `main`, `verify` green on that head from
      app 15368, block says `done` with this number, no blocker or major without `fixed in`/`dropped` in the Review tables, no open `decision` of

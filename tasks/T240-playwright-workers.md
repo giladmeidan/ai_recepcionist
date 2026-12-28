@@ -1,3 +1,19 @@
+---
+id: T240
+title: Faster CI: Playwright runs spec files on 3 workers (`E2E_WORKERS` overrides; files keep their order, no retries), shared e2e state audited and documented, two specs now write SQL where the API reads it; Playwright 5.8 → 2.8 min on CI, `e2e` leg 7.7 → 5.0 min, CI 7.9 → 6.8 min
+group: upgrades
+track: fast
+tags:
+depends: T238 (#146), T239 (#147), both merged
+touches:
+status: done
+lane:
+branch: task/T240-playwright-workers
+pr: 148
+done: 2026-12-14
+waits:
+spend:
+---
 # T240 — Faster CI: Playwright runs its spec files side by side
 
 | | |

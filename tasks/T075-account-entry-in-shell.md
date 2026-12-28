@@ -1,3 +1,19 @@
+---
+id: T075
+title: Account and sign-out on every signed-in page; the language switch keeps the create form
+group: phase-0
+track:
+tags: ui
+depends: T073 (must be merged first: `HeaderFrame`, `AppSidebar`, `AllBusinessesLink`), T072 (done), T092 (merged before T073)
+touches:
+status: done
+lane:
+branch: task/T075-account-entry-in-shell
+pr: 84
+done: 2026-12-02
+waits:
+spend:
+---
 # T075 — Account and sign-out in the app shell, and a language switch that keeps a half-filled create form
 
 | | |

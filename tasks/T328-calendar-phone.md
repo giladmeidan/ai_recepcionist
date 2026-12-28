@@ -1,3 +1,19 @@
+---
+id: T328
+title: A booking's Google Calendar event shows the customer's phone: `טלפון: 050-123-4567` in its description (the title stays service and name; no phone, no line); the "חיבורים" calendar card and ADR-030 say so
+group: phase-3
+track: full
+tags: security
+depends: T303 (merged)
+touches:
+status: done
+lane:
+branch: task/T328-calendar-phone
+pr: 176
+done: 2026-12-17
+waits:
+spend:
+---
 # T328 — The customer's phone on the booking's Google Calendar event
 
 | | |

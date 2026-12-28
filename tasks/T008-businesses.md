@@ -1,3 +1,19 @@
+---
+id: T008
+title: Business workspace (migration and API)
+group: phase-0
+track:
+tags: schema, security
+depends: T007 (done). T028 (done) was needed only for the web half, which this brief proposes to split off
+touches:
+status: done
+lane:
+branch: task/T008-businesses
+pr: 34
+done: 2026-11-28
+waits:
+spend:
+---
 # T008 — Business workspace: `businesses`, `business_members` and roles, create-business API with an explicit time zone, RLS, and a statement timeout for user transactions
 
 | | |

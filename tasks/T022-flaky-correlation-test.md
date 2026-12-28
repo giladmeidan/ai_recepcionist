@@ -1,3 +1,19 @@
+---
+id: T022
+title: Flaky correlation-ID test
+group: phase-0
+track:
+tags:
+depends: T014
+touches:
+status: done
+lane:
+branch: task/T022-flaky-correlation-test
+pr: 26
+done: 2026-11-28
+waits:
+spend:
+---
 # T022 — Fix flaky hostile-header correlation test
 
 | | |

@@ -1,3 +1,19 @@
+---
+id: T452
+title: "חיוב" shows the demo salon's trial and its period; billing details saved
+group: billing
+track: full
+tags: schema, security, ui
+depends: B1 (commit 26b4c67, ADR-038)
+touches:
+status: done
+lane:
+branch: task/T452-billing-subscription
+pr: 156
+done: 2026-12-16
+waits:
+spend:
+---
 # T452 — Billing account and subscription (billing row B2)
 
 | | |

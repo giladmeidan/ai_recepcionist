@@ -1,3 +1,19 @@
+---
+id: T043
+title: The worker's own login: `aibos_worker` is the only login that can become the job and queue roles, `aibos_api` holds `authenticated` only, and the sealed WhatsApp token is read through one function (ADR-044)
+group: phase-0
+track: full
+tags: security, schema
+depends: nothing merged; holds the batch's only migration slot
+touches:
+status: done
+lane:
+branch: task/T043-worker-login
+pr: 179
+done: 2026-12-19
+waits:
+spend:
+---
 # T043 — The worker's own database login
 
 | | |

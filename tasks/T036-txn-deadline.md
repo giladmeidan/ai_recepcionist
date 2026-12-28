@@ -1,3 +1,19 @@
+---
+id: T036
+title: User-transaction deadline
+group: phase-0
+track:
+tags: security
+depends: T030 (merged as #27; its 503 mapping `core.db.is_database_unavailable`, open question 2)
+touches:
+status: done
+lane:
+branch: task/T036-txn-deadline
+pr: 60
+done: 2026-11-29
+waits:
+spend:
+---
 # T036 — User-transaction deadline: a silent database connection answers 503 within about 5 s
 
 | | |

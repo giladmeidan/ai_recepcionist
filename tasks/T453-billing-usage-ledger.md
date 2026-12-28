@@ -1,3 +1,19 @@
+---
+id: T453
+title: Usage this period on "חיוב" after `make whatsapp-sim`
+group: billing
+track: full
+tags: schema
+depends: T452 (merged on `claude/beautiful-archimedes-r9cpcu`, PR #156)
+touches:
+status: done
+lane:
+branch: task/T453-billing-usage
+pr: 157
+done: 2026-12-16
+waits:
+spend:
+---
 # T453 — The usage ledger (billing row B3)
 
 | | |

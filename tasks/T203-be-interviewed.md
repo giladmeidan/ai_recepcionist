@@ -1,3 +1,19 @@
+---
+id: T203
+title: Be interviewed: "סוכן הקמה" asks in Hebrew, records each answer with the owner's words and an undo, readiness and "עדיין חסר" beside the chat, resume later, a publish warning for missing critical facts (ADR-025)
+group: phase-2
+track: full
+tags: schema, security, ai, ui
+depends: T201 (done). Holds the migration slot until it merges
+touches:
+status: done
+lane:
+branch: task/T203-be-interviewed
+pr: 98
+done: 2026-12-06
+waits:
+spend:
+---
 # T203 — Be interviewed
 
 | | |

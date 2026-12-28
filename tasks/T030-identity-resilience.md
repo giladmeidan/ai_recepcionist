@@ -1,3 +1,19 @@
+---
+id: T030
+title: Identity API resilience
+group: phase-0
+track:
+tags: security
+depends: T007
+touches:
+status: done
+lane:
+branch: task/T030-identity-resilience
+pr: 27
+done: 2026-11-28
+waits:
+spend:
+---
 # T030 — Identity API resilience: database outage is a 503, stale keys while Auth is down, clock-skew check tested
 
 | | |

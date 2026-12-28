@@ -1,3 +1,19 @@
+---
+id: T241
+title: CI keeps the five Supabase images in GitHub's Actions cache: `ci-images.yml` (push to `main` on image changes, dispatch, Mondays) saves them once, the nine stack legs load them before `make up` and pull only on a miss; pull requests may only read the cache (`cache-mode: read`); `details` e2e gets a 90 s budget under parallel files
+group: upgrades
+track: fast
+tags:
+depends: T240 (#148, merged)
+touches:
+status: done
+lane:
+branch: task/T241-cache-ci-images
+pr: 149
+done: 2026-12-14
+waits:
+spend:
+---
 # T241 — CI keeps the Supabase Docker images in its cache instead of pulling them in every leg
 
 | | |

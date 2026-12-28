@@ -1,3 +1,19 @@
+---
+id: T315
+title: A customer on WhatsApp, simulated on the laptop: `make whatsapp-sim` plays a customer through the real path (signed webhook, stored once, worker turn after a 3 s quiet gap, rendered send at most once): text, reply buttons, a list, booking from a list with the verified phone; duplicates, out-of-order and bursts get one reply, a voice note or image one fixed line, nothing outside the 24 h window, 1.00 USD a day per business on WhatsApp turns; `channels` module, ADR-031, ADR-032, WhatsApp eval set (17 cases)
+group: phase-3
+track: full
+tags: schema, security, ai
+depends: T301 (merged)
+touches:
+status: done
+lane:
+branch: task/T315-whatsapp-simulated
+pr: 132
+done: 2026-12-12
+waits:
+spend:
+---
 # T315 — A customer writes on WhatsApp, simulated on the laptop
 
 | | |

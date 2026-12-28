@@ -1,3 +1,19 @@
+---
+id: T225
+title: Answer with a tap under the setup agent's question: two-button choices, a choice with an amount (deposit, cancellation), ways to pay with up to 3 checked extras the owner named, the week's hours and a services list, each sent as one fixed sentence through the existing extraction; free text always open; model options checked by code (no action words, no conditions); prompt `interview-ask-v8`; one migration (`panel`, `panel_dropped`)
+group: upgrades
+track: full
+tags: schema, ai, ui
+depends: T224 (merged, #124)
+touches:
+status: done
+lane:
+branch: task/T225-answer-panels
+pr: 125
+done: 2026-12-10
+waits:
+spend:
+---
 # T225 — Answer with a tap: choices, the week's hours and a services list
 
 | | |

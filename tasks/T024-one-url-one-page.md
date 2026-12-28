@@ -1,3 +1,19 @@
+---
+id: T024
+title: One URL, one page
+group: phase-0
+track:
+tags: ui
+depends: T018
+touches:
+status: done
+lane:
+branch: task/T024-one-url-one-page
+pr: 35
+done: 2026-11-28
+waits:
+spend:
+---
 # T024 — Web: one URL, one page — a path that ends in a space gets the localized 404; repeated slashes confirmed redirected
 
 | | |

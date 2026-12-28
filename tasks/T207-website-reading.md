@@ -1,3 +1,19 @@
+---
+id: T207
+title: Have the website read: "קריאת אתר" in the setup's מקורות step and on "מוח עסקי" → "מקורות"; the worker reads the owner's site only (public addresses checked at connect, 20 pages, 60 requests, robots.txt), suggestions with the page and quote, the setup chat says what each source found, stalled jobs run again (T066), a local demo site (ADR-027)
+group: phase-2
+track: full
+tags: schema, security, ai, ui, schema, ui
+depends: T206 (done). Takes the migration slot until it merges
+touches:
+status: done
+lane:
+branch: task/T207-website-reading
+pr: 101
+done: 2026-12-07
+waits:
+spend:
+---
 # T207 — Have the website read
 
 | | |

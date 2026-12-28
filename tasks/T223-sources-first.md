@@ -1,3 +1,19 @@
+---
+id: T223
+title: Setup starts on מקורות: the website field and the drop zone in the chat, "ממשיכים" / "אין לי, נמשיך" (the only writer of `has_sources`); the agent never asks how the receptionist speaks, and the ready step's "מה עוד חסר" links those to "הגדרות מזכירה"; four states, one migration that moves old sessions with an audit row each; prompts `interview-ask-v7`, `interview-extract-v6`
+group: upgrades
+track: full
+tags: schema, ai, ui
+depends:
+touches:
+status: done
+lane:
+branch: task/T223-sources-first
+pr: 121
+done: 2026-12-09
+waits:
+spend:
+---
 # T223 — Setup starts with your website and files; the receptionist's settings live on their own screen
 
 | | |

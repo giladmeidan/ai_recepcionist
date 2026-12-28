@@ -1,3 +1,19 @@
+---
+id: T325
+title: "שיחות" as a three-panel workspace after the owner's plan and picture: the customers, "פרטי שיחה" (status, why it waits, next step, customer, activity, appointments, context, handoffs, cost) and the chat, the widest, with ONE control in its header and the box across it; no attachment; a dialog for the details below 1360 px
+group: phase-3
+track: fast
+tags: ui
+depends: T309 (merged, #165)
+touches:
+status: done
+lane:
+branch: task/T325-
+pr: 167
+done: 2026-12-17
+waits:
+spend:
+---
 # T325 — "שיחות" as a three-panel workspace: the list, "פרטי שיחה", and the chat
 
 | | |

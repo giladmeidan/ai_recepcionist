@@ -1,3 +1,19 @@
+---
+id: T011
+title: Job queue spike
+group: phase-0
+track:
+tags: spike
+depends: T014 (merged, pull request #12)
+touches:
+status: done
+lane:
+branch: task/T011-job-queue
+pr: 18
+done: 2026-11-28
+waits:
+spend:
+---
 # T011 — Job queue: confirm the library, `JobQueuePort` and its fake, a worker runner, one sample job; supersede ADR-006
 
 | | |

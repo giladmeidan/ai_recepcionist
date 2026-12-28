@@ -1,3 +1,19 @@
+---
+id: T318
+title: Connect the WhatsApp test number and chat from your own phone through a tunnel; the booking lands in Google Calendar
+group: phase-3
+track: full
+tags: security, ui, owner, schema
+depends: T315, T303, T309 (merged); the owner's Meta app (exists, 2026-12-11); the migration slot
+touches:
+status: done
+lane:
+branch: task/T318-whatsapp-phone
+pr: 166
+done: 2026-12-17
+waits:
+spend:
+---
 # T318 — Chat with her from your own phone: connect the WhatsApp test number, book into Google Calendar
 
 | | |

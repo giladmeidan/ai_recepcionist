@@ -1,3 +1,19 @@
+---
+id: T016
+title: API import-boundary check
+group: phase-0
+track:
+tags:
+depends: T014 (merged, pull request #12)
+touches:
+status: done
+lane:
+branch: task/T016-import-boundaries
+pr: 20
+done: 2026-11-28
+waits:
+spend:
+---
 # T016 — API import-boundary check: import-linter contracts (ADR-001) and their `make verify` stage
 
 | | |

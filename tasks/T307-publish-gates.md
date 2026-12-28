@@ -1,3 +1,19 @@
+---
+id: T307
+title: "פרסום": publish is blocked by four gates (a document, critical facts, an open critical conflict, a handoff with no "when"), shows what changed against the live version in owner words, publishes only the draft the owner saw (`draft_changed`), history and restore; "מוח עסקי" links to it
+group: phase-3
+track: full
+tags: security, ui
+depends: Phase 2. Builds beside T301 now; merges after T301 (Q2)
+touches:
+status: done
+lane:
+branch: task/T307-publish-gates
+pr: 129
+done: 2026-12-11
+waits:
+spend:
+---
 # T307 — Publish through the gates and roll back
 
 | | |

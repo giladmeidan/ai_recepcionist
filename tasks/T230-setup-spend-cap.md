@@ -1,3 +1,19 @@
+---
+id: T230
+title: The setup interview stops at 0.50 USD a day per business (rolling 24 h, `SETUP_DAILY_CAP_USD`): the next message gets the approved Hebrew line, no model call, nothing written, the message kept; checked on the server at each turn's start, turns of one business serialised, failed and re-sent turns counted, read through `llm.spent_since`
+group: upgrades
+track: full
+tags: ai, security
+depends:
+touches:
+status: done
+lane:
+branch: task/T230-setup-spend-cap
+pr: 134
+done: 2026-12-12
+waits:
+spend:
+---
 # T230 — Setup interview spend cap
 
 | | |

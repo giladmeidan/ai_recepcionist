@@ -1,3 +1,19 @@
+---
+id: T219
+title: Setup agent, sources and playground chat in the new look: one shared chat (bubbles, action lines, composer), the stepper, readiness bars cobalt and amber, sources as one card
+group: upgrades
+track: fast
+tags: ui
+depends: T216 (merged, PR #107)
+touches:
+status: done
+lane:
+branch: task/T219-setup-chat-screens
+pr: 109
+done: 2026-12-08
+waits:
+spend:
+---
 # T219 — Setup agent, sources and playground chat in the new look
 
 | | |

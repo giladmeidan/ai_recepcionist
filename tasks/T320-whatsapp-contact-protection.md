@@ -1,3 +1,19 @@
+---
+id: T320
+title: One customer cannot silence the salon: per contact, a rolling day's spend share, outbound parts, replies and a 12-turns-in-10-minutes wait that loses nothing; a third identical text in a row is ignored; a per-reply part ceiling; one polite line then silence; every limit a bounded setting (owner's rule); `/flood` and `/fast` in `make whatsapp-sim`
+group: phase-3
+track: full
+tags: ai, security
+depends: T315 (merged), T324 (merged; both change the worker's turn)
+touches:
+status: done
+lane:
+branch: task/T320-whatsapp-contact-protection
+pr: 155
+done: 2026-12-16
+waits:
+spend:
+---
 # T320 — One customer cannot silence the salon (per-contact WhatsApp protection)
 
 | | |

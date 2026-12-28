@@ -1,3 +1,19 @@
+---
+id: T015
+title: Web edge cases
+group: phase-0
+track:
+tags: ui
+depends: T004
+touches:
+status: done
+lane:
+branch: task/T015-web-edge-cases
+pr: 14
+done: 2026-11-28
+waits:
+spend:
+---
 # T015 — Web edge cases: malformed URLs, 404 on proxy-skipped paths, locale switch keeps the query, vitest timeZone warning
 
 | | |

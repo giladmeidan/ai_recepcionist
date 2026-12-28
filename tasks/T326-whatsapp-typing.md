@@ -1,3 +1,19 @@
+---
+id: T326
+title: She shows "מקליד/ה…" on WhatsApp while she writes: the turn marks the customer's newest message read with Meta's typing indicator before the model runs (best effort, `WHATSAPP_GRAPH_TYPING_SECONDS`; never on a turn that asks no model)
+group: phase-3
+track: fast
+tags:
+depends: T318
+touches:
+status: done
+lane:
+branch: task/T326-whatsapp-typing
+pr: 173
+done: 2026-12-17
+waits:
+spend:
+---
 # T326 — She shows "typing…" on WhatsApp while she writes
 
 | | |

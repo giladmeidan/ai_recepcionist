@@ -1,3 +1,19 @@
+---
+id: T003
+title: API skeleton
+group: phase-0
+track:
+tags: security
+depends: T002 (merged, pull request #3)
+touches:
+status: done
+lane:
+branch: task/T003-api-skeleton
+pr: 7
+done: 2026-11-28
+waits:
+spend:
+---
 # T003 — API skeleton: app factory, settings, health, error envelope, correlation IDs, logs, module convention, DB session, import-boundary check
 
 | | |

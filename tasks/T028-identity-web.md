@@ -1,3 +1,19 @@
+---
+id: T028
+title: Identity web
+group: phase-0
+track:
+tags: security, ui
+depends: T007 (done, `GET /v1/me` in `packages/api-contracts`), T004 (done)
+touches:
+status: done
+lane:
+branch: task/T028-identity-web
+pr: 28
+done: 2026-11-28
+waits:
+spend:
+---
 # T028 — Identity web: sign-in, sign-out, session refresh in the proxy, account page from `GET /v1/me`
 
 | | |

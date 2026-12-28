@@ -1,3 +1,19 @@
+---
+id: T017
+title: Truthful error contract
+group: phase-0
+track:
+tags:
+depends: T012 (merged, pull request #10), T014 (merged, pull request #12)
+touches:
+status: done
+lane:
+branch: task/T017-error-contract
+pr: 21
+done: 2026-11-28
+waits:
+spend:
+---
 # T017 — Truthful error contract and readable operation IDs
 
 | | |
