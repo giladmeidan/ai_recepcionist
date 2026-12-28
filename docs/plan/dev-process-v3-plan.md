@@ -1,7 +1,7 @@
 # Dev process v3: from a relay race to a factory
 
 Status: **Phase A approved by the owner on 2026-12-28**, with decisions 1 to 4 of section 6 as recommended (now in
-`docs/process/standing-answers.md`). Built by T332 (A1 to A3) and T333 (A4). Phases B, C and D wait for their own yes. Second version, corrected
+`docs/process/standing-answers.md`). Built by T332 (A1 to A3), T333 and T334 (A4). **Phase B started on the owner's word on 2026-12-28** (T336: B1 and the trial). Phases C and D wait for their own yes. Second version, corrected
 after an independent review. Each phase replaces its part of `docs/process/workflow.md`.
 
 ## 1. The idea in five lines
