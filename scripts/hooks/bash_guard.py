@@ -284,6 +284,23 @@ def _moved(scratch: bool, target: str) -> bool:
     return False if target.startswith(("/", "~")) else scratch
 
 
+class _Frame:
+    """An open loop or group, and what the commands in it did."""
+
+    def __init__(self, closer: str, ends_early: bool = False, item: str = "") -> None:
+        self.closer = closer
+        self.ends_early = ends_early
+        self.item = rf"\$\{{?{re.escape(item)}\b" if item else r"(?!)"
+        self.uses_item = False
+        self.sleeps = False
+        self.waits = False
+
+    def polls(self) -> bool:
+        """`while` and `until` wait for something. A `for` that works on its items and
+        only pauses between them does not; one that counts, or can stop early, does."""
+        return self.closer == "done" and (self.ends_early or not self.uses_item)
+
+
 def check(command: str, background: bool = False, cwd: str = "") -> dict[str, str]:
     """The rules this command breaks, each with what to do instead."""
     found = commands(command)
@@ -298,8 +315,7 @@ def check(command: str, background: bool = False, cwd: str = "") -> dict[str, st
     destructive = ""
     variables: dict[str, str] = {}
     scratch = [bool(_SCRATCH.search(cwd))]  # one entry per open subshell
-    # One frame per open loop or group: [what closes it, whether it waits in a sleep].
-    frames: list[list[Any]] = [["", False]]
+    frames = [_Frame("")]
     for words, operator in found:
         if words == ["("]:
             scratch.append(scratch[-1])
@@ -312,25 +328,32 @@ def check(command: str, background: bool = False, cwd: str = "") -> dict[str, st
         argv = _argv(words)
         first = next((w for w in words if w not in _PREFIXES - {"{"}), "")
         if first in ("for", "while", "until"):
-            frames.append(["done", False])
+            frames.append(_Frame("done", first != "for", "".join(argv[1:2])))
             argv = _argv(argv[1:]) if first != "for" else []
         elif "{" in words[:2] or first == "(":
-            frames.append(["}" if "{" in words[:2] else ")", False])
+            frames.append(_Frame("}" if "{" in words[:2] else ")"))
+        for frame in frames:
+            frame.uses_item |= any(re.search(frame.item, word) for word in words)
         if not argv:
             continue
         name = os.path.basename(argv[0])
-        if name == frames[-1][0]:
-            waits = frames.pop()[1]
-            frames[-1][1] |= waits and operator != "&"  # `... done &` blocks nothing
+        if name == frames[-1].closer:
+            closed = frames.pop()
+            if operator != "&":  # `... done &` blocks nothing
+                frames[-1].waits |= closed.waits or (closed.sleeps and closed.polls())
+                frames[-1].sleeps |= closed.sleeps
             continue
+        if name in ("break", "exit", "return"):
+            for frame in frames:
+                frame.ends_early = True
         if name == "sleep" and operator != "&":
             seconds = sum(
                 float(m[1]) * _SECONDS[m[2] or "s"]
                 for m in (re.fullmatch(r"(\d*\.?\d+)([smhd]?)", a) for a in argv[1:])
                 if m
             )
-            in_loop = any(frame[0] == "done" for frame in frames)
-            frames[-1][1] |= in_loop or seconds >= 20
+            frames[-1].sleeps = True
+            frames[-1].waits |= seconds >= 20
         # `xargs docker stop` gets its container names from the rest of the line.
         piped = [w for ws, _ in found for w in ws] if "xargs" in words else []
         if name == "cd" and argv[1:]:
@@ -354,7 +377,9 @@ def check(command: str, background: bool = False, cwd: str = "") -> dict[str, st
             )
 
     broken = {"destructive": destructive} if destructive else {}
-    if not background and any(frame[1] for frame in frames):
+    if not background and any(
+        frame.waits or (frame.sleeps and frame.polls()) for frame in frames
+    ):
         broken["sleep"] = (
             "Waiting with sleep costs more time than the run it waits for. Run the"
             " command itself in the foreground with a Bash `timeout` of up to 1800000"

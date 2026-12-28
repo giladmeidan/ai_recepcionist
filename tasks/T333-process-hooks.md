@@ -77,7 +77,8 @@ Replay (1,020 transcripts, 53,333 Bash calls), counts only:
 - `destructive`: 45 calls (42 distinct), 0 false alarms: 4 force pushes of task branches, 41 stops of the shared stack. Without the folder rule: 90, of them 43 throwaway probe
   stacks, and 2 real misses (a scratch clone of the repo, which shares the project id).
 - `sleep`: 1,292. Random 25: all polls. About 16 are `for` loops that pause between pieces of work (false alarms; a hit by the brief's rule). About 213 ran 0 s: Claude Code
-  itself had refused them. Before `enforce`, consider counting a `for` loop only when it can leave early.
+  itself had refused them. After the build the orchestrator narrowed the rule: a `for` loop that works on its items and only pauses between them is no wait.
+  Old rule against new on the same history: `sleep` 1,292 → 1,285 (the 7 dropped were read, all false alarms), nothing newly flagged, `destructive` 45 → 45.
 
 Misses left on purpose: heredoc fed to `bash`, `sh scripts/stack.sh down`, container names held in variables.
 

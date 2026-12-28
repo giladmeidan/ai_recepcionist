@@ -202,6 +202,8 @@ def test_destructive_look_alikes_pass(hooks: Hooks, command: str) -> None:
         "until grep -q passed log; do sleep 2; done",
         "while ! curl -sf localhost:8010; do\n  sleep 1\ndone",
         "for i in $(seq 1 30); do gh run view; sleep 10; done | tail -5",
+        "for i in 1 2 3; do grep -q ok log && echo $i && break; sleep 10; done",
+        "while true; do for f in a b; do cat $f; sleep 5; done; done",
         "timeout 900 bash -c 'while true; do sleep 5; done'",
         "x=$(sleep 45; cat log)",
     ],
@@ -221,6 +223,8 @@ def test_sleep_hits(hooks: Hooks, command: str) -> None:
     [
         "sleep 5 && curl localhost:8010",
         "for f in a b; do echo $f; done; sleep 3",
+        "for s in INT TERM; do ./run.sh & sleep 2; kill -$s $!; wait; done",
+        'for port in 3000 3001; do serve "${port}" & sleep 1; done',
         "make start > log 2>&1 & sleep 10; curl localhost:3000",
         "(sleep 600; pkill -f x) > /dev/null 2>&1 &",
         "while :; do date; sleep 5; done &",
