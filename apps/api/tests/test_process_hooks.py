@@ -151,6 +151,14 @@ def rules(hooks: Hooks) -> list[str]:
         "case x in a) make down;; esac",
         '"" ; make down',
         "dir/\nmake down",
+        # What `make down` runs, and the shared project by its id or label.
+        "sh scripts/stack.sh down",
+        "bash -x ./scripts/stack.sh down",
+        "scripts/stack.sh down",
+        "pnpm exec supabase stop --project-id ai_recepcionist",
+        "supabase stop --project-id=$P",
+        "supabase stop --all --project-id aibos_t214_probe",
+        "docker stop $(docker ps -q -f label=com.supabase.cli.project=ai_recepcionist)",
     ],
 )
 def test_destructive_hits(hooks: Hooks, command: str) -> None:
@@ -170,6 +178,10 @@ SCRATCH_STOPS = [
     "pnpm exec supabase --workdir /tmp/probe stop",
     "make -C /var/folders/ab/T/x down",
     "docker stop supabase_auth_aibos_t020_probe",
+    "pnpm exec supabase --workdir=/tmp/probe stop",
+    "pnpm exec supabase stop --project-id aibos_t214_probe --no-backup",
+    "supabase stop --project-id=aibos_t214_probe",
+    "docker rm -f $(docker ps -aq -f label=com.supabase.cli.project=aibos_t214_probe)",
 ]
 
 
@@ -189,6 +201,7 @@ SCRATCH_STOPS = [
         "cat <<-'END' | wc -l\n\tdocker stop supabase_db_aibos\n\tEND",
         "echo make down",
         "make status && make up",
+        "sh scripts/stack.sh up",
         "supabase status",
         "docker stop my-scratch-pg",
         "docker rm -f t043-pg; docker ps --filter name=supabase",

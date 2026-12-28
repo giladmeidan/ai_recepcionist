@@ -226,10 +226,11 @@ def _force_push(args: list[str]) -> bool:
 
 
 _CONTAINER = re.compile(r"supabase_|(?:name|label)=\S*supabase")
-# A container of one project: `supabase_<service>_<project id>`.
+# Containers of one project: `supabase_<service>_<project id>`, or the CLI's label.
 _FULL_NAME = re.compile(
     r"supabase_(?:db|auth|kong|storage|inbucket|studio|pg_meta|edge_runtime|realtime"
     r"|rest|imgproxy|vector|analytics|pooler)_([\w-]+)"
+    r"|com\.supabase\.cli\.project=([\w-]+)"
 )
 _SCRATCH = re.compile(
     r"^(?:/private)?(?:/tmp|/var/folders)(?:/|$)|/scratchpad(?:/|$)|mktemp|^\$\{?TMPDIR"
@@ -247,21 +248,42 @@ def _shared_project() -> str:
         return ""
 
 
-def _shared_container(word: str) -> bool:
-    other = _FULL_NAME.search(word)
+def _other_project(name: str) -> bool:
+    """Whether `name` is surely not the shared project; a `$VARIABLE` may be it."""
     shared = _shared_project()
-    if other and shared and other[1] != shared:
+    return bool(shared and re.fullmatch(r"[\w-]+", name)) and name != shared
+
+
+def _shared_container(word: str) -> bool:
+    named = _FULL_NAME.search(word)
+    if named and _other_project(named[1] or named[2]):
         return False
     return bool(_CONTAINER.search(word))
 
 
+def _values(args: list[str], *flags: str) -> list[str]:
+    """The values given as `--flag value` or `--flag=value`."""
+    found = []
+    for i, arg in enumerate(args):
+        flag, equals, value = arg.partition("=")
+        if flag in flags:
+            found.append(value if equals else "".join(args[i + 1 : i + 2]))
+    return found
+
+
 def _stops_stack(name: str, args: list[str], piped: list[str]) -> bool:
-    if name in ("make", "gmake"):
+    script = _positional(args, ()) if name in ("sh", "bash", "zsh") else []
+    if script and os.path.basename(script[0]) == "stack.sh":  # what `make down` runs
+        name, args = "stack.sh", script[1:]
+    if name in ("make", "gmake", "stack.sh"):
         return "down" in args
     if name in ("pnpm", "npx", "npm", "yarn") and "supabase" in args:
         name, args = "supabase", args[args.index("supabase") + 1 :]
     if name == "supabase":
         options = ("--agent", "--workdir", "--output", "-o", "--profile")
+        projects = _values(args, "--project-id")
+        if projects and "--all" not in args and all(map(_other_project, projects)):
+            return False
         return _positional(args, options)[:1] == ["stop"]
     if name not in ("docker", "docker-compose"):
         return False
@@ -377,9 +399,8 @@ def check(command: str, background: bool = False, cwd: str = "") -> dict[str, st
             target = _expand("".join(argv[1:2]), variables)
             scratch[-1] = _moved(scratch[-1], "~" if target in ("", "-") else target)
         there = scratch[-1]  # where this command acts
-        for flag, value in zip(argv[1:], argv[2:]):  # noqa: B905, RUF007 (3.9)
-            if flag in ("-C", "--workdir"):
-                there = _moved(there, _expand(value, variables))
+        for value in _values(argv[1:], "-C", "--workdir"):
+            there = _moved(there, _expand(value, variables))
         throwaway = there and name not in ("docker", "docker-compose")
         if name == "git" and _force_push(argv[1:]):
             destructive = (
@@ -390,9 +411,9 @@ def check(command: str, background: bool = False, cwd: str = "") -> dict[str, st
         elif not throwaway and _stops_stack(name, argv[1:], piped):
             destructive = (
                 "The local Supabase stack is shared by every session and worktree."
-                " Leave it running. If it must restart, take the slot (`python3"
-                " scripts/flow.py slot take migration --task T###`) and ask the owner"
-                " to run `make down && make up`."
+                " Leave it running. If it must restart, ask the owner in the inbox"
+                " (`python3 scripts/flow.py ask`) to run `make down && make up`, and"
+                " hold the slot only while it restarts."
             )
 
     broken = {"destructive": destructive} if destructive else {}

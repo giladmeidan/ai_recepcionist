@@ -50,7 +50,7 @@ cleanup() {
   [ -n "$TMP" ] && rm -rf "$TMP"
 }
 trap cleanup EXIT
-trap 'printf "\nSTACK: fail - interrupted. Run make up again; if that fails, run make down and then make up.\n"; exit 130' INT TERM
+trap 'printf "\nSTACK: fail - interrupted. Run make up again; if that fails, the owner runs make down and then make up.\n"; exit 130' INT TERM
 
 usage() {
   echo "usage: sh scripts/stack.sh up|down|status" >&2
@@ -1127,7 +1127,7 @@ final_line() {
           else
             printf '  Run: make up (no restart needed)\n'
           fi ;;
-        *) printf '  Try again in a few seconds (a service may still be starting). If it stays unhealthy: make down && make up\n' ;;
+        *) printf '  Try again in a few seconds (a service may still be starting). If it stays unhealthy, the owner runs: make down && make up\n' ;;
       esac
     fi
     exit 1
@@ -1179,7 +1179,7 @@ cmd_up() {
         echo $? >"$TMP/stop.rc"
       } | cli_progress
       if [ "$(cat "$TMP/stop.rc" 2>/dev/null)" != 0 ] || [ -n "$(project_containers -a)" ]; then
-        fail "could not clear the half-running stack." "Run: make down, then make up. If that fails too, look at: docker ps -a"
+        fail "could not clear the half-running stack." "The owner runs: make down, then make up. If that fails too, look at: docker ps -a"
       fi
     fi
     check_ports
@@ -1189,7 +1189,7 @@ cmd_up() {
       echo $? >"$TMP/start.rc"
     } | cli_progress
     if [ "$(cat "$TMP/start.rc" 2>/dev/null)" != 0 ]; then
-      fail "supabase start did not finish." "Run: make down, then make up. (Output above, keys masked.)"
+      fail "supabase start did not finish." "The owner runs: make down, then make up. (Output above, keys masked.)"
     fi
   fi
 

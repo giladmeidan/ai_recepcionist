@@ -13,7 +13,7 @@ Land pull request $ARGUMENTS. The session that built the task lands it; the rule
    (`make contracts`). If both sides touched the web app, run its typecheck and unit tests. Push, and mark the pull request ready.
 4. **Wait for CI in the background** (`gh pr checks <N> --watch` with `run_in_background`, or the app's Auto-fix) and do something else: the next
    task's brief. A red leg: read the first real error. In tests this branch does not touch, one re-run of that leg
-   (`gh run rerun <run id> --failed` keeps the green ones); twice red is a bug to fix. A leg stuck in a setup step for over 6 minutes: `gh run cancel`, then the same.
+   (`gh run rerun <run id> --failed` keeps the green ones); twice red is a bug to fix. A leg stuck in a setup step for over 6 minutes: `gh run cancel`, wait until it has ended, then the same.
 5. **Ask the script**: `python3 scripts/flow.py land <N>`. It prints the kind (Green, Amber, Guarded, Red) and everything missing.
    - *Behind `main`*: back to step 3.
    - *Guarded, and nothing else missing*: stop here. The coordinator sees "coordinator reads #N" in `make flow`; it reads and merges it
