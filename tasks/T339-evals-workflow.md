@@ -113,8 +113,30 @@ build started, not criterion by criterion. Not covered: any wider use of the key
 
 ## Build log — written by `builder`
 
-What was built · decisions and deviations from the brief · commands run and their result lines · not
-done and open questions.
+Steps 1 to 3: `scripts/evals_guard.py` (`check`, `count`, `report`), `.github/workflows/evals.yml`, their tests, the runbook and docs.
+Not started by anything yet: no run, no probe (AC 7 to 10), nothing changed on GitHub, no paid call.
+
+**Seen failing first.** Guard tests against a do-nothing script: `59 failed, 11 passed`. Workflow tests with no `evals.yml`: `17 failed, 49 passed`.
+On a naive draft (key on the whole job, no `stop-commands`, case in the run name), the key, run-name and log tests failed for those reasons (`5 failed`).
+
+**Decisions and deviations.**
+- Added `count` (reads only, no ref check): AC 10's "count on a laptop" needs a way; `gh` fills `{owner}/{repo}` there.
+- `check` and `report` also refuse an unknown set, agent or budget: the notice is made only from checked inputs.
+- A list holding more than it counts is accepted (over-counts), one holding less refuses. A job's `steps` may be absent; `runner_id` may not.
+- The paid step joins stderr to stdout (`2>&1`): read as two streams, a line could fall outside `stop-commands`.
+- Cap 5.00 and the other limits are constants in the script, as the brief says: a setting would be changeable without a pull request.
+- Runbook uses `{owner}/{repo}`, so no account name is in it.
+
+**For the probes.** AC 10's throwaway branch must also drop the step "May this run still start?" (it refuses a ref that is not `main`).
+The second check must not count its own run: that GitHub lists a not-yet-started step as queued or pending is the brief's word; the first run's log shows it.
+
+**Commands.** `pytest test_evals_guard.py test_ci_workflow.py test_docs_only.py`: `152 passed`. With `test_flow.py`, `test_import_boundaries.py`: green.
+`ruff check .`: `All checks passed!`; `ruff format --check .`: `562 files already formatted`; `mypy` on the 3 files: `Success`; `prettier --check` on the yml and docs: pass;
+`flow.py check`: exit 0. Read only on GitHub: environment `evals` reads `can_admins_bypass` false, one policy `main` (branch), no secret; repository secrets 0.
+Not run: `make verify`, `make lint` and `make typecheck` whole, `actionlint` (not installed).
+
+**Limits to know.** A failed `--set all` or a set that broke off can report less than it spent (the runbook says book the budget); the count books the budget anyway.
+Not seen: the notice after a cancel (if `stop-commands` were still open it would be a log line, not an annotation).
 
 ---
 
