@@ -119,9 +119,10 @@ For the coordinator: the script must run at the start of each session. A Session
 
 - **Go** for building a task on a cloud machine: tools, Docker, the stack with its own empty database, single tests, commit, push. **No-go** for the whole gate there; CI stays the gate.
 - The five failures seen there (3 Python tests, 2 browser tests) all pass in CI. The three Python tests are T337: one of them showed that the tests' network guard sees nothing behind a proxy.
-- The review's major is fixed: the script's worst case was 408 s or endless, and is now 247 s (late Docker, stalled pulls) with stand-in commands. On the real machine: 35 s, then 1.2 s,
-  and 10 s after a restart that kept the disk and an old `docker.pid`.
+- The review's major is fixed: slow or stuck cases took 408 s or never ended; the slowest one measured is now 247 s with stand-in commands, and the bound is about 270 s by the reviewer's
+  reading. On the real machine: 35 s, then 1.2 s, and 10 s after a restart that kept the disk and an old `docker.pid`. The reviewer read the fixes: no new blocker or major.
 - Criterion 5: `make setup`, the browser check and the script's tests were run on the Mac; CI was green on the first commit, before the fixes.
-- Not proven: the tests of the script were not checked by breaking the script. The script as the environment's Setup script is untried; it would save about half a minute a session.
+- Not proven: the time limits on a real machine (none was reached there; the containers have another `timeout` program than Ubuntu's), and that the script's tests fail when it is
+  broken (not tried). The script as the environment's Setup script is untried; it would save about half a minute a session.
 - Added beyond the brief: one line in `CLAUDE.md` that tells a cloud session to run the script first.
 - `BEFORE_PILOT.md`: nothing added.
