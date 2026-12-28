@@ -1,0 +1,149 @@
+---
+id: T339
+title: The real-model evals run on GitHub, started by hand, with a hard budget
+group: process
+track: full
+tags: security
+depends: T338
+touches: .github/workflows/evals.yml, scripts/evals_guard.py, apps/api/tests/test_ci_workflow.py, apps/api/tests/test_evals_guard.py, docs/runbooks, docs/references/github-actions.md, docs/process/testing.md, .claude/skills/run-evals, CLAUDE.md
+status: building
+lane: coordinator
+branch: task/T339-evals-workflow
+pr:
+done:
+waits:
+spend:
+---
+# T339: The real-model evals on GitHub
+
+## Brief (written by `planner`)
+
+### Goal
+Row B3 of `docs/plan/dev-process-v3-plan.md`: the owner or a session starts `make eval` on GitHub by hand and reads verdict and cost there, with no laptop. The
+Anthropic key it needs lives in GitHub, and only code that is on `main` can get it.
+
+### In scope
+1. **`.github/workflows/evals.yml`**, only trigger `workflow_dispatch`. Inputs: `set` (the names of `--set`), `agent` (v1, v2), `case` (optional text), `budget` (quoted choices "0.25", "0.50",
+   "1.00"). No input or text for another model, a baseline, `--runs` or `--owner-approved-run`: Haiku only. `run-name` holds set, agent and budget, **not** the case (free text).
+   One constant concurrency group, `cancel-in-progress: false`. Top: `contents: read`, `cache-mode: read`; the two jobs each have `contents: read` and `actions: read` (the run list), nothing else.
+2. **Job `guard`** (no secret, no environment, 5 minutes): the checks of item 4. It gives the clear message; it is not the lock, because a branch can edit it away.
+3. **Job `evals`** (`needs: guard`, `environment: evals`, 120 minutes: the longest saved run of one set had 22 minutes of model time): the steps of a stack leg in `ci.yml` (reserved ports,
+   pinned tools, `make setup`, images read only, `make up`, Diagnostics), then **the seven-day check again**, then the one paid step, then the report. Its checkout names no `ref` and no `repository`.
+4. **`scripts/evals_guard.py`** (standard library, `gh api`). `check` refuses: a ref other than `refs/heads/main`; a case that is not wholly `[a-z0-9][a-z0-9-]{0,79}`; a case with set `all`;
+   agent v2 with a set other than `interview` or `conversation`; a run that would pass 5.00 USD in seven days. It never prints the refused text. `report` writes the notice of item 6.
+5. **The seven-day count.** The budget of every attempt whose paid step started in the last seven days, plus this run's, may be 5.00 at most. How to read it right:
+   - "Re-run failed jobs" runs `evals` without `guard`, so the check in `guard` alone would be skipped. That is why it runs twice.
+   - A run can be re-run for 30 days and keeps its `created_at`: list the runs of the last 38 days, all pages, and take each attempt (`jobs?filter=all`) by the start time of its own paid step.
+   - A **skipped** step also has a `started_at` (seen in run 52355755247): decide by `status` and `conclusion`. Queued, pending or skipped counts nothing; anything else counts.
+   - An `evals` job that ended on a runner and lists no paid step counts. A name with no readable budget counts 1.00. A failed or incomplete answer from GitHub refuses the run.
+6. **The public log.** The paid step prints `::stop-commands::<random>` first and the end token last, also when `make eval` fails, and keeps its exit code. The case reaches `make` through `env`.
+   Then one notice, made only from checked inputs, the commit and numbers: passed or failed, and the cost summed from `eval-results/*.json` (`real_usd` + `assumed_usd`, or `cost_usd`).
+   Cancelled, or no result file: it says the cost is unknown and to book the whole budget.
+7. **Tests** (below) and **docs**: a runbook `docs/runbooks/evals-on-github.md` with its line in the README there; the "no secrets" statements of `docs/references/github-actions.md` and the facts above;
+   `docs/process/testing.md` ("Never in CI by default"); the `run-evals` skill; one line in `CLAUDE.md`; the plan's status.
+8. **The runbook and the skill say plainly: this tests what is on `main`.** A branch's prompt change still needs `make eval` where a key is, before its merge. The runbook also says: how to start one
+   (site, `gh api`), read it (the job's annotations) and book it in `spend`; check the lock (AC 9); cancel or replace the key; that the count sees GitHub runs only, so read `make flow` first.
+
+### Out of scope
+- Running a branch's code with the key: it would give the key to code nobody merged. Schedules, pull request comments, baselines written on GitHub, other models, recording cassettes.
+- Uploading transcripts. The log shows findings, not whole conversations (to the owner or coordinator as a later wish, not built here). An ADR: deleting the key undoes this.
+
+### Steps
+1. Script and its tests. 2. Workflow and its tests. 3. Docs. Each ends green.
+4. The coordinator, before any probe: creates environment `evals` by API with custom branch policies, **one** policy `{"name":"main","type":"branch"}`, and `can_admins_bypass: false`; reads both back.
+   (`can_admins_bypass` is not in the REST page; the Terraform provider and go-github send it. If the read-back still says true, the owner unticks the box on the site.)
+   First, because a job that names a missing environment makes one with no rules.
+5. The coordinator runs the probes of AC 7, 8 and 10 **while no key exists anywhere on GitHub**. 6. Review, verify, merge. 7. "After the merge", in that order.
+
+### Acceptance criteria
+All of 1 to 11 are proven before the merge and need **no key**.
+
+1. `test_ci_workflow.py` passes and holds for `evals.yml`: actions pinned by SHA, `ubuntu-24.04`, `persist-credentials: false`, no `continue-on-error`, no `${{` inside a `run:`, ports reserved before the tools,
+   cache only restored, the permissions of item 1 and no other, and a checkout with no `ref` or `repository`.
+2. The same file holds, over **every** file in `.github/workflows` (a new file with no entry fails): the exact triggers of each; `evals.yml` alone names an environment or uses the `secrets` context (in
+   any form, `inherit` included), once, in the `env` of the paid step. Shown to fail on a copy with the secret at job level, and on a copy of `ci.yml` that uses it.
+3. The `set` choices equal the script's `--set` choices, the budgets are at most 1.00, and the workflow holds no `--model`, `--write-baseline`, `--owner-approved-run`, `--runs` or `--export`.
+4. `check` refuses, exit code not 0 and a plain reason: `refs/heads/x`, `refs/tags/main`, `refs/pull/1/merge`, an empty ref; the cases `a b`, `x;id`, `$(id)`, `-x`, `a` + newline + `::error::x`; `all` with a
+   case; v2 with `whatsapp`. An empty case and every case id in `packages/eval-datasets` pass.
+5. The count, on recorded answers with a fixed clock: 4.75 + 0.25 passes, 4.75 + 0.50 does not; a skipped paid step counts 0, a cancelled or failed one its budget; a re-run counts again, also when the
+   run is 20 days old; 8 days ago counts 0; an unreadable name counts 1.00; a second page is read; a `gh` error, bad JSON or a missing page refuses.
+6. The paid step's script, taken from the workflow and run with a fake `make` that prints `::error::x` and fails: that line is between the stop and the end token, and the exit code is the failure's. The report,
+   on one file of each shape, on none and on a broken one: one notice, the right sum or "unknown", and no text from the file.
+7. **The environment alone refuses a branch.** A throwaway branch whose `evals.yml` has a `push` trigger and no `guard`: the `evals` job ends with GitHub's own refusal naming the branch, no runner and no step.
+8. **The guard refuses a branch.** After that push GitHub knows the workflow (as T005 saw with `ci.yml`), so a dispatch with `ref=task/T339-evals-workflow` is accepted; `guard` fails and says why; `evals` is skipped.
+   If GitHub answers 404 instead, a throwaway branch with a `push` trigger that keeps `guard` shows the same.
+9. Read back by API: one policy, `main`, type `branch`; `can_admins_bypass` false; no secret in the environment, none at repository level, and `main` still protected with `enforce_admins`.
+10. **The steps work on a runner.** A second throwaway branch, with neither `guard` nor `environment`, budget "0.25" in its run name, plays `--set whatsapp --case wa-voice-note-no-model-call` (no model call):
+    green, one notice with cost 0. The count on a laptop (`gh` login) then includes this run and not those of 7 and 8. Both branches are deleted after.
+11. The docs of items 7 and 8 are there, `python3 scripts/flow.py check` and CI are green.
+
+### After the merge (not criteria: they cannot exist before it; the coordinator writes the results in Outcome)
+- **No key yet:** the free case of AC 10 from `main` is green. A paid case (`known-fixed-price`, 0.25) stops with "ANTHROPIC_API_KEY is not set" and no call. "Re-run failed jobs" on it runs the second check.
+- **The owner pastes the key** in Settings, Environments, `evals`, "Environment secrets". Then by API: the environment lists `ANTHROPIC_API_KEY` and the **repository level still lists none**. A key pasted
+  there works just as well and any branch could read it: delete it, and replace it in the Anthropic Console.
+- **Needs the key:** `known-fixed-price` at 0.25 passes, its notice has a cost above 0, the log holds no `sk-ant`. Booked in `spend`. Until this line is written, the task's report says "not proven yet".
+
+### Files likely touched
+The `touches` line above, and `docs/plan/dev-process-v3-plan.md`. Not `ci.yml`, `ci-images.yml`, `run_evals.py` or the `Makefile`.
+
+### Tests
+Unit only: `test_ci_workflow.py` extended and `test_evals_guard.py` new (AC 1 to 6; a fake `gh`, no network). The probes are the integration test. No paid call before the last line of "After the merge".
+
+### Review panel
+- `reviewer`: always; the coordinator's own Guarded work is read by a fresh one. `security-reviewer`: a real secret, tag `security`. `qa-reviewer`: tag `security`; tests that guard CI. Then `verifier`.
+
+### Risks, invariants and what to read first
+- **Ways to the key, and what holds.** Edited workflow on a branch, `push`, `pull_request`, `deployment`, `release`: the ref is not `main`, the environment refuses. A tag `main`: the policy is for branches. `pull_request_target`,
+  `workflow_run`, `schedule`: the ref **is** `main` but the file is `main`'s, so the exact trigger list (AC 2) holds. A re-run keeps its old commit and ref. Do not push a tag named `main` to try it: git prefers it over the branch.
+- **What does not hold.** Whoever has the owner's GitHub login can change the environment or delete runs (and with them the count); agents use that login. Merged code and its locked dependencies run on the
+  machine that has the key; keeping it out of the install step's `env` lowers that risk, it does not end it. The last limit on money is the one in the Anthropic Console.
+- A third start while one waits cancels the waiting one (GitHub's default); a run the harness itself refuses counts its budget, because the step had started. Both are safe; the runbook says so.
+- Invariants: model output is data (item 6); no real secrets without the owner's yes; evidence, not claims.
+- Read: `ci.yml`, `ci-images.yml`, `scripts/run_evals.py` (docstring, `refusal`, `main`), `docs/references/github-actions.md`, `docs/process/standing-answers.md`, `docs/runbooks/cloud-sessions.md`; GitHub docs: [environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments), [re-runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs), [workflow commands](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands).
+
+### Questions for the owner
+None that stops the build. When making the key: put it in a workspace of its own in the Anthropic Console with a small monthly limit? Recommended; the owner's choice, asked with "where to paste it".
+
+### Owner approval
+Needed (`security`, a real secret). Given on 2026-12-28 for the key: "Approve the key / I build the workflow, then tell you where to paste the key", shown with: hand-started from `main` only, no pull
+request, at most 1.00 a run inside 5 a week and 10 a month. So the goal, the scope and the limits were shown before the build; the protections were told to the owner in chat when the
+build started, not criterion by criterion. Not covered: any wider use of the key.
+
+---
+
+## Build log — written by `builder`
+
+What was built · decisions and deviations from the brief · commands run and their result lines · not
+done and open questions.
+
+---
+
+## Review — one round
+
+One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
+fixed`, `before pilot` or `dropped`).
+
+<!-- `flow.py land` reads rows under Severity and Status (blocker, major, minor, nit, note) or the line `No findings.`; a blocker or major closes
+only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `AC 3: ...` for every criterion, nothing "not run" or "unverified". -->
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier` (full track only)
+
+Per acceptance criterion: the command or steps, and the output lines that prove it.
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request:
+- Added to `BEFORE_PILOT.md`:
+- Docs, rules or skills changed because of what we learned:
