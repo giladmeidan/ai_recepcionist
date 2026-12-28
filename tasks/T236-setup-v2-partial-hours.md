@@ -8,7 +8,7 @@ depends: T235
 touches: `apps/api` (onboarding, proposals/owner.py), `packages/eval-datasets`, `scripts`, `tests`, docs
 status: done
 lane:
-branch: claude/nifty-noether-4kx62c
+branch: task/T236-setup-v2-partial-hours
 pr: 187
 done: 2026-12-28
 waits:
