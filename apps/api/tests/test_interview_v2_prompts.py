@@ -162,6 +162,9 @@ def test_the_extract_rules_say_a_like_day_reference_holds_no_time() -> None:
     assert '"like_days": THIS message says' in rules
     assert "An item holds no time" in rules
     assert "name BOTH days" in rules
+    # E4: only the copy is left out; a time said for the copied day is still a fact
+    assert 'write no hours fact that copies them to "day"' in rules
+    assert 'A time this message states for "like" is still its own hours fact' in rules
 
 
 def test_every_text_we_did_not_write_is_escaped_in_both_requests() -> None:
@@ -357,8 +360,8 @@ def test_a_full_window_and_full_blocks_keep_both_reservations_within_the_designs
     extract_one = extract(window=context.extract_window(full, CATALOG))
     reply_one = reply(window=big, open_items="ת" * 1500, recorded="ר" * 1500)
     # T236: extract-v9's `like_days` list (schema and rule) makes the extraction
-    # 0.0180 (was 0.01778): the two calls are about 0.030 (runbook)
-    assert request_reservation_usd(MODEL, extract_one) <= Decimal("0.0180")
+    # 0.018007 (was 0.01778): the two calls are about 0.030 (runbook)
+    assert request_reservation_usd(MODEL, extract_one) <= Decimal("0.01801")
     # T234: the reply rules grew by the set-aside words and by the first evals' fixes
     # (0.011253 at Haiku's prices with reply-v3, was 0.0111); the turn's two calls are
     # 0.01778 + 0.01125 = 0.02903, still "about 0.029" (runbook), and the 50 KB Brain's

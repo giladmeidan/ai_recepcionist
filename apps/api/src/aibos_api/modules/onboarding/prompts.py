@@ -862,9 +862,10 @@ fact.
 ("שישי בדיוק כמו חמישי"). One item for each day that takes them: "day" is that day, \
 "like" the day it copies, both named as in rule 6; "quote" is the owner's words that \
 name BOTH days, copied exactly from <owner_message>; "hedged" as rule 5 says. An item \
-holds no time: code reads the copied day itself, so give no hours fact that repeats \
-that day's times. No item for a question, or when the other day is not named in this \
-message ("כמו אתמול"). Otherwise the list is empty.
+holds no time: code copies the hours itself, so write no hours fact that copies them \
+to "day". A time this message states for "like" is still its own hours fact. No item \
+for a question, or when the other day is not named in this message ("כמו אתמול"). \
+Otherwise the list is empty.
 10. "set_aside": a WHOLE topic that the owner, in THIS message, declines to give or \
 puts off. One item for each. "requirement" is one id of the list below, never another. \
 "quote" is the owner's words that name the topic and decline or postpone it, copied \
