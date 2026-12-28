@@ -148,6 +148,7 @@ DOCS_ONLY = "steps.changes.outputs.docs_only == 'true'"
 GATE_STEP_IF: dict[str, str | None] = {
     "Check out (full history, for the gitleaks scan)": None,
     "Docs-only change?": None,
+    "Reserve the stack's ports": f"{FULL_RUN} && matrix.stack",
     "Set up Node (version from .nvmrc)": FULL_RUN,
     "Install pnpm (version from package.json packageManager)": FULL_RUN,
     "Set up uv": FULL_RUN,
@@ -227,8 +228,41 @@ def test_a_full_run_installs_gitleaks_and_runs_the_stages_in_every_leg() -> None
         assert "make secrets (docs-only pull requests)" not in ran
         assert "make setup" in ran and "make (the leg's targets)" in ran
         assert ("make up" in ran) is leg["stack"]
+        assert ("Reserve the stack's ports" in ran) is leg["stack"]
         assert ("Load the Supabase images" in ran) is leg["stack"]
         assert ("Install Playwright's Linux libraries" in ran) is leg["browser"]
+
+
+@pytest.mark.parametrize("path", [WORKFLOW, IMAGES_WORKFLOW], ids=lambda p: p.name)
+def test_the_stacks_ports_are_reserved_before_anything_can_take_them(
+    path: Path,
+) -> None:
+    """T335: Linux gives outgoing connections any port from 32768 to 60999, and one that
+    has a port of the stack makes `make up` fail with "address already in use"."""
+    job = next(j for j in workflow(path)["jobs"].values() if len(j["steps"]) > 5)
+    steps = {step["name"]: step for step in job["steps"]}
+    names = list(steps)
+    reserve = steps["Reserve the stack's ports"]
+    assert names.index(reserve["name"]) < names.index(
+        "Set up Node (version from .nvmrc)"
+    )
+    if path == IMAGES_WORKFLOW:  # GATE_STEP_IF holds the condition in ci.yml
+        assert "if" not in reserve
+    # Exact, so that a line commented out or another setting is seen.
+    read, write, _ = reserve["run"].strip().split("\n")
+    assert read == "reserved=$(cat /proc/sys/net/ipv4/ip_local_reserved_ports)"
+    setting = (
+        r'sudo sysctl -w "net\.ipv4\.ip_local_reserved_ports='
+        r'\$\{reserved:\+\$reserved,\}(\d+)-(\d+)"'
+    )
+    found = re.fullmatch(setting, write)
+    assert found, write
+    first, last = found.groups()
+    config = (REPO_ROOT / "supabase" / "config.jsonc").read_text(encoding="utf-8")
+    ports = {int(p) for p in re.findall(r'(?m)^\s*"(?:\w+_)?port": (\d+)', config)}
+    given_out = {port for port in ports if 32768 <= port <= 60999}
+    assert {54321, 54322, 54324} <= given_out
+    assert given_out <= set(range(int(first), int(last) + 1))
 
 
 def test_the_leg_step_runs_the_targets_of_the_matrix_through_env() -> None:

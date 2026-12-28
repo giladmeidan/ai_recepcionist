@@ -199,6 +199,12 @@ How it is used:
 - On the Linux runner Docker publishes the stack's ports on `0.0.0.0`, so `make up` prints a
   `WARN exposed` line (seen in run 46137161058). The VM is ephemeral and holds only the fixed
   local demo keys; whether it accepts inbound connections is not verified (see below).
+- **The stack's ports are reserved before anything else runs** (T335). Linux gives an outgoing connection any free port
+  from 32768 to 60999, and the stack listens on 54320 to 54329. A connection that holds one makes `make up` fail with
+  "failed to bind host port ... address already in use": the likely cause of two red legs on 2026-12-28 (54322, 54324; what
+  held them was not recorded).
+  [`ip_local_reserved_ports`](https://docs.kernel.org/networking/ip-sysctl.html) keeps them out of that choice; listening on
+  them still works. It frees nothing that is already held; the Diagnostics step prints who holds one.
 - A job refused before start (billing) fails in about 2 s with no steps. `gh run view <id>
   --log-failed` then says "log not found"; the reason is in the run's annotations.
 - `gh run view --log` needs the run to be finished.
