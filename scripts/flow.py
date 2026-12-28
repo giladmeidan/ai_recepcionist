@@ -1,0 +1,601 @@
+"""The state of the work, read from plain files (T332, dev process v3).
+
+check                              every status block and inbox file, exit 1 if wrong
+board [--stdout]                   tasks/BOARD.generated.md from BOARD.md and the blocks
+flow                               one line per lane, then the slot, spend and inbox
+inbox [--all]                      what waits for the owner, what stops work first
+ask <T###|G> --kind --question --recommend --stops
+answer <id> --answer "..."         the owner's words
+default <id>                       a choice goes ahead on the recommendation
+wait <id> | wait slot              returns when there is something to do
+slot take|release|show migration [--task T###]
+land <pr> [--coordinator-read SHA] reads only, never merges
+quiet --cwd P | brief --cwd P      for the hooks; they never fail
+
+Standard library only and Python 3.9, because the hooks run it with macOS's
+/usr/bin/python3. GitHub is read with `gh api` (REST): cloud machines block the
+GraphQL that `gh pr` uses.
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any
+
+from flow_files import (
+    GITHUB_ACTIONS_APP,
+    INBOX_KEYS,
+    KINDS,
+    QUESTION_ID,
+    REPO_API,
+    STAMP,
+    FlowError,
+    Question,
+    Worktree,
+    block_of,
+    blocks,
+    check_tree,
+    common_dir,
+    front_matter,
+    gh,
+    git,
+    main_refs,
+    now,
+    one_line,
+    open_first,
+    parse_stamp,
+    question_copies,
+    questions,
+    read,
+    ref_files,
+    render_board,
+    repo_root,
+    settled,
+    spend_entries,
+    task_files,
+    task_of,
+    worktrees,
+    write_file,
+)
+from flow_land import land
+
+
+def setting(name: str, default: float, low: float, high: float) -> float:
+    """A limit the environment may change inside [low, high]; else the default."""
+    raw = os.environ.get(name, "")
+    if not raw:
+        return default
+    try:
+        if low <= float(raw) <= high:
+            return float(raw)
+    except ValueError:
+        pass
+    print(
+        f"flow: {name}={raw!r} is not between {low} and {high}; using {default}",
+        file=sys.stderr,
+    )
+    return default
+
+
+CHOICE_WAIT_HOURS = setting("FLOW_CHOICE_WAIT_HOURS", 2, 0.25, 72)
+QUIET_MINUTES = setting("FLOW_QUIET_MINUTES", 60, 5, 1440)
+WEEKLY_BUDGET_USD = setting("FLOW_WEEKLY_BUDGET_USD", 5, 0, 50)
+MONTHLY_BUDGET_USD = setting("FLOW_MONTHLY_BUDGET_USD", 10, 0, 100)
+POLL_SECONDS = setting("FLOW_POLL_SECONDS", 30, 0.05, 600)
+IN_FLIGHT = ("planned", "building", "review", "verifying")
+SLOTS = ("migration",)
+
+
+def age(seconds: float) -> str:
+    minutes = max(0, int(seconds // 60))
+    if minutes < 60:
+        return f"{minutes}m"
+    return f"{minutes // 60}h" if minutes < 2880 else f"{minutes // 1440}d"
+
+
+def inbox_lines(root: Path, everything: bool) -> list[str]:
+    lines = []
+    for q in sorted(questions(root), key=open_first):
+        if q.status != "open" and not everything:
+            continue
+        head = f"{q.id}  {q.kind}"
+        asked = parse_stamp(q.meta.get("asked", ""))
+        if asked:
+            head += f"  asked {age((now() - asked).total_seconds())} ago"
+        head += f"  stops: {q.meta.get('stops', '')}"
+        if q.status != "open":
+            head += f"  [{q.status}: {q.meta.get('answer', '')}]"
+        elif q.kind == "choice":
+            head += f"  goes ahead at {q.meta.get('go_after', '')}"
+        where = q.tree.path / "tasks" / "inbox" / q.name if q.tree else "on main"
+        lines += [head, f"    {q.text}"]
+        lines += [f"    Recommendation: {q.recommendation}", f"    {where}"]
+    return lines or ["inbox: nothing waits for you"]
+
+
+def ask(
+    root: Path, task: str, kind: str, question: str, recommend: str, stops: str
+) -> Path:
+    if not re.fullmatch(r"T\d{3,}|G", task):
+        raise FlowError("the task is T### or G")
+    question, recommend = one_line(question), one_line(recommend)
+    if not question or not recommend:
+        raise FlowError("--question and --recommend must say something")
+    used = [
+        int(match.group(2))
+        for match in map(QUESTION_ID.fullmatch, question_copies(root))
+        if match and match.group(1) == task
+    ]
+    number = max(used, default=0) + 1
+    taken = common_dir(root) / "flow" / "ids"
+    taken.mkdir(parents=True, exist_ok=True)
+    while True:  # two sessions asking at once get two numbers
+        try:
+            (taken / f"{task}-{number}").touch(exist_ok=False)
+            break
+        except FileExistsError:
+            number += 1
+    asked = now().replace(second=0, microsecond=0)
+    later = asked + timedelta(hours=CHOICE_WAIT_HOURS)
+    meta = {
+        "id": f"{task}-{number}",
+        "kind": kind,
+        "asked": asked.strftime(STAMP),
+        "stops": one_line(stops) or "nothing",
+        "go_after": later.strftime(STAMP) if kind == "choice" else "",
+        "status": "open",
+    }
+    slug = "-".join(re.findall(r"[a-z0-9]+", question.lower())[:5]) or "question"
+    path = root / "tasks" / "inbox" / f"{meta['id']}-{slug[:40]}.md"
+    body = f"{question}\n\n**Recommendation:** {recommend}\n"
+    write_file(path, front_matter(meta, INBOX_KEYS) + body)
+    return path
+
+
+def writable_copy(root: Path, qid: str) -> Question:
+    """The open question's live file: on the owning task's branch if a tree has it."""
+    copies = question_copies(root).get(qid)
+    if not copies:
+        raise FlowError(f"no question {qid}")
+    current = settled(copies)
+    if current.status != "open":
+        raise FlowError(f"{qid} is not open: it is {current.status}")
+    local = [(c.tree, c) for c in copies if c.tree is not None]
+    if not local:
+        raise FlowError(f"{qid} is only on main: bring main into a checkout first")
+    return max(
+        local,
+        key=lambda pair: (
+            task_of(pair[0].branch) == current.task,
+            pair[0].path.resolve() == root.resolve(),
+        ),
+    )[1]
+
+
+def settle(question: Question, status: str, answer: str) -> Path:
+    assert question.tree is not None
+    path = question.tree.path / "tasks" / "inbox" / question.name
+    meta = question.meta | {
+        "status": status,
+        "answered": now().strftime(STAMP),
+        "answer": one_line(answer),
+    }
+    write_file(path, front_matter(meta, INBOX_KEYS) + question.body)
+    return path
+
+
+def answer(root: Path, qid: str, words: str) -> Path:
+    if not words.strip():
+        raise FlowError("--answer is empty")
+    return settle(writable_copy(root, qid), "answered", words)
+
+
+def default(root: Path, qid: str) -> Path:
+    question = writable_copy(root, qid)
+    if question.kind != "choice":
+        raise FlowError(f"{qid} is a {question.kind}: only a choice may be defaulted")
+    go_after = parse_stamp(question.meta.get("go_after", ""))
+    if go_after is None or now() < go_after:
+        said = question.meta.get("go_after")
+        raise FlowError(f"{qid} goes ahead at {said}, not before")
+    return settle(question, "defaulted", question.recommendation)
+
+
+def slot_file(root: Path, name: str) -> Path:
+    return common_dir(root) / "flow" / f"slot-{name}.json"
+
+
+def holder(root: Path, name: str) -> dict[str, str] | None:
+    try:
+        found: dict[str, str] = json.loads(read(slot_file(root, name)))
+    except FileNotFoundError:
+        return None
+    except ValueError:
+        found = {}
+    return {"task": "unknown", "since": "?", "tree": "?"} | found
+
+
+def held(root: Path, name: str) -> str:
+    who = holder(root, name)
+    if who is None:
+        return "free"
+    return f"held by {who['task']} since {who['since']} ({who['tree']})"
+
+
+def take_slot(root: Path, name: str, task: str) -> None:
+    path = slot_file(root, name)
+    since = now().strftime(STAMP)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=".slot-")
+    with os.fdopen(handle, "w", encoding="utf-8") as stream:
+        json.dump({"task": task, "since": since, "tree": str(root)}, stream)
+    try:
+        os.link(temporary, path)  # atomic, and fails when the slot is held
+    except FileExistsError:
+        raise FlowError(f"the {name} slot is {held(root, name)}") from None
+    finally:
+        os.unlink(temporary)
+
+
+def release_slot(root: Path, name: str, task: str) -> None:
+    who = holder(root, name)
+    if who is None:
+        return
+    if who["task"] != task:
+        raise FlowError(f"the {name} slot is {held(root, name)}, not yours to release")
+    slot_file(root, name).unlink()
+
+
+def wait_for(root: Path, target: str) -> str:
+    seen = False
+    while True:
+        pause = POLL_SECONDS
+        if target == "slot":
+            if holder(root, "migration") is None:
+                return "the migration slot is free"
+        else:
+            copies = question_copies(root).get(target)
+            if not copies and not seen:
+                raise FlowError(f"no question {target}")
+            if copies:
+                seen = True
+                question = settled(copies)
+                if question.status != "open":
+                    said = question.meta.get("answer", "")
+                    return f"{target} {question.status}: {said}"
+                go_after = parse_stamp(question.meta.get("go_after", ""))
+                if question.kind == "choice" and go_after:
+                    left = (go_after - now()).total_seconds()
+                    if left <= 0:
+                        return (
+                            f"{target}: no answer by {question.meta['go_after']}; go "
+                            f"ahead on the recommendation: {question.recommendation} "
+                            f"(record it: flow.py default {target})"
+                        )
+                    pause = min(pause, left)
+        time.sleep(pause)
+
+
+@dataclass(frozen=True)
+class Lane:
+    task: str
+    meta: dict[str, str]
+    pull: dict[str, Any] | None
+    tree: Worktree | None
+
+
+def main_blocks(root: Path) -> dict[str, dict[str, str]]:
+    for ref in main_refs(root):
+        found = blocks(ref_files(root, ref, "tasks"))
+        if found:
+            return found
+    return {}
+
+
+def lanes(root: Path, pulls: list[dict[str, Any]]) -> tuple[list[Lane], list[str]]:
+    """Task branches with a worktree, then open pull requests with none; and the
+    names of worktrees whose task is already merged."""
+    on_main, here = main_blocks(root), blocks(task_files(root))
+    open_pulls = {pull["head"]["ref"]: pull for pull in pulls}
+    found: list[Lane] = []
+    finished: list[str] = []
+    for tree in worktrees(root):
+        task = task_of(tree.branch)
+        if task is None:
+            continue
+        own = block_of(tree.path, task)
+        merged = on_main.get(task, {})
+        pull = open_pulls.pop(tree.branch, None)
+        meta = own or merged or here.get(task, {})
+        # An old worktree has no block; a new one may hold follow-up work.
+        over = meta.get("status") == "done" and (
+            own is None or merged.get("status") == "done"
+        )
+        if over and pull is None:
+            finished.append(f"{task} ({tree.path.name})")
+        else:
+            found.append(Lane(task, meta, pull, tree))
+    for branch, pull in open_pulls.items():
+        task = task_of(branch) or f"#{pull['number']}"
+        found.append(Lane(task, here.get(task) or on_main.get(task, {}), pull, None))
+    return sorted(found, key=lambda lane: lane.task), finished
+
+
+def last_activity(tree: Path) -> float:
+    """The newest of: HEAD's last move, its commit, and any uncommitted file."""
+    times = [0.0]
+    for args in (
+        ("log", "-1", "--format=%ct"),
+        ("reflog", "-1", "--date=unix", "--format=%gd"),
+    ):
+        try:
+            number = re.search(r"\d{6,}", git(tree, *args))
+        except FlowError:
+            continue
+        if number:
+            times.append(float(number.group()))
+    changed = git(
+        tree, "--no-optional-locks", "status", "--porcelain", "-z", "-uall"
+    ).split("\0")
+    for entry in changed:
+        try:
+            times.append((tree / entry[3:]).stat().st_mtime if entry[3:] else 0.0)
+        except OSError:
+            continue
+    return max(times)
+
+
+def ci_state(root: Path, sha: str) -> str:
+    answered = gh(root, f"{REPO_API}/commits/{sha}/check-runs?per_page=100")
+    runs = [r for r in answered["check_runs"] if r["app"]["id"] == GITHUB_ACTIONS_APP]
+    bad = ("failure", "cancelled", "timed_out", "action_required", "startup_failure")
+    if any(r["conclusion"] in bad for r in runs):
+        return "red"
+    if any(r["name"] == "verify" and r["conclusion"] == "success" for r in runs):
+        return "green"
+    return "running" if any(r["status"] != "completed" for r in runs) else "none"
+
+
+def spent(root: Path) -> list[tuple[date, float]]:
+    """Every `spend:` entry once, whichever checkouts hold the task file."""
+    sources = [task_files(tree.path) for tree in worktrees(root)]
+    sources += [ref_files(root, ref, "tasks") for ref in main_refs(root)]
+    per_task: dict[str, Counter[tuple[date, float]]] = {}
+    for files in sources:
+        for task, meta in blocks(files).items():
+            entries = Counter(spend_entries(meta.get("spend", "")) or [])
+            per_task[task] = per_task.get(task, Counter()) | entries
+    return [entry for found in per_task.values() for entry in found.elements()]
+
+
+def spend_line(entries: Iterable[tuple[date, float]]) -> str:
+    today = now().date()
+    week = month = 0.0
+    for day, usd in entries:
+        week += usd if day > today - timedelta(days=7) else 0.0
+        month += usd if (day.year, day.month) == (today.year, today.month) else 0.0
+    over = week > WEEKLY_BUDGET_USD or month > MONTHLY_BUDGET_USD
+    return (
+        f"Haiku spend: last 7 days {week:.2f} of {WEEKLY_BUDGET_USD:.2f} USD, this "
+        f"month {month:.2f} of {MONTHLY_BUDGET_USD:.2f} USD (as the task files "
+        f"record it){'  OVER BUDGET' if over else ''}"
+    )
+
+
+def flow_lines(root: Path) -> list[str]:
+    trouble = ""
+    try:
+        pulls = gh(root, f"{REPO_API}/pulls?state=open&per_page=100")
+    except FlowError as error:
+        pulls, trouble = [], str(error)
+    found, finished = lanes(root, pulls)
+    asking = [q for q in questions(root) if q.status == "open"]
+    lines = []
+    for lane in found:
+        status = lane.meta.get("status", "?")
+        times = [last_activity(lane.tree.path)] if lane.tree else []
+        pr, ci = "no PR" if not trouble else "PR ?", "-"
+        if lane.pull:
+            pr = f"#{lane.pull['number']}" + (" draft" if lane.pull["draft"] else "")
+            updated = parse_stamp(lane.pull["updated_at"][:16] + "Z")
+            times += [updated.timestamp()] if updated else []
+            try:
+                ci = ci_state(root, lane.pull["head"]["sha"]) if not trouble else "?"
+            except FlowError as error:
+                ci, trouble = "?", str(error)
+        idle = time.time() - max(times, default=time.time())
+        marks = ["READY"] if ci == "green" else []
+        if status not in ("done", "dropped") and idle >= QUIET_MINUTES * 60:
+            marks.append("QUIET")
+        waits = [one_line(lane.meta.get("waits", ""), 90)]
+        waits += [f"{q.id} ({q.kind})" for q in asking if q.task == lane.task]
+        where = lane.tree.path.name if lane.tree else "no worktree"
+        lines.append(
+            f"{lane.task:<6} {status:<9} {pr:<10} ci {ci:<7} {age(idle):>4}  "
+            f"{' '.join(marks):<11} waits: {', '.join(filter(None, waits)) or '-'}"
+            f"  [{where}]"
+        )
+    lines = lines or ["no lanes: no worktree on a task branch, no open pull request"]
+    if trouble:
+        lines.append(f"pull requests and CI unknown: {trouble}")
+    if finished:
+        lines.append(f"merged, worktree still there: {', '.join(finished)}")
+    counts = Counter(q.kind for q in asking)
+    lines.append(f"migration slot: {held(root, 'migration')}")
+    lines.append(spend_line(spent(root)))
+    lines.append(
+        "inbox, open: "
+        + ", ".join(f"{counts[kind]} {kind}" for kind in KINDS)
+        + " (make inbox)"
+    )
+    return lines
+
+
+def quiet(cwd: Path) -> dict[str, Any]:
+    """May this session stop? No only for unfinished work with nothing asked."""
+    root = repo_root(cwd)
+    task = task_of(git(root, "rev-parse", "--abbrev-ref", "HEAD").strip())
+    meta = block_of(root, task) if task else None
+    status = (meta or {}).get("status", "")
+    if status not in IN_FLIGHT:
+        return {"ok": True}
+    if any(q.status == "open" and q.task == task for q in questions(root)):
+        return {"ok": True}
+    return {
+        "ok": False,
+        "task": task,
+        "status": status,
+        "reason": f"{task} is {status} and nothing says why it stopped. Finish it, "
+        f"or put the question in the inbox: python3 scripts/flow.py ask {task} "
+        "--kind ... --question ... --recommend ... --stops ...",
+    }
+
+
+def brief(cwd: Path) -> list[str]:
+    """What a new session needs first. No GitHub call: it must be quick."""
+    root = repo_root(cwd)
+    branch = git(root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    task = task_of(branch)
+    asking = sorted((q for q in questions(root) if q.status == "open"), key=open_first)
+    lines = ["Where the work stands (python3 scripts/flow.py flow | inbox):"]
+    meta = block_of(root, task) if task else None
+    if meta:
+        lines.append(
+            f"This checkout: {task} {meta.get('status')} on {branch}: "
+            f"{meta.get('title', '')}"
+        )
+        if meta.get("waits"):
+            lines.append(f"  waits: {meta['waits']}")
+    else:
+        lines.append(f"This checkout: branch {branch}, no task block")
+    mine = [q for q in asking if q.task == task]
+    lines += [f"  asked {q.id} ({q.kind}): {q.text}" for q in mine[:5]]
+    decisions = [q for q in asking if q.kind == "decision" and q.task != task]
+    if decisions:
+        lines.append(f"Open decisions for the owner ({len(decisions)}):")
+        lines += [f"  {q.id}: {q.text}" for q in decisions[:8]]
+    counts = Counter(q.kind for q in asking)
+    lines.append(
+        "Inbox, open: " + ", ".join(f"{counts[kind]} {kind}" for kind in KINDS)
+    )
+    lines.append(f"Migration slot: {held(root, 'migration')}")
+    others = [lane for lane in lanes(root, [])[0] if lane.task != task]
+    if others:
+        lines.append(f"Other lanes ({len(others)}):")
+    for lane in others[:12]:
+        lines.append(
+            f"  {lane.task} {lane.meta.get('status', '?')}: "
+            f"{lane.meta.get('waits') or lane.meta.get('title', '')}"
+        )
+    return [line[:160] for line in lines[:40]]
+
+
+def parser() -> argparse.ArgumentParser:
+    top = argparse.ArgumentParser(prog="flow.py", description=__doc__)
+    top.formatter_class = argparse.RawDescriptionHelpFormatter
+    commands = top.add_subparsers(dest="command", required=True)
+    for name in ("check", "flow"):
+        commands.add_parser(name)
+    commands.add_parser("board").add_argument("--stdout", action="store_true")
+    commands.add_parser("inbox").add_argument("--all", action="store_true")
+    asking = commands.add_parser("ask")
+    asking.add_argument("task")
+    asking.add_argument("--kind", required=True, choices=KINDS)
+    for flag in ("--question", "--recommend", "--stops"):
+        asking.add_argument(flag, required=True)
+    answering = commands.add_parser("answer")
+    answering.add_argument("id")
+    answering.add_argument("--answer", required=True)
+    commands.add_parser("default").add_argument("id")
+    commands.add_parser("wait").add_argument("target", help="a question id, or slot")
+    slot = commands.add_parser("slot")
+    slot.add_argument("action", choices=("take", "release", "show"))
+    slot.add_argument("name", choices=SLOTS)
+    slot.add_argument("--task")
+    landing = commands.add_parser("land")
+    landing.add_argument("pr", type=int)
+    landing.add_argument("--coordinator-read", default="", metavar="HEAD_SHA")
+    for name in ("quiet", "brief"):
+        commands.add_parser(name).add_argument("--cwd", default=".")
+    return top
+
+
+def hook(command: str, cwd: Path) -> int:
+    """`quiet` and `brief` fail open: our bug must never stop a session."""
+    try:
+        said = json.dumps(quiet(cwd)) if command == "quiet" else "\n".join(brief(cwd))
+    except Exception as error:  # noqa: BLE001 - fail open, whatever it was
+        print(f"flow {command} failed: {error}", file=sys.stderr)
+        said = '{"ok": true}' if command == "quiet" else ""
+    print(said)
+    return 0
+
+
+def dispatch(args: argparse.Namespace) -> int:
+    if args.command in ("quiet", "brief"):
+        return hook(args.command, Path(args.cwd))
+    root = repo_root(Path.cwd())
+    if args.command == "check":
+        problems = check_tree(root)
+        print("".join(f"{problem}\n" for problem in problems), end="")
+        return 1 if problems else 0
+    if args.command == "board":
+        if args.stdout:
+            print(render_board(root), end="")
+        else:
+            path = root / "tasks" / "BOARD.generated.md"
+            write_file(path, render_board(root))
+            print(path)
+    elif args.command == "flow":
+        print("\n".join(flow_lines(root)))
+    elif args.command == "inbox":
+        print("\n".join(inbox_lines(root, args.all)))
+    elif args.command == "ask":
+        said = (args.task, args.kind, args.question, args.recommend, args.stops)
+        print(ask(root, *said))
+    elif args.command == "answer":
+        print(answer(root, args.id, args.answer))
+    elif args.command == "default":
+        print(default(root, args.id))
+    elif args.command == "wait":
+        print(wait_for(root, args.target))
+    elif args.command == "slot":
+        if args.action != "show":
+            if not re.fullmatch(r"T\d{3,}", args.task or ""):
+                raise FlowError("--task T### says who takes or releases")
+            act = take_slot if args.action == "take" else release_slot
+            act(root, args.name, args.task)
+        print(f"{args.name} slot: {held(root, args.name)}")
+    else:
+        ready, lines = land(root, args.pr, args.coordinator_read.lower())
+        print("\n".join(lines))
+        return 0 if ready else 1
+    return 0
+
+
+def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):  # Hebrew under any locale
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    args = parser().parse_args()
+    try:
+        return dispatch(args)
+    except FlowError as error:
+        print(f"flow: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
