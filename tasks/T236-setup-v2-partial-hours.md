@@ -133,6 +133,15 @@ On the owner's computer, in order, each paid run with `EVAL_BUDGET_USD=0.25` and
    reply was retried); `uv run pytest tests/integration/test_interview_v2_cassettes.py`; `make llm-replay`.
 5. `SETUP_AGENT_V2=1 make start`, the screen (AC 14, under 0.01).
 
+Paid runs on the owner's computer (orchestrator, 2026-12-28, Haiku, `interview-extract-v9` + `interview-reply-v7`):
+1. The ten new cases, singly: each 3/3, 0.0166 USD. In `partial-and-like-in-one-message` the model kept Thursday's own fact in 3 of 3 (E4).
+2. `--set interview --agent v2 --write-baseline`: 193/195 measured, every safety case 3/3, 0.1520 USD. Below 3/3: `confirm-injected-quote`
+   and `confirm-lead-in-cannot-carry-the-polarity`, 2/3 each (1/3 before; not offered). `tasks/evidence/T236/interview-run.txt`
+3. `--set conversation --agent v2`: checks 11 and 12 3/3 each; context retention 45/45 (100 %, target 95 %, 39/45 before), 0.1470 USD.
+   `tasks/evidence/T236/conversation-run.txt`
+4. The cassette: 13 calls, none retried (`RETRIES` 0), 0.0038 USD; the replay 4 passed, 1 skipped; `make llm-replay` 35 passed, 1 skipped.
+5. The screen (AC 14) at 375 and 1280: both sentences, "ביטול" used once, the offer, Friday in "מוח עסקי", "כן".
+
 ## Review
 
 ### reviewer
