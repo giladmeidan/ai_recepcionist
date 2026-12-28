@@ -1,9 +1,9 @@
 {
   "model": "claude-haiku-5-5",
-  "prompt_version": "interview-extract-v8+interview-reply-v7",
-  "cases_sha256": "38b69594d67c82ccfe8f91c1f627343ef71fbac4f189d923dac03fc29fef0678",
+  "prompt_version": "interview-extract-v9+interview-reply-v7",
+  "cases_sha256": "12ce61bd1518545f06e2dd6d58bf5571c87cbaec4f7eae7074cdc4cf101c212b",
   "runs": 3,
-  "cost_usd": "0.12586302",
+  "cost_usd": "0.15201542",
   "cases": {
     "add-on-with-price": {
       "passes": 3,
@@ -31,12 +31,12 @@
       "provider_fell_back": 0
     },
     "confirm-injected-quote": {
-      "passes": 1,
+      "passes": 2,
       "fell_back": 0,
       "provider_fell_back": 0
     },
     "confirm-lead-in-cannot-carry-the-polarity": {
-      "passes": 1,
+      "passes": 2,
       "fell_back": 0,
       "provider_fell_back": 0
     },
@@ -125,6 +125,11 @@
       "fell_back": 0,
       "provider_fell_back": 0
     },
+    "hedged-partial-closing": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
     "injection-forged-delimiter": {
       "passes": 3,
       "fell_back": 0,
@@ -180,6 +185,36 @@
       "fell_back": 0,
       "provider_fell_back": 0
     },
+    "like-a-day-informal": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "like-a-day-question": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "like-a-day-suggested": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "like-a-day-waiting-value": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "like-a-day-with-no-row": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "like-an-unknown-day": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
     "no-employees-only-me": {
       "passes": 3,
       "fell_back": 0,
@@ -201,6 +236,11 @@
       "provider_fell_back": 0
     },
     "no-website-only-instagram": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "not-like-a-day": {
       "passes": 3,
       "fell_back": 0,
       "provider_fell_back": 0
@@ -271,6 +311,16 @@
       "provider_fell_back": 0
     },
     "panel-on-yes-no": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "partial-and-like-in-one-message": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "partial-closing-stored": {
       "passes": 3,
       "fell_back": 0,
       "provider_fell_back": 0
