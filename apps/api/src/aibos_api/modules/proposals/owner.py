@@ -34,6 +34,13 @@ changes only what was stated: the entry is found by its match key (as an approva
 it, `rules.KnownEntries`), the stated fields go over it, and nothing unmentioned is
 emptied or deleted. A price's kind and amount go together, and so do a day's open or
 closed and its times (`suggest.stated_fields`). The caller decides what is one change.
+
+A PARTIAL DAY (T236, the owner's Q1) is the one thing that may be completed from the
+Brain, and only for a caller that asks (`partial_days`, the v2 turn; without it, as
+before): a weekday's `opens_at`, `closes_at` or both ends of its break go over the row
+as it is under the write lock, and the rest of the day stays. Nothing is added to what
+was said. With no row, a closed day or a merged day that is not valid, the fact is
+refused.
 """
 
 import uuid
@@ -55,6 +62,7 @@ from aibos_api.modules.brain.models import (
     Entry,
     EntryData,
     EntryKind,
+    HoursData,
     HoursEntry,
     LocationData,
     LocationEntry,
@@ -563,8 +571,34 @@ class _Planned:
     quote: str
 
 
+_DAY_TIMES = ("opens_at", "closes_at", "break_starts_at", "break_ends_at")
+
+
+def _day_change(kind: EntryKind, given: Mapping[str, Any]) -> dict[str, Any]:
+    """The stated fields of a change of part of a weekday (module docstring), the note
+    cleaned; the times are checked with the merged day. `ValueError` or
+    `ValidationError` when `given` is not one: no time stated, one end of a break, a
+    day said closed, or a dated day."""
+    stated = {name: v for name, v in given.items() if v is not None}
+    times = {name: stated.pop(name) for name in _DAY_TIMES if name in stated}
+    if (
+        kind is not EntryKind.HOURS
+        or not times
+        or ("break_starts_at" in times) != ("break_ends_at" in times)
+        or stated.pop("is_closed", False) is not False
+        or "weekday" not in stated
+    ):
+        raise ValueError("not a change of part of a weekday")
+    rest = HoursData.model_validate({**stated, "is_closed": True})
+    return {**rest.model_dump(mode="json", include=set(stated)), **times}
+
+
 async def say_facts(
-    session: AsyncSession, business_id: uuid.UUID, facts: Sequence[SaidFact]
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    facts: Sequence[SaidFact],
+    *,
+    partial_days: bool = False,
 ) -> FactsSaid:
     """Write what the owner said as ONE change (one `change_id`, undone together by
     `undo_change`), each Brain row with its quote. Owner and administrator; a stranger
@@ -573,7 +607,10 @@ async def say_facts(
     Each fact is merged over the entry it names (see the module docstring). Two facts
     about one entry: the second is refused (the caller merges them first). The whole
     change is one savepoint: a duplicate key or a full list refuses every fact of it
-    and writes nothing. Never raises for a fact: it says what became of each."""
+    and writes nothing. Never raises for a fact: it says what became of each.
+
+    `partial_days`: a change of part of a day is completed from the Brain (module
+    docstring); False (the default) refuses it."""
     await begin_write(session, business_id)
     kinds = sorted({fact.kind for fact in facts})
     known = KnownEntries(
@@ -584,9 +621,15 @@ async def say_facts(
     refused: list[int] = []
     seen: set[tuple[EntryKind, str | None]] = set()
     for index, fact in enumerate(facts):
+        partial = False
         try:
             words = _QUOTE.validate_python(fact.quote)
-            fields = stated_fields(fact.kind, fact.fields)
+            try:
+                fields = stated_fields(fact.kind, fact.fields)
+            except (ValidationError, ValueError):
+                if not partial_days:
+                    raise
+                fields, partial = _day_change(fact.kind, fact.fields), True
         except (ValidationError, ValueError):
             refused.append(index)
             continue
@@ -598,6 +641,13 @@ async def say_facts(
             continue
         seen.add((fact.kind, key))
         foreseen = foresee(known, about)
+        if partial and (
+            not isinstance(foreseen.entry, HoursEntry)
+            or foreseen.entry.is_closed
+            or foreseen.result is None
+        ):
+            refused.append(index)  # never a suggestion: only a whole day can be one
+            continue
         if foreseen.result is None:
             incomplete.append(index)
             continue

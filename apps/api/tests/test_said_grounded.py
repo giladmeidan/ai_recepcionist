@@ -25,7 +25,6 @@ def check(
     message: str = "",
     window: tuple[str, ...] = (),
     waiting: tuple[str, ...] = (),
-    code_lines: tuple[str, ...] = (),
 ) -> Refusal | None:
     return grounded(
         text,
@@ -34,7 +33,6 @@ def check(
         message=message,
         window=window,
         waiting=waiting,
-        code_lines=code_lines,
     )
 
 
@@ -272,6 +270,31 @@ def test_other_verbs_of_a_record_claim_need_a_row_too(claim: str) -> None:
 def test_a_negated_other_verb_claims_nothing() -> None:
     assert check("לא הזנתי את המחיר, כי כתבתם בערך.", brain="") is None
     assert check("עוד לא הוגדר מחיר לפן.", brain="") is None
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "העתקתי את השעות של חמישי לשישי.",
+        "העתקנו את השעות.",
+        "הועתקו השעות של חמישי לשישי.",
+        "השעות של חמישי הועתקו לשישי.",
+        "הועתק יום חמישי.",
+        "הועתקה שעת הסגירה.",
+        "שיניתי את שישי ל-09:00 עד 19:00.",
+        "ושינינו את השעות.",
+    ],
+)
+def test_saying_the_hours_were_copied_or_changed_needs_a_row(claim: str) -> None:
+    """T236 A7 (S1): a copy writes no row, so "I copied it" is a claim of nothing."""
+    refused = check(claim, brain="", message="09:00 19:00")
+    assert refused is not None and refused.code == "ungrounded"
+    assert not said.claims_a_record(claim)
+
+
+def test_saying_nothing_was_copied_claims_nothing() -> None:
+    assert check("לא העתקתי את השעות.", brain="") is None
+    assert check("עוד לא שיניתי כלום.", brain="") is None
 
 
 def test_where_a_thing_is_set_is_not_a_claim_that_it_was_recorded() -> None:
@@ -544,17 +567,6 @@ def test_the_drafts_of_section_14_pass_with_their_rows(
     reply: str, rows: list[Row], brain: str
 ) -> None:
     assert check(reply, rows, brain=brain, waiting=("130",)) is None
-
-
-def test_the_draft_with_a_lead_in_and_the_code_line_passes() -> None:
-    lead_in = "אם הבנתי נכון:"
-    line = "תספורת גברים: מחיר 70 ₪ (מחושב ממה שאמרתם). לאשר?"
-    assert check(f"{lead_in}\n{line}", code_lines=(line,)) is None
-    assert check(f"{lead_in}\n{line}") is not None  # 70 is nobody's without the line
-    site = (
-        "נרשמו שעות הפתיחה. מצאתי באתר מחיר שחסר אצלכם:\nפן: מחיר 80 ₪ (מהאתר). לאשר?"
-    )
-    assert check(site, [hours("09:00", "19:00")], code_lines=("פן: מחיר 80 ₪",)) is None
 
 
 # --- links -------------------------------------------------------------------------

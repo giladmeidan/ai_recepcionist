@@ -170,11 +170,16 @@ contact, a chat to its snapshot, a channel message to its contact), so a row can
 
 **The same turn with `SETUP_AGENT_V2` on** (T233, ADR-035; the router reads the flag once, at the claim, so a turn in
 flight ends on the path it began; `onboarding/agent.py` is the order of steps, `reply.py` the reply). Steps 1, 3, 4 and 6
-are v1's, shared in code. Differences: in 2 the extract call (`interview-extract-v8`) also sees the last 8 exchanges
+are v1's, shared in code. Differences: in 2 the extract call (`interview-extract-v9`) also sees the last 8 exchanges
 (6,000 characters, read from `onboarding_messages`; the owner's words and the topic of each question, never an agent reply)
 and skips itself for a bare yes or no when nothing was asked; in 3, `said.plan` still reads this message only (memory is
-context, never evidence) and a number that is only in an earlier message cannot come back as a suggestion; in 5 the
-reply call (`interview-reply-v5`, one streamed call) is told the Brain, the rows this turn wrote and the waiting
+context, never evidence) and a number that is only in an earlier message cannot come back as a suggestion. Hours (T236): a value the model copied from
+the Brain and the quote does not show is taken out before `said.plan`; a change of part of a day ("בחמישי סוגרים ב-17") is completed
+from that day's row in the write and stays the owner's own; "שישי כמו חמישי" reaches code as two weekdays and a quote, never a time,
+and code copies the day from the Brain into an `interview` suggestion (the day that changes needs no row; nothing when the copied
+day has none, when something said of it was not recorded, or while another value waits for it: then code writes the reply's
+sentence itself and, when rule C allows, that value's offer line, with no reply call). In 5 the
+reply call (`interview-reply-v7`, one streamed call) is told the Brain, the rows this turn wrote and the waiting
 suggestions, and may answer the owner's question from the Brain, say what was recorded, or ask nothing (`asks: none`).
 Code judges it sentence by sentence (`said.grounded`): a claim of recording needs a row written this turn and its numbers,
 a number elsewhere must be in the Brain, a row or this message. A reply refused or not delivered ends `replied` with a

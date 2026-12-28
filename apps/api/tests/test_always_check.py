@@ -467,6 +467,26 @@ def test_the_two_constant_sentences_of_code_are_not_graded(IE: Any) -> None:
         assert grade(IE, [turn(2, "כן", f"{sentence}\nמה הטלפון?")]) == []
 
 
+def test_the_sentence_of_a_day_not_copied_is_code_s_and_so_is_its_line(
+    IE: Any,
+) -> None:
+    """T236 A4: that sentence may head code's line, or the model's reply."""
+    words = IE.salon_catalog().confirm
+    said = words.not_copied.format(day=words.weekdays[5], like=words.weekdays[4])
+    assert grade(IE, [turn(1, "שלום", f"{said}\n{OFFER}")]) == []
+    assert grade(IE, [turn(1, "שלום", f"{said}\nמה הטלפון?")]) == []
+    # what the model wrote after it is graded as any reply
+    claimed = f"{said}\nרשמתי תספורת גברים 70."
+    assert grade(IE, [turn(1, "שלום", claimed)]) == ["ungrounded"]
+    # ... and so is a line that ends as an offer does, when the turn asked something
+    like_an_offer = turn(1, "שלום", f"{said}\nרשמתי תספורת גברים 70. לאשר?")
+    asking = like_an_offer.model_copy(update={"asked": "location.phone"})
+    assert grade(IE, [asking]) == ["ungrounded"]
+    assert IE.code_wrote_the_offer(f"{said}\n{OFFER}", None)
+    assert not IE.code_wrote_the_offer(f"{said}\n{OFFER}", "location.phone")
+    assert not IE.code_wrote_the_offer(f"לא רשמתי.\n{OFFER}", None)
+
+
 def test_offers_expectation(IE: Any) -> None:
     def verdict(wanted: Any, *turns: Any) -> list[str]:
         case = IE.Case("c", "asking", False, ("x",), {"offers": wanted}, {})

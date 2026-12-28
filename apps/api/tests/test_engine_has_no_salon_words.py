@@ -29,7 +29,7 @@ ENGINE_FILES: dict[str, tuple[str, ...] | None] = {
     "onboarding/context.py": None,
     "onboarding/prompts.py": (
         "DATA_RULE_V2",
-        "EXTRACT_RULES_V8",
+        "EXTRACT_RULES_V9",
         "REPLY_RULES_V3",
         "REPLY_RULES_V4",
         "REPLY_RULES_V5",

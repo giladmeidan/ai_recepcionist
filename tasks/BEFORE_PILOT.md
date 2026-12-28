@@ -511,19 +511,18 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   was read (v1 too, v2 refuses more often); at 375 px the three-line placeholder makes the composer about 100 px tall. At 375 after a fresh load the page sits at its
   top, so a turn sent from there leaves the reply and the end card below the fold (T237 verifier, UX2).
 
-- **T233** `ai` · *T236 (partial hours)*
-
-  `said.grounded(code_lines=...)` has no caller and V3 did not wire it (T235 R2: the line is code's and appended after
-  judging; the `confirmed` row grounds the approved numbers; wiring the line would let a lead-in repeat a value not yet
-  approved): delete it or give it a use. Check 12 of the conversation set (a Thursday closing time) waits for
-  `suggest.stated_fields` to take an hours fact with only `closes_at` (design §7.1 row 12).
-
 - **T234** `ai` · *when the owner decides the Hebrew (O4), or the next change to extraction or the setup template's data*
 
-  The guard does not check a "waiting" claim: "כתובת האתר תמתין לבדיקה שלכם" passed with nothing stored (verifier).
+  The guard does not check a "waiting" claim: "כתובת האתר תמתין לבדיקה שלכם" passed with nothing stored (verifier);
+  seen again after a hedged "נראה לי ששישי כמו חמישי" (T236 verifier).
   `ExtractionV8` once misquoted "ופן 80" (E7). A bare "כתובת" is the street's topic word, so a mislabelled "כתובת מייל"
   would set the street aside. After a declined email is given anyway, the reply says "המייל עוד לא נרשם אצלי" (true, it
   waits for approval, but reads as lost). (The reply retry, the new baseline, the streak and Q4's e2e decline came with T235.)
+
+- **T236** `ai` · *the next change to how hours are recorded*
+
+  A day given with both ends ("חמישי 9 עד 17") replaces the whole day, so a recorded break goes, and the reply does not say so (v1 too:
+  `suggest.stated_fields`). A change of one end keeps the break.
 
 - **T235** `ai` · *the next change to rule C or OD-8*
 

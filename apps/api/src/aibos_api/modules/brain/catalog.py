@@ -332,7 +332,7 @@ class ConfirmField(_Model):
 
 
 class ConfirmWords(_Model):
-    """The owner's-language words of rule C's line and its three code sentences. Data
+    """The owner's-language words of rule C's line and its code sentences. Data
     of the template, so the engine holds no salon word and the API (which cannot read
     the web's messages) can store the line as the reply's text."""
 
@@ -351,6 +351,9 @@ class ConfirmWords(_Model):
     approved: ConfirmSentence  # "אושר: {}."
     not_applied: ConfirmSentence
     offer_declined: ConfirmSentence
+    # A day was not copied because another value waits for the day it copies (T236
+    # A4): "{day}" and "{like}" are the two days' names. Code's, never the model's.
+    not_copied: ConfirmSentence
 
     @model_validator(mode="after")
     def _one_question(self) -> "ConfirmWords":
@@ -358,7 +361,13 @@ class ConfirmWords(_Model):
             ("?", "؟")
         ):
             raise ValueError("ask holds exactly one question mark, at its end")
-        for name in ("approved", "not_applied", "offer_declined", "lead_in"):
+        for name in (
+            "approved",
+            "not_applied",
+            "offer_declined",
+            "lead_in",
+            "not_copied",
+        ):
             text = getattr(self, name)
             if "?" in text or "؟" in text:
                 raise ValueError(f"{name} asks nothing: no question mark")
@@ -366,6 +375,10 @@ class ConfirmWords(_Model):
             raise ValueError("lead_in holds no number and no place for a value")
         if re.search(r"[*_`#>]", self.lead_in):
             raise ValueError("lead_in holds no markup")
+        rest = self.not_copied.replace("{day}", "").replace("{like}", "")
+        both = "{day}" in self.not_copied and "{like}" in self.not_copied
+        if not both or "{" in rest or "}" in rest:
+            raise ValueError("not_copied names both days: {day} and {like}")
         for name in ("money", "minutes", "approved"):
             if getattr(self, name).count("{}") != 1:
                 raise ValueError(f"{name} holds one place for the value: {{}}")

@@ -82,6 +82,15 @@ candidates and the `chapter_end` note (`interview-reply-v7`), and the screen kee
 still proposes and code decides: a pick outside the code's list is `off_list`, a question where none is allowed is
 `question_when_none`, and a refused chapter-end reply ends in v1's `chapter_done` look. Flag off: v1, byte for byte.
 
+## Dated note, 28 December 2026 (T236)
+
+The extraction (`interview-extract-v9`) returns one more list, `like_days`: two weekdays, the owner's quote and `hedged`, with no
+field a time fits in. Code checks it (`said.add_day_copies`) and copies the day from the Brain into a suggestion
+(`inferred.suggest_day_copies`), so the model proposes and code decides, and no copied number depends on the model. A change of
+part of a day is completed from the Brain in the turn's write (`owner.say_facts(partial_days=True)`, set by the v2 turn only).
+A copy that a waiting value stood in the way of is closed by code, not by the model: a template sentence and, when rule C
+allows that value, its offer line, with no reply call. Rule C itself is unchanged: the line stays the reply's last line.
+
 ## Alternatives considered
 
 - **LangGraph.** The one thing it adds, checkpoint and resume, duplicates rows we already keep; it brings a dependency and a

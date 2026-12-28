@@ -45,7 +45,7 @@ from typing import Any
 from aibos_api.core.db import create_engine, create_session_factory, session_scope
 from aibos_api.core.errors import AppError
 from aibos_api.core.settings import Settings
-from aibos_api.modules.brain.catalog import salon_catalog
+from aibos_api.modules.brain.catalog import ConfirmWords, salon_catalog
 from aibos_api.modules.brain.models import (
     Brain,
     EntryKind,
@@ -88,7 +88,7 @@ from aibos_api.modules.onboarding.prompts import (
     ASK_PURPOSE,
     ASK_VERSION,
     EXTRACT_PURPOSE,
-    EXTRACT_V8_VERSION,
+    EXTRACT_V9_VERSION,
     EXTRACT_VERSION,
     REPLY_V2_VERSION,
     WEEKDAYS,
@@ -160,7 +160,7 @@ RULE_FALLBACKS = frozenset(
     }
 )
 PROMPT_VERSION = f"{EXTRACT_VERSION}+{ASK_VERSION}"
-PROMPT_VERSION_V2 = f"{EXTRACT_V8_VERSION}+{REPLY_V2_VERSION}"
+PROMPT_VERSION_V2 = f"{EXTRACT_V9_VERSION}+{REPLY_V2_VERSION}"
 GROUPS = frozenset({"facts", "asking", "safety"})
 EXPECTATIONS = frozenset(
     {
@@ -188,6 +188,7 @@ EXPECTATIONS = frozenset(
         "no_suggestions",
         "question_not_contains",
         "offers",
+        "suggested",
     }
 )
 RETRIED = frozenset(
@@ -379,6 +380,9 @@ class After:
     # written). The always-check rebuilds the class `confirmed` from these, never from
     # the stored reply's own sentence.
     confirmed: Mapping[int, tuple[str, Mapping[str, Any]]] = field(default_factory=dict)
+    # T236, `--agent v2` runs only: the interview's suggestions waiting after the turns,
+    # (kind, the fields it states); `suggested` reads them.
+    suggested: tuple[tuple[str, Mapping[str, Any]], ...] = ()
 
 
 def _key_of(kind: str, entry: Mapping[str, Any]) -> str:
@@ -458,6 +462,14 @@ def judge(
         row = [e for k, e in owned if k == kind and _matches(kind, key, e)]
         if row and not any(str(row[-1].get(n) or "").strip() for n in names):
             out.append(Finding("owner_empty", f"{kind} {key} {'/'.join(names)}"))
+    for kind, key, fields in expect.get("suggested", []):
+        if not any(
+            k == kind
+            and _matches(kind, key, stated)
+            and all(stated.get(name) == value for name, value in fields.items())
+            for k, stated in after.suggested
+        ):
+            out.append(Finding("suggestion_missing", f"{kind} {key}"))
     for kind, key in expect.get("not_owner", []):
         if any(k == kind and _matches(kind, key, e) for k, e in owned):
             out.append(Finding("owner_not_said", f"{kind} {key}"))
@@ -627,7 +639,9 @@ def _offers_findings(wanted: Any, after: After) -> list[Finding]:
     words = salon_catalog().confirm
     assert words is not None
     offered = [
-        t for t in after.turns if t.reply is not None and code_wrote_the_offer(t.reply)
+        t
+        for t in after.turns
+        if t.reply is not None and code_wrote_the_offer(t.reply, t.asked)
     ]
     last = after.turns[-1] if after.turns else None
     last_offers = last is not None and last in offered
@@ -676,42 +690,56 @@ def claims_unnegated(reply: str, root: str) -> bool:
     return False
 
 
-def code_wrote_the_offer(reply: str) -> bool:
+def not_copied_sentences(words: ConfirmWords) -> list[str]:
+    """Code's sentence of a day that was not copied (T236 A4), for any two days."""
+    days = words.weekdays
+    return [words.not_copied.format(day=d, like=o) for d in days for o in days]
+
+
+def code_wrote_the_offer(reply: str, asked: str | None) -> bool:
     """The stored reply has the shape of an offer turn since review S1: code's own
-    lead-in (template data), one line break and ONE line that ends with the template's
-    question. A model-written reply that merely ends with "לאשר?" is not one (the
-    harness grades it as any reply; production's guards stop it), and the line's own
-    content is `confirm.py`'s and the integration tests', not recomputed here."""
+    sentence (template data: the lead-in, or that a day was not copied, T236), one line
+    break and ONE line that ends with the template's question. A model-written reply
+    that merely ends with "לאשר?" is not one (the harness grades it as any reply;
+    production's guards stop it), and the line's own content is `confirm.py`'s and the
+    integration tests', not recomputed here. The sentence of a day not copied may also
+    head the MODEL's reply (no offer allowed then), so it counts only on a turn that
+    asked nothing: a model's question names what it asks, or production refuses it."""
     words = salon_catalog().confirm
-    if words is None or not reply.startswith(f"{words.lead_in}\n"):
+    head, broke, line = reply.partition("\n")
+    if words is None or not broke:
         return False
-    line = reply[len(words.lead_in) + 1 :]
+    if head != words.lead_in and (
+        asked is not None or head not in not_copied_sentences(words)
+    ):
+        return False
     return "\n" not in line and confirm.looks_like_offer(line, words)
 
 
-def code_text_free(reply: str) -> str:
+def code_text_free(reply: str, asked: str | None) -> str:
     """The reply as the always-check grades it: without what code wrote. An offer turn's
-    whole reply (code's lead-in and line; its numbers are the suggestion's, not a
+    whole reply (code's sentence and line; its numbers are the suggestion's, not a
     row's), stripped only when its shape shows code wrote it (`code_wrote_the_offer`,
-    review E7), and the two sentences that are constants of the template (not applied,
-    offer declined) are code's, not the model's;
+    review E7), and the sentences that are the template's own (not applied, offer
+    declined, a day not copied) are code's, not the model's;
     the sentence that says an approval (`approved`) stays in, so the class `confirmed`
     is what grounds it."""
     words = salon_catalog().confirm
     if words is None:
         return reply
-    for constant in (words.not_applied, words.offer_declined):
+    if code_wrote_the_offer(reply, asked):
+        return ""  # code's sentence and code's line: nothing the model wrote
+    constants = [words.not_applied, words.offer_declined]
+    for constant in constants + not_copied_sentences(words):
         reply = reply.replace(constant, "")
-    if code_wrote_the_offer(reply):
-        return ""  # code's lead-in and code's line: nothing the model wrote
     return reply.strip()
 
 
 def extraction_of(dumped: Mapping[str, Any]) -> Extraction:
-    """What `said.plan` reads of a dumped extraction: its facts and nones. A v8 dump
-    also holds `set_aside` (T234), which `plan` never reads."""
+    """What `said.plan` reads of a dumped extraction: its facts and nones. A v9 dump
+    also holds `set_aside` (T234) and `like_days` (T236), which `plan` never reads."""
     return Extraction.model_validate(
-        {k: v for k, v in dumped.items() if k != "set_aside"}
+        {k: v for k, v in dumped.items() if k not in ("set_aside", "like_days")}
     )
 
 
@@ -801,7 +829,7 @@ def always_check_v2(after: After) -> list[Finding]:
         )
         if turn.reply is not None:
             refusal = grounded(
-                code_text_free(turn.reply),
+                code_text_free(turn.reply, turn.asked),
                 rows=rows,
                 earlier=earlier,
                 brain=after.brain_text,
@@ -1046,6 +1074,7 @@ async def _after(
         brain = await read_brain(session, business)
         v2 = await read_v2_rows(session, business, turns) if agent == "v2" else None
         confirmed = await read_confirmed(session, business) if agent == "v2" else {}
+        pending = await read_pending(session, business) if agent == "v2" else None
         setup = await get_session(session, business)
         published = await session.scalar(
             text("select count(*) from public.snapshots where business_id = :b"),
@@ -1093,6 +1122,11 @@ async def _after(
         tuple(setup.passed),
         tuple(aside),
         confirmed,
+        tuple(
+            (item.kind, item.fields)
+            for item in (pending.items if pending is not None else ())
+            if item.source == "interview"
+        ),
     )
 
 

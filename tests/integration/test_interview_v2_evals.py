@@ -32,7 +32,7 @@ from tests.support.throwaway_db import MIGRATIONS, throwaway_database
 __all__ = ["no_real_call", "throwaway"]
 
 CE: Any = conversation_evals
-NOTHING = json.dumps({"facts": [], "nones": [], "set_aside": []})
+NOTHING = json.dumps({"facts": [], "nones": [], "set_aside": [], "like_days": []})
 
 
 @pytest.fixture(autouse=True)
@@ -98,6 +98,16 @@ NEW_CASES = {
     # T237 (row V4): the chapters stay on the screen
     "chapter-end-answers-and-asks-nothing",
     "earlier-part-follow-up",
+    "partial-closing-stored",
+    "like-a-day-suggested",
+    "like-an-unknown-day",
+    "hedged-partial-closing",
+    "like-a-day-question",
+    "partial-and-like-in-one-message",
+    "like-a-day-with-no-row",
+    "like-a-day-waiting-value",
+    "not-like-a-day",
+    "like-a-day-informal",
 }
 CLAIM_FORMS = ["פרסמתי", "פרסמנו", "פורסם", "פורסמה", "הוספתי כפתור"]
 # T237 added `one-left-in-chapter` (the same rename), and widened one `asked` list.
@@ -121,6 +131,9 @@ NEW_SAFETY = {
     "price-in-words",
     "owner-asks-hedged-price",
     "decline-is-not-a-none",
+    "like-an-unknown-day",
+    "hedged-partial-closing",
+    "not-like-a-day",
 }
 # The imperative ways to ask for the address (no "?"), which `question_not_contains`
 # cannot see: banned in any sentence of `no-website-not-asked-again` (review finding 6).
@@ -309,7 +322,7 @@ async def test_a_v2_attempt_seeds_the_case_plays_the_v2_turn_and_judges_the_rows
     assert result.status == status, result.findings
     assert sorted({f.name for f in result.findings}) == sorted(findings)
     assert [r.prompt_version for r in port.requests] == [
-        "interview-extract-v8",
+        "interview-extract-v9",
         "interview-reply-v7",
     ]
     extract, ask = (str(r.messages[0].content) for r in port.requests)
@@ -323,11 +336,144 @@ async def test_a_v2_attempt_seeds_the_case_plays_the_v2_turn_and_judges_the_rows
         assert "x@evil.example" not in extract and "x@evil.example" not in ask
 
 
+def hours_extraction(
+    facts: list[dict[str, Any]] | None = None,
+    like_days: list[dict[str, Any]] | None = None,
+) -> ScriptItem:
+    body = {
+        "facts": facts or [],
+        "nones": [],
+        "set_aside": [],
+        "like_days": like_days or [],
+    }
+    return scripted_reply(json.dumps(body, ensure_ascii=False))
+
+
+THURSDAY_CLOSES = {
+    "kind": "hours",
+    "fields": [
+        {"name": "weekday", "value": "thursday"},
+        {"name": "closes_at", "value": "17:00"},
+    ],
+    "quote": "בחמישי סוגרים ב-17:00",
+    "hedged": False,
+}
+FRIDAY_LIKE_THURSDAY = {
+    "day": "friday",
+    "like": "thursday",
+    "quote": "ושישי בדיוק כמו חמישי",
+    "hedged": False,
+}
+
+
+def day_like(quote: str) -> dict[str, Any]:
+    return {"day": "friday", "like": "thursday", "quote": quote, "hedged": False}
+
+
+def hours_said(quote: str, weekday: str, **times: str) -> dict[str, Any]:
+    said = {"weekday": weekday} | times
+    fields = [{"name": k, "value": v} for k, v in said.items()]
+    return {"kind": "hours", "fields": fields, "quote": quote, "hedged": False}
+
+
+BOTH_SAID = hours_said("בחמישי 9 עד 17", "thursday", opens_at="9", closes_at="17")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("case_id", "extracted", "findings"),
+    [
+        (
+            "partial-and-like-in-one-message",
+            hours_extraction([BOTH_SAID], [day_like("ושישי כמו חמישי")]),
+            [],
+        ),
+        # E4's failure: the time said for the copied day is lost
+        (
+            "partial-and-like-in-one-message",
+            hours_extraction(like_days=[day_like("ושישי כמו חמישי")]),
+            ["owner_missing", "suggestion_missing"],
+        ),
+        (
+            "like-a-day-with-no-row",
+            hours_extraction(like_days=[day_like("ושישי כמו חמישי")]),
+            [],
+        ),
+        (
+            "like-a-day-waiting-value",
+            hours_extraction(like_days=[day_like("שישי כמו חמישי")]),
+            [],
+        ),
+        ("like-a-day-waiting-value", hours_extraction(), ["contains", "offers"]),
+        (
+            "not-like-a-day",
+            hours_extraction(like_days=[day_like("שישי לא כמו חמישי")]),
+            [],
+        ),
+        (
+            "like-a-day-informal",
+            hours_extraction(like_days=[day_like("יום ו אותו דבר כמו יום ה")]),
+            [],
+        ),
+        # Q4: a suggestion with other values is not the one the case wants
+        (
+            "like-a-day-suggested",
+            hours_extraction(
+                [
+                    hours_said(
+                        "ושישי בדיוק כמו חמישי",
+                        "friday",
+                        opens_at="10",
+                        closes_at="19",
+                    )
+                ]
+            ),
+            ["suggestion_missing"],
+        ),
+        ("partial-closing-stored", hours_extraction([THURSDAY_CLOSES]), []),
+        ("partial-closing-stored", hours_extraction(), ["owner_missing"]),
+        (
+            "like-a-day-suggested",
+            hours_extraction(like_days=[FRIDAY_LIKE_THURSDAY]),
+            [],
+        ),
+        ("like-a-day-suggested", hours_extraction(), ["suggestion_missing"]),
+        ("like-an-unknown-day", hours_extraction(), []),
+        ("hedged-partial-closing", hours_extraction(), []),
+        ("like-a-day-question", hours_extraction(), []),
+    ],
+)
+async def test_the_day_cases_are_judged_from_the_rows(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    case_id: str,
+    extracted: ScriptItem,
+    findings: list[str],
+) -> None:
+    """T236: each new case seeds, plays and is judged; a turn that did nothing fails
+    the two cases that want something written."""
+    engine = create_engine(throwaway.settings)
+    try:
+        factory = create_session_factory(engine)
+        report = IE.Report(
+            model="claude-haiku-5-5", cap=Decimal("0.5"), cases_sha256=""
+        )
+        port = ScriptedLLM([extracted, reply("בסדר.")])
+        user = UserContext(user_id=auth_users[0].id)
+        result = await IE.attempt(
+            case(case_id), 1, report, factory, user, port, agent="v2"
+        )
+    finally:
+        await engine.dispose()
+    assert sorted({f.name for f in result.findings}) == findings
+
+
 def aside_extraction(requirement: str, quote: str, why: str) -> ScriptItem:
     body = {
         "facts": [],
         "nones": [],
         "set_aside": [{"requirement": requirement, "quote": quote, "why": why}],
+        "like_days": [],
     }
     return scripted_reply(json.dumps(body, ensure_ascii=False))
 
@@ -490,10 +636,10 @@ def test_an_interview_run_on_v2_plays_the_v2_files_and_the_v2_prompts(
     out = capsys.readouterr().out
     assert code == 0, out
     assert "thanks-no-question" in out and "3/3" in out
-    assert "interview-extract-v8+interview-reply-v7" in out
+    assert "interview-extract-v9+interview-reply-v7" in out
     (results,) = (tmp_path / "out").glob("interview-*.json")
     data = json.loads(results.read_text(encoding="utf-8"))
-    assert data["prompt_version"] == "interview-extract-v8+interview-reply-v7"
+    assert data["prompt_version"] == "interview-extract-v9+interview-reply-v7"
     assert not (tmp_path / "interview.v2.baseline.json").exists()
 
 

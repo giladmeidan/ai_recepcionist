@@ -19,7 +19,13 @@ from aibos_api.modules.onboarding.prompts import (
     Reply,
 )
 from aibos_api.modules.onboarding.reply import Basis, Refused, judge
-from aibos_api.modules.onboarding.said import InferredFact, Plan, SaidNoneFact, row_of
+from aibos_api.modules.onboarding.said import (
+    DayCopy,
+    InferredFact,
+    Plan,
+    SaidNoneFact,
+    row_of,
+)
 
 CATALOG = salon_catalog()
 BRAIN = "policy cancellation: ביטול עד 24 שעות לפני התור\nservice: name תספורת, 120"
@@ -194,6 +200,11 @@ def test_anything_longer_or_other_is_an_ordinary_message(text: str) -> None:
 
 
 # --- the groups a turn follows up come from the template ------------------------------
+
+
+def test_a_day_like_another_is_a_turn_about_the_hours() -> None:
+    plan_ = Plan(day_copies=[DayCopy(5, 4)])
+    assert touched(plan_, CATALOG) == {CATALOG.group_of_kind(EntryKind.HOURS)}
 
 
 def test_the_groups_a_turn_touched_are_the_templates_not_v1s_table() -> None:

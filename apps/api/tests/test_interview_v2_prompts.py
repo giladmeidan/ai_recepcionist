@@ -1,5 +1,5 @@
 """The v2 setup agent's two prompts and their request builders (T233 step 4, design 4.1,
-4.2, 6.2, criterion 14; T234 step 2: `interview-extract-v8` and `interview-reply-v3`).
+4.2, 6.2, criterion 14; T234 step 2: `interview-extract-v9` and `interview-reply-v3`).
 
 What is pinned: each request carries its version and the purpose the daily cap counts;
 the extract request holds no agent reply text (the window has the topic of each reply
@@ -27,12 +27,12 @@ from aibos_api.modules.onboarding.prompts import (
     ASK_PURPOSE,
     ASK_VERSION,
     EXTRACT_PURPOSE,
-    EXTRACT_V8_VERSION,
+    EXTRACT_V9_VERSION,
     EXTRACT_VERSION,
     REPLY_V2_VERSION,
     Candidate,
     Extraction,
-    ExtractionV8,
+    ExtractionV9,
     Reply,
     extract_request_v2,
     reply_request,
@@ -94,18 +94,18 @@ def reply(**kw: Any) -> LLMRequest:
 def test_each_request_has_its_version_and_the_purpose_the_cap_counts() -> None:
     first, second = extract(), reply()
     assert (first.prompt_version, first.purpose) == (
-        "interview-extract-v8",
+        "interview-extract-v9",
         EXTRACT_PURPOSE,
     )
     assert (second.prompt_version, second.purpose) == (
         "interview-reply-v7",
         ASK_PURPOSE,
     )
-    assert (EXTRACT_V8_VERSION, REPLY_V2_VERSION) == (
+    assert (EXTRACT_V9_VERSION, REPLY_V2_VERSION) == (
         first.prompt_version,
         "interview-reply-v7",
     )
-    assert first.output_model is ExtractionV8
+    assert first.output_model is ExtractionV9
     assert second.output_model is prompts.ReplyV4
 
 
@@ -145,7 +145,7 @@ def test_nothing_asked_says_so_and_the_window_may_be_empty() -> None:
 
 
 def test_the_extract_rules_hold_the_window_rule_and_the_set_aside_rule() -> None:
-    rules = prompts.extract_rules_v8(CATALOG)
+    rules = prompts.extract_rules_v9(CATALOG)
     assert '"set_aside": a WHOLE topic' in rules
     for requirement in CATALOG.requirements:  # the one place the model learns the ids
         listed = f"- {requirement.id}: {requirement.topic}" in rules
@@ -155,6 +155,16 @@ def test_the_extract_rules_hold_the_window_rule_and_the_set_aside_rule() -> None
     assert "never copy a value, a number or a time from <brain>" in rules
     assert "never from <recent_turns>" in rules  # a quote is this message's words
     assert "empty quote" in rules  # an uncertain entry waits as a suggestion
+
+
+def test_the_extract_rules_say_a_like_day_reference_holds_no_time() -> None:
+    rules = prompts.extract_rules_v9(CATALOG).replace("\n", " ")
+    assert '"like_days": THIS message says' in rules
+    assert "An item holds no time" in rules
+    assert "name BOTH days" in rules
+    # E4: only the copy is left out; a time said for the copied day is still a fact
+    assert 'write no hours fact that copies them to "day"' in rules
+    assert 'A time this message states for "like" is still its own hours fact' in rules
 
 
 def test_every_text_we_did_not_write_is_escaped_in_both_requests() -> None:
@@ -246,12 +256,12 @@ def test_the_data_rule_names_every_block_the_model_is_given() -> None:
     ):
         assert tag in prompts.DATA_RULE_V2, tag
     assert prompts.DATA_RULE_V2 in prompts.reply_rules_v2(CATALOG)
-    assert prompts.DATA_RULE_V2 in prompts.extract_rules_v8(CATALOG)
+    assert prompts.DATA_RULE_V2 in prompts.extract_rules_v9(CATALOG)
 
 
 def test_the_noun_and_the_group_guidance_come_from_the_template() -> None:
     rules = prompts.reply_rules_v2(CATALOG)
-    assert "{business}" not in rules and "{business}" not in prompts.extract_rules_v8(
+    assert "{business}" not in rules and "{business}" not in prompts.extract_rules_v9(
         CATALOG
     )
     assert CATALOG.discovery is not None
@@ -267,7 +277,7 @@ def test_a_template_with_another_noun_changes_the_rules(tmp_path: Path) -> None:
     path = tmp_path / "toy.json"
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     toy = load_catalog(path)
-    for rules in (prompts.reply_rules_v2(toy), prompts.extract_rules_v8(toy)):
+    for rules in (prompts.reply_rules_v2(toy), prompts.extract_rules_v9(toy)):
         assert "a property management company" in rules
         # the topic lines are the template's own words; the rules are the engine's
         rules = rules.split("(id: what it is):")[0]
@@ -315,17 +325,25 @@ def schema_sha256(model: type[Any]) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def test_v1s_extraction_schema_is_byte_equal_to_mains_and_v8_only_adds_set_aside() -> (
+def test_v1s_extraction_schema_is_byte_equal_to_mains_and_v9_only_adds_two_lists() -> (
     None
 ):
     assert schema_sha256(Extraction) == EXTRACTION_SCHEMA_SHA256
     assert "set_aside" not in Extraction.model_fields
-    assert list(ExtractionV8.model_fields) == ["facts", "nones", "set_aside"]
-    assert ExtractionV8.model_json_schema()["required"] == [
+    assert list(ExtractionV9.model_fields) == [
         "facts",
         "nones",
         "set_aside",
+        "like_days",
     ]
+    schema = ExtractionV9.model_json_schema()
+    assert schema["required"] == ["facts", "nones", "set_aside", "like_days"]
+    # T236: a reference names two weekdays; there is no field a time fits in
+    item = schema["$defs"]["LikeDayOut"]
+    assert list(item["properties"]) == ["day", "like", "quote", "hedged"]
+    assert item["additionalProperties"] is False
+    for name in ("day", "like"):
+        assert item["properties"][name]["enum"] == list(prompts.WEEKDAYS)
 
 
 # --- the size -------------------------------------------------------------------------
@@ -341,7 +359,9 @@ def test_a_full_window_and_full_blocks_keep_both_reservations_within_the_designs
     big = context.reply_window(context.fit(full), CATALOG)
     extract_one = extract(window=context.extract_window(full, CATALOG))
     reply_one = reply(window=big, open_items="ת" * 1500, recorded="ר" * 1500)
-    assert request_reservation_usd(MODEL, extract_one) <= Decimal("0.0178")
+    # T236: extract-v9's `like_days` list (schema and rule) makes the extraction
+    # 0.018007 (was 0.01778): the two calls are about 0.030 (runbook)
+    assert request_reservation_usd(MODEL, extract_one) <= Decimal("0.01801")
     # T234: the reply rules grew by the set-aside words and by the first evals' fixes
     # (0.011253 at Haiku's prices with reply-v3, was 0.0111); the turn's two calls are
     # 0.01778 + 0.01125 = 0.02903, still "about 0.029" (runbook), and the 50 KB Brain's

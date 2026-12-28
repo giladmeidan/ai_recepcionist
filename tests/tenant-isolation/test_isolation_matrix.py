@@ -1664,6 +1664,8 @@ NOT_PER_TABLE = {
     "test_one_user_in_two_businesses_never_mixes_the_window_the_open_items_or_a_confirmation",
     "test_a_viewer_of_a_still_cannot_send_to_the_v2_interview",
     "test_a_decline_in_a_leaves_the_session_of_b_unchanged",
+    # T236: a scripted v2 chat of one user's two businesses, not a table's
+    "test_a_day_like_another_copies_only_from_the_business_of_the_turn",
     # the two "yes" cases (T235): a scripted v2 chat of A's each, not a table's
     "test_a_viewers_yes_is_a_403_and_approves_nothing",
     "test_a_yes_to_b_with_the_after_turn_of_as_offer_approves_nothing_anywhere",
@@ -3233,7 +3235,7 @@ async def test_b_sending_a_s_interview_key_is_answered_as_a_random_key(
 # waiting suggestions and the Brain of ITS business, and the scripted model records
 # every request, so "nothing of A's reached B's prompt" is a search of the requests.
 
-V2_EXTRACT = json.dumps({"facts": [], "nones": [], "set_aside": []})
+V2_EXTRACT = json.dumps({"facts": [], "nones": [], "set_aside": [], "like_days": []})
 V2_REPLY = json.dumps(
     {
         "asks": "none",
@@ -3401,6 +3403,7 @@ async def test_a_decline_in_a_leaves_the_session_of_b_unchanged(
                     "why": "later",
                 },
             ],
+            "like_days": [],
         },
         ensure_ascii=False,
     )
@@ -3420,6 +3423,64 @@ async def test_a_decline_in_a_leaves_the_session_of_b_unchanged(
     # B's own next turn reads none of it: A's words are in none of B's prompts
     seen_by_b = await real_turn_v2(http, scripted, user_b, business_b, "שלום")
     assert not any(text in prompt for prompt in seen_by_b)
+
+
+async def test_a_day_like_another_copies_only_from_the_business_of_the_turn(
+    target: Target,
+    http_with_v2_model: httpx.AsyncClient,
+    scripted: ScriptedLLM,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """T236: one user owns A and B (RLS passes for both). B holds a Thursday, A does
+    not: "Friday like Thursday" in A writes nothing. Once A holds its own Thursday, the
+    suggestion holds A's hours. B's rows are as they were."""
+    tables_or_skip(target, registry_names, ONBOARDING)
+    http = http_with_v2_model
+    user, _ = auth_users
+    business_a = seed_salon(target, user.id, "copier")
+    business_b = seed_salon(target, user.id, "neighbour")
+    await begin_interview(http, user, business_b)
+
+    def open_day(business: uuid.UUID, weekday: int, opens: str, closes: str) -> None:
+        no_day(business, weekday)
+        target.sql(
+            "insert into public.business_hours "
+            "(business_id, weekday, is_closed, opens_at, closes_at) values "
+            f"('{business}', {weekday}, false, '{opens}', '{closes}')"
+        )
+
+    def no_day(business: uuid.UUID, weekday: int) -> None:
+        target.sql(
+            "delete from public.business_hours "
+            f"where business_id = '{business}' and weekday = {weekday}"
+        )
+
+    thursday, friday = 4, 5
+    no_day(business_a, thursday)
+    open_day(business_a, friday, "09:00", "13:00")
+    open_day(business_b, friday, "09:00", "13:00")
+    open_day(business_b, thursday, "07:15", "22:45")
+    before_b = everything_of(target, registry_names, business_b)
+    text = "שישי כמו חמישי"
+    like = {"day": "friday", "like": "thursday", "quote": text, "hedged": False}
+    body = {"facts": [], "nones": [], "set_aside": [], "like_days": [like]}
+    extract = json.dumps(body, ensure_ascii=False)
+
+    def suggested(business: uuid.UUID) -> list[str]:
+        return target.sql(
+            "select (suggested->>'opens_at') || '-' || (suggested->>'closes_at') "
+            "from public.proposals "
+            f"where business_id = '{business}' and source = 'interview'"
+        )
+
+    await real_turn_v2(http, scripted, user, business_a, text, extract=extract)
+    assert suggested(business_a) == []
+    open_day(business_a, thursday, "10:00", "18:00")
+    await real_turn_v2(http, scripted, user, business_a, text, extract=extract)
+    assert suggested(business_a) == ["10:00-18:00"]
+    assert suggested(business_b) == []
+    assert everything_of(target, registry_names, business_b) == before_b
 
 
 async def test_one_user_in_two_businesses_never_mixes_the_window_the_open_items_or_a_confirmation(  # noqa: E501

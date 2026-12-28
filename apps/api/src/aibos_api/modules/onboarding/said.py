@@ -54,7 +54,7 @@ import uuid
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from aibos_api.modules.brain.catalog import AskedIn, Catalog, Tier
 from aibos_api.modules.brain.models import OWNER_ONLY, Brain, EntryKind
@@ -65,16 +65,19 @@ from aibos_api.modules.onboarding.prompts import (
     Asked,
     Extraction,
     FactOut,
+    LikeDayOut,
     NoneOut,
     SetAsideOut,
 )
 from aibos_api.modules.proposals.entries import match_key
+from aibos_api.modules.proposals.rules import KnownEntries, Suggested
 from aibos_api.modules.sources import numbers
 
 MIN_QUOTE_CHARS = 2
 # At most this many facts and nones of one message are read; the rest are dropped.
 MAX_FACTS = 30
 MAX_NONES = 10
+MAX_DAY_COPIES = 14  # two a day: a week is never more
 # At most this many set-asides of one message are read (T234); the rest are dropped.
 MAX_SET_ASIDE = 5
 MAX_ASK_CHARS = 1000
@@ -198,6 +201,9 @@ _CLOCK = re.compile(r"^([01]?[0-9]|2[0-3])(?::([0-5][0-9]))?$")
 _AMOUNT = re.compile(r"^[0-9]+(?:\.[0-9]{1,2})?$")
 _CURRENCY = re.compile(r'₪|ש["״]ח|שקלים|שקל|ILS|NIS', re.IGNORECASE)
 _PRICE_KINDS = ("fixed", "from", "on_consultation")
+# The fields whose value is a number the quote must show (`digits_shown`): the ones a
+# value echoed from the Brain is taken out of (T236).
+_ECHOABLE = (*_TIMES, "price_amount", "duration_minutes", "phone")
 _KEYS: dict[EntryKind, tuple[str, ...]] = {
     EntryKind.LOCATION: (),
     EntryKind.HOURS: ("weekday",),
@@ -359,6 +365,18 @@ class SaidNoneFact:
 
 
 @dataclass(frozen=True)
+class DayCopy:
+    """The owner said one weekday has the hours of another (T236 rule 3). It holds no
+    time: the write copies the Brain's day `like` and only suggests it. `stated` is
+    what this same message stated of `like`: the copy needs the Brain to hold it."""
+
+    day: int
+    like: int
+    stated: Mapping[str, Any] = field(default_factory=dict)
+    kind: ClassVar[EntryKind] = EntryKind.HOURS
+
+
+@dataclass(frozen=True)
 class SetAside:
     """A topic the owner declined or put off, as code keeps it (`set_aside`): the
     requirement, why, the owner's words, and whether the catalog calls it critical
@@ -374,7 +392,9 @@ class SetAside:
 class Plan:
     """What the turn writes. `changes` are the owner's changes, each a list of facts
     (one list is one change). `refused` counts what could not be read at all.
-    `set_aside` is filled by the v2 turn after `plan` (T234); `plan` never reads it."""
+    `set_aside` is filled by the v2 turn after `plan` (T234); `plan` never reads it.
+    `partial_days` is set by the v2 turn alone (T236): the write may then complete a
+    change of part of a day from the Brain (`owner.say_facts`)."""
 
     changes: list[list[OwnerFact]] = field(default_factory=list)
     inferred: list[InferredFact] = field(default_factory=list)
@@ -382,10 +402,85 @@ class Plan:
     refused: int = 0
     hedged: int = 0
     set_aside: list[SetAside] = field(default_factory=list)
+    partial_days: bool = False
+    # filled by `add_day_copies` (T236, v2 only)
+    day_copies: list[DayCopy] = field(default_factory=list)
+    # the weekdays `plan` was told something about and did not take whole: a fact that
+    # was unsure, inferred, unreadable or had a field left out (T236 A2: never copied)
+    unsettled_days: set[int] = field(default_factory=set)
 
 
 def _key(kind: EntryKind, fields: Mapping[str, Any]) -> tuple[EntryKind, str | None]:
     return kind, match_key(kind, fields)
+
+
+def without_echoes[E: Extraction](extraction: E, brain: Brain) -> E:
+    """T236 rule 2 (v2 only, before `plan`): a digit-bearing value equal to what the
+    Brain holds now for the same field of the same entry, and not in the fact's quote,
+    is not part of the fact (a price's kind and amount together): the model copied it,
+    the owner did not say it. It only takes out, and only when the quote shows every
+    number that is left, or nothing is left (A3). A fact with nothing left but its key
+    is already known: it is dropped, neither written nor counted as refused."""
+    known = KnownEntries(
+        {
+            EntryKind.HOURS: brain.hours,
+            EntryKind.SERVICE: brain.services,
+            EntryKind.LOCATION: [] if brain.location is None else [brain.location],
+        }
+    )
+    facts = [_without_echo(fact, known) for fact in extraction.facts]
+    return extraction.model_copy(update={"facts": [f for f in facts if f is not None]})
+
+
+def _without_echo(fact: FactOut, known: KnownEntries) -> FactOut | None:
+    kind = _KIND[fact.kind]
+    try:
+        fields, dropped = fields_of(fact)
+    except Unreadable:
+        return fact  # `plan` counts it
+    if any(fields.get(name) is None for name in _KEYS[kind]):
+        return fact
+    about = Suggested(uuid.uuid4(), kind, None, match_key(kind, fields), fields)
+    entry = known.target(about).entry
+    if entry is None:  # a new entry, or several of its name: nothing is its echo
+        return fact
+    now = known.fields(kind, entry)
+    echoed = {
+        name
+        for name in _ECHOABLE
+        if name in fields
+        and _equals(name, fields[name], now.get(name))
+        and not digits_shown({name: fields[name]}, fact.quote)
+    }
+    if "price_amount" in echoed:
+        if fields.get("price_kind") in (None, now.get("price_kind")):
+            echoed.add("price_kind")
+        else:  # the same number as another kind of price: a change, not an echo
+            echoed.discard("price_amount")
+    if not echoed:
+        return fact
+    rest = {name: value for name, value in fields.items() if name not in echoed}
+    left = set(rest) - set(_KEYS[kind])
+    if fields.get("is_closed") is False and now.get("is_closed") is False:
+        left.discard("is_closed")  # "open" about an open day says nothing new
+    if not left and not dropped:
+        return None
+    # A3: what is left must be the owner's own words. Else the model worked it out from
+    # what it copied, and the fact stays whole (it becomes a suggestion).
+    if left and not digits_shown(rest, fact.quote):
+        return fact
+    return fact.model_copy(
+        update={"fields": [f for f in fact.fields if f.name not in echoed]}
+    )
+
+
+def _equals(name: str, said: Any, held: Any) -> bool:
+    """The model's value and the Brain's are one value ("120" and "120.00" are)."""
+    if held is None:
+        return False
+    if name == "price_amount":
+        return Decimal(str(said)) == Decimal(str(held))
+    return bool(said == held)
 
 
 def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:
@@ -398,20 +493,24 @@ def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:
             fields, dropped = fields_of(fact)
         except Unreadable:
             out.refused += 1
+            out.unsettled_days |= _days_of(fact)
             continue
         if any(fields.get(name) is None for name in _KEYS[kind]):
             out.refused += 1  # a fact must name its entry
             continue
         if dropped:
             out.refused += 1
+            out.unsettled_days |= _days_of(fact)
             if not set(fields) - set(_KEYS[kind]):
                 continue  # what it said was left out: only its key is left
         if fact.hedged or is_hedged(fact.quote, owner_text):
             out.hedged += 1
+            out.unsettled_days |= _days_of(fact)
             continue
         if not is_verbatim(fact.quote, owner_text) or not digits_shown(
             fields, fact.quote
         ):
+            out.unsettled_days |= _days_of(fact)
             out.inferred.append(InferredFact(kind, fields))
             continue
         key = _key(kind, fields)
@@ -439,6 +538,18 @@ def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:
             else:
                 out.nones.append(SaidNoneFact(target, none.quote.strip()))
     return out
+
+
+def _days_of(fact: FactOut) -> set[int]:
+    """The weekday an hours fact is about, read from the fact as the model gave it (one
+    that cannot be read whole still says its day)."""
+    if _KIND[fact.kind] != EntryKind.HOURS:
+        return set()
+    return {
+        WEEKDAYS.index(one.value)
+        for one in fact.fields
+        if one.name == "weekday" and one.value in WEEKDAYS
+    }
 
 
 def set_aside(
@@ -706,6 +817,11 @@ _FIRST_PERSON_CLASS: dict[str, str] = {
             "הגדרנו",
             "קבעתי",
             "קבענו",
+            # T236 A7: what a model says after "like Thursday": a copy writes no row
+            "העתקתי",
+            "העתקנו",
+            "שיניתי",
+            "שינינו",
         ],
         "said",
     ),
@@ -747,6 +863,9 @@ _PASSIVE_CLASS: dict[str, str] = {
             "מעודכנת",
             "מעודכנים",
             "מעודכנות",
+            "הועתק",
+            "הועתקה",
+            "הועתקו",
         ],
         "said",
     ),
@@ -1056,6 +1175,70 @@ def row_of(
 
 # --- the words of an entry -----------------------------------------------------------
 
+
+def add_day_copies(
+    out: Plan,
+    items: Sequence[LikeDayOut],
+    owner_text: str,
+    facts: Sequence[FactOut] = (),
+) -> None:
+    """T236 rules 3 and 4 (v2 only, after `plan`): the model's "this day is like that
+    day" items. One is kept only when it is certain: not hedged, its quote verbatim,
+    naming both days and with no negation, two different days, one day to copy for each
+    day, a day this message does not also state, and a copied day that is not itself to
+    be copied onto (the order of the items then changes nothing) and that nothing said
+    here was left unrecorded about (A2: `plan`'s own, a dropped item of its own, or an
+    unsure fact of `facts`, the extraction before its echoes were taken out). Anything
+    else is counted."""
+    found: dict[int, set[int]] = {}  # day -> the days it was said to be like
+    unsettled = set(out.unsettled_days)
+    for fact in facts[:MAX_FACTS]:
+        if fact.hedged or is_hedged(fact.quote, owner_text):
+            unsettled |= _days_of(fact)
+    for item in items[:MAX_DAY_COPIES]:
+        day, like = WEEKDAYS.index(item.day), WEEKDAYS.index(item.like)
+        if item.hedged or is_hedged(item.quote, owner_text):
+            out.hedged += 1
+            unsettled.add(day)
+        elif (
+            day == like
+            or not is_verbatim(item.quote, owner_text)
+            or _NEGATION.search(normal(item.quote)) is not None
+            or not (_names_day(item.quote, day) and _names_day(item.quote, like))
+        ):
+            out.refused += 1
+            unsettled.add(day)
+        else:
+            found.setdefault(day, set()).add(like)
+    stated = {
+        int(f.fields["weekday"]): f.fields
+        for change in out.changes
+        for f in change
+        if f.kind == EntryKind.HOURS
+    }
+    for day, likes in found.items():
+        if len(likes) > 1 or day in stated or likes & (found.keys() | unsettled):
+            out.refused += 1
+            continue
+        (like,) = likes
+        out.day_copies.append(DayCopy(day, like, stated.get(like, {})))
+
+
+def _names_day(text: str, day: int) -> bool:
+    """The text of a day copy names this weekday: in words, the bare name too ("שני
+    כמו ראשון": a copy's quote is about days), or in English, or by its letter with a
+    geresh or after "יום"."""
+    tokens = [token.casefold() for token in words_of(text)]
+    name = _DAY_WORDS[day][-1]
+    if _names(tokens, (name,)) or _names(tokens, (WEEKDAYS[day],)):
+        return True
+    plain = normal(text)
+    return any(
+        _DAY_LETTERS.index(letter) == day
+        for letter in [*_DAY_LETTER.findall(plain), *_LETTER_AFTER_DAY.findall(plain)]
+    )
+
+
 _WORD = re.compile(r"[^\W\d_]{2,}")
 # A one- or two-letter prefix of a Hebrew word: "ו", "ב", "ל", "ה", "כ", "מ", "ש" and
 # their pairs ("וב", "שה", "כש", "מה"...).
@@ -1071,6 +1254,21 @@ _DAY_WORDS: tuple[tuple[str, ...], ...] = (
     ("חמישי",),
     ("שישי",),
     ("שבת",),
+)
+# A day by its letter ("ו׳", "ב-ה'"): א is Sunday, ש Saturday.
+_DAY_LETTERS = "אבגדהוש"
+_DAY_LETTER = re.compile(
+    rf"(?<![א-ת])(?:[ובהלמש]{{1,2}}-?)?([{_DAY_LETTERS}])[׳'’](?![א-ת])"
+)
+# The same with no geresh, after "יום" only ("ביום ו").
+_LETTER_AFTER_DAY = re.compile(
+    rf"(?<![א-ת])[ובהלמכש]{{0,2}}יום[ \-־]([{_DAY_LETTERS}])(?![א-ת])"
+)
+# A "like another day" that says it is not: "שישי לא כמו חמישי" (A6).
+_NEGATION = re.compile(
+    r"(?<![א-ת])[ושה]{0,2}(?:לא|אין|אינו|אינה|אינם|טרם|בלי|ללא)(?![א-ת])"
+    r"|\bnot\b|n't\b",
+    re.IGNORECASE,
 )
 _TEXT_VALUE_MAX = 80
 
@@ -1345,7 +1543,6 @@ def grounded(
     earlier: Sequence[Row] = (),
     window: Sequence[str] = (),
     waiting: Sequence[str] = (),
-    code_lines: Sequence[str] = (),
     others: Sequence[str] = (),
     hedged: Collection[str] = (),
 ) -> Refusal | None:
@@ -1356,19 +1553,17 @@ def grounded(
     allow-list, they are never a claim's rows. `window`: the owner's messages of
     the recent turns (links only: their numbers are never allowed, a hedged "נראה לי
     500" is not the Brain's price). `waiting`: values of waiting suggestions, which a
-    sentence naming its source may repeat. `code_lines`: the code's own line of a
-    confirmation. `others`: the names of the entries that exist elsewhere (the Brain's,
-    the waiting suggestions'): a claim that names one of them and no row of this turn
-    is about it is refused, as is one that names a day no row is about. `hedged`: the
-    numbers of the facts `plan` dropped as unsure in this very message: the message's
-    own numbers are on the allow-list except these ("פן נראה לי 90, אבדוק" does not
-    make 90 something the reply may say is recorded)."""
+    sentence naming its source may repeat. `others`: the names of the entries that
+    exist elsewhere (the Brain's, the waiting suggestions'): a claim that names one of
+    them and no row of this turn is about it is refused, as is one that names a day no
+    row is about. `hedged`: the numbers of the facts `plan` dropped as unsure in this
+    very message: the message's own numbers are on the allow-list except these ("פן
+    נראה לי 90, אבדוק" does not make 90 something the reply may say is recorded)."""
     linked = given_links(brain, message, *window)
     keys_of_links, stripped = links_in(text)
     if any(k not in linked for k in keys_of_links):
         return Refusal("link_not_given", "a link nobody gave")
     allowed = set(number_keys(brain)) | (set(number_keys(message)) - set(hedged))
-    allowed |= {k for line in code_lines for k in number_keys(line)}
     allowed |= {k for row in (*rows, *earlier) for k in row.keys}
     waiting_keys = {k for value in waiting for k in number_keys(value)}
     by_class: dict[str, list[Row]] = {}

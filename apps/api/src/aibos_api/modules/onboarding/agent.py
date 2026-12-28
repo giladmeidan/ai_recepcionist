@@ -9,14 +9,21 @@ bare yes or no is read against the question asked and never against the window.
 
     (a) read, one short transaction: the cap, the Brain, the nones, the question the
         owner has in front of them, the recent turns;
-    (b) `interview-extract-v8` through `LLMPort`, unless the message is a bare yes or no
+    (b) `interview-extract-v9` through `LLMPort`, unless the message is a bare yes or no
         and nothing was asked (then nothing reads it: no call, nothing written);
-    (c) `said.plan(extraction, turn.text, brain)` on THIS message only, then
+    (c) `said.without_echoes` (T236: a value the model copied from the Brain is taken
+        out), then `said.plan(extraction, turn.text, brain)` on THIS message only, the
+        days said to be like another (`said.add_day_copies`, T236) and
         `drop_window_numbers`; the set-asides pass `said.set_aside` (T234), again on
         this message only;
     (d) ONE write transaction, never cut by the deadline (`interview.write_whole`); on a
         rule-C turn (a bare yes after an offer, T235) the plan is empty and the one
-        transaction is `confirm.apply`, under the same lock, after the same open check;
+        transaction is `confirm.apply`, under the same lock, after the same open check.
+        In it a change of part of a day is completed from the Brain (the owner's own),
+        and a day copy reads the Brain and only suggests (`inferred`, T236). A copy a
+        waiting value stood in the way of is closed by code: its own sentence, then,
+        when rule C allows it, that value's offer line and NO reply call (A4); else
+        the sentence, then the reply as usual with no offer;
     (e) `recorded`, then a read of what the reply is told and judged against: the
         candidates, the rows this turn wrote (a set-aside the write kept is a row of
         class `set_aside`), the waiting suggestions, what the owner put off or passed;
@@ -80,6 +87,7 @@ from aibos_api.modules.llm import (
 )
 from aibos_api.modules.onboarding import chapters, confirm, context, messages, reply
 from aibos_api.modules.onboarding.events import InterviewRecorded
+from aibos_api.modules.onboarding.inferred import Blocked
 from aibos_api.modules.onboarding.interview import (
     CHAPTER_DONE,
     INTERVIEW_PURPOSES,
@@ -103,7 +111,7 @@ from aibos_api.modules.onboarding.messages import (
 )
 from aibos_api.modules.onboarding.prompts import (
     CONFIRM_ALIAS,
-    ExtractionV8,
+    ExtractionV9,
     extract_request_v2,
     render_brain,
     reply_request,
@@ -112,12 +120,14 @@ from aibos_api.modules.onboarding.question import read_open_question
 from aibos_api.modules.onboarding.said import (
     InferredFact,
     Plan,
+    add_day_copies,
     hedged_keys,
     is_bare_answer,
     number_keys,
     plan,
     row_of,
     set_aside,
+    without_echoes,
 )
 from aibos_api.modules.onboarding.sessions import get_session
 from aibos_api.modules.onboarding.status import (
@@ -178,6 +188,7 @@ def touched(said: Plan, catalog: Catalog) -> frozenset[str]:
     first), by the template's `kind_group`."""
     kinds = {f.kind for change in said.changes for f in change}
     kinds |= {n.target.kind for n in said.nones} | {f.kind for f in said.inferred}
+    kinds |= {c.kind for c in said.day_copies}
     return frozenset(catalog.kind_group[k] for k in kinds if k in catalog.kind_group)
 
 
@@ -336,9 +347,16 @@ async def _extract(
             business_id=turn.business_id,
         )
     )
-    parsed = cast(ExtractionV8, extracted.parsed)
+    # T236: a value the model copied from the Brain is taken out before it is read
+    raw = cast(ExtractionV9, extracted.parsed)
+    parsed = without_echoes(raw, got.brain)
     said = plan(parsed, turn.text, got.brain)
-    hedged = hedged_keys(parsed, turn.text)
+    # T236: "this day is like that day": checked here, copied at the write
+    add_day_copies(said, parsed.like_days, turn.text, raw.facts)
+    # T236 (the owner's Q1): on this path a change of part of a day is completed from
+    # the Brain at the write
+    said.partial_days = True
+    hedged = hedged_keys(raw, turn.text)
     said.set_aside = set_aside(parsed.set_aside, turn.text, catalog)
     if not got.bare:
         said.inferred = drop_window_numbers(
@@ -352,12 +370,15 @@ async def _extract(
 
 @dataclass(frozen=True)
 class _Code:
-    """Code's own sentence of a rule-C turn, the note the reply is given and the offer
-    that was approved (None when nothing was)."""
+    """Code's own sentence at the head of a reply: of a rule-C turn, or of a day copy
+    a waiting value stood in the way of (T236 A4). With it, the note the reply is given
+    (if any), the offer that was approved (None when nothing was) and the one waiting
+    suggestion whose offer line may follow the sentence, when rule C allows it."""
 
     sentence: str
-    note: str
+    note: str | None = None
     approved: confirm.Offer | None = None
+    may_offer: uuid.UUID | None = None
 
 
 async def _decide(
@@ -409,15 +430,28 @@ async def _decide_whole(
 
 
 def _code_of(
-    got: _Read, outcome: confirm.Outcome | None, catalog: Catalog
+    got: _Read,
+    outcome: confirm.Outcome | None,
+    blocked: Sequence[Blocked],
+    catalog: Catalog,
 ) -> _Code | None:
-    """What code says on a turn that answered an offer; None on any other turn."""
+    """What code says on a turn that answered an offer, or whose day copy a waiting
+    value stood in the way of (A4: one sentence, the first copy's days); None on any
+    other turn."""
     if outcome is not None:
         note = CONFIRMED_NOTE if outcome.approved is not None else NOT_APPLIED_NOTE
         return _Code(outcome.sentence, note, outcome.approved)
     words = catalog.confirm
-    if got.declined and words is not None:
+    if words is None:
+        return None
+    if got.declined:
         return _Code(words.offer_declined, OFFER_DECLINED_NOTE)
+    if blocked:
+        first = blocked[0]
+        sentence = words.not_copied.format(
+            day=words.weekdays[first.day], like=words.weekdays[first.like]
+        )
+        return _Code(sentence, may_offer=first.suggestion_id)
     return None
 
 
@@ -511,16 +545,16 @@ async def _asking(
             focus=focus,
         )
     )
-    # a turn that answered an offer makes no new one
+    # a turn that answered an offer makes no new one; after a day copy was refused
+    # only the value that stood in its way may be offered (T236 A4)
     offer = None
-    if code is None:
-        offer = confirm.next_offer(
-            confirm.eligible(
-                waiting.known, waiting.waiting, catalog, complete=waiting.complete
-            ),
-            got.history,
-            turn.turn,
+    if code is None or code.may_offer is not None:
+        offers = confirm.eligible(
+            waiting.known, waiting.waiting, catalog, complete=waiting.complete
         )
+        if code is not None:
+            offers = [o for o in offers if o.id == code.may_offer]
+        offer = confirm.next_offer(offers, got.history, turn.turn)
     previous = got.window[-1] if got.window else None
     if previous is not None and previous.turn != turn.turn - 1:
         previous = None
@@ -538,7 +572,7 @@ async def _asking(
     )
     note = (
         code.note
-        if code is not None
+        if code is not None and code.note is not None
         else BARE_ANSWER_NOTE
         if got.skips_extract
         else None
@@ -695,7 +729,7 @@ async def finish_turn_v2(
             decided = await _decide_whole(scope, turn, catalog, after_turn, done)
         else:
             await write_whole(scope, turn, said, done)
-        code = _code_of(got, decided, catalog)
+        code = _code_of(got, decided, done.blocked, catalog)
         if sink is not None:
             await sink.recorded(done.counts())
             if code is not None:
@@ -713,7 +747,11 @@ async def finish_turn_v2(
         return await append_ending(scope, turn, done.interrupted_or_said(failed))
     sentence = None if code is None else code.sentence
     try:
-        if not asking.candidates and (not asking.chapter_end or sentence is not None):
+        if sentence is not None and asking.offer is not None:
+            # A4: the sentence and the offer's line are the whole reply: no model
+            # writes a word of it, and the line stays last for the yes (rule C)
+            ending = done.ending(body=f"{sentence}\n{asking.offer.line}")
+        elif not asking.candidates and (not asking.chapter_end or sentence is not None):
             # A chapter that never asks, or a rule-C turn at a chapter's end: nothing is
             # asked and no model text is made. After a rule-C sentence that sentence is
             # the whole reply.

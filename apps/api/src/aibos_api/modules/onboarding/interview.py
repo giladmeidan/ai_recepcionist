@@ -108,7 +108,11 @@ from aibos_api.modules.llm import (
 )
 from aibos_api.modules.onboarding import messages
 from aibos_api.modules.onboarding.events import InterviewRecorded
-from aibos_api.modules.onboarding.inferred import suggest_inferred
+from aibos_api.modules.onboarding.inferred import (
+    Blocked,
+    suggest_day_copies,
+    suggest_inferred,
+)
 from aibos_api.modules.onboarding.messages import (
     BegunTurn,
     Ending,
@@ -311,6 +315,8 @@ class _Done:
     # only: a v1 plan has none). Never a Brain row.
     set_aside: list[SetAside] = field(default_factory=list)
     refused: int = 0
+    # Day copies a waiting value stood in the way of (T236 A4, v2 only).
+    blocked: tuple[Blocked, ...] = ()
     # The Brain rows those changes wrote (a week is one change of several rows): what
     # the finished turn lists as `changes`.
     rows: int = 0
@@ -386,6 +392,7 @@ async def _write(scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done) 
                 session,
                 turn.business_id,
                 [SaidFact(f.kind, f.fields, f.quote) for f in change],
+                partial_days=said.partial_days,
             )
             if result.change_id is not None:
                 found.change_ids.append(result.change_id)
@@ -410,6 +417,13 @@ async def _write(scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done) 
             )
             found.suggestion_ids += suggested.added
             found.refused += suggested.refused
+        if said.day_copies:  # T236: after this turn's own facts
+            copied = await suggest_day_copies(
+                session, turn.business_id, said.day_copies, turn.text
+            )
+            found.suggestion_ids += copied.added
+            found.refused += copied.refused
+            found.blocked = copied.blocked
         if said.set_aside:
             found.set_aside = await _set_aside(session, turn, said.set_aside, found)
         found.rows = len(
@@ -419,6 +433,7 @@ async def _write(scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done) 
     done.set_aside = found.set_aside
     done.change_ids, done.none_ids = found.change_ids, found.none_ids
     done.suggestion_ids, done.refused = found.suggestion_ids, found.refused
+    done.blocked = found.blocked
 
 
 async def _set_aside(

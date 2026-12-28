@@ -33,7 +33,7 @@ nothing, the later price is the owner's row on the service of turn 1, the declin
 leaves `location.email` in `passed` and writes no Brain row and no none, "תודה" writes
 nothing, every stored reply passes the always-check of the v2 evals (graded from the
 rows read after the turns, never from what the reply says it recorded), and each turn
-left its `llm_calls` rows under `interview-extract-v8` and `interview-reply-v7` (two a
+left its `llm_calls` rows under `interview-extract-v9` and `interview-reply-v7` (two a
 turn; one on the yes). Whether the model offered on turn 6 is its choice, so the check
 pins what code did with the yes in either case, and the test reports which case the
 recording holds.
@@ -129,10 +129,10 @@ TURNS: dict[str, tuple[str, ...]] = {
 # empties this.
 PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
-TWO_CALLS = ["interview-extract-v8", "interview-reply-v7"]
+TWO_CALLS = ["interview-extract-v9", "interview-reply-v7"]
 # The replies a guard refused that the recording holds (asked once more): what the
 # model did in that one recording, pinned so the replay is exact.
-RETRIES = {FIRST: 0}  # T237: reply-v7 recording: none (13 calls)
+RETRIES = {FIRST: 0}  # T236: extract-v9 recording: none (13 calls)
 
 
 def cassette(name: str) -> Path:
@@ -381,7 +381,12 @@ def reply(asks: str, text: str, confirms: str | None = None) -> httpx2.Response:
 def hand_built_answers() -> list[httpx2.Response]:
     """Answers shaped as the model's would be, in the order of the turns. Not
     recordings: the real `check_first` runs on what they produce."""
-    nothing: dict[str, Any] = {"facts": [], "nones": [], "set_aside": []}
+    nothing: dict[str, Any] = {
+        "facts": [],
+        "nones": [],
+        "set_aside": [],
+        "like_days": [],
+    }
     hedged: dict[str, Any] = fact(
         "service",
         "החלקה נראה לי 500",

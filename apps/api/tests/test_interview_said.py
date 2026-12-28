@@ -13,7 +13,13 @@ from typing import Any
 
 import pytest
 from aibos_api.modules.brain.catalog import salon_catalog
-from aibos_api.modules.brain.models import Brain, EntryKind, ServiceEntry
+from aibos_api.modules.brain.models import (
+    Brain,
+    EntryKind,
+    HoursEntry,
+    LocationEntry,
+    ServiceEntry,
+)
 from aibos_api.modules.brain.nones import SaidNone
 from aibos_api.modules.llm import (
     AuthenticationFailed,
@@ -42,9 +48,13 @@ from aibos_api.modules.onboarding.prompts import (
     Asked,
     Candidate,
     Extraction,
+    LikeDayOut,
     Recorded,
     ask_request,
     extract_request,
+)
+from aibos_api.modules.onboarding.prompts import (
+    WEEKDAYS as WEEKDAY_NAMES,
 )
 from aibos_api.modules.onboarding.question import (
     LastReply,
@@ -53,6 +63,8 @@ from aibos_api.modules.onboarding.question import (
     prompt_line,
 )
 from aibos_api.modules.onboarding.said import (
+    Plan,
+    add_day_copies,
     asks_more_than_one,
     chosen,
     claims_a_record,
@@ -62,7 +74,9 @@ from aibos_api.modules.onboarding.said import (
     is_verbatim,
     plan,
     shown_text,
+    without_echoes,
 )
+from pydantic import ValidationError
 
 BUSINESS = uuid.UUID(int=1)
 STAMP = datetime(2026, 12, 5, 9, 0, tzinfo=UTC)
@@ -1063,3 +1077,348 @@ def test_a_fact_left_with_nothing_but_its_key_is_refused() -> None:
         empty(),
     )
     assert (result.changes, result.inferred, result.refused) == ([], [], 1)
+
+
+# --- T236 rule 2: an echoed value is not part of the fact -----------------------------
+
+
+def hours_entry(weekday: int, **fields: Any) -> HoursEntry:
+    return HoursEntry.model_validate(
+        {"id": uuid.uuid4(), "source": "owner", "updated_at": STAMP, "weekday": weekday}
+        | fields
+    )
+
+
+def known_brain() -> Brain:
+    return Brain(
+        business_id=BUSINESS,
+        location=LocationEntry.model_validate(
+            {"source": "owner", "updated_at": STAMP, "city": "חיפה", "phone": "04-1234"}
+        ),
+        hours=[
+            hours_entry(4, opens_at="09:00", closes_at="19:00"),
+            hours_entry(6, is_closed=True),
+        ],
+        services=[
+            service(
+                "תספורת", price_kind="fixed", price_amount="120", duration_minutes=45
+            ),
+            service("צבע", price_kind="on_consultation"),
+        ],
+    )
+
+
+def left(*facts: dict[str, Any]) -> list[dict[str, str]]:
+    """What of each fact is left once its echoes are taken out."""
+    found = without_echoes(extraction(list(facts)), known_brain())
+    return [{f.name: f.value for f in one.fields} for one in found.facts]
+
+
+THU = {"weekday": "thursday"}
+
+
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [
+        pytest.param(
+            fact("hours", "ב-17", **THU, opens_at="9", closes_at="17"),
+            [THU | {"closes_at": "17"}],
+            id="the-opening-the-brain-holds",
+        ),
+        pytest.param(
+            fact("hours", "ב-18", **THU, opens_at="9", closes_at="19"),
+            [],
+            id="nothing-but-the-key",
+        ),
+        pytest.param(
+            fact("hours", "ב-18", **THU, is_closed="false", opens_at="9"),
+            [],
+            id="nothing-but-the-key-and-the-open-flag",
+        ),
+        # A3: what would be left is not in the quote (the model computed it from
+        # the value it copied), so the fact stays whole and becomes a suggestion
+        pytest.param(
+            fact(
+                "hours",
+                "בחמישי נסגור שעה מוקדם יותר",
+                **THU,
+                opens_at="9",
+                closes_at="18",
+            ),
+            [THU | {"opens_at": "9", "closes_at": "18"}],
+            id="the-rest-is-not-shown",
+        ),
+        pytest.param(
+            fact("hours", "מ-9 עד 19", **THU, opens_at="9", closes_at="19"),
+            [THU | {"opens_at": "9", "closes_at": "19"}],
+            id="said-in-the-quote",
+        ),
+        pytest.param(
+            fact("hours", "ב-17", **THU, opens_at="10", closes_at="17"),
+            [THU | {"opens_at": "10", "closes_at": "17"}],
+            id="not-the-brains-value",
+        ),
+        pytest.param(
+            fact("hours", "ב-17", weekday="friday", opens_at="9", closes_at="19"),
+            [{"weekday": "friday", "opens_at": "9", "closes_at": "19"}],
+            id="another-days-values",
+        ),
+        pytest.param(
+            fact(
+                "service",
+                "חצי שעה",
+                name="תספורת",
+                price_kind="fixed",
+                price_amount="120",
+                duration_minutes="30",
+            ),
+            [{"name": "תספורת", "duration_minutes": "30"}],
+            id="a-prices-kind-and-amount-together",
+        ),
+        pytest.param(
+            fact(
+                "service",
+                "מהמחיר הזה ומעלה",
+                name="תספורת",
+                price_kind="from",
+                price_amount="120",
+            ),
+            [{"name": "תספורת", "price_kind": "from", "price_amount": "120"}],
+            id="another-kind-of-price-is-not-an-echo",
+        ),
+        pytest.param(
+            fact("location", "חיפה", city="חיפה", phone="04-1234"),
+            [{"city": "חיפה"}],
+            id="the-phone",
+        ),
+        pytest.param(
+            fact("service", "שעה", name="לא קיים", duration_minutes="45"),
+            [{"name": "לא קיים", "duration_minutes": "45"}],
+            id="no-such-entry",
+        ),
+        pytest.param(
+            fact("hours", "ב-17", **THU, opens_at="9", statement="x"),
+            [THU | {"statement": "x"}],
+            id="a-field-the-kind-lacks-stays-to-be-counted",
+        ),
+    ],
+)
+def test_an_echoed_value_is_taken_out_and_nothing_else(
+    given: dict[str, Any], kept: list[dict[str, str]]
+) -> None:
+    assert left(given) == kept
+
+
+def test_a_pure_echo_is_already_known_and_not_counted() -> None:
+    echo = fact("hours", "בחמישי", **THU, opens_at="9", closes_at="19")
+    found = without_echoes(extraction([echo]), known_brain())
+    result = plan(found, "בחמישי כרגיל", known_brain())
+    assert (result.changes, result.inferred, result.refused, result.hedged) == (
+        [],
+        [],
+        0,
+        0,
+    )
+
+
+# --- T236 rule 3: "like another day" --------------------------------------------------
+
+
+def like_item(day: str, like: str, quote: str, hedged: bool = False) -> LikeDayOut:
+    return LikeDayOut.model_validate(
+        {"day": day, "like": like, "quote": quote, "hedged": hedged}
+    )
+
+
+def copied(message: str, *items: LikeDayOut, out: Plan | None = None) -> Plan:
+    out = out or Plan()
+    add_day_copies(out, items, message)
+    return out
+
+
+@pytest.mark.parametrize(
+    ("day", "like", "quote"),
+    [
+        ("friday", "thursday", "שישי בדיוק כמו חמישי"),
+        ("friday", "thursday", "ושישי כמו בחמישי"),
+        ("saturday", "friday", "בשבת כמו ביום שישי"),
+        ("sunday", "monday", "ביום ראשון כמו ביום שני"),
+        ("tuesday", "wednesday", "יום שלישי כמו יום רביעי"),
+        ("friday", "thursday", "ו׳ כמו ה׳"),
+        ("monday", "sunday", "ב-ב' כמו ב-א'"),
+        ("saturday", "thursday", "ש׳ כמו יום ה׳"),
+        ("friday", "thursday", "Friday like Thursday"),
+        # A6: in a copy's quote a day's bare name counts, and a letter after "יום"
+        ("monday", "sunday", "שני כמו ראשון"),
+        ("tuesday", "monday", "ושלישי כמו שני"),
+        ("monday", "sunday", "יום שני כמו ראשון"),
+        ("wednesday", "thursday", "ברביעי כמו בחמישי"),
+        ("friday", "thursday", "ביום ו כמו ביום ה"),
+        ("monday", "sunday", "יום ב כמו יום א"),
+    ],
+)
+def test_a_reference_whose_words_name_both_days_is_kept(
+    day: str, like: str, quote: str
+) -> None:
+    result = copied(quote, like_item(day, like, quote))
+    assert [(c.day, c.like) for c in result.day_copies] == [
+        (WEEKDAY_NAMES.index(day), WEEKDAY_NAMES.index(like))
+    ]
+    assert (result.refused, result.hedged) == (0, 0)
+    assert result.day_copies[0].kind is EntryKind.HOURS
+
+
+@pytest.mark.parametrize(
+    ("day", "like", "quote", "message"),
+    [
+        pytest.param(
+            "friday", "thursday", "שישי כמו חמישי", "שישי אותו דבר", id="not-said"
+        ),
+        pytest.param(
+            "friday", "thursday", "שישי אותו דבר", "שישי אותו דבר", id="one-day"
+        ),
+        *(
+            pytest.param("friday", "thursday", quote, quote, id=name)
+            for name, quote in [
+                ("not-like", "שישי לא כמו חמישי"),
+                ("not-like-this-one", "ושישי זה לא כמו חמישי"),
+                ("is-not-like", "שישי אינו כמו חמישי"),
+                ("that-not", "שישי שלא כמו חמישי"),
+                ("english-not", "Friday not like Thursday"),
+            ]
+        ),
+        pytest.param(
+            "friday",
+            "thursday",
+            "ביום העצמאות כמו ביום הזיכרון",
+            "ביום העצמאות כמו ביום הזיכרון",
+            id="a-letter-starting-a-word",
+        ),
+        pytest.param(
+            "friday", "thursday", "וכו׳ כמו חמישי", "וכו׳ כמו חמישי", id="etc"
+        ),
+        pytest.param(
+            "thursday", "thursday", "חמישי כמו חמישי", "חמישי כמו חמישי", id="itself"
+        ),
+    ],
+)
+def test_a_reference_code_cannot_read_is_refused(
+    day: str, like: str, quote: str, message: str
+) -> None:
+    result = copied(message, like_item(day, like, quote))
+    assert (result.day_copies, result.refused, result.hedged) == ([], 1, 0)
+
+
+def test_an_unsure_reference_is_hedged_and_a_repeated_one_is_one() -> None:
+    quote = "שישי כמו חמישי"
+    unsure = copied(quote, like_item("friday", "thursday", quote, hedged=True))
+    doubted = copied(f"אולי {quote}", like_item("friday", "thursday", quote))
+    for result in (unsure, doubted):
+        assert (result.day_copies, result.refused, result.hedged) == ([], 0, 1)
+    twice = copied(
+        quote,
+        like_item("friday", "thursday", quote),
+        like_item("friday", "thursday", quote),
+    )
+    assert len(twice.day_copies) == 1 and twice.refused == 0
+
+
+def test_a_day_the_owner_also_states_in_this_message_is_not_copied_over() -> None:
+    message = "שישי כמו חמישי אבל סוגרים ב-15"
+    said = plan(
+        extraction([fact("hours", "סוגרים ב-15", weekday="friday", closes_at="15")]),
+        message,
+        empty(),
+    )
+    result = copied(message, like_item("friday", "thursday", message), out=said)
+    assert (result.day_copies, result.refused) == ([], 1)
+
+
+def read_and_copied(
+    message: str, facts: list[dict[str, Any]], *items: LikeDayOut
+) -> Plan:
+    """As the v2 turn does it: echoes out, `plan`, then the day copies."""
+    raw = extraction(facts)
+    said = plan(without_echoes(raw, known_brain()), message, known_brain())
+    add_day_copies(said, items, message, raw.facts)
+    return said
+
+
+ALIKE = "שישי כמו חמישי"
+
+
+@pytest.mark.parametrize(
+    ("message", "given"),
+    [
+        pytest.param(
+            f"בחמישי סוגרים ב-5, ו{ALIKE}",
+            fact("hours", "בחמישי סוגרים ב-5", **THU, closes_at="17"),
+            id="inferred",
+        ),
+        pytest.param(
+            f"נראה לי שבחמישי נסגור ב-17 מעכשיו. {ALIKE}.",
+            fact("hours", "בחמישי נסגור ב-17", **THU, closes_at="17"),
+            id="a-word-of-doubt",
+        ),
+        pytest.param(
+            f"חמישי עוד משתנה. {ALIKE}",
+            fact(
+                "hours",
+                "חמישי עוד משתנה",
+                True,
+                **THU,
+                opens_at="9",
+                closes_at="19",
+            ),
+            id="doubted-and-equal-to-what-is-held",
+        ),
+        pytest.param(
+            f"בחמישי נסגור ב-17. {ALIKE}",
+            fact("hours", "בחמישי נסגור ב-17", **THU, closes_at="17", statement="x"),
+            id="a-field-left-out",
+        ),
+        pytest.param(
+            f"בחמישי נסגור ב-זמן. {ALIKE}",
+            fact("hours", "בחמישי נסגור ב-זמן", **THU, closes_at="זמן"),
+            id="unreadable",
+        ),
+    ],
+)
+def test_no_copy_of_a_day_this_message_left_something_unrecorded_about(
+    message: str, given: dict[str, Any]
+) -> None:
+    result = read_and_copied(message, [given], like_item("friday", "thursday", ALIKE))
+    assert result.day_copies == []
+    assert result.refused >= 1
+
+
+def test_no_copy_of_a_day_whose_own_reference_was_dropped() -> None:
+    other = "חמישי כמו שלישי"
+    result = read_and_copied(
+        f"{other}. {ALIKE}",
+        [],
+        like_item("thursday", "tuesday", other, hedged=True),
+        like_item("friday", "thursday", ALIKE),
+    )
+    assert (result.day_copies, result.refused, result.hedged) == ([], 1, 1)
+
+
+def test_something_unrecorded_about_another_day_blocks_no_copy() -> None:
+    message = f"בשבת נפתח. {ALIKE}"
+    said = fact("hours", "בשבת נפתח", True, weekday="saturday", is_closed="false")
+    result = read_and_copied(message, [said], like_item("friday", "thursday", ALIKE))
+    assert [(c.day, c.like) for c in result.day_copies] == [(5, 4)]
+
+
+def test_a_reference_has_no_room_for_a_time() -> None:
+    assert list(LikeDayOut.model_fields) == ["day", "like", "quote", "hedged"]
+    with pytest.raises(ValidationError):
+        LikeDayOut.model_validate(
+            {
+                "day": "friday",
+                "like": "thursday",
+                "quote": "שישי כמו חמישי",
+                "hedged": False,
+                "opens_at": "09:00",
+            }
+        )

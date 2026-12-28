@@ -92,7 +92,7 @@
     },
     "ConfirmWords": {
       "additionalProperties": false,
-      "description": "The owner's-language words of rule C's line and its three code sentences. Data\nof the template, so the engine holds no salon word and the API (which cannot read\nthe web's messages) can store the line as the reply's text.",
+      "description": "The owner's-language words of rule C's line and its code sentences. Data\nof the template, so the engine holds no salon word and the API (which cannot read\nthe web's messages) can store the line as the reply's text.",
       "properties": {
         "fields": {
           "additionalProperties": {
@@ -185,6 +185,13 @@
           "pattern": "^[^\\n\\r<>]+$",
           "title": "Offer Declined",
           "type": "string"
+        },
+        "not_copied": {
+          "maxLength": 200,
+          "minLength": 3,
+          "pattern": "^[^\\n\\r<>]+$",
+          "title": "Not Copied",
+          "type": "string"
         }
       },
       "required": [
@@ -199,7 +206,8 @@
         "lead_in",
         "approved",
         "not_applied",
-        "offer_declined"
+        "offer_declined",
+        "not_copied"
       ],
       "title": "ConfirmWords",
       "type": "object"

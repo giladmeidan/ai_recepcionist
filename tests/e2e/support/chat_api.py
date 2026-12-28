@@ -49,8 +49,8 @@ quote, so the owner's path records them:
 The v2 reply (T233, `interview-reply-v7` since T237, same purpose `interview_ask`; the
 API of the `chromium-v2` project has `SETUP_AGENT_V2=1`) is told from v1's question by
 its prompt version, and listens to the owner's words, the extraction being the one
-above (its v8 output adds `set_aside`, empty unless the owner says "לא רוצה לתת אימייל",
-T235 Q4):
+above (its v9 output adds `like_days`, empty, and `set_aside`, empty unless the owner
+says "לא רוצה לתת אימייל", T235 Q4):
 
     תודה              no question (`asks: none`), no record word, no `?`
     בחולון            names the row it was told was written, then the first question
@@ -236,7 +236,7 @@ def _fact(kind: str, quote: str, **fields: str) -> dict[str, object]:
     }
 
 
-def _extraction(text: str, *, v8: bool = False) -> Reply:
+def _extraction(text: str, *, v9: bool = False) -> Reply:
     facts: list[dict[str, object]] = []
     nones: list[dict[str, object]] = []
     if "אין לנו אתר" in text:
@@ -263,7 +263,8 @@ def _extraction(text: str, *, v8: bool = False) -> Reply:
             )
         )
     body: dict[str, object] = {"facts": facts, "nones": nones}
-    if v8:  # `interview-extract-v8` also returns what the owner sets aside (T234)
+    if v9:  # `interview-extract-v9` also returns what the owner sets aside (T234)
+        body["like_days"] = []  # ... and the days said to be like another (T236)
         body["set_aside"] = (
             [
                 {
@@ -541,7 +542,7 @@ class _Script:
                 self._failed.add(owner)
                 raise ProviderOverloaded("scripted: overloaded the first time")
             return _extraction(
-                owner, v8=request.prompt_version == "interview-extract-v8"
+                owner, v9=request.prompt_version == "interview-extract-v9"
             )
         if request.purpose == "interview_ask":
             return _question(request)

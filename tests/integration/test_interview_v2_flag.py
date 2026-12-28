@@ -22,7 +22,7 @@ from aibos_api.modules.llm import ScriptedLLM, Usage, scripted_reply
 from aibos_api.modules.llm.budget import request_reservation_usd
 from aibos_api.modules.onboarding.prompts import (
     ASK_VERSION,
-    EXTRACT_V8_VERSION,
+    EXTRACT_V9_VERSION,
     EXTRACT_VERSION,
     REPLY_V2_VERSION,
 )
@@ -67,7 +67,7 @@ pytestmark = pytest.mark.anyio
 DB_PREFIX = "t233h_"
 ASK = "interview_ask"
 V1 = [f"interview_extract:{EXTRACT_VERSION}", f"interview_ask:{ASK_VERSION}"]
-V2 = [f"interview_extract:{EXTRACT_V8_VERSION}", f"interview_ask:{REPLY_V2_VERSION}"]
+V2 = [f"interview_extract:{EXTRACT_V9_VERSION}", f"interview_ask:{REPLY_V2_VERSION}"]
 
 
 @pytest.fixture(scope="session")
@@ -263,7 +263,12 @@ def billed(body: dict[str, Any], dollars: str) -> Any:
 
 async def test_v1_and_v2_calls_sum_toward_one_daily_cap(rig: V2Rig) -> None:
     v1_ask = {"asks": CITY, "text": QUESTIONS[0], "panel": None}
-    v2_extract: dict[str, Any] = {"facts": [], "nones": [], "set_aside": []}
+    v2_extract: dict[str, Any] = {
+        "facts": [],
+        "nones": [],
+        "set_aside": [],
+        "like_days": [],
+    }
     # Each flow alone is under the cap (0.03 of 0.05) at the start of its turn ...
     first = await Rig.turn(
         rig, "שלום", extracted(), billed(v1_ask, "0.03"), daily_cap_usd=CAP
@@ -291,7 +296,10 @@ async def test_concurrent_v2_sends_one_claims_and_the_spend_stays_within_the_bou
     over = Usage(input_tokens=0, output_tokens=int(near * 2 * 2_000_000))
     model = ScriptedLLM(
         [
-            scripted_reply('{"facts": [], "nones": [], "set_aside": []}', usage=over),
+            scripted_reply(
+                '{"facts": [], "nones": [], "set_aside": [], "like_days": []}',
+                usage=over,
+            ),
             replied(QUESTIONS[0]),
         ]
     )
