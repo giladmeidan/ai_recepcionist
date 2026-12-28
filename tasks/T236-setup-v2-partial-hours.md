@@ -6,7 +6,7 @@ track: full
 tags: ai, security
 depends: T235
 touches: `apps/api` (onboarding, proposals/owner.py), `packages/eval-datasets`, `scripts`, `tests`, docs
-status: planned
+status: review
 lane:
 branch: claude/nifty-noether-4kx62c
 pr:
@@ -122,3 +122,13 @@ On the owner's computer, in order: `make up`; delete `tests/integration/cassette
 `make record-interview-v2` (set `RETRIES` if a reply was retried); `uv run pytest tests/integration/test_interview_v2_cassettes.py`
 and `make llm-replay`; `make eval EVAL_ARGS="--set interview --agent v2 --write-baseline"`, then `"--set conversation --agent v2"`
 (each with `EVAL_BUDGET_USD=0.25`); `SETUP_AGENT_V2=1 make start` for AC 14; log each run in `spend:`.
+
+## Review
+
+### reviewer
+
+### security-reviewer
+
+### eval-engineer
+
+### qa-reviewer
