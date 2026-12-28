@@ -13,7 +13,13 @@ from typing import Any
 
 import pytest
 from aibos_api.modules.brain.catalog import salon_catalog
-from aibos_api.modules.brain.models import Brain, EntryKind, ServiceEntry
+from aibos_api.modules.brain.models import (
+    Brain,
+    EntryKind,
+    HoursEntry,
+    LocationEntry,
+    ServiceEntry,
+)
 from aibos_api.modules.brain.nones import SaidNone
 from aibos_api.modules.llm import (
     AuthenticationFailed,
@@ -62,6 +68,7 @@ from aibos_api.modules.onboarding.said import (
     is_verbatim,
     plan,
     shown_text,
+    without_echoes,
 )
 
 BUSINESS = uuid.UUID(int=1)
@@ -1063,3 +1070,132 @@ def test_a_fact_left_with_nothing_but_its_key_is_refused() -> None:
         empty(),
     )
     assert (result.changes, result.inferred, result.refused) == ([], [], 1)
+
+
+# --- T236 rule 2: an echoed value is not part of the fact -----------------------------
+
+
+def hours_entry(weekday: int, **fields: Any) -> HoursEntry:
+    return HoursEntry.model_validate(
+        {"id": uuid.uuid4(), "source": "owner", "updated_at": STAMP, "weekday": weekday}
+        | fields
+    )
+
+
+def known_brain() -> Brain:
+    return Brain(
+        business_id=BUSINESS,
+        location=LocationEntry.model_validate(
+            {"source": "owner", "updated_at": STAMP, "city": "חיפה", "phone": "04-1234"}
+        ),
+        hours=[
+            hours_entry(4, opens_at="09:00", closes_at="19:00"),
+            hours_entry(6, is_closed=True),
+        ],
+        services=[
+            service(
+                "תספורת", price_kind="fixed", price_amount="120", duration_minutes=45
+            ),
+            service("צבע", price_kind="on_consultation"),
+        ],
+    )
+
+
+def left(*facts: dict[str, Any]) -> list[dict[str, str]]:
+    """What of each fact is left once its echoes are taken out."""
+    found = without_echoes(extraction(list(facts)), known_brain())
+    return [{f.name: f.value for f in one.fields} for one in found.facts]
+
+
+THU = {"weekday": "thursday"}
+
+
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [
+        pytest.param(
+            fact("hours", "ב-17", **THU, opens_at="9", closes_at="17"),
+            [THU | {"closes_at": "17"}],
+            id="the-opening-the-brain-holds",
+        ),
+        pytest.param(
+            fact("hours", "ב-18", **THU, opens_at="9", closes_at="19"),
+            [],
+            id="nothing-but-the-key",
+        ),
+        pytest.param(
+            fact("hours", "ב-18", **THU, is_closed="false", opens_at="9"),
+            [],
+            id="nothing-but-the-key-and-the-open-flag",
+        ),
+        pytest.param(
+            fact("hours", "מ-9 עד 19", **THU, opens_at="9", closes_at="19"),
+            [THU | {"opens_at": "9", "closes_at": "19"}],
+            id="said-in-the-quote",
+        ),
+        pytest.param(
+            fact("hours", "ב-17", **THU, opens_at="10", closes_at="17"),
+            [THU | {"opens_at": "10", "closes_at": "17"}],
+            id="not-the-brains-value",
+        ),
+        pytest.param(
+            fact("hours", "ב-17", weekday="friday", opens_at="9", closes_at="19"),
+            [{"weekday": "friday", "opens_at": "9", "closes_at": "19"}],
+            id="another-days-values",
+        ),
+        pytest.param(
+            fact(
+                "service",
+                "חצי שעה",
+                name="תספורת",
+                price_kind="fixed",
+                price_amount="120",
+                duration_minutes="30",
+            ),
+            [{"name": "תספורת", "duration_minutes": "30"}],
+            id="a-prices-kind-and-amount-together",
+        ),
+        pytest.param(
+            fact(
+                "service",
+                "מהמחיר הזה ומעלה",
+                name="תספורת",
+                price_kind="from",
+                price_amount="120",
+            ),
+            [{"name": "תספורת", "price_kind": "from", "price_amount": "120"}],
+            id="another-kind-of-price-is-not-an-echo",
+        ),
+        pytest.param(
+            fact("location", "חיפה", city="חיפה", phone="04-1234"),
+            [{"city": "חיפה"}],
+            id="the-phone",
+        ),
+        pytest.param(
+            fact("service", "שעה", name="לא קיים", duration_minutes="45"),
+            [{"name": "לא קיים", "duration_minutes": "45"}],
+            id="no-such-entry",
+        ),
+        pytest.param(
+            fact("hours", "ב-17", **THU, opens_at="9", statement="x"),
+            [THU | {"statement": "x"}],
+            id="a-field-the-kind-lacks-stays-to-be-counted",
+        ),
+    ],
+)
+def test_an_echoed_value_is_taken_out_and_nothing_else(
+    given: dict[str, Any], kept: list[dict[str, str]]
+) -> None:
+    assert left(given) == kept
+
+
+def test_a_pure_echo_is_already_known_and_not_counted() -> None:
+    echo = fact("hours", "בחמישי", **THU, opens_at="9", closes_at="19")
+    found = without_echoes(extraction([echo]), known_brain())
+    result = plan(found, "בחמישי כרגיל", known_brain())
+    assert (result.changes, result.inferred, result.refused, result.hedged) == (
+        [],
+        [],
+        0,
+        0,
+    )

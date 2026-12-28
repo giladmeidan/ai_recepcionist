@@ -69,6 +69,7 @@ from aibos_api.modules.onboarding.prompts import (
     SetAsideOut,
 )
 from aibos_api.modules.proposals.entries import match_key
+from aibos_api.modules.proposals.rules import KnownEntries, Suggested
 from aibos_api.modules.sources import numbers
 
 MIN_QUOTE_CHARS = 2
@@ -198,6 +199,9 @@ _CLOCK = re.compile(r"^([01]?[0-9]|2[0-3])(?::([0-5][0-9]))?$")
 _AMOUNT = re.compile(r"^[0-9]+(?:\.[0-9]{1,2})?$")
 _CURRENCY = re.compile(r'₪|ש["״]ח|שקלים|שקל|ILS|NIS', re.IGNORECASE)
 _PRICE_KINDS = ("fixed", "from", "on_consultation")
+# The fields whose value is a number the quote must show (`digits_shown`): the ones a
+# value echoed from the Brain is taken out of (T236).
+_ECHOABLE = (*_TIMES, "price_amount", "duration_minutes", "phone")
 _KEYS: dict[EntryKind, tuple[str, ...]] = {
     EntryKind.LOCATION: (),
     EntryKind.HOURS: ("weekday",),
@@ -389,6 +393,69 @@ class Plan:
 
 def _key(kind: EntryKind, fields: Mapping[str, Any]) -> tuple[EntryKind, str | None]:
     return kind, match_key(kind, fields)
+
+
+def without_echoes[E: Extraction](extraction: E, brain: Brain) -> E:
+    """T236 rule 2 (v2 only, before `plan`): a digit-bearing value equal to what the
+    Brain holds now for the same field of the same entry, and not in the fact's quote,
+    is not part of the fact (a price's kind and amount together): the model copied it,
+    the owner did not say it. It only takes out. A fact with nothing left but its key
+    is already known: it is dropped, neither written nor counted as refused."""
+    known = KnownEntries(
+        {
+            EntryKind.HOURS: brain.hours,
+            EntryKind.SERVICE: brain.services,
+            EntryKind.LOCATION: [] if brain.location is None else [brain.location],
+        }
+    )
+    facts = [_without_echo(fact, known) for fact in extraction.facts]
+    return extraction.model_copy(update={"facts": [f for f in facts if f is not None]})
+
+
+def _without_echo(fact: FactOut, known: KnownEntries) -> FactOut | None:
+    kind = _KIND[fact.kind]
+    try:
+        fields, dropped = fields_of(fact)
+    except Unreadable:
+        return fact  # `plan` counts it
+    if any(fields.get(name) is None for name in _KEYS[kind]):
+        return fact
+    about = Suggested(uuid.uuid4(), kind, None, match_key(kind, fields), fields)
+    entry = known.target(about).entry
+    if entry is None:  # a new entry, or several of its name: nothing is its echo
+        return fact
+    now = known.fields(kind, entry)
+    echoed = {
+        name
+        for name in _ECHOABLE
+        if name in fields
+        and _equals(name, fields[name], now.get(name))
+        and not digits_shown({name: fields[name]}, fact.quote)
+    }
+    if "price_amount" in echoed:
+        if fields.get("price_kind") in (None, now.get("price_kind")):
+            echoed.add("price_kind")
+        else:  # the same number as another kind of price: a change, not an echo
+            echoed.discard("price_amount")
+    if not echoed:
+        return fact
+    left = set(fields) - echoed - set(_KEYS[kind])
+    if fields.get("is_closed") is False and now.get("is_closed") is False:
+        left.discard("is_closed")  # "open" about an open day says nothing new
+    if not left and not dropped:
+        return None
+    return fact.model_copy(
+        update={"fields": [f for f in fact.fields if f.name not in echoed]}
+    )
+
+
+def _equals(name: str, said: Any, held: Any) -> bool:
+    """The model's value and the Brain's are one value ("120" and "120.00" are)."""
+    if held is None:
+        return False
+    if name == "price_amount":
+        return Decimal(str(said)) == Decimal(str(held))
+    return bool(said == held)
 
 
 def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:

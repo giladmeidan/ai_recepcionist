@@ -118,6 +118,7 @@ from aibos_api.modules.onboarding.said import (
     plan,
     row_of,
     set_aside,
+    without_echoes,
 )
 from aibos_api.modules.onboarding.sessions import get_session
 from aibos_api.modules.onboarding.status import (
@@ -336,7 +337,8 @@ async def _extract(
             business_id=turn.business_id,
         )
     )
-    parsed = cast(ExtractionV8, extracted.parsed)
+    # T236: a value the model copied from the Brain is taken out before it is read
+    parsed = without_echoes(cast(ExtractionV8, extracted.parsed), got.brain)
     said = plan(parsed, turn.text, got.brain)
     # T236 (the owner's Q1): on this path a change of part of a day is completed from
     # the Brain at the write

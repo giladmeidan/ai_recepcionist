@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from aibos_api.core.db import SessionFactory
 from aibos_api.modules.brain.models import EntryKind, Source
-from aibos_api.modules.onboarding import agent
+from aibos_api.modules.onboarding import agent, interview
 from aibos_api.modules.onboarding.messages import InterviewTurn
 from aibos_api.modules.proposals.suggest import DateKind, Suggestion
 from pydantic import ValidationError
@@ -282,6 +282,61 @@ async def test_the_other_days_of_the_same_message_are_still_written(
     )
     assert (len(turn.changes), turn.refused, turn.suggestions) == (1, 1, 0)
     assert (await day(rig, THURSDAY))[2] == "17:00"
+
+
+# --- criteria 4 and 5: an echoed value, and the window --------------------------------
+
+
+async def test_an_opening_time_echoed_from_the_brain_is_not_part_of_the_fact(
+    rig: V2Rig,
+) -> None:
+    seed(rig, THURSDAY, break_=("13:00", "14:00"), note="בתיאום")
+    await rig.turn("בחמישי פותחים ב-9", extracted(), says("בסדר."))  # "9" is said
+    quote = "ב-17"
+    echo = hours_fact(quote, "thursday", opens_at="09:00", closes_at="17:00")
+    turn = await rig.turn(f"בחמישי סוגרים {quote}", extracted([echo]), says("בסדר."))
+    assert (turn.refused, turn.suggestions, len(turn.changes)) == (0, 0, 1)
+    assert await day(rig, THURSDAY) == (
+        False,
+        "09:00",
+        "17:00",
+        "13:00",
+        "14:00",
+        "בתיאום",
+    )
+
+
+async def test_the_merge_reads_the_day_under_the_write_lock_not_the_first_read(
+    rig: V2Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed(rig, THURSDAY)
+    real = interview.write_whole
+
+    async def write_after_a_change(*args: Any) -> None:
+        rig.salon.target.sql(
+            "update public.business_hours set opens_at = '10:00' "
+            f"where business_id = '{rig.salon.id}' and weekday = {THURSDAY}"
+        )
+        await real(*args)
+
+    monkeypatch.setattr(agent, "write_whole", write_after_a_change)
+    echo = hours_fact("ב-17", "thursday", opens_at="09:00", closes_at="17:00")
+    turn = await rig.turn("בחמישי סוגרים ב-17", extracted([echo]), says("בסדר."))
+    assert (turn.refused, len(turn.changes)) == (0, 1)
+    assert await day(rig, THURSDAY) == (False, "10:00", "17:00", None, None, None)
+
+
+async def test_a_time_said_for_thursday_and_returned_as_fridays_is_still_dropped(
+    rig: V2Rig,
+) -> None:
+    seed(rig, THURSDAY)
+    seed(rig, FRIDAY, "09:00", "13:00")
+    first = hours_fact("בחמישי סוגרים ב-17", "thursday", closes_at="17")
+    await rig.turn("בחמישי סוגרים ב-17", extracted([first]), says("בסדר."))
+    copied = hours_fact("שישי כמו חמישי", "friday", opens_at="9", closes_at="17")
+    turn = await rig.turn("ושישי כמו חמישי", extracted([copied]), says("בסדר."))
+    assert (turn.changes, turn.suggestions, turn.refused) == ([], 0, 0)
+    assert await day(rig, FRIDAY) == (False, "09:00", "13:00", None, None, None)
 
 
 # --- criterion 10: v1, and every other writer of hours, as before ---------------------
