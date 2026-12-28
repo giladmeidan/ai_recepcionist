@@ -1,4 +1,5 @@
-"""Hermetic llm tests: no `ANTHROPIC_*` or `LLM_*` from the shell, no outside sockets.
+"""Hermetic llm tests: no `ANTHROPIC_*`, `LLM_*` or proxy from the shell, no outside
+sockets.
 
 The one exception is the opt-in recording session (`LLM_RECORD=1` with the recording
 test selected by name), which needs the network on purpose and is skipped everywhere

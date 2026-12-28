@@ -6,7 +6,7 @@ track: fast
 tags:
 depends: T336
 touches: apps/workers/tests/test_worker_process.py, apps/api/tests/llm, docs/runbooks/cloud-sessions.md
-status: planned
+status: building
 lane: cloud-1
 branch: task/T337-tests-any-machine
 pr:

@@ -14,6 +14,7 @@ import asyncio
 import json
 import logging
 import os
+import queue
 import socket
 import struct
 import subprocess
@@ -31,7 +32,6 @@ import pytest
 from aibos_api.core.db import UnsafeDatabaseRole
 from aibos_api.core.jobs.port import JobQueueUnavailable
 from aibos_api.core.jobs.procrastinate_adapter import (
-    PREFLIGHT_TIMEOUT_SECONDS,
     ProcrastinateJobQueue,
     StalledSweep,
     _QueueConnectionGuard,
@@ -46,6 +46,9 @@ SUPABASE_URL = "http://127.0.0.1:54321"
 # psycopg 3.3.9 `AsyncConnection.wait`: after a cancelled query it waits this long for
 # the server to end it, then closes the connection.
 PSYCOPG_CANCEL_WAIT_SECONDS = 5
+# What the worker's startup check must keep to. Written here, not read from the product:
+# a longer bound there must fail the test (T337).
+PREFLIGHT_BOUND_SECONDS = 8
 
 
 def closed_port() -> int:
@@ -209,7 +212,8 @@ class SilentPostgres:
     `BackendKeyData` and `ReadyForQuery`, then reads every query and never replies. A
     cancel request is counted, then its connection closed, as a real server would,
     or, with `cancel_stalls`, read and never answered (a frozen network). Each
-    connection has its own thread; all are daemons."""
+    connection has its own thread; all are daemons. `hung_up` gets, for each connection
+    that finished the handshake, when it was answered and when the client hung up."""
 
     PARAMETERS: ClassVar[dict[str, str]] = {
         "server_version": "17.0",
@@ -224,6 +228,7 @@ class SilentPostgres:
     def __init__(self, *, cancel_stalls: bool = False) -> None:
         self.cancel_stalls = cancel_stalls
         self.cancel_requests = 0
+        self.hung_up: queue.Queue[tuple[float, float]] = queue.Queue()
         self.server = socket.create_server(("127.0.0.1", 0))
         self.port = int(self.server.getsockname()[1])
         self.connections: list[socket.socket] = []
@@ -279,8 +284,12 @@ class SilentPostgres:
             reply += self._message(b"K", struct.pack("!II", 4242, 2424))
             reply += self._message(b"Z", b"I")
             client.sendall(reply)
-            while client.recv(65536):  # read every query, answer nothing
-                pass
+            answered = time.monotonic()
+            try:
+                while client.recv(65536):  # read every query, answer nothing
+                    pass
+            finally:  # a reset is a hang-up too
+                self.hung_up.put((answered, time.monotonic()))
         except OSError:
             return
 
@@ -301,21 +310,27 @@ def test_a_database_that_completes_the_handshake_then_never_answers_is_one_line_
     """The bound is real (8 s), not shortened. At the bound the preflight hangs up its
     connection instead of cancelling the query: psycopg would answer a cancel by
     sending a cancel request and waiting 5 s more (10 s when that request stalls too),
-    with one or two WARNING lines of its own (T053 build log, fix pass)."""
+    with one or two WARNING lines of its own (T053 build log, fix pass).
+
+    Measured by the server, from its answer to the handshake, so the time the process
+    takes to start, which depends on the machine, does not count (T337)."""
     port = silent_postgres.port
-    started = time.monotonic()
     result = run_module(
         "--drain",
         env=logins(port, "?sslmode=disable&gssencmode=disable"),
-        # Well past the bound, so an overrun fails on the assertion below, not here.
-        timeout=PREFLIGHT_TIMEOUT_SECONDS + 2 * PSYCOPG_CANCEL_WAIT_SECONDS + 5,
+        # Well past the bound, with room for a slow start, so an overrun fails on the
+        # assertions below, not here.
+        timeout=PREFLIGHT_BOUND_SECONDS + 2 * PSYCOPG_CANCEL_WAIT_SECONDS + 30,
     )
-    elapsed = time.monotonic() - started
+    exited = time.monotonic()
     assert result.returncode == 1
+    answered, hung_up = silent_postgres.hung_up.get(timeout=5)
+    held = hung_up - answered
     # Not earlier: the connect itself succeeded, so `connect_timeout` did not end it.
-    assert PREFLIGHT_TIMEOUT_SECONDS - 0.5 <= elapsed < PREFLIGHT_TIMEOUT_SECONDS + 3, (
-        elapsed
-    )
+    assert PREFLIGHT_BOUND_SECONDS - 0.5 <= held < PREFLIGHT_BOUND_SECONDS + 3, held
+    # Nor does the process linger after the hang-up: the same limit holds for its end.
+    assert exited - answered < PREFLIGHT_BOUND_SECONDS + 3, exited - answered
+    assert silent_postgres.hung_up.empty()  # one connection, no second try
     assert one_error_line(result)["message"] == (
         f"the job queue could not be checked at 127.0.0.1:{port} (TimeoutError). "
         "Run make up."
