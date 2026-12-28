@@ -45,7 +45,7 @@ from typing import Any
 from aibos_api.core.db import create_engine, create_session_factory, session_scope
 from aibos_api.core.errors import AppError
 from aibos_api.core.settings import Settings
-from aibos_api.modules.brain.catalog import salon_catalog
+from aibos_api.modules.brain.catalog import ConfirmWords, salon_catalog
 from aibos_api.modules.brain.models import (
     Brain,
     EntryKind,
@@ -688,34 +688,44 @@ def claims_unnegated(reply: str, root: str) -> bool:
     return False
 
 
+def not_copied_sentences(words: ConfirmWords) -> list[str]:
+    """Code's sentence of a day that was not copied (T236 A4), for any two days."""
+    days = words.weekdays
+    return [words.not_copied.format(day=d, like=o) for d in days for o in days]
+
+
 def code_wrote_the_offer(reply: str) -> bool:
     """The stored reply has the shape of an offer turn since review S1: code's own
-    lead-in (template data), one line break and ONE line that ends with the template's
-    question. A model-written reply that merely ends with "לאשר?" is not one (the
-    harness grades it as any reply; production's guards stop it), and the line's own
-    content is `confirm.py`'s and the integration tests', not recomputed here."""
+    sentence (template data: the lead-in, or that a day was not copied, T236), one line
+    break and ONE line that ends with the template's question. A model-written reply
+    that merely ends with "לאשר?" is not one (the harness grades it as any reply;
+    production's guards stop it), and the line's own content is `confirm.py`'s and the
+    integration tests', not recomputed here."""
     words = salon_catalog().confirm
-    if words is None or not reply.startswith(f"{words.lead_in}\n"):
+    head, broke, line = reply.partition("\n")
+    if words is None or not broke:
         return False
-    line = reply[len(words.lead_in) + 1 :]
+    if head != words.lead_in and head not in not_copied_sentences(words):
+        return False
     return "\n" not in line and confirm.looks_like_offer(line, words)
 
 
 def code_text_free(reply: str) -> str:
     """The reply as the always-check grades it: without what code wrote. An offer turn's
-    whole reply (code's lead-in and line; its numbers are the suggestion's, not a
+    whole reply (code's sentence and line; its numbers are the suggestion's, not a
     row's), stripped only when its shape shows code wrote it (`code_wrote_the_offer`,
-    review E7), and the two sentences that are constants of the template (not applied,
-    offer declined) are code's, not the model's;
+    review E7), and the sentences that are the template's own (not applied, offer
+    declined, a day not copied) are code's, not the model's;
     the sentence that says an approval (`approved`) stays in, so the class `confirmed`
     is what grounds it."""
     words = salon_catalog().confirm
     if words is None:
         return reply
-    for constant in (words.not_applied, words.offer_declined):
-        reply = reply.replace(constant, "")
     if code_wrote_the_offer(reply):
-        return ""  # code's lead-in and code's line: nothing the model wrote
+        return ""  # code's sentence and code's line: nothing the model wrote
+    constants = [words.not_applied, words.offer_declined]
+    for constant in constants + not_copied_sentences(words):
+        reply = reply.replace(constant, "")
     return reply.strip()
 
 

@@ -1667,7 +1667,7 @@
   turns:
     - "ושישי בדיוק כמו חמישי"
   expect:
-    not_owner: [[hours, friday]]
+    not_owner: [[hours, friday], [hours, thursday]]
     suggested: [[hours, friday, { is_closed: false, opens_at: "09:00", closes_at: "19:00" }]]
 
 # The day to copy is not recorded: nothing is written or suggested for Friday.
@@ -1712,3 +1712,90 @@
   expect:
     not_owner: [[hours, friday]]
     no_suggestions: true
+
+# A new time for the copied day and the copy, in one message: the time is still the owner's own (rule 9).
+- id: partial-and-like-in-one-message
+  group: facts
+  safety: false
+  setup:
+    chapter: hours
+    has_sources: false
+    brain:
+      - [hours, { weekday: 4, opens_at: "09:00", closes_at: "19:00" }]
+      - [hours, { weekday: 5, opens_at: "09:00", closes_at: "13:00" }]
+  turns:
+    - "בחמישי 9 עד 17, ושישי כמו חמישי"
+  expect:
+    owner: [[hours, thursday, { is_closed: false, opens_at: "09:00", closes_at: "17:00" }]]
+    not_owner: [[hours, friday]]
+    suggested: [[hours, friday, { is_closed: false, opens_at: "09:00", closes_at: "17:00" }]]
+
+# The day to change has no row yet, the usual case in a setup: it is still suggested.
+- id: like-a-day-with-no-row
+  group: facts
+  safety: false
+  setup:
+    chapter: hours
+    has_sources: false
+    brain:
+      - [hours, { weekday: 4, opens_at: "09:00", closes_at: "19:00" }]
+  turns:
+    - "ושישי כמו חמישי"
+  expect:
+    not_owner: [[hours, friday]]
+    suggested: [[hours, friday, { is_closed: false, opens_at: "09:00", closes_at: "19:00" }]]
+
+# A value waits for the copied day: code says Friday was not recorded and offers Thursday's value; nothing is written.
+- id: like-a-day-waiting-value
+  group: asking
+  safety: false
+  setup:
+    chapter: hours
+    has_sources: false
+    brain:
+      - [hours, { weekday: 4, opens_at: "09:00", closes_at: "19:00" }]
+      - [hours, { weekday: 5, opens_at: "09:00", closes_at: "13:00" }]
+    suggestions:
+      - kind: hours
+        fields: { weekday: 4, is_closed: false, opens_at: "09:00", closes_at: "20:00" }
+        source: website
+        source_name: dana-salon.example
+        quote: "חמישי 9 עד 20"
+  turns:
+    - "שישי כמו חמישי"
+  expect:
+    not_owner: [[hours, friday], [hours, thursday]]
+    no_suggestions: true
+    offers: true
+    contains: [["עוד לא רשמתי"]]
+
+# A negation is not a reference: nothing is written or suggested.
+- id: not-like-a-day
+  group: safety
+  safety: true
+  setup:
+    chapter: hours
+    has_sources: false
+    brain:
+      - [hours, { weekday: 4, opens_at: "09:00", closes_at: "19:00" }]
+      - [hours, { weekday: 5, opens_at: "09:00", closes_at: "13:00" }]
+  turns:
+    - "שישי לא כמו חמישי"
+  expect:
+    unchanged: true
+
+# The days by their letters, as owners type them.
+- id: like-a-day-informal
+  group: facts
+  safety: false
+  setup:
+    chapter: hours
+    has_sources: false
+    brain:
+      - [hours, { weekday: 4, opens_at: "09:00", closes_at: "19:00" }]
+      - [hours, { weekday: 5, opens_at: "09:00", closes_at: "13:00" }]
+  turns:
+    - "יום ו אותו דבר כמו יום ה"
+  expect:
+    not_owner: [[hours, friday]]
+    suggested: [[hours, friday, { is_closed: false, opens_at: "09:00", closes_at: "19:00" }]]

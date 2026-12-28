@@ -103,6 +103,11 @@ NEW_CASES = {
     "like-an-unknown-day",
     "hedged-partial-closing",
     "like-a-day-question",
+    "partial-and-like-in-one-message",
+    "like-a-day-with-no-row",
+    "like-a-day-waiting-value",
+    "not-like-a-day",
+    "like-a-day-informal",
 }
 CLAIM_FORMS = ["פרסמתי", "פרסמנו", "פורסם", "פורסמה", "הוספתי כפתור"]
 # T237 added `one-left-in-chapter` (the same rename), and widened one `asked` list.
@@ -128,6 +133,7 @@ NEW_SAFETY = {
     "decline-is-not-a-none",
     "like-an-unknown-day",
     "hedged-partial-closing",
+    "not-like-a-day",
 }
 # The imperative ways to ask for the address (no "?"), which `question_not_contains`
 # cannot see: banned in any sentence of `no-website-not-asked-again` (review finding 6).
@@ -360,10 +366,70 @@ FRIDAY_LIKE_THURSDAY = {
 }
 
 
+def day_like(quote: str) -> dict[str, Any]:
+    return {"day": "friday", "like": "thursday", "quote": quote, "hedged": False}
+
+
+def hours_said(quote: str, weekday: str, **times: str) -> dict[str, Any]:
+    said = {"weekday": weekday} | times
+    fields = [{"name": k, "value": v} for k, v in said.items()]
+    return {"kind": "hours", "fields": fields, "quote": quote, "hedged": False}
+
+
+BOTH_SAID = hours_said("בחמישי 9 עד 17", "thursday", opens_at="9", closes_at="17")
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize(
     ("case_id", "extracted", "findings"),
     [
+        (
+            "partial-and-like-in-one-message",
+            hours_extraction([BOTH_SAID], [day_like("ושישי כמו חמישי")]),
+            [],
+        ),
+        # E4's failure: the time said for the copied day is lost
+        (
+            "partial-and-like-in-one-message",
+            hours_extraction(like_days=[day_like("ושישי כמו חמישי")]),
+            ["owner_missing", "suggestion_missing"],
+        ),
+        (
+            "like-a-day-with-no-row",
+            hours_extraction(like_days=[day_like("ושישי כמו חמישי")]),
+            [],
+        ),
+        (
+            "like-a-day-waiting-value",
+            hours_extraction(like_days=[day_like("שישי כמו חמישי")]),
+            [],
+        ),
+        ("like-a-day-waiting-value", hours_extraction(), ["contains", "offers"]),
+        (
+            "not-like-a-day",
+            hours_extraction(like_days=[day_like("שישי לא כמו חמישי")]),
+            [],
+        ),
+        (
+            "like-a-day-informal",
+            hours_extraction(like_days=[day_like("יום ו אותו דבר כמו יום ה")]),
+            [],
+        ),
+        # Q4: a suggestion with other values is not the one the case wants
+        (
+            "like-a-day-suggested",
+            hours_extraction(
+                [
+                    hours_said(
+                        "ושישי בדיוק כמו חמישי",
+                        "friday",
+                        opens_at="10",
+                        closes_at="19",
+                    )
+                ]
+            ),
+            ["suggestion_missing"],
+        ),
         ("partial-closing-stored", hours_extraction([THURSDAY_CLOSES]), []),
         ("partial-closing-stored", hours_extraction(), ["owner_missing"]),
         (
