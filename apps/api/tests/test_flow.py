@@ -1149,20 +1149,61 @@ def test_a_branch_with_no_checkout_here_is_the_one_reason(landing: Landing) -> N
     assert "#5" in first and verdict == "NOT READY"
     assert len(reasons) == 1, reasons
     assert "no checkout of task/T001-x" in reasons[0]
-    add = "git worktree add .claude/worktrees/T001-x task/T001-x"
-    assert add in reasons[0]
     landing.pr["draft"] = True  # what GitHub alone can say is still said
     assert "it is a draft" in landing.run().stdout
+
+
+def test_the_printed_command_makes_the_checkout_that_is_read(landing: Landing) -> None:
+    """On a computer that never had the branch, from a folder that is not the main one,
+    and in a clone that fetches main only."""
+    repo = landing.repo
+    origin, other = repo.tmp / "origin.git", repo.worktree("other", "task/T002-y")
+    repo.git("clone", "-q", "--bare", str(repo.root), str(origin))
+    repo.git("remote", "add", "-t", "main", "origin", str(origin))
+    repo.git("worktree", "remove", "--force", str(landing.tree))
+    repo.git("branch", "-D", "task/T001-x")
+    command = landing.run().stdout.strip().rsplit(": ", 1)[-1]
+    assert command.startswith("git fetch origin ")
+    subprocess.run(
+        ["sh", "-c", command], cwd=other, env=repo.env, check=True, capture_output=True
+    )
+    result = landing.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (repo.root / ".claude/worktrees/T001-x/tasks/T001-a.md").is_file()
 
 
 def test_the_command_for_a_checkout_quotes_the_branch(landing: Landing) -> None:
     """The name comes from GitHub, and an agent runs the line it is given."""
     landing.pr["head"]["ref"] = "task/T001-x;id"
+    said = landing.run().stdout
+    assert "'task/T001-x;id:task/T001-x;id' && git worktree add " in said
+    assert said.endswith("/.claude/worktrees/T001-x;id' 'task/T001-x;id'\n")
+
+
+def test_no_command_for_a_branch_of_another_repository(landing: Landing) -> None:
+    landing.repo.git("worktree", "remove", "--force", str(landing.tree))
+    fork(landing)
+    said = landing.run().stdout
+    assert "another repository" in said and "git worktree add" not in said
+
+
+def test_a_branch_checked_out_twice_is_read_from_the_first(landing: Landing) -> None:
+    second = str(landing.repo.tmp / "second")
+    landing.repo.git("worktree", "add", "-q", "--force", second, "task/T001-x")
+    dirty(landing)
     result = landing.run()
-    assert result.returncode == 1
-    assert "git worktree add '.claude/worktrees/T001-x;id' 'task/T001-x;id'" in (
-        result.stdout
-    )
+    assert result.returncode == 1 and "uncommitted" in result.stdout
+
+
+def test_no_checkout_takes_back_the_note_that_it_waits(landing: Landing) -> None:
+    """The note names a commit to read. Kept, it would ask for a read of an old one."""
+    landing.files = [{"filename": "scripts/x.py"}]
+    assert "the coordinator reads the diff" in landing.run().stdout
+    note = landing.repo.root / ".git" / "flow" / "waits-5.json"
+    assert note.is_file()
+    landing.repo.git("worktree", "remove", "--force", str(landing.tree))
+    assert "no checkout" in landing.run().stdout
+    assert not note.exists()
 
 
 def test_a_checkout_at_the_head_with_no_branch_is_read(landing: Landing) -> None:
