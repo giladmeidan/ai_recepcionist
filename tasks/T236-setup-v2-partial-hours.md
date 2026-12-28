@@ -6,12 +6,12 @@ track: full
 tags: ai, security
 depends: T235
 touches: `apps/api` (onboarding, proposals/owner.py), `packages/eval-datasets`, `scripts`, `tests`, docs
-status: building
+status: verifying
 lane:
 branch: claude/nifty-noether-4kx62c
-pr:
+pr: 187
 done:
-waits:
+waits: the paid runs, the cassette, the screen and the verifier, on the owner's computer (inbox T236-4); no Claude API in the cloud session
 spend:
 ---
 # T236 — Setup agent v2: a partial hours change, and "like Thursday"
