@@ -374,7 +374,9 @@ class SetAside:
 class Plan:
     """What the turn writes. `changes` are the owner's changes, each a list of facts
     (one list is one change). `refused` counts what could not be read at all.
-    `set_aside` is filled by the v2 turn after `plan` (T234); `plan` never reads it."""
+    `set_aside` is filled by the v2 turn after `plan` (T234); `plan` never reads it.
+    `partial_days` is set by the v2 turn alone (T236): the write may then complete a
+    change of part of a day from the Brain (`owner.say_facts`)."""
 
     changes: list[list[OwnerFact]] = field(default_factory=list)
     inferred: list[InferredFact] = field(default_factory=list)
@@ -382,6 +384,7 @@ class Plan:
     refused: int = 0
     hedged: int = 0
     set_aside: list[SetAside] = field(default_factory=list)
+    partial_days: bool = False
 
 
 def _key(kind: EntryKind, fields: Mapping[str, Any]) -> tuple[EntryKind, str | None]:

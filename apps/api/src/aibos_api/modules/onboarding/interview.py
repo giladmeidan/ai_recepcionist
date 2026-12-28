@@ -386,6 +386,7 @@ async def _write(scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done) 
                 session,
                 turn.business_id,
                 [SaidFact(f.kind, f.fields, f.quote) for f in change],
+                partial_days=said.partial_days,
             )
             if result.change_id is not None:
                 found.change_ids.append(result.change_id)

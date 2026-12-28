@@ -338,6 +338,9 @@ async def _extract(
     )
     parsed = cast(ExtractionV8, extracted.parsed)
     said = plan(parsed, turn.text, got.brain)
+    # T236 (the owner's Q1): on this path a change of part of a day is completed from
+    # the Brain at the write
+    said.partial_days = True
     hedged = hedged_keys(parsed, turn.text)
     said.set_aside = set_aside(parsed.set_aside, turn.text, catalog)
     if not got.bare:
