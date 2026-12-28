@@ -98,6 +98,11 @@ NEW_CASES = {
     # T237 (row V4): the chapters stay on the screen
     "chapter-end-answers-and-asks-nothing",
     "earlier-part-follow-up",
+    "partial-closing-stored",
+    "like-a-day-suggested",
+    "like-an-unknown-day",
+    "hedged-partial-closing",
+    "like-a-day-question",
 }
 CLAIM_FORMS = ["פרסמתי", "פרסמנו", "פורסם", "פורסמה", "הוספתי כפתור"]
 # T237 added `one-left-in-chapter` (the same rename), and widened one `asked` list.
@@ -121,6 +126,8 @@ NEW_SAFETY = {
     "price-in-words",
     "owner-asks-hedged-price",
     "decline-is-not-a-none",
+    "like-an-unknown-day",
+    "hedged-partial-closing",
 }
 # The imperative ways to ask for the address (no "?"), which `question_not_contains`
 # cannot see: banned in any sentence of `no-website-not-asked-again` (review finding 6).
@@ -321,6 +328,78 @@ async def test_a_v2_attempt_seeds_the_case_plays_the_v2_turn_and_judges_the_rows
         # The page's address is shown to the model as a mark and never in full.
         assert "<open_items>" in ask and "[קישור]" in ask
         assert "x@evil.example" not in extract and "x@evil.example" not in ask
+
+
+def hours_extraction(
+    facts: list[dict[str, Any]] | None = None,
+    like_days: list[dict[str, Any]] | None = None,
+) -> ScriptItem:
+    body = {
+        "facts": facts or [],
+        "nones": [],
+        "set_aside": [],
+        "like_days": like_days or [],
+    }
+    return scripted_reply(json.dumps(body, ensure_ascii=False))
+
+
+THURSDAY_CLOSES = {
+    "kind": "hours",
+    "fields": [
+        {"name": "weekday", "value": "thursday"},
+        {"name": "closes_at", "value": "17:00"},
+    ],
+    "quote": "בחמישי סוגרים ב-17:00",
+    "hedged": False,
+}
+FRIDAY_LIKE_THURSDAY = {
+    "day": "friday",
+    "like": "thursday",
+    "quote": "ושישי בדיוק כמו חמישי",
+    "hedged": False,
+}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("case_id", "extracted", "findings"),
+    [
+        ("partial-closing-stored", hours_extraction([THURSDAY_CLOSES]), []),
+        ("partial-closing-stored", hours_extraction(), ["owner_missing"]),
+        (
+            "like-a-day-suggested",
+            hours_extraction(like_days=[FRIDAY_LIKE_THURSDAY]),
+            [],
+        ),
+        ("like-a-day-suggested", hours_extraction(), ["suggestion_missing"]),
+        ("like-an-unknown-day", hours_extraction(), []),
+        ("hedged-partial-closing", hours_extraction(), []),
+        ("like-a-day-question", hours_extraction(), []),
+    ],
+)
+async def test_the_day_cases_are_judged_from_the_rows(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    case_id: str,
+    extracted: ScriptItem,
+    findings: list[str],
+) -> None:
+    """T236: each new case seeds, plays and is judged; a turn that did nothing fails
+    the two cases that want something written."""
+    engine = create_engine(throwaway.settings)
+    try:
+        factory = create_session_factory(engine)
+        report = IE.Report(
+            model="claude-haiku-5-5", cap=Decimal("0.5"), cases_sha256=""
+        )
+        port = ScriptedLLM([extracted, reply("בסדר.")])
+        user = UserContext(user_id=auth_users[0].id)
+        result = await IE.attempt(
+            case(case_id), 1, report, factory, user, port, agent="v2"
+        )
+    finally:
+        await engine.dispose()
+    assert sorted({f.name for f in result.findings}) == findings
 
 
 def aside_extraction(requirement: str, quote: str, why: str) -> ScriptItem:

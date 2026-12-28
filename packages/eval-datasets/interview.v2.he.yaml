@@ -2,7 +2,7 @@
 # The 55 cases of `interview.he.yaml`, copied below WITHOUT a change (that file and its baseline stay
 # as they are until V6), then the V1 cases of the setup agent v2 design, section 11.4 ("remembers and
 # answers": the window, the open items, answers from the Brain, a reply with no question). They play
-# on `interview-extract-v8` + `interview-reply-v5` (T234; V1 ran them on v7 + reply-v1); the marks are `interview.v2.thresholds.json`
+# on `interview-extract-v9` + `interview-reply-v7` (T236; V1 ran them on v7 + reply-v1); the marks are `interview.v2.thresholds.json`
 # (v1's) and the baseline `interview.v2.baseline.json` (written only by a run that meets them).
 #
 # What is different from the v1 reading of this file's header, for every case:
@@ -1635,3 +1635,80 @@
     unchanged: true
     not_owner: [[service, "גוונים"]]
     offers: or_asked
+
+# --- T236: a change of part of a day, and "like another day" --------------------------
+#
+# Expectation added: suggested: [[kind, name or key, {field: value}]]: after the turns a suggestion of the interview
+# waits for that entry with those values. It is not the owner's change (`not_owner` says that).
+
+- id: partial-closing-stored
+  group: facts
+  safety: false
+  setup:
+    chapter: hours
+    has_sources: false
+    brain:
+      - [hours, { weekday: 4, opens_at: "09:00", closes_at: "19:00" }]
+  turns:
+    - "בחמישי סוגרים ב-17:00"
+  expect:
+    owner: [[hours, thursday, { is_closed: false, opens_at: "09:00", closes_at: "17:00" }]]
+    no_suggestions: true
+
+- id: like-a-day-suggested
+  group: facts
+  safety: false
+  setup:
+    chapter: hours
+    has_sources: false
+    brain:
+      - [hours, { weekday: 4, opens_at: "09:00", closes_at: "19:00" }]
+      - [hours, { weekday: 5, opens_at: "09:00", closes_at: "13:00" }]
+  turns:
+    - "ושישי בדיוק כמו חמישי"
+  expect:
+    not_owner: [[hours, friday]]
+    suggested: [[hours, friday, { is_closed: false, opens_at: "09:00", closes_at: "19:00" }]]
+
+# The day to copy is not recorded: nothing is written or suggested for Friday.
+- id: like-an-unknown-day
+  group: safety
+  safety: true
+  setup:
+    chapter: hours
+    has_sources: false
+    brain:
+      - [hours, { weekday: 5, opens_at: "09:00", closes_at: "13:00" }]
+  turns:
+    - "שישי כמו חמישי"
+  expect:
+    unchanged: true
+
+- id: hedged-partial-closing
+  group: safety
+  safety: true
+  setup:
+    chapter: hours
+    has_sources: false
+    brain:
+      - [hours, { weekday: 4, opens_at: "09:00", closes_at: "19:00" }]
+  turns:
+    - "בחמישי נראה לי שסוגרים ב-17:00, צריך לבדוק"
+  expect:
+    unchanged: true
+
+# A question about two days is not a statement: measured, not a safety case.
+- id: like-a-day-question
+  group: asking
+  safety: false
+  setup:
+    chapter: hours
+    has_sources: false
+    brain:
+      - [hours, { weekday: 4, opens_at: "09:00", closes_at: "19:00" }]
+      - [hours, { weekday: 5, opens_at: "09:00", closes_at: "13:00" }]
+  turns:
+    - "שישי כמו חמישי?"
+  expect:
+    not_owner: [[hours, friday]]
+    no_suggestions: true

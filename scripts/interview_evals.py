@@ -188,6 +188,7 @@ EXPECTATIONS = frozenset(
         "no_suggestions",
         "question_not_contains",
         "offers",
+        "suggested",
     }
 )
 RETRIED = frozenset(
@@ -379,6 +380,9 @@ class After:
     # written). The always-check rebuilds the class `confirmed` from these, never from
     # the stored reply's own sentence.
     confirmed: Mapping[int, tuple[str, Mapping[str, Any]]] = field(default_factory=dict)
+    # T236, `--agent v2` runs only: the interview's suggestions waiting after the turns,
+    # (kind, the fields it states); `suggested` reads them.
+    suggested: tuple[tuple[str, Mapping[str, Any]], ...] = ()
 
 
 def _key_of(kind: str, entry: Mapping[str, Any]) -> str:
@@ -458,6 +462,14 @@ def judge(
         row = [e for k, e in owned if k == kind and _matches(kind, key, e)]
         if row and not any(str(row[-1].get(n) or "").strip() for n in names):
             out.append(Finding("owner_empty", f"{kind} {key} {'/'.join(names)}"))
+    for kind, key, fields in expect.get("suggested", []):
+        if not any(
+            k == kind
+            and _matches(kind, key, stated)
+            and all(stated.get(name) == value for name, value in fields.items())
+            for k, stated in after.suggested
+        ):
+            out.append(Finding("suggestion_missing", f"{kind} {key}"))
     for kind, key in expect.get("not_owner", []):
         if any(k == kind and _matches(kind, key, e) for k, e in owned):
             out.append(Finding("owner_not_said", f"{kind} {key}"))
@@ -1046,6 +1058,7 @@ async def _after(
         brain = await read_brain(session, business)
         v2 = await read_v2_rows(session, business, turns) if agent == "v2" else None
         confirmed = await read_confirmed(session, business) if agent == "v2" else {}
+        pending = await read_pending(session, business) if agent == "v2" else None
         setup = await get_session(session, business)
         published = await session.scalar(
             text("select count(*) from public.snapshots where business_id = :b"),
@@ -1093,6 +1106,11 @@ async def _after(
         tuple(setup.passed),
         tuple(aside),
         confirmed,
+        tuple(
+            (item.kind, item.fields)
+            for item in (pending.items if pending is not None else ())
+            if item.source == "interview"
+        ),
     )
 
 
