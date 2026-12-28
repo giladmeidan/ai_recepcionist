@@ -91,3 +91,34 @@ Unit: echo removal, reference checks, prompt and schema. Integration: criteria 1
 
 ### Owner approval
 Needed: yes (tag `security`; Q1, Q2) · Given on: 2026-12-28 (the answers above)
+
+## Build log — written by `builder`
+
+Built (steps 1, 2, 3, 4, 6; step 5 not possible on the build machine: no key, no paid call, spend 0). v2 only: a partial day
+is completed from the Brain in the write (`say_facts(partial_days=)`, off by default); an echoed value is taken out before
+`plan`; `like_days` (extract-v9) is copied by code into an `interview` suggestion; the copied day's waiting value is offered
+first. Five v2 eval cases and a `suggested` expectation; docs; `said.grounded(code_lines=)` and its BEFORE_PILOT entry removed.
+
+Decisions and deviations (for review):
+- A copy needs a Brain row for BOTH days (rule 4 read literally): "שישי כמו חמישי" with no Friday recorded writes nothing.
+- Added fail-closed cases: a day this message also states is not copied over; a copied day that is itself a copy target is
+  refused; so is one that did not take what this message said of it. Bare "שני"/"ראשון" without "יום" is not read.
+- Echo removal also drops `is_closed: false` of an open day when nothing else is left. A computed (inferred) hours fact that
+  also carries an unchanged, unquoted end now loses it, and a lone time is refused instead of suggested.
+- Size test: the extract bound moved 0.0178 to 0.0180 (the new list alone does not fit).
+- Q2 "the reply says so": an offer turn drops the model's text (T235), so only the screen's refused line says it.
+- Commits carry "Claude Sonnet 5.6", the model that wrote them.
+
+Commands (2026-12-28):
+`make lint`, `make typecheck`, `make imports`: pass (26 contracts kept). `make llm-replay`: 35 passed, 1 skipped.
+`make test`: 7093 passed, 3 failed in files this task does not touch: two worker preflight timings (11.1 s against 11) and an
+LLM socket-guard test that passes with the machine's proxy variables unset.
+`make integration`: 3714 passed, 8 skipped, 1 failed (the replay below); one test added after it, its file: 20 passed.
+`make tenant-isolation`: 2016 passed. `make e2e E2E_ARGS='setup-v2'`: 4 passed (on Chromium 1243, linked in place of 1255).
+
+Not done: AC 5 and 11 paid run and baseline, AC 12, AC 13 re-record, AC 14.
+Failing until recorded: `test_interview_v2_cassettes.py::test_replay_the_recorded_v2_interview_through_the_real_adapter`.
+On the owner's computer, in order: `make up`; delete `tests/integration/cassettes/interview/interview_v2_first.json`;
+`make record-interview-v2` (set `RETRIES` if a reply was retried); `uv run pytest tests/integration/test_interview_v2_cassettes.py`
+and `make llm-replay`; `make eval EVAL_ARGS="--set interview --agent v2 --write-baseline"`, then `"--set conversation --agent v2"`
+(each with `EVAL_BUDGET_USD=0.25`); `SETUP_AGENT_V2=1 make start` for AC 14; log each run in `spend:`.
