@@ -114,7 +114,7 @@ build started, not criterion by criterion. Not covered: any wider use of the key
 ## Build log — written by `builder`
 
 Steps 1 to 3: `scripts/evals_guard.py` (`check`, `count`, `report`), `.github/workflows/evals.yml`, their tests, the runbook and docs.
-Not started by anything yet: no run, no probe (AC 7 to 10), nothing changed on GitHub, no paid call.
+I started no run, changed nothing on GitHub and made no paid call; the coordinator ran the probes (AC 7, 8, 10) after the build.
 
 **Seen failing first.** Guard tests against a do-nothing script: `59 failed, 11 passed`. Workflow tests with no `evals.yml`: `17 failed, 49 passed`.
 On a naive draft (key on the whole job, no `stop-commands`, case in the run name), the key, run-name and log tests failed for those reasons (`5 failed`).
@@ -124,13 +124,13 @@ On a naive draft (key on the whole job, no `stop-commands`, case in the run name
 - `check` and `report` also refuse an unknown set, agent or budget: the notice is made only from checked inputs.
 - A list holding more than it counts is accepted (over-counts), one holding less refuses. A job's `steps` may be absent; `runner_id` may not.
 - The paid step joins stderr to stdout (`2>&1`): read as two streams, a line could fall outside `stop-commands`.
-- Cap 5.00 and the other limits are constants in the script, as the brief says: a setting would be changeable without a pull request.
-- Runbook uses `{owner}/{repo}`, so no account name is in it.
+- Limits are constants in the script, not settings: a setting could change with no pull request. The runbook uses `{owner}/{repo}`: no account name.
 
-**For the probes.** AC 10's throwaway branch must also drop the step "May this run still start?" (it refuses a ref that is not `main`).
-The second check must not count its own run: that GitHub lists a not-yet-started step as queued or pending is the brief's word; the first run's log shows it.
+**Review fixes (8b6462ce), seen failing first:** S1, S2 and C2 tests on the old code (`8 failed, 134 passed`); Q1 to Q4 and S1's exact keys by breaking the thing each guards.
+Matcher names read at the pinned commits. S3: "replace the key" left out, environment secrets are read when the job starts.
+To see in the first real run: the second check does not count its own run.
 
-**Commands.** `pytest test_evals_guard.py test_ci_workflow.py test_docs_only.py`: `152 passed`. With `test_flow.py`, `test_import_boundaries.py`: green.
+**Commands.** `pytest test_evals_guard.py test_ci_workflow.py test_docs_only.py`: `158 passed`. With `test_flow.py`, `test_import_boundaries.py`: green.
 `ruff check .`: `All checks passed!`; `ruff format --check .`: `562 files already formatted`; `mypy` on the 3 files: `Success`; `prettier --check` on the yml and docs: pass;
 `flow.py check`: exit 0. Read only on GitHub: environment `evals` reads `can_admins_bypass` false, one policy `main` (branch), no secret; repository secrets 0.
 Not run: `make verify`, `make lint` and `make typecheck` whole, `actionlint` (not installed).
@@ -148,13 +148,39 @@ fixed`, `before pilot` or `dropped`).
 <!-- `flow.py land` reads rows under Severity and Status (blocker, major, minor, nit, note) or the line `No findings.`; a blocker or major closes
 only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `AC 3: ...` for every criterion, nothing "not run" or "unverified". -->
 
+### Security — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| S1 | minor | `evals_guard.py`, count | A paid job not named `evals` (a matrix) books 0 | A job `evals (x)` with the paid step | fixed in 8b6462ce |
+| S2 | minor | `evals.yml`, paid step | Problem matchers still read model text under `stop-commands` | A line shaped like a compiler error | fixed in 8b6462ce |
+| S3 | nit | runbook, money rule | A re-run uses the old guard for 30 days. Not written: "replace the key", a re-run reads today's key | Re-run a run from before a guard fix | fixed in 8b6462ce |
+| S4 | nit | runbook, money rule | A stranger's pull request can add runs that look booked | Blocks evals for a week; never spends | fixed in 8b6462ce |
+
+Verdict: ready
+
 ### Code — `reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| C1 | minor | runbook, lock check | Trailing comments are refused by interactive zsh | Paste a command | fixed in 8b6462ce |
+| C2 | minor | `evals.yml`, checkout | No 5-minute limit on the checkout of `evals` | A hung checkout takes up to 120 minutes | fixed in 8b6462ce |
+| C3 | minor | runbook, read and book | "a set that broke off leaves no file" is not true: it may count too little | Read the result writers | fixed in 8b6462ce |
+| C4 | nit | `github-actions.md` | "below" for "above" | Read it | fixed in 8b6462ce |
 
-Verdict:
+Verdict: ready
+
+### QA — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| Q1 | minor | `test_ci_workflow.py`, log test | A paid step that raises the budget passed | `export EVAL_BUDGET_USD=1.00` in the script | fixed in 8b6462ce |
+| Q2 | minor | `test_ci_workflow.py`, copies | A lost anchor passed the test | Change one anchor | fixed in 8b6462ce |
+| Q3 | minor | `test_evals_guard.py`, window | The seven-day edge was not pinned | `>` for `>=` | fixed in 8b6462ce |
+| Q4 | minor | `test_evals_guard.py`, report | Nothing tied the report to what writes the results | Another results folder in the guard | fixed in 8b6462ce |
+| Q5 | nit | `test_ci_workflow.py`, file list | A new file could be in the trigger list and miss the other checks | Add a workflow | fixed in 8b6462ce |
+
+Verdict: ready
 
 ---
 
