@@ -2,8 +2,8 @@
 name: db-migration
 description: Checklist for any database schema change - new table, column, index, policy or enum. Use before writing a migration in supabase/migrations.
 ---
-Only one task may write a migration at a time. Check `tasks/BOARD.md` for another `building`
-task tagged `schema` before you start.
+Only one task may write a migration at a time. Check `make flow` for another `building` task tagged `schema` before you start.
+Applying it to the shared database needs the slot: `python3 scripts/flow.py slot take migration --task T###` (workflow.md "Working in parallel").
 
 ## Steps
 1. Read `docs/references/supabase-local.md`, `docs/references/rls-from-fastapi.md` and

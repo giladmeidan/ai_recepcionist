@@ -4,8 +4,11 @@ One owner directs AI agents. This file defines the loop every task goes through,
 step, what is handed over between steps, and where the owner must say yes.
 
 Related: [agents.md](agents.md) (who the agents are) · [testing.md](testing.md) (how we verify) ·
-[definition_of_done.md](definition_of_done.md) · [dev plan](../plan/mvp_dev_plan.md) ·
-[board](../../tasks/BOARD.md)
+[definition_of_done.md](definition_of_done.md) · [standing-answers.md](standing-answers.md) (what the owner has already
+answered, and who lands what) · [dev plan](../plan/mvp_dev_plan.md) · [board](../../tasks/BOARD.md)
+
+**See it live:** `make flow` (every lane, its pull request, what it waits for and for how long) · `make inbox` (what waits for the
+owner) · `make board` (open and done tasks, generated from the task files).
 
 ## Two tracks
 
@@ -29,7 +32,7 @@ Every task runs on one of two tracks (owner, 2026-12-02; why and the numbers: [b
 - crawling, uploads, webhooks, or a page or route the public can reach
 - anything tagged `schema`, `security`, `ai` or `paid`
 
-The orchestrator writes the track on the board row. A fast task that turns out to touch the list
+The orchestrator writes the track in the task's status block. A fast task that turns out to touch the list
 becomes full at once: the builder stops and says so, and the orchestrator adds the missing
 reviewers and the verifier. A full task never becomes fast to save time.
 
@@ -49,7 +52,7 @@ reviewers and the verifier. A full task never becomes fast to save time.
 | 2 | Build | `builder` | Branch `task/T###-slug`, code and tests, a short build log | The tests and checks for what changed pass locally, each whole stage run once at the end (testing.md, "Running tests as an agent"). Nobody runs `make verify` locally: the orchestrator pushes and opens a draft pull request, and CI runs the whole gate while the review runs |
 | 3 | Review | Fast: `reviewer`. Full: the panel | Findings in the task file, each with a severity | Starts at once, without waiting for CI. Reviewers run only the tests they doubt, never a whole stage. One round only. Every blocker and major is fixed by the builder, and the orchestrator checks each fix against the fix diff; reviewers do not run again |
 | 4 | Verify | Full track only: `verifier` | Each acceptance criterion exercised on the running software | Every criterion seen working, not just tested |
-| 5 | Ship | Orchestrator | Pull request merged to `main`; board, `HANDOFF.md` and any ADR updated in the same pull request | CI green on the latest push: `gh pr checks <N>` shows the `verify` job passing. **The CI run is the evidence for the gate**; nobody pastes `make verify` output or runs it again before merging. A `SKIP` line is not a pass for that stage, and a run that did not start (merge conflict, billing) is not green. A pull request runs its own `ci.yml`, `Makefile` and scripts, so read every diff to `.github/`, `Makefile`, `scripts/` and `.gitleaks*` before merging on green |
+| 5 | Ship | The session that built it (`land` skill) | Pull request merged to `main`; status block, Outcome and any ADR in the same pull request | `python3 scripts/flow.py land <N>` has nothing left to list, `verify` green on the latest push included. **The CI run is the evidence for the gate**; nobody runs `make verify` again before merging. A `SKIP` line is not a pass for that stage, and a run that did not start (merge conflict, billing) is not green. Changes to the checks themselves are read by the coordinator first, and some things are always the owner's: [who lands a change](standing-answers.md#who-lands-a-change-owner-2026-12-28) |
 | 6 | Demo | Owner | Accepted, or a list of fixes that become tasks | The owner says the phase is done |
 | 7 | Deploy | Orchestrator, owner approves | From Phase 4 (Pilot) only: staging → smoke tests → production, release note, rollback point | The owner approves each production release |
 
@@ -57,8 +60,9 @@ Until Phase 4 (Pilot) there is no cloud. "Deployed" means `make demo` works on a
 
 ## Roles in one line each
 
-- **Owner** — sets priorities, answers product questions, approves gated tasks, runs demos, judges Hebrew quality, pays for things. Not required to review code for a task to ship.
-- **Orchestrator** — the main Claude Code session the owner talks to. Picks the next task, starts the right agent for each stage, checks their output, merges, keeps the board and handoff current. Does not rubber-stamp: it reads the diff summary and the evidence before moving a task forward.
+- **Owner** — sets priorities, answers the inbox, approves gated tasks, runs demos, judges Hebrew quality, pays for things. Not required to review code for a task to ship.
+- **Orchestrator** — the session that runs a task: starts the right agent for each stage, checks their output, lands the pull request. Does not rubber-stamp: it reads the diff summary and the evidence before moving a task forward. In a lane, that is the lane's own session.
+- **Coordinator** — the session the owner talks to. Hands out lanes, asks the owner everything once, reads changes to the checks, keeps `HANDOFF.md`. It relays nothing else. With one session at work it is also the orchestrator. See [Coordinator and lanes](#coordinator-and-lanes).
 - **planner, builder, reviewer, security-reviewer, qa-reviewer, ux-reviewer, eval-engineer, verifier** — subagents defined in `.claude/agents/`. See [agents.md](agents.md).
 
 ## The review panel
@@ -109,13 +113,15 @@ and at most five minors each, the ones worth fixing.
 `todo → planned → building → review → verifying → done`, plus `blocked` (with the reason and who can unblock).
 A fast task skips `verifying`.
 
-Only the orchestrator changes the status column on the board. Agents report; they do not self-certify.
+The state is the `status` line of the task file's status block, and only the task's orchestrator changes it. Agents report; they do not
+self-certify. A blocked task says why in `waits`, and the session goes on with another task.
 
 ## The task file is the baton
 
 Every task has one file, `tasks/T###-slug.md`, created from [tasks/TEMPLATE.md](../../tasks/TEMPLATE.md).
 It is the only thing an agent can rely on when it starts with an empty context, so each stage
-writes its own section and never edits another stage's section:
+writes its own section and never edits another stage's section. On top sits the **status block** (`status`, `lane`, `pr`, `waits`,
+`spend`, ...): the board, `make flow` and the hooks read it, and `python3 scripts/flow.py check` (part of `make lint`) keeps it valid.
 
 | Section | Written by | Contains | At most |
 |---|---|---|---|
@@ -123,7 +129,8 @@ writes its own section and never edits another stage's section:
 | Build log | builder | What was built, decisions, deviations from the brief and why, open questions | 30 lines |
 | Review | the reviewers, one heading per agent | Findings: severity, file:line, what is wrong, how to see it fail | One table each |
 | Verification (full only) | verifier | Per acceptance criterion: the command or steps, and the output lines that prove it | One entry per criterion |
-| Outcome | orchestrator | Pull request number, lines added to `BEFORE_PILOT.md`, docs changed | 10 lines |
+| Status block | orchestrator | The state, the lane, the pull request, what it waits for, model spend | One line each |
+| Outcome | orchestrator | Lines added to `BEFORE_PILOT.md`, docs changed | 10 lines |
 
 The limits are real: a longer file is read by every later agent and slows each one. Link to code, an
 ADR or a test instead of retelling it. Put logs and screenshots in `tasks/evidence/T###/` only when
@@ -134,12 +141,11 @@ honest notes is fine; a "done" with no evidence is not.
 
 ## Session handoff
 
-`HANDOFF.md` at the repo root is **one page, 60 lines at most**: the current phase, what is in flight,
-what is next, and what a new session would otherwise get wrong today. It is rewritten, not appended
-to, at the end of every working session (`create-handoff` skill; this limit wins over the skill's
-own template), and read at the start (`continue-from-handoff`). It never lists finished work or past
-sessions; the board's Done table, the pull requests and git hold those. A trap that will still be true
-next month goes to [gotchas.md](gotchas.md).
+`HANDOFF.md` at the repo root is **one page, 60 lines at most**: the current phase, what is next, and what a new session would otherwise get
+wrong today. **Only the coordinator edits it**, at the end of a working session, not once per task. What is in flight is not written there:
+`make flow` shows it live, and every session starts with it (T333). It is rewritten, not appended to (`create-handoff` skill; this limit
+wins over the skill's own template), and read at the start (`continue-from-handoff`). It never lists finished work; the board, the
+pull requests and git hold that. A trap that will still be true next month goes to [gotchas.md](gotchas.md).
 
 ## Sizing and slicing
 
@@ -179,33 +185,32 @@ so tests must create their own tenants and never assume an empty database.
 
 - **One stack for all worktrees.** Every worktree has the same `project_id`, so `make up` in any of
   them reaches the same containers. A per-user lock (`~/.cache/aibos/`) makes concurrent `make up`
-  and `make down` wait for each other. Never run `make down` while another builder may be testing.
+  and `make down` wait for each other. No agent runs `make down`: it stops everyone's tests.
+- **The slot replaces "the window".** Whoever must change the shared stack (apply a real migration, restart it) takes it:
+  `python3 scripts/flow.py slot take migration --task T###`. One holder at a time; nobody asks and nobody announces, `make flow` and every new
+  session show it. While someone else holds it, do not use the stack: push and let CI test, take other work, or run `flow.py wait slot`
+  in the background. After it is released, bring `main` in and run `make up` once.
 - **An unmerged migration never stays on the shared database** (T019, 2026-11-28). Roles and
   schemas are cluster-wide, so one branch's applied migration breaks every other branch's tests,
   for example the exact-membership test of ADR-017. Build and test with throwaway, uniquely named
   objects that the tests drop again, and never grant anything to `aibos_api`. The real `migration
-  up` runs only in a window the orchestrator opens right before the merge, with nobody else on
-  the stack, and the branch merges straight after.
-- **A stack restart happens only in an orchestrator window.** Every other session pauses its stack
-  use first. A checkout without the stack change must not run `make up`, `make down` or `make
-  verify` afterwards until `main` is brought in, because an old `make up` can put the old config
-  back.
+  up` runs only while holding the slot, right before the merge, and the branch merges straight after.
+- **A checkout without a stack change** must not run `make up` or `make verify` after it landed until `main` is brought in,
+  because an old `make up` can put the old config back.
 - **Each worktree has its own `.env`.** `.env` is git-ignored, so a new worktree has none; its first
   `make up` creates one from `.env.example` with the four local Supabase values. It does not copy
   secrets such as `ANTHROPIC_API_KEY`; a task that needs one gets it from the owner, never from
   another worktree's file.
 - **Shared root files** (`Makefile`, `scripts/`, `.env.example`, `README.md`, `.pre-commit-config.yaml`,
   `package.json`, `pyproject.toml` and their lockfiles) count as paths for rule 1. Parallel briefs
-  split them explicitly; `tasks/BOARD.md` and `HANDOFF.md` are edited by the orchestrator only.
-- **The orchestrator brings `main` into the second branch to merge**, with a merge, not a rebase
-  (see Git rules). It resolves `tasks/BOARD.md`, `HANDOFF.md` and any shared section by keeping
-  both tasks' lines, regenerates anything generated from both sides (for example `make contracts`),
-  runs `make setup` if the other task changed dependencies, pushes, and waits for CI on that merged
-  commit. The task session does not do this step.
+  split them explicitly. No task edits `tasks/BOARD.md` or `HANDOFF.md`; `tasks/BEFORE_PILOT.md` and `gotchas.md` merge by
+  keeping both sides' lines (`.gitattributes`).
+- **Each session brings `main` into its own branch**, with a merge, not a rebase (see Git rules). It keeps both tasks'
+  lines in any shared section, regenerates anything generated from both sides (for example `make contracts`),
+  runs `make setup` if the other task changed dependencies, pushes, and waits for CI on that merged commit.
 - **One CI run per pull request after `main` moves** (owner, 2026-12-08). `main` requires a branch to be up to
   date before it merges (kept on purpose), so each parallel pull request brings `main` in once, just before
-  its own merge, with its board and handoff lines in that same push; nobody brings `main` in earlier, and no
-  bookkeeping goes in a push of its own. Run the web typecheck and unit tests locally on the merged commit
+  its own merge, with its bookkeeping in that same push; nobody brings `main` in earlier. Run the web typecheck and unit tests locally on the merged commit
   before pushing, so a red stage does not cost a second run.
 
 ## One task, one branch, one worktree
@@ -222,65 +227,40 @@ branch switch in one moves every other (2026-11-29: a commit landed on local `ma
   before the first commit.
 - A task's agents work only in its worktree. A task never commits to another task's branch, even
   for a one-line fix; it asks that task's orchestrator.
-- After the merge, the orchestrator deletes the task's remote branch, archives the task's session
-  (if it ran in one) and removes the worktree and the local branch.
+- After the merge, the orchestrator deletes the task's remote branch and removes the worktree and the local branch.
 
-## One orchestrator, several task sessions
+## Coordinator and lanes
 
-When the owner asks for tasks to run in parallel, each task runs as its own linked Claude Code
-session, started by the orchestrator, in its own worktree on its own `task/T###-slug` branch,
-running `next-task` for that task.
+A **lane** is one session that owns two to five related tasks and takes each from brief to merged (owner, 2026-12-28; why:
+[dev process v3](../plan/dev-process-v3-plan.md)). Its tasks run one after another, each with its own branch, worktree and pull request.
+Two lanes have disjoint files.
 
-**Two orchestrators, two lanes** (owner, 2026-11-29). The owner may run a second orchestrator chat.
-Each orchestrator owns a lane: the tasks it started, and only those. It merges, does the
-bookkeeping and cleans up for its own tasks; it edits only its own tasks' board rows and handoff
-lines, by a docs pull request from its own worktree after `git merge origin/main`. The lanes'
-tasks must have disjoint files, and at most one lane holds the migration slot. That lane runs the
-merge window: every running task session in either lane holds its shared-stack runs until "window
-closed", then brings `main` in. `HANDOFF.md` "Current Work" names the lanes and their tasks.
+**Before a lane starts, the coordinator asks once.** It reads the lane's tasks, writes down every question that will come up, with a
+recommendation each, and shows the owner one list, together with the briefs that need the owner's yes. The answers go into the inbox files. A task
+whose questions are not answered is not started; the others are.
 
-**The orchestrator owns merging and the process; task sessions do not.** A task session runs plan,
-build, review and verify for its task, opens the pull request, reports its URL and evidence, and
-stops. It does not merge, does not bring `main` into its branch, does not resolve another task's
-lines, does not edit `tasks/BOARD.md` or `HANDOFF.md` (it lists its proposed `BEFORE_PILOT.md` entries and
-handoff lines in its task file's Outcome draft), does not archive sessions or remove worktrees,
-and does not start or renumber other tasks. All of that is the orchestrator's. The orchestrator
-stays with the owner and:
+**A lane:**
 
-- **Relays.** The owner talks only to the orchestrator. It passes the owner's decisions to the task
-  sessions, and a task session sends the orchestrator anything it may not decide itself.
-- **Escalates only what is the owner's.** Scope changes, anything paid, secrets or new accounts,
-  a disputed blocker or major, Hebrew wording, and anything a permission check blocks. Everything
-  else the orchestrator settles against the brief, the invariants and this file.
-  - **An owner approval counts in the session where the owner typed it.** A task session's
-    permission check does not accept an approval relayed by the orchestrator for a guarded
-    change, such as an edit to a security-guard test. When the owner cannot reach that session,
-    the orchestrator may make that one change itself on the owner's typed word in its own
-    session, and records it in the commit and the task file (T019). Never work around a refusal
-    any other way.
-- **Checks the evidence itself.** A task session stops at an open pull request and does not merge.
-  The orchestrator reads the diff summary and the evidence, and checks that CI is green on the
-  pull request head. It does not run `make verify` again.
-- **Does the bookkeeping.** Board status, new entries in `BEFORE_PILOT.md`, `HANDOFF.md`, and the
-  Done table, on the task branch before merging.
-- **Merges without asking the owner** once every acceptance criterion and the
-  [definition of done](definition_of_done.md) are met. For the second branch it brings `main` in
-  itself (see "Working in parallel" above) and waits for CI on the merged commit before merging.
-- **Cleans up after each merge** as in the last bullet of the section above.
-- **Never starts a task tagged `owner`** (for example T005, CI) without the owner's yes.
-- **Starts every session in a turn the owner typed** (2026-11-29). The desktop app refuses to start
-  a session from a turn that a task notification or another session's message started. So when a
-  split creates a task that should run in the same batch (T009 → T052), it waits as a card for the
-  owner. Plan for it: when the owner hands over a batch, say up front that split-offs need their
-  click, or run them in the next batch.
-- **Does not rely on a task session's report arriving.** A session can open its pull request and
-  stop without the message reaching the orchestrator (T050). Before calling a batch stuck, list
-  the linked sessions and their pull requests.
-- **Waits for CI on the head it merges.** The orchestrator's bookkeeping push cancels the run the
-  task session started, so a session's "CI was running" never counts. A failure on the merged
-  head is the task's to fix (T009's first run failed on a table only a fresh stack has). A
-  `make verify` failure in tests the branch does not touch gets one re-run before it blocks the
-  merge, and a fix task if it repeats (T062).
+- **Lands its own work** with the `land` skill. It does not wait for the coordinator, except to read changes to the checks.
+- **Never waits behind another task.** Blocked means: put a question in the inbox (or `status: blocked` with `waits`), then take the lane's
+  next task. "Tell me when X is merged" is not a state; `flow.py wait` in the background is.
+- **Goes quiet only** when something it started still runs in the background, a question of its own is open and no other work is left, or the lane is empty.
+- **Messages another session** only to have a change to the checks read, or to settle a file both need. Status is in `make flow`.
+- Edits only its own tasks' files, and never `HANDOFF.md` or `tasks/BOARD.md`.
+
+**The coordinator:**
+
+- Hands out lanes and watches `make flow`: `READY` for long means a lane forgot to land; `QUIET` means a lane stopped. It wakes that session; if it does not
+  answer, another session goes on from the task file.
+- Reads every change to the checks before it lands, on the exact commit (`flow.py land <N> --coordinator-read <sha>`).
+- Brings the owner the inbox in one go, what stops work first, and records the answers (`flow.py answer`). The waiting lane notices by itself.
+- Never starts a task tagged `owner` without the owner's yes.
+- **Starts every session in a turn the owner typed** (2026-11-29). The desktop app refuses to start a session from a turn that a
+  notification or another session's message started, so the owner clicks a card for those.
+
+**An owner approval counts in the session where the owner typed it** (T019). A permission check does not accept a relayed one. When the owner
+cannot reach the lane, the coordinator makes that one change itself on the owner's typed word, and records it in the commit and the
+task file. Never work around a refusal any other way.
 
 ## Git rules
 
@@ -308,26 +288,29 @@ stays with the owner and:
   so the merge commits never reach `main`'s history. A local branch that was never pushed may be
   rebased.
 - One task, one pull request. The pull request body links the task file and says in a few lines what now works.
-- The task's last commit before the merge carries its bookkeeping: the Outcome section with the pull
-  request's number, its row moved to the board's Done table, and `HANDOFF.md`. **There is no docs pull
-  request after a merge** to record it; git already knows the merge commit.
+- The task's last commit before the merge carries its bookkeeping: the Outcome section and the status block (`done`, the pull
+  request's number, the date). **There is no docs pull request after a merge** to record it; git already knows the merge commit.
 - Migrations are forward-only once merged. Fix a bad migration with a new one.
 - Never commit secrets, `.env` files, real customer data or call recordings.
 
-## When to stop and ask the owner
+## Questions for the owner
 
-Agents ask instead of guessing when:
+First look in [standing-answers.md](standing-answers.md): the answer may be there. A technical choice is not a question. Everything else goes to the
+inbox, one file per question, always with a recommendation:
 
-- Anything costs money, needs a new account, or needs a secret.
-- The brief and the product plan disagree, or a task would change scope.
-- A change to the Brain schema is needed after the Phase 1 retro.
-- Data would be deleted or a migration is destructive.
-- After the single review round, a blocker or major is disputed by the builder, cannot be fixed,
-  or the fix does not address it.
-- A Hebrew wording or tone decision is needed. Agents draft; the owner decides.
+```
+python3 scripts/flow.py ask T### --kind choice --question "..." --recommend "..." --stops "what waits for it, or nothing"
+```
 
-Questions go into the task file under "Open questions" and into `HANDOFF.md`, and the task moves
-to `blocked` if work cannot continue around it.
+| Kind | For | What happens |
+|---|---|---|
+| `choice` | Easy to undo | Goes ahead on the recommendation after two hours: `flow.py wait <id>` in the background, then `flow.py default <id>` |
+| `decision` | Only the owner: the Red list, and a blocker or major that the builder disputes or cannot fix, or whose fix is bigger than the task | Waits. The lane takes other work |
+| `check` | Something only the owner can try (a phone, a real account) | Stops nothing |
+| `wording` | A task's new Hebrew | Ships as a draft; read later |
+
+The session does everything that does not depend on the answer first. A question asked only in a chat message, or only in a task
+file, is a question nobody sees.
 
 ## Keeping the documents true
 

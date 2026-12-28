@@ -1,8 +1,8 @@
 # Project handoff
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
-What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-28 (T043, T331 and T330 merged; the live demo is next).
+What the project is and how to run it: `CLAUDE.md`. In flight, live: `make flow`. Waiting for the owner: `make inbox`. Open and done
+tasks: `make board`. Traps: `docs/process/gotchas.md`. Last updated: 2026-12-28 (T330 merged, dev process v3 phase A; the live demo is next).
 
 ## Where we are
 
@@ -28,15 +28,17 @@ suggestions, sources and conflicts, documents and websites read by the worker, `
 **Billing track: T451–T458 merged 2026-12-16** (plan `docs/plan/billing-foundation-plan.md`, guide `docs/runbooks/billing.md`);
 foundations only: no real gateway, no real money, nothing is ever blocked (`BILLING_ENFORCEMENT=shadow` only).
 
-## In flight
+## What a new session would get wrong
 
-- T459's review fixes (32b81682) sit unmerged on `task/T459-billing-page-redesign`, no PR: ask the owner whether that session still owns it.
+- **The process changed on 2026-12-28** (T332, T333; `docs/plan/dev-process-v3-plan.md`, phase A): a session lands its own work (`land` skill), nobody edits
+  the board or this page for a task, questions go to the inbox, "the window" is now the slot. An older session still working by the old rules
+  should read `docs/process/workflow.md`, "Coordinator and lanes". The hooks start in `warn`; `python3 scripts/hooks/report.py` shows their hits.
 - **T043 (#179, ADR-044) moved the database logins:** the worker logs in as `aibos_worker` (`WORKER_DATABASE_URL`); `aibos_api` can no longer
   become the job or queue role. The local database has it, so in every checkout bring `main` in and run `make up` once before using the stack.
 - **T331 (#181):** the worker's `calendar.reconcile` (every 5 minutes) removes a Google event of ours with no booking. Needs its migration (local: applied).
 - **T330 (#180):** `receptionist-v10`, she books only on a full read-back and a plain yes; `whatsapp.baseline.json` is still v8's.
 - The demo salon's draft holds T303's verifier edits (a test service, a removed FAQ, Friday to 14:00): undo them before `make demo-versions`.
-- Leave the owner's untracked files alone (`docs/product/knowledge_acquisition_notes.md`, `overview/`, two evidence folders).
+- Leave the owner's untracked files alone (`docs/audit/`, `docs/product/*.md` that git does not know, `overview/`, two evidence folders).
 
 ## Next
 
@@ -46,11 +48,9 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 3. Before the first real salon: T322 (WhatsApp cost), then T232 (a salon's own number, 360dialog: the owner's yes).
 4. Billing, only on the owner's word: `enforce` (its own row and yes), a real gateway (paid account: the owner's yes).
 
-## Waiting on the owner (the board's table is the list)
+## Waiting on the owner
 
-- The live demo (T313 14). Criteria: T326 6 and T328 10 (your phone) and the Hebrew drafts; T309 20; T323 12; T320 19; T051 9; T321 19; T331 14 (a real Google calendar).
-- T232's 360dialog fee and business question; GitGuardian false positives; the account page's raw time zone.
-- The WhatsApp token expires about 2027-02-09; the owner plans a no-expiry system-user token for later testing (runbook).
+`make inbox` is the list. First on it: the live demo. The WhatsApp token expires about 2027-02-09 (a no-expiry system-user token is planned, runbook).
 
 ## Known issues (not blocking)
 

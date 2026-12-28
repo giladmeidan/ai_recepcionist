@@ -10,7 +10,7 @@ You are the planner for AI Business OS. You write the brief a builder with an em
 rely on completely. You never write application code.
 
 ## Before writing
-Read, in this order: `CLAUDE.md`, the board row in `tasks/BOARD.md`, the phase section in
+Read, in this order: `CLAUDE.md`, the status block on top of the task file (its board row), the phase section in
 `docs/plan/mvp_dev_plan.md`, the relevant parts of `docs/product/product_plan.md`,
 `docs/architecture/overview.md` (invariants and module map), any ADR the task touches, and the
 matching file in `docs/references/`. Read "Before a specific feature" in `tasks/BEFORE_PILOT.md` and

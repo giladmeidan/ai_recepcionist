@@ -12,7 +12,7 @@ from it and books appointments. First vertical: salons and beauty.
 |---|---|
 | Know what is being built | [Product plan v1.1](docs/product/product_plan.md) |
 | See the route to the MVP | [MVP dev plan](docs/plan/mvp_dev_plan.md) |
-| See what is in progress | [Task board](tasks/BOARD.md) |
+| See what is in progress | `make flow`, `make inbox`, `make board` ([task board](tasks/BOARD.md)) |
 | Understand the system | [Architecture overview](docs/architecture/overview.md) · [Decisions](docs/decisions/README.md) |
 | Understand how agents work here | [Workflow](docs/process/workflow.md) · [Agents and skills](docs/process/agents.md) · [Testing](docs/process/testing.md) |
 | Look up a third-party API | [References](docs/references/README.md) |
@@ -37,7 +37,7 @@ apps/        web (Next.js) · api (FastAPI) · workers (job queue) · voice-agen
 packages/    api-contracts · domain-schemas · ui · eval-datasets
 supabase/    local stack config (config.jsonc), migrations, seed
 tests/       integration · tenant-isolation · e2e · load
-tasks/       BOARD.md, one file per task
+tasks/       one file per task, inbox/, BOARD.md
 docs/        product · plan · architecture · decisions · process · references · runbooks · security
 .claude/     agents · skills · rules
 ```

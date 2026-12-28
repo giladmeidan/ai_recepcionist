@@ -1,7 +1,8 @@
 # Dev process v3: from a relay race to a factory
 
-Status: **proposed, waiting for the owner's yes** (2026-12-28, second version, corrected after an independent review).
-Nothing here is built or switched on. Each phase is approved on its own and then replaces its part of `docs/process/workflow.md`.
+Status: **Phase A approved by the owner on 2026-12-28**, with decisions 1 to 4 of section 6 as recommended (now in
+`docs/process/standing-answers.md`). Built by T332 (A1 to A3) and T333 (A4). Phases B, C and D wait for their own yes. Second version, corrected
+after an independent review. Each phase replaces its part of `docs/process/workflow.md`.
 
 ## 1. The idea in five lines
 
@@ -146,7 +147,7 @@ If the trial fails, lanes stay on the Mac and Phases A, C and D still stand.
 | # | Decision | Needed for | My recommendation |
 |---|---|---|---|
 | 1 | May lanes land Green and Amber work without asking you? Today the orchestrator does this; now the session that built it would | A | Yes. Guarded goes to the coordinator, Red to you |
-| 2 | A standing model-test budget, Haiku only | A | $5 a week in total, at most $1.50 a task |
+| 2 | A standing model-test budget, Haiku only | A | $5 a week in total, at most $1.50 a task. The $10 monthly API limit of 2026-12-11 still holds, so the month can end the runs first |
 | 3 | Easy-to-undo choices go ahead on the recommendation after a set time | A | Yes, after 2 hours |
 | 4 | New Hebrew wording ships as a draft you read later | A | Yes, until there are real customers |
 | 5 | An API key stored in GitHub for evals | B | Yes, usable only from `main` |
