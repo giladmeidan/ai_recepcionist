@@ -1,11 +1,11 @@
 # GitHub Actions (CI for this repo)
 
-Last verified: 2026-12-14 (task T241: the Docker image cache, `actions/cache` v6.1.0; 2026-12-02, task T096: the `gate` matrix and the `verify` job; 2026-11-29, task T023: the setup-uv and uv `required-version` paragraph; task
+Last verified: 2026-12-28 (task T339: environments, the one secret, re-runs and the runs and jobs answers); 2026-12-14 (task T241: the Docker image cache, `actions/cache` v6.1.0; 2026-12-02, task T096: the `gate` matrix and the `verify` job; 2026-11-29, task T023: the setup-uv and uv `required-version` paragraph; task
 T005: sources read through `gh api` on the `github/docs` source, the action repositories and this
 repo's own runs)
 
 ## Use this when
-Changing `.github/workflows/ci.yml`, adding a job, a matrix leg or a step (T013 added `make e2e` and Playwright's OS libraries; T096 split the job in legs), re-pinning an
+Changing `.github/workflows/ci.yml` or `evals.yml`, adding a job, a matrix leg or a step (T013 added `make e2e` and Playwright's OS libraries; T096 split the job in legs), re-pinning an
 action, or reasoning about what CI costs and what it can enforce on this plan.
 
 ## This account and repository
@@ -21,7 +21,7 @@ action, or reasoning about what CI costs and what it can enforce on this plan.
   the `workflow_dispatch` run 46137161058 ran and passed.
 - **Fork pull requests can now run this workflow** (`pull_request` from a fork). It is safe for
   them because: the token is `permissions: contents: read` and checkout uses
-  `persist-credentials: false`; the workflow uses no secrets (and "with the exception of
+  `persist-credentials: false`; `ci.yml` uses no secrets (and "with the exception of
   `GITHUB_TOKEN`, secrets are not passed to the runner when a workflow is triggered from a forked
   repository"); there is no `pull_request_target` or `workflow_run`, so fork code never runs in
   the base repository's privileged context; there are no artifacts, and the one cache (T241, below) is written only by runs on `main` (`push`, `workflow_dispatch`, `schedule`), which a fork cannot start, while `ci.yml` may only read (`cache-mode: read`). The
@@ -170,6 +170,31 @@ How it is used:
 - **Not verified here:** whether `lookup-only` counts as an access for the 7-day clock (if not, the Monday run
   re-creates an evicted entry); the size and the restore + load time on the runner.
 
+## The one secret: the real-model evals (T339, 2026-12-28)
+`evals.yml` (`workflow_dispatch` only) holds the only secret in the repository: `ANTHROPIC_API_KEY`, in the environment `evals`, used by
+one step. How to use it: `docs/runbooks/evals-on-github.md`. `apps/api/tests/test_ci_workflow.py` holds, over every workflow file, the
+exact triggers and that nothing else names an environment or the `secrets` context.
+- **The lock is the environment, not the file.** A job reaches an environment's secrets only after its rules pass; "Selected branches
+  and tags" is matched against the run's `GITHUB_REF`
+  ([deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)).
+  `evals` has one policy, `main`, type `branch`, and administrators may not bypass it (read back by API: `can_admins_bypass` false,
+  which the REST page does not document). A repository secret has no such rule: any branch's workflow can read it.
+- **A job that names a missing environment creates it, with no rules**
+  ([manage environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)):
+  make the environment before the first run of a file that names it.
+- **If the repository becomes private on Free**, environment rules and secrets are ignored (same page).
+- `pull_request_target` runs with the default branch as its ref
+  ([events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request_target)),
+  so the branch rule would let it in: the exact trigger list in the test is what keeps it out.
+- **Re-runs** are possible "up to 30 days after its initial run", with the same SHA and ref, 50 times at most
+  ([re-run](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)). "Re-run failed jobs" does not
+  run a job that passed again, so a check before money belongs in the job that spends, not only in a job before it.
+- **The jobs answer** (`GET .../runs/<id>/jobs?filter=all`, real answers of this repository): a skipped step has a `started_at` too
+  (run 52355755247), so only `status` and `conclusion` say whether it ran; a job that never got a runner has `runner_id` 0 and no
+  steps (run 46137161058, first attempt).
+- **Public log and model output:** `::stop-commands::<random token>` stops the runner reading workflow commands until
+  `::<token>::` ([workflow commands](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#stopping-and-starting-workflow-commands)).
+
 ## Recommended approach for this project
 - A matrix job `gate` (ten legs since T238, `fail-fast: false`) plus a job `verify` that needs it. Each leg
   installs tools and calls `make` only, so CI adds no logic the laptop does not run. The legs and
@@ -189,7 +214,7 @@ How it is used:
   doctor, which needs it).
 - Every `uses:` pinned by full SHA with a `# vX.Y.Z` comment; no third-party action that is not
   needed (pnpm and gitleaks are installed without one).
-- `permissions: contents: read` at the top; no secrets; no artifacts; no `github.event.*` inside
+- `permissions: contents: read` at the top; no secrets (the one exception is `evals.yml`, below); no artifacts; no `github.event.*` inside
   `run:` (titles, bodies and branch names are attacker-controllable data).
 - One cache only: the Docker images of the local stack (T241, below). No pnpm, uv or Playwright cache.
 
