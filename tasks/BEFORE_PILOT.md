@@ -513,10 +513,16 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 - **T234** `ai` · *when the owner decides the Hebrew (O4), or the next change to extraction or the setup template's data*
 
-  The guard does not check a "waiting" claim: "כתובת האתר תמתין לבדיקה שלכם" passed with nothing stored (verifier).
+  The guard does not check a "waiting" claim: "כתובת האתר תמתין לבדיקה שלכם" passed with nothing stored (verifier);
+  seen again after a hedged "נראה לי ששישי כמו חמישי" (T236 verifier).
   `ExtractionV8` once misquoted "ופן 80" (E7). A bare "כתובת" is the street's topic word, so a mislabelled "כתובת מייל"
   would set the street aside. After a declined email is given anyway, the reply says "המייל עוד לא נרשם אצלי" (true, it
   waits for approval, but reads as lost). (The reply retry, the new baseline, the streak and Q4's e2e decline came with T235.)
+
+- **T236** `ai` · *the next change to how hours are recorded*
+
+  A day given with both ends ("חמישי 9 עד 17") replaces the whole day, so a recorded break goes, and the reply does not say so (v1 too:
+  `suggest.stated_fields`). A change of one end keeps the break.
 
 - **T235** `ai` · *the next change to rule C or OD-8*
 

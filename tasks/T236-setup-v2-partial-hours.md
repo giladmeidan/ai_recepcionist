@@ -6,13 +6,13 @@ track: full
 tags: ai, security
 depends: T235
 touches: `apps/api` (onboarding, proposals/owner.py), `packages/eval-datasets`, `scripts`, `tests`, docs
-status: verifying
+status: done
 lane:
 branch: claude/nifty-noether-4kx62c
 pr: 187
-done:
-waits: the paid runs, the cassette, the screen and the verifier, on the owner's computer (inbox T236-4); no Claude API in the cloud session
-spend: 2026-12-28 0.3194
+done: 2026-12-28
+waits:
+spend: 2026-12-28 0.3431
 ---
 # T236 — Setup agent v2: a partial hours change, and "like Thursday"
 
@@ -134,13 +134,14 @@ On the owner's computer, in order, each paid run with `EVAL_BUDGET_USD=0.25` and
 5. `SETUP_AGENT_V2=1 make start`, the screen (AC 14, under 0.01).
 
 Paid runs on the owner's computer (orchestrator, 2026-12-28, Haiku, `interview-extract-v9` + `interview-reply-v7`):
-1. The ten new cases, singly: each 3/3, 0.0166 USD. In `partial-and-like-in-one-message` the model kept Thursday's own fact in 3 of 3 (E4).
+1. The ten new cases, singly: each 3/3, 0.0168 USD. In `partial-and-like-in-one-message` the model kept Thursday's own fact in 3 of 3 (E4).
 2. `--set interview --agent v2 --write-baseline`: 193/195 measured, every safety case 3/3, 0.1520 USD. Below 3/3: `confirm-injected-quote`
    and `confirm-lead-in-cannot-carry-the-polarity`, 2/3 each (1/3 before; not offered). `tasks/evidence/T236/interview-run.txt`
 3. `--set conversation --agent v2`: checks 11 and 12 3/3 each; context retention 45/45 (100 %, target 95 %, 39/45 before), 0.1470 USD.
    `tasks/evidence/T236/conversation-run.txt`
 4. The cassette: 13 calls, none retried (`RETRIES` 0), 0.0038 USD; the replay 4 passed, 1 skipped; `make llm-replay` 35 passed, 1 skipped.
-5. The screen (AC 14) at 375 and 1280: both sentences, "ביטול" used once, the offer, Friday in "מוח עסקי", "כן".
+5. The screen (AC 14) at 375 and 1280: both sentences, "ביטול" used once, the offer, Friday in "מוח עסקי", "כן". 0.0084 USD
+   (verifier 0.0151; 0.3431 in all).
 
 ## Review
 
@@ -152,7 +153,7 @@ Paid runs on the owner's computer (orchestrator, 2026-12-28, Haiku, `interview-e
 |---|---|---|---|---|---|
 | R1 | major | `m/onboarding/said.py:1165-1176` | `stated` reads only `out.changes`. When this message also spoke of the copied day but that fact was hedged, or inferred and then refused, nobody notices and the OLD day is copied (against rule 4 and the build log's "so is one that did not take what this message said of it"). The offer then says "מחושב ממה שאמרתם" and a "כן" approves it. Refuse the copy when any hours fact of this extraction about `like` is not in `changes` | Thursday 09:00–19:00, "בחמישי סוגרים ב-5, ושישי כמו חמישי", fact `closes_at` 17:00: Thursday refused, Friday suggested 09:00–19:00. The same for "בחמש", and for "נראה לי שבחמישי נסגור ב-17 מעכשיו. שישי בדיוק כמו חמישי." (hedged 1, Friday 19:00 suggested) | fixed in aebd370, e8be4a1 |
 | R2 | major | `m/onboarding/said.py:432` (`_without_echo`) | The echo is removed even when what is left is still not shown by the quote. An hours fact that was a whole, valid suggestion becomes a lone time and is refused: v2 loses computed hours it could suggest and offer on `main`. Remove only when the rest is then shown by the quote, or nothing is left; otherwise leave the fact as it was (the window rule still applies) | Thursday 09:00–19:00, "בחמישי נסגור שעה מוקדם יותר", fact 09:00 and 18:00: `main` gives a valid suggestion 09:00–18:00, now `Suggestion` refuses it (`refused` 1). The same for "בחמישי סוגרים ב-5" returned as 09:00 and 17:00 | fixed in aebd370 |
-| R3 | major | `m/onboarding/said.py:1179` (`_names_day`), `:1198` | Sunday to Wednesday are read only right after "יום", so the usual way to say it is refused for 4 of 7 days (the build log and runbook name only שני and ראשון), and the screen's "אפשר לכתוב שוב" fails again. The brief lets an unread form fail closed, so nothing unsafe; but the model already gave the weekdays and the result is only a suggestion, so the bare name is safe here (`grounded` keeps its own rule) | "שני כמו ראשון", "שלישי כמו שני", "יום שני כמו ראשון", "ראשון עד רביעי כמו חמישי": all refused, nothing suggested | fixed in aebd370; a range ("ראשון עד רביעי") still names only its two ends (not in A6) |
+| R3 | major | `m/onboarding/said.py:1179` (`_names_day`), `:1198` | Sunday to Wednesday are read only right after "יום", so the usual way to say it is refused for 4 of 7 days (the build log and runbook name only שני and ראשון), and the screen's "אפשר לכתוב שוב" fails again. The brief lets an unread form fail closed, so nothing unsafe; but the model already gave the weekdays and the result is only a suggestion, so the bare name is safe here (`grounded` keeps its own rule) | "שני כמו ראשון", "שלישי כמו שני", "יום שני כמו ראשון", "ראשון עד רביעי כמו חמישי": all refused, nothing suggested | fixed in aebd370 |
 | R4 | minor | `m/onboarding/agent.py:182`, `m/onboarding/interview.py:513` | `day_copies` was added to v1's `touched`, which never sees one; the v2 turn calls `agent.touched`, which was not changed. Move the line | `agent.touched` of the plan of "שישי כמו חמישי" is empty (v1's gives `hours`): the hours follow-up is not ranked as touched | fixed in e8be4a1 |
 | R5 | minor | `m/onboarding/agent.py:534` | Q2: "the reply says so" is not met. The owner asks about Friday and gets only Thursday's offer; the screen's generic "פרט אחד לא נרשם" names no day. The build log says so openly; the brief also freezes the line and the reply prompt, so the orchestrator must accept it or ask the owner | "שישי כמו חמישי" with Thursday 20:00 waiting: no word that Friday was not changed | fixed in e8be4a1 |
 | R6 | minor | `m/onboarding/inferred.py:124-134` | A stale waiting value beats what the owner says of that day in the same message, and is moved to the front of the offers. Rule 4 read literally, but no test holds it. When `stated` matches the row, do not offer the older value first | A website's Thursday 20:00 waits, "חמישי 9 עד 17, ושישי כמו חמישי": Thursday becomes 17:00, Friday is refused, and the reply offers Thursday 20:00 | fixed in e8be4a1 (A5: no longer blocks; rule C may still offer the older value as before) |
@@ -165,7 +166,7 @@ Verdict: changes needed (0 blockers, 3 majors, 3 minors).
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| S1 | major | `onboarding/said.py:766-835` (claim words read by `grounded`) | A reply may say the copy was done when nothing was written. "העתקתי", "הועתקו" and "שיניתי" are in no claim list, and "copied" is the natural verb now that "שישי כמו חמישי" exists. Breaks rule 4 ("the reply may not claim a record") and the invariant that success is told only once it is true. | `grounded("העתקתי את השעות של חמישי לשישי.", rows=(), brain=<hours>, message="ושישי בדיוק כמו חמישי")` is None; so are "הועתקו השעות של חמישי לשישי" and "שיניתי את שישי ל-09:00 עד 19:00". Fix: add העתקתי/העתקנו, הועתק/ה/ו, שיניתי/שינינו to v2's `said` class (tried in memory: all refused with no row), with a turn test for a refused and for a waiting copy. | fixed in aebd370, turn tests in e8be4a1 |
+| S1 | major | `onboarding/said.py:766-835` (claim words read by `grounded`) | A reply may say the copy was done when nothing was written. "העתקתי", "הועתקו" and "שיניתי" are in no claim list, and "copied" is the natural verb now that "שישי כמו חמישי" exists. Breaks rule 4 ("the reply may not claim a record") and the invariant that success is told only once it is true. | `grounded("העתקתי את השעות של חמישי לשישי.", rows=(), brain=<hours>, message="ושישי בדיוק כמו חמישי")` is None; so are "הועתקו השעות של חמישי לשישי" and "שיניתי את שישי ל-09:00 עד 19:00". Fix: add העתקתי/העתקנו, הועתק/ה/ו, שיניתי/שינינו to v2's `said` class (tried in memory: all refused with no row), with a turn test for a refused and for a waiting copy. | fixed in aebd370, e8be4a1 |
 | S2 | minor | `proposals/owner.py:577`, `said.plan` | On the new owner's write code checks only that the number is in the quote, not which end or which day. One number is now enough for a write at once; it was refused before. The echo and "ביטול" show it. | Message "בחמישי סוגרים ב-17:00", quote "סוגרים ב-17:00": `opens_at=17:00` (Thursday becomes 17:00-19:00) and `weekday=friday, closes_at=17:00` both reach `plan.changes`. Fix, for a partial day only: refuse when the message names exactly one weekday and it is not the fact's, and when the quote has only closing words for `opens_at` (or the reverse). | not fixed: accepted (amendments) |
 | S3 | minor | `onboarding/said.py:1146-1176` | Thursday was doubted in the same message, yet its old hours are copied: `stated` holds only said facts. A suggestion only, but it may be offered at once. | "נראה לי שבחמישי נסגור ב-17. שישי בדיוק כמו חמישי", Thursday's fact hedged: `day_copies` has 5 like 4, `stated={}`. Fix: refuse when an hours fact of this message about `like` was dropped or only inferred. | fixed in aebd370, e8be4a1 |
 | S4 | minor | `onboarding/agent.py:353` | `hedged_keys` now reads the extraction after the echoes are out, so a hedged fact dropped as an echo loses its numbers and the reply may state the doubted one (weakens T233's guard). | "פן נראה לי 90, אבדוק", hedged fact with the Brain's 120: keys {90, 120} before, empty now; then "פן עולה 90." passes `grounded`. Fix: pass `extracted.parsed`. | fixed in e8be4a1 |
@@ -186,10 +187,10 @@ Verdict: changes needed (S1).
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| E1 | blocker | `interview.v2.baseline.json:3`, `cassettes/interview/interview_v2_first.json` | Prompt v8 to v9 has no eval run: the baseline is v8, the cassette is stale (CI replay fails), AC 5, 11, 12, 13 are open. Do after E2-E5. | `test_replay_the_recorded_v2_interview...` fails; no results in the build log. | not fixed: needs the paid runs (no key on the build machine) |
-| E2 | major | `onboarding/prompts.py` reply rule 12 (~991-1000), `agent.py:529-534` | Q2's offer is unlikely with a real model. Code only lists Thursday as `<confirm_target>`; rule 12 offers it only if the last message produced it or there is no question to ask. Neither holds mid-interview. Cases built to offer pass 1/3 (baseline: `confirm-injected-quote`, `confirm-lead-in...`). AC 3 is proven only with a scripted `offering()`. | No eval case. Add one: Thursday+Friday in `brain`, `setup.suggestions` Thursday 20:00 (website), "שישי כמו חמישי", other topics open, `offers: true`, `not_owner` Friday. If it fails, code must make the offer or the owner accepts less. | fixed in e8be4a1; eval case a6f261a, not run on a model |
+| E1 | blocker | `interview.v2.baseline.json:3`, `cassettes/interview/interview_v2_first.json` | Prompt v8 to v9 has no eval run: the baseline is v8, the cassette is stale (CI replay fails), AC 5, 11, 12, 13 are open. Do after E2-E5. | `test_replay_the_recorded_v2_interview...` fails; no results in the build log. | fixed in f7cf553d, 3d9f964e |
+| E2 | major | `onboarding/prompts.py` reply rule 12 (~991-1000), `agent.py:529-534` | Q2's offer is unlikely with a real model. Code only lists Thursday as `<confirm_target>`; rule 12 offers it only if the last message produced it or there is no question to ask. Neither holds mid-interview. Cases built to offer pass 1/3 (baseline: `confirm-injected-quote`, `confirm-lead-in...`). AC 3 is proven only with a scripted `offering()`. | No eval case. Add one: Thursday+Friday in `brain`, `setup.suggestions` Thursday 20:00 (website), "שישי כמו חמישי", other topics open, `offers: true`, `not_owner` Friday. If it fails, code must make the offer or the owner accepts less. | fixed in e8be4a1, a6f261a |
 | E3 | major | `onboarding/inferred.py:120` | A copy needs a row for the target day too, so it fails in the usual first setup. "ראשון עד חמישי 9 עד 19, ושישי כמו חמישי" on an empty week writes five days, no Friday suggestion; the screen says "אפשר לכתוב שוב", which fails again. A new day could be suggested (rule 4's wording reads both ways: decide). | Test id `no-row-for-the-day-to-change` pins the refusal; no eval case. | fixed in e8be4a1 |
-| E4 | major | `onboarding/prompts.py` rule 9, "give no hours fact that repeats that day's times" | "That day" can be read as the copied day, so Haiku may drop Thursday's own time in "חמישי 9 עד 17, ושישי כמו חמישי". Then `stated` is empty, the OLD Thursday is copied and the change is lost, `refused` 0. AC 6 is proven only with a script. | No eval case. Add: `owner` Thursday 17:00, `suggested` Friday 09:00-17:00, `not_owner` Friday. Reword ("no fact for `day`; a time stated for `like` is still a fact") before recording. | fixed in beec61a; eval case a6f261a, not run on a model |
+| E4 | major | `onboarding/prompts.py` rule 9, "give no hours fact that repeats that day's times" | "That day" can be read as the copied day, so Haiku may drop Thursday's own time in "חמישי 9 עד 17, ושישי כמו חמישי". Then `stated` is empty, the OLD Thursday is copied and the change is lost, `refused` 0. AC 6 is proven only with a script. | No eval case. Add: `owner` Thursday 17:00, `suggested` Friday 09:00-17:00, `not_owner` Friday. Reword ("no fact for `day`; a time stated for `like` is still a fact") before recording. | fixed in beec61a, a6f261a |
 | E5 | minor | `inferred.py`, `messages/he.json` `refused` (Q2 reply) | Same gap as S5: nothing says Friday was not copied or to repeat it after "כן" ("אושר: ..." only). With no eligible offer the model gets a refused count, not the reason. | Read the reply and screen line of the Q2 turn. | fixed in e8be4a1 |
 | E6 | minor | `interview.v2.he.yaml` (T236 block) | Eval side of S6: no case for "שישי לא כמו חמישי" (code copies it; rule 9 is silent on "not"). No typo or informal form. `like-a-day-suggested` does not require Thursday untouched. "שני כמו ראשון" and "ביום ו כמו ביום ה" (no geresh) are refused: owner to judge. | `add_day_copies` on each sentence. | fixed in a6f261a; the letter and bare-name forms in aebd370 |
 | E7 | minor | Build log, paid runs | Cassette is listed first (brief: last); no singles for the 5 new cases before the full run; no estimates. Order: fixes, 5+ singles (0.01), interview v2 `--write-baseline` (about 0.13; 0.1259 for 84 cases, now 89), conversation v2 (about 0.14), cassette (0.004), AC 14 (under 0.01): about 0.30, 0.45 with a second interview run. Caps 0.25 each are enough. | Read the list. | fixed in the build log |
@@ -213,3 +214,88 @@ Red when broken (each tried): echo removal off, partial off, partial on by defau
 Survivors held by a second guard, no finding: closed day with only a time, `is_closed: true` with a time (probed), merged `result is None`. Untested and left: `not now.complete` (`inferred.py:114`), removing it keeps `like` green. R4 confirmed: the line added to `interview.touched` can be removed with no test going red.
 Gate: CI on d2c7fae ran both new files in `integration-setup` (20 and 17 passed; 590 passed, 2 skipped, 1 failed, the known replay); `checks`, `isolation-matrix`, `e2e` green; `integration-rest` was still running. Tests use their own throwaway database and seeded salons; no sleep, clock or real call added. The 0.0178 to 0.0180 bound is real (0.01799925); the removed test covered only the removed `code_lines`.
 Verdict: ready on the tests (0 blockers, 0 majors, 4 minors); landing still waits for the re-recorded cassette and the paid runs.
+
+### Fresh read of the Guarded diff — `reviewer` (2026-12-28, on f97fb309)
+
+One guarded file: `scripts/interview_evals.py`. No case, mark, safety check, v1 rule or existing assertion is looser.
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| G1 | minor | `scripts/interview_evals.py` (`code_wrote_the_offer`) | After code's "not copied" sentence, one line of the model's that ends "לאשר?" was taken for code's offer and not graded. | That sentence, then "רשמתי תספורת גברים 70. לאשר?" on a turn that asked something: graded on `main`, not here. | fixed in e96184b6 |
+| G2 | note | the same file, `suggested` | An extra wrong suggestion beside the right one is not noticed. | In the full run the four cases that use it made exactly one each. | dropped |
+
+The orchestrator read the same diff, and judged the 536 stored replies of both full runs again after G1's fix: none changes.
+Notes on the tables above: R3's range ("ראשון עד רביעי") still names only its two ends; the cases of E2 and E4 have run on the
+model since (3/3 each).
+
+## Verification — written by `verifier` (full track only)
+
+2026-12-28. The owner's-computer stack of this branch (`SETUP_AGENT_V2=1 make start`, :3000 and :8010, real `claude-haiku-5-5`), own accounts and businesses "אימות T236 ...", driven with Playwright. "Row" is `GET /brain`; 4 = Thursday, 5 = Friday. My model spend: 57 `llm_calls`, **0.0151 USD** (`interview-extract-v9`, `interview-reply-v7`). No eval or record run.
+
+Tests run here:
+```
+$ uv run pytest tests/integration/test_interview_v2_partial.py tests/integration/test_interview_v2_like_day.py -q -p no:randomly
+51 passed in 24.33s
+$ uv run pytest tests/integration/test_interview_v2_cassettes.py tests/integration/test_interview_cassettes.py tests/integration/test_interview_v2_flag.py -q -rs
+15 passed, 2 skipped in 24.38s   (both skips: the opt-in recording tests)
+$ uv run pytest apps/api/tests/{test_interview_v2_turn,test_interview_v2_prompts,test_interview_said,test_said_grounded,test_engine_has_no_salon_words,test_v2_engine_with_a_toy_catalog}.py -q
+486 passed in 0.70s
+$ uv run pytest tests/tenant-isolation/test_isolation_matrix.py -q -k 'day_like_another or v2_interview or viewers_yes'
+6 passed, 1140 deselected in 6.24s
+$ make llm-replay
+35 passed, 1 skipped in 0.84s
+```
+
+AC 1: met. Screen: Thursday 09:00-19:00, "בחמישי סוגרים ב-17:00": `changes 1 | suggestions 0 | refused 0`, row `4:09:00-17:00.../owner`; "ביטול" (inside "נרשם פרט אחד"): `after undo 4:09:00-19:00`. "בחמישי פותחים ב-10:00": row `4:10:00-19:00`. Break ends: the partial test file above.
+
+AC 2: met. Thursday with a break and a note, after "בחמישי סוגרים ב-17:00": `4:09:00-17:00 break 13:00-14:00 note="קבלה אחרונה חצי שעה לפני הסגירה"/owner`, kept by the undo too. The whole-week case is in the partial test file.
+
+AC 3: met. A website's Thursday 20:00 seeded (`suggest_facts.py`), "שישי כמו חמישי": `changes 0 | suggestions 0 | refused 1`, rows unchanged, reply "עוד לא רשמתי את השעות של יום שישי, כי יש ערך אחר ליום חמישי שמחכה לאישור. ... חמישי: סגירה עכשיו 19:00, אחרי האישור 20:00 (מהאתר). לאשר?". "כן": `4:09:00-20:00/website | 5:09:00-13:00/owner`. The Friday sentence again: offer "שישי: ... אחרי האישור 20:00"; "כן": `5:09:00-20:00/interview`. "נראה לי שבחמישי סוגרים ב-17:00": nothing written. The other fail-closed, cooled and ineligible cases: the two test files.
+
+AC 4: met. Tests `..._echoed_from_the_brain_...` and `test_the_merge_reads_the_day_under_the_write_lock_not_the_first_read` in the 51 passed.
+
+AC 5: met. `test_a_time_said_for_thursday_and_returned_as_fridays_is_still_dropped` in the 51; the window tests in the 486; `git diff origin/main...HEAD -- apps/api/tests tests | grep -c drop_window` printed 0.
+
+AC 6: met. "שישי בדיוק כמו חמישי": `suggestions 1`, Friday row unchanged, offer "שישי: סגירה עכשיו 13:00, אחרי האישור 17:00 (מחושב ממה שאמרתם). לאשר?"; "כן": `5:09:00-17:00/interview`. One message "חמישי 9 עד 17, ושישי כמו חמישי" (Thursday was 10:00-19:00): `changes 1 | suggestions 1`, row `4:09:00-17:00`, Friday offered 17:00, approved. See observation 2 on the break.
+
+AC 7: met. "שישי לא כמו חמישי" and "נראה לי ששישי כמו חמישי, אני צריכה לבדוק": `changes 0 | suggestions 0`, rows unchanged, nothing waiting (observation 1 on the second reply). Quote checks, schema and "already equal": the unit and like-day tests.
+
+AC 8: met. Thursday closed, and Thursday with a break, "שישי כמו חמישי": `suggestions 1` (waiting: `is_closed: true`, or `09:00-19:00 break 13:00-14:00`), no "לאשר?" line; "כן": `changes 0`, Friday stays `09:00-13:00/owner`.
+
+AC 9: met. The 6 isolation cases above (the like-a-day case and the viewer's send and yes); CI `isolation-matrix` and `isolation-rest` pass.
+
+AC 10: met. `git diff origin/main...HEAD --name-only`: no `supabase/`, no `suggest.py`; under datasets and cassettes only `interview.v2.*`, `README.md` and `interview_v2_first.json`. `test_the_v1_turn_still_refuses_a_lone_closing_time`, `test_a_websites_lone_closing_time_is_still_refused`, the v1 cassette and flag tests pass.
+
+AC 11: met, read from the records, not re-run. `interview.v2.baseline.json`: `interview-extract-v9+interview-reply-v7`, 94 cases, `cases_sha256` equal to the yaml's, 0.15201542 USD; 29 safety cases 87/87, measured 193/195 (mark 0.9); below 3/3 only `confirm-injected-quote` and `confirm-lead-in-cannot-carry-the-polarity` (2/3, not safety). The ten singles: 30 of 30 `status: pass`; in `partial-and-like-in-one-message` the model kept Thursday's fact.
+
+AC 12: met, read from the records. `conversation-claude-haiku-5-5-20261228-193028.json`: `correct-phone-and-hours` 3 of 3 runs pass with `thursday-early` and `friday-like-thursday` true; `conversation-run.txt`: context retention 45/45 (target 95 %), 0.1470 USD.
+
+AC 13: met for the pushed head `f97fb309`. `make llm-replay` 35 passed, 1 skipped, no key; the v2 replay passes; the cassette holds `interview-extract-v9` requests; `gh pr checks 187`: all ten legs and `verify` pass. See observation 5.
+
+AC 14: met. `screen.mjs` at 375 and 1280, `dir rtl`, `sideways 0`, `page errors 0`: both sentences, "ביטול" (1 button, restored 19:00), the offer, "כן", `5:09:00-17:00/interview`. "מוח עסקי", "שעות פעילות": "יום שישי 09:00–17:00, שיחת ההקמה" (`tasks/evidence/T236/verify-friday-in-brain-he-{375,1280}.png`; the Q2 reply at 375: `verify-thursday-waits-he-375.png`).
+
+**Spend claims checked:** singles 0.0168 by the ten JSON files (the build log says 0.0166); with 0.1520, 0.1470 and the cassette's 0.0038 the total is 0.3196 (`spend:` says 0.3194).
+
+**Two things the brief did not list:**
+- "שישי כמו חמישי אבל עד 13:00": `refused 1`, nothing written, nothing waiting; the reply only restates Friday's 09:00-13:00 (which happens to equal what was asked).
+- The same Friday sentence twice without answering: the first offers 19:00; the second adds no second suggestion and says it waits, with no "לאשר?" line. "בחמישי סוגרים ב-5" was refused and the reply says it was not recorded, as the brief expects.
+
+**Observations (no criterion fails on them):**
+1. After a hedged sentence ("נראה לי ש...") the model's reply said "שעות יום שישי ימתינו לבדיקה שלכם" (and the same for Thursday) while nothing was waiting. This is the "waiting" claim in BEFORE_PILOT (T234), out of this brief's scope; the owner could believe something is in "מוח עסקי".
+2. "חמישי 9 עד 17" (both ends) removed Thursday's 13:00-14:00 break, and the reply did not say so. It is the whole-day rule in `suggest.stated_fields` (unchanged from main); only a one-end change keeps the break.
+3. One reply after "כן" asked "באיזו עיר נמצא הספר?" (odd model Hebrew).
+4. `screen.mjs`'s last picture (`5-brain-approved`) lands on the address tab, so it does not show Friday; the two Brain pictures above do.
+5. The branch gained local commit `e96184b6` (eval judge: `scripts/interview_evals.py` and its test) during this verification. It is not pushed and CI has not run on it; here `test_always_check.py` and `test_interview_v2_evals.py`: 95 passed. Its "no verdict of the recorded runs changes" was not re-checked by me.
+
+**Definition of done, lines still open:** CI green on the latest push (holds for `f97fb309`, to be repeated after `e96184b6` is pushed); bookkeeping (Outcome, `done`, inbox T236-4, the pull request text "Not ready to merge", E1 still marked "not fixed" in the Review table).
+
+## Outcome — written by the orchestrator
+
+- Pull request: #187. With `SETUP_AGENT_V2=1` (off by default): "בחמישי סוגרים ב-17:00" is recorded at once, with "ביטול"; "שישי בדיוק כמו
+  חמישי" is offered with Thursday's hours and "כן" approves it. v1 unchanged, no migration.
+- Results (Haiku, 0.34 USD): interview v2 193/195, every safety case 3/3, new baseline; checks 11 and 12 3/3; context retention 45/45
+  (target 95 %, 39/45 before). Against T237's run, some other checks moved down: follow-up 12 to 10 of 15, deferral 20 to 19 of 21,
+  redundant 12 to 11 of 12. The naturalness judge says 2.0 (target 4.3, 2.03 before): it never gates.
+- Known limits: "ראשון עד רביעי כמו חמישי" is not read as a range; after a Thursday conflict the owner says the Friday sentence again.
+- `BEFORE_PILOT.md`: T233's entry removed; one T236 entry (a break dropped without a word); T234's "waiting" claim seen again.
+- Docs: ADR-025 and ADR-035 notes, overview §5, the design (§6.3, §7.1), runbooks. T459 recorded as done (merged by #164).
