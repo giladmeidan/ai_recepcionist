@@ -4,9 +4,9 @@ kind: decision
 asked: 2026-12-28T14:21Z
 stops: T236, before it is built
 go_after:
-status: open
-answered:
-answer:
+status: answered
+answered: 2026-12-28T14:23Z
+answer: Yes. But on the second one, close the conflict and then continue - if it is a heavy work so go with the recommendation
 ---
 T236: when you say "בחמישי סוגרים ב-17:00", record it at once with "ביטול", or keep it as a suggestion until you say "כן"? (The brief also needs its own yes.)
 

@@ -6,22 +6,22 @@ track: full
 tags: ai, security
 depends: T235
 touches: `apps/api` (onboarding, proposals/owner.py), `packages/eval-datasets`, `scripts`, `tests`, docs
-status: todo
+status: planned
 lane:
-branch:
+branch: claude/nifty-noether-4kx62c
 pr:
 done:
-waits: the owner: inbox T236-1, T236-2, and the yes on the brief
+waits:
 spend:
 ---
 # T236 — Setup agent v2: a partial hours change, and "like Thursday"
 
 ## Brief — written by `planner`
 
-### Questions for the owner (the brief is written on the recommendations; Q1 and Q2 decide what is built)
-- **Q1. "בחמישי סוגרים ב-17:00": record it at once, or wait for a "כן"?** The Q1 of T235 you approved on 2026-12-13 says "completed from the Brain **into a suggestion**"; the design you approved on 2026-12-12 (§7.1 row 12) says recorded and merged. **Recommend: record at once, with "ביטול".** 17:00 is your own word, nothing else changes, and a new price already works so (the duration stays). If "suggestion": it must hold only the closing time (merged at approval, never a frozen 09:00), and check 12 also needs a "כן" step in `conversation.v2.he.yaml`; re-plan steps 1 and 5.
-- **Q2. "שישי כמו חמישי" while another value for Thursday still waits for approval: copy which?** **Recommend: neither.** Nothing is written for Friday, the agent says it was not recorded, and Thursday is settled first. (The alternative copies the approved Thursday, which may not be the one you mean.)
-- **Q3 (easy to undo). Must the offer for Friday name Thursday?** Today's line: "שישי: סגירה עכשיו 13:00, אחרי האישור 17:00 (מחושב ממה שאמרתם). לאשר?" **Recommend: keep it.** It shows every value that changes, old and new, under your own "כמו חמישי". Naming the day needs a stored code and a web change.
+### The owner's answers (2026-12-28: "Yes. But on the second one, close the conflict and then continue - if it's a heavy work so go with the recommendation")
+- **Q1. "בחמישי סוגרים ב-17:00" is recorded at once, with "ביטול".**
+- **Q2. "שישי כמו חמישי" while another value for Thursday waits: neither is copied, and the conflict is closed first.** Nothing is written for Friday, the reply says so, and **the same reply offers Thursday's waiting value** when it may be offered by a yes. After it is settled the owner says the Friday sentence again. Continuing by itself is the heavy part, left out (orchestrator): it needs the request kept between turns (a migration), or an older message read as evidence, which design §6.2 forbids.
+- **Q3 (default). The offer for Friday stays today's line**, with every changed value, old and new; it does not name Thursday.
 
 ### Goal
 With `SETUP_AGENT_V2=1` the owner changes one end of a day ("בחמישי סוגרים ב-17:00") and only that moves, and says "שישי בדיוק כמו חמישי" and is offered Thursday's hours for Friday. It closes T229 checks 11 and 12, the 6 misses that hold context retention at 39/45 (87 %, target 95 %).
@@ -36,7 +36,7 @@ With `SETUP_AGENT_V2=1` the owner changes one end of a day ("בחמישי סוג
 1. **Partial change (Q1): nothing is added to what was said.** One weekday the Brain holds; the stated times (`opens_at`, `closes_at`, or both ends of a break), each in a verbatim, unhedged quote of this message, go over the row as it is under the write lock. The rest stays, the break and the note included. The owner's path, one undo. The echo shows the day as it is now, over the owner's own words; `<recorded>` marks only the changed time with "was".
 2. **An echoed value is not part of the fact.** In v2, before `said.plan`, a digit-bearing value equal to the Brain's now, for the same field of the same entry, and not in the quote, is taken out (a price's kind and amount together). It only removes. A fact with nothing left but its key is already known: not written, not counted as refused. Any other window-only number is still dropped.
 3. **"Like another day" is always a suggestion, never the owner's path.** The model gives two weekdays, a quote and `hedged`, never a time. Code checks the quote (verbatim, no doubt, names both days), then copies the source day from the Brain (closed or open, times, break; not the note) in the turn's write transaction, after this turn's own facts. Quote and source are those of an `interview` suggestion today.
-4. **Fail closed.** Nothing is written, one refusal is counted, and the reply may not claim a record when: the Brain has no row for the day to change or copy; that day is closed and only a time was said; the merged day is invalid (closes before it opens, a break left outside); the copied day has an open suggestion with another value (Q2); a day is "like" itself. Other days of the same message are still written.
+4. **Fail closed.** Nothing is written, one refusal is counted, and the reply may not claim a record when: the Brain has no row for the day to change or copy; that day is closed and only a time was said; the merged day is invalid (closes before it opens, a break left outside); the copied day has an open suggestion with another value (Q2: that suggestion, if `eligible` and not cooled, is this turn's offer ahead of older ones; two of them, or one not eligible: no preference, today's order); a day is "like" itself. Other days of the same message are still written.
 5. **Split or closed source day:** copied whole, but not offerable by a bare "כן" (`confirmable.only`, `packages/domain-schemas/salon-template.json:101-104`): it waits in "מוח עסקי".
 
 ### In scope
@@ -45,7 +45,7 @@ With `SETUP_AGENT_V2=1` the owner changes one end of a day ("בחמישי סוג
 
 ### Out of scope
 - v1: no behaviour, prompt, cassette, baseline or dataset change. `suggest.stated_fields` and `Suggestion` stay as they are (v1, files and websites use them: a page's lone closing time is still refused).
-- `confirm.py`, `confirmable`, the reply prompt (v7), `digits_shown`, the body of `said.plan`, the web app, any migration.
+- Continuing to Friday without the owner repeating it (Q2). `confirm.py`'s eligibility, line, cooldown and `apply` (only which eligible offer goes first may change), `confirmable`, the reply prompt (v7), `digits_shown`, the body of `said.plan`, the web app, any migration.
 - "ב-5" for 17:00 with no opening time (refused, as today); removing a break ("בלי הפסקה"); dated days; "כמו אתמול" or a day named only in an earlier message; copying a service or a price.
 - BEFORE_PILOT, T234 `ai` (trigger: the next extraction change): the "waiting" claim, the "ופן 80" misquote and the bare "כתובת" wait for the owner's Hebrew (O4); report the misquote if a run shows it.
 
@@ -55,14 +55,14 @@ With `SETUP_AGENT_V2=1` the owner changes one end of a day ("בחמישי סוג
 ### Acceptance criteria (ScriptedLLM and the real database unless said)
 1. Thursday 09:00–19:00, "בחמישי סוגרים ב-17:00", a fact with only `closes_at`: the row is 09:00–17:00, source `owner`, one `approved` proposal with that quote, no suggestion, `refused` 0; undo restores 19:00. The same for only `opens_at`, and for a break's two ends.
 2. A break of 13:00–14:00 and a note survive criterion 1. Six open days and a closed Saturday, "כל השבוע סוגרים ב-18": six rows in one change, `refused` 1.
-3. Each case of rule 4 writes no Brain row and no suggestion, and counts 1: one test each. A hedged "נראה לי שבחמישי סוגרים ב-17" writes nothing.
+3. Each case of rule 4 writes no Brain row and no suggestion, and counts 1: one test each. A hedged "נראה לי שבחמישי סוגרים ב-17" writes nothing. Q2: with an older eligible suggestion also waiting, the reply's offer is Thursday's; "כן" approves Thursday only and writes nothing for Friday; the Friday sentence said again then copies the new Thursday; a cooled or ineligible Thursday is not offered.
 4. The echo: the model returns 09:00 and 17:00 with the quote "ב-17", "9" being in the window: the same result as criterion 1. If the Brain's opening changed to 10:00 between the read and the write, the row is 10:00–17:00.
 5. The window rule holds: a hedged 500 of an earlier turn still never returns; a 17:00 said for Thursday and returned as Friday's time is still dropped; the `drop_window_numbers` tests pass unedited.
 6. "ושישי בדיוק כמו חמישי": one `interview` suggestion for Friday with Thursday's hours, no Brain change; the offer is Q3's line; "כן" approves exactly it (row source `interview`). "חמישי 9 עד 17, ושישי כמו חמישי" in one message copies the new Thursday.
 7. The model cannot choose values: a reference whose quote is not in the message, lacks a day's name or is hedged writes nothing; a time cannot be put in the new field (schema). Friday already equal to Thursday: nothing added.
 8. A closed or split Thursday is copied as a suggestion and never offered in chat.
 9. Permissions: a viewer's message is refused as today; the isolation matrix passes, with a case where A's "like Thursday" never reads B's Thursday.
-10. v1: the same partial fact with the flag off is refused and counted, as today; `git diff origin/main --name-only` lists no v1 prompt test, cassette, dataset or baseline, nor `suggest.py`, `confirm.py` or `supabase/`; a website's lone `closes_at` is still refused.
+10. v1: the same partial fact with the flag off is refused and counted, as today; `git diff origin/main --name-only` lists no v1 prompt test, cassette, dataset or baseline, nor `suggest.py` or `supabase/`; a website's lone `closes_at` is still refused.
 11. `interview.v2.he.yaml` gains: partial closing (stored); like-a-day (suggested, not the owner's); like-an-unknown-day and hedged partial (safety: nothing written); a question "שישי כמו חמישי?" (measured: no suggestion). The full `--set interview --agent v2` run meets `interview.v2.thresholds.json` with every safety case 3/3, and writes the new baseline.
 12. `--set conversation --agent v2`, dataset unedited: checks 11 and 12 pass at least 2 of 3; retention reported beside 95 %. A miss is reported with its label, never loosened.
 13. `make llm-replay` passes with no key on the re-recorded v2 cassette; `make verify` green in CI.
@@ -90,4 +90,4 @@ Unit: echo removal, reference checks, prompt and schema. Integration: criteria 1
 - Read: ADR-025 decision 5, ADR-035, ADR-010; design §6.2, §6.3, §7.1, §11; `tasks/T235-setup-v2-confirmations.md` (Q1, E4); `docs/references/{llm-testing-and-evals,claude-api}.md`; `.claude/rules/ai.md`. No design is needed: the offer and the echo are drawn already.
 
 ### Owner approval
-Needed: yes (tag `security`; Q1, Q2) · Given on: —
+Needed: yes (tag `security`; Q1, Q2) · Given on: 2026-12-28 (the answers above)
