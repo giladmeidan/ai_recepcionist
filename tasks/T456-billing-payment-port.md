@@ -1,3 +1,19 @@
+---
+id: T456
+title: `PaymentPort` and a fake that plays approve, decline and "charged then timed out"
+group: billing
+track: fast
+tags:
+depends: B1 (commit 26b4c67, ADR-038)
+touches:
+status: done
+lane:
+branch: task/T456-billing-payment-port
+pr: 156
+done: 2026-12-16
+waits:
+spend:
+---
 # T456 — `PaymentPort` and its fake (billing row B6, first half)
 
 | | |

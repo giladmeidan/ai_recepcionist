@@ -1,3 +1,19 @@
+---
+id: T218
+title: Businesses list as a structured list, the create-business form as a guided setup, the overview led by setup progress and the next step, and the account page, in the new look
+group: upgrades
+track: fast
+tags: ui
+depends: T216
+touches:
+status: done
+lane:
+branch: task/T218-businesses-screens
+pr: 110
+done: 2026-12-08
+waits:
+spend:
+---
 # T218 — Businesses, create business, dashboard and account in the new look
 
 | | |

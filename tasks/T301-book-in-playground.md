@@ -1,3 +1,19 @@
+---
+id: T301
+title: Book in the playground: "הגדרות מזכירה" sets what she may do (booking, leads, upselling, outside hours, typed handoff rules, one Save); she offers the demo calendar's free slots as choices, reads back and books only after a yes (checked in code), says "booked" only after the calendar confirmed, takes a lead when nothing suits; snapshot schema v2, `bookings` and `leads`, prompt `receptionist-v7`, ADR-030
+group: phase-3
+track: full
+tags: schema, security, ai, ui
+depends: Phase 2 (merged)
+touches:
+status: done
+lane:
+branch: task/T301-book-in-playground
+pr: 130
+done: 2026-12-11
+waits:
+spend:
+---
 # T301 — Book an appointment in the playground
 
 | | |

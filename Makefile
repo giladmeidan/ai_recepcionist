@@ -9,7 +9,7 @@ UV_RUN := uv run --locked --all-packages
 PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests scripts
 
-.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim start-live whatsapp-tunnel record-interview record-documents record-preferences record-whatsapp record-simulation billing-catalog billing-adjust billing-close billing-card billing-collect billing-shadow
+.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim start-live whatsapp-tunnel record-interview record-documents record-preferences record-whatsapp record-simulation billing-catalog billing-adjust billing-close billing-card billing-collect billing-shadow flow inbox board
 
 help: ## Show this list
 	@echo "Targets:"
@@ -25,11 +25,12 @@ setup: ## Install Python and JS dependencies and the git pre-commit hook (idempo
 doctor: ## Check that uv (at the version pinned in pyproject.toml), Python 3.12, Node 24, pnpm 12, gitleaks and pre-commit are present
 	@sh scripts/doctor.sh
 
-lint: ## ruff check + format check, eslint, prettier check
+lint: ## ruff check + format check, eslint, prettier check, status blocks and inbox (flow.py check)
 	$(UV_RUN) ruff check .
 	$(UV_RUN) ruff format --check .
 	$(PNPM) exec eslint --max-warnings 0 .
 	$(PNPM) exec prettier --check .
+	python3 scripts/flow.py check
 
 format: ## Apply ruff format, ruff --fix and prettier --write
 	$(UV_RUN) ruff check --fix .
@@ -358,3 +359,13 @@ billing-collect: ## Make the demo salon due for collection and print its payment
 billing-shadow: ## Print what the plan would have limited in the demo salon, with new contacts per local day (ARGS='--days N'; needs make up)
 	@test -d .venv && test -d node_modules || { echo "billing-shadow: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
 	APP_ENV=local $(UV_RUN) python scripts/billing_shadow.py $(ARGS)
+
+# T332: dev process v3. Standard library only; reads files, git and `gh api`.
+flow: ## One line per lane: status, pull request, CI, what it waits for; then slot, spend and inbox
+	@python3 scripts/flow.py flow
+
+inbox: ## Everything that waits for the owner, what stops work first
+	@python3 scripts/flow.py inbox
+
+board: ## Write tasks/BOARD.generated.md from the status blocks
+	@python3 scripts/flow.py board

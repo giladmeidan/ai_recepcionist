@@ -1,3 +1,19 @@
+---
+id: T070
+title: Queue retry clock
+group: phase-0
+track:
+tags:
+depends: T047, T049 (both merged: #65, #64)
+touches:
+status: done
+lane:
+branch: task/T070-queue-retry-clock
+pr: 71
+done: 2026-12-01
+waits:
+spend:
+---
 # T070 — Queue retry clock (from T049, review Q3 and Q5)
 
 | | |

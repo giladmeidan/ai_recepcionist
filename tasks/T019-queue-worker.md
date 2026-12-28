@@ -1,3 +1,19 @@
+---
+id: T019
+title: Job queue in the dev database
+group: phase-0
+track:
+tags: schema, security
+depends: T011 (port, fake, adapter), T006 (app role, no PUBLIC EXECUTE), T007 (`bypass_refusal`)
+touches:
+status: done
+lane:
+branch: task/T019-queue-worker
+pr: 30
+done: 2026-11-28
+waits:
+spend:
+---
 # T019 — Job queue in the dev database: queue schema, worker queue role, enqueue under the app role
 
 | | |

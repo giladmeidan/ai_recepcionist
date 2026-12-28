@@ -2,8 +2,8 @@
 name: db-migration
 description: Checklist for any database schema change - new table, column, index, policy or enum. Use before writing a migration in supabase/migrations.
 ---
-Only one task may write a migration at a time. Check `tasks/BOARD.md` for another `building`
-task tagged `schema` before you start.
+Only one task may write a migration at a time. Check `make flow` for another `building` task tagged `schema` before you start.
+Applying it to the shared database needs the slot: `python3 scripts/flow.py slot take migration --task T###` (workflow.md "Working in parallel").
 
 ## Steps
 1. Read `docs/references/supabase-local.md`, `docs/references/rls-from-fastapi.md` and
@@ -50,7 +50,7 @@ task tagged `schema` before you start.
    branch (B's UPDATE or DELETE matches 0 rows, a row handed to another business is refused by
    `with check`, the owner's own works); one not listed is 42501. A table keyed
    `(business_id, id)` gives `id_insert` too, for the "an id held elsewhere answers like a
-   random one" case. Until the merge window the entry says `absent_on=frozenset({"real"})`.
+   random one" case. Until it is applied to the shared database the entry says `absent_on=frozenset({"real"})`.
 5. If the change alters what the receptionist can know or do, update the snapshot schema in
    `packages/domain-schemas` and the snapshot compiler in the same task.
 6. Never apply an unmerged migration to the shared database: test it on a throwaway database
@@ -61,8 +61,8 @@ task tagged `schema` before you start.
    create a role pins its file on purpose, and declares its roles in `PINNED_ROLES`: the fixture
    applies a pinned role file only once its roles exist on the cluster, and otherwise tests it
    under throwaway role names (mode B, refused under `CI` or the task's `REQUIRE_*` flag). A test
-   drops only the roles and objects its own run created, by its own unique suffix (T047). The orchestrator runs `supabase
-   migration up` on the shared database in a window right before the merge (never a reset;
+   drops only the roles and objects its own run created, by its own unique suffix (T047). The `land` skill applies it to the
+   shared database while holding the slot, right before the merge (never a reset;
    other worktrees share it). The fresh-database proof is the pull request's CI run, whose
    `make up` is a new `supabase start`. Both must work.
 7. Update the seed data so `make demo` still works.

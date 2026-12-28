@@ -6,9 +6,10 @@ customers from a published snapshot of it and performs typed actions such as boo
 First vertical: salons and beauty. Customers reach the receptionist on WhatsApp first; voice is a
 later channel on the same Brain (ADR-021). Built by one owner directing AI agents.
 
-**Current state:** see `HANDOFF.md` (one page: what is in flight) and `tasks/BOARD.md` (open and done tasks).
+**Current state:** `make flow` (what is in flight, live), `make inbox` (what waits for the owner), `make board` (open and done tasks,
+generated from the task files) and `HANDOFF.md` (one page: where we are, what is next).
 Work left for later on purpose is in `tasks/BEFORE_PILOT.md`.
-Start a session with the `continue-from-handoff` skill; end it with `create-handoff`.
+Start a session with the `continue-from-handoff` skill. The coordinator (the session the owner talks to) ends with `create-handoff`; a lane does not.
 
 ## Read before you work
 
@@ -21,6 +22,7 @@ Start a session with the `continue-from-handoff` skill; end it with `create-hand
 | Where the platform is heading (more kinds of business, domain modules, entitlements) and what of it a task keeps today; direction, not scope | `docs/architecture/modular-business-os.md` |
 | Why a decision was made | `docs/decisions/` (ADRs) |
 | How a task moves from idea to merged | `docs/process/workflow.md` |
+| What the owner has already answered, and who may land what | `docs/process/standing-answers.md` |
 | Who the agents are and which skills exist | `docs/process/agents.md` |
 | How to test and what counts as evidence | `docs/process/testing.md`, `docs/process/definition_of_done.md` |
 | Traps that are not visible in the code (stack, routes, tests, machine) | `docs/process/gotchas.md` |
@@ -70,7 +72,7 @@ packages/           api-contracts (generated types), domain-schemas (snapshot + 
                     ui (shared components), eval-datasets (Hebrew eval cases)
 supabase/           Local stack config, migrations, seed
 tests/              integration, tenant-isolation, e2e, load
-tasks/              BOARD.md, one file per task, evidence
+tasks/              one file per task (its status block is the board row), inbox/ (questions to the owner), evidence
 docs/               product, plan, architecture, decisions, process, references, runbooks, security
 .claude/            agents, skills, path-scoped rules
 ```
@@ -79,6 +81,9 @@ docs/               product, plan, architecture, decisions, process, references,
 
 `make setup` (first time, safe to repeat) · `make verify` (the gate for every task) · `make doctor`
 · `make lint` · `make typecheck` · `make test` · `make secrets` · `make format` · `make` lists them all.
+`make flow` shows every lane: task, state, pull request, CI, what it waits for and for how long, who holds the shared database, and model spend; `make inbox` the open
+questions to the owner; `make board` renders `tasks/BOARD.generated.md`. No stack needed. The same script (`python3 scripts/flow.py`) asks and answers questions, waits, takes the
+database slot and says whether a pull request may land (`ask`, `answer`, `default`, `wait`, `slot`, `land <N>`; T332).
 `make imports` checks the import-boundary contracts (a stage of `make verify`; no stack needed).
 `make secrets-guard` proves the shallow-clone guard of `make secrets` still fails closed (a stage
 of `make verify`, just before `secrets`). `make integration` and `make tenant-isolation` are the
@@ -138,9 +143,10 @@ key and no network. `make verify` needs the local stack: run `make up` first.
 - One task is one thing the owner can try. Do not split to hit a size, do not build what has no user yet,
   and do not turn review minors into board rows.
 - The task file `tasks/T###-slug.md` is the handoff between agents. Write your section, within its line
-  limit; do not edit another stage's section.
+  limit; do not edit another stage's section. Never edit a shared list for one task: the board is generated.
+- The session that builds a task lands it (`land` skill). Blocked is never a reason to stop: put the question in the inbox and take the next task.
 - Rules for the files you touch load automatically from `.claude/rules/`.
 - A hard-to-reverse decision gets an ADR (`new-adr` skill) in the same pull request.
 - If a doc and the code disagree, fix the doc as part of your task.
-- `HANDOFF.md` is one page (60 lines at most), rewritten at the end of a session, never appended to.
+- `HANDOFF.md` is one page (60 lines at most), rewritten by the coordinator at the end of a session, never appended to.
 - Report to the owner in terms of what works now and how they can try it, with the evidence.

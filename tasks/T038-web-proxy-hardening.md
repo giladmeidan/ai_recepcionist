@@ -1,3 +1,19 @@
+---
+id: T038
+title: No page can be framed by another site; odd URL spellings (`/EN/`, `/%65n/`) get the 404 in the right language; the language switch drops an unsafe `next`
+group: phase-0
+track: full
+tags: security, ui
+depends: T024, T028, T031 (all merged)
+touches:
+status: done
+lane:
+branch: task/T038-web-proxy-hardening
+pr: 168
+done: 2026-12-17
+waits:
+spend:
+---
 # T038 — Web proxy hardening: no framing, one language for odd spellings, a safe language switch
 
 | | |

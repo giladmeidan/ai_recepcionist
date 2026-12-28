@@ -87,9 +87,9 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 - The worker sweeps stalled jobs at its start and every 60 s (T066): a test that leaves a job `doing` with a dead worker
   row sees it run again at the next start. Tests that start a worker on purpose against a stale job set the heartbeat
   themselves (`tests/integration/test_worker_process.py`).
-- Merge window for a migration: other sessions hold their stack runs; apply it; run the zero-skip suite with the
+- Applying a migration to the shared stack (take the slot first, workflow.md "Working in parallel"): apply it; run the zero-skip suite with the
   `REQUIRE_*` flags ([testing](testing.md)), with `JWT_SECRET` exported from
-  `~/.config/aibos/stack-ai_recepcionist.env` and never printed; merge; tell the sessions to bring `main` in.
+  `~/.config/aibos/stack-ai_recepcionist.env` and never printed; merge; release the slot (the next `make flow` or new session shows it is free).
 
 ## API, jobs and the model
 
@@ -166,7 +166,7 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 ## GitHub
 
 - The repository is public, so commit emails and paths in task files are public too. There is no licence.
-- Auto-merge is off for the repository; merging needs a second look after CI finishes. Turning it on is the owner's call.
-- GitGuardian is not a required check and fails on known false positives (listed on the board until the owner marks
+- GitHub's auto-merge is allowed on the repository, but we do not use it: it would merge without `flow.py land` (the `land` skill). Using it is the owner's call.
+- GitGuardian is not a required check and fails on known false positives (inbox item T043-1 until the owner marks
   them). Read any other hit.
 - `docs/references/` came through a summarising tool; confirm a detail before you rely on it.

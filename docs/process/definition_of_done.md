@@ -19,8 +19,8 @@ full track the verifier goes through them first. Which track a task is on:
 - [ ] No limit hard-coded: every limit, threshold, window or cap is a bounded setting with its default in
       `core/settings.py` and `.env.example`, passed into the code that uses it (owner, 2026-12-16).
 - [ ] Docs that the change made untrue are updated in the same pull request.
-- [ ] The pull request carries its bookkeeping: the row in the board's Done table, the Outcome section,
-      and a `HANDOFF.md` that is still one page.
+- [ ] The pull request carries its bookkeeping: the status block (`done`, number, date, spend) and the Outcome section. What only
+      the owner can try, and new Hebrew, are in the inbox.
 
 ## Also, when the task is tagged…
 
@@ -61,4 +61,4 @@ full track the verifier goes through them first. Which track a task is on:
 - [ ] `ux-reviewer` looked at all the phase's screens together, and blockers and majors are fixed.
 - [ ] The owner ran the demo and accepted it.
 - [ ] The phase retro is written and its doc and skill changes are made.
-- [ ] `HANDOFF.md` and the board describe the next phase's first tasks.
+- [ ] `HANDOFF.md` and the task files describe the next phase's first tasks.

@@ -1,3 +1,19 @@
+---
+id: T068
+title: Server-side bounds behind the user-transaction deadline
+group: phase-0
+track:
+tags: security
+depends: T036 (merged as #60: `core.db.transaction_deadline`, 4 s user deadline)
+touches:
+status: done
+lane:
+branch: task/T068-server-side-bounds
+pr: 69
+done: 2026-12-01
+waits:
+spend:
+---
 # T068 — Server-side bounds behind the user-transaction deadline
 
 | | |

@@ -1,3 +1,19 @@
+---
+id: T209
+title: Settle a disagreement on "מוח עסקי": values that differ are one card with each value's sources, quotes and dates, the owner picks one and the rest close; a fact found twice is one line; near names ask "אולי זה אותו שירות?"; a price against an amount in the description warns; a file's own date shown when code confirms it (prompt `document-extract-v3`); `make eval EVAL_ARGS="--set conflicts"`
+group: phase-2
+track: full
+tags: ai, ui
+depends: T206, T207 (done)
+touches:
+status: done
+lane:
+branch: task/T209-settle-conflicts
+pr: 113
+done: 2026-12-08
+waits:
+spend:
+---
 # T209 — Settle a disagreement
 
 | | |

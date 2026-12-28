@@ -1,3 +1,19 @@
+---
+id: T009
+title: Tenant-isolation harness (part A)
+group: phase-0
+track:
+tags: security, schema, security
+depends: T008 (done). T019 (done) for the queue allowlist it reuses
+touches:
+status: done
+lane:
+branch: task/T009-tenant-isolation
+pr: 39
+done: 2026-11-29
+waits:
+spend:
+---
 # T009 — Tenant-isolation harness: schema self-check, two-tenant isolation matrix, `make verify` stage
 
 | | |

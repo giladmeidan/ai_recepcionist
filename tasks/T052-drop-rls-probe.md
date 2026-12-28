@@ -1,3 +1,19 @@
+---
+id: T052
+title: Drop `rls_probe`, throwaway-DB fixture hardening, `businesses.id` oracle (with T057)
+group: phase-0
+track:
+tags: schema, security
+depends: T009 (done)
+touches:
+status: done
+lane:
+branch: task/T052-drop-rls-probe
+pr: 51
+done: 2026-11-29
+waits:
+spend:
+---
 # T052 — Drop `rls_probe`, harden the throwaway-database fixture, and close the `businesses.id` oracle
 
 | | |

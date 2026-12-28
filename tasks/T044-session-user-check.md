@@ -1,3 +1,19 @@
+---
+id: T044
+title: API engine refuses a login running as another role
+group: phase-0
+track:
+tags: security
+depends: T019 (merged as #30; the queue pool's version of this check, commit `c327069`)
+touches:
+status: done
+lane:
+branch: task/T044-session-user-check
+pr: 37
+done: 2026-11-28
+waits:
+spend:
+---
 # T044 — API engine bypass check on `session_user`: refuse a login that runs as another role
 
 | | |

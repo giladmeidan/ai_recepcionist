@@ -1,3 +1,19 @@
+---
+id: T101
+title: The Brain exists: typed Brain tables, immutable snapshots, publish and roll back, the Hebrew demo salon
+group: phase-1
+track: full
+tags: schema, security
+depends: T009 (done). Holds the migration slot until it merges
+touches:
+status: done
+lane:
+branch: task/T101-brain-exists
+pr: 88
+done: 2026-12-03
+waits:
+spend:
+---
 # T101 — The Brain exists
 
 | | |

@@ -1,3 +1,19 @@
+---
+id: T012
+title: Contract pipeline
+group: phase-0
+track:
+tags:
+depends: T003, T004
+touches:
+status: done
+lane:
+branch: task/T012-contract-pipeline
+pr: 10
+done: 2026-11-28
+waits:
+spend:
+---
 # T012 — Contract pipeline: OpenAPI export → generated TypeScript types, drift check
 
 | | |

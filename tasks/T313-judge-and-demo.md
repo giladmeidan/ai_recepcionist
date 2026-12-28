@@ -1,3 +1,19 @@
+---
+id: T313
+title: Judge it and run the MVP demo: `--set all` against the marks (booking ≥ 98%), the screen and security reviews, `docs/runbooks/demo-phase-3.md`, a booking from your phone (was T311 marks, T312, T313)
+group: phase-3
+track: full
+tags: ai, security, owner
+depends: all
+touches: `packages/eval-datasets`, `scripts`, `Makefile`, `docs/runbooks`, `apps/web`, `tasks/evidence`
+status: verifying
+lane:
+branch: task/T313-judge-and-demo
+pr: 177
+done:
+waits: built, reviewed and rehearsed, merged by #177 on 2026-12-19 with the WhatsApp booking mark NOT MET (owner: "Approve option A"); open: the owner's live demo (criterion 14) and the phase close (15)
+spend:
+---
 # T313 — Judge it and run the MVP demo
 
 | | |

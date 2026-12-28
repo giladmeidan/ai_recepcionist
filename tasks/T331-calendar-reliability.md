@@ -1,3 +1,19 @@
+---
+id: T331
+title: The worker removes a Google Calendar event our booking made but never recorded, only while nobody has changed it, and deletes old booking claims (`calendar.reconcile`, every 5 minutes; ADR-030 and ADR-034 notes)
+group: phase-3
+track: full
+tags: security, schema, security
+depends: T303, T328 (merged); **T043 for steps 3 and 4** (they need its worker login and the migration slot)
+touches:
+status: done
+lane:
+branch: task/T331-calendar-reliability
+pr: 181
+done: 2026-12-20
+waits: the owner's try on a real calendar (criterion 14) is open
+spend:
+---
 # T331 — No phantom event in the salon's Google Calendar: orphan events removed, old booking claims swept
 
 | | |

@@ -1,3 +1,19 @@
+---
+id: T321
+title: Block a contact in "שיחות": a confirmation and optional reason, a badge, "ביטול חסימה", "חסומים", the block history and held messages; a blocked contact's messages are stored but queue no job and nothing is sent; owner and administrator only, audited; the handoffs insert narrowed for WhatsApp chats (T309 S3)
+group: phase-3
+track: full
+tags: schema, security, ui
+depends: T309 (the screen, merged), T320 (the claim's decision, merged); T325, T318 merged
+touches:
+status: done
+lane:
+branch: task/T321-block-contact
+pr: 169
+done: 2026-12-17
+waits:
+spend:
+---
 # T321 — Block a contact in "שיחות"
 
 | | |

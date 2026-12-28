@@ -1,3 +1,19 @@
+---
+id: T454
+title: The pure rating engine (statement lines from plan, usage and credits)
+group: billing
+track: fast
+tags:
+depends: B1 (commit 26b4c67, ADR-038)
+touches:
+status: done
+lane:
+branch: task/T454-billing-rating
+pr: 156
+done: 2026-12-16
+waits:
+spend:
+---
 # T454 — The rating engine, pure (billing row B4, first half)
 
 | | |

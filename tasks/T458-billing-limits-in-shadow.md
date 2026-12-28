@@ -1,3 +1,19 @@
+---
+id: T458
+title: Limits in shadow: with `BILLING_ENFORCEMENT=shadow` a customer's turn that would have been limited (suspended, no subscription, a feature not included, an allowance used with no overage price) is recorded as an audit event, never enforced; `make billing-shadow` prints it with new contacts a day
+group: billing
+track: full
+tags: security, schema
+depends: T457 (merged, d4925aa)
+touches:
+status: done
+lane:
+branch: task/T458-billing-limits-in-shadow
+pr: 161
+done: 2026-12-16
+waits:
+spend:
+---
 # T458 — Limits in shadow: what a customer's turn would have been limited by, and new contacts a day (billing row B6c)
 
 | | |

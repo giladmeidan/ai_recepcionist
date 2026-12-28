@@ -1,3 +1,19 @@
+---
+id: T053
+title: Worker shutdown, concurrency and runtime failure
+group: phase-0
+track:
+tags:
+depends: T034 (`python -m aibos_workers`, `preflight`, `run_worker(..., install_signal_handlers, shutdown_timeout, on_ready)`, the integration `Child` helper; #38)
+touches:
+status: done
+lane:
+branch: task/T053-worker-shutdown
+pr: 54
+done: 2026-11-29
+waits:
+spend:
+---
 # T053 — Worker shutdown and concurrency (split from T034)
 
 | | |

@@ -1,3 +1,19 @@
+---
+id: T023
+title: Tooling and gate hardening (with T026, T032, T058)
+group: phase-0
+track:
+tags:
+depends: T005, T009, T016, T021 (all done)
+touches:
+status: done
+lane:
+branch: task/T023-tooling-gate
+pr: 47
+done: 2026-11-29
+waits:
+spend:
+---
 # T023 — Tooling and gate hardening: uv pin, worker import boundary, secrets-guard check, `make tenant-isolation`
 
 | | |

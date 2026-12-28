@@ -1,3 +1,19 @@
+---
+id: T234
+title: Setup Agent v2, row V2, behind `SETUP_AGENT_V2=1`: "תדלגו על המייל" passes an optional item for good, "שישי עוד לא החלטנו" or a critical decline puts it off (back in השלמות), facts said beside a decline still land, no question is asked a third time running; code keeps a set-aside only when the words name its topic and a decline (template data); prompts extract-v8, reply-v3; merged without a new eval baseline (criterion 12 not met, owner's call)
+group: upgrades
+track: full
+tags: ai
+depends: T233 (row V1, merged #140, 2026-12-13)
+touches:
+status: done
+lane:
+branch: task/T234-setup-v2-declines-and-re-asks
+pr: 142
+done: 2026-12-13
+waits:
+spend:
+---
 # T234 — Setup Agent v2, row V2: declines, "later" and no re-asks
 
 | | |

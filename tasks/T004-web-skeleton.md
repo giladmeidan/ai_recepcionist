@@ -1,3 +1,19 @@
+---
+id: T004
+title: Web skeleton
+group: phase-0
+track:
+tags: ui
+depends: T001
+touches:
+status: done
+lane:
+branch: task/T004-web-skeleton
+pr: 6
+done: 2026-11-28
+waits:
+spend:
+---
 # T004 — Web skeleton: Next.js, Tailwind, shadcn/ui, next-intl, Hebrew RTL shell
 
 | | |

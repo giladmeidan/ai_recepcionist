@@ -1,3 +1,19 @@
+---
+id: T031
+title: Sign-up (WS-1)
+group: phase-0
+track:
+tags: security, ui
+depends: T028 (done: sign-in, sign-out, session refresh, account page)
+touches:
+status: done
+lane:
+branch: task/T031-sign-up
+pr: 49
+done: 2026-11-29
+waits:
+spend:
+---
 # T031 — Sign-up: page and server action with email and password, links between sign-in and sign-up
 
 | | |

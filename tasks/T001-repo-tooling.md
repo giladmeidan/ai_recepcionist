@@ -1,3 +1,19 @@
+---
+id: T001
+title: Repo tooling
+group: phase-0
+track:
+tags:
+depends:
+touches:
+status: done
+lane:
+branch: task/T001-repo-tooling
+pr: 2
+done: 2026-11-27
+waits:
+spend:
+---
 # T001 — Repo tooling: uv + pnpm workspaces, Makefile, linters, type checkers, pre-commit, `.env.example`
 
 | | |

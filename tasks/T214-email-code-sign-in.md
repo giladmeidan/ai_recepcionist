@@ -1,3 +1,19 @@
+---
+id: T214
+title: Sign in with an emailed 6-digit code beside the password (sign in only, 10 minutes, one mail a minute); a new look for sign-in, sign-up and recovery with "show password"
+group: upgrades
+track: full
+tags: security, ui
+depends: Nothing open (T092's recovery is done). May run beside T207 (shared file: `apps/web/messages/{he,en}.json`, rebase); never beside T215
+touches:
+status: done
+lane:
+branch: task/T214-email-code-sign-in
+pr: 102
+done: 2026-12-07
+waits:
+spend:
+---
 # T214 — Sign in with an emailed code, on better-looking sign-in and sign-up pages
 
 | | |

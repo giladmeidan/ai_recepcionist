@@ -1,3 +1,19 @@
+---
+id: T235
+title: Setup Agent v2, row V3, behind `SETUP_AGENT_V2=1`: the agent offers one waiting suggestion in code's words ("תספורת גברים: מחיר 70 ₪ (מחושב ממה שאמרתם). לאשר?") and a bare "כן" approves exactly it (interview, website or file); anything else fails closed; the model never writes the offer; a refused reply is retried once; reply-v5; new interview v2 baseline
+group: upgrades
+track: full
+tags: ai, security, ui
+depends: T233 (V1, #140), T234 (V2, #142), both merged
+touches:
+status: done
+lane:
+branch: task/T235-setup-v2-confirmations
+pr: 143
+done: 2026-12-13
+waits:
+spend:
+---
 # T235 — Setup Agent v2, row V3: confirmations ("rule C")
 
 | | |

@@ -1,3 +1,19 @@
+---
+id: T221
+title: The redesign checked: every route in Hebrew and English at phone, tablet and desktop; one primary per view, kit errors and cues everywhere, a full-height sidebar, the eye at the field's end, folded sources in setup, two-column setup from `lg`, an open create form, wrapping Brain tabs, shared icons in the kit
+group: upgrades
+track: fast
+tags: ui
+depends: T216, T217, T218, T219, T220 (all merged)
+touches:
+status: done
+lane:
+branch: task/T221-qa-pass
+pr: 112
+done: 2026-12-08
+waits:
+spend:
+---
 # T221 — Check it all: the redesign's QA pass
 
 | | |

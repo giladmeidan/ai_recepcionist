@@ -38,7 +38,8 @@ strict = true
 python_version = "3.12"
 # Two apps each have a tests/test_package.py; explicit bases keep module names unique.
 explicit_package_bases = true
-mypy_path = ["apps/api/src", "apps/workers/src"]
+# "scripts": flow.py imports its two sibling files by name, as Python does when it runs.
+mypy_path = ["apps/api/src", "apps/workers/src", "scripts"]
 plugins = ["pydantic.mypy"]
 
 [tool.pydantic-mypy]

@@ -1,3 +1,19 @@
+---
+id: T211
+title: Set how the receptionist speaks: "הגדרות מזכירה" with tone, reply length, greeting, languages, topics to avoid and when to hand off, one Save with undo; "הצעה מתוך הראיון" suggests the empty ones from the interview (prompt `preferences-suggest-v2`, code checks every field, fixed defaults for handoff and topics); the published settings reach the playground; `make eval EVAL_ARGS="--set preferences"`
+group: phase-2
+track: full
+tags: ai, ui
+depends: T203 (done)
+touches:
+status: done
+lane:
+branch: task/T211-receptionist-settings
+pr: 115
+done: 2026-12-08
+waits:
+spend:
+---
 # T211 — Set how the receptionist speaks
 
 | | |

@@ -1,3 +1,19 @@
+---
+id: T039
+title: Stack hardening as `supabase_admin`
+group: phase-0
+track:
+tags: security
+depends: T020 (done, pull request #29)
+touches:
+status: done
+lane:
+branch: task/T039-stack-hardening
+pr: 32
+done: 2026-11-28
+waits:
+spend:
+---
 # T039 — Stack hardening as `supabase_admin`: the JWT secret setting, `supabase_admin`'s default grants, the `db` health line
 
 | | |

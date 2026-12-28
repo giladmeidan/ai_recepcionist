@@ -1,3 +1,19 @@
+---
+id: T323
+title: One business's spend cannot stop another's (gate G1): a platform-wide rolling cap read from `llm_calls` through one definer (each business at most a ceiling of it), failing closed; per-business caps on the playground, sources and preferences; only a turn's first call meets the platform cap; every cap and window a bounded setting; ADR-039
+group: phase-3
+track: full
+tags: ai, security, schema, schema
+depends: T320 (merged); the migration slot (not beside T309, which also writes a migration)
+touches:
+status: done
+lane:
+branch: task/T323-per-business-spend-caps
+pr: 158
+done: 2026-12-16
+waits:
+spend:
+---
 # T323 — One business's spend cannot stop another's (gate G1)
 
 | | |

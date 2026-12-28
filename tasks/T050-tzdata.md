@@ -1,3 +1,19 @@
+---
+id: T050
+title: `tzdata` declared as a dependency
+group: phase-0
+track:
+tags:
+depends: T008
+touches:
+status: done
+lane:
+branch: task/T050-tzdata
+pr: 36
+done: 2026-11-29
+waits:
+spend:
+---
 # T050 — Time-zone names from the `tzdata` package, declared and deterministic
 
 | | |

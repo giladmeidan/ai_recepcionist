@@ -1,3 +1,19 @@
+---
+id: T309
+title: "שיחות": every WhatsApp conversation; a handoff pauses her, the owner answers and gives it back
+group: phase-3
+track: full
+tags: schema, security, ai, ui
+depends: T315 (done); built on T320, T323, T324 (merged)
+touches:
+status: done
+lane:
+branch: task/T309-conversations-inbox
+pr: 165
+done: 2026-12-17
+waits:
+spend:
+---
 # T309 — "שיחות": every WhatsApp conversation, and taking over after a handoff
 
 | | |

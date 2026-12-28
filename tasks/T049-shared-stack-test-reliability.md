@@ -1,3 +1,19 @@
+---
+id: T049
+title: Shared-stack test reliability (with T059, T062)
+group: phase-0
+track:
+tags:
+depends: T009, T019, T033, T039 (all merged); T036 (merged as #60) for part D
+touches:
+status: done
+lane:
+branch: task/T049-shared-stack-test-reliability
+pr: 64
+done: 2026-12-01
+waits:
+spend:
+---
 # T049 — Shared-stack test reliability (with T059 and T062, and T036's QA Q4)
 
 | | |

@@ -1,3 +1,19 @@
+---
+id: T201
+title: Review suggested facts on "מוח עסקי": every fact with its source, approve, edit, reject or approve many at once, undo of the owner's own changes
+group: phase-2
+track: full
+tags: schema, security, ui
+depends: T098 (done). Holds the migration slot until it merges
+touches:
+status: done
+lane:
+branch: task/T201-review-suggested-facts
+pr: 95
+done: 2026-12-05
+waits:
+spend:
+---
 # T201 — Review suggested facts
 
 | | |

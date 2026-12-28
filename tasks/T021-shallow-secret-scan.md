@@ -1,3 +1,19 @@
+---
+id: T021
+title: Secret scan fails on a shallow clone
+group: phase-0
+track:
+tags:
+depends: T005 (done)
+touches:
+status: done
+lane:
+branch: task/T021-shallow-secret-scan
+pr: 25
+done: 2026-11-28
+waits:
+spend:
+---
 # T021 — Secret scan fails on a shallow clone
 
 | | |

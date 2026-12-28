@@ -1,3 +1,19 @@
+---
+id: T237
+title: Setup Agent v2, row V4, behind `SETUP_AGENT_V2=1`: the chapters stay on the screen, but the agent is not held to them: it asks an earlier (or later) chapter's missing item when the owner just spoke of it, a bare answer is read against that question, and the turn that ends a chapter answers and asks nothing, with the end card, "ממשיכים" and the message box under it; candidates ranked across chapters (up to 6); prompt `interview-reply-v7`; interview v2 baseline from a clean run (safety 27/27 at 3/3, 170/174); 11 unused locale keys removed
+group: upgrades
+track: full
+tags: ai, ui
+depends: T234 (V2, #142) and T235 (V3, #143), both merged
+touches:
+status: done
+lane:
+branch: task/T237-setup-v2-chapters
+pr: 144
+done: 2026-12-14
+waits:
+spend:
+---
 # T237 — Setup Agent v2, row V4: the chapters stay on the screen, the agent is not held to them
 
 | | |

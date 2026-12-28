@@ -1,3 +1,19 @@
+---
+id: T014
+title: API database session
+group: phase-0
+track:
+tags:
+depends: T003 (merged, pull request #7)
+touches:
+status: done
+lane:
+branch: task/T014-api-db-session
+pr: 12
+done: 2026-11-28
+waits:
+spend:
+---
 # T014 — API database session, `/health` database check, `make verify` integration stage, module packages
 
 | | |

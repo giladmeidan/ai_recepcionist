@@ -1,3 +1,19 @@
+---
+id: T217
+title: The signed-out pages in the new look: sign-in, sign-up, recovery and home in AuthFrame (editorial headline, panel after the mockup, an SVG tower), segmented sign-in ways, field icons, the eye in the field, a chevron on submit, the 404
+group: upgrades
+track: fast
+tags: ui
+depends: T216 (merged, #107)
+touches:
+status: done
+lane:
+branch: task/T217-auth-screens
+pr: 111
+done: 2026-12-08
+waits:
+spend:
+---
 # T217 — Sign-in, sign-up and recovery in the new look
 
 | | |

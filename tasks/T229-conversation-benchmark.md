@@ -1,3 +1,19 @@
+---
+id: T229
+title: `make eval EVAL_ARGS="--set conversation"`: 12 multi-turn Hebrew scenarios against today's setup agent, unchanged; per-dimension rates beside the owner's targets, each failure labelled model vs architecture/prompt, blind transcripts to rate, `--estimate` and an owner-approved `--model` comparison. Haiku baseline: retention 47 %, owner questions 0/21, unnecessary questions 15 %; Sonnet 5.5 (owner's yes) turns no failure into a pass: the gap is architecture and prompts. Paid $0.70
+group: upgrades
+track: full
+tags: ai, paid
+depends: none (runs beside T230, disjoint files)
+touches:
+status: done
+lane:
+branch: task/T229-conversation-benchmark
+pr: 135
+done: 2026-12-12
+waits:
+spend:
+---
 # T229 — Conversation benchmark: how today's setup agent holds a real conversation
 
 | | |

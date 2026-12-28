@@ -1,3 +1,19 @@
+---
+id: T213
+title: A calmer "מוח עסקי": tabs, folded suggestions, one facts section at a time, search
+group: upgrades
+track: fast
+tags: ui
+depends: T201 (done)
+touches:
+status: done
+lane:
+branch: task/T213-brain-layout
+pr: 96
+done: 2026-12-05
+waits:
+spend:
+---
 # T213 — A calmer "מוח עסקי": tabs, folded suggestions, one section at a time
 
 | | |

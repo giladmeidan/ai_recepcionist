@@ -1,3 +1,19 @@
+---
+id: T306
+title: "סימולציה": scenarios made by code from the draft (each service, policy, typed handoff rule, unknown, out of policy, language switch, booking free/busy), as text or WhatsApp (burst, taps), pass or fail by code checks with the reason in plain Hebrew, cost, rerun; "פרסום" gate: ≥ 90% and no failed safety check on this draft and prompt; drafts stored (ADR-036), simulated bookings marked in the database and take no real slot; `make record-simulation`
+group: phase-3
+track: full
+tags: schema, ai, ui
+depends: T301, T315, T307 (all merged); holds the migration slot (T309 waits)
+touches:
+status: done
+lane:
+branch: task/T306-simulation
+pr: 145
+done: 2026-12-14
+waits:
+spend:
+---
 # T306 — Test with scenarios before publishing ("סימולציה")
 
 | | |
