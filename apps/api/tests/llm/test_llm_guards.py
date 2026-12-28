@@ -109,6 +109,36 @@ def test_a_test_that_swallows_a_blocked_call_still_fails_at_teardown() -> None:
     assert "reached outside this machine" in done.stdout
 
 
+@pytest.mark.parametrize("name", ["HTTPS_PROXY", "https_proxy"])
+def test_the_guard_sees_the_real_host_behind_a_proxy_on_this_machine(name: str) -> None:
+    """The SDK takes its proxy from the environment. Through one on loopback the guard
+    would let the request out unseen (T336), so the fixture takes the variable away. In
+    a process of its own, because the variable must be there before the fixture runs."""
+    guarded = test_the_guard_fires_even_when_the_sdk_wraps_the_error.__name__
+    with socket.socket() as probe:  # bound and released: nothing listens there
+        probe.bind(("127.0.0.1", 0))
+        proxy = f"http://127.0.0.1:{probe.getsockname()[1]}"
+    clean = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            f"{Path(__file__).resolve()}::{guarded}",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+        ],
+        env={**clean, name: proxy},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout[-500:]
+    assert "1 passed" in done.stdout
+
+
 # --- recording stays opt-in (S3, R4) -------------------------------------------------
 
 RECORD_TEST = "test_record_cassettes"
@@ -142,6 +172,9 @@ def test_a_recording_run_keeps_its_key_budget_and_switch_and_nothing_else() -> N
         "ANTHROPIC_BASE_URL": "https://elsewhere",
         "ANTHROPIC_LOG": "debug",
         "LLM_DEFAULT_MODEL": "claude-opus-5-5",
+        "HTTPS_PROXY": "http://127.0.0.1:1",
+        "https_proxy": "http://127.0.0.1:1",
+        "NO_PROXY": "localhost",
         "PATH": "/bin",
     }
     assert sorted(names_to_clear(env, recording=True)) == [

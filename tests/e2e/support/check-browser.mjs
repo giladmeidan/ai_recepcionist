@@ -3,5 +3,6 @@
 import { existsSync } from "node:fs";
 import process from "node:process";
 import { chromium } from "@playwright/test";
+import { cloudBrowser } from "./cloud-browser.mts";
 
-process.exit(existsSync(chromium.executablePath()) ? 0 : 1);
+process.exit(existsSync(cloudBrowser ?? chromium.executablePath()) ? 0 : 1);

@@ -480,7 +480,7 @@ Three levels, cheapest first:
 
 1. **Scripted fake** — `LLMPort` fake returns what the test tells it to. For logic around the model: parsing, retries, tool dispatch, state changes. Runs in `make verify`.
 2. **Replay** — real responses recorded once and replayed. Catches prompt-building and schema drift. Runs in `make verify`. Re-record deliberately, in its own commit, and read the diff.
-3. **Evals** — the real model on a versioned dataset. Run with `make eval` before merging any task tagged `ai`, and at every phase end. Never in CI by default.
+3. **Evals** — the real model on a versioned dataset. Run with `make eval` before merging any task tagged `ai`, and at every phase end. Never in CI by default: on GitHub they run only when started by hand, on what is on `main` (`docs/runbooks/evals-on-github.md`, T339).
 
 **Avoid real calls where a fake or replay can check it** (owner, 2026-12-01). Every criterion that
 the fake, a replay, or a synthetic response served through the recorder's transport can prove is

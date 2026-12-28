@@ -1,4 +1,5 @@
-"""Hermetic llm tests: no `ANTHROPIC_*` or `LLM_*` from the shell, no outside sockets.
+"""Hermetic llm tests: no `ANTHROPIC_*`, `LLM_*` or proxy from the shell, no outside
+sockets.
 
 The one exception is the opt-in recording session (`LLM_RECORD=1` with the recording
 test selected by name), which needs the network on purpose and is skipped everywhere
@@ -28,6 +29,8 @@ def socket_guard(
         monkeypatch.delenv(name)
     guard = SocketGuard()
     if not is_recording:
+        # With no proxy variable at all, a Mac's own proxy settings would be used.
+        monkeypatch.setenv("NO_PROXY", "*")
         guard.install(monkeypatch)
     yield guard
     assert guard.hits == [], "a test reached outside this machine"
