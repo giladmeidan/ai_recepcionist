@@ -368,7 +368,9 @@ BEFORE SEND replied replied ['calendar_unavailable'] events 0 ['<failed_actions>
 ## Outcome — written by the orchestrator
 
 - Pull request: #180, merged 2026-12-28 with `main` already in (T331). CI green on f2abde97; the bookkeeping push ran CI again.
-- The last commit (f2abde97, V5) was read by a fresh security reviewer before the merge (its result is in the PR).
+- The last commit (f2abde97, V5) was read by a fresh security reviewer before the merge: 0 blockers, 2 minors. M1 fixed by
+  the orchestrator (more failure wordings in `_COULD_NOT`, kept narrow so a quoted cancellation rule still books; 14 tests);
+  M2 (a retry read-back that names the failure never books; fails safe) is in `BEFORE_PILOT.md`.
 - Results (Haiku, 1.19 of 1.50 USD): booking 84/84, completion 33/33; WhatsApp 107/108 re-judged (the one miss
   `wa-returning-asks-to-move`), completion 18/18; receptionist 57/63. `wa-returning-books-again-at-the-same-hour` 30/30 and
   `wa-fast-booking-twelve-turns` 12/12 with no extra read-back. Baselines: booking and receptionist v10, WhatsApp v8 kept.

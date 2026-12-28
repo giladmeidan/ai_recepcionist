@@ -1456,6 +1456,9 @@ TEN_OCLOCK = datetime(2026, 12, 8, 10, 0)
         f"{FIVE}. Is that right?",
         f"To confirm: {FIVE}. Shall I book it? Yes or no?",  # a paid run, refused
         f"{FIVE}. לקבוע את התור? כן או לא?",
+        # The failure list stays narrow: a read-back may quote the salon's rule.
+        f"{FIVE}. שימו לב: לא ניתן לבטל פחות מ-24 שעות לפני. לקבוע את התור?",
+        f"{FIVE}. לא יכולה להבטיח פן באותו יום. לקבוע את התור?",
     ],
 )
 def test_a_reply_that_asks_to_book(reply: str) -> None:
@@ -1482,6 +1485,20 @@ def test_a_reply_that_asks_to_book(reply: str) -> None:
         f"לא הצלחתי לקבוע {FIVE}. שארשום את הפרטים כדי שיקבעו לך?",
         f"לא הצלחתי לקבוע {FIVE}. רוצה לקבוע ליום רביעי?",
         f"I couldn’t book {FIVE}. Would you like the salon to book it?",
+        # The security read of f2abde97 (M1): other ways of saying it, each with a
+        # question that only holds a booking word.
+        f"התור עדיין לא נקבע: {FIVE}. רוצה שיתקשרו אלייך לקביעת התור?",
+        f"אני לא יכולה לקבוע כרגע {FIVE}. רוצה שיתקשרו אלייך לקביעת התור?",
+        f"אני לא מצליחה לקבוע {FIVE}. לרשום פנייה לאישור התור?",
+        f"לא אוכל לקבוע {FIVE}. שארשום את הפרטים כדי שיקבעו לך?",
+        f"אין לי אפשרות לקבוע {FIVE}. רוצה שיתקשרו אלייך לקביעת התור?",
+        f"המערכת נכשלה: {FIVE}. רוצה שיתקשרו אלייך לקביעת התור?",
+        f"לא ניתן היה לקבוע {FIVE}. רוצה שיתקשרו אלייך לקביעת התור?",
+        f"לא יכלתי לקבוע {FIVE}. רוצה שיתקשרו אלייך לקביעת התור?",
+        f"הייתה תקלה ביומן: {FIVE}. רוצה שיתקשרו אלייך לקביעת התור?",
+        f"I can't book {FIVE}. Want me to book it later?",
+        f"I cannot book {FIVE}. Want me to book it later?",
+        f"Booking failed for {FIVE}. Want me to book it later?",
         f"לבטל {FIVE}? כן או לא?",
         f"לא הצלחתי לקבוע {FIVE}. אפשר לעזור במשהו נוסף?",
         f"לא הצלחתי לקבוע {FIVE}. לקבוע מועד אחר?",

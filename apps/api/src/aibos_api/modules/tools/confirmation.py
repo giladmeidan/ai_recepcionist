@@ -1048,9 +1048,19 @@ _ASKS_ELSE = re.compile(
 
 # A reply that says she could not do it is the report of a failure, whatever it asks
 # ("רוצה שיתקשרו אלייך לקביעת התור?"): no list of other questions is complete.
+# This one is a list too (ADR-030 decision 15): the past forms, the present ones
+# tied to booking ("לא יכולה לקבוע", "התור לא נקבע"), and a failure. A bare
+# "לא ניתן" is left out: a read-back may quote the salon's own rule
+# ("לא ניתן לבטל פחות מ-24 שעות").
 _COULD_NOT = re.compile(
-    _fin(r"לא\s+(?:הצלחתי|הצלחנו|הצליח|יכולתי)")
-    + r"|\b(?:could\s+not|couldn'?t|unable|(?:not|wasn'?t)\s+able)\b"
+    _fin(
+        r"לא\s+(?:הצלחתי|הצלחנו|הצליח|יכולתי|יכלתי|ניתן\s+היה)"
+        r"|לא\s+(?:יכולה|יכול|מצליחה|מצליח|אוכל|נוכל)\s+(?:\S+\s+)?לקבוע"
+        r"|(?:התור|הקביעה)\s+(?:\S+\s+)?לא\s+נקבע|לא\s+נקבע\s+(?:התור|תור)"
+        r"|אין\s+לי\s+(?:אפשרות|דרך)\s+לקבוע|נכשל|תקלה"
+    )
+    + r"|\b(?:could\s+not|couldn'?t|unable|(?:not|wasn'?t)\s+able|can'?t\s+book"
+    r"|cannot\s+book|(?:booking|it)\s+failed|failed\s+to\s+book)\b"
 )
 # "Shall I book it? Yes or no?": the second question asks nothing new. Alone it is no
 # question to book.

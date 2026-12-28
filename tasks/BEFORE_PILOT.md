@@ -372,7 +372,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   it; a wrong service from the model ("איפור ביום שלישי" as "איפור יום"); (5) a turn cut off during the calendar call, or a
   database fault around a booking, leaves no record of the try: write it before the create (U4, M2); (6) the question check
   is a word list; (7) a rare wrong tool call she then corrects (2 in 348 on v10) leaves an empty message for the owner;
-  (8) count `not_a_yes` refusals that hold a yes word and widen the harmless list (8 of 24 invented chatty yeses are asked twice).
+  (8) count `not_a_yes` refusals that hold a yes word and widen the harmless list (8 of 24 invented chatty yeses are asked twice); (9) a fresh read-back that mentions the earlier failure ("קודם הייתה תקלה... לקבוע?")
+  is never a question to book, and the `not_confirmed` hint does not say to leave the failure out (fails safe; the hint is model input).
 
 - **T330** `ai` · *the next whole eval run*
 
