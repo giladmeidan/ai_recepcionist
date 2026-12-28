@@ -2,13 +2,12 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. In flight, live: `make flow`. Waiting for the owner: `make inbox`. Open and done
-tasks: `make board`. Traps: `docs/process/gotchas.md`. Last updated: 2026-12-28 (T330 merged, dev process v3 phase A; the live demo is next).
+tasks: `make board`. Traps: `docs/process/gotchas.md`. Last updated: 2026-12-28 (T236 merged, dev process v3 phase B; the live demo is next).
 
 ## Where we are
 
-**Phase 0 and Phase 1 are closed** (2026-12-02, 2026-12-04): sign-up (emailed code, Google, ADR-028), businesses, job queue, audit,
-tenant isolation, `LLMPort`; the Brain as typed tables published as immutable versions (`make demo-salon`, `make demo-versions`);
-"שיחת ניסיון", where the receptionist answers in Hebrew from its pinned version (`make eval`, 20 cases).
+**Phase 0 and Phase 1 are closed** (2026-12-02, 2026-12-04): sign-up, businesses, job queue, audit, tenant isolation, `LLMPort`; the Brain
+as typed tables published as immutable versions; "שיחת ניסיון", where the receptionist answers in Hebrew from its pinned version.
 **Phase 2 (the Brain) is closed** (2026-12-10; retro and security pass in `tasks/T212-judge-and-demo.md`): "מוח עסקי" with
 suggestions, sources and conflicts, documents and websites read by the worker, `make eval EVAL_ARGS="--set all"` within one cap.
 **"הגדרות מזכירה"** (`/businesses/<id>/receptionist`): settings (T211), a profile built by code (T226), describe her in words (T227).
@@ -21,22 +20,23 @@ suggestions, sources and conflicts, documents and websites read by the worker, `
   ADR-036), a returning customer (T324, ADR-037, `/newchat`), per-contact limits (T320), the platform AI budget (T323, ADR-039),
   "שיחות" with pause and take-over (T309, ADR-042) and as a three-panel workspace (T325, #167).
 - **T318 (#166):** the WhatsApp card on "חיבורים" (number ID and token, proved with Meta before anything is written, the token
-  sealed in `channel_credentials`), a Graph adapter behind `MessagingPort` (sent at most once, keyed on Meta's `error.code`),
-  a `whatsapp` publish gate, `make start-live` + `make whatsapp-tunnel` (only the webhook is reachable), runbook
-  `docs/runbooks/whatsapp-phone.md`. CI proves it on a fake Graph; Meta only by the owner's phone.
-- **Setup Agent v2** rows V1–V4 merged behind `SETUP_AGENT_V2=1 make start` (off by default; ADR-035; Hebrew approved 2026-12-17).
+  sealed), a Graph adapter behind `MessagingPort`, a `whatsapp` publish gate, `make start-live` + `make whatsapp-tunnel` (only the webhook
+  is reachable), runbook `docs/runbooks/whatsapp-phone.md`. CI proves it on a fake Graph; Meta only by the owner's phone.
+- **Setup Agent v2** rows V1–V4 and T236 (#192: one end of a day, "שישי כמו חמישי") merged, off by default
+  (`SETUP_AGENT_V2=1 make start`; ADR-035). Context retention 45/45; the naturalness judge says 2.0 of 5 (target 4.3).
 **Billing track: T451–T458 merged 2026-12-16** (plan `docs/plan/billing-foundation-plan.md`, guide `docs/runbooks/billing.md`);
 foundations only: no real gateway, no real money, nothing is ever blocked (`BILLING_ENFORCEMENT=shadow` only).
 
 ## What a new session would get wrong
 
 - **The process changed on 2026-12-28** (T332, T333; `docs/plan/dev-process-v3-plan.md`, phase A): a session lands its own work (`land` skill), nobody edits
-  the board or this page for a task, questions go to the inbox, "the window" is now the slot. An older session still working by the old rules
-  should read `docs/process/workflow.md`, "Coordinator and lanes". Hooks refuse a force push and `make down` (T334) and only warn of the rest; hits: `python3 scripts/hooks/report.py`.
+  the board or this page for a task, questions go to the inbox, "the window" is now the slot (`docs/process/workflow.md`, "Coordinator and lanes").
+  Hooks refuse a force push and `make down` (T334) and only warn of the rest; hits: `python3 scripts/hooks/report.py`.
 - **T043 (#179, ADR-044) moved the database logins:** the worker logs in as `aibos_worker` (`WORKER_DATABASE_URL`); `aibos_api` can no longer
   become the job or queue role. The local database has it, so in every checkout bring `main` in and run `make up` once before using the stack.
-- **T331 (#181):** the worker's `calendar.reconcile` (every 5 minutes) removes a Google event of ours with no booking. Needs its migration (local: applied).
-- **T330 (#180):** `receptionist-v10`, she books only on a full read-back and a plain yes; `whatsapp.baseline.json` is still v8's.
+- **Phase B, the cloud (T336–T339):** a cloud machine builds a task, CI is the gate (`docs/runbooks/cloud-sessions.md`). Name its branch `task/T###-slug`:
+  `flow.py land` reads no other (#187 became #192). Evals on GitHub (`docs/runbooks/evals-on-github.md`) test `main` only and wait for the owner's key.
+- **T330 (#180):** `receptionist-v10` books only on a full read-back and a plain yes (`whatsapp.baseline.json` is still v8's).
 - The demo salon's draft holds T303's verifier edits (a test service, a removed FAQ, Friday to 14:00): undo them before `make demo-versions`.
 - Leave the owner's untracked files alone (`docs/audit/`, `docs/product/*.md` that git does not know, `overview/`, two evidence folders).
 
@@ -44,7 +44,7 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 
 1. The owner's live demo (T313 criterion 14, guide `docs/runbooks/demo-phase-3.md`), then the verdict, the retro and the phase close
    (criterion 15, `phase-demo`), then `plan-phase` 4. Before it, a short live re-check on `main` (v10 changes booking).
-2. Setup Agent v2: T236 (partial hours, checks 11–12, full track), then V5/V6 as the owner decides.
+2. Setup Agent v2: V5/V6 as the owner decides (design `docs/plan/setup-agent-v2-design.md` §16).
 3. Before the first real salon: T322 (WhatsApp cost), then T232 (a salon's own number, 360dialog: the owner's yes).
 4. Billing, only on the owner's word: `enforce` (its own row and yes), a real gateway (paid account: the owner's yes).
 
