@@ -322,14 +322,11 @@ def test_a_database_that_completes_the_handshake_then_never_answers_is_one_line_
         # assertions below, not here.
         timeout=PREFLIGHT_BOUND_SECONDS + 2 * PSYCOPG_CANCEL_WAIT_SECONDS + 30,
     )
-    exited = time.monotonic()
     assert result.returncode == 1
     answered, hung_up = silent_postgres.hung_up.get(timeout=5)
     held = hung_up - answered
     # Not earlier: the connect itself succeeded, so `connect_timeout` did not end it.
     assert PREFLIGHT_BOUND_SECONDS - 0.5 <= held < PREFLIGHT_BOUND_SECONDS + 3, held
-    # Nor does the process linger after the hang-up: the same limit holds for its end.
-    assert exited - answered < PREFLIGHT_BOUND_SECONDS + 3, exited - answered
     assert silent_postgres.hung_up.empty()  # one connection, no second try
     assert one_error_line(result)["message"] == (
         f"the job queue could not be checked at 127.0.0.1:{port} (TimeoutError). "

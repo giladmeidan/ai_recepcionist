@@ -29,6 +29,8 @@ def socket_guard(
         monkeypatch.delenv(name)
     guard = SocketGuard()
     if not is_recording:
+        # With no proxy variable at all, a Mac's own proxy settings would be used.
+        monkeypatch.setenv("NO_PROXY", "*")
         guard.install(monkeypatch)
     yield guard
     assert guard.hits == [], "a test reached outside this machine"
