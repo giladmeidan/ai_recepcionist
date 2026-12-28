@@ -11,13 +11,14 @@ import re
 import subprocess
 import tempfile
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 # ruff: noqa: SIM905 - word lists read better as one line each
 
 UTC = timezone.utc  # noqa: UP017 - datetime.UTC needs Python 3.11; this runs on 3.9
+MIN_CHOICE_HOURS = 2  # the owner's "after two hours" (2026-12-28)
 GH_TIMEOUT_SECONDS = 10.0
 GITHUB_ACTIONS_APP = 15368  # the app whose `verify` check counts
 REPO_API = "repos/{owner}/{repo}"  # gh fills these in from the checkout
@@ -40,6 +41,20 @@ class FlowError(Exception):
 
 def now() -> datetime:
     return datetime.now(UTC)
+
+
+def waiting_file(root: Path, number: int) -> Path:
+    """The note that pull request `number` waits for the coordinator's read."""
+    return common_dir(root) / "flow" / f"waits-{number}.json"
+
+
+def due_at(meta: dict[str, str]) -> datetime | None:
+    """When a choice goes ahead: go_after, and never sooner than two hours."""
+    go_after = parse_stamp(meta.get("go_after", ""))
+    asked = parse_stamp(meta.get("asked", ""))
+    if go_after is None or asked is None:
+        return None
+    return max(go_after, asked + timedelta(hours=MIN_CHOICE_HOURS))
 
 
 def parse_stamp(text: str) -> datetime | None:
@@ -280,6 +295,8 @@ def question_problems(name: str, meta: dict[str, str], body: str) -> list[str]:
         problems.append("only a choice may have go_after")
     if kind == "choice" and parse_stamp(go_after) is None:
         problems.append("a choice needs go_after, YYYY-MM-DDTHH:MMZ")
+    elif kind == "choice" and due_at(meta) not in (None, parse_stamp(go_after)):
+        problems.append("go_after is at least two hours after asked")
     if status == "defaulted" and kind != "choice":
         problems.append("only a choice may be defaulted")
     closed = status in ("answered", "defaulted")
@@ -447,8 +464,21 @@ def question_copies(root: Path) -> dict[str, list[Question]]:
 
 
 def settled(copies: list[Question]) -> Question:
-    """One question in many checkouts: the copy that is no longer open wins."""
-    return max(copies, key=lambda q: (RANK.get(q.status, 0), q.tree is not None))
+    """One question in many checkouts: the copy that is no longer open wins. A decision
+    in any copy stays a decision, and a decision never goes ahead by itself."""
+    decision = any(q.kind == "decision" for q in copies)
+
+    def rank(q: Question) -> tuple[int, bool]:
+        gone_ahead = decision and q.status == "defaulted"
+        return (-1 if gone_ahead else RANK.get(q.status, 0), q.tree is not None)
+
+    best = max(copies, key=rank)
+    if not decision:
+        return best
+    meta = best.meta | {"kind": "decision", "go_after": ""}
+    if meta.get("status") == "defaulted":
+        meta |= {"status": "open", "answered": "", "answer": ""}
+    return Question(meta, best.body, best.name, best.tree)
 
 
 def questions(root: Path) -> list[Question]:

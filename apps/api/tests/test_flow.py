@@ -154,10 +154,19 @@ class Repo:
             timeout=60,
         )
 
-    def start(self, *args: str) -> subprocess.Popen[str]:
+    def docs(self) -> Path:
+        """The coordinator's worktree on a docs/ branch: where answers are written."""
+        path = self.tmp / "docs-tree"
+        if not path.exists():
+            if not self.git("for-each-ref", "refs/heads"):
+                self.commit("start")
+            self.worktree("docs-tree", "docs/answers")
+        return path
+
+    def start(self, *args: str, cwd: Path | None = None) -> subprocess.Popen[str]:
         return subprocess.Popen(
             [PYTHON, str(FLOW), *args],
-            cwd=self.root,
+            cwd=cwd or self.root,
             env=self.env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -337,6 +346,20 @@ def test_ask_writes_a_question_with_its_times(repo: Repo) -> None:
     tree = repo.worktree("lane", "task/T001-x")
     repo.write("tasks/inbox/T001-1-old.md", question("T001-1"), cwd=tree)
     before = stamp()
+    on_main = repo.run(
+        "ask",
+        "T001",
+        "--kind",
+        "check",
+        "--question",
+        "q?",
+        "--recommend",
+        "r.",
+        "--stops",
+        "nothing",
+    )
+    assert on_main.returncode == 1 and "docs/ worktree" in on_main.stderr
+    docs = repo.docs()
     result = repo.run(
         "ask",
         "T001",
@@ -348,16 +371,33 @@ def test_ask_writes_a_question_with_its_times(repo: Repo) -> None:
         "Add it.",
         "--stops",
         "nothing",
+        cwd=docs,
     )
     assert result.returncode == 0, result.stderr
-    [written] = (repo.root / "tasks" / "inbox").glob("T001-2-*.md")
+    [written] = (docs / "tasks" / "inbox").glob("T001-2-*.md")
     meta = meta_of(written)
     assert before <= meta["asked"] <= stamp()
     asked = datetime.strptime(meta["asked"], "%Y-%m-%dT%H:%MZ")
     go_after = datetime.strptime(meta["go_after"], "%Y-%m-%dT%H:%MZ")
     assert go_after - asked == timedelta(hours=2)
     assert "**Recommendation:** Add it." in written.read_text("utf-8")
-    assert repo.run("check").returncode == 0
+    assert repo.run("check", cwd=docs).returncode == 0
+
+
+def test_an_answer_about_a_merged_task_is_written_where_it_was_given(
+    repo: Repo,
+) -> None:
+    repo.write("tasks/T001-a.md", block("T001", status="done", pr="1", done="x"))
+    repo.write("tasks/inbox/T001-1-a.md", question("T001-1"))
+    repo.commit()
+    left_over = repo.worktree("old-lane", "task/T001-x")
+    docs = repo.docs()
+    on_main = repo.run("answer", "T001-1", "--answer", "yes")
+    assert on_main.returncode == 1 and "docs/ worktree" in on_main.stderr
+    result = repo.run("answer", "T001-1", "--answer", "yes", cwd=docs)
+    assert result.returncode == 0, result.stderr
+    assert meta_of(docs / "tasks" / "inbox" / "T001-1-a.md")["status"] == "answered"
+    assert meta_of(left_over / "tasks" / "inbox" / "T001-1-a.md")["status"] == "open"
 
 
 def test_answer_writes_the_copy_on_the_tasks_branch_once(repo: Repo) -> None:
@@ -381,27 +421,105 @@ def test_default_only_takes_a_choice_after_its_time(repo: Repo) -> None:
         "tasks/inbox/T001-1-a.md", question("T001-1", kind="choice", go_after=soon)
     )
     repo.write("tasks/inbox/T001-2-b.md", question("T001-2"))
-    early = repo.run("default", "T001-1")
+    docs = repo.docs()
+    early = repo.run("default", "T001-1", cwd=docs)
     assert early.returncode == 1 and soon in early.stderr
-    other = repo.run("default", "T001-2")
+    other = repo.run("default", "T001-2", cwd=docs)
     assert other.returncode == 1 and "only a choice" in other.stderr
 
     past = stamp(timedelta(minutes=-1))
     path = repo.write(
-        "tasks/inbox/T001-1-a.md", question("T001-1", kind="choice", go_after=past)
+        "tasks/inbox/T001-1-a.md",
+        question("T001-1", kind="choice", go_after=past),
+        cwd=docs,
     )
-    assert repo.run("default", "T001-1").returncode == 0
+    (repo.root / "tasks" / "inbox" / "T001-1-a.md").unlink()
+    assert repo.run("default", "T001-1", cwd=docs).returncode == 0
     meta = meta_of(path)
     assert (meta["status"], meta["answer"]) == ("defaulted", "keep it.")
-    assert repo.run("check").returncode == 0
+    assert repo.run("check", cwd=docs).returncode == 0
+
+    # it stays in the inbox for a week, and the owner may still say no
+    listed = repo.run("inbox").stdout
+    assert "T001-1  " in listed and "went ahead" in listed
+    assert repo.run("answer", "T001-1", "--answer", "undo", cwd=docs).returncode == 0
+    assert meta_of(path)["status"] == "answered"
+    assert "T001-1  " not in repo.run("inbox").stdout
+
+
+def test_a_choice_that_went_ahead_long_ago_leaves_the_inbox(repo: Repo) -> None:
+    old = question(
+        "T001-1",
+        kind="choice",
+        go_after="2026-01-01T12:00Z",
+        asked="2026-01-01T10:00Z",
+        status="defaulted",
+        answered="2026-01-01T12:00Z",
+        answer="kept",
+    )
+    repo.write("tasks/inbox/T001-1-a.md", old)
+    assert "T001-1" not in repo.run("inbox").stdout
+
+
+def test_a_decision_in_any_checkout_stays_a_decision(repo: Repo) -> None:
+    repo.write("tasks/inbox/T001-1-a.md", question("T001-1"))
+    repo.commit()
+    tree = repo.worktree("lane", "task/T001-x")
+    past = stamp(timedelta(minutes=-1))
+    for over in ({"kind": "choice", "go_after": past}, {"kind": "check"}):
+        repo.write("tasks/inbox/T001-1-a.md", question("T001-1", **over), cwd=tree)
+        assert "T001-1  decision" in repo.run("inbox").stdout, over
+        refused = repo.run("default", "T001-1", cwd=tree)
+        assert refused.returncode == 1 and "only a choice" in refused.stderr
+    done = question(
+        "T001-1",
+        kind="choice",
+        go_after=past,
+        status="defaulted",
+        answered=stamp(),
+        answer="went",
+    )
+    repo.write("tasks/inbox/T001-1-a.md", done, cwd=tree)
+    assert "T001-1  decision" in repo.run("inbox").stdout  # still open
+
+
+def test_nothing_makes_a_choice_go_ahead_sooner_than_two_hours(repo: Repo) -> None:
+    short = question(
+        "T001-1", kind="choice", asked=stamp(), go_after=stamp(timedelta(minutes=15))
+    )
+    repo.write("tasks/inbox/T001-1-a.md", short)
+    said = repo.run("check")
+    assert said.returncode == 1 and "two hours" in said.stdout
+    docs = repo.docs()
+    repo.write("tasks/inbox/T001-1-a.md", short.replace("15", "15"), cwd=docs)
+    early = question(
+        "T001-1", kind="choice", asked=stamp(), go_after=stamp(timedelta(minutes=-1))
+    )
+    repo.write("tasks/inbox/T001-1-a.md", early, cwd=docs)
+    repo.write("tasks/inbox/T001-1-a.md", early)
+    refused = repo.run("default", "T001-1", cwd=docs)
+    assert refused.returncode == 1 and "not before" in refused.stderr
+
+    asked = repo.run(
+        "ask", "T002", "--kind", "choice", "--question", "q?", "--recommend", "r.",
+        "--stops", "T002", cwd=docs, FLOW_CHOICE_WAIT_HOURS="0.25",
+    )  # fmt: skip
+    assert asked.returncode == 0, asked.stderr
+    [written] = (docs / "tasks" / "inbox").glob("T002-1-*.md")
+    meta = meta_of(written)
+    between = datetime.strptime(meta["go_after"], "%Y-%m-%dT%H:%MZ")
+    assert between - datetime.strptime(meta["asked"], "%Y-%m-%dT%H:%MZ") == timedelta(
+        hours=2
+    )
 
 
 def test_wait_returns_when_the_question_is_answered(repo: Repo) -> None:
     repo.write("tasks/inbox/T001-1-a.md", question("T001-1"))
+    docs = repo.docs()
     waiting = repo.start("wait", "T001-1")
     time.sleep(0.3)
     assert waiting.poll() is None
-    repo.run("answer", "T001-1", "--answer", "do it")
+    repo.run("answer", "T001-1", "--answer", "do it", cwd=docs)
     out, _ = waiting.communicate(timeout=20)
     assert waiting.returncode == 0 and "do it" in out
 
@@ -451,6 +569,19 @@ def test_two_takes_at_once_have_one_winner_and_only_the_holder_releases(
     assert "free" in repo.run("slot", "show", "migration").stdout
 
 
+def test_a_slot_whose_worktree_is_gone_is_marked_and_not_waited_for(
+    repo: Repo,
+) -> None:
+    repo.commit()
+    tree = repo.worktree("lane", "task/T001-x")
+    repo.run("slot", "take", "migration", "--task", "T001", cwd=tree)
+    repo.git("worktree", "remove", "--force", str(tree))
+    shown = repo.run("slot", "show", "migration").stdout
+    assert "worktree is gone" in shown and "release migration --task T001" in shown
+    waited = repo.run("wait", "slot")
+    assert waited.returncode == 1 and "worktree is gone" in waited.stderr
+
+
 # quiet and brief (what the hooks of T333 call)
 
 
@@ -471,13 +602,43 @@ def test_quiet_is_not_ok_for_unfinished_work_with_no_question(
     tree = repo.worktree("lane", "task/T001-x")
     said = quiet(repo, tree)
     assert (said["ok"], said["task"], said["status"]) == (False, "T001", status)
-    assert said["reason"]
-    # a check or a wording stops nothing, and every landing creates them
-    repo.write("tasks/inbox/T001-1-q.md", question("T001-1", kind="check"), cwd=tree)
-    repo.write("tasks/inbox/T001-2-q.md", question("T001-2", kind="wording"), cwd=tree)
-    assert quiet(repo, tree)["ok"] is False
-    repo.write("tasks/inbox/T001-3-q.md", question("T001-3"), cwd=tree)
+    assert "set status: blocked and say so in waits" in said["reason"]
+
+    # none of these holds anything: a check, a wording, a question that stops
+    # nothing, and a choice that may already go ahead
+    past = stamp(timedelta(minutes=-1))
+    for number, over in enumerate(
+        (
+            {"kind": "check", "stops": "T001"},
+            {"kind": "wording", "stops": "T001"},
+            {"kind": "decision", "stops": "nothing"},
+            {"kind": "choice", "stops": "T001", "go_after": past},
+        ),
+        1,
+    ):
+        path = f"tasks/inbox/T001-{number}-q.md"
+        repo.write(path, question(f"T001-{number}", **over), cwd=tree)
+        assert quiet(repo, tree)["ok"] is False, over
+    later = stamp(timedelta(hours=1))
+    for number, over in (
+        (8, {"kind": "choice", "stops": "T001", "go_after": later}),
+        (9, {"kind": "decision", "stops": "T001"}),
+    ):
+        path = f"tasks/inbox/T001-{number}-q.md"
+        asked = repo.write(path, question(f"T001-{number}", **over), cwd=tree)
+        assert quiet(repo, tree) == {"ok": True}, over
+        asked.unlink()
+
+
+def test_quiet_holds_a_todo_task_only_once_its_branch_has_work(repo: Repo) -> None:
+    repo.write("tasks/T001-a.md", block("T001", status="todo"))
+    repo.commit()
+    tree = repo.worktree("lane", "task/T001-x")
     assert quiet(repo, tree) == {"ok": True}
+    repo.write("apps/a.py", "a = 1\n", cwd=tree)
+    assert quiet(repo, tree)["ok"] is False  # uncommitted
+    repo.commit(cwd=tree)
+    assert quiet(repo, tree)["ok"] is False  # committed, not on main
 
 
 def test_quiet_is_not_ok_for_a_finished_task_that_is_not_on_main(repo: Repo) -> None:
@@ -491,9 +652,11 @@ def test_quiet_is_not_ok_for_a_finished_task_that_is_not_on_main(repo: Repo) -> 
     assert (said["ok"], said["status"]) == (False, "done")
     assert said["reason"] == (
         "T001 is finished but not on main: land it (the land skill), or start its "
-        "CI wait in the background. If it is merged already, run git fetch."
+        "CI wait in the background. If it is merged already, run git fetch. If the "
+        "owner asked you to pause, set status: blocked and say so in waits."
     )
-    choice = question("T001-1", kind="choice", go_after=stamp())
+    later = stamp(timedelta(hours=1))
+    choice = question("T001-1", kind="choice", go_after=later, stops="T001")
     asked = repo.write("tasks/inbox/T001-1-q.md", choice, cwd=tree)
     assert quiet(repo, tree) == {"ok": True}
     asked.unlink()
@@ -562,6 +725,10 @@ def check_runs(conclusion: str | None = "success", app: int = 15368) -> dict[str
     }
 
 
+def fork_head(branch: str) -> dict[str, Any]:
+    return {"ref": branch, "sha": "f" * 40, "repo": {"full_name": "someone/r"}}
+
+
 def checks_of(sha: str) -> str:
     return f"repos/{{owner}}/{{repo}}/commits/{sha}/check-runs?per_page=100"
 
@@ -596,6 +763,8 @@ def test_flow_shows_each_lane_and_marks_ready_and_quiet(repo: Repo) -> None:
                 pull(7, "task/T001-x", sha),
                 pull(8, "task/T003-y", "b" * 40),
                 pull(9, "task/T004-z", sha, draft=True),
+                pull(10, "task/T001-x", "f" * 40, head=fork_head("task/T001-x")),
+                pull(11, "task/T005-w", "f" * 40, head=fork_head("task/T005-w")),
             ],
             checks_of(sha): check_runs(),
             checks_of("b" * 40): check_runs("failure"),
@@ -613,6 +782,7 @@ def test_flow_shows_each_lane_and_marks_ready_and_quiet(repo: Repo) -> None:
     assert "red" in lines["T003"] and "#8" in lines["T003"]  # no worktree
     assert "#9 draft" in lines["T004"] and "green" in lines["T004"]
     assert "READY" not in lines["T004"]
+    assert "#10" not in result.stdout and "T005" not in lines  # forks
     assert "held by T002" in result.stdout
     assert "0.60 of 5.00" in result.stdout  # counted once across worktrees
     assert "1 decision" in result.stdout
@@ -632,21 +802,46 @@ def test_flow_and_inbox_still_answer_when_gh_fails(repo: Repo) -> None:
 
 # land (reads only)
 
-VERIFIED = """
+BRIEF = """
+## Brief
+
+### Acceptance criteria
+1. It adds.
+2. It refuses.
+   1. a sub-point, not a criterion
+
+### Tests
+"""
+
+HEADER = """| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+"""
+
+REVIEW = (
+    """
 ## Review — one round
 
 ### Code — `reviewer`
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
-|---|---|---|---|---|---|
-| R1 | major | `a.py` | `x | y` breaks | run it | fixed in abc1234 |
-| R2 | **blocker** | `b.py` | wrong | run it | dropped: cannot happen |
+"""
+    + HEADER
+    + """| R1 | major | `a.py` | `x | y` breaks | run it | fixed in {fix} |
+| R2 | **blocker** | `b.py` | a major slip | run it | dropped (T001-9) |
 | R3 | minor | `c.py` | small | run it | |
 
+Counts: 1 blocker, 1 major, 1 minor.
+Verdict: ready after the fix pass (1 blocker, 1 major).
+"""
+)
+
+VERIFICATION = """
 ## Verification — written by `verifier` (full track only)
 
 Criterion 1: `make test`, 3 passed.
+**AC 2: met.** `make lint` clean.
 """
+
+VERIFIED = BRIEF + REVIEW + VERIFICATION
 
 
 class Landing:
@@ -656,6 +851,9 @@ class Landing:
         self.repo = repo
         repo.write("apps/a.py", "a = 1\n")
         repo.commit()
+        self.fix = repo.git("rev-parse", "--short=8", "HEAD")
+        dropped = question("T001-9", status="answered", answered=stamp(), answer="ok")
+        repo.write("tasks/inbox/T001-9-dropped.md", dropped)
         self.tree = repo.worktree("lane", "task/T001-x")
         self.task()
         self.sha = repo.commit("work", cwd=self.tree)
@@ -667,6 +865,7 @@ class Landing:
     def task(self, rest: str = VERIFIED, **over: str) -> None:
         values = {"track": "full", "status": "done", "pr": "5", "done": "2026-12-28"}
         values |= over
+        rest = rest.replace("{fix}", self.fix)
         self.repo.write("tasks/T001-a.md", block("T001", **values) + rest, self.tree)
 
     def recommit(self) -> None:
@@ -751,7 +950,7 @@ def other_number(land: Landing) -> None:
 
 
 def open_major(land: Landing) -> None:
-    land.task(VERIFIED.replace("fixed in abc1234", "not fixed: later"))
+    land.task(VERIFIED.replace("fixed in {fix}", "not fixed: later"))
     land.recommit()
 
 
@@ -766,9 +965,9 @@ def open_decision(land: Landing) -> None:
 
 
 def no_verification(land: Landing) -> None:
-    head = VERIFIED.split("Criterion 1")[0]
     placeholder = "Per acceptance criterion: the command or steps, and the output "
-    land.task(head + placeholder + "lines that prove it.\n\n---\n")
+    head = BRIEF + REVIEW + "\n## Verification\n\n" + placeholder
+    land.task(head + "lines that prove it.\n\n---\n")
     land.recommit()
 
 
@@ -800,6 +999,142 @@ def test_land_says_not_ready_and_why(landing: Landing, breaks: Any, said: str) -
     assert len(reasons) == 1 and said in reasons[0], result.stdout
 
 
+def reasons_for(landing: Landing, rest: str) -> str:
+    landing.task(rest)
+    landing.recommit()
+    result = landing.run()
+    reasons = [line for line in result.stdout.splitlines() if line.startswith("- ")]
+    assert (result.returncode == 0) is (not reasons), result.stdout
+    return "\n".join(reasons)
+
+
+def one_row(status: str, severity: str = "blocker") -> str:
+    return "\n## Review\n\n" + HEADER + f"| R1 | {severity} | a | b | c | {status} |\n"
+
+
+@pytest.mark.parametrize(
+    ("review", "said"),
+    [
+        ("", "no Review section"),
+        ("\n## Review\n\n" + HEADER + "| | | | | | |\n", "No findings."),
+        ("\n## Review\n\n- **blocker** `a.py` leaks\n", "a.py"),
+        ("\n## Review\n\nNo findings.\n\n- **blocker** leaks\n", "leaks"),
+        ("\n## Review\n\nNo findings.\n\n**Majors**\n", "Majors"),
+        ("\n## Review\n\nNo findings.\n\n### Blockers\n", "Blockers"),
+        ("\n## Review\n\n**Blocker**: none.\nNo findings.\n", "none"),
+        (
+            REVIEW
+            + "\n## Security review\n\n"
+            + HEADER
+            + "| S1 | blocker | a | b | c | |\n",
+            "S1",
+        ),
+        (REVIEW.replace("| R3 |", "\n| R4 | blocker | a | b | c | |\n| R3 |"), "R4"),
+        (one_row("fixed in part, the leak is still there"), "R1"),
+        (one_row("fixed in <commit>"), "R1"),
+        (one_row("fixed in deadbeef1"), "R1"),
+        (one_row("fixed in {fix} (not the second half)"), "R1"),
+        (one_row("dropped"), "R1"),
+        (one_row("dropped (T001-7)"), "R1"),
+        (one_row("fixed in {fix}", "Sev unknown"), "R1"),
+        (one_row("", ""), "R1"),
+    ],
+)
+def test_land_refuses_a_review_it_cannot_read(
+    landing: Landing, review: str, said: str
+) -> None:
+    assert said in reasons_for(landing, BRIEF + review + VERIFICATION)
+
+
+@pytest.mark.parametrize(
+    "review",
+    [
+        "\n## Review\n\nNo findings.\n\nVerdict: ready, no blocker or major.\n",
+        "\n## Review\n\nNo findings.\n0 blockers, 0 majors, 0 minors.\n",
+        one_row("fixed in `{fix}`."),
+        one_row("", "minor"),
+    ],
+)
+def test_land_accepts_a_review_in_the_form_it_reads(
+    landing: Landing, review: str
+) -> None:
+    assert reasons_for(landing, BRIEF + review + VERIFICATION) == ""
+
+
+@pytest.mark.parametrize(
+    ("verification", "said"),
+    [
+        ("Criterion 1: seen.\n", "criterion 2"),
+        ("### By hand\n\nAll of it works.\n", "criterion 1, 2"),
+        ("AC 1: seen.\nAC 2: not run yet.\n", "not run"),
+        (
+            "| AC | Result |\n|---|---|\n| 1 | pass |\n| 2 | UNVERIFIED |\n",
+            "UNVERIFIED",
+        ),
+        ("1. a numbered step.\n2) another.\n", "criterion 1, 2"),
+        ("| # | What |\n|---|---|\n| 1 | x |\n| 2 | y |\n", "criterion 1, 2"),
+        ("| AC | Result |\n|---|---|\n| 1 | pass |\n| 2 | pass |\n", ""),
+        ("**AC 1, 2: met.** `make test`.\n", ""),
+        ("### AC 1 to 2\n\nseen.\n", ""),
+    ],
+)
+def test_full_track_needs_an_entry_for_every_criterion(
+    landing: Landing, verification: str, said: str
+) -> None:
+    found = reasons_for(
+        landing, BRIEF + REVIEW + "\n## Verification\n\n" + verification
+    )
+    assert (said in found) if said else (found == ""), found
+
+
+def test_full_track_without_numbered_criteria_is_not_ready(landing: Landing) -> None:
+    assert "Acceptance criteria" in reasons_for(landing, REVIEW + VERIFICATION)
+
+
+def test_the_template_as_it_is_does_not_land(landing: Landing) -> None:
+    template = (REPO_ROOT / "tasks" / "TEMPLATE.md").read_text("utf-8")
+    found = reasons_for(landing, "\n" + template.split("---\n", 2)[2])
+    assert "No findings." in found and "blocker or major" not in found
+
+
+# A finished Guarded task waits for the coordinator without being nagged
+
+
+def test_a_task_waiting_for_the_coordinators_read_is_quiet_until_it_moves(
+    landing: Landing,
+) -> None:
+    repo = landing.repo
+    landing.files = [{"filename": "scripts/x.sh"}]
+    assert quiet(repo, landing.tree)["ok"] is False
+    assert landing.run().returncode == 1  # Guarded is all that is left
+
+    assert quiet(repo, landing.tree) == {"ok": True}
+    assert "coordinator reads #5" in repo.run("flow").stdout
+    on_main = repo.run("brief", "--cwd", str(repo.root)).stdout
+    assert "#5" in on_main and "your read" in on_main
+    other = repo.run("brief", "--cwd", str(landing.tree)).stdout
+    assert "your read" not in other
+
+    repo.write("apps/a.py", "a = 3\n", cwd=landing.tree)
+    repo.commit(cwd=landing.tree)  # the head moved: the read is not of this
+    assert quiet(repo, landing.tree)["ok"] is False
+    assert "coordinator reads" not in repo.run("flow").stdout
+
+
+def test_the_marker_goes_once_the_read_is_done_or_more_is_wrong(
+    landing: Landing,
+) -> None:
+    repo = landing.repo
+    landing.files = [{"filename": "scripts/x.sh"}]
+    landing.run()
+    assert landing.run("--coordinator-read", landing.sha).returncode == 0
+    assert quiet(repo, landing.tree)["ok"] is False  # read: now land it
+    landing.run()
+    landing.behind = 1
+    assert landing.run().returncode == 1
+    assert quiet(repo, landing.tree)["ok"] is False
+
+
 def test_land_is_not_ready_when_github_cannot_be_read(landing: Landing) -> None:
     landing.repo.say({})
     result = landing.repo.run("land", "5")
@@ -820,6 +1155,10 @@ def test_land_is_not_ready_when_github_cannot_be_read(landing: Landing) -> None:
         "docs/process/workflow.md",
         "apps/api/tests/test_ci_workflow.py",
         "apps/api/tests/test_docs_only.py",
+        "CLAUDE.md",
+        ".claude/rules/database.md",
+        "pyproject.toml",
+        "tests/tenant-isolation/conftest.py",
     ],
 )
 def test_a_guarded_change_needs_the_coordinators_read_of_this_head(
@@ -858,6 +1197,8 @@ def test_a_guarded_change_needs_the_coordinators_read_of_this_head(
         ("delete from public.a where true;", True),
         ("alter table public.a disable row level security;", True),
         ("grant select\n  on public.a\n  to authenticated, anon;", True),
+        ("grant select on public.a to public;", True),
+        ("grant select on public.a to authenticated;", False),
         ("create table b (a uuid references a (id) on delete cascade);", False),
         ("create policy p on a for delete to authenticated using (true);", False),
         ("grant select, delete, truncate on public.a to authenticated;", False),
@@ -873,15 +1214,49 @@ def test_a_red_migration_needs_the_owners_answered_decision(
     result = landing.run()
     assert (result.returncode == 1) is red, result.stdout
     assert ("Red" in result.stdout) is red
-    if not red:
-        return
-    landing.repo.write(
-        "tasks/inbox/T001-1-q.md",
-        question("T001-1", status="answered", answered=stamp(), answer="yes"),
-    )
-    answered = landing.run()
-    assert answered.returncode == 0, answered.stdout
-    assert "Red" in answered.stdout and "T001-1: yes" in answered.stdout
+
+
+def decision(landing: Landing, number: int, text: str, **over: str) -> str:
+    qid = f"T001-{number}"
+    values = {"status": "answered", "answered": stamp(), "answer": "yes, do it"}
+    body = question(qid, **(values | over)).replace(f"Keep it, {qid}?", text)
+    landing.repo.write(f"tasks/inbox/{qid}-q.md", body)
+    return qid
+
+
+@pytest.mark.parametrize(
+    ("file", "names"),
+    [
+        ("supabase/migrations/1_x.sql", "May 1_x.sql drop the table?"),
+        ("supabase/migrations/1_x.sql", "May pull request #5 delete the rows?"),
+        ("docs/product/product_plan.md", "May product_plan.md change as in PR 5?"),
+    ],
+)
+def test_red_is_ready_only_on_the_owners_word_about_this_change(
+    landing: Landing, file: str, names: str
+) -> None:
+    landing.files = [{"filename": file, "patch": "@@ @@\n+drop table public.a;\n"}]
+    other = decision(landing, 1, "Should the button be blue? See #55.")
+    good = decision(landing, 2, names)
+    unanswered = landing.run()
+    assert unanswered.returncode == 1 and "--owner-said" in unanswered.stdout
+    wrong = landing.run("--owner-said", other)
+    assert wrong.returncode == 1 and "does not name" in wrong.stdout
+    ready = landing.run("--owner-said", good)
+    assert ready.returncode == 0, ready.stdout
+    assert names in ready.stdout and "yes, do it" in ready.stdout
+    assert "land only if this is a yes to exactly this change" in ready.stdout
+
+
+def test_owner_said_takes_only_an_answered_decision_of_this_task(
+    landing: Landing,
+) -> None:
+    landing.files = [{"filename": "docs/product/product_plan.md"}]
+    choice = decision(landing, 1, "#5?", kind="choice", go_after="2026-12-01T12:00Z")
+    dropped = decision(landing, 2, "#5?", status="dropped")
+    for qid in (choice, dropped, "T002-1"):
+        result = landing.run("--owner-said", qid)
+        assert result.returncode == 1 and "answered decision" in result.stdout, qid
 
 
 def test_a_migration_whose_diff_github_does_not_show_is_red(

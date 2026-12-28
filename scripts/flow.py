@@ -9,7 +9,7 @@ answer <id> --answer "..."         the owner's words
 default <id>                       a choice goes ahead on the recommendation
 wait <id> | wait slot              returns when there is something to do
 slot take|release|show migration [--task T###]
-land <pr> [--coordinator-read SHA] reads only, never merges
+land <pr> [--coordinator-read SHA] [--owner-said ID]   never merges
 quiet --cwd P | brief --cwd P      for the hooks; they never fail
 
 Standard library only and Python 3.9, because the hooks run it with macOS's
@@ -38,6 +38,7 @@ from flow_files import (
     GITHUB_ACTIONS_APP,
     INBOX_KEYS,
     KINDS,
+    MIN_CHOICE_HOURS,
     QUESTION_ID,
     REPO_API,
     STAMP,
@@ -48,6 +49,7 @@ from flow_files import (
     blocks,
     check_tree,
     common_dir,
+    due_at,
     front_matter,
     gh,
     git,
@@ -89,7 +91,8 @@ def setting(name: str, default: float, low: float, high: float) -> float:
     return default
 
 
-CHOICE_WAIT_HOURS = setting("FLOW_CHOICE_WAIT_HOURS", 2, 0.25, 72)
+CHOICE_WAIT_HOURS = setting("FLOW_CHOICE_WAIT_HOURS", 2, MIN_CHOICE_HOURS, 72)
+OVERRULE_DAYS = setting("FLOW_OVERRULE_DAYS", 7, 1, 90)
 QUIET_MINUTES = setting("FLOW_QUIET_MINUTES", 60, 5, 1440)
 WEEKLY_BUDGET_USD = setting("FLOW_WEEKLY_BUDGET_USD", 5, 0, 50)
 MONTHLY_BUDGET_USD = setting("FLOW_MONTHLY_BUDGET_USD", 10, 0, 100)
@@ -105,17 +108,28 @@ def age(seconds: float) -> str:
     return f"{minutes // 60}h" if minutes < 2880 else f"{minutes // 1440}d"
 
 
+def recent(stamp: str) -> bool:
+    when = parse_stamp(stamp)
+    return when is not None and now() - when <= timedelta(days=OVERRULE_DAYS)
+
+
 def inbox_lines(root: Path, everything: bool) -> list[str]:
     lines = []
     for q in sorted(questions(root), key=open_first):
-        if q.status != "open" and not everything:
+        went = q.status == "defaulted" and recent(q.meta.get("answered", ""))
+        if q.status != "open" and not went and not everything:
             continue
         head = f"{q.id}  {q.kind}"
         asked = parse_stamp(q.meta.get("asked", ""))
         if asked:
             head += f"  asked {age((now() - asked).total_seconds())} ago"
         head += f"  stops: {q.meta.get('stops', '')}"
-        if q.status != "open":
+        if went:
+            head += (
+                f"  [went ahead: {q.meta.get('answer', '')}] to overrule: flow.py "
+                f'answer {q.id} --answer "..."'
+            )
+        elif q.status != "open":
             head += f"  [{q.status}: {q.meta.get('answer', '')}]"
         elif q.kind == "choice":
             head += f"  goes ahead at {q.meta.get('go_after', '')}"
@@ -138,6 +152,7 @@ def ask(
         for match in map(QUESTION_ID.fullmatch, question_copies(root))
         if match and match.group(1) == task
     ]
+    not_on_main(root)
     number = max(used, default=0) + 1
     taken = common_dir(root) / "flow" / "ids"
     taken.mkdir(parents=True, exist_ok=True)
@@ -164,53 +179,67 @@ def ask(
     return path
 
 
-def writable_copy(root: Path, qid: str) -> Question:
-    """The open question's live file: on the owning task's branch if a tree has it."""
+def not_on_main(tree: Path) -> Path:
+    if git(tree, "branch", "--show-current").strip() == "main":
+        raise FlowError(
+            f"{tree} is on main, where nothing is written: run it from a docs/ worktree"
+        )
+    return tree
+
+
+def settle(
+    root: Path, qid: str, status: str, words: str, was: tuple[str, ...] = ("open",)
+) -> Path:
+    """Close a question on its task's own branch while that task is not done on main,
+    else in the caller's checkout."""
     copies = question_copies(root).get(qid)
     if not copies:
         raise FlowError(f"no question {qid}")
-    current = settled(copies)
-    if current.status != "open":
-        raise FlowError(f"{qid} is not open: it is {current.status}")
-    local = [(c.tree, c) for c in copies if c.tree is not None]
-    if not local:
-        raise FlowError(f"{qid} is only on main: bring main into a checkout first")
-    return max(
-        local,
-        key=lambda pair: (
-            task_of(pair[0].branch) == current.task,
-            pair[0].path.resolve() == root.resolve(),
-        ),
-    )[1]
-
-
-def settle(question: Question, status: str, answer: str) -> Path:
-    assert question.tree is not None
-    path = question.tree.path / "tasks" / "inbox" / question.name
+    question = settled(copies)
+    if question.status not in was:
+        raise FlowError(f"{qid} is not open: it is {question.status}")
+    if status == "defaulted":
+        if question.kind != "choice":
+            raise FlowError(
+                f"{qid} is a {question.kind}: only a choice may be defaulted"
+            )
+        due = due_at(question.meta)
+        if due is None or now() < due:
+            said = due.strftime(STAMP) if due else question.meta.get("go_after")
+            raise FlowError(f"{qid} goes ahead at {said}, not before")
+        words = question.recommendation
+    here = root.resolve()
+    held_by = [c.tree.path for c in copies if c.tree is not None]
+    lanes_own = [
+        c.tree.path
+        for c in copies
+        if c.tree is not None and task_of(c.tree.branch) == question.task
+    ]
+    if main_blocks(root).get(question.task, {}).get("status") == "done":
+        lanes_own = []
+    tree = next(iter(sorted(lanes_own, key=lambda p: p.resolve() != here)), root)
+    on_main = any(c.tree is None for c in copies)
+    if on_main and here == tree.resolve() and here not in map(Path.resolve, held_by):
+        raise FlowError(f"{qid} is only on main: bring main into this checkout first")
+    path = not_on_main(tree) / "tasks" / "inbox" / question.name
     meta = question.meta | {
         "status": status,
         "answered": now().strftime(STAMP),
-        "answer": one_line(answer),
+        "answer": one_line(words),
     }
     write_file(path, front_matter(meta, INBOX_KEYS) + question.body)
     return path
 
 
 def answer(root: Path, qid: str, words: str) -> Path:
+    """The owner's words; also over a choice that already went ahead."""
     if not words.strip():
         raise FlowError("--answer is empty")
-    return settle(writable_copy(root, qid), "answered", words)
+    return settle(root, qid, "answered", words, ("open", "defaulted"))
 
 
 def default(root: Path, qid: str) -> Path:
-    question = writable_copy(root, qid)
-    if question.kind != "choice":
-        raise FlowError(f"{qid} is a {question.kind}: only a choice may be defaulted")
-    go_after = parse_stamp(question.meta.get("go_after", ""))
-    if go_after is None or now() < go_after:
-        said = question.meta.get("go_after")
-        raise FlowError(f"{qid} goes ahead at {said}, not before")
-    return settle(question, "defaulted", question.recommendation)
+    return settle(root, qid, "defaulted", "")
 
 
 def slot_file(root: Path, name: str) -> Path:
@@ -231,7 +260,17 @@ def held(root: Path, name: str) -> str:
     who = holder(root, name)
     if who is None:
         return "free"
-    return f"held by {who['task']} since {who['since']} ({who['tree']})"
+    said = f"held by {who['task']} since {who['since']} ({who['tree']})"
+    if gone(who):
+        said += (
+            "; its worktree is gone: the coordinator runs flow.py slot release "
+            f"{name} --task {who['task']}"
+        )
+    return said
+
+
+def gone(who: dict[str, str]) -> bool:
+    return who["tree"] != "?" and not Path(who["tree"]).is_dir()
 
 
 def take_slot(root: Path, name: str, task: str) -> None:
@@ -263,8 +302,11 @@ def wait_for(root: Path, target: str) -> str:
     while True:
         pause = POLL_SECONDS
         if target == "slot":
-            if holder(root, "migration") is None:
+            who = holder(root, "migration")
+            if who is None:
                 return "the migration slot is free"
+            if gone(who):
+                raise FlowError(f"the migration slot is {held(root, 'migration')}")
         else:
             copies = question_copies(root).get(target)
             if not copies and not seen:
@@ -275,12 +317,12 @@ def wait_for(root: Path, target: str) -> str:
                 if question.status != "open":
                     said = question.meta.get("answer", "")
                     return f"{target} {question.status}: {said}"
-                go_after = parse_stamp(question.meta.get("go_after", ""))
-                if question.kind == "choice" and go_after:
-                    left = (go_after - now()).total_seconds()
+                due = due_at(question.meta)
+                if question.kind == "choice" and due:
+                    left = (due - now()).total_seconds()
                     if left <= 0:
                         return (
-                            f"{target}: no answer by {question.meta['go_after']}; go "
+                            f"{target}: no answer by {due.strftime(STAMP)}; go "
                             f"ahead on the recommendation: {question.recommendation} "
                             f"(record it: flow.py default {target})"
                         )
@@ -308,7 +350,12 @@ def lanes(root: Path, pulls: list[dict[str, Any]]) -> tuple[list[Lane], list[str
     """Task branches with a worktree, then open pull requests with none; and the
     names of worktrees whose task is already merged."""
     on_main, here = main_blocks(root), blocks(task_files(root))
-    open_pulls = {pull["head"]["ref"]: pull for pull in pulls}
+    open_pulls = {  # the repository is public: a fork's branch name is not ours
+        pull["head"]["ref"]: pull
+        for pull in pulls
+        if (pull["head"].get("repo") or {}).get("full_name")
+        == pull["base"]["repo"]["full_name"]
+    }
     found: list[Lane] = []
     finished: list[str] = []
     for tree in worktrees(root):
@@ -402,6 +449,7 @@ def flow_lines(root: Path) -> list[str]:
         pulls, trouble = [], str(error)
     found, finished = lanes(root, pulls)
     asking = [q for q in questions(root) if q.status == "open"]
+    reads = waiting_reads(root)
     lines = []
     for lane in found:
         status = lane.meta.get("status", "?")
@@ -421,6 +469,9 @@ def flow_lines(root: Path) -> list[str]:
         if status not in ("done", "dropped") and idle >= QUIET_MINUTES * 60:
             marks.append("QUIET")
         waits = [one_line(lane.meta.get("waits", ""), 90)]
+        note = reads.get(lane.task)
+        if note and (lane.pull is None or lane.pull["head"]["sha"] == note["sha"]):
+            waits.append(f"coordinator reads #{note['pr']}")
         waits += [f"{q.id} ({q.kind})" for q in asking if q.task == lane.task]
         where = lane.tree.path.name if lane.tree else "no worktree"
         lines.append(
@@ -444,13 +495,52 @@ def flow_lines(root: Path) -> list[str]:
     return lines
 
 
+def waiting_reads(root: Path) -> dict[str, dict[str, Any]]:
+    """The tasks whose Guarded pull request waits for the coordinator: `land` noted
+    it, the branch has not moved and the task is not done on main."""
+    landed = {
+        task for task, meta in main_blocks(root).items() if meta.get("status") == "done"
+    }
+    found = {}
+    for path in (common_dir(root) / "flow").glob("waits-*.json"):
+        try:
+            note = json.loads(read(path))
+            head = git(root, "rev-parse", f"refs/heads/{note['branch']}").strip()
+            if head == note["sha"] and note["task"] not in landed:
+                found[note["task"]] = note
+        except (ValueError, KeyError, TypeError, FlowError, OSError):
+            continue
+    return found
+
+
+def has_own_work(root: Path) -> bool:
+    """Uncommitted files, or commits that main does not have."""
+    if git(root, "status", "--porcelain").strip():
+        return True
+    mains = main_refs(root)
+    ahead = ("rev-list", "--count", "HEAD", "--not", *mains)
+    return bool(mains) and git(root, *ahead).strip() != "0"
+
+
+def holds(question: Question) -> bool:
+    """Whether the owner's answer is what the task waits for."""
+    if question.status != "open" or question.kind not in ("decision", "choice"):
+        return False
+    if question.meta.get("stops", "").rstrip(".").lower() in ("", "nothing"):
+        return False
+    if question.kind == "decision":
+        return True
+    due = due_at(question.meta)
+    return due is not None and now() < due  # after that the session goes ahead
+
+
 def quiet(cwd: Path) -> dict[str, Any]:
     """May this session stop? No for unfinished or unmerged work with nothing asked."""
     root = repo_root(cwd)
     task = task_of(git(root, "rev-parse", "--abbrev-ref", "HEAD").strip())
     meta = block_of(root, task) if task else None
     status = (meta or {}).get("status", "")
-    if task and status in IN_FLIGHT:
+    if task and (status in IN_FLIGHT or (status == "todo" and has_own_work(root))):
         reason = (
             f"{task} is {status} and nothing says why it stopped. Finish it, or put "
             f"the question in the inbox: python3 scripts/flow.py ask {task} --kind "
@@ -468,11 +558,14 @@ def quiet(cwd: Path) -> dict[str, Any]:
         )
     else:
         return {"ok": True}
-    if any(
-        q.status == "open" and q.task == task and q.kind in ("decision", "choice")
-        for q in questions(root)
-    ):
+    note = waiting_reads(root).get(task)
+    if note and note["sha"] == git(root, "rev-parse", "HEAD").strip():
         return {"ok": True}
+    if any(q.task == task and holds(q) for q in questions(root)):
+        return {"ok": True}
+    reason += (
+        " If the owner asked you to pause, set status: blocked and say so in waits."
+    )
     return {"ok": False, "task": task, "status": status, "reason": reason}
 
 
@@ -493,6 +586,12 @@ def brief(cwd: Path) -> list[str]:
             lines.append(f"  waits: {meta['waits']}")
     else:
         lines.append(f"This checkout: branch {branch}, no task block")
+    if branch == "main":
+        lines += [
+            f"Guarded, waiting for your read: #{note['pr']} ({who}) at "
+            f"{note['sha'][:8]}: flow.py land {note['pr']}"
+            for who, note in sorted(waiting_reads(root).items())
+        ]
     mine = [q for q in asking if q.task == task]
     lines += [f"  asked {q.id} ({q.kind}): {q.text}" for q in mine[:5]]
     decisions = [q for q in asking if q.kind == "decision" and q.task != task]
@@ -540,6 +639,7 @@ def parser() -> argparse.ArgumentParser:
     landing = commands.add_parser("land")
     landing.add_argument("pr", type=int)
     landing.add_argument("--coordinator-read", default="", metavar="HEAD_SHA")
+    landing.add_argument("--owner-said", default="", metavar="QUESTION_ID")
     for name in ("quiet", "brief"):
         commands.add_parser(name).add_argument("--cwd", default=".")
     return top
@@ -592,7 +692,8 @@ def dispatch(args: argparse.Namespace) -> int:
             act(root, args.name, args.task)
         print(f"{args.name} slot: {held(root, args.name)}")
     else:
-        ready, lines = land(root, args.pr, args.coordinator_read.lower())
+        read_sha = args.coordinator_read.lower()
+        ready, lines = land(root, args.pr, read_sha, args.owner_said)
         print("\n".join(lines))
         return 0 if ready else 1
     return 0

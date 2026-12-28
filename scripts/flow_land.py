@@ -1,8 +1,11 @@
-"""`flow.py land` (T332): may this pull request be merged? Reads only, never merges."""
+"""`flow.py land` (T332): may this pull request be merged? Never merges; the only thing
+it writes is the note that a Guarded change waits for the coordinator's read."""
 
 from __future__ import annotations
 
+import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -18,19 +21,21 @@ from flow_files import (
     read,
     run,
     task_of,
+    waiting_file,
     worktrees,
+    write_file,
 )
 
-GUARDED_PREFIXES = (
-    ".github/",
-    "scripts/",
-    ".gitleaks",
-    ".claude/agents/",
-    ".claude/skills/",
-    "docs/process/",
+GUARDED_PREFIXES = (".github/", "scripts/", ".gitleaks", ".claude/", "docs/process/")
+GUARDED_FILES = ("Makefile", ".pre-commit-config.yaml")
+GUARDED_NAMES = (  # wherever they are: the rules, the settings and the guards' tests
+    "CLAUDE.md",
+    "pyproject.toml",
+    "conftest.py",
+    "test_ci_workflow.py",
+    "test_docs_only.py",
 )
-GUARDED_FILES = ("Makefile", ".pre-commit-config.yaml", ".claude/settings.json")
-GUARD_TESTS = ("test_ci_workflow.py", "test_docs_only.py")
+OWNERS_FILE = "docs/product/product_plan.md"  # only the owner changes it
 # Comments go, string literals stay (dynamic SQL hides in them).
 SQL_COMMENT = re.compile(r"('(?:[^']|'')*')|/\*.*?\*/|--[^\n]*", re.DOTALL)
 # Red is what loses data or opens access. Replacing a constraint, index, function or
@@ -47,12 +52,29 @@ RED_SQL = (
     ),
     ("deletes rows", r"\bdelete\s+from\b"),
     ("turns row security off", r"\b(disable|no\s+force)\s+row\s+level\s+security\b"),
-    ("grants to anon", r"\bgrant\b[^;]*\bto\b[^;]*\banon\b"),
+    # `public` as a grantee, not as the schema of a `public.table`
+    ("grants to anon or public", r"\bgrant\b[^;]*\bto\b[^;]*\b(anon|public)\b(?!\.)"),
 )
 POLICY = r'\bpolicy\s+(?:if\s+exists\s+)?("[^"]+"|\w+)\s+on\s+(?:public\.)?([\w."]+)'
-NO_EVIDENCE = (  # the placeholder of tasks/TEMPLATE.md
-    "Per acceptance criterion: the command or steps, "
-    "and the output lines that prove it."
+# What `land` reads in a task file (tasks/TEMPLATE.md says the form). Anything it
+# cannot read is a reason not to land.
+SEPARATOR = re.compile(r"\|[\s:|-]*-[\s:|-]*")
+GRADE = re.compile(
+    r"[\W_]*(blocker|major|minor|nit|note|info|should fix)\b", re.IGNORECASE
+)
+GRAVE = re.compile(r"\b(blockers?|majors?)\b", re.IGNORECASE)
+FIXED = re.compile(
+    r"fixed in `?[0-9a-f]{7,40}`?(?:(?:,| and) `?[0-9a-f]{7,40}`?)*\.?", re.IGNORECASE
+)
+DROPPED = re.compile(r"dropped \((T\d{3,}-\d+)\)\.?", re.IGNORECASE)
+COUNTS = re.compile(
+    r"\b(\d+|no) (blockers?|majors?|minors?|nits?|notes?)"
+    r"((,| and| or) (blockers?|majors?|minors?|nits?)\b)*",
+    re.IGNORECASE,
+)
+NUMBERS = r"\d+(?:(?:\s*(?:,|&|and|to)\s*|[-–])\d+)*"
+ENTRY = re.compile(
+    rf"[\s>#*_-]*(?:AC|Criterion|Criteria)\s*#?\s*({NUMBERS})", re.IGNORECASE
 )
 
 
@@ -74,48 +96,183 @@ def table_cells(line: str) -> list[str]:
     return [*cells, current.strip()]
 
 
-def section(text: str, heading: str) -> list[str]:
-    """The lines under every `## <heading>...`, ignoring headings inside code."""
+def section(text: str, heading: str) -> list[str] | None:
+    """The lines under every `## ` heading that matches, ignoring headings inside code
+    and comments that start a line. None when there is no such heading."""
     lines = text.split("\n")
     fences = sum(line.lstrip().startswith("```") for line in lines) % 2 == 0
-    inside, fenced, found = False, False, []
+    inside, fenced, seen, found = False, False, False, []
     for line in lines:
         if fences and line.lstrip().startswith("```"):
             fenced = not fenced
         elif not fenced and line.startswith("## "):
-            inside = line[3:].strip().startswith(heading)
+            inside = bool(re.search(heading, line[3:].strip(), re.IGNORECASE))
+            seen |= inside
             continue
         if inside:
             found.append(line)
-    return found
+    if not seen:
+        return None
+    comment = r"^[ \t]*<!--.*?-->"
+    text = re.sub(comment, "", "\n".join(found), flags=re.DOTALL | re.MULTILINE)
+    return text.split("\n")
 
 
-def unresolved_findings(body: str) -> list[str]:
-    """Blockers and majors in the Review tables not marked `fixed in` or `dropped`."""
-    found, header = [], None
-    for line in section(body, "Review"):
-        if not line.lstrip().startswith("|"):
+def only_counts(line: str) -> bool:
+    """`1 blocker, 7 majors`: a count, not a finding."""
+    rest, counted = COUNTS.subn(" ", line)
+    rest = re.sub(r"\b(counts?|findings?|total|and)\b", " ", rest, flags=re.IGNORECASE)
+    return counted > 0 and not re.search(r"[^\W_]", rest)
+
+
+def is_header(lines: list[str], index: int) -> bool:
+    after = lines[index + 1].strip() if index + 1 < len(lines) else ""
+    return bool(SEPARATOR.fullmatch(after))
+
+
+def closed(status: str, on_branch: Callable[[str], bool], answered: set[str]) -> bool:
+    """`fixed in <commits of the branch>` or `dropped (<the owner's answer>)`."""
+    status = status.strip("*_ ")
+    if FIXED.fullmatch(status):
+        named = re.findall(r"\b[0-9a-f]{7,40}\b", status, re.IGNORECASE)
+        return all(map(on_branch, named))
+    dropped = DROPPED.fullmatch(status)
+    return dropped is not None and dropped.group(1) in answered
+
+
+def review_problems(
+    body: str, on_branch: Callable[[str], bool], answered: set[str]
+) -> list[str]:
+    lines = section(body, r"\breview\b")
+    if lines is None:
+        return ["there is no Review section in the task file"]
+    still_open, ungraded, loose = [], [], []
+    header: list[str] | None = None  # outlives a blank line: it must not hide rows
+    graded = False
+    for index, line in enumerate(lines):
+        row = line.strip()
+        if line.startswith("#"):
             header = None
+        if row.startswith("|"):
+            if SEPARATOR.fullmatch(row):
+                continue
+            cells = table_cells(row)
+            if is_header(lines, index):
+                names = [cell.strip("*_ ").lower() for cell in cells]
+                header = names if {"severity", "status"} <= set(names) else None
+                if header:
+                    continue
+            elif header:
+                if not any(cells):
+                    continue
+                values = dict(zip(header, cells))  # noqa: B905 (3.9 has no strict=)
+                name = one_line(cells[0], 30) or "an unnamed row"
+                severity = values.get("severity", "")
+                if not GRADE.match(severity):
+                    ungraded.append(name)
+                    continue
+                graded = True
+                grave = GRAVE.search(severity)
+                status = values.get("status", "")
+                if grave and not closed(status, on_branch, answered):
+                    still_open.append(f"{name} ({grave.group(1).lower()})")
+                continue
+        verdict = line.lstrip(" *_#>").lower().startswith("verdict")
+        if GRAVE.search(line) and not verdict and not only_counts(line):
+            loose.append(f"'{one_line(line, 60)}'")
+    reasons = []
+    if still_open:
+        reasons.append(
+            "review findings not closed (`fixed in <a commit of this branch>` or "
+            f"`dropped (<answered decision of this task>)`): {', '.join(still_open)}"
+        )
+    if ungraded:
+        reasons.append(
+            "review rows whose severity is not blocker, major, minor, nit or note: "
+            + ", ".join(ungraded)
+        )
+    if loose:
+        reasons.append(
+            "Review lines outside a Severity and Status table name a blocker or "
+            f"major: {'; '.join(loose[:4])}"
+        )
+    if not graded and "No findings." not in (line.strip() for line in lines):
+        reasons.append(
+            "the Review section has no graded row and no line `No findings.`"
+        )
+    return reasons
+
+
+def criteria(body: str) -> set[int]:
+    """The numbers of the brief's acceptance criteria."""
+    found, inside = set(), False
+    for line in body.split("\n"):
+        if line.startswith("#"):
+            title = re.match(r"#{2,4}\s+Acceptance criteria", line, re.IGNORECASE)
+            inside = title is not None
             continue
-        cells = table_cells(line)
-        if header is None:
-            header = [c.strip("* ").lower() for c in cells]
-            continue
-        row = {name: cells[i] for i, name in enumerate(header) if i < len(cells)}
-        severity = row.get("severity") or row.get("sev") or row.get("grade") or ""
-        grave = re.search(r"\b(blocker|major)\b", severity, re.IGNORECASE)
-        status = row.get("status") or row.get("result") or ""
-        if grave and not re.match(r"[\W_]*(fixed in|dropped)\b", status, re.IGNORECASE):
-            found.append(f"{one_line(cells[0], 30)} ({grave.group(1).lower()})")
+        number = re.match(r" ?(\d+)[.)](\s|$)", line)
+        if inside and number:
+            found.add(int(number.group(1)))
     return found
 
 
-def has_evidence(body: str) -> bool:
-    lines = "\n".join(section(body, "Verification"))
-    lines = re.sub(r"<!--.*?-->", "", lines, flags=re.DOTALL)
-    return any(
-        line.strip() not in ("", "---", NO_EVIDENCE) for line in lines.split("\n")
-    )
+def numbers_of(spec: str) -> set[int]:
+    """`1, 2 and 4-6` as numbers."""
+    found: set[int] = set()
+    for part in re.split(r"\s*(?:,|&|and)\s*", spec):
+        ends = [int(number) for number in re.findall(r"\d+", part)]
+        if len(ends) > 1 and 0 < ends[-1] - ends[0] < 100:
+            ends = list(range(ends[0], ends[-1] + 1))
+        found.update(ends)
+    return found
+
+
+def covered(lines: list[str]) -> set[int]:
+    """The criteria with an entry: `AC 3: ...`, `Criterion 3: ...`, or a table row
+    under an `AC` or `Criterion` column."""
+    found: set[int] = set()
+    by_number = False
+    for index, line in enumerate(lines):
+        row = line.strip()
+        if row.startswith("|"):
+            cell = table_cells(row)[0]
+            if is_header(lines, index):
+                by_number = cell.strip("*_ ").lower() in ("ac", "criterion")
+                continue
+            bare = re.match(r"[\W_]*(\d+)", cell) if by_number else None
+            entry = bare or ENTRY.match(cell)
+        else:
+            by_number = by_number and not row
+            entry = ENTRY.match(line)
+        if entry:
+            found |= numbers_of(entry.group(1))
+    return found
+
+
+def verification_problems(body: str) -> list[str]:
+    lines = section(body, r"^verification") or []
+    wanted = criteria(body)
+    if not wanted:
+        return ["full track, and the brief has no numbered `Acceptance criteria`"]
+    reasons = []
+    missing = sorted(wanted - covered(lines))
+    if missing:
+        reasons.append(
+            "full track: Verification has no entry for criterion "
+            f"{', '.join(map(str, missing))} (`AC 3: ...`, or a table row under an "
+            "`AC` column)"
+        )
+    unproved = [
+        f"'{one_line(line, 60)}'"
+        for line in lines
+        if re.search(r"\b(not run|unverified)\b", line, re.IGNORECASE)
+    ]
+    if unproved:
+        reasons.append(
+            f"full track: Verification says it was not done: {'; '.join(unproved[:3])}"
+        )
+    return reasons
 
 
 def red_words(sql: str) -> list[str]:
@@ -137,6 +294,8 @@ def red_changes(files: list[dict[str, Any]]) -> list[str]:
     found = []
     for file in files:
         name = file["filename"]
+        if OWNERS_FILE in (name, file.get("previous_filename")):
+            found.append(f"{OWNERS_FILE} changes, which only the owner does")
         if not name.startswith("supabase/migrations/") or file.get("status") == (
             "removed"
         ):
@@ -157,7 +316,7 @@ def is_guarded(path: str) -> bool:
     return (
         path.startswith(GUARDED_PREFIXES)
         or path in GUARDED_FILES
-        or path.rsplit("/", 1)[-1] in GUARD_TESTS
+        or path.rsplit("/", 1)[-1] in GUARDED_NAMES
     )
 
 
@@ -182,8 +341,21 @@ def changed_files(root: Path, number: int) -> list[dict[str, Any]]:
     raise FlowError("more than 3000 changed files")
 
 
-def land(root: Path, number: int, coordinator_read: str) -> tuple[bool, list[str]]:
-    """Whether pull request `number` may be merged, and what to print. Reads only."""
+def names_change(text: str, number: int, files: list[dict[str, Any]]) -> bool:
+    """Whether a question is about this pull request or one of its migration files."""
+    if re.search(rf"(#|\bPR|\bpull request)\s*#?{number}\b", text, re.IGNORECASE):
+        return True
+    return any(
+        file["filename"].startswith("supabase/migrations/")
+        and file["filename"].rsplit("/", 1)[-1] in text
+        for file in files
+    )
+
+
+def land(
+    root: Path, number: int, coordinator_read: str, owner_said: str
+) -> tuple[bool, list[str]]:
+    """Whether pull request `number` may be merged, and what to print."""
     try:
         pull = gh(root, f"{REPO_API}/pulls/{number}")
     except FlowError as error:
@@ -231,7 +403,18 @@ def land(root: Path, number: int, coordinator_read: str) -> tuple[bool, list[str
     task = task_of(branch)
     path = next(iter(sorted((tree / "tasks").glob(f"{task}-*.md"))), None)
     meta, _, body = parse(read(path)) if path else ({}, [], "")
-    asked = [q for q in questions(root) if q.task == task and q.kind == "decision"]
+    asked = [  # a docs/ branch has no task: the coordinator's own questions are G-n
+        q for q in questions(root) if q.task == (task or "G") and q.kind == "decision"
+    ]
+    answered = {q.id: q for q in asked if q.status == "answered"}
+
+    def on_branch(commit: str) -> bool:
+        try:
+            git(tree, "merge-base", "--is-ancestor", commit, local)
+        except FlowError:
+            return False
+        return True
+
     tiers = ["Amber" if meta.get("track") == "full" else "Green"]
     try:
         files = changed_files(root, number)
@@ -256,43 +439,58 @@ def land(root: Path, number: int, coordinator_read: str) -> tuple[bool, list[str
             reasons.append(f"the block's status is {meta.get('status')}, not done")
         if str(number) not in re.findall(r"\d+", meta.get("pr", "")):
             reasons.append(f"the block's pr does not name #{number}")
-        findings = unresolved_findings(body)
-        if findings:
-            reasons.append(
-                f"review findings without `fixed in` or `dropped`: "
-                f"{', '.join(findings)}"
-            )
+        reasons += review_problems(body, on_branch, set(answered))
         waiting = [q.id for q in asked if q.status == "open"]
         if waiting:
             reasons.append(f"open decision(s): {', '.join(waiting)}")
         if meta.get("track") not in ("fast", "full"):
             reasons.append("the block has no track (fast or full)")
-        elif meta["track"] == "full" and not has_evidence(body):
-            reasons.append("full track, and the Verification section is empty")
+        elif meta["track"] == "full":
+            reasons += verification_problems(body)
 
     red = red_changes(files)
     if red:
         tiers.append("Red")
-        answers = [
-            f"{q.id}: {q.meta.get('answer')}" for q in asked if q.status == "answered"
-        ]
-        if answers:
-            notes.append(f"Red ({'; '.join(red)}). The owner answered, check that it")
-            notes.append(f"is about exactly this: {'; '.join(answers)}")
-        else:
+        what = f"Red ({'; '.join(red)})"
+        said = answered.get(owner_said)
+        if not owner_said:
             reasons.append(
-                f"Red ({'; '.join(red)}): needs an answered decision of {task}"
+                f"{what}: name the owner's answered decision about it with "
+                f"--owner-said <id>; its text names #{number} or the migration file"
             )
+        elif said is None:
+            reasons.append(
+                f"{what}: {owner_said} is not an answered decision of {task}"
+            )
+        elif not names_change(said.text, number, files):
+            reasons.append(
+                f"{what}: {owner_said} does not name #{number} or a migration file"
+            )
+        else:
+            notes += [
+                f"{what}. {said.id} asked: {said.text}",
+                f"The owner said: {said.meta.get('answer')}",
+                "land only if this is a yes to exactly this change",
+            ]
     guarded = sorted(filter(is_guarded, paths))
+    waits = False
     if guarded:
         tiers.append("Guarded")
         read_it = len(coordinator_read) >= 7 and sha.startswith(coordinator_read)
         if not read_it:
+            waits = not reasons
             reasons.append(
                 f"Guarded ({', '.join(guarded[:4])}{' ...' if guarded[4:] else ''}): "
-                f"the coordinator reads the diff, then runs flow.py land {number} "
-                f"--coordinator-read {sha}"
+                f"the coordinator reads the diff, then runs, from an updated main "
+                f"checkout, flow.py land {number} --coordinator-read {sha}"
             )
+    note = waiting_file(root, number)
+    if waits and task:
+        note.parent.mkdir(parents=True, exist_ok=True)
+        said_to_wait = {"task": task, "pr": number, "branch": branch, "sha": sha}
+        write_file(note, json.dumps(said_to_wait))
+    elif note.exists():
+        note.unlink()
 
     about = f"pull request #{number} ({task or branch}) at {sha[:8]}"
     lines = [f"{about}: tier {', '.join(tiers)}", *notes]
