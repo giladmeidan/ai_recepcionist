@@ -83,6 +83,26 @@ A crash in `flow.py` must never stop a session: the hooks fail open, and `check`
 
 ## Build log (written by `builder`)
 
+Built: `scripts/flow.py` (commands), `flow_files.py` (blocks, inbox, board, check), `flow_land.py`; blocks on 119 existing task files and 6 new
+short ones (126 with T332); `BOARD.md` as a page, `DECIDED.md`, 13 inbox files; `make flow|inbox|board`; `flow.py check` in `make lint` and on docs-only CI.
+Criterion 1 (script against `origin/main:tasks/BOARD.md`):
+`old board: 125 rows, 125 distinct IDs; generated: 126 rows, 126 distinct IDs` · `IDs more than once: old [] new []` · `missing: [] extra: ['T332']`
+`same status, date and pull request: 124 of 125` · `differs T327: old=('in review','',[]) new=('done','2026-12-17',['174'])`
+`title, tags, depends, touches and status prose kept: 125 of 125 rows`. T327: git log shows 20b67301 (#174) merged; the board was stale.
+Decisions and deviations:
+- Three files, 1,381 lines, not one of about 700; `pyproject.toml` gets `scripts` on `mypy_path` so the sibling imports type-check (outside `touches`).
+- Orchestrator additions built: `answer`, `default`; `quiet` also holds a `done` task that main does not call done, and counts only decision/choice;
+  `READY` not on drafts; Red means losing data or opening access (3 of 51 migrations, pinned in a test); `docs/` branches land without a task.
+- Red also catches `alter table ... drop <name>` without COLUMN. `delete` means `delete from`, so `on delete cascade` is not Red.
+- `brief` makes no GitHub call (it must be under 5 s). `wait` and `brief` choose nothing: `default` records a choice.
+- The T318 waiting row was done, so it became no inbox file. Old task files keep their header tables; only TEMPLATE.md lost it.
+- Spend counts only `spend:` keys, written from now on: it shows 0.00 for December although earlier runs were paid.
+Limits: `land` reads Review TABLES with a Severity column only (bulleted findings pass); any answered `decision` of the task covers Red (it prints them).
+Commands: `uv run pytest apps/api/tests/{test_flow,test_ci_workflow,test_docs_only}.py` -> `142 passed`; `make lint`, `make typecheck`, `make imports`
+exit 0 (`Contracts: 26 kept, 0 broken.`); `make test` exit 0
+(pytest `6869 passed, 1 skipped`; web `4963 passed`, ui `279`, contracts `5`).
+Not run: `make integration`, `tenant-isolation`, `e2e`, `contracts` (nothing they cover changed); the new CI step runs for the first time on the PR.
+
 ## Review (one round)
 
 ## Outcome (written by the orchestrator)
