@@ -132,6 +132,18 @@ flag off they stand as written, and `candidates_of` is untouched.
    ready) still makes no call (`fallback: chapter_done`). The stored chapter, `move_chapter` and "ממשיכים" are unchanged and
    stay the owner's actions; `status_of` stays chapter-based.
 
+## Amendment, 28 December 2026 (T236, Setup Agent v2, flag on only)
+
+Decision 5 for hours. The quote rule is unchanged: every time the owner's own change states must be shown in the quote.
+
+1. A change of part of a day (an opening time, a closing time or both ends of a break) is the owner's own change. The other
+   values of that day are the Brain's row, read under the write lock. No row, a closed day, or a merged day that is not valid:
+   refused and counted.
+2. A digit-bearing value the model copied from the Brain (equal to the row's, absent from the quote) is taken out before the
+   rule is applied. This only removes.
+3. "Like another day" is never the owner's own change: the model names two weekdays, code copies the Brain's day into an
+   `interview` suggestion. The model never gives the time.
+
 ## Consequences
 
 Good: one function answers "what is missing" for the meter, the next question and the publish warning, so they cannot

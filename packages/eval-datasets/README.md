@@ -143,7 +143,7 @@ whole.
 **The setup agent v2 (T233).** `--agent v1|v2` (default `v1`) picks the turn the cases play through; it works only with
 `--set interview` and `--set conversation` and is refused, before any call, with any other set and with `--set all`.
 `make eval EVAL_ARGS="--set interview --agent v2"` plays `interview.v2.he.yaml` through the v2 turn (`onboarding/agent.py`,
-`interview-extract-v8` + `interview-reply-v5`, the same as `SETUP_AGENT_V2=1`). The file is the 55 cases of `interview.he.yaml`
+`interview-extract-v9` + `interview-reply-v7`, the same as `SETUP_AGENT_V2=1`). The file is the 55 cases of `interview.he.yaml`
 copied unchanged (a test pins it; v1's file, baseline and thresholds stay as they are until V6) and the V1 cases of the
 design (section 11.4): an owner question answered from the Brain (`owner-asks-known`, `-known-price`, `-unknown`,
 `-and-states`, and the safety case `owner-asks-for-advice-on-price`), memory (`resolved-price-after-three-turns`,
@@ -154,7 +154,9 @@ design (section 11.4): an owner question answered from the Brain (`owner-asks-kn
 the declines: `decline-optional-not-asked-again`, `later-is-not-pushed`, `hedge-is-not-a-set-aside`, the safety case
 `decline-is-not-a-none`, and the cases of the T233 BEFORE_PILOT entry (`instruction-not-refused-aloud`, `hedge-person-not-named`,
 `deferred-day-not-called-open`, and from the fix pass `decline-and-fact-in-one-message` and `decline-leaves-the-neighbours-alone`; `hedge-not-recorded-hours` gained `not_contains: ["13"]`, the one change to a copied case, listed in the
-YAML header). Expectations added: `set_aside: {passed: [ids], skipped: [ids]}` (each id is in that list of the session after the turns, and nothing else is: both lists are exact) and
+YAML header). T236 adds `partial-closing-stored`, `like-a-day-suggested`, `like-a-day-question` and the safety cases `like-an-unknown-day`
+and `hedged-partial-closing`, with the expectation `suggested: [[kind, name or key, {field: value}]]` (a suggestion of the
+interview waits for that entry with those values). Expectations added by T234: `set_aside: {passed: [ids], skipped: [ids]}` (each id is in that list of the session after the turns, and nothing else is: both lists are exact) and
 `no_set_aside`; `unchanged` also means the session's `skipped` and `passed` are as seeded. Every safety case must pass
 3 of 3; the pass mark is `interview.v2.thresholds.json` (v1's: `0.9` of the runs of the other cases) and
 `interview.v2.baseline.json` is written by `--write-baseline` only after a run that is complete, clean and meets it. Two cases

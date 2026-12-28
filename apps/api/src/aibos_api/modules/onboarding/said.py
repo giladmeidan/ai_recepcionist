@@ -1482,7 +1482,6 @@ def grounded(
     earlier: Sequence[Row] = (),
     window: Sequence[str] = (),
     waiting: Sequence[str] = (),
-    code_lines: Sequence[str] = (),
     others: Sequence[str] = (),
     hedged: Collection[str] = (),
 ) -> Refusal | None:
@@ -1493,19 +1492,17 @@ def grounded(
     allow-list, they are never a claim's rows. `window`: the owner's messages of
     the recent turns (links only: their numbers are never allowed, a hedged "נראה לי
     500" is not the Brain's price). `waiting`: values of waiting suggestions, which a
-    sentence naming its source may repeat. `code_lines`: the code's own line of a
-    confirmation. `others`: the names of the entries that exist elsewhere (the Brain's,
-    the waiting suggestions'): a claim that names one of them and no row of this turn
-    is about it is refused, as is one that names a day no row is about. `hedged`: the
-    numbers of the facts `plan` dropped as unsure in this very message: the message's
-    own numbers are on the allow-list except these ("פן נראה לי 90, אבדוק" does not
-    make 90 something the reply may say is recorded)."""
+    sentence naming its source may repeat. `others`: the names of the entries that
+    exist elsewhere (the Brain's, the waiting suggestions'): a claim that names one of
+    them and no row of this turn is about it is refused, as is one that names a day no
+    row is about. `hedged`: the numbers of the facts `plan` dropped as unsure in this
+    very message: the message's own numbers are on the allow-list except these ("פן
+    נראה לי 90, אבדוק" does not make 90 something the reply may say is recorded)."""
     linked = given_links(brain, message, *window)
     keys_of_links, stripped = links_in(text)
     if any(k not in linked for k in keys_of_links):
         return Refusal("link_not_given", "a link nobody gave")
     allowed = set(number_keys(brain)) | (set(number_keys(message)) - set(hedged))
-    allowed |= {k for line in code_lines for k in number_keys(line)}
     allowed |= {k for row in (*rows, *earlier) for k in row.keys}
     waiting_keys = {k for value in waiting for k in number_keys(value)}
     by_class: dict[str, list[Row]] = {}

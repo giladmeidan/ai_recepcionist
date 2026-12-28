@@ -511,13 +511,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   was read (v1 too, v2 refuses more often); at 375 px the three-line placeholder makes the composer about 100 px tall. At 375 after a fresh load the page sits at its
   top, so a turn sent from there leaves the reply and the end card below the fold (T237 verifier, UX2).
 
-- **T233** `ai` · *T236 (partial hours)*
-
-  `said.grounded(code_lines=...)` has no caller and V3 did not wire it (T235 R2: the line is code's and appended after
-  judging; the `confirmed` row grounds the approved numbers; wiring the line would let a lead-in repeat a value not yet
-  approved): delete it or give it a use. Check 12 of the conversation set (a Thursday closing time) waits for
-  `suggest.stated_fields` to take an hours fact with only `closes_at` (design §7.1 row 12).
-
 - **T234** `ai` · *when the owner decides the Hebrew (O4), or the next change to extraction or the setup template's data*
 
   The guard does not check a "waiting" claim: "כתובת האתר תמתין לבדיקה שלכם" passed with nothing stored (verifier).

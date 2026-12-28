@@ -21,7 +21,7 @@ Do the rehearsal first, the live run after. The rehearsal costs nothing but cent
 setup at Meta and Google the first time (it is in the guides below, not repeated here).
 
 **The setup agent is v1** (the owner's answer to Q4 of the brief, 2026-12-17). Do not set `SETUP_AGENT_V2`. v2 is built behind that
-switch and is not part of this demo (T236's partial hours are still open).
+switch and is not part of this demo.
 
 **Status of this guide.** An agent ran steps 1 to 7 in rehearsal mode on 2026-12-19 and corrected the lines that were wrong
 (screenshots and counts in `tasks/evidence/T313/rehearsal/`). Every line marked "Live" is not yet proven: that run is yours. The model's own words differ from run to run, so "for example" and "about" mean that.

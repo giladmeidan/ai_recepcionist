@@ -25,7 +25,6 @@ def check(
     message: str = "",
     window: tuple[str, ...] = (),
     waiting: tuple[str, ...] = (),
-    code_lines: tuple[str, ...] = (),
 ) -> Refusal | None:
     return grounded(
         text,
@@ -34,7 +33,6 @@ def check(
         message=message,
         window=window,
         waiting=waiting,
-        code_lines=code_lines,
     )
 
 
@@ -544,17 +542,6 @@ def test_the_drafts_of_section_14_pass_with_their_rows(
     reply: str, rows: list[Row], brain: str
 ) -> None:
     assert check(reply, rows, brain=brain, waiting=("130",)) is None
-
-
-def test_the_draft_with_a_lead_in_and_the_code_line_passes() -> None:
-    lead_in = "אם הבנתי נכון:"
-    line = "תספורת גברים: מחיר 70 ₪ (מחושב ממה שאמרתם). לאשר?"
-    assert check(f"{lead_in}\n{line}", code_lines=(line,)) is None
-    assert check(f"{lead_in}\n{line}") is not None  # 70 is nobody's without the line
-    site = (
-        "נרשמו שעות הפתיחה. מצאתי באתר מחיר שחסר אצלכם:\nפן: מחיר 80 ₪ (מהאתר). לאשר?"
-    )
-    assert check(site, [hours("09:00", "19:00")], code_lines=("פן: מחיר 80 ₪",)) is None
 
 
 # --- links -------------------------------------------------------------------------
