@@ -33,7 +33,7 @@ from typing import Any
 
 # evals.yml uses these three as written here (test_ci_workflow.py): the count finds the
 # paid step by its name and reads the budget from the run's name.
-PAID_JOB = "evals"
+GUARD_JOB = "guard"  # the one job that cannot spend
 PAID_STEP = "Real-model evals (the paid step)"
 RUN_NAME = "evals {set} agent {agent} budget {budget} USD"
 
@@ -131,8 +131,9 @@ def paid_start(job: Any) -> str | None:
             if step["conclusion"] == "skipped":
                 return None
             return str(step.get("started_at") or job["started_at"])
-    # It ended on a runner and lists no paid step: the step may have run.
-    if job["status"] == "completed" and job["runner_id"]:
+    # Any job but the guard that ended on a runner and lists no paid step: it may have
+    # run it. Not by name: a matrix, say, would rename the job and book nothing.
+    if job["name"] != GUARD_JOB and job["status"] == "completed" and job["runner_id"]:
         return str(job["started_at"])
     return None
 
@@ -158,8 +159,6 @@ def booked(gh: Gh, repository: str, now: datetime) -> list[Booking]:
     for run in runs:
         jobs = f"repos/{repository}/actions/runs/{run['id']}/jobs?filter=all"
         for job in listed(gh, jobs, "jobs"):
-            if job["name"] != PAID_JOB:
-                continue
             start = paid_start(job)
             if start is None:
                 continue

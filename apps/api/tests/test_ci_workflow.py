@@ -32,7 +32,16 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 IMAGES_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci-images.yml"
 EVALS_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "evals.yml"
-EVERY_WORKFLOW = [WORKFLOW, IMAGES_WORKFLOW, EVALS_WORKFLOW]
+WORKFLOWS = REPO_ROOT / ".github" / "workflows"
+# Every workflow file and its exact triggers. `pull_request_target`, `workflow_run` and
+# `schedule` run with the ref of main, so the environment of the key would let them in.
+TRIGGERS = {
+    "ci.yml": {"pull_request", "workflow_dispatch"},
+    "ci-images.yml": {"push", "workflow_dispatch", "schedule"},
+    "evals.yml": {"workflow_dispatch"},
+}
+# What every check below runs over: a file cannot be listed there and missed here.
+EVERY_WORKFLOW = [WORKFLOWS / name for name in TRIGGERS]
 _spec = importlib.util.spec_from_file_location(
     "evals_guard", REPO_ROOT / "scripts" / "evals_guard.py"
 )
@@ -765,14 +774,6 @@ def test_make_verify_runs_every_stage_in_full_whatever_the_group_variable_says(
 # Which workflow may be started how, and which may hold a secret (T339)
 # --------------------------------------------------------------------------------------
 
-WORKFLOWS = REPO_ROOT / ".github" / "workflows"
-# Every workflow file and its exact triggers. `pull_request_target`, `workflow_run` and
-# `schedule` run with the ref of main, so the environment of the key would let them in.
-TRIGGERS = {
-    "ci.yml": {"pull_request", "workflow_dispatch"},
-    "ci-images.yml": {"push", "workflow_dispatch", "schedule"},
-    "evals.yml": {"workflow_dispatch"},
-}
 KEY = "${{ secrets.ANTHROPIC_API_KEY }}"
 KEY_AT = ("evals.yml", f"jobs.evals.steps.{guard.PAID_STEP}.env.ANTHROPIC_API_KEY", KEY)
 
@@ -858,10 +859,9 @@ def changed_copy(tmp_path: Path, name: str, after: str, added: str) -> Path:
 def test_a_key_or_an_environment_anywhere_else_is_seen(
     tmp_path: Path, name: str, after: str, added: str
 ) -> None:
+    copy = changed_copy(tmp_path, name, after, added)
     with pytest.raises(AssertionError):
-        assert_only_the_paid_step_has_the_key(
-            changed_copy(tmp_path, name, after, added)
-        )
+        assert_only_the_paid_step_has_the_key(copy)
 
 
 def test_a_new_trigger_or_a_new_workflow_file_is_seen(tmp_path: Path) -> None:
@@ -920,19 +920,28 @@ def evals_steps() -> dict[str, Any]:
 
 def test_the_guard_runs_first_and_then_the_one_job_with_the_environment() -> None:
     wf = workflow(EVALS_WORKFLOW)
-    assert list(wf["jobs"]) == ["guard", guard.PAID_JOB]
-    assert evals_job().get("name", guard.PAID_JOB) == guard.PAID_JOB
+    assert list(wf["jobs"]) == [guard.GUARD_JOB, "evals"]
     assert wf["cache-mode"] == "read"
     assert wf["concurrency"] == {"group": "evals", "cancel-in-progress": False}
     assert wf["env"] == {"DO_NOT_TRACK": "1"}
     first = evals_job("guard")
+    # Exact keys: a `strategy`, `container`, `env` or `services` added later must be
+    # read here first. A matrix, say, renames the jobs and multiplies what a run spends.
+    assert set(first) == {"runs-on", "timeout-minutes", "permissions", "steps"}
     assert first["timeout-minutes"] == 5
-    assert "environment" not in first and "if" not in first
     checkout, check = first["steps"]
     assert "if" not in checkout and "if" not in check
     assert check["run"] == CHECK_RUN and check["env"] == CHECK_ENV
     job = evals_job()
-    assert job["needs"] == "guard" and "if" not in job
+    assert set(job) == {
+        "needs",
+        "runs-on",
+        "environment",
+        "timeout-minutes",
+        "permissions",
+        "steps",
+    }
+    assert job["needs"] == "guard"
     assert job["timeout-minutes"] == 120
 
 
@@ -948,6 +957,8 @@ def test_evals_checks_out_the_ref_it_was_started_on_and_nothing_else() -> None:
         checkout = job["steps"][0]
         assert checkout["uses"].startswith("actions/checkout@")
         assert checkout["with"] == {"persist-credentials": False}  # no ref, no repo
+    # as in ci.yml, where one hung for 22 minutes; here the job may take 120
+    assert evals_job()["steps"][0]["timeout-minutes"] == 5
 
 
 def test_the_stack_steps_of_evals_are_those_of_ci() -> None:
@@ -1029,8 +1040,14 @@ def test_the_inputs_offer_the_known_sets_haiku_only_and_1_00_at_most() -> None:
         assert flag not in text, flag
 
 
+# The problem matchers the pinned setup-node and setup-uv register (their
+# `.github/*.json` at those commits), which `stop-commands` does not stop. Read them
+# again on a new pin.
+MATCHERS = ("tsc", "eslint-stylish", "eslint-compact", "python")
+
 FAKE_MAKE = """#!/bin/sh
 printf '%s\\n' "$@" > "$FAKE_ARGS"
+printf '%s' "$EVAL_BUDGET_USD" > "$FAKE_BUDGET"
 echo "::error::x"
 echo "::error::y" >&2
 exit "$FAKE_RC"
@@ -1048,6 +1065,7 @@ def test_what_make_eval_prints_cannot_command_the_runner(
     env = {
         "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
         "FAKE_ARGS": str(tmp_path / "args"),
+        "FAKE_BUDGET": str(tmp_path / "budget"),
         "FAKE_RC": str(code),
         "EVAL_SET": "whatsapp",
         "EVAL_AGENT": "v1",
@@ -1066,6 +1084,8 @@ def test_what_make_eval_prints_cannot_command_the_runner(
         )
         assert done.returncode == code, done.stderr
         lines = done.stdout.splitlines()
+        assert lines[:4] == [f"::remove-matcher owner={name}::" for name in MATCHERS]
+        lines = lines[4:]
         stop = re.fullmatch(r"::stop-commands::([0-9a-f]{32})", lines[0])
         assert stop, lines
         assert lines[-1] == f"::{stop[1]}::"
@@ -1078,3 +1098,4 @@ def test_what_make_eval_prints_cannot_command_the_runner(
         "eval",
         f"EVAL_ARGS={args}",
     ]
+    assert (tmp_path / "budget").read_text() == env["EVAL_BUDGET_USD"]

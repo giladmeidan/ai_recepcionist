@@ -194,6 +194,11 @@ exact triggers and that nothing else names an environment or the `secrets` conte
   steps (run 46137161058, first attempt).
 - **Public log and model output:** `::stop-commands::<random token>` stops the runner reading workflow commands until
   `::<token>::` ([workflow commands](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#stopping-and-starting-workflow-commands)).
+  It does not stop **problem matchers**: a stopped line still reaches them (`actions/runner`, `OutputManager.cs` and
+  `ActionCommandManager.cs`). At the pinned commits setup-node registers `tsc`, `eslint-stylish` and `eslint-compact` and setup-uv
+  `python`, so the paid step removes the four (`::remove-matcher owner=<name>::`). Read the names again on a new pin.
+- **When a secret is read:** environment secrets "when a job referencing the environment starts", repository secrets when the run is
+  queued ([secrets](https://docs.github.com/en/actions/reference/security/secrets)). So a re-run of an old run gets today's key.
 
 ## Recommended approach for this project
 - A matrix job `gate` (ten legs since T238, `fail-fast: false`) plus a job `verify` that needs it. Each leg
@@ -214,7 +219,7 @@ exact triggers and that nothing else names an environment or the `secrets` conte
   doctor, which needs it).
 - Every `uses:` pinned by full SHA with a `# vX.Y.Z` comment; no third-party action that is not
   needed (pnpm and gitleaks are installed without one).
-- `permissions: contents: read` at the top; no secrets (the one exception is `evals.yml`, below); no artifacts; no `github.event.*` inside
+- `permissions: contents: read` at the top; no secrets (the one exception is `evals.yml`, above); no artifacts; no `github.event.*` inside
   `run:` (titles, bodies and branch names are attacker-controllable data).
 - One cache only: the Docker images of the local stack (T241, below). No pnpm, uv or Playwright cache.
 

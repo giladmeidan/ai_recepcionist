@@ -5,6 +5,7 @@ the clock is fixed; nothing goes to the network.
 """
 
 import importlib.util
+import inspect
 import json
 import os
 import subprocess
@@ -287,7 +288,11 @@ def test_a_paid_step_counts_unless_it_never_started(
         (job(conclusion="skipped", runner_id=None), "0"),
         # this run's own job before its paid step is listed
         (job(status="in_progress", conclusion=None), "0"),
-        (job(paid_step(), name="guard"), "0"),
+        # the guard spends nothing; any other job may be the paid one under a new name
+        (job(name="guard"), "0"),
+        (job(name="evals (whatsapp)", conclusion="failure"), "0.50"),
+        (job(paid_step(), name="evals (whatsapp)"), "0.50"),
+        (job(paid_step(), name="guard"), "0.50"),
     ],
 )
 def test_a_job_without_the_paid_step_counts_only_when_it_ended_on_a_runner(
@@ -309,7 +314,12 @@ def test_a_re_run_of_a_20_day_old_run_counts_by_its_own_start() -> None:
 
 @pytest.mark.parametrize(
     ("started", "counted"),
-    [(ago(days=8), "0"), (ago(days=6, hours=23), "0.25")],
+    [
+        (ago(days=8), "0"),
+        (ago(days=7, seconds=1), "0"),
+        (ago(days=7), "0.25"),
+        (ago(days=6, hours=23), "0.25"),
+    ],
 )
 def test_only_what_started_in_the_last_seven_days_counts(
     started: str, counted: str
@@ -500,6 +510,33 @@ def test_the_notice_says_how_the_paid_step_ended(
     folder = results(tmp_path / "r", {"cost_usd": "0.01"})
     assert guard.main(["report"], env=env(EVAL_OUTCOME=outcome), folder=folder) == 0
     assert capsys.readouterr().out.split("::")[2].startswith(f"{word}: ")
+
+
+@pytest.fixture
+def run_evals() -> Any:
+    """`run_evals`, imported by name from `scripts/` (the eval scripts import one
+    another that way)."""
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    try:
+        yield importlib.import_module("run_evals")
+    finally:
+        sys.path.remove(str(REPO_ROOT / "scripts"))
+
+
+def test_the_report_reads_what_make_eval_writes(
+    run_evals: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    default = inspect.signature(guard.main).parameters["folder"].default
+    assert default == run_evals.RESULTS_DIR
+    spent_so_far = run_evals.Report(
+        model=run_evals.MODEL,
+        cap=Decimal("0.25"),
+        real=Decimal("0.0123"),
+        assumed=Decimal("0.001"),
+    )
+    run_evals.write_results(spent_so_far, tmp_path)
+    code, out = report(capsys, tmp_path)
+    assert code == 0 and out.endswith("cost 0.0133 USD\n"), out
 
 
 def test_a_missing_results_folder_is_an_unknown_cost(

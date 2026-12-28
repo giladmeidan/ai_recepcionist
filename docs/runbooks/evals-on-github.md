@@ -27,9 +27,9 @@ One notice, "Real-model evals", on the run's page: passed, failed or cancelled, 
 R='repos/{owner}/{repo}'
 gh api "$R/actions/workflows/evals.yml/runs?per_page=3" --jq '.workflow_runs[]|[.id,.status,.conclusion,.display_title]|@tsv'
 gh api "$R/actions/runs/<run>/jobs" --jq '.jobs[]|[.id,.name,.conclusion]|@tsv'
-gh api "$R/check-runs/<job>/annotations" --jq '.[].message'
+gh api "$R/check-runs/<job>/annotations" --jq '.[]|select(.title=="Real-model evals").message'
 ```
-Book the cost in the task's `spend`; "cost unknown" means book the whole budget, and so does a failed run whose cost looks too low (a set that broke off leaves no file).
+Book the cost in the task's `spend`; "cost unknown" means book the whole budget, and so does a failed run whose cost looks too low (a set that broke off may count too little in its file).
 The findings are in the log of the paid step, which is public. Whole transcripts are not kept.
 
 ## The money rule
@@ -38,17 +38,21 @@ At most 1.00 USD a run, and 5.00 USD of budgets in seven days. It books budgets,
 - "Re-run" counts again. A run the eval command itself refuses (no key, say) still books its budget: the paid step had started.
 - One run at a time: a third start while one waits cancels the waiting one.
 - The count reads the runs that are on GitHub: a deleted run is gone from it. The last limit on money is the one in the Console.
+- A re-run uses the old commit, and so its old guard, for 30 days. After a fix to the guard, delete the earlier runs once their cost is booked
+  (that also takes them out of the count). A new key does not stop a re-run: it reads the secret as it is then.
+- A stranger's pull request can add runs that look booked, and so block evals for a week (it cannot spend): delete such runs.
 
 ## Check the lock
 The environment's rule is what keeps a branch from the key, not the workflow file. Agents use the owner's GitHub login and could change it, so look before pasting a key:
 ```bash
 R='repos/{owner}/{repo}'
-gh api "$R/environments/evals" --jq '[.can_admins_bypass, .deployment_branch_policy]'   # false; custom_branch_policies true
-gh api "$R/environments/evals/deployment-branch-policies" --jq '.branch_policies[]|[.name,.type]|@tsv'   # one line: main, branch
-gh api "$R/environments/evals/secrets" --jq '[.secrets[].name]'   # ANTHROPIC_API_KEY once it is pasted
-gh api "$R/actions/secrets" --jq .total_count   # 0: nothing at repository level
-gh api "$R/branches/main/protection" --jq .enforce_admins.enabled   # true
+gh api "$R/environments/evals" --jq '[.can_admins_bypass, .deployment_branch_policy]'
+gh api "$R/environments/evals/deployment-branch-policies" --jq '.branch_policies[]|[.name,.type]|@tsv'
+gh api "$R/environments/evals/secrets" --jq '[.secrets[].name]'
+gh api "$R/actions/secrets" --jq .total_count
+gh api "$R/branches/main/protection" --jq .enforce_admins.enabled
 ```
+In that order: `false` and `custom_branch_policies` true; one policy, `main`, `branch`; `ANTHROPIC_API_KEY` once it is pasted; `0` (nothing at repository level); `true`.
 Never push a tag named `main`: git would take it before the branch.
 
 ## Cancel, replace or remove the key

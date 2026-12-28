@@ -102,6 +102,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+        timeout-minutes: 5 # as in ci.yml
 
       # From here to `make up`, and Diagnostics: the steps of a stack leg in ci.yml, which says why.
       - name: Reserve the stack's ports
@@ -179,6 +180,8 @@ jobs:
         run: python3 scripts/evals_guard.py check
 
       # The one step with the key, and the one that costs money. Its name is how the count finds it.
+      # setup-node and setup-uv register problem matchers, which turn a line shaped like a compiler
+      # error into an annotation and which `stop-commands` does not stop: they are removed first.
       # What the model wrote is printed between `stop-commands` and the random token, on one stream,
       # so that no line of it commands the runner; the trap ends that also when `make eval` fails,
       # and its exit code stays the step's.
@@ -191,6 +194,7 @@ jobs:
           EVAL_BUDGET_USD: ${{ inputs.budget }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
+          for owner in tsc eslint-stylish eslint-compact python; do echo "::remove-matcher owner=$owner::"; done
           token=$(openssl rand -hex 16)
           trap 'echo "::$token::"' EXIT
           echo "::stop-commands::$token"
