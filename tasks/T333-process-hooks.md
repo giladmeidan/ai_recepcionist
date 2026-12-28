@@ -65,6 +65,30 @@ than a miss.
 
 ## Build log (written by `builder`)
 
+Built: `scripts/hooks` (`bash_guard`, `stop_guard`, `session_start`, `hooklib`, `modes.json` all `warn`, `report`, `replay`), `.claude/settings.json`, the testing.md bullet.
+
+Decisions and deviations:
+- Settings commands end in `|| true`: python3 exits 2 for a missing script and exit 2 on PreToolUse blocks the call, so an older checkout would lose Bash.
+- Not `destructive`: a stop or force push inside a temporary folder (`cd`, `-C`, `--workdir`, session cwd), and `supabase_<svc>_<other project>` containers. The replay's only false alarms.
+- `sh|bash|zsh -c '...'` is read as commands (32 of the past sleep waits use it).
+- Size: about 560 lines of hook code plus 110 for report and replay, against "about 300" asked; the shell tokeniser is about 170 of it (formatting included).
+
+Replay (1,020 transcripts, 53,333 Bash calls), counts only:
+- `destructive`: 45 calls (42 distinct), 0 false alarms: 4 force pushes of task branches, 41 stops of the shared stack. Without the folder rule: 90, of them 43 throwaway probe
+  stacks, and 2 real misses (a scratch clone of the repo, which shares the project id).
+- `sleep`: 1,292. Random 25: all polls. About 16 are `for` loops that pause between pieces of work (false alarms; a hit by the brief's rule). About 213 ran 0 s: Claude Code
+  itself had refused them. Before `enforce`, consider counting a `for` loop only when it can leave early.
+
+Misses left on purpose: heredoc fed to `bash`, `sh scripts/stack.sh down`, container names held in variables.
+
+Evidence:
+- `uv run pytest apps/api/tests/test_process_hooks.py apps/api/tests/test_docs_only.py`: 119 passed (hooks run under `/usr/bin/python3` 3.9.6).
+- `make test`: 6885 passed, 1 skipped; web 4963, ui 279, api-contracts 5 passed. `make lint`, `make typecheck` (412 files), `make imports` (26 kept): pass.
+- `bash_guard`, median of 20 runs: 33 ms with `python3` (3.14), 101 ms with `/usr/bin/python3` (first run 200 ms).
+- Not run: `make integration`, `tenant-isolation`, `e2e`, `contracts` (nothing they cover changed). Not tried: the hooks inside a live Claude Code session.
+
+Open: `flow.py` is T332's; until it lands `stop` and `session_start` only log an `error` line per run.
+
 ## Review (one round)
 
 ## Outcome (written by the orchestrator)
