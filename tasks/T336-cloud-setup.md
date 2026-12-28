@@ -5,13 +5,13 @@ group: process
 track: fast
 tags: owner
 depends: T335
-touches: scripts/cloud-setup.sh, docs/runbooks/cloud-sessions.md, apps/api/tests
-status: blocked
+touches: scripts/cloud-setup.sh, docs/runbooks, apps/api/tests/test_cloud_setup.py, Makefile, tests/e2e
+status: review
 lane: process-v3
 branch: task/T336-cloud-setup
-pr:
+pr: 186
 done:
-waits: the owner starts the cloud session (the app cannot start one over Remote Control)
+waits:
 spend:
 ---
 # T336: The project on a cloud machine
