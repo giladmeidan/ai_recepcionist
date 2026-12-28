@@ -109,6 +109,7 @@ from aibos_api.modules.llm import (
 from aibos_api.modules.onboarding import messages
 from aibos_api.modules.onboarding.events import InterviewRecorded
 from aibos_api.modules.onboarding.inferred import (
+    Blocked,
     suggest_day_copies,
     suggest_inferred,
 )
@@ -314,8 +315,8 @@ class _Done:
     # only: a v1 plan has none). Never a Brain row.
     set_aside: list[SetAside] = field(default_factory=list)
     refused: int = 0
-    # Waiting suggestions to offer before older ones this turn (T236 Q2, v2 only).
-    offer_first: frozenset[uuid.UUID] = frozenset()
+    # Day copies a waiting value stood in the way of (T236 A4, v2 only).
+    blocked: tuple[Blocked, ...] = ()
     # The Brain rows those changes wrote (a week is one change of several rows): what
     # the finished turn lists as `changes`.
     rows: int = 0
@@ -422,7 +423,7 @@ async def _write(scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done) 
             )
             found.suggestion_ids += copied.added
             found.refused += copied.refused
-            found.offer_first = copied.offer_first
+            found.blocked = copied.blocked
         if said.set_aside:
             found.set_aside = await _set_aside(session, turn, said.set_aside, found)
         found.rows = len(
@@ -432,7 +433,7 @@ async def _write(scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done) 
     done.set_aside = found.set_aside
     done.change_ids, done.none_ids = found.change_ids, found.none_ids
     done.suggestion_ids, done.refused = found.suggestion_ids, found.refused
-    done.offer_first = found.offer_first
+    done.blocked = found.blocked
 
 
 async def _set_aside(
@@ -510,7 +511,6 @@ def touched(said: Plan) -> frozenset[str]:
     gave as a fact to suggest, whatever became of it."""
     kinds = {f.kind for change in said.changes for f in change}
     kinds |= {n.target.kind for n in said.nones} | {f.kind for f in said.inferred}
-    kinds |= {c.kind for c in said.day_copies}
     return frozenset(GROUP_OF[k] for k in kinds)
 
 

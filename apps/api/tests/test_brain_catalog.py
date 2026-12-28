@@ -576,6 +576,12 @@ def test_a_template_with_no_confirm_data_is_not_whole_for_v2() -> None:
         (lambda d: d["confirm"].update({"lead_in": "יש {}:"}), "no number"),
         (lambda d: d["confirm"].update({"lead_in": "**יש**:"}), "no markup"),
         (lambda d: d["confirm"].pop("lead_in"), "Field required"),
+        # the sentence that says a copy was not made (T236 A4): code's, with both days
+        (lambda d: d["confirm"].update({"not_copied": "{day}?{like}"}), "asks nothing"),
+        (lambda d: d["confirm"].update({"not_copied": "רק {day}"}), "both days"),
+        (lambda d: d["confirm"].update({"not_copied": "רק {like}"}), "both days"),
+        (lambda d: d["confirm"].update({"not_copied": "{day}{like}{x}"}), "both days"),
+        (lambda d: d["confirm"].pop("not_copied"), "Field required"),
         (lambda d: d["confirm"]["weekdays"].pop(), "at least 7"),
         (
             lambda d: d["confirm"]["fields"]["phone"].update({"silent": True}),

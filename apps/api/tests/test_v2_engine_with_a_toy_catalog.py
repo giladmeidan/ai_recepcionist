@@ -100,6 +100,7 @@ def toy() -> Catalog:
                 "approved": "Approved: {}.",
                 "not_applied": "Not approved: something changed.",
                 "offer_declined": "Fine, not approved.",
+                "not_copied": "{day} is not recorded: {like} comes first.",
             },
             "requirements": [
                 need("location.city", "office", "the town of the management office"),

@@ -48,6 +48,11 @@ DB_PREFIX = "t236l_"
 WORDS = cast(ConfirmWords, salon_catalog().confirm)
 ASK = "שישי בדיוק כמו חמישי"
 FRIDAY_LINE = "שישי: סגירה עכשיו 13:00, אחרי האישור 19:00 (מחושב ממה שאמרתם). לאשר?"
+# code's sentence when a value waits for the copied day (A4; DRAFT Hebrew)
+NOT_COPIED = (
+    "עוד לא רשמתי את השעות של יום שישי, כי יש ערך אחר ליום חמישי שמחכה לאישור. "
+    "קודם נסגור אותו, ואחר כך כתבו לי שוב על יום שישי."
+)
 
 
 @pytest.fixture(autouse=True)
@@ -228,9 +233,9 @@ async def test_a_day_like_the_one_this_message_changed_copies_the_new_hours(
             id="like-itself",
         ),
         pytest.param(
-            "שבת כמו חמישי",
-            like("שבת כמו חמישי", "saturday"),
-            id="no-row-for-the-day-to-change",
+            "שישי לא כמו חמישי",
+            like("שישי לא כמו חמישי"),
+            id="said-not-to-be-like-it",
         ),
         pytest.param(
             "שישי כמו שבת",
@@ -265,6 +270,125 @@ async def test_an_unsure_reference_writes_nothing(
     turn = await rig.turn(message, named(item), says("בסדר."))
     nothing_written(rig, turn)
     assert turn.refused == 0 and rig.proposals() == []
+
+
+# --- A1: the day to change needs no row ----------------------------------------------
+
+
+async def test_a_day_with_no_row_yet_is_suggested(rig: V2Rig) -> None:
+    week(rig)
+    message = "שבת כמו חמישי"
+    turn = await rig.turn(message, named(like(message, "saturday")), says("בסדר."))
+    assert (turn.suggestions, turn.refused) == (1, 0)
+    (waiting,) = suggestions(rig)
+    assert waiting["fields"] == {"weekday": SATURDAY} | times("09:00", "19:00")
+
+
+async def test_a_first_week_said_with_a_day_like_another_suggests_that_day(
+    rig: V2Rig,
+) -> None:
+    said = "ראשון עד חמישי 9 עד 19"
+    facts = [
+        hours_fact(said, weekday, opens_at="9", closes_at="19")
+        for weekday in ("sunday", "monday", "tuesday", "wednesday", "thursday")
+    ]
+    message = f"{said}, ושישי כמו חמישי"
+    turn = await rig.turn(
+        message, named(like("ושישי כמו חמישי"), facts=facts), says("בסדר.")
+    )
+    assert (len(turn.changes), turn.suggestions, turn.refused) == (5, 1, 0)
+    (waiting,) = suggestions(rig)
+    assert waiting["fields"] == {"weekday": FRIDAY} | times("09:00", "19:00")
+
+
+# --- A2: nothing of the copied day left unrecorded ------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("message", "said"),
+    [
+        pytest.param(
+            "בחמישי סוגרים ב-5, ושישי כמו חמישי",
+            hours_fact("בחמישי סוגרים ב-5", "thursday", closes_at="17"),
+            id="inferred",
+        ),
+        pytest.param(
+            "חמישי עוד משתנה. שישי כמו חמישי",
+            hours_fact("חמישי עוד משתנה", "thursday", opens_at="9", closes_at="19")
+            | {"hedged": True},
+            id="doubted-and-equal-to-what-is-held",
+        ),
+    ],
+)
+async def test_no_copy_when_something_said_of_the_copied_day_was_not_recorded(
+    rig: V2Rig, message: str, said: dict[str, Any]
+) -> None:
+    week(rig)
+    turn = await rig.turn(
+        message, named(like("שישי כמו חמישי"), facts=[said]), says("בסדר.")
+    )
+    assert (turn.changes, turn.suggestions, turn.reply) == ([], 0, "בסדר.")
+    assert rig.proposals() == []
+
+
+# --- A7: a copy writes no row, so nothing may say it was done -------------------------
+
+
+@pytest.mark.parametrize(
+    ("message", "item", "made"),
+    [
+        pytest.param(f"ו{ASK}", like("שישי כמו אתמול"), 0, id="refused"),
+        pytest.param(ASK, like(ASK), 1, id="waiting"),
+    ],
+)
+async def test_a_reply_that_says_it_copied_the_hours_is_refused(
+    rig: V2Rig, message: str, item: dict[str, Any], made: int
+) -> None:
+    week(rig)
+    turn = await rig.turn(message, named(item), says("העתקתי את השעות של חמישי לשישי."))
+    assert turn.suggestions == made
+    assert (turn.reply, turn.fallback) == (None, "ungrounded")
+
+
+# --- A5: a day this message recorded is settled ---------------------------------------
+
+SAID_AND_LIKE = "חמישי 9 עד 17, ושישי כמו חמישי"
+
+
+async def test_a_waiting_value_that_differs_only_in_what_was_just_said_blocks_nothing(
+    rig: V2Rig,
+) -> None:
+    week(rig)
+    await wait_for(rig, thursday_until("20:00"))
+    said = hours_fact("חמישי 9 עד 17", "thursday", opens_at="9", closes_at="17")
+    turn = await rig.turn(
+        SAID_AND_LIKE,
+        named(like("ושישי כמו חמישי"), facts=[said]),
+        says("בסדר."),
+    )
+    assert (len(turn.changes), turn.suggestions, turn.refused) == (1, 1, 0)
+    assert turn.reply == "בסדר."
+    assert suggestions(rig)[-1]["fields"] == {"weekday": FRIDAY} | times(
+        "09:00", "17:00"
+    )
+
+
+async def test_a_waiting_value_that_differs_in_something_not_said_still_blocks(
+    rig: V2Rig,
+) -> None:
+    week(rig)
+    await wait_for(
+        rig,
+        thursday_until("20:00", break_starts_at="13:00", break_ends_at="14:00"),
+    )
+    said = hours_fact("חמישי 9 עד 17", "thursday", opens_at="9", closes_at="17")
+    turn = await rig.turn(
+        SAID_AND_LIKE,
+        named(like("ושישי כמו חמישי"), facts=[said]),
+        says("בסדר."),
+    )
+    assert (len(turn.changes), turn.suggestions, turn.refused) == (1, 0, 1)
+    assert turn.reply == f"{NOT_COPIED}\nבסדר."
 
 
 async def test_a_day_that_is_already_the_same_adds_nothing(rig: V2Rig) -> None:
@@ -344,19 +468,68 @@ async def test_a_closed_or_split_day_waits_and_is_never_offered_in_chat(
     assert target_of(rig) == ""
 
 
-# --- Q2: the copied day has another value waiting ----------------------------------
+# --- what is copied, and from which value ---------------------------------------------
 
 
-async def test_the_copied_days_waiting_value_is_offered_first_and_a_yes_is_its_own(
+async def test_the_copied_days_note_stays_its_own(rig: V2Rig) -> None:
+    seed(rig, THURSDAY, note="עד מאוחר")
+    seed(rig, FRIDAY, "09:00", "13:00")
+    turn = await rig.turn(ASK, named(like(ASK)), says("בסדר."))
+    assert turn.suggestions == 1
+    (waiting,) = suggestions(rig)
+    assert waiting["fields"] == {"weekday": FRIDAY} | times("09:00", "19:00")
+
+
+async def test_only_another_value_of_the_copied_day_stands_in_the_way(
+    rig: V2Rig,
+) -> None:
+    seed(rig, FRIDAY, "09:00", "13:00")
+    saturday = website(EntryKind.HOURS, weekday=SATURDAY, **times("10:00", "12:00"))
+    # a Thursday value that waits and is, by now, what the Brain holds
+    await wait_for(rig, saturday, thursday_until("19:00"))
+    seed(rig, THURSDAY)
+    assert len(suggestions(rig)) == 2
+    turn = await rig.turn(ASK, named(like(ASK)), says("בסדר."))
+    assert (turn.suggestions, turn.refused) == (1, 0)
+    assert suggestions(rig)[-1]["fields"]["weekday"] == FRIDAY
+
+
+async def test_two_days_named_for_one_day_copy_neither(rig: V2Rig) -> None:
+    week(rig)
+    seed(rig, SATURDAY, "10:00", "14:00")
+    message = "שישי כמו חמישי, שישי כמו שבת"
+    turn = await rig.turn(
+        message,
+        named(like("שישי כמו חמישי"), like("שישי כמו שבת", "friday", "saturday")),
+        says("בסדר."),
+    )
+    nothing_written(rig, turn)
+    assert turn.refused == 1 and rig.proposals() == []
+
+
+# --- A4: a value waits for the copied day: code closes it -----------------------------
+
+
+def offered_line(turn: InterviewTurn) -> str:
+    """The line of a reply that is code's sentence and line, and nothing else."""
+    assert turn.reply is not None
+    sentence, line = turn.reply.split("\n")
+    assert sentence == NOT_COPIED
+    assert (turn.asked, turn.fallback) == (None, None)
+    return line
+
+
+async def test_a_waiting_value_of_the_copied_day_is_closed_by_code_alone(
     rig: V2Rig,
 ) -> None:
     week(rig)
     await wait_for(rig, PRICE_WAITING, thursday_until("20:00"))
-    turn = await rig.turn(ASK, named(like(ASK)), offering())
+    turn = await rig.turn(ASK, named(like(ASK)))
     nothing_written(rig, turn)
     assert turn.refused == 1
-    assert target_of(rig).startswith("חמישי: ")
-    assert turn.reply is not None and turn.reply.endswith(target_of(rig))
+    assert reply_requests(rig) == []  # no model wrote a word of it
+    line = offered_line(turn)
+    assert line.startswith("חמישי: ") and line.endswith(WORDS.ask)
 
     yes = await rig.turn("כן", says("בסדר."), after_turn=turn.turn)
     assert yes.reply is not None
@@ -381,15 +554,41 @@ async def test_without_a_reference_the_oldest_suggestion_is_still_offered_first(
     assert target_of(rig).startswith("פן: ")
 
 
-async def test_a_cooled_waiting_value_is_not_offered_again_for_a_reference(
+async def test_a_cooled_waiting_value_leaves_the_sentence_and_the_reply(
     rig: V2Rig,
 ) -> None:
     week(rig)
     await wait_for(rig, PRICE_WAITING, thursday_until("20:00"))
-    first = await rig.turn(ASK, named(like(ASK)), offering())
-    assert first.reply is not None and "חמישי: " in first.reply
-    await rig.turn(ASK, named(like(ASK)), says("בסדר."))
-    assert target_of(rig).startswith("פן: ")
+    first = await rig.turn(ASK, named(like(ASK)))
+    assert offered_line(first).startswith("חמישי: ")
+    again = await rig.turn(ASK, named(like(ASK)), says("בסדר."))
+    assert again.reply == f"{NOT_COPIED}\nבסדר."
+    assert target_of(rig) == ""  # no other offer either
+
+
+async def test_several_copies_refused_for_one_reason_get_one_sentence(
+    rig: V2Rig,
+) -> None:
+    week(rig)
+    await wait_for(rig, thursday_until("20:00"))
+    message = "שבת ושישי כמו חמישי"
+    turn = await rig.turn(
+        message,
+        named(like(message, "saturday"), like("ושישי כמו חמישי")),
+    )
+    assert turn.refused == 2 and turn.reply is not None
+    sentence, line = turn.reply.split("\n")
+    assert sentence == NOT_COPIED.replace("שישי", "שבת")
+    assert line.startswith("חמישי: ")
+
+
+async def test_a_reply_refused_after_the_sentence_leaves_the_sentence(
+    rig: V2Rig,
+) -> None:
+    week(rig)
+    await wait_for(rig, thursday_until("20:00"), thursday_until("21:00", site="o.il"))
+    turn = await rig.turn(ASK, named(like(ASK)), says("רשמתי את השעות."))
+    assert (turn.reply, turn.fallback, turn.asked) == (NOT_COPIED, None, None)
 
 
 @pytest.mark.parametrize(
@@ -407,11 +606,12 @@ async def test_a_cooled_waiting_value_is_not_offered_again_for_a_reference(
         ),
     ],
 )
-async def test_a_waiting_value_that_cannot_be_offered_changes_no_order(
+async def test_a_waiting_value_that_cannot_be_offered_gets_no_offer_at_all(
     rig: V2Rig, made: list[Suggestion]
 ) -> None:
     week(rig)
     await wait_for(rig, PRICE_WAITING, *made)
     turn = await rig.turn(ASK, named(like(ASK)), says("בסדר."))
     assert (turn.suggestions, turn.refused) == (0, 1)
-    assert target_of(rig).startswith("פן: ")
+    assert turn.reply == f"{NOT_COPIED}\nבסדר."
+    assert target_of(rig) == ""

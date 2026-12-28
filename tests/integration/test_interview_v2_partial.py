@@ -367,3 +367,23 @@ def test_a_websites_lone_closing_time_is_still_refused() -> None:
             source_date=datetime.date(2026, 12, 4),
             source_date_kind=DateKind.READ,
         )
+
+
+# --- A3: the reply reads its doubted numbers from the extraction as it came ---------
+
+
+async def test_a_doubted_number_stays_doubted_after_its_echo_is_taken_out(
+    rig: V2Rig,
+) -> None:
+    """S4: "פן נראה לי 90, אבדוק" with the Brain's 120 copied into the fact. Once the
+    echo is taken out nothing is left of the fact; 90 must still be a number the reply
+    may not say."""
+    rig.salon.target.sql(
+        "insert into public.services (business_id, name, price_kind, price_amount) "
+        f"values ('{rig.salon.id}', 'פן', 'fixed', 120)"
+    )
+    doubted = "פן נראה לי 90, אבדוק"
+    said = fact("service", doubted, name="פן", price_kind="fixed", price_amount="120")
+    turn = await rig.turn(doubted, extracted([said]), says("פן עולה 90."))
+    nothing_written(rig, turn)
+    assert (turn.reply, turn.fallback) == (None, "ungrounded")

@@ -87,14 +87,24 @@ _DAY_HOURS = (
 
 
 @dataclass(frozen=True)
+class Blocked:
+    """A day copy not made because a value waits for the day it copies: the two days
+    and, when exactly one value waits, its id (the one rule C may offer; whether it
+    may be offered at all stays rule C's decision)."""
+
+    day: int
+    like: int
+    suggestion_id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
 class Copied:
-    """The suggestions the day copies added, how many were refused, and the waiting
-    suggestions that stood in the way of one (Q2: offered first, when there is only one
-    for that day; whether it may be offered at all stays rule C's decision)."""
+    """The suggestions the day copies added, how many were refused, and the copies a
+    waiting value stood in the way of, in the order they were said (A4)."""
 
     added: list[uuid.UUID]
     refused: int
-    offer_first: frozenset[uuid.UUID] = frozenset()
+    blocked: tuple[Blocked, ...] = ()
 
 
 async def suggest_day_copies(
@@ -105,19 +115,21 @@ async def suggest_day_copies(
 ) -> Copied:
     """T236 rules 3 and 4: copy one day's hours from the Brain onto another, as an
     `interview` suggestion with the owner's message as its quote. Never the owner's own
-    change. Reads under the Brain's write lock, after this turn's own facts. Nothing is
-    copied when either day has no row, when the copied day does not hold what this
-    message said of it, or while a suggestion with another value waits for it."""
+    change. Reads under the Brain's write lock, after this turn's own facts. The day to
+    change needs no row (A1). Nothing is copied when the copied day has no row, when it
+    does not hold what this message said of it, or while a suggestion with another
+    value waits for it; a value that differs only in what this message said of the day
+    is no longer in the way (A5: the day is settled)."""
     await take_write_lock(session, business_id)
     now = await read_open_for_rules(session, business_id)
     if not now.complete:  # more waiting than can be read: nothing is certain
         return Copied([], len(copies))
     facts: list[InferredFact] = []
     refused = 0
-    in_the_way: set[uuid.UUID] = set()
+    blocked: list[Blocked] = []
     for copy in copies:
         source = _row(now.known, copy.like)
-        if source is None or _row(now.known, copy.day) is None:
+        if source is None or _differing(copy.stated, source[1]):
             refused += 1
             continue
         source_id, row = source
@@ -126,17 +138,17 @@ async def suggest_day_copies(
             for w in now.waiting
             if w.suggested.kind == EntryKind.HOURS
             and _about(now.known, w.suggested) == source_id
-            and _differs(w.suggested.fields, row)
+            and _differing(w.suggested.fields, row) - copy.stated.keys()
         ]
-        if len(others) == 1:
-            in_the_way.add(others[0])
-        if others or _differs(copy.stated, row):
+        if others:
             refused += 1
+            only = others[0] if len(others) == 1 else None
+            blocked.append(Blocked(copy.day, copy.like, only))
             continue
         hours = {name: row.get(name) for name in _DAY_HOURS}
         facts.append(InferredFact(copy.kind, {"weekday": copy.day, **hours}))
     made = await suggest_inferred(session, business_id, facts, owner_text)
-    return Copied(made.added, refused + made.refused, frozenset(in_the_way))
+    return Copied(made.added, refused + made.refused, tuple(blocked))
 
 
 def _about(known: KnownEntries, suggested: About) -> uuid.UUID | None:
@@ -158,6 +170,6 @@ def _row(
     return _about(known, asked), known.fields(EntryKind.HOURS, entry)
 
 
-def _differs(said: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
-    """A time or the open flag stated here is not the row's."""
-    return any(name in said and said[name] != row.get(name) for name in _DAY_HOURS)
+def _differing(said: Mapping[str, Any], row: Mapping[str, Any]) -> set[str]:
+    """The times and the open flag stated here that are not the row's."""
+    return {name for name in _DAY_HOURS if name in said and said[name] != row.get(name)}
