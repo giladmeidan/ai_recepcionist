@@ -88,7 +88,8 @@ The extraction (`interview-extract-v9`) returns one more list, `like_days`: two 
 field a time fits in. Code checks it (`said.add_day_copies`) and copies the day from the Brain into a suggestion
 (`inferred.suggest_day_copies`), so the model proposes and code decides, and no copied number depends on the model. A change of
 part of a day is completed from the Brain in the turn's write (`owner.say_facts(partial_days=True)`, set by the v2 turn only).
-Rule C is unchanged but for one ordering: a waiting value that stood in the way of a copy is offered before older ones.
+A copy that a waiting value stood in the way of is closed by code, not by the model: a template sentence and, when rule C
+allows that value, its offer line, with no reply call. Rule C itself is unchanged: the line stays the reply's last line.
 
 ## Alternatives considered
 

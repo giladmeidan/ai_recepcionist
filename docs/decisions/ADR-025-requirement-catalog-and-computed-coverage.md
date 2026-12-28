@@ -142,7 +142,8 @@ Decision 5 for hours. The quote rule is unchanged: every time the owner's own ch
 2. A digit-bearing value the model copied from the Brain (equal to the row's, absent from the quote) is taken out before the
    rule is applied. This only removes.
 3. "Like another day" is never the owner's own change: the model names two weekdays, code copies the Brain's day into an
-   `interview` suggestion. The model never gives the time.
+   `interview` suggestion. The model never gives the time. Only the copied day needs a row, and it is not copied when
+   something said of it in that message was not recorded.
 
 ## Consequences
 

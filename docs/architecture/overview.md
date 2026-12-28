@@ -176,8 +176,9 @@ and skips itself for a bare yes or no when nothing was asked; in 3, `said.plan` 
 context, never evidence) and a number that is only in an earlier message cannot come back as a suggestion. Hours (T236): a value the model copied from
 the Brain and the quote does not show is taken out before `said.plan`; a change of part of a day ("בחמישי סוגרים ב-17") is completed
 from that day's row in the write and stays the owner's own; "שישי כמו חמישי" reaches code as two weekdays and a quote, never a time,
-and code copies the day from the Brain into an `interview` suggestion (nothing when a day has no row, when a day is unsure, or while
-another value waits for the copied day, which is then offered first). In 5 the
+and code copies the day from the Brain into an `interview` suggestion (the day that changes needs no row; nothing when the copied
+day has none, when something said of it was not recorded, or while another value waits for it: then code writes the reply's
+sentence itself and, when rule C allows, that value's offer line, with no reply call). In 5 the
 reply call (`interview-reply-v7`, one streamed call) is told the Brain, the rows this turn wrote and the waiting
 suggestions, and may answer the owner's question from the Brain, say what was recorded, or ask nothing (`asks: none`).
 Code judges it sentence by sentence (`said.grounded`): a claim of recording needs a row written this turn and its numbers,

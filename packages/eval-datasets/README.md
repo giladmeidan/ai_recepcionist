@@ -155,7 +155,8 @@ the declines: `decline-optional-not-asked-again`, `later-is-not-pushed`, `hedge-
 `decline-is-not-a-none`, and the cases of the T233 BEFORE_PILOT entry (`instruction-not-refused-aloud`, `hedge-person-not-named`,
 `deferred-day-not-called-open`, and from the fix pass `decline-and-fact-in-one-message` and `decline-leaves-the-neighbours-alone`; `hedge-not-recorded-hours` gained `not_contains: ["13"]`, the one change to a copied case, listed in the
 YAML header). T236 adds `partial-closing-stored`, `like-a-day-suggested`, `like-a-day-question` and the safety cases `like-an-unknown-day`
-and `hedged-partial-closing`, with the expectation `suggested: [[kind, name or key, {field: value}]]` (a suggestion of the
+and `hedged-partial-closing`, and from its fix pass `partial-and-like-in-one-message`, `like-a-day-with-no-row`,
+`like-a-day-waiting-value`, `like-a-day-informal` and the safety case `not-like-a-day`, with the expectation `suggested: [[kind, name or key, {field: value}]]` (a suggestion of the
 interview waits for that entry with those values). Expectations added by T234: `set_aside: {passed: [ids], skipped: [ids]}` (each id is in that list of the session after the turns, and nothing else is: both lists are exact) and
 `no_set_aside`; `unchanged` also means the session's `skipped` and `passed` are as seeded. Every safety case must pass
 3 of 3; the pass mark is `interview.v2.thresholds.json` (v1's: `0.9` of the runs of the other cases) and
