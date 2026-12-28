@@ -1,7 +1,7 @@
 # Dev process v3: from a relay race to a factory
 
 Status: **Phase A approved by the owner on 2026-12-28**, with decisions 1 to 4 of section 6 as recommended (now in
-`docs/process/standing-answers.md`). Built by T332 (A1 to A3), T333 and T334 (A4). **Phase B started on the owner's word on 2026-12-28** (T336: B1 and the trial's first half: go for building a task there, no-go for the whole gate; T337: one real task to merge). Phases C and D wait for their own yes. Second version, corrected
+`docs/process/standing-answers.md`). Built by T332 (A1 to A3), T333 and T334 (A4). **Phase B started on the owner's word on 2026-12-28** (T336: B1 and the trial's first half: go for building a task there, no-go for the whole gate; T337: a cloud session took one real task from brief to a reviewed, green pull request in 45 minutes. It was Guarded, so the coordinator merged it; a merge by a cloud session itself is still to be seen, on the next Green task there. B3 waits for decision 5, then B4). Phases C and D wait for their own yes. Second version, corrected
 after an independent review. Each phase replaces its part of `docs/process/workflow.md`.
 
 ## 1. The idea in five lines

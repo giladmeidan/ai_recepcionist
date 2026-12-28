@@ -47,11 +47,23 @@ python3 scripts/flow.py land <N>
 ```
 
 - These three worked. Open it ready for review: a draft was not tried. A session can subscribe to the pull request's events, so it is woken when CI ends.
-- **Not proven: the merge.** T337 turned out Guarded (it changes a `conftest.py`), so the script says `the coordinator reads the diff`, and the session stopped there as the
-  rules say. No permission check or GitHub refused anything: the merge was not tried. For a Green task the command would be:
+- **Not proven: the merge by the cloud session itself.** T337 turned out Guarded (it changes a `conftest.py`), so the script says `the coordinator reads the diff`, and the
+  session stopped there as the rules say. No permission check or GitHub refused anything: the merge was not tried. For a Green task the command would be:
 
 ```bash
 gh api -X PUT repos/giladmeidan/ai_recepcionist/pulls/<N>/merge -f merge_method=squash -f sha=<sha>
+```
+
+**The coordinator lands a Guarded one from the owner's computer**, as #188 was. `flow.py land` reads the branch from a checkout on that computer, and a branch built in the
+cloud has none: the script then reads `main` instead and says NOT READY for reasons that are not the pull request's (`the block's status is planned`). So check the branch out
+first, then run the script from the main checkout:
+
+```bash
+git fetch origin && git worktree add .claude/worktrees/<slug> task/T###-slug
+```
+
+```bash
+python3 scripts/flow.py land <N> --coordinator-read <sha>
 ```
 
 ## The trial
