@@ -172,17 +172,19 @@ export function StaffPerson({
         </div>
       </div>
 
-      <ConfirmDialog
-        open={asking}
-        onCancel={() => setAsking(false)}
-        onConfirm={() => setActive(false)}
-        title={t("inactiveDialog.title", { name: person.name })}
-        description={t("inactiveDialog.text", { count: person.upcoming_appointments })}
-        confirmLabel={t("inactiveDialog.confirm")}
-        cancelLabel={t("inactiveDialog.cancel")}
-        focusCancel
-        loading={pending}
-      />
+      {manage && (
+        <ConfirmDialog
+          open={asking}
+          onCancel={() => setAsking(false)}
+          onConfirm={() => setActive(false)}
+          title={t("inactiveDialog.title", { name: person.name })}
+          description={t("inactiveDialog.text", { count: person.upcoming_appointments })}
+          confirmLabel={t("inactiveDialog.confirm")}
+          cancelLabel={t("inactiveDialog.cancel")}
+          focusCancel
+          loading={pending}
+        />
+      )}
     </section>
   );
 }

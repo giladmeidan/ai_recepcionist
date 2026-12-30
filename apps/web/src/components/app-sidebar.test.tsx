@@ -115,6 +115,26 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     expect(current[0]).toContain('aria-current="page"');
   });
 
+  // T348: our diary's page is in the setup group, after the Brain, only when the business books in our own diary.
+  it("shows the team's page only with our diary, and marks it as the current one there", () => {
+    const link = `href="${prefix}/businesses/${ID}/diary/staff"`;
+    expect(out).not.toContain(link);
+    expect(out).not.toContain(`<span>${m.Sidebar.staff}</span>`);
+    at.path = `${prefix}/businesses/${ID}/diary/staff`;
+    const own = html(locale, <AppSidebar business={business} city={null} diary />);
+    const current = [...own.matchAll(/<a\b[^>]*aria-current[^>]*>/g)].map(([tag]) => tag);
+    expect(current).toHaveLength(1);
+    expect(current[0]).toContain(link);
+    expect(own.indexOf(`href="${prefix}/businesses/${ID}/details"`)).toBeLessThan(
+      own.indexOf(link),
+    );
+    expect(own.indexOf(link)).toBeLessThan(
+      own.indexOf(`href="${prefix}/businesses/${ID}/receptionist"`),
+    );
+    // With Google, the page still opens; nothing in the sidebar claims to be it.
+    expect(html(locale, <AppSidebar business={business} city={null} />)).not.toContain(link);
+  });
+
   // T075 A1/D6: after "all businesses", in this order: the account link, the sign-out form, the
   // switch. The link is an inactive item like "all businesses"; sign-out is the quiet button, one
   // POST form with the hidden locale; the three share one row that wraps on a phone and stacks from `md`.

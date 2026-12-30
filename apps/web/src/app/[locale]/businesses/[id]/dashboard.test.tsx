@@ -53,6 +53,8 @@ const proposalsApi = vi.hoisted(() => ({ countWaiting: vi.fn(), readProposals: v
 vi.mock("../../../../api/proposals", () => proposalsApi);
 const onboardingApi = vi.hoisted(() => ({ readSession: vi.fn(), readStatus: vi.fn() }));
 vi.mock("../../../../api/onboarding", () => onboardingApi);
+const diaryApi = vi.hoisted(() => ({ readDiaryMode: vi.fn() }));
+vi.mock("../../../../api/diary", () => diaryApi);
 vi.mock("next-intl/server", () => ({ getTranslations: vi.fn() }));
 
 import { AuthUnavailableError, redirectToSignIn } from "../../../../auth/session";
@@ -70,6 +72,8 @@ beforeEach(() => {
   at.path = "/";
   brainApi.readBrain.mockReset();
   brainApi.readBrain.mockResolvedValue({ status: "ok", brain: { location: null } });
+  diaryApi.readDiaryMode.mockReset();
+  diaryApi.readDiaryMode.mockResolvedValue({ status: "ok", mode: "google" });
   proposalsApi.countWaiting.mockReset();
   proposalsApi.countWaiting.mockResolvedValue({ status: "ok", waiting: 0 });
   session.requireUser.mockReset();
@@ -275,6 +279,24 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     expectSidebarAccountEntries(out, locale);
     expectNoAccountEntries(/<main\b.*<\/main>/s.exec(out)![0], locale);
   });
+
+  // T348: our diary's entry is there only when the mode was read and is `own`; a failed read costs the entry only.
+  it.each([
+    ["own", { status: "ok", mode: "own" }, true],
+    ["google", { status: "ok", mode: "google" }, false],
+    ["unreadable", { status: "error" }, false],
+  ])(
+    "layout: with the mode %s the team's page is in the sidebar: %j",
+    async (_n, answer, shown) => {
+      diaryApi.readDiaryMode.mockResolvedValue(answer);
+      const out = html(locale, await layout(locale, ID));
+      expect(out.includes(`href="${prefix}/businesses/${ID}/diary/staff"`)).toBe(shown);
+      expect(out).toContain("page body");
+      expect(diaryApi.readDiaryMode).toHaveBeenCalledWith(expect.any(String), ID, {
+        timeoutMs: 2000,
+      });
+    },
+  );
 
   it("calls the API once for the layout and the page of one request", async () => {
     await layout(locale, ID);

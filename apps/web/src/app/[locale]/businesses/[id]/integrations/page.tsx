@@ -5,12 +5,15 @@ import { NOTICE_PARAM, parseNotice } from "../../../../../business/calendar-call
 import {
   businessParams,
   loadBusiness,
+  loadDiaryMode,
   loadIntegrations,
   loadWhatsapp,
 } from "../../../../../business/load";
+import { canEdit } from "../../../../../business/labels";
 import { integrationsPath } from "../../../../../business/sections";
 import { DetailsLoadError } from "../../../../../components/details-load-error";
 import { IntegrationsScreen } from "../../../../../components/integrations-screen";
+import { isLocalSetup } from "../../../../../config/server-env";
 import { routing } from "../../../../../i18n/routing";
 
 type Props = { params: Promise<{ locale: string; id: string }> };
@@ -47,6 +50,11 @@ export default async function IntegrationsPage({ params, searchParams }: PagePro
       />
     );
   }
+  // Our own diary can be switched on in the local setup only (T348), by who may change it.
+  const diary =
+    isLocalSetup() && canEdit(business.business.role)
+      ? { mode: await loadDiaryMode(locale, id) }
+      : null;
   const notice = parseNotice((await searchParams)[NOTICE_PARAM]);
   return (
     <IntegrationsScreen
@@ -54,6 +62,7 @@ export default async function IntegrationsPage({ params, searchParams }: PagePro
       view={read.view}
       whatsapp={whatsapp.status === "ok" ? whatsapp.view : null}
       notice={notice}
+      diary={diary}
     />
   );
 }

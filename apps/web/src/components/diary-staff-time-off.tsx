@@ -224,17 +224,21 @@ export function TimeOff({
           }}
         />
       )}
-      <ConfirmDialog
-        open={removing !== null}
-        onCancel={() => setRemoving(null)}
-        onConfirm={() => removing && remove(actionForm({ time_off_id: removing.id }))}
-        title={t("removeTitle")}
-        description={removing ? t("removeText", { who: who(removing), dates: text(removing) }) : ""}
-        confirmLabel={t("removeConfirm")}
-        cancelLabel={t("cancel")}
-        tone="destructive"
-        loading={deleting}
-      />
+      {manage && (
+        <ConfirmDialog
+          open={removing !== null}
+          onCancel={() => setRemoving(null)}
+          onConfirm={() => removing && remove(actionForm({ time_off_id: removing.id }))}
+          title={t("removeTitle")}
+          description={
+            removing ? t("removeText", { who: who(removing), dates: text(removing) }) : ""
+          }
+          confirmLabel={t("removeConfirm")}
+          cancelLabel={t("cancel")}
+          tone="destructive"
+          loading={deleting}
+        />
+      )}
     </Card>
   );
 }
