@@ -1789,7 +1789,7 @@ def soft_note(runs: Sequence[RunResult]) -> str:
     )
 
 
-def show(report: Report, cases: Sequence[Case]) -> Verdict:
+def show(report: Report, cases: Sequence[Case], *, show_hold: bool = False) -> Verdict:
     runs = final_runs(report.results)
     result = verdict(cases, report.results, report.runs)
     say(f"\nModel {report.model}, prompt {report.prompt_version}, run {report.status}.")
@@ -1813,7 +1813,10 @@ def show(report: Report, cases: Sequence[Case]) -> Verdict:
                 if r.case_id != case.id:
                     continue
                 for f in {(x.name, x.detail) for x in r.findings}:
-                    say(f"      run {r.run}: {f[0]} {f[1]}")
+                    # a held-back chat's words stay unread until asked for (T344)
+                    hidden = case.hold and not show_hold
+                    detail = compare_agents.HELD if hidden else f[1]
+                    say(f"      run {r.run}: {f[0]} {detail}")
                 if r.status in ("error", "stopped"):
                     say(f"      run {r.run}: {r.status} {r.failure or ''}")
     latencies = turn_latencies(report)
@@ -2341,6 +2344,7 @@ def main(
         make_port=make_port
         or (real_port if paid else lambda _b, _m: whatsapp_evals.NoModel()),
         results_dir=results_dir,
+        show_hold=args.show_hold,
         cases_path=cases_path,
         baseline_path=baseline_path,
         write_new_baseline=args.write_baseline,
@@ -2385,6 +2389,7 @@ def play_receptionist(
     runs: int = RUNS,
     set_name: str = "receptionist",
     simple: SimpleSettings | None = None,
+    show_hold: bool = False,
 ) -> int:
     """The receptionist's run, on the budget it is given (`--set all` shares one).
     `outcome`, when given, is filled with what the summary reads."""
@@ -2405,7 +2410,7 @@ def play_receptionist(
     except Exception as error:  # noqa: BLE001 - the last net: the class name only
         say(f"\nSomething went wrong ({type(error).__name__}).")
         return 1
-    result = show(report, chosen)
+    result = show(report, chosen, show_hold=show_hold)
     # T344: the keepable set has no baseline and no threshold, and v2 is measured, not
     # gated: the baselines are v1's.
     gated = report.agent == "v1"

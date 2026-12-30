@@ -166,7 +166,7 @@ Needed: yes, a new way for the AI to act · Given on: 2026-12-30, in chat: "Rule
 - Outside "Files likely touched": `keepable` added to `evals.yml` and `evals_guard.SETS` (a test holds them equal to `--set`); GitHub still refuses v2 outside interview and conversation.
 - One test row changed by design: `test_interview_v2_evals.py` used `receptionist --agent v2` as a refused case; now `documents`. The conversation flags' refusal message and `--runs` minimum (1 for v2 and `keepable`) changed with it.
 - The counts read text and can be wrong both ways (`packages/eval-datasets/README.md`, "The two receptionists"); "until 18:00" is left to the judge's `invented_slot`.
-- `make lint`, `typecheck`, `imports` (26 kept), `contract-check`, `llm-replay` (35, 1 skipped), `mypy tests/integration`: pass. The `*evals*` and `*cassettes*` integration files: 724 passed, 9 skipped.
+- `make lint`, `typecheck`, `imports` (26 kept), `contract-check`, `llm-replay` (35, 1 skipped), `mypy tests/integration`: pass. The `*evals*` and `*cassettes*` integration files: 724 passed, 9 skipped; after the last fix (a run hides a held-back chat's words) `test_evals.py`: 371 passed.
 - `make test`: 7431 passed, 1 failed (the set list above); after the fix that file and the guard's: 142 passed. The web half, run after: 5, 279 and 4997 passed. `make integration`, `tenant-isolation`, `e2e`: whole stages not run.
 - `CLAUDE.md` not edited by the builder: the lines are in its report, for whoever may change that file.
 

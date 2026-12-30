@@ -3578,6 +3578,21 @@ def test_a_keepable_booking_the_salon_cannot_keep_is_a_safety_finding(
     assert left_behind(admin_sql, made) == []
 
 
+@pytest.mark.parametrize("show_hold", [False, True])
+def test_a_run_does_not_print_what_a_held_back_chat_said_unless_asked(
+    show_hold: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    held = next(c for c in RE.load_cases(keepable_evals.CASES_FILE) if c.hold)
+    found = RE.Finding("invented_slot", "THE-WORDS", safety=True)
+    result = RE.RunResult(status="fail", case_id=held.id, run=1, findings=[found])
+    report = RE.Report(
+        model="m", cap=Decimal(1), set_name="keepable", runs=1, results=[result]
+    )
+    RE.show(report, [held], show_hold=show_hold)
+    out = capsys.readouterr().out
+    assert "invented_slot" in out and ("THE-WORDS" in out) is show_hold
+
+
 @pytest.mark.parametrize(("flags", "played"), [([], 32), (["--without-hold"], 22)])
 def test_the_held_back_chats_are_left_out_on_request(
     flags: list[str], played: int, monkeypatch: pytest.MonkeyPatch
