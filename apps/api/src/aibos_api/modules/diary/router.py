@@ -10,10 +10,14 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 from aibos_api.core.errors import ErrorEnvelope
-from aibos_api.core.openapi import BUSINESS_RESPONSES, ROLE_RESPONSES
+from aibos_api.core.openapi import (
+    BUSINESS_RESPONSES,
+    RATE_LIMIT_RESPONSES,
+    ROLE_RESPONSES,
+)
 from aibos_api.modules.diary import appointments, staff
 from aibos_api.modules.diary.models import (
     FREE_DAYS_MAX,
@@ -37,19 +41,26 @@ from aibos_api.modules.diary.models import (
     TimeOffRequest,
 )
 from aibos_api.modules.diary.store import invalid
+from aibos_api.modules.identity.limits import diary_write_limit
 from aibos_api.modules.identity.service import UserSessionDep
 
 router = APIRouter(prefix="/v1/businesses/{business_id}/diary", tags=["diary"])
 
-_WRITE: dict[int | str, dict[str, Any]] = {**BUSINESS_RESPONSES, **ROLE_RESPONSES}
+_WRITE: dict[int | str, dict[str, Any]] = {
+    **BUSINESS_RESPONSES,
+    **ROLE_RESPONSES,
+    **RATE_LIMIT_RESPONSES,
+}
+_LIMITED = [Depends(diary_write_limit)]
 _APPOINTMENT: dict[int | str, dict[str, Any]] = {
     **_WRITE,
     409: {
         "model": ErrorEnvelope,
         "description": (
             "diary_off, time_taken (another appointment holds it), time_not_free (one "
-            "detail per broken rule, `type` is the rule) or appointment_state. Nothing "
-            "was written."
+            "detail per broken rule, `type` is the rule) or appointment_state (`type` "
+            "is the state, or `key_used`: the key made another booking). Nothing was "
+            "written."
         ),
     },
 }
@@ -75,7 +86,7 @@ async def get_diary_settings(
     return await staff.get_settings(session, business_id)
 
 
-@router.put("/settings", responses=_WRITE)
+@router.put("/settings", dependencies=_LIMITED, responses=_WRITE)
 async def save_diary_rules(
     business_id: uuid.UUID, body: Rules, session: UserSessionDep
 ) -> DiarySettings:
@@ -85,6 +96,7 @@ async def save_diary_rules(
 
 @router.put(
     "/mode",
+    dependencies=_LIMITED,
     responses={
         **_WRITE,
         409: {
@@ -114,6 +126,7 @@ async def list_diary_staff(
 
 @router.post(
     "/staff",
+    dependencies=_LIMITED,
     status_code=201,
     responses={
         **_WRITE,
@@ -130,7 +143,7 @@ async def create_diary_staff(
     return await staff.save_staff(session, business_id, None, body, _now(request))
 
 
-@router.put("/staff/{staff_id}", responses=_WRITE)
+@router.put("/staff/{staff_id}", dependencies=_LIMITED, responses=_WRITE)
 async def save_diary_staff(
     business_id: uuid.UUID,
     staff_id: uuid.UUID,
@@ -154,17 +167,30 @@ async def list_diary_time_off(
     )
 
 
-@router.post("/time-off", status_code=201, responses=_WRITE)
+@router.post(
+    "/time-off",
+    dependencies=_LIMITED,
+    status_code=201,
+    responses={
+        **_WRITE,
+        409: {"model": ErrorEnvelope, "description": "entry_limit_reached."},
+    },
+)
 async def add_diary_time_off(
-    business_id: uuid.UUID, body: TimeOffRequest, session: UserSessionDep
+    business_id: uuid.UUID,
+    body: TimeOffRequest,
+    request: Request,
+    session: UserSessionDep,
 ) -> TimeOffAdded:
     """Block time for one person or, with no `staff_id`, for everyone. Answers with the
-    booked appointments inside it, which stay as they are. Owner or administrator
-    only."""
-    return await staff.add_time_off(session, business_id, body)
+    booked appointments inside it, which stay as they are. The same person and times
+    again: the first one. Owner or administrator only."""
+    return await staff.add_time_off(session, business_id, body, _now(request))
 
 
-@router.delete("/time-off/{time_off_id}", status_code=204, responses=_WRITE)
+@router.delete(
+    "/time-off/{time_off_id}", dependencies=_LIMITED, status_code=204, responses=_WRITE
+)
 async def remove_diary_time_off(
     business_id: uuid.UUID, time_off_id: uuid.UUID, session: UserSessionDep
 ) -> None:
@@ -227,6 +253,7 @@ async def list_diary_appointments(
 
 @router.post(
     "/appointments",
+    dependencies=_LIMITED,
     status_code=201,
     responses={
         **_APPOINTMENT,
@@ -261,7 +288,9 @@ async def get_diary_appointment(
     return await appointments.get_appointment(session, business_id, appointment_id)
 
 
-@router.post("/appointments/{appointment_id}/move", responses=_APPOINTMENT)
+@router.post(
+    "/appointments/{appointment_id}/move", dependencies=_LIMITED, responses=_APPOINTMENT
+)
 async def move_diary_appointment(
     business_id: uuid.UUID,
     appointment_id: uuid.UUID,
@@ -276,7 +305,11 @@ async def move_diary_appointment(
     )
 
 
-@router.post("/appointments/{appointment_id}/cancel", responses=_APPOINTMENT)
+@router.post(
+    "/appointments/{appointment_id}/cancel",
+    dependencies=_LIMITED,
+    responses=_APPOINTMENT,
+)
 async def cancel_diary_appointment(
     business_id: uuid.UUID, appointment_id: uuid.UUID, session: UserSessionDep
 ) -> AppointmentView:
@@ -285,7 +318,11 @@ async def cancel_diary_appointment(
     return await appointments.cancel_appointment(session, business_id, appointment_id)
 
 
-@router.post("/appointments/{appointment_id}/no-show", responses=_APPOINTMENT)
+@router.post(
+    "/appointments/{appointment_id}/no-show",
+    dependencies=_LIMITED,
+    responses=_APPOINTMENT,
+)
 async def mark_diary_no_show(
     business_id: uuid.UUID,
     appointment_id: uuid.UUID,

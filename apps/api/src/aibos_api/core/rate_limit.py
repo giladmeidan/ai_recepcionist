@@ -63,9 +63,11 @@ class SlidingWindow:
 
 @dataclass(frozen=True)
 class RequestLimits:
-    """The counters of the process: Brain writes, and publish with rollback."""
+    """The counters of the process: Brain writes, diary writes (T347: the same numbers,
+    counted apart), and publish with rollback."""
 
     brain_writes: SlidingWindow
+    diary_writes: SlidingWindow
     publishes: SlidingWindow
 
     @classmethod
@@ -74,6 +76,11 @@ class RequestLimits:
     ) -> "RequestLimits":
         return cls(
             brain_writes=SlidingWindow(
+                limit=settings.brain_write_rate_limit,
+                window_seconds=settings.brain_write_rate_window_seconds,
+                clock=clock,
+            ),
+            diary_writes=SlidingWindow(
                 limit=settings.brain_write_rate_limit,
                 window_seconds=settings.brain_write_rate_window_seconds,
                 clock=clock,

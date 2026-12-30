@@ -9,7 +9,6 @@ from typing import Annotated, Self
 
 from pydantic import (
     AfterValidator,
-    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -24,6 +23,7 @@ from aibos_api.modules.diary.phones import normalize_phone
 
 STAFF_MAX = 50
 SERVICES_MAX = 200
+TIME_OFF_MAX = 500  # that have not ended; a row is a person's day off or a break
 SHIFTS_A_DAY = 2  # one break
 RANGE_DAYS_MAX = 62
 FREE_DAYS_MAX = 14
@@ -70,13 +70,15 @@ def _phone(value: str) -> str:
 
 
 def _in_range(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        raise ValueError("must have an offset")
     # The Brain's own bounds: outside them a conversion to another offset can overflow.
     if not FIRST_DATE <= value.date() <= LAST_DATE:
         raise ValueError("must be between 2020 and 2100")
     return value
 
 
-Instant = Annotated[AwareDatetime, AfterValidator(_in_range)]
+Instant = Annotated[datetime, AfterValidator(_in_range)]
 Day = Annotated[date, Field(ge=FIRST_DATE, le=LAST_DATE)]
 Phone = Annotated[StrictStr, Field(max_length=40), AfterValidator(_phone)]
 Template = Annotated[StrictStr, Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
@@ -225,10 +227,11 @@ class TimeOffAdded(_Model):
 
 
 class AppointmentRequest(_Model):
-    """`request_key` is made by the caller once per form: the same key again returns the
-    appointment it made. `duration_minutes` is needed when the treatment has no length.
-    `outside_rules` books a time that is not free by the rules (hours, time off, gap); a
-    time that holds another appointment is refused whatever it says."""
+    """`request_key` is made by the caller once per form: the same key and details again
+    return the appointment it made; other details under it are refused.
+    `duration_minutes` is needed when the treatment has no length. `outside_rules`
+    books a time that is not free by the rules (hours, time off, gap); a time that holds
+    another appointment is refused whatever it says."""
 
     request_key: uuid.UUID
     staff_id: uuid.UUID

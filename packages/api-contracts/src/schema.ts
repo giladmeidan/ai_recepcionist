@@ -1030,8 +1030,8 @@ export interface paths {
         /**
          * Add Diary Time Off
          * @description Block time for one person or, with no `staff_id`, for everyone. Answers with the
-         *     booked appointments inside it, which stay as they are. Owner or administrator
-         *     only.
+         *     booked appointments inside it, which stay as they are. The same person and times
+         *     again: the first one. Owner or administrator only.
          */
         post: operations["add_diary_time_off"];
         delete?: never;
@@ -1971,10 +1971,11 @@ export interface components {
         };
         /**
          * AppointmentRequest
-         * @description `request_key` is made by the caller once per form: the same key again returns the
-         *     appointment it made. `duration_minutes` is needed when the treatment has no length.
-         *     `outside_rules` books a time that is not free by the rules (hours, time off, gap); a
-         *     time that holds another appointment is refused whatever it says.
+         * @description `request_key` is made by the caller once per form: the same key and details again
+         *     return the appointment it made; other details under it are refused.
+         *     `duration_minutes` is needed when the treatment has no length. `outside_rules`
+         *     books a time that is not free by the rules (hours, time off, gap); a time that holds
+         *     another appointment is refused whatever it says.
          */
         AppointmentRequest: {
             /** Customer Name */
@@ -9522,7 +9523,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description diary_off, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state. Nothing was written. */
+            /** @description diary_off, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9533,6 +9534,15 @@ export interface operations {
             };
             /** @description The input is not valid. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9676,7 +9686,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description diary_off, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state. Nothing was written. */
+            /** @description diary_off, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9687,6 +9697,15 @@ export interface operations {
             };
             /** @description The input is not valid. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9766,7 +9785,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description diary_off, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state. Nothing was written. */
+            /** @description diary_off, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9777,6 +9796,15 @@ export interface operations {
             };
             /** @description The input is not valid. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9856,7 +9884,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description diary_off, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state. Nothing was written. */
+            /** @description diary_off, time_taken (another appointment holds it), time_not_free (one detail per broken rule, `type` is the rule) or appointment_state (`type` is the state, or `key_used`: the key made another booking). Nothing was written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9867,6 +9895,15 @@ export interface operations {
             };
             /** @description The input is not valid. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10037,6 +10074,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
             503: {
                 headers: {
@@ -10177,6 +10223,15 @@ export interface operations {
             };
             /** @description The input is not valid. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10340,6 +10395,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
             503: {
                 headers: {
@@ -10414,6 +10478,15 @@ export interface operations {
             };
             /** @description The input is not valid. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10562,8 +10635,26 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description entry_limit_reached. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description The input is not valid. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10639,6 +10730,15 @@ export interface operations {
             };
             /** @description The input is not valid. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
