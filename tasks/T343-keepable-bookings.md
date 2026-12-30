@@ -231,6 +231,8 @@ only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `
 | R4 | minor | `test_evals.py`, dataset README | one missed booking of 51 no longer fails the set; the README still says it does | `completion_breach(50, 51)` | fixed in 5e0fbb5e |
 | R5 | minor | `booking_evals.py` | an end time she works out (17:30) is flagged `invented_slot` | 2 of 12 runs of `after-an-early-closing` | before pilot |
 | R6 | minor | Build log | AC 5 asks for v10's count by case | read it | fixed in 5e0fbb5e |
+| R7 | major | `tools/service.py` hints | read before the merge, by a fresh `reviewer`: a hand-over for a complaint with an English summary is refused with "if nobody asked for a person, do not call it", so an angry customer is not handed over; the same for a message a rule calls for | `HandoffInput(reason="complaint", summary="Complaint about a ruined colour")` | fixed in 1860ff6a |
+| R8 | minor | `test_channels_parts.py`, `test_receptionist_booking_words.py` | one pending cassette waives the minimum number of recorded replies | mark one pending and delete it; none is pending now (96 and 98 replies) | dropped |
 
 Verdict: changes needed.
 
