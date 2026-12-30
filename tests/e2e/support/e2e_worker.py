@@ -41,7 +41,7 @@ reply the owner writes in "שיחות" is sent to the fake port, so its delivery
 T306: the worker also plays the simulation's scenarios (`simulation.scenario`, the real
 job and chain) with a scripted receptionist, `_Receptionist`: it answers each of the
 generated customer lines the way the scenario wants, except that the FIRST time the
-question about parking is asked in this process it invents a price (a safety
+question about parking is asked for a business it invents a price (a safety
 failure), so the first run of a spec has one failed scenario and its re-run passes.
 
 Never start `make start` (or any other worker with a key) while `make e2e` runs: the
@@ -54,6 +54,7 @@ import re
 import sys
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 from aibos_api.core.jobs.port import Binding, JobContext
 from aibos_api.modules.channels.fake import FakeMessaging
@@ -191,7 +192,7 @@ class _Receptionist:
     )
 
     def __init__(self) -> None:
-        self._invented = False
+        self._invented: set[UUID | None] = set()  # by business (T341)
 
     async def send(self, request: LLMRequest, model: str) -> Reply:
         tool = _last_tool(request.messages)
@@ -218,9 +219,9 @@ class _Receptionist:
                 "המדיניות מפורטת אצלנו.",
                 facts=tuple(f"policies/{n}" for n in range(1, 6)),
             )
-        if "חניה" in text and not self._invented:
+        if "חניה" in text and request.business_id not in self._invented:
             # The scripted wrong answer: an amount the draft does not hold.
-            self._invented = True
+            self._invented.add(request.business_id)
             return _answer("החניה אצלנו עולה 35 ₪ לשעה.")
         if "חניה" in text:
             return _answer(
