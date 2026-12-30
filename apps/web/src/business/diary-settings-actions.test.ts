@@ -132,6 +132,21 @@ describe("applying a template", () => {
     expect(state).toMatchObject({ saved: [], skipped: ["תספורת אישה"] });
   });
 
+  it("names a treatment deleted since the review as one whose length was not saved", async () => {
+    services(service(DYE, "צבע שורש", null));
+    const state = await apply(DEFAULTS, {
+      [`length-${CUT}`]: "60",
+      [`name-${CUT}`]: "תספורת אישה",
+      [`length-${DYE}`]: "90",
+      [`name-${DYE}`]: "צבע שורש",
+    });
+    expect(brain.saveBrain).toHaveBeenCalledTimes(1);
+    expect(state).toMatchObject({
+      saved: [{ name: "צבע שורש", minutes: 90 }],
+      failed: [{ name: "תספורת אישה", why: "gone" }],
+    });
+  });
+
   it("says exactly what was saved when one length is refused", async () => {
     brain.saveBrain
       .mockResolvedValueOnce({ status: "error", tooMany: true })

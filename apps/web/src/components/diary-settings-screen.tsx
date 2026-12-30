@@ -67,7 +67,8 @@ export function AppliedNote({ applied }: { applied: Applied }) {
                 </li>
               ))}
             </ul>
-            <p>{t("retry")}</p>
+            {/* A treatment that was deleted cannot be picked again. */}
+            {applied.failed.some(({ why }) => why !== "gone") && <p>{t("retry")}</p>}
           </div>
         )}
         {applied.skipped.length > 0 && (

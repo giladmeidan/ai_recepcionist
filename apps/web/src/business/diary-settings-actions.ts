@@ -25,8 +25,8 @@ import { diarySettingsPath } from "./sections";
 // The actions of "הגדרת התורים" (T350). Each form holds `locale` and `business`; the API decides who may. Nothing
 // here logs: the forms hold the business's own words.
 
-// Why a length was not saved.
-export type LengthProblem = "too_many" | "forbidden" | "unavailable" | "error";
+// Why a length was not saved. "gone": the treatment was deleted since the review.
+export type LengthProblem = "too_many" | "forbidden" | "unavailable" | "gone" | "error";
 
 export type Applied = {
   status: "applied";
@@ -147,7 +147,11 @@ export async function applyTemplateAction(
   };
   for (const [id, minutes] of lengths) {
     const service = brain.brain.services.find((one) => one.id === id);
-    if (service === undefined) continue;
+    if (service === undefined) {
+      // Only the review still knows its name.
+      applied.failed.push({ name: text(form, `name-${id}`), why: "gone" });
+      continue;
+    }
     const { name, description, price_kind, price_amount } = service;
     if ((service.duration_minutes ?? null) !== null) {
       applied.skipped.push(name);

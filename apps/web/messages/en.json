@@ -3208,6 +3208,7 @@
           "too_many": "Too many changes in a short time. Wait a moment and try again.",
           "forbidden": "You may not change this.",
           "unavailable": "We got no answer, so it is not known whether it was saved.",
+          "gone": "The treatment was deleted in the meantime.",
           "error": "Saving failed."
         },
         "retry": "Pick the same template again and tick the treatment, or set the length in services."

@@ -132,6 +132,10 @@ describe.each(["he", "en"] as const)("the booking settings in %s", (locale) => {
     expect(out).toMatch(/type="checkbox"[^>]*checked=""/);
     expect(out).toMatch(new RegExp(`name="length-${SERVICES[0]!.id}"[^>]*value="60"`));
     expect(out).not.toMatch(/<button[^>]*type="submit"[^>]*disabled/);
+    // The name goes along, to say which one if the treatment is deleted before the confirm.
+    expect(out).toMatch(
+      new RegExp(`name="name-${SERVICES[0]!.id}"[^>]*value="${SERVICES[0]!.name}"`),
+    );
   });
 
   it("starts the same template again with nothing ticked and nothing to confirm", () => {
@@ -159,5 +163,24 @@ describe.each(["he", "en"] as const)("the booking settings in %s", (locale) => {
     expect(out).toContain(esc(m.rules.min_notice_minutes));
     expect(out).toMatch(/data-lengths="saved".*פן.*data-lengths="failed".*גוונים/s);
     expect(out).toContain(esc(m.applied.why.too_many));
+  });
+
+  it("says a treatment is gone, and does not send the owner to pick it again", () => {
+    const out = html(
+      locale,
+      <AppliedNote
+        applied={{
+          status: "applied",
+          template: "hair_salon",
+          changes: [],
+          saved: [],
+          failed: [{ name: "גוונים", why: "gone" }],
+          skipped: [],
+        }}
+      />,
+    );
+    expect(out).toContain(esc(m.applied.partly));
+    expect(out).toContain(esc(m.applied.why.gone ?? "no words for gone"));
+    expect(out).not.toContain(esc(m.applied.retry));
   });
 });

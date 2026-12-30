@@ -155,6 +155,7 @@ export function TemplateReview({
                   const error = `${id}-${service}-error`;
                   return (
                     <li key={service} className="border-t py-2 first:border-t-0">
+                      <input type="hidden" name={`name-${service}`} value={name} />
                       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                         <Checkbox
                           checked={on}
