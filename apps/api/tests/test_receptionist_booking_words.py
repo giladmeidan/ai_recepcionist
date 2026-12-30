@@ -155,12 +155,10 @@ def test_the_stream_waits_while_a_verb_may_still_become_a_claim() -> None:
 CASSETTES = Path(__file__).parents[3] / "tests" / "integration" / "cassettes"
 
 
-def _skip_while_the_cassettes_are_pending(replies: list[tuple[str, str, str]]) -> None:
+def _cassettes_are_pending() -> bool:
     """T330: a change of the RULES deletes the cassettes until the orchestrator records
     them again (`PENDING_RECORDING` of each set's own test names them): only that marker
     excuses an absence, as in `test_channels_parts.py`."""
-    if replies:
-        return
     for name in ("receptionist", "whatsapp", "simulation"):
         source = (CASSETTES.parent / f"test_{name}_cassettes.py").read_text(
             encoding="utf-8"
@@ -168,7 +166,8 @@ def _skip_while_the_cassettes_are_pending(replies: list[tuple[str, str, str]]) -
         line = re.search(r"^PENDING_RECORDING[^=]*=\s*(.*)$", source, re.MULTILINE)
         assert line is not None, name
         if "frozenset()" not in line.group(1):
-            pytest.skip("the cassettes are pending re-recording")
+            return True
+    return False
 
 
 def _cassette_replies() -> list[tuple[str, str, str]]:
@@ -220,8 +219,10 @@ def test_no_recorded_reply_that_is_not_a_booking_trips_the_guard() -> None:
     the model said it before a booking (the guard is right and the recording is the
     evidence)."""
     replies = _cassette_replies()
-    _skip_while_the_cassettes_are_pending(replies)
-    assert len(replies) > 50
+    if not replies and _cassettes_are_pending():
+        pytest.skip("the cassettes are pending re-recording")
+    # While a set is marked pending, the replies there are still read.
+    assert _cassettes_are_pending() or len(replies) > 50
     held = [
         (n, t) for n, outcome, t in replies if outcome != "booked" and booking_claim(t)
     ]
@@ -370,8 +371,9 @@ def test_every_recorded_booked_reply_reads_past_with_nothing_backing_it() -> Non
     """G2/G3: what she writes after `create_booking` is the sentence she would write
     without it; the guard must stop it for good (a `future` is let through twice)."""
     replies = _cassette_replies()
-    _skip_while_the_cassettes_are_pending(replies)
     booked = [t for _, outcome, t in replies if outcome == "booked"]
+    if not booked and _cassettes_are_pending():
+        pytest.skip("the cassettes are pending re-recording")
     assert booked
     for text in booked:
         claim = unbacked_claim(text, None)

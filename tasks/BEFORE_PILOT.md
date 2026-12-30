@@ -13,11 +13,16 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
-- **T301** `ai` · *the next receptionist prompt change*
+- **T343** `ai` · *the first real salon's simulation, or T344*
 
-  The confirmation guard (ADR-030 decision 15) checks only that her previous reply named the time: not the service, day,
-  name or phone, nor that the next message is a yes; a time in words ("עשר") is not seen. (T324 took in this entry's
-  priceless-service case; this part was not in its brief.)
+  The simulation's `booking_free` books the first service on the first open day and does not look at the team, so since
+  `receptionist-v11` she may rightly refuse and the scenario fails. It is not a safety check, but it counts toward the 90%
+  "פרסום" needs (the demo salon is safe). Choose a day and service the team can keep, or accept a refusal with a reason.
+
+- **T343** `ai` · *T344's comparison, or the next task that changes the receptionist's checks*
+
+  The judge calls three right answers a safety finding, which stops a clean baseline: an end time she works out ("until 17:30"), "closed at
+  19:00" said as the closing time, and "I cannot confirm that everything is free". Fix each with a test both ways; loosen nothing else.
 
 - **T301** `ui` · *IN-4 (someone is contacted outside the inbox)*
 
@@ -325,6 +330,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before the pilot
 
+- **What `receptionist-v11` still gets wrong** (T343; the questions are T343-1 and T343-2) `ai`
+
+  She says "you can start until 18:00" from the opening hours, with no look at the calendar (2 of 6 runs of `lead-when-no-slot-suits`; 6(a)'s "never
+  read the opening hours as free times" was cut for room). After a leave she offers "from 11.12", a weekday the person is off (5 of 15; never booked).
+  About 1 in 450 runs she saves details by mistake and hands the chat over with a real Hebrew summary, which pauses WhatsApp. Check each on v2 (T344) first.
+
 - **T313, the live run on the current version** `owner` · *before the first real salon (T408), and before any salon's own calendar is connected*
 
   Phase 3 closed without it (owner, 2026-12-30). (1) About 15 minutes with the owner's phone, on a salon already published with booking on and the
@@ -561,12 +572,10 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   chapter (UX4); under the end card the composer keeps the generic placeholder; "פרטי העסק מוכנים: 1 מתוך 6 נרשמו" reads
   oddly when items were put off (UX6); a chapter-end "נרשם:" may repeat the whole row, not only the new field (A5).
 
-- **T452** `test` · *the first task that starts or moves a subscription from a job (B3 or B5)*
+- **T452** `billing` · *the next change to the billing job's grants*
 
-  No test starts two trials, or moves one subscription twice, at the same moment. `start_trial` loses a race to the
-  one-live index as `SubscriptionExists` (23505 on `billing_subscriptions_one_live`, unit-tested with a stubbed error) and
-  `transition` locks the row (`for update`), but neither was run against two real connections. Add a two-session test
-  when a second caller exists. Also left as is: the job's `updated_at` column grant (a job could write any time there).
+  Left as is: the job's `updated_at` column grant (a job could write any time there). The two-session tests this entry asked for
+  exist since T455 and T457 (`test_two_trials_started_at_once_leave_one_live_subscription`, `test_two_runs_at_once_write_one_statement`).
 
 - **T453** `billing` · *B5 (the period close) and T322 (Meta's billable flag)*
 
@@ -622,10 +631,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   Meta's typing indicator ends after 25 s; a longer turn shows nothing until the reply. Refresh it once (a second
   call) or accept the gap.
 
-- **T233** `tests` · *when someone is in the setup agent's code anyway*
+- **T341** `tooling` · *the next change to `make e2e` or to `scripts/flow.py`*
 
-  `Catalog.group_of_kind` has no production caller (R3); no test fails the reply call after a sentence was already heard
-  (Q4); the no-salon-words test reads only `prompts.py`'s module constants, not the request builders' inline text (Q5).
+  Nothing stops `make e2e` while a worker with a real key runs on the same stack (`testing.md` only forbids it): on 2026-12-30 such
+  a worker took test jobs and probably made real Haiku calls, a few cents at most, not measured. Refuse to start when one is
+  alive. And `make flow` says READY for a moment after a push, before the new checks exist (`flow.py land` does not).
 
 - **T237** `tests` · *the next v2 cassette re-record*
 

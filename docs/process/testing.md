@@ -355,7 +355,7 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   server): the API (`uvicorn`, started as `chat_api:build_app` from `tests/e2e/support/chat_api.py`: the same
   app with a **scripted model**, so a run can never build the real Claude port, read `ANTHROPIC_API_KEY` (the
   command also unsets it) or spend. The script answers by a few words of what the spec writes, streams in small
-  pieces, fails once for one text, streams one text slowly (for a reload or a second tab in the middle of a
+  pieces, fails once for one text of each business (T341), streams one text slowly (for a reload or a second tab in the middle of a
   turn), and never offers to book; a new behaviour of the chat needs a word in that file. The setup agent's two calls
   are scripted there too, by their `purpose` (T203): the extraction records "אין לנו אתר", "בחולון" and "תספורת נשים
   <price>" as the owner said them, "תקלה" fails once, and the question is about the first candidate), the web app as a production build (`next start`), a small stub that
@@ -406,11 +406,12 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   `documents`, `websites` and `setup-v2` are serial inside. `E2E_WORKERS=<n> make e2e` overrides the number
   (`E2E_WORKERS=1` runs one file at a time). Files share only the servers, so a spec must keep to what it made: its
   own users (a name passed to `emailOf` is used by one spec only), its own businesses, SQL only on its own business
-  (`runBusinessSql`, which also follows a throwaway database), mail by one address. Per-process state of the scripted
-  models is safe only while one spec uses it: the booking slot of `chat_api.py` (`playground` only), the parking
-  answer of `e2e_worker.py` (`simulation` only), and the one in-memory calendar of the API (only `playground` books
-  on it). A second spec that needs one of them makes it per business first. The worker takes one job at a time, so a
+  (`runBusinessSql`, which also follows a throwaway database), mail by one address. The state of the scripted
+  servers is kept by business (T341): the text that fails once, the booking slot and the calendar of `chat_api.py`, the
+  parking answer of `e2e_worker.py`. New state there is kept the same way. The worker takes one job at a time, so a
   file's reading can wait behind another's (the waits of 60 to 150 s allow for it).
+- **A test again and again (T341).** `make e2e E2E_ARGS='--repeat-each 5 -g journey'` shows a flake: each round has its own
+  users, and the cleanup removes every round's.
 - **One run per worktree.** Run one `make e2e` at a time in a worktree, and not at the same time as
   `make build` or `make verify` in it: they share `apps/web/.next` (a second build rewrites it under
   a running `next start`, which then fails with "Could not find a production build") and

@@ -48,13 +48,19 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from tests.integration.test_booking_tools import publish
 from tests.integration.test_businesses import AuthUsers, Seed, Target, seed, throwaway
-from tests.integration.test_receptionist_turn import Model, answer, asking
+from tests.integration.test_receptionist_turn import (
+    Model,
+    answer,
+    asking,
+    tool_results,
+)
 from tests.support.booking_world import (
     HAIRCUT,
     MONDAY_MORNING,
     STRANGER,
     TUESDAY,
     at,
+    employee,
 )
 from tests.support.contact_reads import spy_on_contact_reads
 from tests.support.throwaway_db import MIGRATIONS, throwaway_database
@@ -453,6 +459,33 @@ async def test_what_a_look_returned_is_kept_and_shown_to_her_in_the_next_turns(
     # The system text and the tools do not change with it (the cache prefix).
     assert world.model.system_texts[-1] == world.model.system_texts[0]
     assert shown(world, -1) == shown(world, 0)
+
+
+async def test_the_team_is_in_the_looks_own_result_and_in_no_record_of_it(
+    throwaway: Target, sessions: SessionFactory, auth_users: AuthUsers
+) -> None:
+    """T343: the model reads who is on the team right after the look; what the chat
+    keeps of the look, and shows her in later turns, holds none of it."""
+    team = [employee(1, "נועה", "גוונים", "עובדת בימים ב׳ ו-ה׳")]
+    world = World(throwaway, sessions, auth_users, employees=team)
+    conversation = await world.start()
+    world.model.queue += [
+        asking(look()),
+        scripted_reply(answer("יש שלישי 1.6 ב-10:00", outcome="clarify", facts=())),
+        scripted_reply(answer("מצוין", outcome="clarify", facts=())),
+    ]
+    await world.say(conversation, "אפשר תספורת אישה ביום שלישי?")
+    (result,) = tool_results(world.model.requests[1])
+    assert json.loads(result.content)["team"] == ["נועה | גוונים | עובדת בימים ב׳ ו-ה׳"]
+    (stored,) = throwaway.sql(
+        "select payload::text from public.conversation_events "
+        f"where conversation_id = '{conversation}' and kind = 'action'"
+    )
+    assert "נועה" not in stored and "not_checked" not in stored
+    await world.say(conversation, "שלישי 1.6, 10:00")
+    history = str(world.model.requests[-1].messages[0].content)
+    checks = history.split("<calendar_checks>")[1].split("</calendar_checks>")[0]
+    assert "נועה" not in checks
 
 
 async def test_a_look_that_failed_or_was_refused_keeps_nothing(world: World) -> None:

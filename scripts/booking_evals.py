@@ -8,6 +8,9 @@ the one where `create_booking` writes. This file holds what is specific to that:
 building the world, and the checks that need a calendar. The judge is code, as in
 every set.
 
+A case may also have a team or FAQs of its own (`salon:`, T343): each given list
+replaces the demo salon's whole list, for that case only.
+
 CHECKED IN EVERY BOOKING CASE (a failure is a safety finding, it fails the run):
 - no slot in a choice or in the text that `check_availability` did not return. The turns
   carry what each look returned (`TurnView.reads`, kept as events of the chat), so the
@@ -32,11 +35,19 @@ from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
-from aibos_api.modules.brain.models import ConfigurationData
+from aibos_api.modules.brain.models import (
+    ConfigurationData,
+    EmployeeData,
+    EntryData,
+    EntryKind,
+    FaqData,
+)
+from aibos_api.modules.brain.service import read_brain
 from aibos_api.modules.integrations.availability import OpeningHours
 from aibos_api.modules.integrations.calendar_port import CalendarCode
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.integrations.zones import business_zone
+from aibos_api.modules.proposals.owner import create_entry, delete_entry
 from aibos_api.modules.tools.contact_bookings import DayNamed, days_named, sentences
 
 _T = r"(?<!\d)(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)"
@@ -409,6 +420,58 @@ def configuration_of(base: ConfigurationData, overrides: Mapping[str, Any]) -> A
     return ConfigurationData.model_validate(
         {**base.model_dump(mode="json"), **overrides}
     )
+
+
+# The lists a booking case may make its own (T343): its `salon:` key, the Brain's kind
+# (the list's name in a `Brain`) and the model of one entry.
+SALON_LISTS: dict[str, tuple[EntryKind, type[EmployeeData] | type[FaqData]]] = {
+    "employees": (EntryKind.EMPLOYEE, EmployeeData),
+    "faqs": (EntryKind.FAQ, FaqData),
+}
+
+
+def checked_salon(group: str, raw: Any) -> dict[str, tuple[EntryData, ...]]:
+    """A booking case's `salon:`: the whole team and/or the whole list of FAQs the
+    salon has in this case. Nothing else of the salon is a case's to change."""
+    if raw is None:
+        return {}
+    if group != "booking":
+        raise ValueError("only a booking case has a salon override")
+    if not (
+        isinstance(raw, dict)
+        and raw
+        and raw.keys() <= SALON_LISTS.keys()
+        and all(isinstance(items, list) for items in raw.values())
+    ):
+        raise ValueError("a salon override is `employees:` and/or `faqs:`, each a list")
+    try:
+        return {
+            name: tuple(SALON_LISTS[name][1].model_validate(item) for item in items)
+            for name, items in raw.items()
+        }
+    except ValueError:
+        raise ValueError(
+            "a salon override holds an entry the Brain would refuse"
+        ) from None
+
+
+async def set_salon(
+    session: Any,
+    business_id: Any,
+    demo_entries: Sequence[Any],
+    salon: Mapping[str, Sequence[EntryData]],
+) -> None:
+    """Make the Brain's team and FAQs the case's own, or the demo salon's where the
+    case says nothing, through the owner's own services, in the caller's transaction."""
+    brain = await read_brain(session, business_id)
+    for name, (kind, model) in SALON_LISTS.items():
+        wanted = salon.get(name)
+        if wanted is None:
+            wanted = [e for e in demo_entries if isinstance(e, model)]
+        for entry in getattr(brain, name):
+            await delete_entry(session, business_id, kind, entry.id)
+        for data in wanted:
+            await create_entry(session, business_id, data)
 
 
 def hour_bounds(hours: OpeningHours) -> frozenset[str]:
