@@ -21,6 +21,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AbstractAsyncContextManager
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -66,6 +67,7 @@ from tests.support.booking_world import (
     TUESDAY,
     at,
     document,
+    employee,
 )
 from tests.support.throwaway_db import MIGRATIONS, throwaway_database
 
@@ -339,6 +341,40 @@ async def test_check_availability_offers_the_free_starts_and_writes_nothing(
     assert result["more"] is False
     assert world.calendar.calls == ["free_busy"]
     assert world.count("tool_invocations") == 0 and world.count("bookings") == 0
+
+
+@pytest.mark.parametrize(
+    ("channel", "simulation"),
+    [("playground", False), ("whatsapp", False), ("simulation", True)],
+)
+async def test_every_channels_look_gives_the_pinned_team_and_keeps_none_of_it(
+    world: World, channel: str, simulation: bool
+) -> None:
+    """T343: the playground, WhatsApp and a simulation get the same result."""
+    conversation = await world.conversation()
+    calendar = FakeCalendar.for_simulation() if simulation else FakeCalendar()
+    context = replace(
+        world.context(
+            conversation, calendar=calendar, channel=channel, simulation=simulation
+        ),
+        document=document(employees=[employee(1, "נועה", "גוונים")]),
+    )
+    kept: list[ToolOutcome] = []
+
+    async def leave(session: AsyncSession, outcome: ToolOutcome) -> None:
+        kept.append(outcome)
+
+    outcome = await execute_calendar_tool(
+        world.scope,
+        context,
+        "check_availability",
+        {"service_id": str(HAIRCUT), "from_date": TUESDAY.isoformat()},
+        leave=leave,
+    )
+    result = body(outcome)
+    assert result["team"] == ["נועה | גוונים"] and result["not_checked"]
+    (left,) = kept
+    assert left.read is not None and "נועה" not in str(left.read)
 
 
 async def test_a_long_range_is_cut_to_the_earliest_starts_and_says_there_are_more(

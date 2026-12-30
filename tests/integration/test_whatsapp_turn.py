@@ -1029,6 +1029,45 @@ async def test_a_handoff_without_a_phone_is_told_not_to_promise_a_call(
     assert await note_of(known) is None  # a verified phone: nothing to warn about
 
 
+def message_call(name: str, message: str, id: str = "toolu_1") -> ToolCall:
+    """As the model called it in the recording: no phone, the contact's is known."""
+    return ToolCall(
+        id=id,
+        name="take_message",
+        input={"name": name, "phone": None, "message": message},
+    )
+
+
+async def test_a_message_nobody_asked_for_is_not_stored_and_she_answers(
+    chat: Chat,
+) -> None:
+    """T343: "-" and "placeholder" in the middle of a booking."""
+    chat.inbound("אפשר לקבוע תספורת ביום שלישי?")
+    chat.model.queue += [asking(message_call("-", "placeholder")), said("באיזו שעה?")]
+    await chat.run()
+    assert chat.bodies() == ["באיזו שעה?"]
+    assert chat.number("select count(*) from public.messages_taken") == 0
+    assert chat.table(
+        "select tool || ':' || error_code from public.tool_invocations"
+    ) == ["take_message:text_not_hebrew"]
+
+
+async def test_an_english_message_is_sent_again_in_hebrew_and_is_stored(
+    chat: Chat,
+) -> None:
+    chat.inbound("Can someone call me back about colour?")
+    chat.model.queue += [
+        asking(message_call("Dana", "Call back about colour")),
+        asking(message_call("Dana", "בקשה לשיחה חוזרת על צבע", id="toolu_2")),
+        said("I passed it on to the team.", outcome="message_taken"),
+    ]
+    await chat.run()
+    assert chat.bodies() == ["I passed it on to the team."]
+    assert chat.table(
+        "select customer_name || '|' || message from public.messages_taken"
+    ) == ["Dana|בקשה לשיחה חוזרת על צבע"]
+
+
 # --- the demo calendar, shared by the API and the worker ---
 
 

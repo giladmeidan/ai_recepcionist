@@ -312,7 +312,7 @@ async def test_a_turn_answers_from_the_pinned_version_and_logs_its_cost(
     ]
     assert world.events(conversation) == ["1:customer_message:", "1:reply:"]
     # One cost row, with the conversation (the foreign key of T104 N3), no content.
-    assert world.calls(conversation) == ["receptionist_turn:receptionist-v10:ok"]
+    assert world.calls(conversation) == ["receptionist_turn:receptionist-v11:ok"]
     request = world.model.requests[0]
     assert request.business_id == world.a and request.conversation_id == conversation
     assert "120.00" in world.model.system_texts[0]
@@ -586,7 +586,7 @@ async def test_a_cancelled_turn_is_closed_and_its_cost_row_is_kept(
         "1:customer_message:",
         "1:turn_failed:interrupted",
     ]
-    assert world.calls(conversation) == ["receptionist_turn:receptionist-v10:cancelled"]
+    assert world.calls(conversation) == ["receptionist_turn:receptionist-v11:cancelled"]
     world.model.hold = False
     assert (await world.say(conversation)).state == "replied"  # the chat is free
 
@@ -875,7 +875,7 @@ async def test_the_model_gets_its_thinking_back_first_and_the_result_after_the_c
     assert first.system == second.system and first.tools == second.tools
     assert {t.name for t in first.tools} == {"take_message", "handoff_to_human"}
     # Two model calls, two cost rows.
-    assert world.calls(conversation) == ["receptionist_turn:receptionist-v10:ok"] * 2
+    assert world.calls(conversation) == ["receptionist_turn:receptionist-v11:ok"] * 2
 
 
 async def test_handoff_to_human_writes_its_row_invocation_event_and_audit(
@@ -913,6 +913,54 @@ async def test_handoff_to_human_writes_its_row_invocation_event_and_audit(
     ]
 
 
+async def test_a_hand_over_nobody_asked_for_writes_nothing_and_the_turn_answers(
+    world: World,
+) -> None:
+    """T343: the model's "placeholder" hand-over on a first message."""
+    conversation = await world.start()
+    world.model.queue += [
+        asking(handoff("placeholder")),
+        scripted_reply(answer()),
+    ]
+    turn = await world.say(conversation)
+    assert turn.reply is not None and turn.reply.outcome == "answered"
+    assert counts(world)["handoffs"] == 0
+    assert table(
+        world,
+        "select tool || ':' || status || ':' || error_code "
+        "from public.tool_invocations",
+    ) == ["handoff_to_human:refused:summary_not_hebrew"]
+    (result,) = tool_results(world.model.requests[1])
+    assert result.is_error
+    assert json.loads(result.content)["error"] == "summary_not_hebrew"
+    assert world.events(conversation) == ["1:customer_message:", "1:reply:"]
+
+
+async def test_a_refused_english_summary_is_sent_again_in_hebrew_in_the_same_turn(
+    world: World,
+) -> None:
+    """The longest real request for a person: a held claim first, then the refused
+    call, the call again and the reply are the four calls a turn has."""
+    conversation = await world.start()
+    world.model.queue += [
+        scripted_reply(EMPTY_HANDOFF),
+        asking(handoff("Wants to talk to a person")),
+        asking(handoff(id="toolu_2")),
+        scripted_reply(
+            answer("העברתי את הפנייה לצוות.", outcome="handed_off", facts=())
+        ),
+    ]
+    turn = await world.say(conversation, text="I want to talk to a person")
+    assert turn.reply is not None and turn.reply.outcome == "handed_off"
+    assert len(world.model.requests) == 4
+    assert counts(world)["handoffs"] == 1
+    assert world.events(conversation) == [
+        "1:customer_message:",
+        "1:action:",
+        "1:reply:",
+    ]
+
+
 REFUSALS = [
     (
         "unknown_tool",
@@ -940,7 +988,7 @@ REFUSALS = [
     ),
     (
         "phone_never_written",
-        take(phone="050-999-8888", message="SECRET-IN-INPUT"),
+        take(phone="050-999-8888", message="סוד SECRET-IN-INPUT"),
         "phone_unverified",
         PHONE_TEXT,
     ),
@@ -1662,7 +1710,7 @@ async def test_a_harness_can_hear_every_call_record_through_run_turn(
         conversation
     )
     # The cost rows are still written, once each: no change to `llm_calls`.
-    assert world.calls(conversation) == ["receptionist_turn:receptionist-v10:ok"] * 2
+    assert world.calls(conversation) == ["receptionist_turn:receptionist-v11:ok"] * 2
 
 
 async def test_a_corrected_false_claim_is_counted_on_the_stored_reply(

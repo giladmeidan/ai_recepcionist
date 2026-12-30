@@ -113,8 +113,9 @@ def test_every_recorded_reply_fits_the_ceiling() -> None:
         # records them again: only that marker excuses an absence.
         pytest.skip("the cassettes are pending re-recording")
     # 100 final answers are recorded; 5 have an empty text (held back, asked again) and
-    # are left out: 95 replies. A recording added later only adds to it.
-    assert len(outputs) >= 95
+    # are left out: 95 replies. A recording added later only adds to it. While a set is
+    # marked pending its replies are missing, and every reply there is still checked.
+    assert _cassettes_are_pending() or len(outputs) >= 95
     plain: Counter[int] = Counter()
     with_line: Counter[int] = Counter()
     longest = 0
