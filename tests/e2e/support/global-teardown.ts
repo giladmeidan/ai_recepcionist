@@ -1,3 +1,4 @@
+import type { FullConfig } from "@playwright/test";
 import { cleanRun, emailOf } from "./admin-sql";
 import { countMessagesTo, deleteMessagesTo } from "./mailpit";
 
@@ -10,7 +11,7 @@ import { countMessagesTo, deleteMessagesTo } from "./mailpit";
 // one address and never wider. A killed run leaves its message behind (accepted).
 const MAIL_RECIPIENTS = ["recovery", "codeuser", "codeghost"];
 
-export default async function globalTeardown(): Promise<void> {
+export default async function globalTeardown(config: FullConfig): Promise<void> {
   const tag = process.env.E2E_RUN;
   if (tag === undefined) return; // setup never ran, so nothing was made
 
@@ -27,8 +28,12 @@ export default async function globalTeardown(): Promise<void> {
 
   let mail = 0;
   try {
-    for (const name of MAIL_RECIPIENTS) {
-      const address = emailOf(name);
+    // Every round's address (T341): Playwright writes `--repeat-each` into the projects it runs.
+    const rounds = Math.max(1, ...config.projects.map((project) => project.repeatEach));
+    const addresses = MAIL_RECIPIENTS.flatMap((name) =>
+      Array.from({ length: rounds }, (_, round) => emailOf(name, round)),
+    );
+    for (const address of addresses) {
       mail += await countMessagesTo(address);
       await deleteMessagesTo(address);
       const left = await countMessagesTo(address);
