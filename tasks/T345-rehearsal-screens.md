@@ -72,6 +72,30 @@ None that stop the work. The new Hebrew label is T345-1.
 
 ## Build log — written by `builder`
 
+**Built.** All four in-scope items. "Published" / "unchanged" and "restored" / "already" are compared with the live
+version the page was drawn with (no effect clears anything). `readSetupAction` returns `waiting`; the setup screen keeps it for
+who writes, takes it on every read and when a reading ends on another step (the number only). Never run or stale, for who may
+run: the run is primary. The rerun button names all the scenarios.
+
+**Decisions.** A new key `Setup.chapters.recap.sourcesOnly` for an unknown count (the first half of the existing line, he and en).
+A move after which the whole read fails drops the count to unknown. Restore 2 again and "version 2 is published" shows again:
+it is true then. The live version in the history comes from its `is_live` row, so `publish-screen.tsx` is untouched.
+
+**Deviations.** `business/load.ts`, not in the list: `COUNT_TIMEOUT_MS` is exported so the action uses the page's timeout.
+`publish/page.test.tsx`: the existing answer cases drew "published 3" over a live version 2; their view now names the version.
+
+**Commands** (cloud machine).
+- Unit tests failed first: publish page 8, setup screen and action 16, simulation 2.
+- `pnpm vitest run` (apps/web): 4993 passed. `make lint`, `make typecheck`, `make imports` (26 kept, 0 broken): pass.
+- `E2E_WORKERS=1 make e2e E2E_ARGS='--trace off publish.spec.ts setup-chapters.spec.ts simulation.spec.ts'`: 6 passed.
+- The new browser assertions were not run against the old code. No Python changed: the Python stages were not run.
+- Screenshots `tasks/evidence/T345/after-*.png` (he, 1280 and 390), from a temporary spec, deleted; it asserted no sideways scroll.
+
+**Seen, not changed.** The sidebar's waiting badge is still the page's: in `after-review-he-1280.png` the card says 3 and
+"מוח עסקי" has no number until a navigation or reload.
+
+**Open.** T345-1: the Hebrew "הרצה חוזרת של כל התרחישים" is a draft.
+
 ---
 
 ## Review — one round
