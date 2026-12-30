@@ -126,14 +126,15 @@ export default defineConfig({
       // `chat_api` is the same app with a scripted model, so a run can never read the key or spend. The key is
       // also taken out of this process's environment, like the web servers' (nothing here reads it). The setup agent's
       // flag is pinned off: a `SETUP_AGENT_V2=1` in the root `.env` or the shell must not turn every v1 spec into a
-      // v2 run (the `chromium` project proves the flag-off path).
-      command: `env -u ANTHROPIC_API_KEY ${googleFake} ${whatsappTest} ${whatsappGraphFake} SETUP_AGENT_V2=0 uv run --locked --all-packages uvicorn --app-dir tests/e2e/support --factory chat_api:build_app --host 127.0.0.1 --port ${ports.api} --timeout-graceful-shutdown 2`,
+      // v2 run (the `chromium` project proves the flag-off path). The second receptionist's (`RECEPTIONIST_V2`, T344)
+      // is pinned off the same way, here and below: the journeys are v1's.
+      command: `env -u ANTHROPIC_API_KEY ${googleFake} ${whatsappTest} ${whatsappGraphFake} SETUP_AGENT_V2=0 RECEPTIONIST_V2=0 uv run --locked --all-packages uvicorn --app-dir tests/e2e/support --factory chat_api:build_app --host 127.0.0.1 --port ${ports.api} --timeout-graceful-shutdown 2`,
       url: `${api}/health`,
     },
     {
       ...common,
       // The same API with the setup agent's v2 turn on (`SETUP_AGENT_V2`, read once per process).
-      command: `env -u ANTHROPIC_API_KEY ${googleFake} SETUP_AGENT_V2=1 uv run --locked --all-packages uvicorn --app-dir tests/e2e/support --factory chat_api:build_app --host 127.0.0.1 --port ${ports.apiV2} --timeout-graceful-shutdown 2`,
+      command: `env -u ANTHROPIC_API_KEY ${googleFake} SETUP_AGENT_V2=1 RECEPTIONIST_V2=0 uv run --locked --all-packages uvicorn --app-dir tests/e2e/support --factory chat_api:build_app --host 127.0.0.1 --port ${ports.apiV2} --timeout-graceful-shutdown 2`,
       url: `${apiV2}/health`,
     },
     {
@@ -143,7 +144,7 @@ export default defineConfig({
       // `WEBSITE_DEMO_SITES=1` give it the invented `.example` sites, read from files with no network (a worker
       // without them reads websites through the guarded fetcher, which a test must never do).
       command:
-        "env -u ANTHROPIC_API_KEY APP_ENV=local WEBSITE_DEMO_SITES=1 WHATSAPP_QUIET_GAP_SECONDS=0 uv run --locked --all-packages python tests/e2e/support/e2e_worker.py",
+        "env -u ANTHROPIC_API_KEY APP_ENV=local WEBSITE_DEMO_SITES=1 WHATSAPP_QUIET_GAP_SECONDS=0 RECEPTIONIST_V2=0 uv run --locked --all-packages python tests/e2e/support/e2e_worker.py",
       wait: { stdout: /worker started/ },
     },
     {

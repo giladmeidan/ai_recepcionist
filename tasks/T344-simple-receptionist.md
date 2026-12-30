@@ -149,6 +149,18 @@ Needed: yes, a new way for the AI to act · Given on: 2026-12-30, in chat: "Rule
 - `make lint`, `typecheck` (422 files), `imports` (26 kept), `contract-check`, `llm-replay` (35, 1 skipped): pass. `make test`: 7340 passed, 1 skipped; web 4963.
 - `make integration INTEGRATION_GROUP=receptionist`: 772 passed, 3 skipped; the other 8 integration files that use these modules: 557 passed. `make tenant-isolation`: 2017 passed. No paid model call.
 
+**Step 3, the v2 turn.** `receptionist/simple.py` (loop, code's yes, one reply writer), `simple_prompt.py` (`receptionist-simple-v1`, 347 words with every permission on), `simple_texts.py` (he/en card and lines); playground, WhatsApp, simulation. Security review of step 2: M1, M2, m1 to m5, the nit and the marker of condition (a) closed.
+- Condition (a): `_reply` alone writes a v2 reply, from stored events; a turn that proposed gets the card or fails; the reply stores `card` = the proposal's seq, which `confirm_booking` checks with `reply_seen`.
+- M2 needed no migration: a `sent` part is compared on our clock; a delivered or read one on the provider's, whose time replaces ours. Numbered in ADR-045.
+- A booking is told by code whenever the turn booked, or found booked, what her last card showed (also after a turn whose reply was lost).
+- A v2 simulation run whose worker has the switch off is refused (`PermanentJobError`), so it stalls; it is never played by v1.
+- Limits: ADR-045, "What is given up" (words like "10 PM", a question with no question mark above the card, no retry after `booking_unconfirmed`).
+- Changed by design: step 1's three fail-closed tests are now v2 tests; step 2's test helper stores the card marker and `reply_seen`.
+- Not done: real model behaviour and the harness (step 4); `docs/references/claude-api.md`, `overview.md`, runbook, `CLAUDE.md` (step 4).
+- Size: well over the 800-line mark; step 3 adds about 1,100 lines with comments (turn 500, prompt 180, texts 140, channel facts 70, card context 90).
+- `make lint`, `typecheck` (425 files), `imports` (26 kept), `contract-check`, `llm-replay` (35, 1 skipped): pass. `make test`: 7376 passed, 1 skipped; web 4963.
+- `make integration` groups: receptionist 841 passed, 3 skipped; worker 162; rest 1802, 1 skipped. `make tenant-isolation`: 2017 passed. No paid model call; `make e2e` not run (the pin only).
+
 ---
 
 ## Review — one round
