@@ -146,7 +146,8 @@ def confirm_result(request: LLMRequest) -> dict[str, Any]:
     content = request.messages[-1].content
     assert isinstance(content, str), content
     told = content.split("<confirm_result>")[1].split("</confirm_result>")[0]
-    return json.loads(told[told.index("{") :])
+    result: dict[str, Any] = json.loads(told[told.index("{") :])
+    return result
 
 
 def text_of(turn: TurnView) -> str:

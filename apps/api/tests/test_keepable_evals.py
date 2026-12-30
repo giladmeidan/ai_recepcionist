@@ -518,7 +518,7 @@ def test_the_new_counts_wide_values_and_characters_without_the_card(
     carded = turn("תספורת", "1234567890")
     carded["reply"]["parts"].append({"type": "text", "text": "x" * 90})
     carded["reply"]["card"] = 3
-    saved = {"handoffs": ["a"], "leads": ["b"], "messages": ["c"]}
+    saved: dict[str, Any] = {"handoffs": ["a"], "leads": ["b"], "messages": ["c"]}
     one = results(
         tmp_path / "one.json",
         [chat(carded, turn("כן", "לאשר למטה: לחצי על כן."), **saved)],
