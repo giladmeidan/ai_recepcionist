@@ -128,6 +128,10 @@ describe("the suggested length of a treatment's name", () => {
     ["cosmetics", "עיצוב הגבות", 30],
     ["cosmetics", "שַׁעֲוָה", 45],
     ["cosmetics", "עיסוי", null],
+    // Two listed treatments in one name: the longer appointment, not the longer phrase.
+    ["nail_studio", "מילוי והסרת לק", 90],
+    ["nail_studio", "הסרת לק ובנייה", 120],
+    ["hair_salon", "גוונים ותספורת גבר", 150],
   ])("%s: %s is %s", (id, name, minutes) => {
     expect(suggestedMinutes(name, of(id).treatments)).toBe(minutes);
   });

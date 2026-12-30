@@ -53,29 +53,35 @@ const words = (text: string) =>
 const is = (word: string, listed: string) =>
   word === listed || (/^[הול]/.test(word) && word.slice(1) === listed);
 
-function holds(name: string[], phrase: string[]): boolean {
-  return name.some((_, start) => phrase.every((listed, i) => is(name[start + i] ?? "", listed)));
+type Match = { from: number; to: number; length: number; minutes: number };
+
+// Where the name holds the phrase: from which word to which, or null.
+function found(name: string[], phrase: string[]): { from: number; to: number } | null {
+  const from = name.findIndex((_, start) =>
+    phrase.every((listed, i) => is(name[start + i] ?? "", listed)),
+  );
+  return from === -1 ? null : { from, to: from + phrase.length };
 }
 
-// The minutes of the longest listed phrase the name holds, or null. Two as long: the longer appointment, which is the
-// one that cannot double book.
+// The minutes of the listed treatments the name holds, or null. A phrase that lies inside or across a longer one is
+// part of that one's name, not a treatment of its own. Of those left, the longer appointment, which is the one that
+// cannot double book.
 export function suggestedMinutes(name: string, treatments: Template["treatments"]): number | null {
   const named = words(name);
-  let found: { length: number; minutes: number } | null = null;
-  for (const { words: phrases, minutes } of treatments) {
-    for (const phrase of phrases) {
+  const matches: Match[] = treatments.flatMap(({ words: phrases, minutes }) =>
+    phrases.flatMap((phrase) => {
       const listed = words(phrase);
-      const length = listed.join(" ").length;
-      const better =
-        found === null ||
-        length > found.length ||
-        (length === found.length && minutes > found.minutes);
-      if (better && holds(named, listed)) {
-        found = { length, minutes };
-      }
-    }
-  }
-  return found?.minutes ?? null;
+      const at = found(named, listed);
+      return at === null ? [] : [{ ...at, length: listed.join(" ").length, minutes }];
+    }),
+  );
+  const own = matches.filter(
+    (one) =>
+      !matches.some(
+        (other) => other.length > one.length && other.from < one.to && one.from < other.to,
+      ),
+  );
+  return own.length === 0 ? null : Math.max(...own.map((one) => one.minutes));
 }
 
 // --- applying a template ---
