@@ -8,12 +8,11 @@ import {
   loadDiaryStaff,
   loadDiaryTimeOff,
 } from "../../../../../../business/load";
-import { addDays, localDay, startOfDay } from "../../../../../../business/diary-time";
+import { addDays, DAYS_AHEAD, localDay, startOfDay } from "../../../../../../business/diary-time";
 import { canEdit } from "../../../../../../business/labels";
 import { staffPath } from "../../../../../../business/sections";
 import { DetailsLoadError } from "../../../../../../components/details-load-error";
 import { DiaryStaffScreen } from "../../../../../../components/diary-staff-screen";
-import { DAYS_AHEAD } from "../../../../../../components/diary-staff-time-off";
 import { routing } from "../../../../../../i18n/routing";
 
 type Props = { params: Promise<{ locale: string; id: string }> };

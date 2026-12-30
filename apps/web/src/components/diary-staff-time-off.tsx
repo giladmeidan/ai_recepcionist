@@ -22,15 +22,12 @@ import {
   type Affected,
   type DiaryState,
 } from "../business/diary-actions";
-import { addDays, localDay, startOfDay, wholeDays } from "../business/diary-time";
+import { addDays, DAYS_AHEAD, localDay, startOfDay, wholeDays } from "../business/diary-time";
 import { DiaryStatus, IDLE, useActionForm, useDiaryAction } from "./diary-staff-status";
 
 // Time off, whole local days, for one person or for everyone. Before it is saved, the booked appointments inside it
 // are listed; after it, the API's own list of them is what is said. No appointment is moved and no customer is told,
 // and the screen says both.
-
-// How far ahead a day can be chosen: the API takes a time off of less than 366 days, and the page reads a year.
-export const DAYS_AHEAD = 364;
 
 // A local date as the owner reads it. It is the day, not an instant, so it is formatted in UTC.
 function useDayText() {

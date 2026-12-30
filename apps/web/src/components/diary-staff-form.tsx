@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Button, Card, Checkbox, FieldError, Input, Label } from "@aibos/ui";
+import { Button, Card, Checkbox, cn, FieldError, Input, Label } from "@aibos/ui";
 import type { StaffView } from "../api/diary";
 import { saveStaffAction } from "../business/diary-actions";
 import {
@@ -207,7 +207,11 @@ export function StaffForm({
                   name={`on-${weekday}`}
                   checked={draft.days[weekday]!.on}
                   onChange={(event) => setDay(weekday, { on: event.target.checked })}
-                  className="shrink-0 lg:mt-6 lg:w-36"
+                  // The box stays at the start of its line, and in line with the hours once they show.
+                  className={cn(
+                    "shrink-0 justify-start self-start lg:w-36",
+                    draft.days[weekday]!.on && "lg:mt-6",
+                  )}
                 >
                   {name}
                 </Checkbox>

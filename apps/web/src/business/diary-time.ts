@@ -5,6 +5,10 @@ const DAY_MS = 86_400_000;
 // The most days the API reads in one call (`diary/models.py`).
 export const RANGE_DAYS_MAX = 62;
 
+// How far ahead the owner can choose a day of time off: the API takes one of less than 366 days, and the staff page
+// reads a year. Here and not in a component: a server component gets no value from a "use client" module.
+export const DAYS_AHEAD = 364;
+
 const formats = new Map<string, Intl.DateTimeFormat>();
 
 // The wall clock of an instant in a zone, as the milliseconds the same clock would be in UTC.
