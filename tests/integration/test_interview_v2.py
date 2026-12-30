@@ -31,6 +31,7 @@ import pytest
 from aibos_api.core.db import SessionFactory
 from aibos_api.modules.brain.catalog import salon_catalog
 from aibos_api.modules.llm import (
+    Broken,
     BudgetExceeded,
     LLMRequest,
     ProviderOverloaded,
@@ -685,6 +686,50 @@ async def test_a_refused_reply_falls_back_and_keeps_the_answer(
     assert [c.changes for c in heard.counts] == [1]
     logged = "\n".join(r.getMessage() + str(r.__dict__) for r in caplog.records)
     assert SECRET not in logged and PRICE not in logged
+
+
+async def test_a_reply_cut_off_after_its_first_sentence_keeps_the_answer(
+    rig: V2Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The provider drops while the reply is written, after its first sentence was
+    heard (T340, review Q4). The turn replies with the cause and no text: the hint
+    replaces what was heard, and the failed call counts its whole reservation."""
+    # A retry is possible here (the autouse fixture turns it off): it is for a reply a
+    # guard refused, and a provider error must not use it and say the sentence again.
+    monkeypatch.setattr(agent, "RETRY_MIN_SECONDS", 0.0)
+    first = "נרשם: תספורת נשים 120."
+    written = replied(f"{first} {QUESTIONS[0]}").text
+    cut = written.index(first) + len(first) + 4  # a few letters into the question
+    heard = Heard()
+    turn = await rig.turn(
+        PRICE,
+        extracted([PRICE_FACT]),
+        Broken(written[:cut], ProviderOverloaded("overloaded " + SECRET)),
+        sink=heard,
+    )
+    assert heard.texts == [first] and heard.order == ["recorded", "partial"]
+    assert (turn.state, turn.reply, turn.fallback) == (
+        "replied",
+        None,
+        "model_overloaded",
+    )
+    assert turn.asked == CITY and turn.failure_code is None and len(turn.changes) == 1
+    assert len(rig.salon.rows("services")) == 1
+    assert rig.messages() == [f"owner_message|{PRICE}|", "reply||"]
+    view = (await rig.salon.call("GET", "/onboarding/messages", ok=200)).json()
+    assert view["turns"][0]["fallback"] == "model_overloaded"
+    assert view["turns"][0]["reply"] is None
+    assert len(reply_requests(rig)) == 1
+    assert rig.calls() == [
+        f"interview_extract:{EXTRACT_V9_VERSION}:ok",
+        f"interview_ask:{REPLY_V2_VERSION}:overloaded",
+    ]
+    # No usage came back, so the row has no tokens and still costs money.
+    assert rig.salon.target.sql(
+        "select input_tokens || ':' || output_tokens || ':' || (cost_usd > 0)::text "
+        "from public.llm_calls where purpose = 'interview_ask' "
+        f"and business_id = '{rig.salon.id}'"
+    ) == ["0:0:true"]
 
 
 # --- criterion 10: the bare answer ----------------------------------------------------
