@@ -1,4 +1,4 @@
-"""diary's HTTP edge (T347, ADR-046). Only `app.py` imports this.
+"""diary's HTTP edge (T347, T350, ADR-046). Only `app.py` imports this.
 
 Any member reads. Owner, administrator and operator change appointments; owner and
 administrator change the rules, the mode, staff and time off. Appointments are written
@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from aibos_api.core.errors import ErrorEnvelope
 from aibos_api.core.openapi import (
+    AUTH_RESPONSES,
     BUSINESS_RESPONSES,
     RATE_LIMIT_RESPONSES,
     ROLE_RESPONSES,
@@ -40,10 +41,13 @@ from aibos_api.modules.diary.models import (
     TimeOffRequest,
 )
 from aibos_api.modules.diary.store import invalid
+from aibos_api.modules.diary.templates import TemplateList, load_templates
 from aibos_api.modules.identity.limits import diary_write_limit
 from aibos_api.modules.identity.service import UserSessionDep
 
 router = APIRouter(prefix="/v1/businesses/{business_id}/diary", tags=["diary"])
+# What names no business: fixed data for any signed-in user.
+shared_router = APIRouter(prefix="/v1/diary", tags=["diary"])
 
 _WRITE: dict[int | str, dict[str, Any]] = {
     **BUSINESS_RESPONSES,
@@ -81,6 +85,13 @@ def _range(request: Request, start: datetime, end: datetime) -> None:
     most = _settings(request).diary_range_days
     if not start < end or (end - start).days > most:
         raise invalid("to", "range", f"must be 1 to {most} days after from")
+
+
+@shared_router.get("/templates", responses=AUTH_RESPONSES)
+async def list_booking_templates(session: UserSessionDep) -> TemplateList:
+    """The ready booking templates and the default rules (T350). It reads nothing of a
+    business."""
+    return TemplateList(templates=load_templates().templates, defaults=Rules())
 
 
 @router.get("/settings", responses=BUSINESS_RESPONSES)
