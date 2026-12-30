@@ -9,7 +9,9 @@ docstrings may explain. A planted failure proves the checker can fail.
 
 The files are those of the v2 turn as they exist; each later step that adds one
 (`onboarding/agent.py`, `reply.py`, `confirm.py` ...) is checked from its first
-commit."""
+commit. `prompts.py` also holds v1's text, so of it only the v2 constants and the v2
+functions that build the prompts are read (T340): a listed name that is gone, or a
+listed function that uses a function of the file that is not read, is a finding."""
 
 import ast
 import json
@@ -20,8 +22,20 @@ from aibos_api.modules.brain.catalog import TEMPLATE_PATH
 from aibos_api.modules.brain.models import EntryKind
 
 SRC = Path(__file__).resolve().parents[1] / "src/aibos_api/modules"
+# The v2 functions of `prompts.py`: the request builders and what they call.
+V2_FUNCTIONS = (
+    "extract_request_v2",
+    "reply_request",
+    "panel_note",
+    "extract_rules_v9",
+    "reply_rules_v2",
+    "part_mark",
+    "_noun",
+)
+# What those call that v1 calls too: not read (`render_brain` names the entry kinds).
+SHARED_WITH_V1 = ("_block", "escape", "render_brain")
 # The v2 engine files, and for a file that also holds v1 text the names of the
-# module-level constants that are v2's (the v2 prompt constants of `prompts.py`).
+# module-level constants and functions that are v2's (those of `prompts.py`).
 ENGINE_FILES: dict[str, tuple[str, ...] | None] = {
     "onboarding/agent.py": None,
     "onboarding/reply.py": None,
@@ -33,6 +47,7 @@ ENGINE_FILES: dict[str, tuple[str, ...] | None] = {
         "REPLY_RULES_V3",
         "REPLY_RULES_V4",
         "REPLY_RULES_V5",
+        *V2_FUNCTIONS,
     ),
 }
 VERTICAL_WORDS = (
@@ -81,28 +96,43 @@ def _docstrings(tree: ast.AST) -> set[int]:
     return found
 
 
+def _top_level(tree: ast.Module) -> list[tuple[str, ast.stmt]]:
+    """The module's functions and assigned names, each with its statement."""
+    named: list[tuple[str, ast.stmt]] = []
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            named.append((node.name, node))
+        elif isinstance(node, ast.Assign | ast.AnnAssign):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            named += [(t.id, node) for t in targets if isinstance(t, ast.Name)]
+    return named
+
+
 def findings(source: str, only: tuple[str, ...] | None = None) -> list[str]:
     """What in the source is forbidden: a requirement id in a string, a string that is
     an `EntryKind` value, the name `EntryKind.<X>`, a vertical word in a string. One
-    finding for each place. `only`: the names of the module-level constants to read (the
-    rest of the file is v1's)."""
+    finding for each place. `only`: the names of the module-level constants and
+    functions to read (the rest of the file is v1's); also found: a name of `only` that
+    the file does not have, and a function of the file that a read one uses and that is
+    neither read nor `SHARED_WITH_V1`."""
     tree = ast.parse(source)
     scope: list[ast.AST] = [tree]
+    out: list[str] = []
     if only is not None:
-        scope = [
-            node
-            for node in tree.body
-            if isinstance(node, ast.Assign | ast.AnnAssign)
-            and any(
-                isinstance(t, ast.Name) and t.id in only
-                for t in (
-                    node.targets if isinstance(node, ast.Assign) else [node.target]
-                )
-            )
-        ]
+        named = _top_level(tree)
+        scope = [node for name, node in named if name in only]
+        out += [f'"{n}" is not in the file' for n in only if n not in dict(named)]
+        functions = {n for n, node in named if isinstance(node, ast.FunctionDef)}
+        used = {
+            node.id
+            for root in scope
+            for node in ast.walk(root)
+            if isinstance(node, ast.Name)
+        }
+        unread = (used & functions) - set(only) - set(SHARED_WITH_V1)
+        out += [f'"{n}" is used but not read' for n in sorted(unread)]
     skip = _docstrings(tree)
     ids = requirement_ids()
-    out: list[str] = []
     for root in scope:
         for node in ast.walk(root):
             if (
@@ -167,6 +197,38 @@ def test_a_constant_name_limits_the_check_to_the_v2_constants() -> None:
     assert findings(source, only=("V2",)) == []
 
 
+PLANTED_BUILDERS = '''
+def _noun(catalog):
+    return "a salon"
+def panel_note(rid):
+    return f"; the salon panel of {rid}"
+def reply_request(catalog):
+    """A docstring may say salon."""  # a comment may too: salon
+    return escape(_noun(catalog)) + panel_note("x") + "for the salon"
+def ask_request(catalog):
+    return "salon"
+'''
+
+
+def test_a_salon_word_in_a_listed_function_is_found_and_v1s_is_not() -> None:
+    only = ("reply_request", "panel_note", "_noun")
+    found = findings(PLANTED_BUILDERS, only)
+    assert sorted(found) == [
+        f'vertical word "salon" (line {line})' for line in (3, 5, 8)
+    ], found  # `ask_request` (line 10) is v1's: not listed, not called, not read
+
+
+def test_a_listed_name_that_is_gone_or_a_call_of_an_unread_function_is_found() -> None:
+    source = (
+        "def build():\n    return helper() + escape('x')\ndef helper():\n    pass\n"
+    )
+    assert findings(source, only=("build",)) == ['"helper" is used but not read']
+    assert findings(source, only=("build", "helper")) == []
+    assert findings(source, only=("build", "helper", "gone")) == [
+        '"gone" is not in the file'
+    ]
+
+
 def test_the_v2_engine_files_have_no_salon_words() -> None:
     for name, only in ENGINE_FILES.items():
         path = SRC / name
@@ -176,18 +238,9 @@ def test_the_v2_engine_files_have_no_salon_words() -> None:
 
 
 def test_the_v2_prompt_constants_are_the_ones_the_check_reads() -> None:
-    """The names listed here are exactly `prompts.V2_CONSTANTS` (a new v2 prompt
+    """The constants listed here are exactly `prompts.V2_CONSTANTS` (a new v2 prompt
     constant is added to both, or the check would not read it)."""
     from aibos_api.modules.onboarding.prompts import V2_CONSTANTS
 
     names = ENGINE_FILES["onboarding/prompts.py"] or ()
-    assert set(names) == set(V2_CONSTANTS)
-    tree = ast.parse((SRC / "onboarding/prompts.py").read_text(encoding="utf-8"))
-    assigned = {
-        t.id
-        for node in tree.body
-        if isinstance(node, ast.Assign)
-        for t in node.targets
-        if isinstance(t, ast.Name)
-    }
-    assert set(names) <= assigned  # a misspelt name would check nothing
+    assert set(names) - set(V2_FUNCTIONS) == set(V2_CONSTANTS)
