@@ -3203,7 +3203,7 @@
         "rulesSame": "No rule needed a change.",
         "lengths": "Lengths added",
         "failed": "The length was not saved for",
-        "skipped": "Not changed, because it has a length already or is no longer there",
+        "skipped": "Not changed, because it has a length already",
         "why": {
           "too_many": "Too many changes in a short time. Wait a moment and try again.",
           "forbidden": "You may not change this.",

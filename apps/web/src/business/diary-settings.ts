@@ -161,6 +161,23 @@ export type RulesDraft = {
 };
 export type DraftField = "notice" | "days" | "gap" | "step" | "cancel" | "approval";
 
+export function draftFromForm(form: FormData): RulesDraft {
+  const text = (name: string) => {
+    const value = form.get(name);
+    return typeof value === "string" ? value : "";
+  };
+  return {
+    customerPicks: form.get("picks") !== null,
+    approval: text("approval") as Rules["approval"],
+    questions: form.getAll("question").map(String),
+    notice: text("notice"),
+    days: text("days"),
+    gap: text("gap"),
+    step: text("step"),
+    cancel: text("cancel"),
+  };
+}
+
 // Two decimals of an hour are within half a minute, so the same minutes come back.
 const hours = (minutes: number) => String(Number((minutes / 60).toFixed(2)));
 
