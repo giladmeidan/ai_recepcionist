@@ -276,11 +276,14 @@ test("חיבורים: an operator reads the connected calendar and has no button
 const w = (key: string, locale: Locale = "he") => msg(locale, `Integrations.whatsapp.${key}`);
 const wa = (page: Page) => page.locator("[data-whatsapp-state]");
 const TOKEN = "fake-token";
-// A number id of its own for each test and each run (Meta's ids are unique, and so is the database's: a number another
-// test or an earlier run left connected would be `number_taken`). 15 digits: a fixed start, six digits of this run's
-// tag, and the test's own digit; the fake shows `1555` and the last seven, which `shownNumber` writes as the card does.
-const numberIdOf = (test: number) =>
-  `10400000${String(parseInt(runTag(), 16) % 1_000_000).padStart(6, "0")}${test}`;
+// A number id of its own for each test, round and run (Meta's ids are unique, and so is the database's: a number
+// another test, round or earlier run left connected would be `number_taken`). 15 digits: a fixed start, six digits of
+// this run's tag moved on by the round of `--repeat-each` (T341), and the test's own digit; the fake shows `1555` and
+// the last seven, which `shownNumber` writes as the card does.
+const numberIdOf = (own: number) => {
+  const ofRound = (parseInt(runTag(), 16) + test.info().repeatEachIndex) % 1_000_000;
+  return `10400000${String(ofRound).padStart(6, "0")}${own}`;
+};
 const shownNumber = (numberId: string) => {
   const last = numberId.slice(-7);
   return `+1 555-${last.slice(0, 3)}-${last.slice(3)}`;

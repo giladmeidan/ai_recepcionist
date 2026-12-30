@@ -10,8 +10,8 @@ module reads a key. A run of `make e2e` can therefore never spend.
 The model answers by what the customer wrote (a few words each answer listens for),
 the way the e2e spec asks. It streams the reply in small pieces with a short pause, so
 a browser can see the text grow, and it goes through the same `CallRunner` as the real
-port (budget, cost, the `llm_calls` row). One text fails the first time it is sent, so
-the spec can press "try again":
+port (budget, cost, the `llm_calls` row). One text fails the first time a business sends
+it, so the spec can press "try again":
 
     price (מחיר, price) a service's price, with its fact (`services/1`), two choices
     slow (המתנה)       a long answer, streamed for seconds: a test can reload or use
@@ -20,10 +20,11 @@ the spec can press "try again":
     person (נציג)      `handoff_to_human`, then the answer
     hair extensions    does not know (`unknown`), offers a message
     failure (תקלה)     overloaded the first time the same text is sent, then an answer
+                       (here and below: per business)
     anything else      a short greeting with two choices
 
 Booking (T301), in a salon whose published version has booking on, over an empty
-in-memory calendar (`FakeCalendar`); the times are the real clock's tomorrow and on:
+in-memory calendar of its own (`FakeCalendar`); times are the real tomorrow and on:
 
     "לקבוע תור"        `check_availability` from tomorrow, then the first three times as
                        choices ("DD.MM HH:MM")
@@ -104,6 +105,7 @@ import re
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from aibos_api.app import create_app
@@ -455,8 +457,14 @@ class _Script:
     )
 
     def __init__(self) -> None:
-        self._failed: set[str] = set()
-        self._slot = ""  # the first time the last availability offered
+        # Both by business: each round of `--repeat-each` makes its own (T341).
+        self._failed: set[tuple[UUID | None, str]] = set()
+        self._slots: dict[UUID | None, str] = {}  # the first time last offered
+
+    def _fail_once(self, request: LLMRequest, text: str) -> None:
+        if "תקלה" in text and (request.business_id, text) not in self._failed:
+            self._failed.add((request.business_id, text))
+            raise ProviderOverloaded("scripted: overloaded the first time")
 
     def _booking(
         self, request: LLMRequest, text: str, tool: str | None
@@ -468,7 +476,7 @@ class _Script:
             slots = [str(x) for x in result.get("slots", [])][:3]
             if not slots:
                 return _answer("אין זמן פנוי בימים הקרובים. אפשר להשאיר פרטים.")
-            self._slot = slots[0]
+            self._slots[request.business_id] = slots[0]
             labels = tuple(f"{x[8:10]}.{x[5:7]} {x[11:16]}" for x in slots)
             return _answer("יש כמה זמנים פנויים. איזה מתאים?", "clarify", labels)
         if tool in ("create_booking", "capture_lead"):
@@ -480,6 +488,7 @@ class _Script:
             return _answer("רשמתי את הפרטים, והצוות יחזור אליכם.", "lead_captured")
         if "check_availability" not in offered:
             return None
+        slot = self._slots.get(request.business_id, "")
         if "לקבוע תור" in text:
             tomorrow = datetime.now(ZoneInfo("Asia/Jerusalem")).date() + timedelta(
                 days=1
@@ -501,8 +510,8 @@ class _Script:
             # The time is read back as digits: the guard of `create_booking` (ADR-030)
             # refuses a booking whose time her previous reply did not name.
             return _answer(
-                f"לאשר תספורת אישה, {self._slot[8:10]}.{self._slot[5:7]} "
-                f"{self._slot[11:16]}, דנה כהן, 050-123-4567?",
+                f"לאשר תספורת אישה, {slot[8:10]}.{slot[5:7]} "
+                f"{slot[11:16]}, דנה כהן, 050-123-4567?",
                 "clarify",
                 ("כן, לקבוע", "לא"),
             )
@@ -513,7 +522,7 @@ class _Script:
                     name="create_booking",
                     input={
                         "service_id": _service_id(request),
-                        "start": self._slot,
+                        "start": slot,
                         "name": "דנה כהן",
                         "phone": "050-123-4567",
                     },
@@ -538,9 +547,7 @@ class _Script:
     def _reply(self, request: LLMRequest) -> Reply:
         if request.purpose == "interview_extract":
             owner = _owner_text(request)
-            if "תקלה" in owner and owner not in self._failed:
-                self._failed.add(owner)
-                raise ProviderOverloaded("scripted: overloaded the first time")
+            self._fail_once(request, owner)
             return _extraction(
                 owner, v9=request.prompt_version == "interview-extract-v9"
             )
@@ -548,9 +555,7 @@ class _Script:
             return _question(request)
         if request.purpose == "preferences_suggest":
             described = _description_of(request)
-            if described and "תקלה" in described and described not in self._failed:
-                self._failed.add(described)
-                raise ProviderOverloaded("scripted: overloaded the first time")
+            self._fail_once(request, described or "")
             return _preferences(request)
         tool = _last_tool(request.messages)
         if tool == "take_message":
@@ -561,9 +566,7 @@ class _Script:
         booking = self._booking(request, text, tool)
         if booking is not None:
             return booking
-        if "תקלה" in text and text not in self._failed:
-            self._failed.add(text)
-            raise ProviderOverloaded("scripted: overloaded the first time")
+        self._fail_once(request, text)
         if "המתנה" in text:
             return _answer(SLOW_TEXT)
         if "מחיר" in text or "price" in text.lower():
@@ -642,10 +645,8 @@ def build_app() -> FastAPI:
     # the scripted model, Storage in memory (the run needs no bucket) and the real job
     # queue, which `e2e_worker.py` drains with a scripted model of its own (T206).
     settings = load_settings()
-    calendar = FakeCalendar()
     app = create_app(
         settings,
-        calendar=calendar,
         llm=_Model(),
         storage=FakeStorage(),
         jobs=ProcrastinateJobQueue(
@@ -653,10 +654,10 @@ def build_app() -> FastAPI:
         ),
     )
     # T303: a business with a Google connection (the fake Google, playwright.config.ts)
-    # is answered by it first, as in `make start`; every other business keeps the one
-    # in-memory calendar above.
+    # is answered by it first, as in `make start`; every other business gets an
+    # in-memory calendar of its own, so no booking takes another business's time.
     app.state.calendars = CalendarDirectory(
-        lambda _business: calendar, google=app.state.google
+        lambda _business: FakeCalendar(), google=app.state.google
     )
     return app
 

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { test } from "@playwright/test";
 
 // THE ADMIN PATH, as in tests/integration/conftest.py `run_admin_sql`: one `psql -U postgres`
 // inside the local db container. No credential, no service-role key; it works only where the local
@@ -36,9 +37,15 @@ export function runTag(): string {
   return tag;
 }
 
-export function emailOf(name: string): string {
-  if (!/^[a-z]+$/.test(name)) throw new Error("test user names are lowercase letters");
-  return `${E2E_PREFIX}${name}-${runTag()}@example.com`;
+// The address of the test user `name` in one round of `--repeat-each` (T341): a test gets its own round; outside a
+// test (the teardown) the round is passed. Round 0, the only one of a plain run, is `name` alone; a later round adds
+// `zz` and its number in letters (0 is a, 1 is b), so the shape stays the one the cleanup and the guards accept. A
+// name holding `zz` is refused, so no name can be read as another name's round.
+export function emailOf(name: string, round: number = test.info().repeatEachIndex): string {
+  if (!/^[a-z]+$/.test(name) || name.includes("zz"))
+    throw new Error("test user names are lowercase letters without zz");
+  const letters = String(round).replace(/\d/g, (digit) => "abcdefghij"[Number(digit)]!);
+  return `${E2E_PREFIX}${name}${round === 0 ? "" : `zz${letters}`}-${runTag()}@example.com`;
 }
 
 // The exact shape `emailOf` makes. The cleanup matches this and nothing wider, so a hand-made
