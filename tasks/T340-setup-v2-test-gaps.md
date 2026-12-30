@@ -56,6 +56,31 @@ None. The entry in `BEFORE_PILOT.md` is taken out by the coordinator.
 
 ## Build log (written by `builder`)
 
+Built: `Catalog.group_of_kind` removed (R3; its uses in tests read `kind_group`); the salon-word check reads the v2 functions
+of `prompts.py` (Q5); one integration case cuts the reply off after its first sentence (Q4). No prompt, behaviour or v1 change.
+Today's behaviour, now pinned: the answer stays, `replied` with `model_overloaded` and no reply text (the hint replaces what
+was heard), one call, its `llm_calls` row `overloaded` with no tokens and a non-zero cost. No bug found.
+
+Decisions and deviations:
+- `part_mark` is read too: it is v2's and `reply_request` calls it (the brief did not list it).
+- A listed name gone from the file, or a function of the file used by a read one and not read, is a finding. Exempt, as v1
+  shares them: `_block`, `escape`, `render_brain`. Not followed: other modules' functions, and constants outside `V2_CONSTANTS`.
+- The constants test lost its "assigned in the file" lines: the "not in the file" finding covers every listed name.
+- The integration case allows the retry again (the autouse fixture turns it off), so a retried provider error would show.
+
+Commands: `pytest test_engine_has_no_salon_words.py test_interview_v2_turn.py test_brain_catalog.py`: 138 passed;
+`pytest tests/integration/test_interview_v2.py`: 42 passed; `make lint`, `make typecheck`, `make imports`: exit 0 (26 contracts
+kept); `grep -rn group_of_kind apps tests scripts`: nothing. Not run here: the whole stages (CI).
+
+Red when broken (criterion 3; each edit uncommitted, then reverted, `git diff` empty):
+- `reply.py` never sends the released sentence: `[] == ['נרשם: תספורת נשים 120.']`.
+- `agent._reply` retries any error, not only a refusal: `'model_error' != 'model_overloaded'`.
+- the fallback ending built from a fresh `V2Done()`: `len(turn.changes)` 0, not 1.
+- `runner.py` does not charge a begun stream that failed: `['0:0:false'] != ['0:0:true']`.
+Planted on a copy of `prompts.py` (criterion 1, by hand): a salon word in `extract_request_v2`, `reply_request`, `panel_note`,
+`part_mark`, `_noun`, `extract_rules_v9` or `reply_rules_v2` is one finding each; unchanged file and a word in `ask_request`:
+`[]`; `panel_note` renamed: `"panel_note" is not in the file`.
+
 ---
 
 ## Review (one round)
