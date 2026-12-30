@@ -152,8 +152,14 @@ by my own caps (0.24 and 0.10 USD), so neither is judged and no baseline is writ
   `wa-returning-books-again-at-the-same-hour` run 2 is a real miss: "כן, זה תור נוסף, תקבעי" was refused `not_confirmed` and she asked again. Not run in
   full: `wa-fast-booking-twelve-turns`, `wa-repeats-her-question`, `wa-long-conversation-twenty-five-turns`.
 
+**Mistaken hand-overs (owner, 2026-12-30: "look into the mistaken hand-overs").** In every stored run, on v10 (`no-at-the-read-back`) and on v11 (5), a
+`handoff_to_human` nobody asked for came on the first message with the summary "placeholder"; every real one has a Hebrew summary. So not v11's doing, and code can tell:
+- `handoff_to_human` refuses a summary with no Hebrew letter (its description already asks for Hebrew): no row, no pause, a hint of its own (nobody asked
+  for a person: do not call it, go on; somebody did: call it again with a summary in Hebrew). No prompt or description text changes.
+
 ### Owner approval
 Needed: yes, a change in what the AI does · Given on: 2026-12-30, in chat: "Rule, then simple agent. Add the rule now, then build the simple agent behind a switch". Money: inside the standing answer (Haiku, 1.50 USD a task).
+**Budget:** raised from 1.50 to 2.00 USD for this task (owner, in chat, 2026-12-30: "Raise to $2.00. Finish the tests, re-record chats, and look into the mistaken hand-overs").
 
 ---
 
@@ -167,6 +173,10 @@ record; tool stays version 1); an eleventh case; `--runs N`; rule 7 ties the sav
 impossible cases; "שמרתי את השם והטלפון" is a claim, "רשמתי ..." is soft `noted_details`; `--runs` 3 to 20; a twelfth case (an order in a team note):
 40 cases, 51 completing runs. R5, Q2 and the other E minors left.
 
+**Mistaken hand-overs** (no paid call). `handoff_to_human` refuses a summary with no Hebrew letter (`summary_not_hebrew`, its own hint); no prompt or
+description text changed. The longest real request (a held claim, the refusal, the retry, the reply) takes all four calls: no second correction.
+`take_message` and `capture_lead` unchanged: with a verified phone (WhatsApp) a "placeholder" call would be stored.
+
 **Deviations.**
 - The insisting line of an impossible case names the date AND the time: the brief's lines are also a yes to other times (probed on `said_yes`).
 - With 51 runs one miss is over 0.98, so the mark's test fails booking at two misses (WhatsApp: one). Cases 5 and 6 carry only the closing FAQ.
@@ -177,8 +187,8 @@ impossible cases; "שמרתי את השם והטלפון" is a claim, "רשמת�
 17:00 is flagged `invented_slot`, the checker's fault. Not changed.
 
 **Commands (fix-pass tree).** `make lint`, `make typecheck`, `make imports` (26 kept), `make contract-check`: exit 0.
-- `make test`: pytest 7267 passed, 4 skipped; vitest 5 + 279 + 4963 passed.
-- `make integration INTEGRATION_GROUP=receptionist`: 710 passed, 11 skipped. `=rest`: 1802 passed, 1 skipped.
+- `make test`: pytest 7275 passed, 4 skipped; vitest 5 + 279 + 4963 passed.
+- `make integration INTEGRATION_GROUP=receptionist`: 713 passed, 11 skipped. `=rest`: 1802 passed, 1 skipped.
 - Not run: `make tenant-isolation`, `make e2e`, `make verify` (CI).
 
 **Not done.** AC 7 to 9 (the three sets), the three recordings, the baselines (still v10). No paid run on the fix pass's cases or new judge checks (AC 6

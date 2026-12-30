@@ -162,6 +162,23 @@ async def test_the_handoff_reply_goes_out_once_and_later_batches_are_silent_reco
     assert chat.audited() == []
 
 
+async def test_a_refused_hand_over_pauses_nothing_and_she_goes_on(chat: Chat) -> None:
+    """T343: a summary with no Hebrew letter ("placeholder") is no hand-over."""
+    mistaken = HANDOFF.model_copy(
+        update={"input": {"reason": "customer_requested", "summary": "placeholder"}}
+    )
+    chat.inbound("היי, אפשר לקבוע תור?")
+    chat.model.queue += [asking(mistaken), said("בשמחה, לאיזה יום?")]
+    await chat.run()
+    chat.inbound("ליום שלישי")
+    chat.model.queue += [said("באיזו שעה?")]
+    await chat.run(quiet_gap_seconds=0.0)
+
+    assert chat.bodies() == ["בשמחה, לאיזה יום?", "באיזו שעה?"]
+    assert chat.number("select count(*) from public.handoffs") == 0
+    assert paused_turns(chat) == []
+
+
 # --- criterion 2 --------------------------------------------------------------------
 
 

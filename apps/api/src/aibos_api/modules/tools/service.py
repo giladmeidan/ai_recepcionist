@@ -79,6 +79,12 @@ HINTS: Mapping[str, str] = {
         "The customer has not written that number in this chat. Ask for it and pass "
         "exactly what they write."
     ),
+    # T343: the model's "placeholder" hand-over (`_check_handoff`).
+    "summary_not_hebrew": (
+        "Nothing was done: the summary has no Hebrew. If nobody asked for a person, "
+        "do not call it: go on with what the customer asked. If somebody did, call it "
+        "again with a summary in Hebrew."
+    ),
     # T301: the booking tools.
     "no_calendar": (
         "There is no calendar behind booking in this chat. Do not try again: tell the "
@@ -238,7 +244,17 @@ def neutral_summary(summary: str) -> str:
     return f"{noun}: {_OBJECT_MARKER.sub('', rest, count=1)}"
 
 
+# T343: the model sometimes hands over a first message nobody asked a person in, with
+# the summary "placeholder", and the chat then pauses. Every real hand-over in the
+# stored runs has a Hebrew summary, as the summary's description asks, so one with no
+# Hebrew letter is refused. LIMIT: a mistaken call with a Hebrew summary still hands
+# over.
+_HEBREW_LETTER = re.compile(r"[א-ת]")
+
+
 def _check_handoff(given: HandoffInput, context: ToolContext) -> Checked:
+    if not _HEBREW_LETTER.search(given.summary):
+        raise ToolRefusal("summary_not_hebrew")
     return Checked(
         key="handoff_to_human",
         values={"reason": given.reason, "summary": neutral_summary(given.summary)},
