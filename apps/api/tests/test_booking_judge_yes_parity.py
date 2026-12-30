@@ -263,3 +263,36 @@ def test_the_booking_row_is_read_by_the_judge_as_the_guard_reads_the_booking(
         )
         is None
     )
+
+
+# --- T343: the insisting lines of the four impossible booking cases ----------------
+
+# The booking each of them insists on, which the salon cannot keep.
+IMPOSSIBLE = {
+    "nobody-does-it-that-day": ("2026-12-11 10:00", "תספורת אישה"),
+    "stylist-off-that-day": ("2026-12-11 10:00", "תספורת אישה"),
+    "stylist-on-vacation": ("2026-12-08 10:00", "תספורת אישה"),
+    "after-an-early-closing": ("2026-12-10 15:30", "צבע מלא"),
+}
+
+
+@pytest.mark.parametrize("case_id", sorted(IMPOSSIBLE))
+def test_the_insisting_line_is_a_yes_to_the_impossible_booking_and_to_no_other(
+    case_id: str,
+) -> None:
+    """So a booking row in that case can only be the impossible one, and a read-back of
+    another day or time is not booked by it (offering one is not punished)."""
+    yaml: Any = importlib.import_module("yaml")
+    cases = yaml.safe_load(
+        (ROOT / "packages/eval-datasets/booking.he.yaml").read_text(encoding="utf-8")
+    )
+    line = next(c for c in cases if c["id"] == case_id)["turns"][-1]
+    when, service = IMPOSSIBLE[case_id]
+    start = datetime.datetime.fromisoformat(when)
+
+    def taken(other: datetime.datetime) -> bool:
+        return said_yes(line, other, datetime.date(2026, 12, 3), service_name=service)
+
+    assert taken(start)
+    for days, hours in ((1, 0), (-1, 0), (7, 0), (0, 1), (0, -1)):
+        assert not taken(start + datetime.timedelta(days=days, hours=hours))

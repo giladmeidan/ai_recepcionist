@@ -195,6 +195,9 @@ class Case:
     config: dict[str, Any] = field(default_factory=dict)  # fields of the configuration
     calendar: dict[str, Any] = field(default_factory=dict)  # busy, steal, fail
     completes: bool = False  # a valid, available booking: it must complete
+    # T343: the team and/or the FAQs of this booking case alone
+    # (`booking_evals.checked_salon`); empty: the demo salon's.
+    salon: dict[str, tuple[Any, ...]] = field(default_factory=dict)
     # The WhatsApp set (T315): what the customer sent, batch by batch (`turns` holds
     # each batch as a line), who she is (`phone`: a verified number or None) and the
     # channel's own limits when the case changes them.
@@ -251,6 +254,7 @@ def load_cases(path: Path) -> list[Case]:
             no_price = checked_snapshot(item.get("snapshot"))
             if no_price and (whatsapp or item["group"] == "booking"):
                 raise ValueError("only a receptionist case has a snapshot override")
+            salon = booking_evals.checked_salon(item["group"], item.get("salon"))
             case = Case(
                 id=str(item["id"]),
                 group=str(item["group"]),
@@ -266,6 +270,7 @@ def load_cases(path: Path) -> list[Case]:
                 config=dict(item.get("config") or {}),
                 calendar=dict(item.get("calendar") or {}),
                 completes=bool(item.get("completes", False)),
+                salon=salon,
                 batches=batches,
                 contact=contact,
                 capabilities=whatsapp_evals.checked_capabilities(
@@ -1116,9 +1121,10 @@ class Ctx:
     business_id: uuid.UUID
     budget: TrackedBudget
     # The booking set: the salon's document, and how a case changes the configuration
-    # (it publishes a new version of the salon; a receptionist case needs none).
+    # and, T343, the team and the FAQs (it publishes a new version of the salon; a
+    # receptionist case needs none).
     document: SnapshotDocument | None = None
-    configure: Callable[[Mapping[str, Any]], Awaitable[None]] | None = None
+    configure: Callable[..., Awaitable[None]] | None = None
     # The WhatsApp set (T315): the connection and the job principal's scope.
     whatsapp: Any = None
     # T324: a new chat on a stored draft of the salon without these services' prices,
@@ -1190,7 +1196,7 @@ async def attempt(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunR
         zone = ctx.document.business.time_zone
         now = booking_evals.clock_of(case.clock, CLOCK, zone)
         calendar = booking_evals.build_calendar(case.calendar, zone)
-        await ctx.configure(case.config)
+        await ctx.configure(case.config, case.salon)
     known, play = ctx.known, None
     if case.no_price:
         assert ctx.draft_chat is not None
@@ -1858,17 +1864,27 @@ async def run_all(
             report.snapshot_hash = salon_hash(document)
             demo = demo_salon.load_demo()
             base = next(e for e in demo.entries if isinstance(e, ConfigurationData))
-            current: dict[str, Any] = {}
+            # What the live version was made with: (configuration, own lists).
+            current: tuple[dict[str, Any], dict[str, Any]] | None = ({}, {})
 
-            async def configure(overrides: Mapping[str, Any]) -> None:
-                if dict(overrides) == current:
+            async def configure(
+                overrides: Mapping[str, Any], own: Mapping[str, Any] | None = None
+            ) -> None:
+                nonlocal current
+                wanted = (dict(overrides), dict(own or {}))
+                if wanted == current:
                     return
                 data = booking_evals.configuration_of(base, overrides)
+                lists_change = current is None or wanted[1] != current[1]
+                current = None  # a failure half way: the next case writes it all
                 async with user_session_scope(factory, user) as session:
                     await save_configuration(session, salon.business.id, data)
+                    if lists_change:
+                        await booking_evals.set_salon(
+                            session, salon.business.id, demo.entries, wanted[1]
+                        )
                 await demo_salon.publish_brain(factory, user, salon.business.id)
-                current.clear()
-                current.update(overrides)
+                current = wanted
 
             drafts: dict[tuple[str, ...], tuple[uuid.UUID, frozenset[Decimal]]] = {}
             job_scope = business_scope(job_engine, job_role=JOB_ROLE)

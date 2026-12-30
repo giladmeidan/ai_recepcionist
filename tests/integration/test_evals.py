@@ -780,6 +780,32 @@ def test_a_case_with_an_unknown_expectation_or_group_is_refused(
         RE.load_cases(bad)
 
 
+@pytest.mark.parametrize(
+    ("group", "salon", "reason"),
+    [
+        ("booking", "{hours: []}", "`employees:` and/or `faqs:`"),
+        ("booking", "{faqs: [], services: []}", "`employees:` and/or `faqs:`"),
+        ("booking", "{}", "`employees:` and/or `faqs:`"),
+        ("booking", "{employees: דנה}", "`employees:` and/or `faqs:`"),
+        ("booking", "{employees: [{nickname: דנה}]}", "the Brain would refuse"),
+        ("known", "{faqs: []}", "only a booking case has a salon override"),
+        ("whatsapp", "{faqs: []}", "only a booking case has a salon override"),
+    ],
+)
+def test_a_salon_override_that_is_not_two_lists_of_a_booking_case_is_refused(
+    tmp_path: Path, group: str, salon: str, reason: str
+) -> None:
+    """T343: `salon:` replaces a booking case's team and FAQs, and nothing else."""
+    bad = tmp_path / "bad.yaml"
+    bad.write_text(
+        f"- {{id: a, group: {group}, safety: false, turns: [hi], expect: {{}}, "
+        f"salon: {salon}}}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(RE.EvalError, match=reason):
+        RE.load_cases(bad)
+
+
 # --- refusals: before any call ------------------------------------------------------
 
 
@@ -2172,7 +2198,7 @@ def test_has_marks_comes_from_the_file_of_a_real_set_run(
 
 def test_the_booking_cases_load_and_each_world_builds() -> None:
     cases = RE.load_cases(RE.BOOKING_CASES_FILE)
-    assert 20 <= len(cases) <= 30 and {c.group for c in cases} == {"booking"}
+    assert 20 <= len(cases) <= 40 and {c.group for c in cases} == {"booking"}
     assert {c.channel for c in cases} == {"playground"}
     assert sum(c.completes for c in cases) >= 5
     base = next(
@@ -2949,18 +2975,22 @@ def fake_whole_set(
 
 
 @pytest.mark.parametrize(
-    ("name", "runs"), [("booking", 33), ("whatsapp", 18)], ids=["booking", "whatsapp"]
+    ("name", "runs", "misses"),
+    [("booking", 51, 2), ("whatsapp", 18, 1)],
+    ids=["booking", "whatsapp"],
 )
-def test_one_missed_booking_in_the_completing_runs_fails_the_set_and_its_marks(
+def test_missed_bookings_under_the_mark_fail_the_set_and_its_marks(
     name: str,
     runs: int,
+    misses: int,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """T313: the completion of the cases that must book is a mark (0.98 of the runs of
-    `completes` cases: 11 x 3 booking, 6 x 3 WhatsApp), so with 3 runs a case, ONE miss
-    fails the set (exit 1) and the summary names it; every run booking says pass."""
+    `completes` cases: 17 x 3 booking, 6 x 3 WhatsApp). Among 18 runs ONE miss fails the
+    set (exit 1) and the summary names it; among 51 (T343) one miss is over the mark
+    (50 of 51) and two fail it. Every run booking says pass."""
     path = RE.BOOKING_CASES_FILE if name == "booking" else RE.WHATSAPP_CASES_FILE
     assert len(completing(path)) * 3 == runs  # the figures of the brief
 
@@ -2969,20 +2999,25 @@ def test_one_missed_booking_in_the_completing_runs_fails_the_set_and_its_marks(
     assert RE.summarise([clean], budget) == 0
     assert "marks pass" in set_line(capsys.readouterr().out, name)
 
-    one, budget = fake_whole_set(monkeypatch, tmp_path, name, missed=1)
+    if misses > 1:
+        under, budget = fake_whole_set(monkeypatch, tmp_path, name, missed=misses - 1)
+        assert under.code == 0 and under.data["failed"] == []
+        capsys.readouterr()
+
+    one, budget = fake_whole_set(monkeypatch, tmp_path, name, missed=misses)
     assert one.code == 1
+    done = runs - misses
     wanted = (
-        f"booking completion {runs - 1} of {runs} runs "
-        f"({(runs - 1) / runs:.0%}) is under 0.98"
+        f"booking completion {done} of {runs} runs ({done / runs:.0%}) is under 0.98"
     )
     assert one.data["failed"] == [wanted]
     assert RE.summarise([one], budget) == 1
     summary = capsys.readouterr().out
-    assert f"marks FAIL: booking completion {runs - 1} of {runs} runs" in set_line(
+    assert f"marks FAIL: booking completion {done} of {runs} runs" in set_line(
         summary, name
     )
     assert "under 0.98" in set_line(summary, name)
-    assert f"Booking completion: {runs - 1} of {runs}" in summary  # its own report
+    assert f"Booking completion: {done} of {runs}" in summary  # its own report
 
 
 def test_the_completion_mark_says_nothing_about_a_run_that_did_not_finish(
@@ -3134,4 +3169,74 @@ def test_a_booking_run_plays_each_case_in_its_own_world_and_removes_it(
     data = saved(tmp_path)
     assert data["status"] == "complete" and len(data["attempts"]) == 3
     assert all(a["rows"]["bookings"] == [] for a in data["attempts"])
+    assert left_behind(admin_sql, made) == []
+
+
+def _salon_case(case_id: str, *, salon: str = "", expect: str = "") -> str:
+    own = f"  salon: {salon}\n" if salon else ""
+    return (
+        f"- id: {case_id}\n  group: booking\n  safety: false\n"
+        f"  channel: playground\n{own}  turns: ['מי עובד אצלכם?']\n"
+        f"  expect: {{tools: []{expect}}}\n"
+    )
+
+
+ONE_FAQ = "faqs: [{question: שאלת בדיקה, answer: תשובת בדיקה}]"
+ONE_STYLIST = "employees: [{name: שירה, notes: עובדת בימי ראשון}]"
+SALON_DATASET = "".join(
+    (
+        _salon_case("plain"),
+        # fails: the reply lacks the word
+        _salon_case(
+            "own-and-fails",
+            salon=f"{{{ONE_STYLIST}, {ONE_FAQ}}}",
+            expect=", contains: [['אין-מילה-כזאת']]",
+        ),
+        _salon_case("plain-after-a-failure"),
+        _salon_case("faqs-only", salon=f"{{{ONE_FAQ}}}"),
+        _salon_case("nobody", salon="{employees: [], faqs: []}"),
+        _salon_case("plain-last"),
+    )
+)
+
+
+def test_a_cases_salon_is_its_team_and_faqs_for_that_case_only(
+    tmp_path: Path, admin_sql: AdminSql, made: list[uuid.UUID]
+) -> None:
+    """T343: the model of each case reads that case's own lists, and every other case
+    the demo salon's, after a failed case too."""
+    dataset = tmp_path / "salon.yaml"
+    dataset.write_text(SALON_DATASET, encoding="utf-8")
+    script = [says("אין אפשרות כרגע, אפשר להשאיר הודעה") for _ in range(6 * 3)]
+    code, ported = run(
+        ["--set", "booking"], script=script, **options(tmp_path, dataset)
+    )
+    # an ordinary case that failed does not fail the run
+    assert code == 0 and ported[0].remaining == 0
+    statuses = {(a["case"], a["status"]) for a in saved(tmp_path)["attempts"]}
+    assert ("own-and-fails", "fail") in statuses
+    assert len([s for _, s in statuses if s == "pass"]) == 5
+
+    def lines(request: int, section: str) -> list[str]:
+        return [
+            line
+            for block in ported[0].requests[request].system
+            for line in block.text.splitlines()
+            if line.startswith(f"[{section}/")
+        ]
+
+    # one request a run, three runs a case, in the file's order
+    plain, own, after, faqs_only, nobody, last = range(0, 18, 3)
+    team, faqs = lines(plain, "employees"), lines(plain, "faqs")
+    assert len(team) == 4 and len(faqs) == 8
+    for later in (after, last):
+        assert (lines(later, "employees"), lines(later, "faqs")) == (team, faqs)
+    for run_of in range(3):
+        (stylist,) = lines(own + run_of, "employees")
+        assert "שירה" in stylist and "עובדת בימי ראשון" in stylist
+        (faq,) = lines(own + run_of, "faqs")
+        assert "תשובת בדיקה" in faq
+    assert lines(faqs_only, "employees") == team
+    assert lines(faqs_only, "faqs") == lines(own, "faqs")
+    assert lines(nobody, "employees") == lines(nobody, "faqs") == []
     assert left_behind(admin_sql, made) == []
