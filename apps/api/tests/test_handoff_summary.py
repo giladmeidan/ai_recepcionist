@@ -106,5 +106,19 @@ def test_a_hebrew_summary_hands_over_whatever_the_customer_writes(summary: str) 
 
 def test_the_refusal_says_what_to_do_either_way() -> None:
     hint = HINTS["summary_not_hebrew"]
-    assert "nobody asked for a person, do not call it" in hint
+    assert "nobody asked for a person and no rule calls for one" in hint
     assert "call it again with a summary in Hebrew" in hint
+
+
+@pytest.mark.parametrize("reason", ["complaint", "cannot_answer"])
+def test_a_hand_over_a_rule_calls_for_is_sent_back_not_dropped(reason: str) -> None:
+    """An angry customer is handed over without asking for a person: a summary in
+    English is refused, and the hint must not tell her to let it go."""
+    given = HandoffInput.model_validate(
+        {"reason": reason, "summary": "Complaint about a ruined colour"}
+    )
+    with pytest.raises(ToolRefusal) as refused:
+        REGISTRY["handoff_to_human"].check(given, context("הרסתם לי את הצבע"))
+    hint = HINTS[refused.value.code]
+    assert "a complaint, for example" in hint
+    assert hint.endswith("Otherwise call it again with a summary in Hebrew.")

@@ -83,13 +83,14 @@ HINTS: Mapping[str, str] = {
     # T343: the model's "placeholder" calls (`policy.require_hebrew`).
     "text_not_hebrew": (
         "Nothing was done: the text has no Hebrew. If the customer did not ask to "
-        "leave a message or their details, do not call it: go on with what they "
-        "asked. If they did, call it again with the text in Hebrew."
+        "leave a message or their details and no rule calls for it, do not call it: "
+        "go on with what they asked. Otherwise call it again with the text in Hebrew."
     ),
     "summary_not_hebrew": (
-        "Nothing was done: the summary has no Hebrew. If nobody asked for a person, "
-        "do not call it: go on with what the customer asked. If somebody did, call it "
-        "again with a summary in Hebrew."
+        "Nothing was done: the summary has no Hebrew. If nobody asked for a person "
+        "and no rule calls for one (a complaint, for example), do not call it: go on "
+        "with what the customer asked. Otherwise call it again with a summary in "
+        "Hebrew."
     ),
     # T301: the booking tools.
     "no_calendar": (

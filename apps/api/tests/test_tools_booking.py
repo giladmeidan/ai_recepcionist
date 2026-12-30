@@ -582,8 +582,8 @@ def test_an_english_name_with_a_hebrew_text_is_kept() -> None:
 
 def test_the_text_refusal_says_what_to_do_either_way() -> None:
     hint = HINTS["text_not_hebrew"]
-    assert "did not ask to leave a message or their details, do not call it" in hint
-    assert "call it again with the text in Hebrew" in hint
+    assert "did not ask to leave a message or their details and no rule calls" in hint
+    assert hint.endswith("Otherwise call it again with the text in Hebrew.")
 
 
 def test_a_lead_needs_no_calendar_and_its_key_is_the_phone_and_the_service() -> None:
