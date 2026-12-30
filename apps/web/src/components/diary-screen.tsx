@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { useLocale, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import {
   Alert,
   Button,
@@ -73,6 +73,7 @@ export function DiaryScreen({
   const done = useTranslations("Diary.done");
   const blocked = useTranslations("Diary.block");
   const locale = useLocale();
+  const format = useFormatter();
   const router = useRouter();
   const dayText = useDayText();
   const when = useWhen(timeZone);
@@ -112,7 +113,7 @@ export function DiaryScreen({
       if (document.activeElement === document.body) said.current?.focus();
     }, 100);
     return () => clearTimeout(later);
-  }, [notice, appointments]);
+  }, [notice]);
 
   const layout = layoutDay({
     day,
@@ -208,7 +209,10 @@ export function DiaryScreen({
               aria-label={t("previous")}
               className={cn(buttonVariants({ variant: "secondary", size: "icon" }))}
             >
-              <ChevronForwardIcon className="-scale-x-100 rtl:scale-x-100" />
+              {/* The kit's arrow turns with the language; a turned box makes it point back in both. */}
+              <span className="flex -scale-x-100">
+                <ChevronForwardIcon />
+              </span>
             </a>
             <a {...dayLink(today)} className={cn(buttonVariants({ variant: "secondary" }))}>
               {t("today")}
@@ -218,7 +222,7 @@ export function DiaryScreen({
               aria-label={t("next")}
               className={cn(buttonVariants({ variant: "secondary", size: "icon" }))}
             >
-              <ChevronForwardIcon className="rtl:-scale-x-100" />
+              <ChevronForwardIcon />
             </a>
             <div className="flex min-w-40 flex-1 items-center gap-2 sm:flex-none">
               <Label htmlFor="diary-day" className="sr-only">
@@ -305,8 +309,6 @@ export function DiaryScreen({
                 <ul className="grid grid-cols-7 gap-1">
                   {weekOf(day).map((one) => {
                     const date = new Date(`${one}T12:00:00Z`);
-                    const part = (options: Intl.DateTimeFormatOptions) =>
-                      new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" }).format(date);
                     return (
                       <li key={one}>
                         <a
@@ -320,9 +322,11 @@ export function DiaryScreen({
                               : "bg-card text-foreground",
                           )}
                         >
-                          <span aria-hidden="true">{part({ weekday: "narrow" })}</span>
+                          <span aria-hidden="true">
+                            {format.dateTime(date, { weekday: "narrow", timeZone: "UTC" })}
+                          </span>
                           <span aria-hidden="true" className="text-sm font-semibold">
-                            {part({ day: "numeric" })}
+                            {format.dateTime(date, { day: "numeric", timeZone: "UTC" })}
                           </span>
                         </a>
                       </li>

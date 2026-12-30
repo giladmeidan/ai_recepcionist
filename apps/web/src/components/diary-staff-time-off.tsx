@@ -392,6 +392,7 @@ export function ReviewedTimeOff({
   check,
   onClose,
   onAdded,
+  onUnanswered,
 }: {
   open: boolean;
   businessId: string;
@@ -403,6 +404,8 @@ export function ReviewedTimeOff({
   check: () => Checked;
   onClose: () => void;
   onAdded: (affected: Affected[], everyone: boolean) => void;
+  // A save that went unanswered: it may have been saved.
+  onUnanswered?: () => void;
 }) {
   const t = useTranslations("Diary.timeOff");
   const own = useTranslations(words);
@@ -416,6 +419,7 @@ export function ReviewedTimeOff({
   const [reviewed, review, reviewing, back] = useDiaryAction(reviewTimeOffAction);
   const [saved, save, saving, forget] = useDiaryAction(addTimeOffAction, (next) => {
     if (next.status === "added") onAdded(next.affected, asked?.staffId === null);
+    if (next.status === "unavailable") onUnanswered?.();
   });
   // The API refuses a time off that has ended, which a page left open can still send: back to the fields, which say so.
   const past = saved.status === "invalid" && saved.fields.includes("ends_at");

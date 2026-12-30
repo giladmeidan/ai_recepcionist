@@ -168,7 +168,11 @@ export function DiaryGrid({
                   ) : (
                     <li
                       key={`${item.kind}-${item.from}-${item.top}`}
-                      className="absolute inset-x-1 overflow-hidden rounded-lg bg-muted px-2 text-caption text-muted-foreground"
+                      // A time off may lie under an appointment made before it: its words stand at its foot.
+                      className={cn(
+                        "absolute inset-x-1 flex flex-col overflow-hidden rounded-lg bg-muted px-2 text-caption text-muted-foreground",
+                        item.kind === "blocked" && "justify-end border border-input",
+                      )}
                       style={{ top: item.top * PX, height: item.height * PX }}
                       data-busy={item.kind}
                     >

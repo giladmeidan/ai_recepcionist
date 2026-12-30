@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Button, Card, ConfirmDialog, Input, Label, Select } from "@aibos/ui";
 import type { StaffView, TimeOffView } from "../api/diary";
@@ -35,6 +36,9 @@ export function BlockTime({
   const t = useTranslations("Diary.block");
   const everyone = useTranslations("Diary.timeOff");
   const id = useId();
+  const router = useRouter();
+  // Closing after a lost answer reads the day again.
+  const unanswered = useRef(false);
   // Empty: everyone.
   const [who, setWho] = useState("");
   const [day, setDay] = useState(bookableDay(shown, today) ? shown : today);
@@ -59,7 +63,11 @@ export function BlockTime({
       staff={staff}
       words="Diary.block"
       check={check}
-      onClose={onClose}
+      onUnanswered={() => (unanswered.current = true)}
+      onClose={() => {
+        if (unanswered.current) router.refresh();
+        onClose();
+      }}
       onAdded={onAdded}
       fields={(about, firstField) => (
         <>
@@ -133,8 +141,13 @@ export function DayTimeOff({
   const text = useTimeOffText(timeZone);
   const actionForm = useActionForm(businessId);
   const result = useRef<HTMLDivElement>(null);
+  const router = useRouter();
   const [removing, setRemoving] = useState<TimeOffView | null>(null);
-  const [removed, remove, deleting] = useDiaryAction(removeTimeOffAction, () => setRemoving(null));
+  const [removed, remove, deleting] = useDiaryAction(removeTimeOffAction, (next) => {
+    setRemoving(null);
+    // It may have been removed: the day is read again.
+    if (next.status === "unavailable") router.refresh();
+  });
 
   // The button that opened the question is gone with its entry: the focus goes to what is said.
   useEffect(() => {
