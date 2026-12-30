@@ -181,6 +181,23 @@ async def test_a_tap_on_the_card_proves_it_was_received(chat: SimpleChat) -> Non
     assert chat.bookings() == 1
 
 
+async def test_a_tap_on_an_older_cards_yes_books_nothing(chat: SimpleChat) -> None:
+    await chat.card()
+    old = chat.button("כן")
+    chat.later()
+    chat.inbound("ויש ב-11?")
+    chat.model.queue += [asking(propose(11, phone=None)), said("יש גם ב-11.")]
+    await chat.run()
+    assert chat.button("כן").id != old.id
+    chat.later()
+
+    chat.inbound(old.title, kind="button_reply", reply_id=old.id)
+    await asks_to_confirm(chat)
+
+    assert chat.refused() == ["yes:card_stale_tap", "card_stale_tap"]
+    assert chat.bookings() == 0
+
+
 # --- a yes to a card the customer did not have ----------------------------------------
 
 
