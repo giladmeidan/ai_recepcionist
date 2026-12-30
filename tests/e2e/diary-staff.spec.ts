@@ -157,6 +157,7 @@ test("צוות: three people with hours, breaks and days off; inactive and activ
   await page.getByLabel(d("form.name"), { exact: true }).fill("טל");
   await button(page, d("form.save")).click();
   await expect(page.getByRole("alert").filter({ hasText: d("results.unavailable") })).toBeVisible();
+  await expect(page.getByText(d("form.kept"))).toBeVisible();
   await expect(page.getByLabel(d("form.name"), { exact: true })).toHaveValue("טל");
   await page.goto(`${webUrl}${path}`);
 

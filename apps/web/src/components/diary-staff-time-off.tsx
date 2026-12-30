@@ -272,7 +272,7 @@ function AddTimeOff({
   const max = addDays(today, DAYS_AHEAD);
 
   const [reviewed, review, reviewing, back] = useDiaryAction(reviewTimeOffAction);
-  const [saved, save, saving] = useDiaryAction(addTimeOffAction, (next) => {
+  const [saved, save, saving, forget] = useDiaryAction(addTimeOffAction, (next) => {
     if (next.status === "added") onAdded(next.affected, everyone);
   });
   const listed = reviewed.status === "review" ? reviewed.appointments : null;
@@ -339,7 +339,15 @@ function AddTimeOff({
           </>
         ) : (
           <>
-            <Button type="button" variant="secondary" disabled={saving} onClick={back}>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={saving}
+              onClick={() => {
+                forget();
+                back();
+              }}
+            >
               {t("back")}
             </Button>
             <Button type="button" loading={saving} onClick={() => save(actionForm(fields()))}>

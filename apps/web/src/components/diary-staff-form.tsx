@@ -237,6 +237,9 @@ export function StaffForm({
           </p>
         )}
         <DiaryStatus state={state} />
+        {state.status === "unavailable" && (
+          <p className="-mt-4 text-sm text-muted-foreground">{t("kept")}</p>
+        )}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" loading={saving}>
             {t("save")}

@@ -2889,6 +2889,7 @@
       "breakTo": "Break to",
       "save": "Save",
       "cancel": "Cancel",
+      "kept": "What you typed is still here.",
       "problems": {
         "nameRequired": "A name is needed.",
         "timesRequired": "Fill in both the start and the end time.",
@@ -2936,7 +2937,7 @@
       "too_many": "Too many changes in a short time. Wait a moment and try again.",
       "forbidden": "You don't have permission to change this.",
       "gone": "This no longer exists. Someone else may have changed it.",
-      "unavailable": "There was no answer, so it may or may not have been saved. What you typed is still here. Check the list before trying again.",
+      "unavailable": "There was no answer, so it may or may not have been saved. Check before trying again.",
       "mode_refused": "Our diary cannot be switched on here.",
       "error": "Something went wrong. Try again."
     },
