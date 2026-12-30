@@ -23,6 +23,9 @@ setup at Meta and Google the first time (it is in the guides below, not repeated
 **The setup agent is v1** (the owner's answer to Q4 of the brief, 2026-12-17). Do not set `SETUP_AGENT_V2`. v2 is built behind that
 switch and is not part of this demo.
 
+**Phase 3 was closed on 2026-12-30 without the live run** on the version of that day (the owner: "Close without it"). The live mode below is still
+to be done before the first real salon (`tasks/BEFORE_PILOT.md`, T313).
+
 **Status of this guide.** An agent ran steps 1 to 7 in rehearsal mode on 2026-12-19 and corrected the lines that were wrong
 (screenshots and counts in `tasks/evidence/T313/rehearsal/`). Every line marked "Live" is not yet proven: that run is yours. The model's own words differ from run to run, so "for example" and "about" mean that.
 
@@ -142,7 +145,7 @@ the up to 5 numbers on your list).
 ### Step 5 - "סימולציה", then "פרסום" (publish waits for the simulation)
 
 **The simulation must be run again on `receptionist-v10`.** T330 changed the receptionist's rules (prompt version v10). A simulation run
-belongs to one draft and one prompt version: a run from before shows as stale, and "פרסום" says "הטיוטה או המזכירה השתנו מאז הסימולציה האחרונה.
+belongs to one draft and one prompt version: after a change "פרסום" refuses an older run ("סימולציה" itself still shows it as if it held) and says "הטיוטה או המזכירה השתנו מאז הסימולציה האחרונה.
 צריך להריץ אותה שוב." Run it now, on this draft, even if you ran it yesterday.
 
 **Do.**
@@ -155,7 +158,8 @@ belongs to one draft and one prompt version: a run from before shows as stale, a
    everything again; the gate reads the newest run, so end with the mode that counts for the demo (WhatsApp), and one unlucky sample is
    answered by running again.
 3. Back on "פרסום": every gate "עבר" (the simulation's reads "תרחישי החובה עברו (לפחות 90%)"). Tick "קראתי את הטיוטה ואני מאשר/ת שהמזכירה
-   תענה לפיה" and press "פרסום גרסה N" (N is 1 for a new business).
+   תענה לפיה" and press "פרסום גרסה N" (N is 1 for a new business). From version 2 the box reads "קראתי את השינויים ואני מאשר/ת
+   שהמזכירה תענה לפיהם".
 
 **See.** "גרסה N פורסמה. מעכשיו המזכירה עונה לפיה." Try "שיחת ניסיון" if you like: it books in the demo calendar in either mode.
 
@@ -172,7 +176,7 @@ made". Type Hebrew as a customer (Terminal.app shows Hebrew back to front; the w
 
 **Do (both).**
 1. `שלום`: her first message opens with the greeting you approved in step 3 (or the default one, which says she is the salon's digital
-   receptionist), then her answer. Only the first message of a chat has it. Then `אפשר לקבוע תספורת נשים ליום שלישי?` (any weekday
+   receptionist), then her answer. Only the first message of a chat has it. After a bare "שלום" she greets twice (known, not fixed). Then `אפשר לקבוע תספורת נשים ליום שלישי?` (any weekday
    the salon is open).
 2. She offers free times as buttons or a list (in rehearsal `[1] ...` and `(1) ...`; tap with `/tap 2`). Pick one.
 3. Give a name and, if she asks, a phone (a customer whose number WhatsApp shares needs no phone). She reads the details back and asks.
@@ -181,7 +185,8 @@ made". Type Hebrew as a customer (Terminal.app shows Hebrew back to front; the w
 4. She says it is booked only after the calendar took it. Rehearsal: the demo calendar (a second customer or the playground then sees the
    slot taken). Live: open Google Calendar (the connected account): the event is there with the service and the name.
 5. Ask for **the same slot again**. Clearest as a new customer (rehearsal: `/quit`, then
-   `make whatsapp-sim WA_ARGS='--business "מספרת דנה חדשה" --user-id IL.22222222222222222222 --phone 972507654321'`), naming the service, the day
+   `make whatsapp-sim WA_ARGS='--business "מספרת דנה חדשה" --user-id IL.22222222222222222222 --phone 972507654321'`; change both
+   numbers if that customer has written before), naming the service, the day
    and the hour. She refuses, says it is taken and offers other times; no second event. The same customer who writes
    `אפשר שוב את אותה שעה?` is first told that the hour is already theirs and asked if they want one more; the refusal comes
    when they name the service and the same hour.

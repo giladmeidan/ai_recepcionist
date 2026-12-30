@@ -10,7 +10,7 @@ answer:
 ---
 Hand a chat over and back in `make whatsapp-sim`, and read T309's Hebrew drafts.
 
-**Recommendation:** Do it with the live demo (T313-1), which can close it.
+**Recommendation:** Do it in the 15-minute phone run before the first real salon (`tasks/BEFORE_PILOT.md`, T313), or alone in the simulator.
 
 The row as the board had it:
 
