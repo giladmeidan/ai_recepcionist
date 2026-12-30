@@ -117,8 +117,16 @@ Needed: yes, a new way for the AI to act · Given on: 2026-12-30, in chat: "Rule
 
 ## Build log — written by `builder`
 
-What was built · decisions and deviations from the brief · commands run and their result lines · not
-done and open questions.
+**Step 1, the seam.** `RECEPTIONIST_V2` and its three limits (local only); `LLMRequest.effort` to `output_config.effort`;
+`receptionist/simple.py` (`SimpleSettings`, none means v1) through `finish_turn`, `run_turn`, the playground, WhatsApp and the simulation.
+- Decision: with the switch on, a turn fails closed (`SimpleNotBuilt`, stored `internal_error`, no model call), never v1. Step 3 replaces the raise.
+- The switch is read from the process's settings (API app state, worker `configure`), so a change needs a restart, as `SETUP_AGENT_V2`.
+- "Switch off equals the merge base" rests on the unedited cassettes and tests; no separate comparison was made.
+- Left for later steps: the e2e pin of the switch (3), `.env.example`'s "a turn fails today" (3), docs incl. `references/claude-api.md` (4).
+- `make lint`, `typecheck` (420 files), `imports` (26 kept), `contract-check`: pass. `make test`: 7258 passed, 1 skipped; web 4963 passed.
+- `make integration`: 3743 passed, 8 skipped. `make llm-replay`: 35 passed, 1 skipped. No paid model call.
+- `make tenant-isolation`: first run 1 failed (`aibos_api` was a member of `aibos_job` at that moment, probably another
+  worktree's run on the shared cluster); run again: 2016 passed.
 
 ---
 

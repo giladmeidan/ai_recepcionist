@@ -22,6 +22,7 @@ from aibos_api.core.jobs.business import business_scope
 from aibos_api.core.jobs.fake import InMemoryJobQueue
 from aibos_api.modules.llm import LLMRequest, ToolCall, Usage, scripted_reply
 from aibos_api.modules.llm.errors import ProviderTimeout
+from aibos_api.modules.receptionist import SimpleSettings
 from aibos_api.modules.simulation import (
     SIMULATION_JOBS,
     SIMULATION_SCENARIO,
@@ -938,3 +939,21 @@ async def test_any_member_reads_and_a_stranger_or_another_business_gets_not_foun
         with pytest.raises(AppError) as refused:
             await simulation.get_scenario(session, salon.business, run.id, "nope")
         assert refused.value.status_code == 404
+
+
+async def test_a_scenario_carries_v2s_settings_to_the_core(salon: Salon) -> None:
+    """T344 step 1: v2 is not built, so the scenario's turn fails closed with no model
+    call, and the scenario is never played by v1."""
+    run = await salon.start()
+    simple = SimpleSettings(effort="high", max_calls=6, max_output_tokens=8000)
+    await run_scenario(
+        salon.deps(simple=simple),
+        salon.business,
+        ScenarioPayload(run_id=run.id, index=1),
+    )
+    assert salon.model.requests == []
+    assert salon.rows(
+        "select distinct payload->>'code' from public.conversation_events "
+        f"where business_id = '{salon.business}' and kind = 'turn_failed'"
+    ) == ["internal_error"]
+    assert [r.rsplit(":", 1)[1] for r in salon.results()] == ["false"]

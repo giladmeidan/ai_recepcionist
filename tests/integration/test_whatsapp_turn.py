@@ -57,7 +57,12 @@ from aibos_api.modules.llm import (
     ToolResultBlock,
     scripted_reply,
 )
-from aibos_api.modules.receptionist import Inbound, run_turn, start_conversation
+from aibos_api.modules.receptionist import (
+    Inbound,
+    SimpleSettings,
+    run_turn,
+    start_conversation,
+)
 from aibos_api.modules.receptionist import whatsapp_texts as texts
 from aibos_api.modules.receptionist.conversations import greeting_of
 from aibos_api.modules.tools import booked_events
@@ -1162,3 +1167,18 @@ async def test_no_customer_text_or_phone_reaches_a_log_line_or_an_audit_payload(
         assert PRIVATE_TEXT not in kept
         assert "1234567" not in kept and "050" not in kept
     assert caplog.records  # the turn did log something: the test looked at real lines
+
+
+async def test_the_turn_carries_v2s_settings_to_the_core(chat: Chat) -> None:
+    """T344 step 1: v2 is not built, so a turn that carries its settings fails closed
+    (no model call, the apology goes), and is never answered by v1."""
+    chat.inbound("שלום")
+    await chat.run_through(
+        simple=SimpleSettings(effort="high", max_calls=6, max_output_tokens=8000)
+    )
+    assert chat.asked() == 0
+    assert chat.table(
+        "select kind || ':' || coalesce(payload->>'code', '') from "
+        "public.conversation_events "
+        f"where business_id = '{chat.business}' order by seq"
+    ) == ["customer_message:", "turn_failed:internal_error"]

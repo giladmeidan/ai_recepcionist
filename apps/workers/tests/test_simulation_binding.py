@@ -13,6 +13,7 @@ import pytest
 from aibos_api.core.jobs.fake import InMemoryJobQueue
 from aibos_api.core.jobs.port import JobContext, JobId, PermanentJobError
 from aibos_api.core.settings import Settings
+from aibos_api.modules.receptionist import SimpleSettings
 from aibos_api.modules.simulation import (
     SIMULATION_JOBS,
     SIMULATION_SCENARIO,
@@ -110,3 +111,17 @@ async def test_the_scenario_is_played_in_the_configured_spend_window(
     simulation.use_queue(InMemoryJobQueue(SIMULATION_JOBS))
     await simulation.handle_simulation_scenario(context(1), PAYLOAD)
     assert played[0][0].window_seconds == 7200
+
+
+async def test_the_scenario_is_handed_v2s_settings_only_when_the_switch_is_on(
+    played: list[tuple[Any, uuid.UUID, Any]],
+) -> None:
+    """T344: none means v1; with `RECEPTIONIST_V2` on, the bounded settings."""
+    for given in (settings(), settings(receptionist_v2=True)):
+        simulation.configure(given)
+        simulation.use_queue(InMemoryJobQueue(SIMULATION_JOBS))
+        await simulation.handle_simulation_scenario(context(1), PAYLOAD)
+    assert [d.simple for d, _, _ in played] == [
+        None,
+        SimpleSettings(effort="high", max_calls=6, max_output_tokens=8000),
+    ]

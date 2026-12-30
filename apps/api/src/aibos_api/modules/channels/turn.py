@@ -176,6 +176,7 @@ from aibos_api.modules.receptionist import (
     BegunTurn,
     ContactChat,
     Inbound,
+    SimpleSettings,
     SinkBinder,
     StoredReply,
     begin_turn_as_job,
@@ -270,6 +271,8 @@ class TurnDeps:
     # `enforce` does not exist: the setting refuses it.
     billing_enforcement: Literal["off", "shadow"] = "off"
     shadow_timeout_seconds: float = 2.0
+    # T344: the second receptionist's settings when its switch is on; none means v1.
+    simple: SimpleSettings | None = None
 
 
 @dataclass
@@ -1260,6 +1263,7 @@ async def _ask(deps: TurnDeps, claim: _Claim) -> None:
         calendar=calendar,
         as_job=True,
         extra_text=claim.extra_text,
+        simple=deps.simple,
     )
 
 

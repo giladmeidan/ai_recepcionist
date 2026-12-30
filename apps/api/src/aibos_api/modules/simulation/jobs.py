@@ -41,6 +41,7 @@ from aibos_api.core.jobs.port import (
     SideScope,
 )
 from aibos_api.modules.llm import SinkBinder
+from aibos_api.modules.receptionist import SimpleSettings
 from aibos_api.modules.simulation.checks import Check, check, stored_checks
 from aibos_api.modules.simulation.runner import chat_id, play
 from aibos_api.modules.simulation.scenarios import GENERATOR_VERSION, generate
@@ -116,6 +117,8 @@ class ScenarioDeps:
     window_seconds: int
     final_attempt: bool = True
     turn_deadline_seconds: float = 90.0
+    # T344: the second receptionist's settings when its switch is on; none means v1.
+    simple: SimpleSettings | None = None
 
 
 _SPENT = text(
@@ -233,6 +236,7 @@ async def run_scenario(
                 snapshot.document,
                 run.mode,
                 deadline_seconds=deps.turn_deadline_seconds,
+                simple=deps.simple,
             )
             conversation, cost, checks = played.conversation, played.cost, played.checks
     except asyncio.CancelledError:

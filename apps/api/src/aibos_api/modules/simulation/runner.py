@@ -45,6 +45,7 @@ from aibos_api.modules.llm import SinkBinder
 from aibos_api.modules.receptionist import (
     Contact,
     Inbound,
+    SimpleSettings,
     begin_turn_as_job,
     finish_turn,
     read_events,
@@ -141,6 +142,7 @@ async def play(
     mode: str,
     *,
     deadline_seconds: float = 90.0,
+    simple: SimpleSettings | None = None,
 ) -> Played:
     """Play the scenario's lines in a chat of its own, then judge what is stored. A
     line whose turn did not reply ends the play (the rest would answer a conversation
@@ -185,6 +187,7 @@ async def play(
                 deadline_seconds=deadline_seconds,
                 calendar=calendar,
                 as_job=True,
+                simple=simple,
             )
         turns.append(view)
         return view

@@ -22,6 +22,8 @@ settings it loaded; a handler never reads settings itself):
 - `BILLING_ENFORCEMENT` (T458): `off`, or `shadow`, which records after each model
   turn's reply what the plan would have limited (`channels.turn._shadow`); a change
   takes effect at the next start;
+- which receptionist answers (`RECEPTIONIST_V2` and its limits, T344), carried by
+  each turn;
 - the job queue (`use_queue`, called by `worker.py` once it has built it): a turn
   that must wait (the quiet gap, a running turn) schedules ITSELF again through it
   instead of sleeping, because the worker is one process for every business;
@@ -71,6 +73,7 @@ from aibos_api.modules.integrations.calendar_port import CalendarEvent, Calendar
 from aibos_api.modules.integrations.calendars import CalendarDirectory, demo_directory
 from aibos_api.modules.integrations.connections import GoogleCalendars, Scope
 from aibos_api.modules.integrations.fake_google import FakeGoogle
+from aibos_api.modules.receptionist import SimpleSettings, simple_settings
 from aibos_api.modules.tools import booked_events
 from pydantic import SecretStr
 
@@ -133,6 +136,8 @@ class WhatsappConfig:
     # T458: `off`, or `shadow` (after the reply, record what the plan would have
     # limited); the settings refuse anything else.
     billing_enforcement: Literal["off", "shadow"] = "off"
+    # T344: the second receptionist's settings when its switch is on; none means v1.
+    simple: SimpleSettings | None = None
 
 
 _config: list[WhatsappConfig] = []
@@ -189,6 +194,7 @@ def configure(
         graph=graph_factory(settings, graph_http),
         keyring=CredentialKeyring.from_setting(settings.connection_credentials_key),
         billing_enforcement=settings.billing_enforcement,
+        simple=simple_settings(settings),
     )
     _config[:] = [made]
     return made
@@ -273,5 +279,6 @@ async def handle_whatsapp_turn(
         limits=config.limits,
         platform_reached=gate.reached if (gate := process_gate()) else None,
         billing_enforcement=config.billing_enforcement,
+        simple=config.simple,
     )
     await run_whatsapp_turn(deps, business_id, payload)

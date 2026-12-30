@@ -79,6 +79,7 @@ from aibos_api.modules.receptionist.models import (
     Inbound,
     TurnView,
 )
+from aibos_api.modules.receptionist.simple import SimpleSettings, simple_settings
 from aibos_api.modules.receptionist.spend import playground_cap_reached
 from aibos_api.modules.receptionist.turn import finish_turn
 from aibos_api.modules.tools import (
@@ -242,6 +243,7 @@ async def send_chat_message(
                 clock=request.app.state.clock,
                 calendars=request.app.state.calendars,
                 cap=playground_cap(settings),
+                simple=simple_settings(settings),
             ),
             slot,
         )
@@ -297,6 +299,7 @@ async def _run(
     clock: Callable[[], datetime],
     calendars: CalendarDirectory,
     cap: SpendCap,
+    simple: SimpleSettings | None,
 ) -> None:
     """The turn, in its own task. Whatever happens, the channel gets one closing event
     and is closed.
@@ -321,6 +324,7 @@ async def _run(
                 sink=ChannelSink(channel),
                 clock=clock,
                 calendar=calendar,
+                simple=simple,
             )
         closing = _closing(view)
     except asyncio.CancelledError:
