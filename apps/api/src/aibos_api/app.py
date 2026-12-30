@@ -66,7 +66,7 @@ from aibos_api.modules.receptionist.deps import process_llm
 from aibos_api.modules.receptionist.router import router as receptionist_router
 from aibos_api.modules.simulation.jobs import SIMULATION_JOBS
 from aibos_api.modules.simulation.router import router as simulation_router
-from aibos_api.modules.simulation.service import RunsReader
+from aibos_api.modules.simulation.service import RunsReader, agent_prompt_version
 from aibos_api.modules.snapshots.router import router as snapshots_router
 from aibos_api.modules.sources.gate import UploadGate
 from aibos_api.modules.sources.jobs import SOURCE_JOBS
@@ -198,7 +198,9 @@ def create_app(
     app.state.webhook_door = webhook_door
     # The publish gate's reader of simulation runs (T306 D7): `snapshots` knows only the
     # Protocol, this is where it meets the module that implements it.
-    app.state.simulation_reader = RunsReader()
+    app.state.simulation_reader = RunsReader(
+        agent_prompt_version(receptionist_v2=settings.receptionist_v2)
+    )
     # The same for the business's own WhatsApp number (T318): `channels` implements it.
     app.state.whatsapp_reader = WhatsappGateReader()
     # One upload in flight per business, and the day the daily cap counts (T206 review

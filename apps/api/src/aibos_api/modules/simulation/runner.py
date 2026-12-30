@@ -173,6 +173,8 @@ async def play(
             text=text_,
             contact=contact,
             sources=sources,
+            # T344 (v2): the next line is written after the reply, never before it.
+            reply_seen=simple is not None,
         )
         async with side() as session:
             begun = await begin_turn_as_job(session, business_id, inbound)

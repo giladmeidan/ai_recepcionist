@@ -22,7 +22,11 @@ from aibos_api.core.jobs.business import business_scope
 from aibos_api.core.jobs.fake import InMemoryJobQueue
 from aibos_api.modules.llm import LLMRequest, ToolCall, Usage, scripted_reply
 from aibos_api.modules.llm.errors import ProviderTimeout
-from aibos_api.modules.receptionist import SimpleSettings
+from aibos_api.modules.receptionist import (
+    PROMPT_VERSION,
+    SIMPLE_PROMPT_VERSION,
+    SimpleSettings,
+)
 from aibos_api.modules.simulation import (
     SIMULATION_JOBS,
     SIMULATION_SCENARIO,
@@ -133,6 +137,7 @@ class Salon:
         llm: bool = True,
         cap: Decimal = CAP,
         window: int = WINDOW,
+        prompt_version: str = PROMPT_VERSION,
     ) -> simulation.RunSummary:
         async with scope(self.sessions, self.user) as session:
             return await simulation.start_run(
@@ -144,6 +149,7 @@ class Salon:
                 clock=CLOCK,
                 daily_cap=cap,
                 window_seconds=window,
+                prompt_version=prompt_version,
             )
 
     def queued(self) -> list[ScenarioPayload]:
@@ -941,19 +947,58 @@ async def test_any_member_reads_and_a_stranger_or_another_business_gets_not_foun
         assert refused.value.status_code == 404
 
 
-async def test_a_scenario_carries_v2s_settings_to_the_core(salon: Salon) -> None:
-    """T344 step 1: v2 is not built, so the scenario's turn fails closed with no model
-    call, and the scenario is never played by v1."""
-    run = await salon.start()
-    simple = SimpleSettings(effort="high", max_calls=6, max_output_tokens=8000)
+V2 = SimpleSettings(effort="high", max_calls=6, max_output_tokens=8000)
+
+
+@pytest.mark.parametrize(
+    ("of", "switch", "played"),
+    [
+        (SIMPLE_PROMPT_VERSION, V2, SIMPLE_PROMPT_VERSION),
+        (PROMPT_VERSION, V2, PROMPT_VERSION),  # a v1 run stays v1's to the end
+        (PROMPT_VERSION, None, PROMPT_VERSION),
+    ],
+    ids=["v2", "v1_with_the_switch_on", "v1"],
+)
+async def test_a_run_is_played_by_the_receptionist_it_says_it_is_of(
+    salon: Salon, of: str, switch: SimpleSettings | None, played: str
+) -> None:
+    run = await salon.start(prompt_version=of)
     await run_scenario(
-        salon.deps(simple=simple),
+        salon.deps(simple=switch),
         salon.business,
         ScenarioPayload(run_id=run.id, index=1),
     )
-    assert salon.model.requests == []
+    assert {r.prompt_version for r in salon.model.requests} == {played}
     assert salon.rows(
-        "select distinct payload->>'code' from public.conversation_events "
-        f"where business_id = '{salon.business}' and kind = 'turn_failed'"
-    ) == ["internal_error"]
-    assert [r.rsplit(":", 1)[1] for r in salon.results()] == ["false"]
+        "select distinct prompt_version from public.llm_calls "
+        f"where business_id = '{salon.business}'"
+    ) == [played]
+
+
+async def test_a_v2_run_with_the_switch_off_is_not_played_by_v1(salon: Salon) -> None:
+    from aibos_api.core.jobs.port import PermanentJobError
+
+    run = await salon.start(prompt_version=SIMPLE_PROMPT_VERSION)
+    with pytest.raises(PermanentJobError):
+        await run_scenario(
+            salon.deps(), salon.business, ScenarioPayload(run_id=run.id, index=1)
+        )
+    assert salon.model.requests == [] and salon.results() == []
+
+
+async def test_the_gate_counts_only_the_runs_of_the_receptionist_that_is_on(
+    salon: Salon,
+) -> None:
+    run = await salon.start()  # v1's
+    await salon.chain(salon.queued()[0])
+    (content_hash,) = salon.rows(
+        "select s.content_hash from public.snapshots s join public.simulation_runs r "
+        f"on r.snapshot_id = s.id where r.id = '{run.id}'"
+    )
+    async with scope(salon.sessions, salon.user) as session:
+        v1 = await simulation.RunsReader().read(session, salon.business, content_hash)
+        v2 = await simulation.RunsReader(SIMPLE_PROMPT_VERSION).read(
+            session, salon.business, content_hash
+        )
+    assert v1.on_draft and v1.finished
+    assert v2.any_run and not v2.on_draft and not v2.finished
