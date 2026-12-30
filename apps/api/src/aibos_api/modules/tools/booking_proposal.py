@@ -1,0 +1,440 @@
+"""`propose_booking` and `confirm_booking`: how the second receptionist books (T344,
+ADR-045). v1 is never shown them and cannot run them.
+
+TWO STEPS. `propose_booking` takes the details, refuses all that a booking would be
+refused for, looks at the calendar, and hands the accepted `Proposal` to the caller's
+`leave`, which keeps it with the chat. It books nothing and writes no invocation (a
+refusal writes its `refused` row, as every tool does). Code writes a card from the
+stored values (the receptionist's). `confirm_booking` takes NOTHING from the model: it
+books the chat's newest proposal through `create_booking`'s own path (`booking.py`:
+key, claim, live check, limits, shield, audit, usage, and the stored tool name
+`create_booking`), and only if code reads an agreement to that card.
+
+THE AGREEMENT (`require_card_yes`). All four, or nothing is booked:
+  (a) `card_not_shown`     her last reply shows the card of the newest proposal (it is
+                           the reply of the turn that made it);
+  (b) `card_not_answered`  the current message is the customer's first since it;
+  (c) `card_stale_tap`     a tap in it is a tap on that reply;
+  (d) `card_numbers`       it holds no number that is not on the card.
+It does not read the words: whether a typed message is a yes is the model's decision.
+
+WHAT (d) CANNOT SEE. Only digits are read. A time or a day in WORDS ("בעשר וחצי",
+"ביום רביעי", "half past ten") passes, and so do "10 וחצי" against a card of 10:00, a
+number drawn as an emoji, and a date written like the card's but meant as a time. What
+then stands: only the card's own values can be booked, and code says what was booked.
+The numbers accepted are those of the appointment being approved (its time, its date,
+its phone, digits in the service's name), not of an earlier booking the card also names
+and not of the customer's name: "כן, אבל ב-14:00" is not a yes to 10:00.
+"""
+
+import re
+import unicodedata
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from aibos_api.modules.snapshots.document import Service, SnapshotDocument
+from aibos_api.modules.tools.booking import (
+    CHECK_AVAILABILITY,
+    CREATE_BOOKING,
+    MAX_BOOKINGS_PER_CHAT,
+    MAX_BOOKINGS_PER_TURN,
+    Agreement,
+    CalendarTool,
+    Enter,
+    Leave,
+    Scope,
+    _as_data,
+    _existing_booking,
+    _invalid_fields,
+    _is_simulated,
+    _iso,
+    _not_free,
+    _plan,
+    _verdict_extra,
+    _weekdays,
+    execute_calendar_tool,
+)
+from aibos_api.modules.tools.contact_bookings import EarlierBooking
+from aibos_api.modules.tools.contracts import (
+    PERMISSION_BOOK,
+    ConfirmBookingInput,
+    CreateBookingInput,
+    EarlierOnCard,
+    Proposal,
+    ProposeBookingInput,
+    ToolContext,
+    ToolDescription,
+    ToolOutcome,
+    ToolRefusal,
+)
+from aibos_api.modules.tools.leads import CAPTURE_LEAD
+from aibos_api.modules.tools.service import refuse, schema_for_model, succeeded_count
+from aibos_api.modules.tools.validation import normalize_phone
+
+__all__ = [
+    "CONFIRM_BOOKING",
+    "PROPOSE_BOOKING",
+    "SIMPLE_CALENDAR_TOOLS",
+    "describe_simple_booking_tools",
+    "execute_simple_tool",
+    "numbers_off_card",
+    "require_card_yes",
+]
+
+PROPOSE_BOOKING = CalendarTool(
+    name="propose_booking",
+    version=1,
+    description=(
+        "Show the customer one appointment to approve. It books nothing. Call it when "
+        "you have the service, a time check_availability returned, the customer's "
+        "name and phone number, and who on the team will do it. A summary of the "
+        "appointment with yes and no buttons is added under your message by the "
+        "system: ask no question of your own and do not say it is booked. One "
+        "appointment in a message; call it again when the customer changes anything."
+    ),
+    input_model=ProposeBookingInput,
+    permission=PERMISSION_BOOK,
+    runs_in_simulation=True,
+    # Part of the booking's write path: a simulation proposes only what it could book.
+    writes=True,
+)
+
+CONFIRM_BOOKING = CalendarTool(
+    name="confirm_booking",
+    version=1,
+    description=(
+        "Book the appointment in the summary your last message showed. Call it only "
+        "when the customer's latest message agrees to that summary as it is; if they "
+        "changed or asked anything, do not call it. It takes no input. It is booked "
+        "only when the result says booked: on an error, say only what its hint says."
+    ),
+    input_model=ConfirmBookingInput,
+    permission=PERMISSION_BOOK,
+    runs_in_simulation=True,
+    writes=True,
+)
+
+# The calendar tools of a v2 chat. `create_booking` is not one of them.
+SIMPLE_CALENDAR_TOOLS = {
+    t.name: t for t in (CHECK_AVAILABILITY, CONFIRM_BOOKING, PROPOSE_BOOKING)
+}
+
+
+def describe_simple_booking_tools() -> list[ToolDescription]:
+    """What a v2 chat is shown where v1 is shown `describe_booking_tools`."""
+    return [
+        ToolDescription(
+            CAPTURE_LEAD.name,
+            CAPTURE_LEAD.description,
+            schema_for_model(CAPTURE_LEAD.input_model),
+        ),
+        *(SIMPLE_CALENDAR_TOOLS[n].described() for n in sorted(SIMPLE_CALENDAR_TOOLS)),
+    ]
+
+
+# --- what code reads of the yes ---------------------------------------------------
+
+# A run of digits, with what joins the parts of a time, a date or a number.
+_NUMBER = re.compile(r"[0-9]+(?:[.:/\-][0-9]+)*")
+# What may be a phone number written with spaces, dashes, dots or brackets.
+_PHONE_RUN = re.compile(r"\+?[0-9][0-9 ()\-.]*[0-9]")
+
+
+def _plain_digits(text: str) -> str | None:
+    """The text with every digit as 0 to 9, every dash as "-", and nothing invisible
+    between two digits. None when it holds a number that cannot be read as digits."""
+    out: list[str] = []
+    for char in unicodedata.normalize("NFKC", text):
+        category = unicodedata.category(char)
+        if category == "Cf" or category.startswith("M"):
+            continue  # a direction mark, a zero-width character, a keycap's ring
+        if char.isdigit():
+            out.append(str(unicodedata.digit(char)))
+        elif category.startswith("N"):
+            return None  # a number sign with no digit (a circled eleven)
+        elif category == "Pd" or char in "−־":
+            out.append("-")
+        else:
+            out.append("/" if char == "⁄" else char)
+    return "".join(out)
+
+
+def _card_numbers(proposal: Proposal) -> frozenset[str]:
+    """Every way code accepts the card's own time and date to be written, and the
+    numbers in the service's name. The times are the salon's own wall clock."""
+    start = proposal.start
+    hours = {str(start.hour), f"{start.hour:02d}"}
+    found = {f"{h}{sep}{start.minute:02d}" for h in hours for sep in ":."}
+    if start.minute == 0:
+        found |= hours
+    years = (str(start.year), f"{start.year % 100:02d}")
+    for day in (str(start.day), f"{start.day:02d}"):
+        for month in (str(start.month), f"{start.month:02d}"):
+            for sep in "./":
+                found.add(f"{day}{sep}{month}")
+                found |= {f"{day}{sep}{month}{sep}{year}" for year in years}
+    found.add(start.date().isoformat())
+    found |= set(_NUMBER.findall(_plain_digits(proposal.service) or ""))
+    return frozenset(found)
+
+
+def numbers_off_card(message: str, proposal: Proposal) -> bool:
+    """Condition (d): does the message hold a number that is not on the card? When a
+    number cannot be read, yes."""
+    plain = _plain_digits(message)
+    if plain is None:
+        return True
+
+    def without_phone(found: re.Match[str]) -> str:
+        return (
+            " " if normalize_phone(found.group()) == proposal.phone else found.group()
+        )
+
+    plain = _PHONE_RUN.sub(without_phone, plain)
+    on_card = _card_numbers(proposal)
+    return any(
+        number not in on_card and normalize_phone(number) != proposal.phone
+        for number in _NUMBER.findall(plain)
+    )
+
+
+def require_card_yes(context: ToolContext) -> None:
+    """The four conditions of the module docstring. Raises `ToolRefusal`."""
+    proposed = context.proposed
+    if proposed is None:
+        raise ToolRefusal("nothing_proposed")
+    if context.last_reply_turn != proposed.turn:
+        raise ToolRefusal("card_not_shown")
+    if context.unanswered_texts:
+        raise ToolRefusal("card_not_answered")
+    if context.stale_tap:
+        raise ToolRefusal("card_stale_tap")
+    if not context.customer_texts or numbers_off_card(
+        context.customer_texts[-1], proposed.proposal
+    ):
+        raise ToolRefusal("card_numbers")
+
+
+def _card_agreement(proposal: Proposal) -> Agreement:
+    """v2's way to agree, for the create path: the card, and no earlier booking that it
+    did not name."""
+
+    def held(
+        context: ToolContext,
+        given: CreateBookingInput,
+        service: Service,
+        zone: ZoneInfo,
+    ) -> None:
+        require_card_yes(context)
+        # The create path books the channel's number over the given one: one the card
+        # did not show (learned since) asks for a new card.
+        if context.contact_phone not in (None, proposal.phone):
+            raise ToolRefusal("card_not_shown")
+
+    def not_on_card(context: ToolContext, zone: ZoneInfo) -> list[EarlierBooking]:
+        named = {earlier.booking_id for earlier in proposal.earlier}
+        return [b for b in context.earlier_bookings if b.booking_id not in named]
+
+    return Agreement(held, not_on_card, "booking_not_on_card")
+
+
+# The create path's checks without an agreement: a proposal asks for one later.
+_NOT_ASKED = Agreement(lambda *_: None, lambda *_: [])
+
+
+# --- the two calls ------------------------------------------------------------------
+
+
+async def _gate(
+    session: AsyncSession,
+    context: ToolContext,
+    tool: CalendarTool,
+    given: object,
+) -> tuple[BaseModel | None, ToolOutcome | None]:
+    """Permission, simulation and input, as `execute_calendar_tool` checks them: the
+    parsed input, or the refusal."""
+    if tool.permission not in context.permissions:
+        return None, await refuse(session, context, tool, "not_permitted")
+    if context.simulation and not _is_simulated(context.calendar):
+        return None, await refuse(session, context, tool, "not_available")
+    try:
+        return tool.input_model.model_validate(given), None
+    except ValidationError as error:
+        fields = _invalid_fields(tool.input_model, error)
+        return None, await refuse(session, context, tool, "invalid_input", fields)
+
+
+def _team_member(document: SnapshotDocument, given: str | None) -> str | None:
+    """The team member as the pinned version writes the name; None only where there is
+    no team. Raises `ToolRefusal`."""
+    names = [" ".join(m.name.split()) for m in document.employees if m.name.strip()]
+    if not names:
+        if given is not None:
+            raise ToolRefusal("unknown_team_member")
+        return None
+    wanted = None if given is None else " ".join(given.split()).casefold()
+    for name in names:
+        # The model reads the names escaped, as the salon's data is (`_as_data`).
+        if wanted in (name.casefold(), _as_data(name).casefold()):
+            return name
+    raise ToolRefusal(
+        "unknown_team_member", extra={"team": [_as_data(n) for n in names]}
+    )
+
+
+async def _propose(
+    scope: Scope,
+    context: ToolContext,
+    given: object,
+    enter: Enter | None,
+    leave: Leave | None,
+) -> ToolOutcome:
+    tool = PROPOSE_BOOKING
+    # --- A: what code can refuse ---
+    async with scope() as session:
+        if enter is not None:
+            await enter(session)
+        parsed, refused = await _gate(session, context, tool, given)
+        if refused is not None:
+            return refused
+        assert isinstance(parsed, ProposeBookingInput)
+        wanted = CreateBookingInput(
+            service_id=parsed.service_id,
+            start=parsed.start,
+            name=parsed.name,
+            phone=parsed.phone,
+        )
+        try:
+            plan = _plan(context, tool, wanted, _NOT_ASKED)
+            team_member = _team_member(plan.document, parsed.team_member)
+        except ToolRefusal as refusal:
+            return await refuse(
+                session, context, tool, refusal.code, extra=refusal.extra
+            )
+        code = None
+        if context.proposed is not None and context.proposed.turn == context.turn:
+            code = "already_proposed"
+        elif await _existing_booking(session, context, plan) is not None:
+            code = "already_booked"
+        elif (
+            await succeeded_count(session, context, CREATE_BOOKING.name, this_turn=True)
+            >= MAX_BOOKINGS_PER_TURN
+            or await succeeded_count(session, context, CREATE_BOOKING.name)
+            >= MAX_BOOKINGS_PER_CHAT
+        ):
+            code = "booking_limit"
+        if code is not None:
+            return await refuse(session, context, tool, code)
+
+    # --- B: the calendar; no transaction, no connection, no lock ---
+    verdict = await _not_free(plan)
+    if verdict is not None:
+        assert verdict.code is not None
+        async with scope() as session:
+            if enter is not None:
+                await enter(session)
+            return await refuse(
+                session, context, tool, verdict.code, extra=_verdict_extra(verdict)
+            )
+
+    # --- C: the proposal, kept ---
+    assert plan.start is not None and plan.end is not None
+    proposal = Proposal(
+        service_id=plan.service.id,
+        service=plan.service.name,
+        start=plan.start.astimezone(plan.zone),
+        end=plan.end.astimezone(plan.zone),
+        name=parsed.name,
+        phone=plan.phone,
+        phone_verified=context.contact_phone is not None,
+        team_member=team_member,
+        earlier=tuple(
+            EarlierOnCard(
+                booking_id=b.booking_id,
+                service=b.service_name,
+                start=b.start.astimezone(plan.zone),
+            )
+            for b in context.earlier_bookings
+        ),
+    )
+    start = _iso(plan.start, plan.zone)
+    outcome = ToolOutcome(
+        status="succeeded",
+        content=_PROPOSED.format(start=start, weekday=_weekdays([start])[start[:10]]),
+        is_error=False,
+        tool=tool.name,
+        version=tool.version,
+        proposal=proposal.model_dump(mode="json"),
+    )
+    if leave is not None:
+        async with scope() as session:
+            if enter is not None:
+                await enter(session)
+            await leave(session, outcome)
+    return outcome
+
+
+# What the model is told of an accepted proposal. Code's words and the slot, never the
+# name or the phone.
+_PROPOSED = (
+    '{{"status": "ok", "result": "proposed", "start": "{start}", '
+    '"weekday": "{weekday}", "note": "Nothing is booked yet. The summary, with yes and '
+    "no, goes to the customer under your message. Ask no question of your own and wait "
+    'for their answer."}}'
+)
+
+
+async def _confirm_proposal(
+    scope: Scope,
+    context: ToolContext,
+    given: object,
+    enter: Enter | None,
+    leave: Leave | None,
+) -> ToolOutcome:
+    async with scope() as session:
+        if enter is not None:
+            await enter(session)
+        _, refused = await _gate(session, context, CONFIRM_BOOKING, given)
+        if refused is not None:
+            return refused
+        if context.proposed is None:
+            return await refuse(session, context, CONFIRM_BOOKING, "nothing_proposed")
+    proposal = context.proposed.proposal
+    # Every value is the stored one: nothing of this call's input reaches the booking.
+    return await execute_calendar_tool(
+        scope,
+        context,
+        CREATE_BOOKING.name,
+        {
+            "service_id": str(proposal.service_id),
+            "start": proposal.start.isoformat(),
+            "name": proposal.name,
+            "phone": proposal.phone,
+        },
+        enter=enter,
+        leave=leave,
+        agreement=_card_agreement(proposal),
+    )
+
+
+async def execute_simple_tool(
+    scope: Scope,
+    context: ToolContext,
+    name: str,
+    given: Any,
+    *,
+    enter: Enter | None = None,
+    leave: Leave | None = None,
+) -> ToolOutcome:
+    """`execute_calendar_tool` for a v2 chat: one of `SIMPLE_CALENDAR_TOOLS`."""
+    if name == PROPOSE_BOOKING.name:
+        return await _propose(scope, context, given, enter, leave)
+    if name == CONFIRM_BOOKING.name:
+        return await _confirm_proposal(scope, context, given, enter, leave)
+    assert name == CHECK_AVAILABILITY.name
+    return await execute_calendar_tool(
+        scope, context, name, given, enter=enter, leave=leave
+    )

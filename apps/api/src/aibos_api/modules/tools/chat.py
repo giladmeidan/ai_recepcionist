@@ -17,6 +17,10 @@ from collections.abc import Mapping
 from aibos_api.modules.integrations.calendar_port import CalendarPort
 from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.tools.booking import CALENDAR_TOOLS, describe_booking_tools
+from aibos_api.modules.tools.booking_proposal import (
+    SIMPLE_CALENDAR_TOOLS,
+    describe_simple_booking_tools,
+)
 from aibos_api.modules.tools.contracts import (
     PERMISSION_REQUEST_HANDOFF,
     PERMISSION_TAKE_MESSAGE,
@@ -26,13 +30,14 @@ from aibos_api.modules.tools.leads import CAPTURE_LEAD
 from aibos_api.modules.tools.pinned import booking_permissions
 from aibos_api.modules.tools.service import REGISTRY, describe_tools
 
-__all__ = ["chat_permissions", "chat_tools"]
+__all__ = ["chat_permissions", "chat_tools", "simple_chat_tools"]
 
 # The permission each tool the model may be shown needs.
 _PERMISSION_OF: Mapping[str, str] = {
     **{name: tool.permission for name, tool in REGISTRY.items()},
     CAPTURE_LEAD.name: CAPTURE_LEAD.permission,
     **{name: tool.permission for name, tool in CALENDAR_TOOLS.items()},
+    **{name: tool.permission for name, tool in SIMPLE_CALENDAR_TOOLS.items()},
 }
 
 
@@ -55,8 +60,25 @@ def chat_tools(
 ) -> tuple[ToolDescription, ...]:
     """The tools the model is shown, by name (a fixed order: it is part of the cached
     prefix): the ones this chat's permissions allow."""
-    allowed = chat_permissions(document, calendar)
     everything = [*describe_tools(), *describe_booking_tools()]
+    return _allowed(everything, document, calendar)
+
+
+def simple_chat_tools(
+    document: SnapshotDocument, calendar: CalendarPort | None
+) -> tuple[ToolDescription, ...]:
+    """`chat_tools` for the second receptionist (T344): `propose_booking` and
+    `confirm_booking` in place of `create_booking`, under the same permissions."""
+    everything = [*describe_tools(), *describe_simple_booking_tools()]
+    return _allowed(everything, document, calendar)
+
+
+def _allowed(
+    everything: list[ToolDescription],
+    document: SnapshotDocument,
+    calendar: CalendarPort | None,
+) -> tuple[ToolDescription, ...]:
+    allowed = chat_permissions(document, calendar)
     return tuple(
         sorted(
             (t for t in everything if _PERMISSION_OF[t.name] in allowed),
