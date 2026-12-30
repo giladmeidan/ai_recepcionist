@@ -46,7 +46,7 @@ runbooks (T343, #201, is changing `demo-phase-3.md` and `simulation.md`).
 2. Restore 1, then publish 3: "גרסה 3 פורסמה" is said and "גרסה 1 חיה שוב" is gone.
 3. Suggestions made after the page was opened: "ממשיכים" into "בדיקה" shows their number with no reload; so does a reading that ends
    while "בדיקה" is open. The recap line shows the same number.
-4. The count cannot be read: no number and no "אין הצעות", the setup still works. A viewer sees what they see today.
+4. The count cannot be read: no number and no "אין הצעות", the setup still works. A viewer sees what they see today, less the recap's false 0.
 5. Never run, and stale: the run button is primary and "לפרסום" is not. After a run of this draft: as today. A viewer, who has no run
    button: "לפרסום" as today.
 6. The button inside a scenario says it runs all the scenarios, in both languages; at 390 px nothing scrolls sideways.
