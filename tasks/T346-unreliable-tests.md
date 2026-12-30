@@ -6,11 +6,11 @@ track: fast
 tags:
 depends: T331
 touches: tests/integration
-status: building
+status: done
 lane: project-unreliable-tests
 branch: task/T346-unreliable-tests
-pr:
-done:
+pr: 202
+done: 2026-12-30
 waits:
 spend:
 ---
@@ -99,13 +99,29 @@ Final runs, the three files side by side:
 
 ### Code — `reviewer`
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
-|---|---|---|---|---|---|
+No findings.
 
-Verdict:
+Checked, with the patches loaded from outside the repository (nothing edited here):
+- Extraction: the "ok" row delayed 0.3 s: `1 passed`. Both lists must be exactly one "ok" and one "unavailable", so a missing,
+  extra or misplaced row fails. By reading, attempt 1's writes are awaited before attempt 2 (`_in_order`, `CallRunner._write`).
+- `booking_world` days in June 2026: `test_google_reconcile.py` `52 passed`.
+- The same days in June 2021 (1 June is a Tuesday too): `test_google_booking.py` 50 passed, 1 failed, and only on its literal
+  `2027-06-01T10:00` against my moved day. So it does not expire; its other 2027 dates never meet the clock.
+- `test_extraction.py`: its dates are fixed uploads or taken from the row's own `created_at`; no code it runs drops a past day.
+- 1 June 2094 is a Tuesday at UTC+3; the tests of an ended slot keep January 2026, each with a control. Scope: tests only.
+- Not run: criterion 2's two mutations, lint, typecheck.
+
+Verdict: ready
 
 ---
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
+- Pull request: #202. No model spend. Nothing for the owner to try: tests only.
+- Left over, not fixed here because the files are open in T343 (#201). These also fail from 2027-06-01, because `booked_events`
+  leaves out a booking that has ended, by the database's clock (seen by setting that clock to 2028 in the query, not committed):
+  `test_booking_tools.py::test_after_a_restart_the_demo_calendar_is_seeded_from_the_booking_rows`,
+  `test_booking_tools.py::test_a_simulated_booking_is_on_its_own_calendar_and_never_the_playgrounds`,
+  `test_whatsapp_turn.py::test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reverse`.
+- Added to `BEFORE_PILOT.md`: nothing, T343 has it open. After #201, T331's item (5) there must name these three instead, or go with
+  their fix; the "Flaky" line in `HANDOFF.md` loses `test_extraction.py` (the coordinator's page).
