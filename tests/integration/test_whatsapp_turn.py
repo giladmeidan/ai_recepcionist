@@ -81,7 +81,15 @@ from tests.integration.test_whatsapp_webhook import (
     SECRET,
     webhook_settings,
 )
-from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at, document
+from tests.support.booking_world import (
+    FAR_MONDAY_MORNING,
+    FAR_TUESDAY,
+    HAIRCUT,
+    MONDAY_MORNING,
+    TUESDAY,
+    at,
+    document,
+)
 from tests.support.throwaway_db import JobPrincipal
 
 pytestmark = pytest.mark.anyio
@@ -1078,6 +1086,9 @@ async def test_an_english_message_is_sent_again_in_hebrew_and_is_stored(
 async def test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reverse(
     chat: Chat, throwaway: Target, settings: Settings
 ) -> None:
+    # `booked_events` leaves out a booking that has ended by the database's clock.
+    chat.now = FAR_MONDAY_MORNING
+    nine, ten = at(FAR_TUESDAY, 9).isoformat(), at(FAR_TUESDAY, 10).isoformat()
     demo = settings.model_copy(update={"app_env": "local", "calendar_demo": True})
     worker_side = demo_directory(demo, lambda: chat.now)
     api_side = demo_directory(demo, lambda: chat.now)
@@ -1137,7 +1148,7 @@ async def test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reve
     chat.model.queue.append(said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן?"))
     await chat.run(calendar=whatsapp_calendar)
     chat.inbound("כן, קבעי")
-    chat.model.queue += [asking(booking()), said("נקבע", outcome="booked")]
+    chat.model.queue += [asking(booking(start=ten)), said("נקבע", outcome="booked")]
     await chat.run(calendar=whatsapp_calendar)
     assert chat.number("select count(*) from public.bookings") == 1
 
@@ -1148,7 +1159,7 @@ async def test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reve
     )
     await playground_says(conversation, "תספורת אישה בעשר, דנה כהן 050-1234567")
     chat.model.queue += [
-        asking(booking("050-1234567")),
+        asking(booking("050-1234567", ten)),
         said("השעה נתפסה", outcome="clarify"),
     ]
     await playground_says(conversation, "כן, קבעי. דנה כהן 050-1234567")
@@ -1161,7 +1172,7 @@ async def test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reve
     )
     await playground_says(conversation, "מה לגבי תשע? 050-1234567")
     chat.model.queue += [
-        asking(booking("050-1234567", NINE)),
+        asking(booking("050-1234567", nine)),
         said("נקבע", outcome="booked"),
     ]
     await playground_says(conversation, "כן, קבעי")
@@ -1170,7 +1181,7 @@ async def test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reve
     chat.model.queue.append(said("לאשר תספורת אישה, שלישי 1.6 בשעה 9:00, דנה כהן?"))
     await chat.run(calendar=whatsapp_calendar)
     chat.inbound("כן")
-    chat.model.queue += [asking(booking(start=NINE)), said("השעה נתפסה")]
+    chat.model.queue += [asking(booking(start=nine)), said("השעה נתפסה")]
     await chat.run(calendar=whatsapp_calendar)
     assert result_error() == "slot_taken"
     assert chat.number("select count(*) from public.bookings") == 2

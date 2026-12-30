@@ -14,10 +14,11 @@ import {
   type OnboardingSession,
   type OnboardingStatus,
 } from "../api/onboarding";
-import { undoChange } from "../api/proposals";
+import { countWaiting, undoChange } from "../api/proposals";
 import { redirectToSignIn } from "../auth/session";
 import { openAction } from "../business/action-context";
 import { parseBusinessId } from "../business/id";
+import { COUNT_TIMEOUT_MS } from "../business/load";
 import type { UndoProblem } from "../business/undo-action";
 import { CHAPTERS, type Chapter } from "./chapters";
 import { setupPath } from "./paths";
@@ -41,6 +42,8 @@ export type SetupRead =
       question: OpenQuestion | null;
       // Where the owner moved the setup and when (`InterviewView.moves`): which chapter each turn belongs to.
       moves: ChapterMoveView[];
+      // How many suggestions wait for a decision. Null: not read, which is not "none".
+      waiting: number | null;
     }
   | { status: "not_found" | "unavailable" | "error" };
 
@@ -58,10 +61,12 @@ export async function readSetupAction(formData: FormData): Promise<SetupRead> {
   const context = await openAction(formData, setupPath);
   if (context.status !== "ok") return context;
   const { accessToken, businessId } = context;
-  const [session, readiness, interview] = await Promise.all([
+  const [session, readiness, interview, count] = await Promise.all([
     readSession(accessToken, businessId),
     readStatus(accessToken, businessId),
     readInterview(accessToken, businessId),
+    // Only a number on the screen: whatever goes wrong with it, the setup is read without it.
+    countWaiting(accessToken, businessId, { timeoutMs: COUNT_TIMEOUT_MS }),
   ]);
   const all = [session, readiness, interview];
   if (all.some((one) => one.status === "unauthenticated")) {
@@ -79,6 +84,7 @@ export async function readSetupAction(formData: FormData): Promise<SetupRead> {
     running: interview.interview.running,
     question: interview.interview.open_question,
     moves: interview.interview.moves,
+    waiting: count.status === "ok" ? count.waiting : null,
   };
 }
 

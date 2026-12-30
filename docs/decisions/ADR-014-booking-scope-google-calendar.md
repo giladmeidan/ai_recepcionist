@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 27 November 2026
+Accepted, 27 November 2026. Holds for a business that books through Google; a business with the booking add-on follows [ADR-046](ADR-046-our-own-booking-diary-as-an-add-on.md).
 
 ## Context
 

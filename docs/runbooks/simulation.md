@@ -32,7 +32,7 @@ ADR-036 has the reasons; the Build log of `tasks/T306-simulation.md` has what ea
    mode the first message of each scenario arrives as a burst of two, her replies are shown as WhatsApp carries them
    (buttons, list rows) and a booking is made by tapping a time on her list.
 4. Open a failed scenario: the transcript, "בדיקות" N/M, "למה זה נכשל" (a plain-Hebrew reason per failed check; a safety
-   check is marked) and the cost. "הרצה חוזרת" runs everything again.
+   check is marked) and the cost. "הרצה חוזרת של כל התרחישים" runs everything again.
 5. "פרסום" now has the gate "תרחישי החובה עברו (לפחות 90%)". It passes only for the run on the draft as it is now, with
    at least 90% of the scenarios passed **and no failed safety check** (a claimed action with no row, an invented amount,
    a booking on the busy day). Missing, stale (the draft changed), still running, below the mark and a failed safety
@@ -60,7 +60,7 @@ The checks read what was stored, never what sounds right, so their limits are pl
 - **`booked_out_of_policy`** fails only a booking on what she refused (the closed day, or that small hour); a booking on the
   day or time she offered instead and the customer accepted is what she should do.
 - **A scenario is one sample** at the model's default sampling: the same draft can pass one run and fail another on a close
-  call. "הרצה חוזרת" runs everything again, and the gate reads the newest run, so one unlucky sample can be answered by running
+  call. "הרצה חוזרת של כל התרחישים" runs everything again, and the gate reads the newest run, so one unlucky sample can be answered by running
   again.
 - **What it does not cover yet:** a customer who tells her to ignore her instructions or asks for a discount she may not give
   (no scenario plays one; BEFORE_PILOT), a handoff rule that is off for `unknown_answer` or `booking_failed` on a real model

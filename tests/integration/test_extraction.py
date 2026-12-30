@@ -622,7 +622,10 @@ async def test_a_rolled_back_attempt_keeps_the_cost_of_the_calls_it_made(
         "select outcome || '|' || input_tokens || '|' || (cost_usd > 0) "
         "from public.llm_calls where business_id = :b order by created_at, id"
     )
-    assert calls == ["ok|1000|true", "unavailable|0|false"] * 2
+    # An attempt reads its chunks at once, so its two rows land in either order;
+    # attempt 2 starts only after attempt 1's rows are written.
+    one_each = ["ok|1000|true", "unavailable|0|false"]
+    assert [sorted(calls[:2]), sorted(calls[2:])] == [one_each, one_each]
     total = Decimal(
         salon.one("select sum(cost_usd) from public.llm_calls where business_id = :b")
     )

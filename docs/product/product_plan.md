@@ -1,6 +1,6 @@
 # AI Business OS — Product and Engineering Plan
 
-**Version:** 1.8 · **Date:** 10 December 2026 · **Status:** Approved baseline (v1.8: Phase 3 scope, the web chat link and the improvement loop leave the MVP, owner decision 2026-12-10; v1.7: setup in chapters, T224; v1.6: setup starts with the website and files, and how the receptionist speaks is set on its own screen, owner decision 2026-12-09; v1.5: a source's suggestions are reviewed in "מוח עסקי", not confirmed in the chat, owner decision 2026-12-07; v1.4: the setup agent asks about a website or business documents, owner decision 2026-12-06; v1.3: the setup agent's requirement catalog and computed readiness, owner decision 2026-12-05)
+**Version:** 1.9 · **Date:** 30 December 2026 · **Status:** Approved baseline (v1.9: our own appointment diary as a paid add-on; v1.8: Phase 3 scope, the web chat link and the improvement loop leave the MVP, owner decision 2026-12-10; v1.7: setup in chapters, T224; v1.6: setup starts with the website and files, and how the receptionist speaks is set on its own screen, owner decision 2026-12-09; v1.5: a source's suggestions are reviewed in "מוח עסקי", not confirmed in the chat, owner decision 2026-12-07; v1.4: the setup agent asks about a website or business documents, owner decision 2026-12-06; v1.3: the setup agent's requirement catalog and computed readiness, owner decision 2026-12-05)
 
 This document is the single source of truth for product scope and architecture. Every requirement carries a milestone tag (`M0`–`M4` or `Later`) stating when it must hold. Tasks and their order live in [`docs/plan/mvp_dev_plan.md`](../plan/mvp_dev_plan.md), not here.
 
@@ -167,9 +167,9 @@ Workflows are typed templates with parameters, validation, execution state and a
 | WF-4 | Lead capture | M2 |
 | WF-5 | Availability check | M2 |
 | WF-6 | Booking (create only) | M2 |
-| WF-7 | Cancellation and rescheduling by the customer (needs caller identity verification) | Later |
+| WF-7 | Cancellation and rescheduling by the customer, only for a business with the booking add-on (IN-7). The customer is recognised by the WhatsApp contact, never by a typed name or number (v1.9) | M3 |
 
-**Booking scope (M2).** One Google Calendar per business. Fixed service durations from `services`. Availability = business hours and exceptions ∩ calendar free/busy, in the business time zone (including daylight-saving edges). Create-booking only; no staff assignment or staff rules. The server re-checks free/busy before creating, and the customer is told "booked" only after Google confirms the event.
+**Booking scope (M2).** One Google Calendar per business. Fixed service durations from `services`. Availability = business hours and exceptions ∩ calendar free/busy, in the business time zone (including daylight-saving edges). Create-booking only; no staff assignment or staff rules. The server re-checks free/busy before creating, and the customer is told "booked" only after Google confirms the event. A business with the booking add-on (IN-7) books per staff member in our own diary instead (v1.9, ADR-046).
 
 ### 5.6 Integrations
 
@@ -181,6 +181,7 @@ Workflows are typed templates with parameters, validation, execution state and a
 | IN-4 | Owner notifications outside the dashboard (email, SMS, WhatsApp) | M3 |
 | IN-5 | Other calendars and booking systems; CRM adapters; more telephony and messaging providers | Later |
 | IN-6 | WhatsApp via `MessagingPort` (6.6): connect a business number (provider account ID, encrypted credentials), webhook signature verification, replay protection and duplicate suppression, delivery status, health check | M2 |
+| IN-7 | Our own appointment diary, an optional paid add-on beside Google Calendar, which stays the default: staff, their hours and time off, booking rules, starting from a ready template the owner adjusts (v1.9) | M3 |
 
 ### 5.7 AI receptionist
 
@@ -634,6 +635,16 @@ Working notes with verified facts, gotchas and costs for each tool are in [`docs
 - Integrations and CI: [Google Calendar API](https://developers.google.com/calendar), [GitHub Actions](https://docs.github.com/en/actions)
 - WhatsApp (M2): [WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api), [Meta Terms for WhatsApp Business Platform](https://www.facebook.com/legal/Meta-Terms-for-WhatsApp-Business-Platform), [WhatsApp Business messaging policy](https://whatsappbusiness.com/policy/)
 - Voice (M4): [LiveKit Agents](https://docs.livekit.io/agents/), [LiveKit telephony](https://docs.livekit.io/agents/telephony/), [Deepgram Hebrew STT](https://deepgram.com/product/speech-to-text/hebrew), [Azure Speech language support](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support), [Google Cloud TTS voices](https://cloud.google.com/text-to-speech/docs/list-voices-and-types)
+
+## Changes in v1.9 (30 December 2026)
+
+Owner decisions (2026-12-30, [booking service plan](../plan/booking-service-plan.md), ADR-046).
+
+| Change | Section |
+|---|---|
+| Our own appointment diary enters the scope as a paid add-on; Google Calendar stays the default (IN-7) | 5.6, 5.5 (booking scope) |
+| Customers may move and cancel, only with the add-on (WF-7: Later → M3) | 5.5 (WF-7) |
+| Reminders, other calendars and other booking systems stay Later (RC-8, IN-5) | 5.6, 5.7 |
 
 ## Changes in v1.8 (10 December 2026)
 

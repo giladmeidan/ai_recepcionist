@@ -22,6 +22,10 @@ TUESDAY = date(2027, 6, 1)
 SATURDAY = date(2027, 6, 5)
 # A clock before everything: Monday morning.
 MONDAY_MORNING = datetime(2027, 5, 31, 6, 0, tzinfo=UTC)
+# The same Tuesday (1 June, summer time) and Monday, far ahead: for a test whose slot
+# must not have ended by the DATABASE's clock, which no test moves (T346).
+FAR_TUESDAY = date(2094, 6, 1)
+FAR_MONDAY_MORNING = datetime(2094, 5, 31, 6, 0, tzinfo=UTC)
 
 WEEKDAYS = (
     "sunday",

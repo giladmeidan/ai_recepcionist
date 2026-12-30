@@ -5,6 +5,7 @@ import { expectHebrewRtl, randomPassword, signUp } from "./support/auth";
 import { msg, type Locale } from "./support/messages";
 import { webUrl } from "./support/ports";
 import { shot } from "./support/shots";
+import { suggestFacts } from "./support/suggestions";
 
 // T224 step 3 and 4, the way forward and the panel, in a real browser: the optional questions, the chapter's end card, the
 // way back, "להשלמה", the phone's "N%" in the kit Dialog, the laptop's panel, and a viewer. The Brain is filled through
@@ -200,7 +201,22 @@ test("setup chapters: the optional questions, the end card, the way back, a skip
 
   // Chapter 7 lists what was passed as "דילגתם"; "להשלמה" opens its chapter with it as the question, and it is neither
   // skipped nor passed any more (criterion 10).
-  await moveTo(page, id, "later", "review");
+  // Three suggestions arrive while the page is open: "ממשיכים" into "בדיקה" says so with no reload (T345). The
+  // catalogue's line has a form for zero, which `msg` does not read: its "other" form is taken here.
+  await suggestFacts(
+    page,
+    id,
+    ["איפה חונים?", "יש נגישות?", "אפשר להביא כלב?"].map((question) => ({
+      kind: "faq",
+      fields: { question, answer: "כן." },
+      source: "website",
+      source_name: "salon.example",
+    })),
+  );
+  await button(page, s("chapters.end.continue")).click();
+  const waitingLine = /other \{([^{}]*)\}/.exec(s("stepText.review"))![1]!.replace("#", "3");
+  await expect(page.getByText(waitingLine)).toBeVisible();
+
   await moveTo(page, id, "review", "ready");
   await page.reload();
   const missingCard = page
