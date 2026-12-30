@@ -1,0 +1,230 @@
+// The diary's screen (T349), rendered to markup in both locales: what each role gets, the day's words for a screen
+// reader, cancelled and no-show, one appointment's controls, a treatment with no length, and the words for each
+// refusal. Clicks, focus and the dialogs' steps are proven in the browser (`tests/e2e/diary.spec.ts`).
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AppointmentView, StaffView } from "../api/diary";
+import type { AppointmentProblem } from "../business/diary-appointment-actions";
+import { catalogues, esc, html, ID } from "../test-support/businesses";
+import { AppointmentDialog } from "./diary-appointment";
+import { DiaryGoogle } from "./diary-google";
+import { useProblemText } from "./diary-problem";
+import { DiaryScreen } from "./diary-screen";
+
+vi.mock("../business/diary-actions", () => ({
+  addTimeOffAction: vi.fn(),
+  removeTimeOffAction: vi.fn(),
+  reviewTimeOffAction: vi.fn(),
+  saveStaffAction: vi.fn(),
+  setStaffActiveAction: vi.fn(),
+}));
+vi.mock("../business/diary-appointment-actions", () => ({
+  addAppointmentAction: vi.fn(),
+  cancelAppointmentAction: vi.fn(),
+  freeTimesAction: vi.fn(),
+  moveAppointmentAction: vi.fn(),
+  noShowAction: vi.fn(),
+}));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
+
+const CUT = "11111111-1111-4111-8111-111111111111";
+const DYE = "22222222-2222-4222-8222-222222222222";
+const NOA = "44444444-4444-4444-8444-444444444444";
+const SERVICES = [
+  { id: CUT, name: "תספורת", duration: 30 },
+  { id: DYE, name: "צבע", duration: null },
+];
+const STAFF: StaffView[] = [
+  {
+    id: NOA,
+    name: "נועה",
+    is_active: true,
+    employee_id: null,
+    service_ids: [CUT, DYE],
+    hours: [{ weekday: 2, starts_at: "09:00", ends_at: "17:00" }],
+    upcoming_appointments: 0,
+  },
+];
+const appointment = (over: Partial<AppointmentView> = {}): AppointmentView => ({
+  id: "a1",
+  staff_id: NOA,
+  service_id: CUT,
+  service_name: "תספורת",
+  starts_at: "2027-01-05T08:00:00Z",
+  ends_at: "2027-01-05T08:30:00Z",
+  customer_name: "דנה לוי",
+  phone: "+972501234567",
+  status: "booked",
+  ...over,
+});
+const OFF = {
+  id: "off",
+  staff_id: null,
+  starts_at: "2027-01-05T11:00:00Z",
+  ends_at: "2027-01-05T12:00:00Z",
+};
+
+beforeEach(() => vi.useFakeTimers({ now: new Date("2027-01-05T08:10:00Z"), toFake: ["Date"] }));
+afterEach(() => vi.useRealTimers());
+
+describe.each(["he", "en"] as const)("the diary in %s", (locale) => {
+  const m = catalogues[locale].Diary;
+  const draw = (over: Partial<React.ComponentProps<typeof DiaryScreen>> = {}) =>
+    html(
+      locale,
+      <DiaryScreen
+        businessId={ID}
+        timeZone="Asia/Jerusalem"
+        day="2027-01-05"
+        today="2027-01-05"
+        desk
+        manage
+        staff={STAFF}
+        services={SERVICES}
+        appointments={[appointment()]}
+        timeOff={[OFF]}
+        dated={[]}
+        {...over}
+      />,
+    );
+  // Not the dialogs: they are in the page, closed.
+  const page = (out: string) => out.replace(/<dialog\b.*?<\/dialog>/gs, "");
+  const has = (out: string, label: string) => page(out).includes(`>${esc(label)}</button>`);
+
+  it("gives the owner both controls, the operator no block and the viewer none", () => {
+    const owner = draw();
+    expect([has(owner, m.day.add), has(owner, m.day.block)]).toEqual([true, true]);
+    expect(has(owner, m.timeOff.remove)).toBe(true);
+    const operator = draw({ manage: false });
+    expect([has(operator, m.day.add), has(operator, m.day.block)]).toEqual([true, false]);
+    expect(has(operator, m.timeOff.remove)).toBe(false);
+    const viewer = draw({ manage: false, desk: false });
+    expect([has(viewer, m.day.add), has(viewer, m.day.block)]).toEqual([false, false]);
+    expect(viewer).toContain(esc(m.day.readOnly));
+    expect(viewer).not.toContain("data-add");
+  });
+
+  it("says each entry of the grid with its times in words, in the business's zone", () => {
+    const out = draw();
+    expect(out).toContain(
+      `aria-label="${esc(
+        m.day.appointmentText
+          .replace("{customer}", "דנה לוי")
+          .replace("{from}", "10:00")
+          .replace("{to}", "10:30")
+          .replace("{service}", "תספורת"),
+      )}"`,
+    );
+    expect(out).toContain(
+      esc(
+        m.day.blockText
+          .replace("{label}", m.day.blocked)
+          .replace("{from}", "13:00")
+          .replace("{to}", "14:00"),
+      ),
+    );
+  });
+
+  it("keeps a cancelled one out of the grid, under a closed list, and marks a no-show", () => {
+    const out = draw({
+      appointments: [
+        appointment({ status: "cancelled", customer_name: "בוטלה" }),
+        appointment({ id: "a2", status: "no_show", customer_name: "חסרה" }),
+      ],
+    });
+    const grid = /data-grid.*data-phone/s.exec(out)![0];
+    expect(grid).not.toContain("בוטלה");
+    expect(grid).toContain('data-appointment="no_show"');
+    expect(grid).toContain(esc(m.day.noShow));
+    expect(out).toMatch(/<details(?![^>]*\sopen)[^>]*data-cancelled.*בוטלה/s);
+  });
+
+  it("says a date the Brain marks closed, an empty day, and nobody on the team", () => {
+    const closed = draw({
+      appointments: [],
+      dated: [{ on_date: "2027-01-05", is_closed: true }],
+    });
+    expect(closed).toContain(esc(m.day.closed));
+    expect(closed).toContain(esc(m.day.empty));
+    expect(draw()).not.toContain(esc(m.day.closed));
+    const nobody = draw({ staff: [], appointments: [] });
+    expect(nobody).toContain(esc(m.day.noStaffTitle));
+    expect(nobody).toContain(`/businesses/${ID}/diary/staff`);
+    expect(has(nobody, m.day.add)).toBe(false);
+  });
+
+  it("cannot choose a treatment with no length, and says why", () => {
+    const out = draw();
+    expect(out).toContain(
+      `<option value="${DYE}" disabled="">${esc(m.new.noLength.replace("{name}", "צבע"))}`,
+    );
+    expect(out).toContain(esc(m.new.noLengthHint));
+  });
+
+  const dialog = (over: Partial<AppointmentView> = {}, desk = true) =>
+    html(
+      locale,
+      <AppointmentDialog
+        open
+        appointment={appointment(over)}
+        businessId={ID}
+        timeZone="Asia/Jerusalem"
+        today="2027-01-05"
+        staff={STAFF}
+        services={SERVICES}
+        desk={desk}
+        onClose={vi.fn()}
+        onDone={vi.fn()}
+      />,
+    );
+  const controls = (out: string) =>
+    [m.appointment.move, m.appointment.cancel, m.appointment.noShow, m.appointment.undoNoShow]
+      .map((label) => out.includes(`>${esc(label)}</button>`))
+      .map(Number);
+
+  it("offers move, cancel and, once the time started, no-show; the mark can be taken back", () => {
+    expect(controls(dialog())).toEqual([1, 1, 1, 0]);
+    const later = { starts_at: "2027-01-05T09:00:00Z", ends_at: "2027-01-05T09:30:00Z" };
+    expect(controls(dialog(later))).toEqual([1, 1, 0, 0]);
+    expect(controls(dialog({ status: "no_show" }))).toEqual([0, 0, 0, 1]);
+    expect(controls(dialog({ status: "cancelled" }))).toEqual([0, 0, 0, 0]);
+    expect(controls(dialog({}, false))).toEqual([0, 0, 0, 0]);
+  });
+
+  it("shows the phone as a link to call", () => {
+    expect(dialog()).toMatch(/<a href="tel:\+972501234567"[^>]*>.*?\+972 50-123-4567/s);
+  });
+
+  it("offers nothing on a business that books through Google", () => {
+    const out = html(locale, <DiaryGoogle />);
+    expect(out).toContain(esc(m.day.google));
+    expect(out).not.toMatch(/<button|<input|<a /);
+  });
+
+  it("has words for every refusal", () => {
+    const all: Record<AppointmentProblem, string> = {
+      too_many: m.results.too_many,
+      forbidden: m.results.forbidden,
+      gone: m.results.gone,
+      unavailable: m.results.unavailable,
+      error: m.results.error,
+      diary_off: m.problems.diary_off,
+      time_taken: m.problems.time_taken,
+      time_not_free: m.problems.time_not_free,
+      was_cancelled: m.problems.was_cancelled,
+      was_no_show: m.problems.was_no_show,
+      not_started: m.problems.not_started,
+      key_used: m.problems.key_used,
+    };
+    const statuses = Object.keys(all) as AppointmentProblem[];
+    function Said() {
+      const text = useProblemText();
+      return statuses.map((status) => <p key={status}>{text({ status })}</p>);
+    }
+    expect(html(locale, <Said />)).toBe(
+      statuses.map((status) => `<p>${esc(all[status])}</p>`).join(""),
+    );
+  });
+});

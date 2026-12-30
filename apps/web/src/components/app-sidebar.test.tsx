@@ -135,6 +135,20 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     expect(html(locale, <AppSidebar business={business} city={null} />)).not.toContain(link);
   });
 
+  // T349: the day's diary is in the daily group, after the overview, with the same condition.
+  it("shows the diary only with our diary, and marks it as the current one there", () => {
+    const link = `href="${prefix}/businesses/${ID}/diary"`;
+    at.path = `${prefix}/businesses/${ID}/diary`;
+    const own = html(locale, <AppSidebar business={business} city={null} diary />);
+    const current = [...own.matchAll(/<a\b[^>]*aria-current[^>]*>/g)].map(([tag]) => tag);
+    expect(current).toHaveLength(1);
+    expect(current[0]).toContain(link);
+    expect(own.indexOf(link)).toBeLessThan(
+      own.indexOf(`href="${prefix}/businesses/${ID}/conversations"`),
+    );
+    expect(html(locale, <AppSidebar business={business} city={null} />)).not.toContain(link);
+  });
+
   // T075 A1/D6: after "all businesses", in this order: the account link, the sign-out form, the
   // switch. The link is an inactive item like "all businesses"; sign-out is the quiet button, one
   // POST form with the hidden locale; the three share one row that wraps on a phone and stacks from `md`.
