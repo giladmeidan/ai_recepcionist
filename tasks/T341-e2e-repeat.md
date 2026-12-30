@@ -81,7 +81,6 @@ Decision: business names are unchanged; each is seen only by its own user. `runT
 - Fix pass (review 1 and 2), `tests/e2e/support` only: failed texts, offered time, calendar and parking answer are
   now by business. `throwaway_run.py`: the five tests x2 `10 passed`; `playground:440` x6 `6 passed`; whole suite x2
   `226 passed, 10 skipped` (Google off), 132 users and 4 mails removed, 0 left. `make lint`, `make typecheck`: pass.
-
 Not done: plain `make e2e` was not green here and not re-run (the other worker); CI's `e2e` leg decides AC2.
 `docs/process/testing.md`, "Files side by side", is now out of date (outside this task).
 
