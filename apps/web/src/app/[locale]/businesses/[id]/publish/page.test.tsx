@@ -120,6 +120,11 @@ const VIEW = {
   history: [entry(2, { is_live: true }), entry(1, { published_by_you: false })],
   history_truncated: false,
 };
+// The view as the API gives it once `version` is the live one.
+const liveIs = (version: number) => ({
+  live: { ...LIVE, version },
+  history: [3, 2, 1].map((one) => entry(one, { is_live: one === version })),
+});
 const shows = (over: object = {}, role = "owner") => {
   api.getBusiness.mockResolvedValue({ status: "ok", business: business({ role }) });
   api.readPublishView.mockResolvedValue({ status: "ok", view: { ...VIEW, ...over } });
@@ -577,6 +582,7 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     [{ status: "error" }, "alert", "error"],
   ] as const)("after the restore answers %j, the history says so", async (state, role, key) => {
     actions.rollback = state;
+    shows(liveIs(1));
     const out = await draw(locale);
     const text = (m.Publish.history[key] as string).replace("{version}", "1");
     expect(out).toMatch(new RegExp(`<p[^>]*role="${role}"[^>]*>${esc(text)}</p>`));
@@ -606,6 +612,7 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     "after the publish answers %j the %s region says so, and the other is empty",
     async (state, role, text) => {
       actions.publish = state;
+      shows(liveIs(3));
       const out = await draw(locale);
       const regions = [
         ...out.matchAll(
@@ -618,6 +625,42 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
       expect(regions).toEqual(
         ["alert", "status"].map((name) => [name, name === role ? esc(text) : ""]),
       );
+    },
+  );
+
+  // T345: what an action said is true only while the version it names is the live one.
+  const done = (version: number) => m.Publish.result.done.replace("{version}", String(version));
+  const restored = (version: number) =>
+    m.Publish.history.restored.replace("{version}", String(version));
+
+  it.each([
+    ["published", m.Publish.result.done],
+    ["unchanged", m.Publish.result.unchanged],
+  ])(
+    "'%s' goes once a restore made another version live, with its check mark",
+    async (status, words) => {
+      actions.publish = { status, version: 2 };
+      shows(liveIs(2));
+      const text = esc(words.replace("{version}", "2"));
+      expect(await draw(locale)).toContain(text);
+      actions.rollback = { status: "restored", version: 1 };
+      shows(liveIs(1));
+      const out = await draw(locale);
+      expect(out).not.toContain(text);
+      expect(out).toContain(esc(restored(1)));
+      expect(out).toMatch(/<p role="status" class="[^"]*"><\/p><\/form>/);
+    },
+  );
+
+  it.each(["restored", "already"] as const)(
+    "'%s' goes once a later publish made another version live",
+    async (status) => {
+      actions.rollback = { status, version: 1 };
+      actions.publish = { status: "published", version: 3 };
+      shows(liveIs(3));
+      const out = await draw(locale);
+      expect(out).toContain(esc(done(3)));
+      expect(out).not.toContain(esc(m.Publish.history[status].replace("{version}", "1")));
     },
   );
 

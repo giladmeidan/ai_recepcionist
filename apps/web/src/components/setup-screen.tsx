@@ -107,7 +107,7 @@ export type SetupScreenProps = {
   question: OpenQuestion | null;
   // Where the owner moved the setup and when (`InterviewView.moves`): which chapter each turn and each source belongs to.
   moves: ChapterMoveView[];
-  // How many suggestions wait in "מוח עסקי", for the REVIEW step. Null: not known.
+  // How many suggestions wait in "מוח עסקי" when the page is drawn, for the REVIEW step. Null: not known.
   waiting: number | null;
   // The uploaded documents, for the sources step (T206). Null: they could not be read.
   sources: SourceView[] | null;
@@ -134,6 +134,8 @@ export function SetupScreen(props: SetupScreenProps) {
   const [readiness, setReadiness] = useState(props.readiness);
   const [question, setQuestion] = useState(props.question);
   const [moves, setMoves] = useState(props.moves);
+  // How many suggestions wait, as of the last read; for who writes only. Null: not known, and never shown as 0.
+  const [waitingCount, setWaitingCount] = useState(props.waiting);
   // The requirement the server's open question became when the owner moved the setup after a reply that asked nothing:
   // that question is drawn again (`openBubble`). Null: none was; reset when a turn ends.
   const [redrawn, setRedrawn] = useState(() =>
@@ -191,6 +193,7 @@ export function SetupScreen(props: SetupScreenProps) {
     setReadiness(result.readiness);
     setQuestion(result.question);
     setMoves(result.moves);
+    if (writes) setWaitingCount(result.waiting);
   }
 
   async function refresh(): Promise<Fresh | null> {
@@ -304,10 +307,17 @@ export function SetupScreen(props: SetupScreenProps) {
             ? website("announce.stalled", { name: now.name })
             : documents(`announce.${heard}`, { name: now.name }),
         );
+        // What it found waits for approval. Only the number is taken: a turn may be running, or a question open.
+        // Not read: not known, since the number from before the reading may be wrong now.
+        if (writes) {
+          void readSetupAction(form(locale, businessId))
+            .catch(() => null)
+            .then((result) => setWaitingCount(result?.status === "ok" ? result.waiting : null));
+        }
       },
       onSources: setSources,
     });
-  }, [reading, onSourcesStep, locale, businessId, documents, website]);
+  }, [reading, onSourcesStep, writes, locale, businessId, documents, website]);
 
   // New text is followed when the end of the chat is near the bottom of the window. So is a chapter's end card, which
   // comes after the turn that ended the chapter (T237: with the message box under it, a card left below the fold would
@@ -452,8 +462,10 @@ export function SetupScreen(props: SetupScreenProps) {
     // them goes out with the chapter of one read and the neighbours of another.
     if (result.status === "ok") {
       const fresh = await refresh();
-      if (fresh === null) setSession(result.session);
-      else setRedrawn(fresh.question?.requirement ?? null);
+      if (fresh === null) {
+        setSession(result.session);
+        setWaitingCount(null);
+      } else setRedrawn(fresh.question?.requirement ?? null);
       setStepFocus((n) => n + 1);
       setMoving(false);
       if (fresh !== null) say(bottomLine(fresh));
@@ -736,9 +748,10 @@ export function SetupScreen(props: SetupScreenProps) {
   function recapSummary(one: Chapter): React.ReactNode {
     if (one === "sources") {
       const read = (sources ?? []).filter(countsAsSource).length;
-      return read === 0
-        ? null
-        : chapterWords("recap.sources", { n: read, waiting: props.waiting ?? 0 });
+      if (read === 0) return null;
+      return waitingCount === null
+        ? chapterWords("recap.sourcesOnly", { n: read })
+        : chapterWords("recap.sources", { n: read, waiting: waitingCount });
     }
     const { done, total } = chapterProgress(readiness, one);
     if (total === 0) return null;
@@ -797,7 +810,7 @@ export function SetupScreen(props: SetupScreenProps) {
       )}
       <ChapterNote
         chapter={chapter}
-        waiting={props.waiting}
+        waiting={waitingCount}
         suggestionsHref={suggestionsHref}
         businessId={businessId}
         writes={writes}

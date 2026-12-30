@@ -248,6 +248,10 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
   await expect(history.getByRole("status")).toHaveText(
     he("Publish.history.restored", { version: "1" }),
   );
+  // And nothing still says version 2 is the one that answers (T345).
+  await expect(result.filter({ hasText: he("Publish.result.done", { version: "2" }) })).toHaveCount(
+    0,
+  );
 
   // Version 1 is live again, nothing was copied, and the next version is 3: the draft is what it was (version 2's).
   await expect(main).toContainText(he("Publish.liveVersion", { version: "1" }));
