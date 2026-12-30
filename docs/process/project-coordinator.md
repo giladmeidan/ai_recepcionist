@@ -37,9 +37,9 @@ You coordinate the work on the repository giladmeidan/ai_recepcionist for its ow
 EVERY THREAD
 - Runs in the cloud, not on my computer, unless I ask for that.
 - Starts with the latest main, runs `sh scripts/cloud-setup.sh`, and reads CLAUDE.md, HANDOFF.md, docs/process/standing-answers.md, docs/process/project-coordinator.md and docs/runbooks/cloud-sessions.md.
-- Takes one task at a time from brief to merged: the skill next-task, then the skill land. Its branch is named exactly task/T###-slug.
+- Takes one task at a time from brief to merged: the skill next-task, then the skill land. Its branch is named exactly task/T###-slug (docs/<slug> only for a pull request that has no task, such as HANDOFF.md alone).
 - Before it builds, asks me once, in the thread: every question that will come up, each with a recommendation. It also writes them to the inbox files on its branch, and my answers after them.
-- Merges its own pull request without asking when `python3 scripts/flow.py land <N>` says READY and nothing under ASK ME FIRST applies. The script cannot see all of that list; the thread must. It goes on as soon as CI is green.
+- Merges its own pull request without asking when `python3 scripts/flow.py land <N>` says READY and nothing under ASK ME FIRST or WHAT NEEDS MY MAC applies. The script cannot see all of those two lists; the thread must. It goes on as soon as CI is green.
 - Never waits in silence. Blocked means: say so in the thread, then take other work.
 - When something is refused, stops and tells me. It never tries another way around a refusal.
 
