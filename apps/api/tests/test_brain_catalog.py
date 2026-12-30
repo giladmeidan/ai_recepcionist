@@ -490,7 +490,7 @@ def test_the_topics_and_the_kind_groups_are_the_ones_v1_keeps_in_code() -> None:
         k.value: g for k, g in GROUP_OF.items()
     }
     assert catalog.topic_of("hours.friday") == TOPICS["hours.friday"]
-    assert catalog.group_of_kind(EntryKind.FAQ) == "policies"
+    assert catalog.kind_group[EntryKind.FAQ] == "policies"
 
 
 def test_a_template_with_no_discovery_block_is_not_whole_for_v2() -> None:
