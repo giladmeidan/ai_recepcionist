@@ -47,6 +47,7 @@ SETS = (
     "preferences",
     "booking",
     "whatsapp",
+    "keepable",
     "conversation",
     "all",
 )

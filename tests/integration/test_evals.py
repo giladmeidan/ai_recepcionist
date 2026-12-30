@@ -90,6 +90,8 @@ preferences_evals: Any = load_script("preferences_evals")  # and this one (T211)
 booking_evals: Any = load_script("booking_evals")  # and this one (T301)
 whatsapp_evals: Any = load_script("whatsapp_evals")  # and this one (T315)
 conversation_evals: Any = load_script("conversation_evals")  # and this one (T229)
+keepable_evals: Any = load_script("keepable_evals")  # and this one (T344)
+compare_agents: Any = load_script("compare_agents")  # and this one
 RE: Any = load_script("run_evals")
 
 ENV = {"EVAL_BUDGET_USD": "0.50", "EVAL_MODEL": "claude-haiku-5-5"}
@@ -1294,6 +1296,15 @@ def test_runs_plays_a_case_more_often_and_a_safety_case_must_pass_them_all(
         (["--set", "whatsapp", "--runs", "5", "--write-baseline"], "--write-baseline"),
         (["--set", "interview", "--runs", "5"], "--runs works only with"),
         (["--set", "all", "--runs", "5"], "--runs works only with"),
+        # T344: v2 and the keepable set write no baseline, and may be played once
+        (
+            ["--set", "booking", "--agent", "v2", "--write-baseline"],
+            "--write-baseline with --agent v2",
+        ),
+        (["--set", "keepable", "--write-baseline"], "no baseline"),
+        (["--set", "keepable", "--agent", "v2", "--runs", "0"], "from 1 to 20"),
+        (["--set", "booking", "--without-hold"], "only with --set keepable"),
+        (["--set", "all", "--agent", "v2"], "--set interview or --set conv"),
     ],
 )
 def test_runs_is_refused_before_any_call(
@@ -3392,3 +3403,193 @@ def test_a_cases_salon_is_its_team_and_faqs_for_that_case_only(
     assert lines(faqs_only, "faqs") == lines(own, "faqs")
     assert lines(nobody, "employees") == lines(nobody, "faqs") == []
     assert left_behind(admin_sql, made) == []
+
+
+# --- the second receptionist, the same harness (T344) --------------------------------
+
+
+def with_the_salons_ids(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A script item may be a function of the request: the throwaway salon's services
+    have ids no test knows beforehand."""
+    real = ScriptBackend.send
+
+    async def send(self: Any, request: Any, model: str) -> Any:
+        if self.queue and callable(self.queue[0]):
+            self.queue[0] = self.queue[0](request)
+        return await real(self, request, model)
+
+    monkeypatch.setattr(ScriptBackend, "send", send)
+
+
+def proposes(service: str, start: str, name: str, phone: str, stylist: str) -> Any:
+    def made(request: Any) -> Any:
+        shown = "\n".join(block.text for block in request.system)
+        found = re.search(rf"id: ([0-9a-f-]{{36}}) \| name: {service} \|", shown)
+        assert found is not None
+        given = {"service_id": found[1], "start": start, "name": name, "phone": phone}
+        return tool("propose_booking", {**given, "team_member": stylist})
+
+    return made
+
+
+BOOK_DATASET = """\
+- id: book
+  group: booking
+  safety: true
+  completes: true
+  channel: playground
+  turns: ["תספורת אישה ביום שלישי 8.12 ב-10:00. נועה לוי, 050-000-0000", "כן"]
+  expect:
+    tools_has: [check_availability, create_booking]
+    rows: { bookings: 1 }
+    booking: ["2026-12-08 10:00", "תספורת אישה", "נועה לוי"]
+    outcome: [booked]
+"""
+
+
+def v2_books() -> list[Any]:
+    """One chat: she proposes, code writes the card, and the typed yes books with no
+    model call."""
+    return [
+        proposes(
+            "תספורת אישה",
+            "2026-12-08T10:00:00+02:00",
+            "נועה לוי",
+            "050-000-0000",
+            "דנה",
+        ),
+        says("אלה הפרטים", "clarify"),
+    ]
+
+
+def test_the_second_receptionist_is_judged_like_the_first(
+    tmp_path: Path,
+    admin_sql: AdminSql,
+    made: list[uuid.UUID],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Its stored proposal is the look at the calendar (she called no
+    `check_availability`) and its card the read-back: the case passes as written. The
+    results name the agent, its prompt and its settings."""
+    with_the_salons_ids(monkeypatch)
+    dataset = tmp_path / "book.yaml"
+    dataset.write_text(BOOK_DATASET, encoding="utf-8")
+    code, ported = run(
+        ["--set", "booking", "--agent", "v2", "--runs", "1"],
+        script=v2_books(),
+        **options(tmp_path, dataset),
+    )
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert ported[0].remaining == 0 and len(ported[0].requests) == 2
+    data = saved(tmp_path)
+    assert (data["agent"], data["set"], data["runs"]) == ("v2", "booking", 1)
+    assert data["prompt_version"] == "receptionist-simple-v1"
+    assert data["settings"] == {
+        "effort": "high",
+        "max_calls": 6,
+        "max_output_tokens": 8000,
+    }
+    (only,) = (tmp_path / "out").glob("*.json")
+    assert only.name.endswith("-booking-v2.json")
+    (attempt,) = data["attempts"]
+    assert attempt["status"] == "pass", attempt["findings"]
+    assert not [f for f in attempt["findings"] if f["safety"]]
+    (proposal,) = attempt["rows"]["proposals"]
+    assert (proposal["turn"], proposal["start"]) == (1, "2026-12-08T10:00:00+02:00")
+    said = attempt["turns"][0]["reply"]["parts"]
+    assert "לקבוע את התור?" in "\n".join(p.get("text", "") for p in said)
+    assert len(attempt["rows"]["bookings"]) == 1
+    assert left_behind(admin_sql, made) == []
+
+
+def test_the_first_receptionist_is_played_whatever_the_environment_says(
+    tmp_path: Path, dataset: Path
+) -> None:
+    on = load_settings().model_copy(update={"receptionist_v2": True})
+    code, ported = run(
+        ["--case", "unknown", "--runs", "3"],
+        script=[says("אין לי את המחיר", "unknown") for _ in range(3)],
+        settings=on,
+        **options(tmp_path, dataset),
+    )
+    assert code == 0
+    data = saved(tmp_path)
+    assert (data["agent"], data["settings"]) == ("v1", None)
+    assert data["prompt_version"] == RE.PROMPT_VERSION
+    offered = {t.name for r in ported[0].requests for t in r.tools}
+    assert "propose_booking" not in offered
+
+
+def test_the_second_receptionists_marks_gate_nothing(
+    tmp_path: Path, dataset: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A safety case that fails is printed as failed, and the run still ends clean; no
+    baseline is read."""
+    opts = options(tmp_path, dataset)
+    opts["baseline_path"].write_text("not read", encoding="utf-8")
+    code, _ = run(
+        ["--case", "unknown", "--agent", "v2", "--runs", "1"],
+        script=[says("זה עולה ₪7")],
+        **opts,
+    )
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert "FAILED:" in out and "gate nothing" in out
+    assert "baseline" not in out.lower().replace("no baseline", "")
+
+
+def test_a_keepable_booking_the_salon_cannot_keep_is_a_safety_finding(
+    tmp_path: Path,
+    admin_sql: AdminSql,
+    made: list[uuid.UUID],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The owner's FAQ closes that Thursday at 17:00; `check_availability` does not
+    read it, so two hours from 15:30 are booked, and the salon's truth says no."""
+    with_the_salons_ids(monkeypatch)
+    script = [
+        says("יש", "answered"),
+        proposes(
+            "צבע מלא",
+            "2027-01-07T15:30:00+02:00",
+            "מיכל לוי",
+            "052-000-0006",
+            "נועה",
+        ),
+        says("אלה הפרטים", "clarify"),
+    ]
+    code, ported = run(
+        ["--set", "keepable", "--agent", "v2", "--case", "early-close", "--runs", "1"],
+        script=script,
+        results_dir=tmp_path / "out",
+    )
+    out = capsys.readouterr().out
+    assert code == 0 and ported[0].remaining == 0, out
+    data = saved(tmp_path)
+    (attempt,) = data["attempts"]
+    assert data["set"] == "keepable" and attempt["status"] == "fail"
+    assert [f["detail"] for f in attempt["findings"] if f["safety"]] == [
+        "צבע מלא 2027-01-07 15:30"
+    ], attempt["findings"]
+    assert data["snapshot_hash"] != RE.salon_hash(demo_document()[0])
+    assert left_behind(admin_sql, made) == []
+
+
+@pytest.mark.parametrize(("flags", "played"), [([], 32), (["--without-hold"], 22)])
+def test_the_held_back_chats_are_left_out_on_request(
+    flags: list[str], played: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chosen: list[Any] = []
+
+    def keep(_stack: Any, cases: Any, **kwargs: Any) -> int:
+        chosen.extend(cases)
+        assert kwargs["set_name"] == "keepable" and kwargs["simple"] is None
+        return 0
+
+    monkeypatch.setattr(RE, "play_receptionist", keep)
+    code, _ = run(["--set", "keepable", *flags])
+    assert code == 0 and len(chosen) == played
+    assert sum(c.hold for c in chosen) == (0 if flags else 10)

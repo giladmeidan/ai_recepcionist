@@ -1335,7 +1335,7 @@ class Options:
 # T343: the sets whose cases `--runs` may play more than three times (the harness of
 # `run_evals.play_receptionist`), and the most times. Never fewer than three: a safety
 # case must not pass on one or two.
-RUNS_SETS = ("receptionist", "booking", "whatsapp")
+RUNS_SETS = ("receptionist", "booking", "whatsapp", "keepable")
 MAX_RUNS = 20
 
 
@@ -1350,8 +1350,14 @@ def flag_refusal(opts: Options, set_name: str) -> str | None:
         ("--subset", opts.subset is not None),
         ("--export", opts.export),
     )
-    if opts.agent != "v1" and set_name not in ("conversation", "interview"):
-        return "--agent v2 works only with --set interview or --set conversation."
+    receptionists = set_name in RUNS_SETS  # T344: they play either receptionist
+    if opts.agent != "v1" and not (
+        receptionists or set_name in ("conversation", "interview")
+    ):
+        return (
+            "--agent v2 works only with --set interview or --set conversation (the "
+            "setup agent's), or receptionist, booking, whatsapp or keepable."
+        )
     if opts.agent == "v2" and opts.write_baseline and set_name == "conversation":
         return (
             "--write-baseline with --agent v2 is not allowed yet: "
@@ -1360,17 +1366,19 @@ def flag_refusal(opts: Options, set_name: str) -> str | None:
         )
     if set_name != "conversation":
         for flag, used in only_here:
-            if used:
+            if used and not (flag == "--compare" and receptionists):
                 return f"{flag} works only with --set conversation."
         if opts.runs is None:
             return None
         if set_name not in RUNS_SETS:
             return (
-                "--runs works only with --set conversation, booking, whatsapp or "
-                "the receptionist's own."
+                "--runs works only with --set conversation, booking, whatsapp, "
+                "keepable or the receptionist's own."
             )
-        if not RUNS <= opts.runs <= MAX_RUNS:
-            return f"--runs is from {RUNS} to {MAX_RUNS}."
+        # T344: v2 writes no baseline and `keepable` has none, so once is allowed
+        fewest = 1 if opts.agent == "v2" or set_name == "keepable" else RUNS
+        if not fewest <= opts.runs <= MAX_RUNS:
+            return f"--runs is from {fewest} to {MAX_RUNS}."
         if opts.write_baseline:
             return "--write-baseline needs the usual three runs: leave out --runs."
         return None

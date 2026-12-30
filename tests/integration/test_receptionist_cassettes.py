@@ -695,11 +695,11 @@ async def test_a_failing_check_after_the_calls_keeps_the_cassettes(
 # ----------------------------------------
 
 
-def recording_requested(config: pytest.Config) -> bool:
+def recording_requested(config: pytest.Config, test: str = RECORD_TEST) -> bool:
     """`LLM_RECORD=1` AND this test named on the command line: a variable left in a
     shell must never make `make integration` or `make verify` record."""
     keyword = str(config.getoption("keyword", "") or "")
-    named = RECORD_TEST in keyword or any(RECORD_TEST in arg for arg in config.args)
+    named = test in keyword or any(test in arg for arg in config.args)
     return os.environ.get("LLM_RECORD") == "1" and named
 
 

@@ -227,7 +227,7 @@ def test_a_case_may_seed_suggestions_and_history_and_a_bad_one_is_refused(
 @pytest.mark.parametrize(
     ("argv", "words"),
     [
-        (["--set", "receptionist", "--agent", "v2"], "--set interview or --set conv"),
+        (["--set", "documents", "--agent", "v2"], "--set interview or --set conv"),
         (["--set", "all", "--agent", "v2"], "--set interview or --set conv"),
         (
             ["--set", "conversation", "--agent", "v2", "--write-baseline"],

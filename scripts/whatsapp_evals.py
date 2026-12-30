@@ -74,6 +74,7 @@ from aibos_api.modules.integrations.calendar_port import (
 )
 from aibos_api.modules.integrations.zones import business_zone
 from aibos_api.modules.receptionist import (
+    SimpleSettings,
     latest_contact_chat,
     read_events,
     resolve_contact,
@@ -926,6 +927,8 @@ class Play:
     pace_seconds: float = 0.0  # `checked_pace`: seconds between her batches
     limited: str | None = None  # the turn waited, or ended with a limit's code
     batches_played: int = 0
+    # T344: v2's settings; None plays the first receptionist.
+    simple: SimpleSettings | None = None
 
     def __post_init__(self) -> None:
         # The provider's message id is unique per business and a run is one of many on
@@ -1119,6 +1122,7 @@ class Play:
                 limits_from_settings(load_settings()), business_cap_usd=Decimal(1000)
             ),
             quiet_gap_seconds=0.0,  # the burst is already one batch: no waiting here
+            simple=self.simple,
         )
         await run_whatsapp_turn(
             deps,
