@@ -7,10 +7,18 @@ vi.mock("../auth/session", async (original) => ({
   ...(await original<typeof import("../auth/session")>()),
   requireUser: session.requireUser,
 }));
-const api = vi.hoisted(() => ({ chooseSources: vi.fn(), moveChapter: vi.fn() }));
+const api = vi.hoisted(() => ({
+  chooseSources: vi.fn(),
+  moveChapter: vi.fn(),
+  readSession: vi.fn(),
+  readStatus: vi.fn(),
+  readInterview: vi.fn(),
+}));
 vi.mock("../api/onboarding", () => api);
+const proposals = vi.hoisted(() => ({ countWaiting: vi.fn(), undoChange: vi.fn() }));
+vi.mock("../api/proposals", () => proposals);
 
-import { chooseSourcesAction, moveChapterAction } from "./actions";
+import { chooseSourcesAction, moveChapterAction, readSetupAction } from "./actions";
 
 const choose = (
   fields: Record<string, string | undefined> = { locale: "he", business: ID, has: "true" },
@@ -124,4 +132,40 @@ describe("moveChapterAction", () => {
     api.moveChapter.mockResolvedValue({ status: "unauthenticated" });
     expect(await redirectTarget(() => move())).toBe(`/sign-in?next=%2Fbusinesses%2F${ID}%2Fsetup`);
   });
+});
+
+// Reading the setup again (T345): the number of suggestions that wait comes with it, read beside the rest.
+describe("readSetupAction", () => {
+  const form = () => {
+    const data = new FormData();
+    data.set("locale", "he");
+    data.set("business", ID);
+    return data;
+  };
+  beforeEach(() => {
+    api.readSession.mockResolvedValue({ status: "ok", session: { chapter: "review" } });
+    api.readStatus.mockResolvedValue({ status: "ok", readiness: { percent: 50 } });
+    api.readInterview.mockResolvedValue({
+      status: "ok",
+      interview: { turns: [], running: false, open_question: null, moves: [] },
+    });
+  });
+
+  it("carries the waiting count, asked for with the page's short timeout", async () => {
+    proposals.countWaiting.mockResolvedValue({ status: "ok", waiting: 3 });
+    expect(await readSetupAction(form())).toMatchObject({ status: "ok", waiting: 3 });
+    expect(proposals.countWaiting).toHaveBeenCalledExactlyOnceWith("tok", ID, { timeoutMs: 2000 });
+  });
+
+  it.each(["unauthenticated", "not_found", "error"])(
+    "a count answered %s is not known: null, and the rest is still read",
+    async (status) => {
+      proposals.countWaiting.mockResolvedValue({ status });
+      expect(await readSetupAction(form())).toMatchObject({
+        status: "ok",
+        session: { chapter: "review" },
+        waiting: null,
+      });
+    },
+  );
 });

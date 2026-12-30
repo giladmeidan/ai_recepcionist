@@ -57,9 +57,13 @@ export function VersionHistory({
     startTransition(() => action(data));
   }
 
+  // "Restored" and "already" are about a version: said only while it is the live one, which a later publish moves.
+  const live = history.find((entry) => entry.is_live)?.version;
   const said =
     state.status === "restored" || state.status === "already"
-      ? t(state.status, { version: state.version })
+      ? state.version === live
+        ? t(state.status, { version: state.version })
+        : null
       : state.status === "idle"
         ? null
         : t(state.status);
