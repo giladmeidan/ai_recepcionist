@@ -5,7 +5,7 @@ group: later
 track: full
 tags: schema, security
 depends:
-touches: supabase/migrations/20261230210000_diary.sql, apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/app.py, apps/api/src/aibos_api/core/errors.py, apps/api/src/aibos_api/modules/audit/service.py, apps/api/src/aibos_api/core/rate_limit.py, apps/api/src/aibos_api/modules/identity/limits.py, apps/web/src/chat/, packages/api-contracts/, pyproject.toml, docs/architecture/overview.md, docs/plan/booking-service-plan.md, tests/tenant-isolation/, tests/integration/test_diary.py, apps/api/tests/
+touches: supabase/migrations/20261230210000_diary.sql, apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/app.py, apps/api/src/aibos_api/core/errors.py, apps/api/src/aibos_api/modules/audit/service.py, apps/api/src/aibos_api/core/rate_limit.py, apps/api/src/aibos_api/core/settings.py, .env.example, apps/api/src/aibos_api/modules/identity/limits.py, apps/web/src/chat/, packages/api-contracts/, pyproject.toml, docs/architecture/overview.md, docs/plan/booking-service-plan.md, tests/tenant-isolation/, tests/integration/test_diary.py, apps/api/tests/
 status: done
 lane: project
 branch: task/T347-diary-foundation
@@ -98,7 +98,7 @@ Panel: `reviewer`, `security-reviewer`, `qa-reviewer`, all on `2a0a5fe`. No leak
 
 ## Verification
 
-On `4bf8a84`, 2026-12-30. Own scripts: the real `create_app` under uvicorn, on throwaway databases with the migration; the shared `postgres` got no diary table (count 0) and no diary data (only the test sign-ups, deleted after). No paid call.
+For `3a33d37`. Re-run on it (2026-12-30): AC 8, AC 11, the time-off refusal, the two diary test files, the diary cases of the matrix. AC 1-7, 9, 10, the review rows and the two "beyond the brief" lines stand from `4bf8a84` (`create_app` under uvicorn, throwaway databases); since then the code changed only in the repeated-key check and in the refusal of ended time off. No paid call. The shared `postgres` has no diary table (count 0).
 
 AC 1: met. 20 rounds of 6 overlapping adds sent together: `{'409 time_taken': 100, '201': 20}`; 10 rounds of 2 moves + 1 add onto one time: one winner per clash; `overlapping booked pairs: ['0']`; gap 30, 10:00 and 11:00 together: 10 of 10 gave `201` + `409 time_not_free ['gap']`.
 AC 2: met. Three adds at 10:00 sent together: `['201', '201', '201']`; rows `דנה 11 10:00`, `מיכל 11 10:00`, `נועה 11 10:00`.
@@ -107,16 +107,17 @@ AC 4: met. Moves onto a taken time (also with `outside_rules`), after closing, t
 AC 5: met. `p1 10:30-14:00 affected` = its 10:00 and 12:00 (shown as `08:00`, `10:00` UTC); for everyone: 4 booked, the cancelled one left out; `appointments unchanged: True`, also after DELETE.
 AC 6: met. B on A's address: 16 of 16 routes `404 not_found`; B with A's ids: 404 or 422 `unknown`, the list 0; SQL as B on six tables: select 0, update/delete 0 rows or 42501, insert 42501; `A's six tables unchanged: True`; anon, service_role, aibos_job hold 0 grants; RLS enabled and forced on six.
 AC 7: met. 16 routes x 4 roles: every GET 200 for all; rules, mode, staff, time off: owner and administrator 200/201/204, operator and viewer 403; add, move, cancel, no-show: operator 200/201, viewer 403. SQL: viewer updates 0 appointments, operator 0 staff rows and `42501` on staff insert.
-AC 8: met. 12 identical adds at once: one `201`, eleven `200`, `distinct ids: 1 rows: ['1']`, one audit event; other hour or name: `409 key_used`. Gap: the same key with another `duration_minutes` answers `200` with the old booking (nothing written).
+AC 8: met (re-run; `create_app` in process, throwaway database). First add with no `duration_minutes`, same key again: none `200`, 60 `200` (same id), 90/59/61 `409 appointment_state ['key_used']`. First add with 90: none `200`, 90 `200`, 60/59/61 `409 key_used`. `rows`: 2 booked, one per key. 3 at once, one `201`, two `200`, is in `test_diary.py`.
 AC 9: met. 116 diary audit rows, matching name/phone/question: `['0']`; grep of the server log for them: no hit, including a forced database error (500, `SQL parameters hidden`) and seven refused bodies.
 AC 10: met. New business: `google`, no settings row, add gives `409 diary_off`; `PUT own` with `APP_ENV` not given or `production`: `409 diary_mode_refused`. 19 booking, calendar and tool test files: `1708 passed`; `git diff --stat origin/main` of them: empty.
-AC 11: not met. The migration only adds (catalog diff on a seeded pre-T347 database: `removed or changed: 0`, 172 lines added, data unchanged), but CI is red: `gate (isolation-matrix)` and `verify` failed, the other nine legs passed. `test_every_matrix_case_is_parametrized_from_the_registry`: `AssertionError: test_b_naming_a_s_diary_ids_is_answered_as_a_random_id` (no `entry`, not in `NOT_PER_TABLE`). Same here: matrix file `1 failed, 1216 passed, 71 skipped`.
+AC 11: met. The migration only adds (unchanged since `4bf8a84`; catalog diff then: `removed or changed: 0`). CI on `3a33d37`: `verify`, the ten `gate` legs (with `e2e`) and GitGuardian all `success`. `gate (isolation-matrix)` log: `1288 passed in 90.93s`, none skipped, so `test_every_matrix_case_is_parametrized_from_the_registry`, which failed before, ran and passed. Here: `-k "parametrized_from_the_registry or diary"` on the matrix file: `72 passed, 71 skipped, 1145 deselected`; `test_diary.py` + `test_diary_free.py`: `70 passed`.
 
-Review rows 1-13: fixed, except that row 1's fix brought the failure in AC 11. Row 1: `-k "place_an_id or planted"` 83 passed. 2-4: mypy, the audit tests, `tsc` and `failure.test.ts` pass. 5: 20 runs `20 passed`. 6: PUT what GET returned: 200. 8, 9: with each check removed in a copy, its test fails. 10: see AC 8. 11: twice, and 6 at once: one row. 12, 13: `test_diary.py` + `test_diary_free.py` 70 passed, imports 27 kept.
+Review rows 1-13: fixed (the matrix failure row 1's fix brought is gone, AC 11). Row 1: `-k "place_an_id or planted"` 83 passed. 2-4: mypy, the audit tests, `tsc` and `failure.test.ts` pass. 5: 20 runs `20 passed`. 6: PUT what GET returned: 200. 8, 9: with each check removed in a copy, its test fails. 10: see AC 8. 11: twice, and 6 at once: one row. 12, 13: `test_diary.py` + `test_diary_free.py` 70 passed, imports 27 kept.
 Row 7, over HTTP (50 people, 14 days, 5-minute steps), old `2a0a5fe` then now: 500 times off 1.98 s, `GET /settings` meanwhile 1.83 s -> 0.68 s, 0.11 s; 2000: `503` after 4.87 s, 4.73 s -> 0.79 s, 0.19 s. 5 at once: 2.34 s. The 501st: `409 entry_limit_reached`; 125 writes: 120 then 429.
-Left open from row 7: times off that already ended are not counted and are accepted (201). 10,000 of them (seeded by SQL): 1.62 s for a past range; 40,000: `503` after 4.3 s, other requests 0.33 s.
+Time off (re-run, clock at 10 Jan 08:00): ended at 07:00 `422 validation_error ['past']`; ending exactly now `422`; 06:00-09:00 `201`; ending 08:01 `201`; 1 Dec to 17 Jan `201`, `affected` 2. So row 7's leftover (ended rows accepted and not counted) is closed for new writes. With the two source files of `4bf8a84`, the new tests for the repeated key and ended time off fail (`2 failed`).
 Tried beyond the brief: resending the add form after the appointment was moved gives `409 key_used`; after its treatment is deleted from the Brain a move needs `outside_rules` (cancel works). Appointment times come back in UTC, free times in the business's zone.
-Definition of done, not met: CI green; "every cap is a setting" (`STAFF_MAX`, `TIME_OFF_MAX`, range and back/ahead limits are constants in `diary`); bookkeeping (`done`, spend, Outcome) still empty. `ui` and `ai` lines: not tagged.
+Definition of done, not met: "every limit, threshold, window or cap is a bounded setting" (owner, 2026-12-16). `STAFF_MAX` 50, `TIME_OFF_MAX` 500, `SERVICES_MAX` 200, `RANGE_DAYS_MAX` 62, `FREE_DAYS_MAX` 14 and the desk's 31 days back / 366 ahead are constants in `diary`. The Brain's list limits (100, 200, 50) are constants too but date from before the rule; the inbox's list limits, written after it, are settings (`inbox_detail_limit`, `inbox_bookings_limit`). The diary's write rate does follow settings. Nothing misbehaves because of it; it needs the owner's yes or a change.
+Also open: `spend` in the status block is empty. `ui` and `ai` lines: not tagged.
 
 ---
 
@@ -126,5 +127,7 @@ Our own diary works underneath: staff with treatments and hours, time off, appoi
 
 After the verification, by the builder: the failure in AC 11 was a new test missing from the list `NOT_PER_TABLE`; it is listed now. The two gaps it named are closed with a test each: a used key with another length is refused (AC 8), and time off that has ended already is refused (row 7). AC 11 is met when CI is green on the last commit; the checks of pull request 205 are the evidence.
 
-Left as it is: the limits in `diary` are constants, not settings; an appointment whose treatment was deleted from the Brain moves only with `outside_rules`.
+The limits of the diary are settings (`DIARY_*` in `.env.example`), as the rule of 2026-12-16 asks; they were constants until the second verification.
+
+Left as it is: an appointment whose treatment was deleted from the Brain moves only with `outside_rules`.
 For T352: about 0.7 s for the free times of 50 people over 14 days, so ask for one treatment and few days.

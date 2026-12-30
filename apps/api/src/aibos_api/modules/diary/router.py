@@ -18,10 +18,9 @@ from aibos_api.core.openapi import (
     RATE_LIMIT_RESPONSES,
     ROLE_RESPONSES,
 )
+from aibos_api.core.settings import Settings
 from aibos_api.modules.diary import appointments, staff
 from aibos_api.modules.diary.models import (
-    FREE_DAYS_MAX,
-    RANGE_DAYS_MAX,
     AppointmentList,
     AppointmentRequest,
     AppointmentView,
@@ -73,9 +72,15 @@ def _now(request: Request) -> datetime:
     return now
 
 
-def _range(start: datetime, end: datetime) -> None:
-    if not start < end or (end - start).days > RANGE_DAYS_MAX:
-        raise invalid("to", "range", f"must be 1 to {RANGE_DAYS_MAX} days after from")
+def _settings(request: Request) -> Settings:
+    settings: Settings = request.app.state.settings
+    return settings
+
+
+def _range(request: Request, start: datetime, end: datetime) -> None:
+    most = _settings(request).diary_range_days
+    if not start < end or (end - start).days > most:
+        raise invalid("to", "range", f"must be 1 to {most} days after from")
 
 
 @router.get("/settings", responses=BUSINESS_RESPONSES)
@@ -111,7 +116,7 @@ async def set_diary_mode(
     """Book through Google or in our diary. No appointment is moved, copied or
     cancelled. Owner or administrator only."""
     return await staff.set_mode(
-        session, business_id, body.mode, settings=request.app.state.settings
+        session, business_id, body.mode, settings=_settings(request)
     )
 
 
@@ -140,7 +145,14 @@ async def create_diary_staff(
     session: UserSessionDep,
 ) -> StaffView:
     """Add a person with their treatments and hours. Owner or administrator only."""
-    return await staff.save_staff(session, business_id, None, body, _now(request))
+    return await staff.save_staff(
+        session,
+        business_id,
+        None,
+        body,
+        _now(request),
+        limit=_settings(request).diary_staff_limit,
+    )
 
 
 @router.put("/staff/{staff_id}", dependencies=_LIMITED, responses=_WRITE)
@@ -153,15 +165,26 @@ async def save_diary_staff(
 ) -> StaffView:
     """Replace a person, their treatments and their hours. Booked appointments stay,
     also when the person becomes inactive. Owner or administrator only."""
-    return await staff.save_staff(session, business_id, staff_id, body, _now(request))
+    return await staff.save_staff(
+        session,
+        business_id,
+        staff_id,
+        body,
+        _now(request),
+        limit=_settings(request).diary_staff_limit,
+    )
 
 
 @router.get("/time-off", responses=BUSINESS_RESPONSES)
 async def list_diary_time_off(
-    business_id: uuid.UUID, start: From, end: To, session: UserSessionDep
+    business_id: uuid.UUID,
+    start: From,
+    end: To,
+    request: Request,
+    session: UserSessionDep,
 ) -> TimeOffList:
     """The time off that overlaps the range (at most 62 days). Any member."""
-    _range(start, end)
+    _range(request, start, end)
     return TimeOffList(
         time_off=await staff.read_time_off(session, business_id, start, end)
     )
@@ -185,7 +208,13 @@ async def add_diary_time_off(
     """Block time for one person or, with no `staff_id`, for everyone. Answers with the
     booked appointments inside it, which stay as they are. The same person and times
     again: the first one. Owner or administrator only."""
-    return await staff.add_time_off(session, business_id, body, _now(request))
+    return await staff.add_time_off(
+        session,
+        business_id,
+        body,
+        _now(request),
+        limit=_settings(request).diary_time_off_limit,
+    )
 
 
 @router.delete(
@@ -219,8 +248,9 @@ async def list_diary_free_times(
 ) -> FreeTimes:
     """The free starts of every active person who does the treatment, for at most 14
     local days. Empty for a treatment with no length. Any member."""
-    if not 0 <= (last_day - first_day).days < FREE_DAYS_MAX:
-        raise invalid("last_day", "range", f"must be 1 to {FREE_DAYS_MAX} days")
+    most = _settings(request).diary_free_days
+    if not 0 <= (last_day - first_day).days < most:
+        raise invalid("last_day", "range", f"must be 1 to {most} days")
     return await appointments.free_times(
         session,
         business_id,
@@ -238,12 +268,13 @@ async def list_diary_appointments(
     business_id: uuid.UUID,
     start: From,
     end: To,
+    request: Request,
     session: UserSessionDep,
     staff_id: uuid.UUID | None = None,
 ) -> AppointmentList:
     """Every appointment that overlaps the range (at most 62 days), cancelled ones and
     no-shows too. Any member."""
-    _range(start, end)
+    _range(request, start, end)
     return AppointmentList(
         appointments=await appointments.list_appointments(
             session, business_id, start, end, staff_id=staff_id
@@ -273,7 +304,7 @@ async def add_diary_appointment(
     """Book a customer by hand. The customer is not told. Owner, administrator or
     operator."""
     made, new = await appointments.add_appointment(
-        session, business_id, body, _now(request)
+        session, business_id, body, _now(request), settings=_settings(request)
     )
     if not new:
         response.status_code = 200
@@ -301,7 +332,12 @@ async def move_diary_appointment(
     """Another time or person, in one step: a refused move changes nothing. The customer
     is not told. Owner, administrator or operator."""
     return await appointments.move_appointment(
-        session, business_id, appointment_id, body, _now(request)
+        session,
+        business_id,
+        appointment_id,
+        body,
+        _now(request),
+        settings=_settings(request),
     )
 
 
