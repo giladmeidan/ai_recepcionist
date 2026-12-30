@@ -95,7 +95,8 @@ export type Plan = {
   writesRules: boolean;
 };
 
-// A rule is the owner's own when it differs from the default and from what the template chosen before says.
+// A rule is the owner's own when it differs from what the template chosen before says, also when it is back at the
+// default: after a template, only the owner can have put it there. With none chosen before, from the default.
 export function planOf(
   template: Template,
   stored: Rules,
@@ -105,7 +106,7 @@ export function planOf(
 ): Plan {
   const offered = rulesOf(template.rules);
   const found = templates.find((one) => one.id === stored.template);
-  const before = found === undefined ? null : rulesOf(found.rules);
+  const before = found === undefined ? defaults : rulesOf(found.rules);
   const rules = { ...stored, template: template.id } as Rules;
   const changes: Change[] = [];
   const kept: Kept[] = [];
@@ -113,9 +114,7 @@ export function planOf(
     const current = stored[key];
     const to = offered[key];
     if (same(current, to)) continue;
-    const owners =
-      !same(current, defaults[key]) && (before === null || !same(current, before[key]));
-    if (owners) {
+    if (!same(current, before[key])) {
       kept.push({ key, current, offered: to });
     } else {
       changes.push({ key, from: current, to });

@@ -74,6 +74,18 @@ describe("applying a template", () => {
     expect(found.kept.map((one) => one.key)).toEqual(["horizon_days"]);
   });
 
+  it.each([
+    ["hair_salon", { questions: [] }],
+    ["nail_studio", { gap_minutes: 0 }],
+    ["cosmetics", { approval: "never" as const }],
+  ])("keeps a rule the owner set back to the default after %s (%o)", (id, over) => {
+    const found = plan(id, chosen(id, over));
+    expect(found.changes).toEqual([]);
+    expect(found.kept.map((one) => one.key)).toEqual(Object.keys(over));
+    expect(found.rules).toEqual(chosen(id, over));
+    expect(found.writesRules).toBe(false);
+  });
+
   it("changes nothing the second time, and only the name when the rules are already there", () => {
     const again = plan("nail_studio", chosen("nail_studio"));
     expect(again.changes).toEqual([]);
