@@ -77,12 +77,13 @@ Decision: business names are unchanged; each is seen only by its own user. `runT
   `make start` from the main checkout (begun 16:16) had its worker on the same queue; the website row showed 16
   suggestions where the script finds 2, so a real model likely read it (spend on that checkout's key, not measured).
 - AC2 again, `throwaway_run.py ""` (same suite, its own database and queue): `113 passed, 5 skipped`, 0 left.
-- Beyond the ACs, `throwaway_run.py "--repeat-each 2"`: `222 passed, 10 skipped, 4 failed`, 132 users removed, 0 left.
+- Beyond the ACs, whole suite `"--repeat-each 2"` before the fix pass: `222 passed, 10 skipped, 4 failed`.
+- Fix pass (review 1 and 2), `tests/e2e/support` only: failed texts, offered time, calendar and parking answer are
+  now by business. `throwaway_run.py`: the five tests x2 `10 passed`; `playground:440` x6 `6 passed`; whole suite x2
+  `226 passed, 10 skipped` (Google off), 132 users and 4 mails removed, 0 left. `make lint`, `make typecheck`: pass.
 
-Not done: four specs cannot be repeated yet; each failed in 1 of its 2 rounds (one run), because a scripted server
-fails a given text only once per process (`chat_api.py` `_failed`; `e2e_worker.py`, the parking question):
-`playground:194` (`getByText(failure.busy)` not found), `setup:71` (`toContainText(failure.busy)`),
-`receptionist-settings:733` (`toHaveText(model_failed)` got the new-suggestion line), `simulation:23` (`10/11`, got 11/11).
+Not done: plain `make e2e` was not green here and not re-run (the other worker); CI's `e2e` leg decides AC2.
+`docs/process/testing.md`, "Files side by side", is now out of date (outside this task).
 
 ---
 
