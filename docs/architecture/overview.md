@@ -290,9 +290,10 @@ happened (the card, "booked", "not booked yet") from the stored events.
 
 In the second receptionist (ADR-045) steps 3 and 7's last sentence differ: the model calls
 `propose_booking`, which runs the same checks and stores the proposal in the chat's events; code
-writes the card with "כן" / "לא"; `confirm_booking` (code's own on a tap or the exact word, else
-the model's) books that proposal through steps 4 to 6, only when the card was sent, this is the
-customer's first message since, and it holds no number that is not on the card.
+writes the card with "כן" / "לא"; then code runs `confirm_booking`, on a tap or the exact word with
+no model call, else when the model's answer says `summary` `approved`. It books that proposal
+through steps 4 to 6, only when the card was sent, this is the customer's first message since, and
+it holds no number that is not on the card.
 
 **(f) A WhatsApp message (M2, planned in ADR-021)**
 

@@ -235,7 +235,7 @@ class StoredReply(_Frozen):
     held_back: int = 0
     # T344 (v2 only): the `seq` of the proposal whose booking card this reply carries;
     # `confirm_booking` books only the one the last reply names. Absent where there is
-    # no card, so a v1 reply is stored as before; code's own, not part of the API.
+    # no card, so a v1 reply is stored as before; code's own, not in the API schema.
     card: SkipJsonSchema[int | None] = Field(
         default=None, exclude_if=lambda value: value is None
     )

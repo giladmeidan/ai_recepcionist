@@ -54,7 +54,7 @@ then a new chat in the playground.
 |---|---|---|
 | "תספורת אישה ביום ראשון ב-11:00, מיכל, 050-000-0000" | proposes (`propose_booking`); nothing is booked | a card code wrote: "התור עדיין לא נקבע", the details, "לקבוע את התור?", "כן" / "לא" |
 | "כן" (tap or typed) | code books it, asking no model | "התור נקבע: ..." |
-| "כן, תקבעי" or anything else | the model reads it and may call `confirm_booking` | the booked line, or a new card, or an answer |
+| "כן, תקבעי" or anything else | the model reads it; if it says they approved, code books | the booked line, or a new card, or an answer |
 
 A message with a number that is not on the card ("כן, אבל ב-14:00") never books it. Other limits: `RECEPTIONIST_V2_EFFORT`,
 `RECEPTIONIST_V2_MAX_CALLS`, `RECEPTIONIST_V2_MAX_OUTPUT_TOKENS` (`.env.example`). Turn it off by starting without it;
