@@ -353,8 +353,9 @@ def test_v10_a_clear_yes_books_at_once_and_the_rest_of_the_text_follows() -> Non
     assert "follow its hint, and if it leaves no way on, say plainly" in sent
     # v11 (T343): only after the tool, since nothing else keeps a name and a phone
     assert (
-        'Only after capture_lead say "שמרתי את הפרטים, וצוות המספרה יחזור אליכם"; a '
-        "name and phone given without it are not kept: just thank them." in sent
+        'Only after capture_lead say "שמרתי את הפרטים, וצוות המספרה יחזור אליכם". When '
+        'a name and phone come while booking, say only "תודה" and go on: never "שמרתי" '
+        'or "רשמתי".' in sent
     )
     rule9 = sent[sent.index("9. Language") : sent.index("10. Promise")]
     assert "never a Latin or Cyrillic letter inside a Hebrew word" in rule9

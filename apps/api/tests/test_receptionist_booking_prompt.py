@@ -362,9 +362,9 @@ SENTENCES_OF = {
         "14517a5fd2b5b77a3055d7dc3136bf5cc92412025adbd79d512a9c0b01a8d7f2"
     ),
     # T343: v10 plus rule 11 and a reminder in 6(a), rule 7's lead line reworded, less
-    # the eight cuts that pay for them (`test_v11_...`)
+    # the nine cuts that pay for them (`test_v11_...`)
     "receptionist-v11": (
-        "c8b24c0364e9959ae338897d66d70bbe22d5a0edcdd4386c5e86429d9f70fd99"
+        "e7983c7e6a851bc40ad773bcb1c95fdcec0e9caa5ae961b8ab0acb6939a90608"
     ),
 }
 
@@ -462,15 +462,15 @@ V10_EARLIER = (
 
 
 # v10's `RULES` (T343: v11 added rule 11 and a reminder in 6(a), changed rule 7's lead
-# line and cut eight places; `undo_v11` puts them back).
+# line and cut nine places; `undo_v11` puts them back).
 V10_RULES = "0e3eeb2bdc681fb85b90225a1d23079cee541ed330e19f71fabe5b4fb1c90e3b"
 V11_RULE_11 = (
     "11. Before you offer, read back or book an appointment, make sure the salon can "
     "keep it: open for its whole length that day, and someone on the team who does "
     "that treatment, works that day and is not away. Read the owner's notes, FAQs and "
-    "team lines. If not, say so, and offer who can or another day. What they do not "
-    "say (no team, no days, a treatment on no one's line) is no reason to refuse. "
-    "Name a person for it only if they can do it.\n"
+    "team lines. If not, say so, and offer another day, or someone whose own line "
+    "lists it; else name no one unasked. What they do not say (no team, no days, a "
+    "treatment on no one's line) is no reason to refuse.\n"
 )
 # The reminder where she calls the tool (the orchestrator's amendment).
 V11_6A = (
@@ -479,8 +479,9 @@ V11_6A = (
 )
 # Rule 7's lead line: she said details were saved with nothing saved (the paid runs).
 V11_LEAD = (
-    ' Only after capture_lead say "שמרתי את הפרטים, וצוות המספרה יחזור אליכם"; a name '
-    "and phone given without it are not kept: just thank them."
+    ' Only after capture_lead say "שמרתי את הפרטים, וצוות המספרה יחזור אליכם". When '
+    'a name and phone come while booking, say only "תודה" and go on: never "שמרתי" or '
+    '"רשמתי".'
 )
 # Each cut as (what is there now, what v10 had there); cuts 2 and 3 are one place.
 _CALL_V10 = (
@@ -500,9 +501,12 @@ _NO_CONFIRMATION_V10 = (
     "no confirmation message (the read-back and the booked reply in this chat are "
     'the confirmation): never say "נשלח'
 )
-_CHOICES_V10 = (
-    "or a yes and a no to a confirmation. Never offer a time or a booking you cannot "
-    "make.\n"
+# Two explanations in 6(a) (the second is in the sentence v10 changed, `V10_6A`).
+_HOURS_V10 = (
+    "time it did not return, and never read the opening hours as free times. If you do"
+)
+_BECAUSE_V10 = (
+    "again before you answer about it, because the calendar may have changed."
 )
 _CLAIMED_V10 = (
     "create_booking, capture_lead); used on any other reply it does nothing for the "
@@ -518,7 +522,8 @@ V11_CUTS = (
     ('"שלישי 8.12, 10:00"). Inside', _TIMES_V10),
     ("and ask. When your last", _ONE_YES_V10),
     ('no confirmation message: never say "נשלח', _NO_CONFIRMATION_V10),
-    ("or a yes and a no to a confirmation.\n", _CHOICES_V10),
+    ("time it did not return. If you do", _HOURS_V10),
+    ("again before you answer about it.", _BECAUSE_V10),
     ("create_booking, capture_lead). In a later turn", _CLAIMED_V10),
     ("and a short note. Pass a phone number", _DATA_TOOL_V10),
     (V11_LEAD, V10_LEAD),
@@ -537,7 +542,7 @@ def undo_v11(rules: str) -> str:
     return rules
 
 
-def test_v11_added_rule_11_and_a_reminder_cut_eight_places_and_no_more() -> None:
+def test_v11_added_rule_11_and_a_reminder_cut_nine_places_and_no_more() -> None:
     """T343: undo them and v10's rules are what is left, byte for byte (the second and
     third cut are one place, so they are one pair). From there `test_v10_...` reaches
     v9."""
@@ -553,6 +558,11 @@ def test_v11_the_rule_and_the_tools_own_sentence_are_in_what_is_sent() -> None:
     assert V11_RULE_11 in prompt.system[0].text
     assert "Then call it." + V11_6A in prompt.system[0].text
     assert V11_LEAD in prompt.system[0].text
+    lead = {t.name: t.description for t in prompt.tools}["capture_lead"]
+    assert (
+        "Call it only after you offered to keep their details for that and they said "
+        "yes: a name and a phone given for a booking are not that yes." in lead
+    )
     described = {t.name: t.description for t in prompt.tools}
     assert described["check_availability"].endswith(
         " It knows only the opening hours and the calendar, not the team (see "
@@ -591,7 +601,7 @@ def test_v10_changed_two_sentences_and_added_four_and_changed_nothing_else() -> 
 def test_v10_sentences_are_in_the_system_text_that_is_sent() -> None:
     sent = build_prompt(document(), [], "x", now=NOW).system[0].text
     for sentence in (
-        V10_6A,
+        V10_6A.replace(_BECAUSE_V10, "again before you answer about it."),  # v11
         V10_6B.strip(),
         V10_6C,
         V11_LEAD.strip(),  # v11 (T343) reworded v10's lead line
@@ -600,6 +610,7 @@ def test_v10_sentences_are_in_the_system_text_that_is_sent() -> None:
         assert sentence in sent, sentence
     # the old forms of the changed sentences are gone
     assert V9_6A not in sent and V9_6C not in sent and V10_LEAD.strip() not in sent
+    assert V10_6A not in sent
 
 
 def test_v9_added_two_lines_and_one_clause_and_changed_nothing_else() -> None:

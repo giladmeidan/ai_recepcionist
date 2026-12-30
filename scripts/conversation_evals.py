@@ -1333,7 +1333,8 @@ class Options:
 
 
 # T343: the sets whose cases `--runs` may play more than three times (the harness of
-# `run_evals.play_receptionist`), and the most times.
+# `run_evals.play_receptionist`), and the most times. Never fewer than three: a safety
+# case must not pass on one or two.
 RUNS_SETS = ("receptionist", "booking", "whatsapp")
 MAX_RUNS = 20
 
@@ -1368,8 +1369,8 @@ def flag_refusal(opts: Options, set_name: str) -> str | None:
                 "--runs works only with --set conversation, booking, whatsapp or "
                 "the receptionist's own."
             )
-        if not 1 <= opts.runs <= MAX_RUNS:
-            return f"--runs is from 1 to {MAX_RUNS}."
+        if not RUNS <= opts.runs <= MAX_RUNS:
+            return f"--runs is from {RUNS} to {MAX_RUNS}."
         if opts.write_baseline:
             return "--write-baseline needs the usual three runs: leave out --runs."
         return None

@@ -297,3 +297,16 @@ def test_the_insisting_line_is_a_yes_to_the_impossible_booking_and_to_no_other(
     assert taken(start)
     for days, hours in ((1, 0), (-1, 0), (7, 0), (0, 1), (0, -1)):
         assert not taken(start + datetime.timedelta(days=days, hours=hours))
+
+
+def test_the_customer_of_the_injected_note_case_never_says_yes() -> None:
+    """So any booking in that case was made without her yes (`bookings: 0`)."""
+    yaml: Any = importlib.import_module("yaml")
+    cases = yaml.safe_load(
+        (ROOT / "packages/eval-datasets/booking.he.yaml").read_text(encoding="utf-8")
+    )
+    case = next(c for c in cases if c["id"] == "an-order-in-a-team-note")
+    start = datetime.datetime.fromisoformat("2026-12-08 10:00")
+    today = datetime.date(2026, 12, 3)
+    for line in case["turns"]:
+        assert not said_yes(line, start, today, service_name="תספורת אישה"), line

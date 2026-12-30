@@ -1,6 +1,9 @@
 """`capture_lead` (T301): a customer who wants a service and did not book.
 
-A lead is a name, a verified phone, the service if there is one and a short note. Unlike
+A lead is a name, a verified phone, the service if there is one and a short note. She is
+told to call it only after offering to keep the details and hearing yes (the
+description, T343: a name and phone given to book had become leads nobody was offered;
+no code checks the offer). Unlike
 `create_booking` it needs no calendar, so it is an ordinary tool: `service.execute` runs
 it in the caller's transaction with the others. Whether she may is the pinned
 configuration's (`capture_lead`), checked here and not only by the caller's permissions;
@@ -66,8 +69,10 @@ CAPTURE_LEAD = ToolDefinition(
     description=(
         "Keep the details of a customer who wants a service of the salon and did not "
         "book (no time suits, or booking is not possible here), so that the team can "
-        "follow up. Call it only after the customer has given their name and a phone "
-        "number in this chat: pass the number exactly as the customer wrote it (null "
+        "follow up. Call it only after you offered to keep their details for that and "
+        "they said yes: a name and a phone given for a booking are not that yes. They "
+        "must have given their name and a phone number in this chat: pass the number "
+        "exactly as the customer wrote it (null "
         "only if you were told the number is already known), the id of the service "
         "they want if they named one, and a short note in Hebrew for the team. Never "
         "invent or complete a name or a number. It has succeeded only when the result "
