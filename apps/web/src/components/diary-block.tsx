@@ -9,7 +9,12 @@ import { removeTimeOffAction, type Affected } from "../business/diary-actions";
 import { addDays, DAYS_AHEAD, instantAt } from "../business/diary-time";
 import { bookableDay } from "./diary-free-times";
 import { DiaryStatus, useActionForm, useDiaryAction } from "./diary-staff-status";
-import { ReviewedTimeOff, useTimeOffText, type Checked } from "./diary-staff-time-off";
+import {
+  ReviewedTimeOff,
+  useRemovalWords,
+  useTimeOffText,
+  type Checked,
+} from "./diary-staff-time-off";
 
 // Blocked time in the diary (T349): a part of one day, for one person or everyone, through the staff screen's review;
 // and what is blocked on the day shown, with its removal. Owner and administrator only, as the API.
@@ -141,6 +146,7 @@ export function DayTimeOff({
   const text = useTimeOffText(timeZone);
   const actionForm = useActionForm(businessId);
   const result = useRef<HTMLDivElement>(null);
+  const removal = useRemovalWords(timeZone);
   const router = useRouter();
   const [removing, setRemoving] = useState<TimeOffView | null>(null);
   const [removed, remove, deleting] = useDiaryAction(removeTimeOffAction, (next) => {
@@ -179,7 +185,9 @@ export function DayTimeOff({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    aria-label={t("removeLabel", { dates: `${who(entry)}, ${text(entry)}` })}
+                    aria-label={removal.of(entry)("removeLabel", {
+                      dates: `${who(entry)}, ${text(entry)}`,
+                    })}
                     disabled={deleting}
                     onClick={() => setRemoving(entry)}
                   >
@@ -192,14 +200,18 @@ export function DayTimeOff({
         </Card>
       )}
       <div ref={result} tabIndex={-1}>
-        <DiaryStatus state={removed} />
+        <DiaryStatus state={removed} partDay={removal.part} />
       </div>
       {manage && (
         <ConfirmDialog
           open={removing !== null}
           onCancel={() => setRemoving(null)}
-          onConfirm={() => removing && remove(actionForm({ time_off_id: removing.id }))}
-          title={t("removeTitle")}
+          onConfirm={() => {
+            if (removing === null) return;
+            removal.asked(removing);
+            remove(actionForm({ time_off_id: removing.id }));
+          }}
+          title={removal.of(removing)("removeTitle")}
           description={
             removing ? t("removeText", { who: who(removing), dates: text(removing) }) : ""
           }

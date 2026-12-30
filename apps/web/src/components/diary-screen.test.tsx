@@ -106,6 +106,15 @@ describe.each(["he", "en"] as const)("the diary in %s", (locale) => {
     expect(viewer).not.toContain("data-add");
   });
 
+  it("lets the server decide which day today is, on a diary left open overnight", () => {
+    const link = new RegExp(`<a href="([^"]*)"[^>]*>${esc(m.day.today)}</a>`).exec(draw())!;
+    expect(link[1]).toMatch(new RegExp(`/businesses/${ID}/diary$`));
+  });
+
+  it("removes a block of part of a day in a block's words", () => {
+    expect(draw()).toContain(`aria-label="${esc(m.block.removeLabel.split("{")[0]!)}`);
+  });
+
   it("says each entry of the grid with its times in words, in the business's zone", () => {
     const out = draw();
     expect(out).toContain(
@@ -215,6 +224,8 @@ describe.each(["he", "en"] as const)("the diary in %s", (locale) => {
       time_not_free: m.problems.time_not_free,
       was_cancelled: m.problems.was_cancelled,
       was_no_show: m.problems.was_no_show,
+      mark_kept: m.problems.mark_kept,
+      maybe_saved: m.problems.maybe_saved,
       not_started: m.problems.not_started,
       key_used: m.problems.key_used,
     };

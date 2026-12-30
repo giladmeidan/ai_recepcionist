@@ -93,11 +93,12 @@ export function DiaryScreen({
   if (typed.day !== day) setTyped({ day, value: day });
   const said = useRef<HTMLDivElement>(null);
 
-  const href = (to: string) => getPathname({ href: diaryPath(businessId, to), locale });
-  const go = (to: string) => start(() => router.push(href(to)));
+  // With no day the server decides it.
+  const href = (to?: string) => getPathname({ href: diaryPath(businessId, to), locale });
+  const go = (to?: string) => start(() => router.push(href(to)));
 
   // A plain link (a new tab, no script), followed in place so the screen says it is loading.
-  const dayLink = (to: string) => ({
+  const dayLink = (to?: string) => ({
     href: href(to),
     onClick: (event: React.MouseEvent) => {
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -214,7 +215,8 @@ export function DiaryScreen({
                 <ChevronForwardIcon />
               </span>
             </a>
-            <a {...dayLink(today)} className={cn(buttonVariants({ variant: "secondary" }))}>
+            {/* Not `today`: on a page left open overnight that is yesterday. */}
+            <a {...dayLink()} className={cn(buttonVariants({ variant: "secondary" }))}>
               {t("today")}
             </a>
             <a

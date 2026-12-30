@@ -115,6 +115,18 @@ describe.each(["he", "en"] as const)("the staff screen in %s", (locale) => {
     expect(entries[1]).toContain(esc(m.timeOff.everyone));
   });
 
+  it("removes days off and a block of part of a day each in its own words", () => {
+    const block = {
+      starts_at: "2027-01-12T15:00:00Z",
+      ends_at: "2027-01-12T16:30:00Z",
+    };
+    const out = page(draw({ timeOff: [off({}), off({ id: DYE, ...block })] }));
+    const labels = [...out.matchAll(/<button\b[^>]*aria-label="([^"]*)"/g)].map((b) => b[1]!);
+    expect(labels).toHaveLength(2);
+    expect(labels[0]).toContain(esc(m.timeOff.removeLabel.split("{")[0]!));
+    expect(labels[1]).toContain(esc(m.block.removeLabel.split("{")[0]!));
+  });
+
   it("gives the owner the controls", () => {
     expect(buttons(page(draw({ timeOff: [off({})] })))).toEqual([
       m.add,

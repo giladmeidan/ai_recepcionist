@@ -86,3 +86,13 @@ export function windows(from: Date, to: Date): [Date, Date][] {
   }
   return parts;
 }
+
+// Whether a stored time off is whole local days: from a midnight to a midnight.
+export function isWholeDays(
+  { starts_at, ends_at }: { starts_at: string; ends_at: string },
+  timeZone: string,
+): boolean {
+  const atMidnight = (iso: string) =>
+    startOfDay(localDay(iso, timeZone), timeZone).getTime() === Date.parse(iso);
+  return atMidnight(starts_at) && atMidnight(ends_at);
+}

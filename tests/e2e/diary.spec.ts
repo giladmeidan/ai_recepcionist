@@ -218,6 +218,17 @@ test("יומן: block, no-show, add, move and cancel by the business's clock", a
   await look(page, "day");
   await block(/^יעל ברק/).click();
   await expect(dialog).toContainText("יעל ברק");
+  // On a phone the four buttons are one under the other, full width: move first, close last.
+  await page.setViewportSize({ width: 390, height: 900 });
+  const boxes = await Promise.all(
+    ["move", "noShow", "cancel", "close"].map(
+      async (key) => (await button(dialog, d(`appointment.${key}`)).boundingBox())!,
+    ),
+  );
+  for (const [i, box] of boxes.slice(1).entries()) {
+    expect.soft(box.y).toBeGreaterThanOrEqual(boxes[i]!.y + boxes[i]!.height);
+    expect.soft(box.width).toBe(boxes[0]!.width);
+  }
   await look(page, "appointment", false);
   await button(dialog, d("appointment.close")).click();
 
@@ -288,9 +299,10 @@ test("יומן: block, no-show, add, move and cancel by the business's clock", a
   await expect(dialog.locator("[data-problem]")).toContainText(d("problems.time_taken"));
   await expect(field(dialog, "new.name")).toHaveValue("גיל נתן");
   await expect(field(dialog, "new.phone")).toHaveValue("052-555-0177");
-  await expect(time("14:30")).toHaveCount(0);
-  await expect(time("15:00")).toHaveCount(0);
+  // The new list first: while it is read there are no times at all. The booking is 15:00 to 16:00.
   await expect(time("16:00")).toBeVisible();
+  await expect(time("14:30")).toBeVisible();
+  for (const taken of ["14:45", "15:00", "15:30"]) await expect(time(taken)).toHaveCount(0);
 
   // A phone the API refuses is said at its field, which takes the focus.
   await field(dialog, "new.phone").fill("123");
@@ -301,15 +313,17 @@ test("יומן: block, no-show, add, move and cancel by the business's clock", a
   await field(dialog, "new.phone").fill("052-555-0177");
 
   // A lost answer: the server saves, the browser hears nothing. The same details again make no second one.
-  await page.route(
-    (url) => url.pathname === path,
-    async (route) => {
-      if (route.request().method() !== "POST") return route.fallback();
-      await route.fetch();
-      await route.abort();
-    },
-    { times: 1 },
-  );
+  const loseNextAnswer = () =>
+    page.route(
+      (url) => url.pathname === path,
+      async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        await route.fetch();
+        await route.abort();
+      },
+      { times: 1 },
+    );
+  await loseNextAnswer();
   await button(dialog, d("new.saveAt", { name: "שירן", time: "16:00" })).click();
   await expect(dialog.locator("[data-problem]")).toContainText(d("new.lost"));
   await expect(field(dialog, "new.name")).toHaveValue("גיל נתן");
@@ -319,6 +333,33 @@ test("יומן: block, no-show, add, move and cancel by the business's clock", a
   expect((await appointments(later)).filter((one) => one.customer_name === "גיל נתן")).toHaveLength(
     1,
   );
+
+  // Closing after a lost answer reads the day again: what was saved is in the grid with no reload.
+  const send = (at16: string) => button(dialog, d("new.saveAt", { name: "נועה", time: at16 }));
+  const problem = dialog.locator("[data-problem]");
+  await open.click();
+  await fill("נועם פז", "נועה");
+  await time("16:00").check();
+  await loseNextAnswer();
+  await send("16:00").click();
+  await expect(problem).toContainText(d("new.lost"));
+  await button(dialog, d("new.cancel")).click();
+  await expect(dialog).toBeHidden();
+  await expect.soft(block(/^נועם פז, 16:00/)).toBeVisible();
+
+  // Edited after a lost answer, the time is taken by the owner's own first try: it is said that it may be.
+  await open.click();
+  await fill("שקד מור", "נועה");
+  await time("18:00").check();
+  await loseNextAnswer();
+  await send("18:00").click();
+  await expect(problem).toContainText(d("new.lost"));
+  await field(dialog, "new.phone").fill("052-555-0188");
+  await send("18:00").click();
+  await expect.soft(problem).toContainText(d("problems.maybe_saved"));
+  await button(dialog, d("new.cancel")).click();
+  await expect(block(/^שקד מור, 18:00/)).toHaveCount(1);
+  expect(await page.evaluate(() => (window as unknown as { same: boolean }).same)).toBe(true);
 
   // Move: refused first (the old time stays, and it is said), then to a free one, asked with old and new.
   await block(/^רונית שגב/).click();
@@ -370,8 +411,10 @@ test("יומן: block, no-show, add, move and cancel by the business's clock", a
   await page.goto(path);
   const off = page.locator("[data-time-off]");
   await off.getByRole("button").click();
+  await expect.soft(dialog.getByRole("heading")).toHaveText(d("block.removeTitle"));
   await button(dialog, d("timeOff.removeConfirm")).click();
   await expect(off).toHaveCount(0);
+  await expect.soft(page.getByRole("main")).toContainText(d("results.unblocked"));
   await expect(grid.locator('[data-busy="blocked"]')).toHaveCount(0);
 
   // Google: the page says so and offers nothing.

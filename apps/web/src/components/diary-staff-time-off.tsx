@@ -26,8 +26,8 @@ import {
   addDays,
   clockOf,
   DAYS_AHEAD,
+  isWholeDays,
   localDay,
-  startOfDay,
   wholeDays,
 } from "../business/diary-time";
 import { diaryPath } from "../business/sections";
@@ -58,10 +58,7 @@ export function useTimeOffText(timeZone: string) {
   const day = useDayText();
   return ({ starts_at, ends_at }: { starts_at: string; ends_at: string }) => {
     const [first, after] = [localDay(starts_at, timeZone), localDay(ends_at, timeZone)];
-    const whole =
-      startOfDay(first, timeZone).getTime() === Date.parse(starts_at) &&
-      startOfDay(after, timeZone).getTime() === Date.parse(ends_at);
-    if (whole) {
+    if (isWholeDays({ starts_at, ends_at }, timeZone)) {
       const last = addDays(after, -1);
       return first === last ? day(first) : t("range", { from: day(first), to: day(last) });
     }
@@ -76,6 +73,20 @@ export function useTimeOffText(timeZone: string) {
     const moment = (iso: string) =>
       format.dateTime(new Date(iso), { dateStyle: "short", timeStyle: "short", timeZone });
     return t("range", { from: moment(starts_at), to: moment(ends_at) });
+  };
+}
+
+// The words of a removal: a block of part of a day is not "days off". `part` is kept after the entry is gone, for
+// what is said then.
+export function useRemovalWords(timeZone: string) {
+  const days = useTranslations("Diary.timeOff");
+  const block = useTranslations("Diary.block");
+  const [part, setPart] = useState(false);
+  return {
+    of: (entry: TimeOffView | null) =>
+      entry !== null && !isWholeDays(entry, timeZone) ? block : days,
+    part,
+    asked: (entry: TimeOffView) => setPart(!isWholeDays(entry, timeZone)),
   };
 }
 
@@ -158,6 +169,7 @@ export function TimeOff({
   const text = useTimeOffText(timeZone);
   const actionForm = useActionForm(businessId);
   const heading = useRef<HTMLHeadingElement>(null);
+  const removal = useRemovalWords(timeZone);
   // The dialog stays in the page while closed, so it gives the focus back to the button that opened it. Each opening
   // is a new `key`: it starts empty.
   const [adding, setAdding] = useState({ open: false, count: 0 });
@@ -201,7 +213,7 @@ export function TimeOff({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  aria-label={t("removeLabel", { dates: text(entry) })}
+                  aria-label={removal.of(entry)("removeLabel", { dates: text(entry) })}
                   disabled={deleting}
                   onClick={() => setRemoving(entry)}
                 >
@@ -230,7 +242,7 @@ export function TimeOff({
           )}
         </Alert>
       )}
-      <DiaryStatus state={removed} />
+      <DiaryStatus state={removed} partDay={removal.part} />
 
       {manage && (
         <Button
@@ -267,8 +279,12 @@ export function TimeOff({
         <ConfirmDialog
           open={removing !== null}
           onCancel={() => setRemoving(null)}
-          onConfirm={() => removing && remove(actionForm({ time_off_id: removing.id }))}
-          title={t("removeTitle")}
+          onConfirm={() => {
+            if (removing === null) return;
+            removal.asked(removing);
+            remove(actionForm({ time_off_id: removing.id }));
+          }}
+          title={removal.of(removing)("removeTitle")}
           description={
             removing ? t("removeText", { who: who(removing), dates: text(removing) }) : ""
           }

@@ -76,7 +76,14 @@ const GOOD: readonly Said[] = ["saved", "removed"];
 // A success is a status (polite), a failure an alert (read at once). Both regions are always in the page, empty until
 // filled, so a screen reader announces the message. States with a view of their own (a review, a refused field) say
 // nothing here.
-export function DiaryStatus({ state }: { state: DiaryState }) {
+export function DiaryStatus({
+  state,
+  partDay = false,
+}: {
+  state: DiaryState;
+  // What was removed was a block of part of a day, not days off.
+  partDay?: boolean;
+}) {
   const t = useTranslations("Diary.results");
   const said = SAID.find((one) => one === state.status) ?? null;
   const bad = said !== null && !GOOD.includes(said);
@@ -86,7 +93,7 @@ export function DiaryStatus({ state }: { state: DiaryState }) {
       className={shown ? (bad ? "text-sm text-destructive" : "text-sm") : "sr-only"}
       data-result={shown && said !== null ? said : undefined}
     >
-      {shown && said !== null ? t(said) : null}
+      {shown && said !== null ? t(partDay && said === "removed" ? "unblocked" : said) : null}
     </p>
   );
   return (
