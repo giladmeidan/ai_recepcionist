@@ -6,7 +6,7 @@ import { readBrain, readLiveVersion } from "../api/brain";
 import { getBusiness } from "../api/businesses";
 import { readPreferenceDefaults } from "../api/preferences";
 import { readPublishView } from "../api/snapshots";
-import { readDiaryMode, readDiaryStaff, readTimeOff } from "../api/diary";
+import { readAppointments, readDiaryMode, readDiaryStaff, readTimeOff } from "../api/diary";
 import {
   readBilling,
   readBillingAccount,
@@ -95,8 +95,8 @@ export const loadLiveVersion = cache((locale: AppLocale, id: string) =>
   load(locale, id, readLiveVersion),
 );
 
-// Our own diary's staff screen (T348): everyone, and the time off between two instants (ISO, so React `cache` can
-// tell the calls apart).
+// Our own diary (T348, T349): everyone, and the time off and the appointments between two instants (ISO, so React
+// `cache` can tell the calls apart).
 export const loadDiaryStaff = cache((locale: AppLocale, id: string) =>
   load(locale, id, readDiaryStaff),
 );
@@ -104,6 +104,13 @@ export const loadDiaryTimeOff = cache((locale: AppLocale, id: string, from: stri
   load(locale, id, (accessToken, businessId) =>
     readTimeOff(accessToken, businessId, new Date(from), new Date(to)),
   ),
+);
+
+export const loadDiaryAppointments = cache(
+  (locale: AppLocale, id: string, from: string, to: string) =>
+    load(locale, id, (accessToken, businessId) =>
+      readAppointments(accessToken, businessId, new Date(from), new Date(to)),
+    ),
 );
 
 // The reads a page can be drawn without. Whatever goes wrong is null, and never a redirect or a 404 of its

@@ -13,6 +13,10 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
+- **T349** `ui` · *T353*
+
+  Moving an appointment in "יומן" does not offer a time that overlaps its own: `free-times` counts the appointment being moved as busy.
+
 - **T343** `ai` · *the first real salon's simulation, or T344*
 
   The simulation's `booking_free` books the first service on the first open day and does not look at the team, so since

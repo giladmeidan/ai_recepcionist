@@ -86,7 +86,8 @@ export async function send(
   route: string,
   accessToken: string,
   options: Options,
-  expected: number,
+  // The status of success, or the several a route has.
+  expected: number | number[],
   body?: unknown,
 ): Promise<
   | { status: "ok"; body: unknown }
@@ -97,7 +98,7 @@ export async function send(
   const answer = await apiRequest(method, route, accessToken, options, body);
   if (answer.kind === "none") return { status: "unavailable" };
   if (answer.kind === "redirect") return { status: "error" };
-  if (answer.status === expected) return { status: "ok", body: answer.body };
+  if ([expected].flat().includes(answer.status)) return { status: "ok", body: answer.body };
   if (answer.status === 401) return { status: "unauthenticated" };
   logFailure(method, route, answer);
   switch (answer.status) {
@@ -122,6 +123,16 @@ export async function send(
           return {
             status: "refused",
             types: errorDetails(answer.body).map(({ type }) => type),
+            details: errorDetails(answer.body),
+          };
+        // Our diary's (T349): the code says what stopped it, and for `appointment_state` the detail's type which.
+        case "diary_off":
+        case "time_taken":
+        case "time_not_free":
+        case "appointment_state":
+          return {
+            status: "refused",
+            types: [codeOf(answer.body)],
             details: errorDetails(answer.body),
           };
         // The code itself is the reason.

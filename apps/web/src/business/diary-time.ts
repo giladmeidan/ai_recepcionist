@@ -39,6 +39,11 @@ export function localDay(instant: string | number | Date, timeZone: string): str
   return dayOf(wallClock(new Date(instant).getTime(), timeZone));
 }
 
+// The time of day (HH:MM) of an instant.
+export function clockOf(instant: string | number | Date, timeZone: string): string {
+  return new Date(wallClock(new Date(instant).getTime(), timeZone)).toISOString().slice(11, 16);
+}
+
 export function addDays(day: string, days: number): string {
   return dayOf(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS);
 }
@@ -50,6 +55,16 @@ export function startOfDay(day: string, timeZone: string): Date {
     (near) => wall - (wallClock(near, timeZone) - near),
   );
   return new Date(Math.min(...candidates.filter((at) => localDay(at, timeZone) === day)));
+}
+
+// The instant of a wall-clock time of a local date, as the API reads one: of a time that comes twice the first, and a
+// time that is skipped is read with the offset before the change.
+export function instantAt(day: string, clock: string, timeZone: string): Date {
+  const wall = Date.parse(`${day}T${clock}:00Z`);
+  const offsetAt = (near: number) => wallClock(near, timeZone) - near;
+  const [before, after] = [wall - DAY_MS, wall + DAY_MS].map((near) => wall - offsetAt(near));
+  const exact = [before!, after!].filter((at) => wallClock(at, timeZone) === wall);
+  return new Date(exact.length > 0 ? Math.min(...exact) : before!);
 }
 
 // Time off for whole days, both ends included: from the first day's start to the start of the day after the last.
@@ -70,4 +85,14 @@ export function windows(from: Date, to: Date): [Date, Date][] {
     ]);
   }
   return parts;
+}
+
+// Whether a stored time off is whole local days: from a midnight to a midnight.
+export function isWholeDays(
+  { starts_at, ends_at }: { starts_at: string; ends_at: string },
+  timeZone: string,
+): boolean {
+  const atMidnight = (iso: string) =>
+    startOfDay(localDay(iso, timeZone), timeZone).getTime() === Date.parse(iso);
+  return atMidnight(starts_at) && atMidnight(ends_at);
 }

@@ -13,4 +13,6 @@ export const ROLE_LABEL_KEY = {
 // Which controls a page draws for a role (ADR-022). It decides nothing: the API checks the role again on
 // every call, and a role that changed since the page was drawn gets its 403.
 export const canEdit = (role: Role) => role === "owner" || role === "administrator";
+// Who books by hand in our diary (T349): everyone but a viewer.
+export const canBook = (role: Role) => role !== "viewer";
 export const canPublish = (role: Role) => role === "owner";
