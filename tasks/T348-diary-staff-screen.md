@@ -6,12 +6,12 @@ track: fast
 tags: ui
 depends: T347
 touches: apps/web/, tests/e2e/diary-staff.spec.ts, docs/design/README.md
-status: review
+status: done
 lane: diary-screens
 branch: task/T348-diary-staff-screen
 pr: 207
-done:
-waits: 205 (T347) is merged first
+done: 2026-12-30
+waits:
 spend:
 ---
 # T348: The staff screen of our own diary
@@ -115,3 +115,13 @@ Checked with nothing to report: roles, sidebar by mode, the switch by `APP_ENV` 
 the 62-day windows, `he`/`en` strings, RTL and the screenshots at 390 and 1280 px, focus, phones and logs, scope and track. CI was not looked at.
 
 Verdict: changes needed
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request: #207, 2026-12-30. Works now: "צוות" (people, treatments, weekly hours with a break, inactive and back, days off for one or for all with the
+  affected appointments shown first), and a switch to our own diary on "חיבורים" that exists only on the local setup. No model call, nothing spent.
+- To try it on the Mac: the shared database needs T347's migration; then `make start`, "חיבורים", "מעבר ליומן שלנו", and "צוות" is in the sidebar.
+- Not done: moving the affected appointments (T349), telling customers (T353), anything by the receptionist (T352).
+- Hebrew to read: T348-1. Docs changed: `docs/design/README.md`. Nothing for `BEFORE_PILOT.md`.

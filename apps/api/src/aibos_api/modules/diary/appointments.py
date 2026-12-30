@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError, ErrorCode
+from aibos_api.core.settings import Settings
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.brain.models import EntryKind, HoursEntry
 from aibos_api.modules.brain.service import read_entries
@@ -55,10 +56,6 @@ from aibos_api.modules.identity.businesses import (
 )
 from aibos_api.modules.integrations.availability import Interval
 
-# How far from now the desk may write an appointment: what was forgotten last month, and
-# up to a year ahead.
-_BACK = timedelta(days=31)
-_AHEAD = timedelta(days=366)
 _DAY = timedelta(days=1)
 _TAKEN = "Another appointment holds this time."
 
@@ -245,12 +242,14 @@ async def _check_time(
     start: datetime,
     end: datetime,
     now: datetime,
+    settings: Settings,
     outside_rules: bool,
     without: uuid.UUID | None = None,
 ) -> None:
     """Refuse a time that another appointment holds (always), a person who is inactive
     (always), and a time outside the rules (unless `outside_rules`)."""
-    if not now - _BACK <= start <= now + _AHEAD:
+    back = timedelta(days=settings.diary_days_back)
+    if not now - back <= start <= now + timedelta(days=settings.diary_days_ahead):
         raise invalid("starts_at", "out_of_range", "too far from today")
     people = await read_staff(session, business_id, now)
     person = next((p for p in people if p.id == staff_id), None)
@@ -319,6 +318,8 @@ async def add_appointment(
     business_id: uuid.UUID,
     data: AppointmentRequest,
     now: datetime,
+    *,
+    settings: Settings,
 ) -> tuple[AppointmentView, bool]:
     """Book a time by hand. The flag is False when the key was used already: then the
     appointment it made is returned as it is now, and nothing is written. The key with
@@ -359,6 +360,7 @@ async def add_appointment(
         start=data.starts_at,
         end=end,
         now=now,
+        settings=settings,
         outside_rules=data.outside_rules,
     )
     made = await _write(
@@ -410,6 +412,8 @@ async def move_appointment(
     appointment_id: uuid.UUID,
     data: MoveRequest,
     now: datetime,
+    *,
+    settings: Settings,
 ) -> AppointmentView:
     """Another time, another person, or both, in one step."""
     rules = await _open_for_writing(session, business_id)
@@ -427,6 +431,7 @@ async def move_appointment(
         start=data.starts_at,
         end=end,
         now=now,
+        settings=settings,
         outside_rules=data.outside_rules,
         without=appointment_id,
     )

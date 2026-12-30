@@ -929,6 +929,49 @@ async def test_a_person_can_be_saved_as_shown_after_the_brain_lost_their_employe
     assert saved["name"] == "נועה ב"
 
 
+@pytest.fixture
+async def small(throwaway: Target, auth_users: AuthUsers) -> AsyncIterator[Diary]:  # noqa: F811
+    """Every limit of the diary at another value than its default."""
+    settings = throwaway.settings.model_copy(
+        update={
+            "app_env": "local",
+            "diary_staff_limit": 1,
+            "diary_time_off_limit": 1,
+            "diary_range_days": 7,
+            "diary_free_days": 2,
+            "diary_days_back": 0,
+            "diary_days_ahead": 30,
+        }
+    )
+    async for made in serve(settings, throwaway, auth_users):
+        yield made
+
+
+async def test_every_limit_is_the_setting(small: Diary) -> None:
+    await small.own()
+    noa = await small.person()
+    second = await small.call("POST", "/staff", {"name": "דנה"})
+    assert code(second)[:2] == (409, "entry_limit_reached")
+    off = {"starts_at": clock("08:00"), "ends_at": clock("09:00")}
+    await small.ok("POST", "/time-off", off)
+    off = {"starts_at": clock("08:00", 12), "ends_at": clock("09:00", 12)}
+    answer = await small.call("POST", "/time-off", off)
+    assert code(answer)[:2] == (409, "entry_limit_reached")
+    for path in ("/appointments", "/time-off"):
+        week = span(clock("08:00", 11), clock("08:00", 18))
+        assert (await small.call("GET", path, **week)).status_code == 200
+        longer = span(clock("08:00", 11), clock("08:00", 19))
+        assert code(await small.call("GET", path, **longer))[2] == ["range"]
+    await small.free(last_day="2027-01-12")
+    days: Json = {"first_day": "2027-01-11", "last_day": "2027-01-13"}
+    answer = await small.call("GET", "/free-times", service_id=str(small.cut), **days)
+    assert code(answer)[2] == ["range"]
+    for starts_at in (clock("07:00", 10), "2027-02-10T10:00:00+02:00"):
+        far = small.booking(noa, starts_at, outside_rules=True)
+        answer = await small.call("POST", "/appointments", far)
+        assert code(answer) == (422, "validation_error", ["out_of_range"])
+
+
 async def test_writes_have_a_limit_and_reads_do_not(diary: Diary) -> None:
     for _ in range(120):
         await diary.ok("PUT", "/mode", {"mode": "google"})

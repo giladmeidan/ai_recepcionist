@@ -13,8 +13,6 @@ from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.brain.models import EmployeeEntry, EntryKind
 from aibos_api.modules.brain.service import read_entries
 from aibos_api.modules.diary.models import (
-    STAFF_MAX,
-    TIME_OFF_MAX,
     DiarySettings,
     Mode,
     Rules,
@@ -176,6 +174,8 @@ async def save_staff(
     staff_id: uuid.UUID | None,
     data: StaffRequest,
     now: datetime,
+    *,
+    limit: int,
 ) -> StaffView:
     """Add a person (`staff_id` None) or replace one, with their treatments and hours.
     Making a person inactive keeps their appointments."""
@@ -200,7 +200,7 @@ async def save_staff(
             text("select count(*) from public.diary_staff where business_id = :b"),
             {"b": business_id},
         )
-        if (count or 0) >= STAFF_MAX:
+        if (count or 0) >= limit:
             raise AppError(ErrorCode.ENTRY_LIMIT_REACHED, 409, "The list is full.")
         staff_id = await session.scalar(
             text(
@@ -299,6 +299,8 @@ async def add_time_off(
     business_id: uuid.UUID,
     data: TimeOffRequest,
     now: datetime,
+    *,
+    limit: int,
 ) -> TimeOffAdded:
     """Block the time and say which booked appointments are inside it. It moves and
     cancels none of them. The same person and times again (a second click): the row that
@@ -329,7 +331,7 @@ async def add_time_off(
         ),
         {"b": business_id, "now": now},
     )
-    if (count or 0) >= TIME_OFF_MAX:
+    if (count or 0) >= limit:
         raise AppError(ErrorCode.ENTRY_LIMIT_REACHED, 409, "The list is full.")
     row = (
         (

@@ -7587,7 +7587,6 @@
               "format": "uuid",
               "type": "string"
             },
-            "maxItems": 200,
             "title": "Service Ids",
             "type": "array"
           }
