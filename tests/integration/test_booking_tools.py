@@ -23,6 +23,7 @@ from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
 from datetime import datetime, timedelta
+from types import EllipsisType
 from typing import Any
 
 import pytest
@@ -60,6 +61,8 @@ from tests.integration.test_businesses import AuthUsers, Seed, Target, seed, thr
 from tests.support.booking_world import (
     COLOUR,
     EXTENSIONS,
+    FAR_MONDAY_MORNING,
+    FAR_TUESDAY,
     HAIRCUT,
     MONDAY_MORNING,
     SATURDAY,
@@ -164,6 +167,7 @@ class World:
         )
         self.sessions = sessions
         self.calendar = FakeCalendar()
+        self.now = MONDAY_MORNING  # the turns' clock
 
     async def conversation(self, channel: Channel = "playground") -> uuid.UUID:
         async with self.scope() as session:
@@ -176,7 +180,7 @@ class World:
         *,
         permissions: frozenset[str] = ALL,
         calendar: Any = ...,
-        now: datetime | None = MONDAY_MORNING,
+        now: datetime | None | EllipsisType = ...,
         **more: Any,
     ) -> ToolContext:
         return ToolContext(
@@ -187,7 +191,7 @@ class World:
             previous_reply=more.pop("previous_reply", READ_BACK),
             permissions=permissions,
             document=self.document,
-            now=now,
+            now=self.now if now is ... else now,
             calendar=self.calendar if calendar is ... else calendar,
             **more,
         )
@@ -858,13 +862,18 @@ async def test_after_a_restart_the_demo_calendar_is_seeded_from_the_booking_rows
     """Review R3: the demo calendar's events are in memory and the rows are not. A fresh
     calendar (a restart) takes in the business's own rows before it is used, so the time
     that was booked is not offered or booked again."""
+    # `booked_events` leaves out a booking that has ended by the database's clock.
+    world.now = FAR_MONDAY_MORNING
+    day = FAR_TUESDAY.isoformat()
     conversation = await world.conversation()
-    world.calendar = DemoCalendar(lambda: MONDAY_MORNING)
-    start = datetime.fromisoformat(body(await world.look(conversation))["slots"][0])
+    world.calendar = DemoCalendar(lambda: FAR_MONDAY_MORNING)
+    start = datetime.fromisoformat(
+        body(await world.look(conversation, from_date=day))["slots"][0]
+    )
     assert (await world.book(conversation, start=start)).outcome == "booked"
     # The restart: nothing in memory.
     directory = CalendarDirectory(
-        lambda _business: DemoCalendar(lambda: MONDAY_MORNING)
+        lambda _business: DemoCalendar(lambda: FAR_MONDAY_MORNING)
     )
 
     async def rows() -> list[Any]:
@@ -877,13 +886,14 @@ async def test_after_a_restart_the_demo_calendar_is_seeded_from_the_booking_rows
     world.calendar = fresh.demo
     other = await world.conversation()
     offered = [
-        datetime.fromisoformat(x) for x in body(await world.look(other))["slots"]
+        datetime.fromisoformat(x)
+        for x in body(await world.look(other, from_date=day))["slots"]
     ]
     assert start not in offered
     taken = await world.book(other, start=start)
     assert (taken.status, taken.error_code) == ("refused", "slot_taken")
     # Without the seeding, the same time would have been booked a second time.
-    unseeded = DemoCalendar(lambda: MONDAY_MORNING)
+    unseeded = DemoCalendar(lambda: FAR_MONDAY_MORNING)
     world.calendar = unseeded
     assert (await world.book(other, start=start)).outcome == "booked"
 
@@ -976,10 +986,13 @@ async def test_a_simulated_booking_is_on_its_own_calendar_and_never_the_playgrou
     """The booking is real as far as the tools go (a row, an event, an invocation),
     on the calendar the simulation made; `booked_events`, which seeds the demo calendar
     after a restart, leaves it out, so the playground's slot stays free."""
+    # `booked_events` leaves out a booking that has ended by the database's clock.
+    world.now = FAR_MONDAY_MORNING
+    start = at(FAR_TUESDAY, 10)
     simulated = FakeCalendar.for_simulation()
     conversation = await world.conversation(channel="simulation")
     context = world.context(conversation, simulation=True, calendar=simulated)
-    made = await world.book(conversation, context=context)
+    made = await world.book(conversation, start=start, context=context)
     assert made.outcome == "booked", made.content
     assert world.target.sql(
         "select payload ->> 'simulated' from public.audit_events "
@@ -992,7 +1005,9 @@ async def test_a_simulated_booking_is_on_its_own_calendar_and_never_the_playgrou
     # The calendar the simulation made refuses the same time twice, as any calendar.
     other = await world.conversation(channel="simulation")
     again = world.context(other, simulation=True, calendar=simulated)
-    assert (await world.book(other, context=again)).error_code == "slot_taken"
+    assert (
+        await world.book(other, start=start, context=again)
+    ).error_code == "slot_taken"
 
     async def rows() -> list[Any]:
         async with world.scope() as session:
@@ -1000,9 +1015,9 @@ async def test_a_simulated_booking_is_on_its_own_calendar_and_never_the_playgrou
 
     assert await rows() == []
     # The control: the same booking in a playground chat is a row the demo takes in.
-    world.calendar = DemoCalendar(lambda: MONDAY_MORNING)
+    world.calendar = DemoCalendar(lambda: FAR_MONDAY_MORNING)
     playground = await world.conversation()
-    assert (await world.book(playground)).outcome == "booked"
+    assert (await world.book(playground, start=start)).outcome == "booked"
     assert len(await rows()) == 1
 
 
@@ -1013,7 +1028,9 @@ async def test_a_simulated_booking_takes_no_real_slot_and_no_claim(
     overlap itself so no `booking_claims` row is written, and a real chat then books the
     same start on a calendar that does take claims. The playground's calendar and the
     worker's, which both seed from `booked_events`, still offer the slot."""
-    start = at(TUESDAY, 10)
+    # `booked_events` leaves out a booking that has ended by the database's clock.
+    world.now = FAR_MONDAY_MORNING
+    start = at(FAR_TUESDAY, 10)
     simulated = FakeCalendar.for_simulation()
     conversation = await world.conversation(channel="simulation")
     context = world.context(conversation, simulation=True, calendar=simulated)
@@ -1030,12 +1047,14 @@ async def test_a_simulated_booking_takes_no_real_slot_and_no_claim(
             return await booked_events(session, world.business)
 
     fresh = await CalendarDirectory(
-        lambda _business: DemoCalendar(lambda: MONDAY_MORNING)
+        lambda _business: DemoCalendar(lambda: FAR_MONDAY_MORNING)
     ).prepare(world.business, rows)
     assert isinstance(fresh, FollowingCalendar) and fresh.demo.events == {}
     world.calendar = fresh.demo
     playground = await world.conversation()
-    offered = body(await world.look(playground))["slots"]
+    offered = body(await world.look(playground, from_date=FAR_TUESDAY.isoformat()))[
+        "slots"
+    ]
     assert start.isoformat() in [datetime.fromisoformat(x).isoformat() for x in offered]
     assert (await world.book(playground, start=start)).outcome == "booked"
 

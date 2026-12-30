@@ -1,5 +1,6 @@
 """T347: when one person is free (pure), and a phone number as the desk types it."""
 
+import random
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -8,7 +9,7 @@ from aibos_api.modules.diary.free import PersonDay, free_starts, opening_hours, 
 from aibos_api.modules.diary.models import Reason, Shift, StaffRequest
 from aibos_api.modules.diary.phones import normalize_phone
 from aibos_api.modules.identity.businesses import business_zone
-from aibos_api.modules.integrations.availability import Interval
+from aibos_api.modules.integrations.availability import Interval, free_slots
 from aibos_api.modules.tools.validation import normalize_phone as tools_normalize_phone
 from pydantic import ValidationError
 
@@ -243,3 +244,52 @@ def test_a_phone_reads_the_same_as_in_the_receptionists_tools(written: str) -> N
 
 def test_a_phone_is_stored_as_e164() -> None:
     assert normalize_phone("050-123-4567") == "+972501234567"
+
+
+@pytest.mark.parametrize("day", [SUNDAY, date(2027, 3, 26), date(2027, 10, 31)])
+def test_what_is_busy_is_cut_out_as_free_slots_itself_would(day: date) -> None:
+    """The diary looks the busy times up in its own way (thousands of them must not be
+    slow). Against the shared rules, over many overlapping, touching and nested times,
+    on an ordinary day and on both changes of the clock."""
+    pick = random.Random(7)
+    week = [Shift(weekday=d, starts_at="00:00", ends_at="23:00") for d in range(7)]
+    midnight = at("00:00", day).astimezone(UTC)
+    for _ in range(40):
+        times = [
+            Interval(start, start + timedelta(minutes=pick.choice([1, 5, 45, 200])))
+            for start in (
+                midnight + timedelta(minutes=5 * pick.randrange(288))
+                for _ in range(pick.randrange(12))
+            )
+        ]
+        offs, visits = times[::2], times[1::2]
+        (hours,) = opening_hours(week, ())
+        expected = free_slots(
+            hours=hours,
+            busy=[
+                *offs,
+                *(
+                    Interval(
+                        v.start - timedelta(minutes=10), v.end + timedelta(minutes=10)
+                    )
+                    for v in visits
+                ),
+            ],
+            duration_minutes=35,
+            zone=ZONE,
+            now=LONG_AGO,
+            first_day=day,
+            last_day=day,
+            step_minutes=5,
+        )
+        found = free_starts(
+            PersonDay([hours], visits, offs),
+            duration_minutes=35,
+            gap_minutes=10,
+            step_minutes=5,
+            zone=ZONE,
+            earliest=LONG_AGO,
+            first_day=day,
+            last_day=day,
+        )
+        assert found == expected

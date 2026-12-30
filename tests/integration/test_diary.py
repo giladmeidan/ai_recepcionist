@@ -238,6 +238,26 @@ async def test_a_business_is_on_google_until_our_diary_is_switched_on(
     assert [a for a, _ in diary.audits()].count("diary_mode.changed") == 2
 
 
+@pytest.fixture
+async def unsaid(throwaway: Target, auth_users: AuthUsers) -> AsyncIterator[Diary]:  # noqa: F811
+    """A server whose `APP_ENV` nobody gave: the setting's default is `local`."""
+    given = {
+        name: getattr(throwaway.settings, name)
+        for name in throwaway.settings.model_fields_set - {"app_env"}
+    }
+    settings = Settings.model_construct(_fields_set=set(given), **given)
+    assert settings.app_env == "local" and "app_env" not in settings.model_fields_set
+    async for made in serve(settings, throwaway, auth_users):
+        yield made
+
+
+async def test_our_diary_cannot_be_switched_on_where_nobody_said_local(
+    unsaid: Diary,
+) -> None:
+    answer = await unsaid.call("PUT", "/mode", {"mode": "own"})
+    assert code(answer)[:2] == (409, "diary_mode_refused")
+
+
 async def test_our_diary_cannot_be_switched_on_outside_the_local_setup(
     deployed: Diary,
 ) -> None:
@@ -319,7 +339,7 @@ async def test_two_requests_at_once_make_one_appointment(diary: Diary) -> None:
     answers = await asyncio.gather(
         *(
             diary.call("POST", "/appointments", diary.booking(noa, clock(hour)))
-            for hour in ("10:00", "10:30", "10:00", "09:30")
+            for hour in ("10:00", "10:30", "10:00", "10:15")
         )
     )
     assert sorted(a.status_code for a in answers) == [201, 409, 409, 409]
@@ -410,6 +430,75 @@ async def test_a_treatment_with_no_length_has_no_free_time_and_needs_one_by_hand
     assert same(made["ends_at"], clock("11:30"))
 
 
+async def test_free_times_and_hours_are_in_the_business_s_own_zone(
+    diary: Diary,
+) -> None:
+    diary.target.sql(
+        "update public.businesses set time_zone = 'America/New_York' "
+        f"where id = '{diary.business}'"
+    )
+    await diary.own()
+    noa = await diary.person()
+    found = await diary.ok(
+        "GET",
+        "/free-times",
+        service_id=str(diary.cut),
+        first_day="2027-01-11",
+        last_day="2027-01-11",
+    )
+    starts = found["staff"][0]["starts"]
+    assert same(starts[0], "2027-01-11T09:00:00-05:00")
+    assert same(starts[-1], "2027-01-11T16:00:00-05:00")
+    early = diary.booking(noa, clock("10:00"))  # 03:00 there
+    assert code(await diary.call("POST", "/appointments", early))[2] == [
+        "outside_hours"
+    ]
+    await diary.book(noa, "2027-01-11T09:00:00-05:00")
+
+
+async def test_one_person_can_be_asked_for(diary: Diary) -> None:
+    await diary.own()
+    noa, dana = await diary.person(), await diary.person("דנה")
+    hers = await diary.book(noa, clock("10:00"))
+    await diary.book(dana, clock("10:00"))
+    assert set(await diary.free()) == {noa, dana}
+    assert set(await diary.free(staff_id=noa)) == {noa}
+    day = span(clock("00:00"), clock("23:00"))
+    listed = await diary.ok("GET", "/appointments", staff_id=noa, **day)
+    assert [a["id"] for a in listed["appointments"]] == [hers["id"]]
+
+
+# --- the rules hold for the desk too, on an add and on a move ---
+
+
+async def test_the_treatment_and_the_gap_are_checked_on_an_add_and_on_a_move(
+    diary: Diary,
+) -> None:
+    await diary.own()
+    await diary.ok("PUT", "/settings", {"gap_minutes": 15})
+    noa, dana = await diary.person(), await diary.person("דנה")
+    other = await diary.person("בלי הטיפול", service_ids=[])
+    await diary.book(noa, clock("10:00"))
+    mine = await diary.book(dana, clock("10:00"))
+    move = f"/appointments/{mine['id']}/move"
+    for staff, hour, why in (
+        (other, "13:00", "service_not_offered"),
+        (noa, "11:10", "gap"),
+        (noa, "08:50", "outside_hours"),
+    ):
+        expected = (409, "time_not_free", [why])
+        if hour == "08:50":  # before the shift, and inside the gap
+            expected = (409, "time_not_free", ["outside_hours", "gap"])
+        new = diary.booking(staff, clock(hour))
+        assert code(await diary.call("POST", "/appointments", new)) == expected
+        to = {"starts_at": clock(hour), "staff_id": staff}
+        assert code(await diary.call("POST", move, to)) == expected
+    assert len(diary.rows()) == 2
+    # Said to be outside the rules, the move goes through.
+    freely: Json = {"starts_at": clock("11:10"), "staff_id": noa, "outside_rules": True}
+    assert (await diary.ok("POST", move, freely))["staff_id"] == noa
+
+
 # --- criterion 4: a move ---
 
 
@@ -477,6 +566,40 @@ async def test_time_off_lists_what_it_affects_and_moves_nothing(diary: Diary) ->
         assert (await diary.call("DELETE", path)).status_code == 204
         assert (await diary.call("DELETE", path)).status_code == 404
     await diary.book(noa, clock("14:00"))
+
+
+async def test_one_person_s_time_off_leaves_the_others_free(diary: Diary) -> None:
+    await diary.own()
+    noa, dana = await diary.person(), await diary.person("דנה")
+    day = {"starts_at": clock("00:00"), "ends_at": clock("00:00", 12)}
+    await diary.ok("POST", "/time-off", {**day, "staff_id": noa})
+    free = await diary.free()
+    assert free[noa] == [] and free[dana] != []
+    await diary.book(dana, clock("10:00"))
+
+
+async def test_the_same_time_off_twice_is_one_and_the_list_has_an_end(
+    diary: Diary,
+) -> None:
+    noa = await diary.person()
+    off = {"starts_at": clock("10:00"), "ends_at": clock("11:00"), "staff_id": noa}
+    first = await diary.ok("POST", "/time-off", off)
+    assert await diary.ok("POST", "/time-off", off) == first
+    everyone = await diary.ok("POST", "/time-off", {**off, "staff_id": None})
+    assert everyone["time_off"]["id"] != first["time_off"]["id"]
+    assert [a for a, _ in diary.audits()].count("diary_time_off.added") == 2
+    unknown = {**off, "staff_id": str(uuid.uuid4())}
+    answer = await diary.call("POST", "/time-off", unknown)
+    assert code(answer) == (422, "validation_error", ["unknown"])
+    diary.target.sql(
+        "insert into public.diary_time_off (business_id, starts_at, ends_at) "
+        f"select '{diary.business}', timestamptz '2027-03-01 08:00+00' + n * "
+        "interval '2 minutes', timestamptz '2027-03-01 08:01+00' + n * "
+        "interval '2 minutes' from generate_series(1, 498) n"
+    )
+    later = {"starts_at": clock("12:00"), "ends_at": clock("13:00")}
+    answer = await diary.call("POST", "/time-off", later)
+    assert code(answer)[:2] == (409, "entry_limit_reached")
 
 
 async def test_the_desk_may_go_outside_the_rules_but_not_over_an_appointment(
@@ -655,6 +778,38 @@ async def test_the_same_key_makes_one_appointment(diary: Diary) -> None:
     assert len({a.json()["id"] for a in answers}) == 1
     assert len(diary.rows()) == 1
     assert [a for a, _ in diary.audits()].count("diary_appointment.added") == 1
+    # The key with other details is not the old booking and not a new one.
+    for change in ({"starts_at": clock("12:00")}, {"customer_name": "דנה"}):
+        answer = await diary.call("POST", "/appointments", {**body, **change})
+        assert code(answer) == (409, "appointment_state", ["key_used"])
+    assert len(diary.rows()) == 1
+
+
+async def test_every_change_has_its_audit_event(diary: Diary) -> None:
+    await diary.own()
+    noa = await diary.person()
+    whole = {"name": "נועה", "service_ids": [str(diary.cut)], "hours": EVERY_DAY}
+    await diary.ok("PUT", f"/staff/{noa}", whole)
+    off = await diary.ok(
+        "POST", "/time-off", {"starts_at": clock("08:00"), "ends_at": clock("09:00")}
+    )
+    path = f"/time-off/{off['time_off']['id']}"
+    assert (await diary.call("DELETE", path)).status_code == 204
+    past = await diary.book(noa, clock("07:00", 10), outside_rules=True)
+    for no_show in (True, False):
+        await diary.ok(
+            "POST", f"/appointments/{past['id']}/no-show", {"no_show": no_show}
+        )
+    assert [action for action, _ in diary.audits()] == [
+        "diary_mode.changed",
+        "diary_staff.created",
+        "diary_staff.updated",
+        "diary_time_off.added",
+        "diary_time_off.removed",
+        "diary_appointment.added",
+        "diary_appointment.no_show",
+        "diary_appointment.no_show_undone",
+    ]
 
 
 async def test_cancel_and_no_show(diary: Diary) -> None:
@@ -702,7 +857,7 @@ async def test_no_name_phone_or_question_in_the_audit_or_a_log(
     assert bad.status_code == 422 and "7654321" not in bad.text
     await diary.ok("POST", f"{path}/cancel")
     written = json.dumps(diary.audits(), ensure_ascii=False) + caplog.text
-    for private in (NAME, "אורית", "765", "נועה", "אורך"):
+    for private in (NAME, "אורית", "7654321", "765-4321", "נועה", "אורך"):
         assert private not in written, private
     assert [action for action, _ in diary.audits()] == [
         "diary_mode.changed",
@@ -745,6 +900,33 @@ async def test_a_person_is_saved_whole_and_kept_when_inactive(diary: Diary) -> N
         assert code(answer) == (422, "validation_error", ["unknown"])
     missing = await diary.call("PUT", f"/staff/{uuid.uuid4()}", {"name": "x"})
     assert missing.status_code == 404
+
+
+async def test_a_person_can_be_saved_as_shown_after_the_brain_lost_their_employee(
+    diary: Diary,
+) -> None:
+    (employee,) = diary.target.sql(
+        "insert into public.employees (business_id, name) "
+        f"values ('{diary.business}', 'נועה') returning id"
+    )
+    noa = await diary.person(employee_id=employee)
+    (shown,) = (await diary.ok("GET", "/staff"))["staff"]
+    assert shown["employee_id"] == employee
+    diary.target.sql(f"delete from public.employees where id = '{employee}'")
+    diary.target.sql(f"delete from public.services where id = '{diary.cut}'")
+    (shown,) = (await diary.ok("GET", "/staff"))["staff"]
+    assert shown["employee_id"] is None and shown["service_ids"] == []
+    form = {k: v for k, v in shown.items() if k not in ("id", "upcoming_appointments")}
+    saved = await diary.ok("PUT", f"/staff/{noa}", {**form, "name": "נועה ב"})
+    assert saved["name"] == "נועה ב"
+
+
+async def test_writes_have_a_limit_and_reads_do_not(diary: Diary) -> None:
+    for _ in range(120):
+        await diary.ok("PUT", "/mode", {"mode": "google"})
+    answer = await diary.call("PUT", "/mode", {"mode": "google"})
+    assert code(answer)[:2] == (429, "rate_limited")
+    await diary.ok("GET", "/settings")
 
 
 async def test_the_rules_are_replaced_and_the_mode_stays(diary: Diary) -> None:

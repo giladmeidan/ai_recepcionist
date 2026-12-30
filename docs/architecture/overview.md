@@ -24,12 +24,12 @@ task keeps today: `docs/architecture/modular-business-os.md`. That page is direc
        | sign-in       | HTTPS + SSE (Supabase JWT, or conversation token)
        v               v
 +-------------+  +--------------------------------------------------------+
-| Supabase    |  | apps/api  FastAPI (one process, 14 modules)            |
+| Supabase    |  | apps/api  FastAPI (one process, 15 modules)            |
 | Auth        |  |                                                        |
 +-------------+  |  identity   brain      proposals   sources             |
                  |  onboarding snapshots  receptionist tools              |
                  |  integrations simulation audit      llm                |
-                 |  channels   billing                                    |
+                 |  channels   billing    diary                           |
                  |                                                        |
                  |  ports: LLMPort StoragePort JobQueuePort CalendarPort  |
                  +--+------------+--------------+------------+-----------+

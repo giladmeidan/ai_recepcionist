@@ -204,6 +204,7 @@ def expected_contracts(table: dict[str, set[str]]) -> dict[str, dict[str, Any]]:
                     f"{MODULES}.{name}.router"
                     for name in (
                         "brain",
+                        "diary",
                         "identity",
                         "onboarding",
                         "proposals",

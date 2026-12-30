@@ -10,10 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.core.settings import Settings
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
-from aibos_api.modules.brain.models import EntryKind
+from aibos_api.modules.brain.models import EmployeeEntry, EntryKind
 from aibos_api.modules.brain.service import read_entries
 from aibos_api.modules.diary.models import (
     STAFF_MAX,
+    TIME_OFF_MAX,
     DiarySettings,
     Mode,
     Rules,
@@ -106,11 +107,18 @@ async def set_mode(
     return await read_settings(session, business_id)
 
 
+async def _employee_ids(
+    session: AsyncSession, business_id: uuid.UUID
+) -> set[uuid.UUID]:
+    rows = await read_entries(session, business_id, EntryKind.EMPLOYEE)
+    return {row.id for row in rows if isinstance(row, EmployeeEntry)}
+
+
 async def read_staff(
     session: AsyncSession, business_id: uuid.UUID, now: datetime
 ) -> list[StaffView]:
-    """Everyone, active first, then by name. A treatment the Brain no longer holds is
-    left out."""
+    """Everyone, active first, then by name. A treatment or a linked employee the Brain
+    no longer holds is left out, so what is shown can be saved as it is."""
     await require_role(session, business_id, MEMBERS)
     by = {"b": business_id}
     people = await session.execute(
@@ -125,6 +133,7 @@ async def read_staff(
         {**by, "now": now},
     )
     known = await read_services(session, business_id)
+    employees = await _employee_ids(session, business_id)
     services: dict[uuid.UUID, list[uuid.UUID]] = {}
     for staff_id, service_id in await session.execute(
         text(
@@ -152,7 +161,7 @@ async def read_staff(
             id=row.id,
             name=row.name,
             is_active=row.is_active,
-            employee_id=row.employee_id,
+            employee_id=row.employee_id if row.employee_id in employees else None,
             service_ids=services.get(row.id, []),
             hours=hours.get(row.id, []),
             upcoming_appointments=row.upcoming,
@@ -175,10 +184,10 @@ async def save_staff(
     known = await read_services(session, business_id)
     if any(service not in known for service in data.service_ids):
         raise invalid("service_ids", "unknown", "a treatment is not in the Brain")
-    if data.employee_id is not None:
-        employees = await read_entries(session, business_id, EntryKind.EMPLOYEE)
-        if data.employee_id not in {getattr(e, "id", None) for e in employees}:
-            raise invalid("employee_id", "unknown", "the employee is not in the Brain")
+    if data.employee_id is not None and data.employee_id not in await _employee_ids(
+        session, business_id
+    ):
+        raise invalid("employee_id", "unknown", "the employee is not in the Brain")
     fields = {
         "b": business_id,
         "name": data.name,
@@ -286,16 +295,40 @@ async def read_time_off(
 
 
 async def add_time_off(
-    session: AsyncSession, business_id: uuid.UUID, data: TimeOffRequest
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    data: TimeOffRequest,
+    now: datetime,
 ) -> TimeOffAdded:
     """Block the time and say which booked appointments are inside it. It moves and
-    cancels none of them."""
+    cancels none of them. The same person and times again (a second click): the row that
+    is there, and nothing written."""
     await require_role(session, business_id, MANAGERS)
     await take_write_lock(session, business_id)
     if data.staff_id is not None and not await staff_exists(
         session, business_id, data.staff_id
     ):
         raise invalid("staff_id", "unknown", "no such person")
+    affected = await booked_between(
+        session, business_id, data.starts_at, data.ends_at, staff_id=data.staff_id
+    )
+    there = await read_time_off(session, business_id, data.starts_at, data.ends_at)
+    for off in there:
+        if (off.staff_id, off.starts_at, off.ends_at) == (
+            data.staff_id,
+            data.starts_at,
+            data.ends_at,
+        ):
+            return TimeOffAdded(time_off=off, affected=affected)
+    count = await session.scalar(
+        text(
+            "select count(*) from public.diary_time_off "
+            "where business_id = :b and ends_at > :now"
+        ),
+        {"b": business_id, "now": now},
+    )
+    if (count or 0) >= TIME_OFF_MAX:
+        raise AppError(ErrorCode.ENTRY_LIMIT_REACHED, 409, "The list is full.")
     row = (
         (
             await session.execute(
@@ -315,9 +348,6 @@ async def add_time_off(
         )
         .mappings()
         .one()
-    )
-    affected = await booked_between(
-        session, business_id, data.starts_at, data.ends_at, staff_id=data.staff_id
     )
     await record(
         session,

@@ -5,6 +5,7 @@ one statement. A move is one UPDATE: if the new time is refused, the old one was
 let go. The database's exclusion constraint has the last word on an overlap.
 """
 
+import asyncio
 import uuid
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta
@@ -146,8 +147,9 @@ async def free_times(
             datetime.combine(first_day, midnight, tzinfo=zone),
             datetime.combine(last_day + _DAY, midnight, tzinfo=zone),
         )
-        found = [
-            StaffFreeTimes(
+
+        def starts_of(person: StaffView) -> StaffFreeTimes:
+            return StaffFreeTimes(
                 staff_id=person.id,
                 starts=free_starts(
                     days[person.id],
@@ -160,8 +162,10 @@ async def free_times(
                     last_day=last_day,
                 ),
             )
-            for person in people
-        ]
+
+        # Pure work that can take a second for 50 people: a thread, one person at a
+        # time, so every other request goes on meanwhile.
+        found = [await asyncio.to_thread(starts_of, person) for person in people]
     else:
         found = [StaffFreeTimes(staff_id=person.id, starts=[]) for person in people]
     return FreeTimes(service_id=service_id, duration_minutes=duration, staff=found)
@@ -317,10 +321,26 @@ async def add_appointment(
     now: datetime,
 ) -> tuple[AppointmentView, bool]:
     """Book a time by hand. The flag is False when the key was used already: then the
-    appointment it made is returned as it is now, and nothing is written."""
+    appointment it made is returned as it is now, and nothing is written. The key with
+    other details is refused: the caller must not take the old booking for the new
+    one."""
     rules = await _open_for_writing(session, business_id)
     before = await _read(session, business_id, "request_key", data.request_key)
     if before is not None:
+        if (
+            before.staff_id,
+            before.service_id,
+            before.starts_at,
+            before.customer_name,
+            before.phone,
+        ) != (
+            data.staff_id,
+            data.service_id,
+            data.starts_at,
+            data.customer_name,
+            data.phone,
+        ):
+            raise _wrong_state("key_used")
         return before, False
     service = (await read_services(session, business_id)).get(data.service_id)
     if service is None:

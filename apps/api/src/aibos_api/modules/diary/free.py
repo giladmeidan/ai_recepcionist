@@ -11,9 +11,10 @@ Google: this file only builds its inputs for one person.
 - `now` is moved by the shortest notice, and no start is after the last bookable day.
 """
 
+from bisect import bisect_left
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta, tzinfo
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 
 from aibos_api.modules.brain.models import HoursEntry
 from aibos_api.modules.diary.models import Reason, Shift
@@ -110,6 +111,18 @@ def _widened(intervals: Iterable[Interval], gap: timedelta) -> list[Interval]:
     return [Interval(i.start - gap, i.end + gap) for i in intervals]
 
 
+def _merged(intervals: Iterable[Interval]) -> list[Interval]:
+    """The same time in UTC with no overlap left, earliest first."""
+    found: list[Interval] = []
+    utc = (Interval(i.start.astimezone(UTC), i.end.astimezone(UTC)) for i in intervals)
+    for item in sorted(utc, key=lambda i: i.start):
+        if found and item.start <= found[-1].end:
+            found[-1] = Interval(found[-1].start, max(found[-1].end, item.end))
+        else:
+            found.append(item)
+    return found
+
+
 def free_starts(
     person: PersonDay,
     *,
@@ -121,14 +134,24 @@ def free_starts(
     first_day: date,
     last_day: date,
 ) -> list[datetime]:
-    """The starts to offer. `earliest` is now plus the notice."""
-    busy = _widened(person.appointments, timedelta(minutes=gap_minutes))
+    """The starts to offer. `earliest` is now plus the notice. What is busy is looked up
+    here and not passed on: `free_slots` compares every start with every interval, and
+    thousands of short times off would hold the process for seconds."""
+    gap, length = timedelta(minutes=gap_minutes), timedelta(minutes=duration_minutes)
+    busy = _merged([*_widened(person.appointments, gap), *person.time_off])
+    starts = [i.start for i in busy]
+
+    def is_free(start: datetime) -> bool:
+        start = start.astimezone(UTC)  # on the wall clock, a sum is wrong at a change
+        before = bisect_left(starts, start + length) - 1  # the last to start before end
+        return before < 0 or busy[before].end <= start
+
     return sorted(
         start
         for hours in person.hours
         for start in free_slots(
             hours=hours,
-            busy=[*busy, *person.time_off],
+            busy=[],
             duration_minutes=duration_minutes,
             zone=zone,
             now=earliest,
@@ -136,6 +159,7 @@ def free_starts(
             last_day=last_day,
             step_minutes=step_minutes,
         )
+        if is_free(start)
     )
 
 

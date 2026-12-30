@@ -534,6 +534,7 @@ protected_modules = [
   "aibos_api.modules.brain.router",
   "aibos_api.modules.channels.connect_routes",
   "aibos_api.modules.channels.inbox_routes",
+  "aibos_api.modules.diary.router",
   "aibos_api.modules.identity.router",
   "aibos_api.modules.onboarding.router",
   "aibos_api.modules.proposals.router",
