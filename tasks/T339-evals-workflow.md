@@ -12,7 +12,7 @@ branch: task/T339-evals-workflow
 pr: 191
 done: 2026-12-28
 waits:
-spend:
+spend: 2026-12-30 0.0018
 ---
 # T339: The real-model evals on GitHub
 
@@ -215,8 +215,11 @@ AC 11: diff read: runbook `evals-on-github.md` (says it tests what is on `main`;
 ## Outcome — written by the orchestrator
 
 - `make eval` can be started by hand on GitHub from `main`, at most 1.00 USD a run and 5.00 in seven days. The environment refused a branch by itself, and the free case is green on a runner.
-- **Not proven yet:** a paid run from `main`, and the second check on a re-run. They need the merge and the owner's key ("After the merge"); the results go here in a pull request of their own.
+- **After the merge, no key yet (2026-12-28, abdc822d):** the free case from `main` is green, cost 0.0000 (run 52369157078). `known-fixed-price` stopped with "ANTHROPIC_API_KEY is not set" and no call (run 52369185079);
+  "Re-run failed jobs" on it skipped `guard`, ran the second check, and that check counted the first attempt and not its own: 0.75 booked before the first, 1.00 before the second.
+- **With the owner's key (2026-12-30, ef6fb464):** by API, `evals` lists `ANTHROPIC_API_KEY`, the repository level lists none, the lock is as in AC 9. `known-fixed-price` at 0.25 passed 3 of 3 on Haiku,
+  cost 0.0018 USD (run 52766733274). Its two logs hold no `sk-ant`; the key shows once, as `***`; no artifact. Proven.
 - The limits (5.00, 1.00, 38 days) are constants in `scripts/evals_guard.py`, against the owner's rule that limits are settings: a setting on GitHub could be raised with no pull
   request. The owner is told.
 - A well-formed case name that does not exist passes the guard, stops before any call, and still books its budget. Left so: the runbook says it.
-- Commits of the builder carry its own model's name. The probe branches are deleted; their runs stay as evidence. `BEFORE_PILOT.md`: nothing added. Spend: 0.
+- Commits of the builder carry its own model's name. The probe branches are deleted; their runs stay as evidence. `BEFORE_PILOT.md`: nothing added.
