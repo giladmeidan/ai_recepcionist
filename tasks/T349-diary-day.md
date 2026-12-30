@@ -67,3 +67,28 @@ times: the move says to cancel it and add a new one. T344 owns the receptionist'
 
 ### Questions for the owner
 None that stop the work ("the customer was not told": agreed on 2026-12-30). The Hebrew is a draft (T349-1).
+
+## Build log
+
+**Built.** "יומן" at `/businesses/<id>/diary?day=` (grid per person from `md`; week strip, filter and list below it), the appointment dialog (move,
+cancel, no-show and back), adding by hand, blocking a part of a day through T348's review, the day's blocks with removal, the sidebar entry. No API,
+schema or Python change.
+
+**Decisions.**
+- The grid is measured in real minutes, so a skipped hour has no room and a repeated one has two.
+- "Not told, tell them yourself" is said after add, move, cancel and block, not after a no-show mark.
+- The key is kept per set of details for one opening of the form. Closing after a lost answer reads the day.
+- T348's review is now `ReviewedTimeOff` (whole days or a part of one); its lists link to the day (in a new tab before the save).
+
+**Outside "Files likely touched".** `api/call.ts`: the diary's four 409 codes come through as refusals, and a write may have two success statuses (add: 201 or 200).
+
+**Commands** (cloud machine, final code).
+- `make lint`, `make typecheck`, `make imports`: exit 0; import contracts 27 kept, 0 broken.
+- `vitest run`: `apps/web` 181 files, 5237 passed; `packages/ui` 17 files, 279 passed.
+- `E2E_WORKERS=1 make e2e E2E_ARGS='--trace off diary.spec.ts diary-staff.spec.ts'`: 2 passed.
+- Not run: `make integration`, `make tenant-isolation` (no Python changed), the other browser specs (CI).
+
+**Not verified.** Operator and viewer, 403 and 429, and the two clock-change days are shown by unit tests only, not in the browser. A lost answer was
+tried in the browser for add only. On the night the clocks go back, two free times can read the same (01:30 twice). The Hebrew is a draft (T349-1).
+
+Screenshots: `tasks/evidence/T349/diary-{day,appointment,add,move-confirm}-he-{390,1280}.png` (date fields show month first: the test browser's locale).
