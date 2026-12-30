@@ -161,6 +161,15 @@ Needed: yes, a new way for the AI to act · Given on: 2026-12-30, in chat: "Rule
 - `make lint`, `typecheck` (425 files), `imports` (26 kept), `contract-check`, `llm-replay` (35, 1 skipped): pass. `make test`: 7376 passed, 1 skipped; web 4963.
 - `make integration` groups: receptionist 841 passed, 3 skipped; worker 162; rest 1802, 1 skipped. `make tenant-isolation`: 2017 passed. No paid model call; `make e2e` not run (the pin only).
 
+**Step 4 without the paid runs.** `--agent v1|v2` for `receptionist`, `booking`, `whatsapp` and the new set `keepable` (32 chats, 10 `hold`, `--without-hold`); `--compare` (`scripts/compare_agents.py`, the counts); `make record-simple` (replay test pending); docs. No paid model call.
+- Judged alike: for v2 a stored proposal is a calendar look and `confirm_booking` counts as `create_booking`; no case, check, threshold, baseline, prompt, tool or loop changed. v2 gates nothing and writes no baseline.
+- Outside "Files likely touched": `keepable` added to `evals.yml` and `evals_guard.SETS` (a test holds them equal to `--set`); GitHub still refuses v2 outside interview and conversation.
+- One test row changed by design: `test_interview_v2_evals.py` used `receptionist --agent v2` as a refused case; now `documents`. The conversation flags' refusal message and `--runs` minimum (1 for v2 and `keepable`) changed with it.
+- The counts read text and can be wrong both ways (`packages/eval-datasets/README.md`, "The two receptionists"); "until 18:00" is left to the judge's `invented_slot`.
+- `make lint`, `typecheck`, `imports` (26 kept), `contract-check`, `llm-replay` (35, 1 skipped), `mypy tests/integration`: pass. The `*evals*` and `*cassettes*` integration files: 724 passed, 9 skipped.
+- `make test`: 7431 passed, 1 failed (the set list above); after the fix that file and the guard's: 142 passed. The web half, run after: 5, 279 and 4997 passed. `make integration`, `tenant-isolation`, `e2e`: whole stages not run.
+- `CLAUDE.md` not edited by the builder: the lines are in its report, for whoever may change that file.
+
 ---
 
 ## Review — one round

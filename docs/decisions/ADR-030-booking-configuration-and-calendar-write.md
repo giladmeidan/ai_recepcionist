@@ -73,7 +73,9 @@ external system confirmed it, and invariant 4 says the model proposes and code d
     asked per business.
 14. `message_only` refuses all three booking tools (`check_availability`, `create_booking`, `capture_lead`) outside opening
     hours, in code from the turn's clock (answer 3); `take_message` and `handoff_to_human` stay.
-15. **The yes is enforced in code** (T301, after the evals of `receptionist-v7`). The prompt asks for a read-back and a
+15. **The yes is enforced in code** (T301, after the evals of `receptionist-v7`).
+    *Pointer, 2026-12-31 (T344): a second receptionist under trial behind `RECEPTIONIST_V2` approves a card written by
+    code instead of reading a read-back and a yes: ADR-045 (proposed). This decision stands for the first one.* The prompt asks for a read-back and a
     yes (rule 6(b)), and on v7 a front-loaded message ("name, phone, a haircut on Tuesday at ten, if there is room book
     me") still booked in its first turn in 1 of 3 runs (v6: 2 of 3). The model proposes, code decides, so `create_booking`
     is refused with `not_confirmed` (a `refused` invocation, nothing written, no calendar call, a fixed hint) unless her
