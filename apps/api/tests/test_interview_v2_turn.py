@@ -204,7 +204,7 @@ def test_anything_longer_or_other_is_an_ordinary_message(text: str) -> None:
 
 def test_a_day_like_another_is_a_turn_about_the_hours() -> None:
     plan_ = Plan(day_copies=[DayCopy(5, 4)])
-    assert touched(plan_, CATALOG) == {CATALOG.group_of_kind(EntryKind.HOURS)}
+    assert touched(plan_, CATALOG) == {CATALOG.kind_group[EntryKind.HOURS]}
 
 
 def test_the_groups_a_turn_touched_are_the_templates_not_v1s_table() -> None:
@@ -217,7 +217,7 @@ def test_the_groups_a_turn_touched_are_the_templates_not_v1s_table() -> None:
         ],
     )
     assert touched(said_plan, CATALOG) == {
-        CATALOG.group_of_kind(EntryKind.SERVICE),
-        CATALOG.group_of_kind(EntryKind.LOCATION),
+        CATALOG.kind_group[EntryKind.SERVICE],
+        CATALOG.kind_group[EntryKind.LOCATION],
     }
     assert touched(Plan(), CATALOG) == frozenset()
