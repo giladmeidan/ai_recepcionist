@@ -227,12 +227,23 @@ test("צוות: three people with hours, breaks and days off; inactive and activ
   await expect(dialog).toBeHidden();
   await expect(card.locator("[data-entry]")).toHaveCount(2);
   await look(page, "list");
+
+  // Removing asks first, and "removed" does not stand under the older "saved". The person's own one goes.
+  await card
+    .locator("[data-entry]")
+    .filter({ hasNotText: d("timeOff.everyone") })
+    .getByRole("button")
+    .click();
+  await button(dialog, d("timeOff.removeConfirm")).click();
+  await expect(card.locator('[data-result="removed"]')).toBeVisible();
+  await expect(card.locator("[data-added]")).toHaveCount(0);
+  await expect(card.locator("[data-entry]")).toHaveCount(1);
   await picker.getByRole("button", { name: /^מאיה/ }).click();
   await expect(card.locator("[data-entry]")).toHaveCount(1);
   await expect(card.locator("[data-entry]")).toContainText(d("timeOff.everyone"));
   expect(await appointments(), "no appointment moved").toEqual(before);
 
-  // Removing asks first.
+  // The focus goes to the card's heading, as the button that opened the question is gone.
   await card.locator("[data-entry] button").click();
   await button(dialog, d("timeOff.removeConfirm")).click();
   await expect(card.locator("[data-entry]")).toHaveCount(0);

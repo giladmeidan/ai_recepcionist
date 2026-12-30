@@ -2896,6 +2896,7 @@
         "timesOrder": "The end time must be after the start time.",
         "breakBoth": "A break needs both a start and an end.",
         "breakInside": "The break must be inside the working hours, with work before and after it.",
+        "serviceGone": "A ticked treatment no longer exists. The list here is up to date now: check the ticks and save again.",
         "refused": "What is written here was not accepted. Check it and try again.",
         "form": "These details were not accepted as they are. Check them and try again."
       }
@@ -2921,6 +2922,7 @@
       "datesRequired": "Choose a first and a last day.",
       "datesOrder": "The last day must be the first day or later.",
       "datesRange": "Choose dates from today up to a year ahead.",
+      "datesPast": "The last day has already passed. Choose a last day from today on.",
       "reviewError": "We couldn't check the appointments on these days. Nothing was saved, and you can try again.",
       "reviewTitle": "Before saving",
       "reviewNone": "No appointments on these days.",

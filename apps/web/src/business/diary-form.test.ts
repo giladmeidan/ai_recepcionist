@@ -118,8 +118,8 @@ describe("a 422 lands where it is about", () => {
     [["name"], { name: "refused" }],
     [["hours.1.starts_at"], { "day-0": "refused" }],
     [["hours.2"], { "day-4": "refused" }],
-    [["service_ids"], { services: "refused" }],
-    [["service_ids.1"], { services: "refused" }],
+    [["service_ids"], { services: "serviceGone" }],
+    [["service_ids.1"], { services: "serviceGone" }],
     // The body's own rule, or a place the form does not have.
     [[""], {}],
     [["employee_id"], {}],

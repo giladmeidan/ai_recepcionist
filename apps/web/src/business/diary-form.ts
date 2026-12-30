@@ -90,7 +90,13 @@ export function staffRequest(draft: StaffDraft, kept: Kept | null): Schemas["Sta
 
 // Keys of `Diary.form.problems`, by field: `name`, `services`, `day-<weekday>`.
 export type Problem =
-  "nameRequired" | "timesRequired" | "timesOrder" | "breakBoth" | "breakInside" | "refused";
+  | "nameRequired"
+  | "timesRequired"
+  | "timesOrder"
+  | "breakBoth"
+  | "breakInside"
+  | "serviceGone"
+  | "refused";
 export type Problems = Record<string, Problem>;
 
 function dayProblem({ from, to, breakFrom, breakTo }: DayDraft): Problem | null {
@@ -120,7 +126,8 @@ export function problemsOfRefusal(fields: string[], draft: StaffDraft): Problems
   for (const field of fields) {
     const [head, index] = field.split(".");
     if (head === "name") problems.name = "refused";
-    if (head === "service_ids") problems.services = "refused";
+    // The API refuses the treatments a form sends for one reason: one is no longer in the Brain.
+    if (head === "service_ids") problems.services = "serviceGone";
     const shift = head === "hours" && index !== undefined ? sent[Number(index)] : undefined;
     if (shift) problems[`day-${shift.weekday}`] = "refused";
   }

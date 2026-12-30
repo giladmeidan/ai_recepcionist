@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Button, Card, Checkbox, cn, FieldError, Input, Label } from "@aibos/ui";
 import type { StaffView } from "../api/diary";
@@ -50,6 +51,10 @@ export function StaffForm({
   const [refusal, setRefusal] = useState(0);
   const form = useRef<HTMLFormElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
+  const router = useRouter();
+  // A save went unanswered, so it may have been made: the page is read again once the form closes. Not while it is
+  // open, where a page that cannot be read would drop what was typed.
+  const unanswered = useRef(false);
 
   const show = (found: Problems, foot: boolean) => {
     setProblems(found);
@@ -59,6 +64,7 @@ export function StaffForm({
 
   const [state, save, saving] = useDiaryAction(saveStaffAction, (next) => {
     if (next.status === "saved") return onSaved(next.staffId);
+    if (next.status === "unavailable") unanswered.current = true;
     if (next.status === "invalid") {
       const found = problemsOfRefusal(next.fields, draft);
       show(found, Object.keys(found).length === 0);
@@ -118,13 +124,7 @@ export function StaffForm({
     <Card>
       <form ref={form} noValidate onSubmit={submit} className="flex flex-col gap-6">
         <HiddenFields businessId={businessId} />
-        {person !== null && (
-          <>
-            <input type="hidden" name="staff_id" value={person.id} />
-            <input type="hidden" name="is_active" value={String(person.is_active)} />
-            <input type="hidden" name="employee_id" value={person.employee_id ?? ""} />
-          </>
-        )}
+        {person !== null && <input type="hidden" name="staff_id" value={person.id} />}
         <h2 ref={title} tabIndex={-1} className="text-h2 text-foreground">
           {person === null
             ? t("addTitle")
@@ -244,7 +244,15 @@ export function StaffForm({
           <Button type="submit" loading={saving}>
             {t("save")}
           </Button>
-          <Button type="button" variant="secondary" disabled={saving} onClick={onCancel}>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={saving}
+            onClick={() => {
+              if (unanswered.current) router.refresh();
+              onCancel();
+            }}
+          >
             {t("cancel")}
           </Button>
         </div>

@@ -96,17 +96,37 @@ describe("saving a person", () => {
     expect(next.refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("replaces one, keeping the link to the Brain's employee and the state", async () => {
+  it("replaces one, keeping the link to the Brain's employee and the state as stored now", async () => {
+    // The page was drawn while the person was active: the form has no say in either.
+    api.readDiaryStaff.mockResolvedValue({
+      status: "ok",
+      staff: [{ ...person, is_active: false, employee_id: OTHER }],
+    });
     api.saveDiaryStaff.mockResolvedValue({ status: "ok", person });
-    await saveStaffAction(
-      START,
-      form({ ...fields, staff_id: PERSON, is_active: "false", employee_id: OTHER }),
-    );
+    await saveStaffAction(START, form({ ...fields, staff_id: PERSON, is_active: "true" }));
     expect(api.saveDiaryStaff).toHaveBeenCalledWith("tok", ID, PERSON, {
       ...request,
       is_active: false,
       employee_id: OTHER,
     });
+  });
+
+  it("sends no edit of a person who is not there, or of a list that cannot be read", async () => {
+    const data = form({ ...fields, staff_id: PERSON });
+    api.readDiaryStaff.mockResolvedValue({ status: "ok", staff: [] });
+    expect(await saveStaffAction(START, data)).toEqual({ status: "gone" });
+    api.readDiaryStaff.mockResolvedValue({ status: "error" });
+    expect(await saveStaffAction(START, data)).toEqual({ status: "unavailable" });
+    expect(api.saveDiaryStaff).not.toHaveBeenCalled();
+  });
+
+  it("draws the treatments again when one that was ticked is gone", async () => {
+    api.saveDiaryStaff.mockResolvedValue({ status: "invalid", fields: ["service_ids"] });
+    expect(await saveStaffAction(START, form(fields))).toEqual({
+      status: "invalid",
+      fields: ["service_ids"],
+    });
+    expect(next.refresh).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -187,6 +207,15 @@ describe("the review of a time off", () => {
     return state.status === "review" ? state.appointments.map((a) => a.id) : state;
   };
 
+  it("answers with whom and when it looked at, for the screen to say and save", async () => {
+    expect(await reviewTimeOffAction(START, form({ ...RANGE, staff_id: PERSON }))).toMatchObject({
+      asked: { staffId: PERSON, startsAt: RANGE.starts_at, endsAt: RANGE.ends_at },
+    });
+    expect(await reviewTimeOffAction(START, form({ ...RANGE, staff_id: "" }))).toMatchObject({
+      asked: { staffId: null },
+    });
+  });
+
   it("lists the booked ones of the person, or of everyone, and no phone", async () => {
     expect(await ids(PERSON)).toEqual(["a"]);
     expect(await ids("")).toEqual(["a", "b"]);
@@ -239,6 +268,15 @@ describe("adding and removing a time off", () => {
     expect(next.refresh).toHaveBeenCalledTimes(1);
     await addTimeOffAction(START, form({ ...RANGE, staff_id: PERSON }));
     expect(api.addTimeOff).toHaveBeenLastCalledWith("tok", ID, { staff_id: PERSON, ...RANGE });
+  });
+
+  it("says a time off that has ended as a refused date, and draws the page's day again", async () => {
+    api.addTimeOff.mockResolvedValue({ status: "invalid", fields: ["ends_at"] });
+    expect(await addTimeOffAction(START, form(RANGE))).toEqual({
+      status: "invalid",
+      fields: ["ends_at"],
+    });
+    expect(next.refresh).toHaveBeenCalledTimes(1);
   });
 
   it("removes one; one that is already gone says so and draws the page again", async () => {

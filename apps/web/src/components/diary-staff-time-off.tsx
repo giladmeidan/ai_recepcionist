@@ -128,7 +128,11 @@ export function TimeOff({
   const close = () => setAdding((now) => ({ ...now, open: false }));
   const [added, setAdded] = useState<{ affected: Affected[]; everyone: boolean } | null>(null);
   const [removing, setRemoving] = useState<TimeOffView | null>(null);
-  const [removed, remove, deleting] = useDiaryAction(removeTimeOffAction, () => setRemoving(null));
+  // "Saved" and "removed" are each about the last thing done: either one clears the other.
+  const [removed, remove, deleting, forgetRemoved] = useDiaryAction(removeTimeOffAction, (next) => {
+    setRemoving(null);
+    if (next.status === "removed" || next.status === "gone") setAdded(null);
+  });
 
   // The button that opened the question is gone with its entry: the focus goes to the card's heading.
   useEffect(() => {
@@ -216,6 +220,7 @@ export function TimeOff({
           staff={staff}
           onClose={close}
           onAdded={(affected, everyone) => {
+            forgetRemoved();
             setAdded({ affected, everyone });
             close();
           }}
@@ -261,7 +266,7 @@ function AddTimeOff({
   onAdded: (affected: Affected[], everyone: boolean) => void;
 }) {
   const t = useTranslations("Diary.timeOff");
-  const day = useDayText();
+  const text = useTimeOffText(timeZone);
   const actionForm = useActionForm(businessId);
   const id = useId();
   const [everyone, setEveryone] = useState(false);
@@ -269,24 +274,28 @@ function AddTimeOff({
   const [last, setLast] = useState("");
   const [wrong, setWrong] = useState<"datesRequired" | "datesOrder" | "datesRange" | null>(null);
   const title = useRef<HTMLParagraphElement>(null);
+  const firstDate = useRef<HTMLInputElement>(null);
   const max = addDays(today, DAYS_AHEAD);
 
   const [reviewed, review, reviewing, back] = useDiaryAction(reviewTimeOffAction);
   const [saved, save, saving, forget] = useDiaryAction(addTimeOffAction, (next) => {
-    if (next.status === "added") onAdded(next.affected, everyone);
+    if (next.status === "added") onAdded(next.affected, asked?.staffId === null);
   });
-  const listed = reviewed.status === "review" ? reviewed.appointments : null;
+  // The API refuses a time off that has ended, which a page left open past midnight can still send: back to the
+  // dates, which say so.
+  const past = saved.status === "invalid" && saved.fields.includes("ends_at");
+  const asked = reviewed.status === "review" ? reviewed.asked : null;
+  const listed = reviewed.status === "review" && !past ? reviewed.appointments : null;
   const pending = reviewing || saving;
+  const shownWrong = wrong ?? (past ? "datesPast" : null);
 
   // The second step has nothing focused in it: the focus goes to its first line.
   useEffect(() => {
     if (listed !== null) title.current?.focus();
   }, [listed]);
-
-  const fields = () => ({
-    staff_id: everyone ? "" : person.id,
-    ...wholeDays(first, last, timeZone),
-  });
+  useEffect(() => {
+    if (past) firstDate.current?.focus();
+  }, [past]);
 
   function next(event: React.FormEvent) {
     event.preventDefault();
@@ -299,24 +308,38 @@ function AddTimeOff({
             ? "datesRange"
             : null;
     setWrong(problem);
-    if (problem === null) review(actionForm(fields()));
+    // A new question: the last review and its refused save are not about it.
+    forget();
+    back();
+    if (problem === null) {
+      review(
+        actionForm({ staff_id: everyone ? "" : person.id, ...wholeDays(first, last, timeZone) }),
+      );
+    }
   }
 
   // What the review's answer says when it is not a list.
   const reviewFailed: DiaryState = reviewed.status === "review" ? IDLE : reviewed;
 
-  const date = (name: string, label: string, value: string, set: (value: string) => void) => (
+  const date = (
+    name: string,
+    label: string,
+    value: string,
+    set: (value: string) => void,
+    ref?: React.Ref<HTMLInputElement>,
+  ) => (
     <div className="flex min-w-0 flex-col gap-1.5">
       <Label htmlFor={`${id}-${name}`}>{label}</Label>
       <Input
+        ref={ref}
         id={`${id}-${name}`}
         type="date"
         min={name === "last" && first > today ? first : today}
         max={max}
         value={value}
         onChange={(event) => set(event.target.value)}
-        aria-invalid={wrong !== null || undefined}
-        aria-describedby={wrong !== null ? `${id}-wrong` : undefined}
+        aria-invalid={shownWrong !== null || undefined}
+        aria-describedby={shownWrong !== null ? `${id}-wrong` : undefined}
       />
     </div>
   );
@@ -350,32 +373,48 @@ function AddTimeOff({
             >
               {t("back")}
             </Button>
-            <Button type="button" loading={saving} onClick={() => save(actionForm(fields()))}>
+            <Button
+              type="button"
+              loading={saving}
+              onClick={() =>
+                asked &&
+                save(
+                  actionForm({
+                    staff_id: asked.staffId ?? "",
+                    starts_at: asked.startsAt,
+                    ends_at: asked.endsAt,
+                  }),
+                )
+              }
+            >
               {t("save")}
             </Button>
           </>
         )
       }
     >
-      {listed === null ? (
+      {listed === null || asked === null ? (
         <form id={`${id}-form`} noValidate onSubmit={next} className="flex flex-col gap-4">
-          <fieldset>
-            <legend className="text-small font-medium text-foreground">{t("who")}</legend>
-            <div className="flex flex-wrap gap-x-6">
-              <Radio name="who" checked={!everyone} onChange={() => setEveryone(false)}>
-                <bdi>{person.name}</bdi>
-              </Radio>
-              <Radio name="who" checked={everyone} onChange={() => setEveryone(true)}>
-                {t("everyone")}
-              </Radio>
+          {/* Nothing changes under a review that is being read. */}
+          <fieldset disabled={reviewing} className="flex min-w-0 flex-col gap-4">
+            <fieldset>
+              <legend className="text-small font-medium text-foreground">{t("who")}</legend>
+              <div className="flex flex-wrap gap-x-6">
+                <Radio name="who" checked={!everyone} onChange={() => setEveryone(false)}>
+                  <bdi>{person.name}</bdi>
+                </Radio>
+                <Radio name="who" checked={everyone} onChange={() => setEveryone(true)}>
+                  {t("everyone")}
+                </Radio>
+              </div>
+            </fieldset>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {date("first", t("first"), first, setFirst, firstDate)}
+              {date("last", t("last"), last, setLast)}
             </div>
           </fieldset>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {date("first", t("first"), first, setFirst)}
-            {date("last", t("last"), last, setLast)}
-          </div>
           <FieldError id={`${id}-wrong`} role="alert">
-            {wrong !== null ? t(wrong) : null}
+            {shownWrong !== null ? t(shownWrong) : null}
           </FieldError>
           {reviewFailed.status === "unavailable" || reviewFailed.status === "error" ? (
             <p role="alert" className="text-sm text-destructive">
@@ -388,8 +427,12 @@ function AddTimeOff({
       ) : (
         <div className="flex flex-col gap-3" data-review>
           <p ref={title} tabIndex={-1} className="text-sm font-medium text-foreground">
-            <bdi>{everyone ? t("everyone") : person.name}</bdi> ·{" "}
-            {first === last ? day(first) : t("range", { from: day(first), to: day(last) })}
+            <bdi>
+              {asked.staffId === null
+                ? t("everyone")
+                : staff.find((one) => one.id === asked.staffId)?.name}
+            </bdi>{" "}
+            · {text({ starts_at: asked.startsAt, ends_at: asked.endsAt })}
           </p>
           {listed.length === 0 ? (
             <p className="text-sm">{t("reviewNone")}</p>
@@ -399,12 +442,12 @@ function AddTimeOff({
               <AffectedList
                 appointments={listed}
                 timeZone={timeZone}
-                staff={everyone ? staff : null}
+                staff={asked.staffId === null ? staff : null}
               />
               <p className="text-sm text-muted-foreground">{t("stay")}</p>
             </>
           )}
-          <DiaryStatus state={saved} />
+          <DiaryStatus state={saved.status === "invalid" ? { status: "error" } : saved} />
         </div>
       )}
     </Dialog>

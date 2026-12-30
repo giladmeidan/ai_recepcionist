@@ -12,6 +12,7 @@ import {
   type DiaryFailure,
   type DiaryMode,
   type StaffRequest,
+  type StaffView,
 } from "../api/diary";
 import { redirectToSignIn } from "../auth/session";
 import { openAction, type ActionContext } from "./action-context";
@@ -34,11 +35,14 @@ export type Affected = {
   customerName: string;
 };
 
+// Whom (null: everyone) and when a review looked at. The screen says and saves these, not what its fields hold.
+export type Asked = { staffId: string | null; startsAt: string; endsAt: string };
+
 export type DiaryState =
   | { status: "idle" }
   | { status: "saved"; staffId: string }
   | { status: "invalid"; fields: string[] }
-  | { status: "review"; appointments: Affected[] }
+  | { status: "review"; appointments: Affected[]; asked: Asked }
   | { status: "added"; affected: Affected[] }
   | { status: "removed" }
   | { status: "switched"; mode: DiaryMode }
@@ -70,9 +74,29 @@ async function failed(context: Context, result: DiaryFailure): Promise<DiaryStat
 
 async function save(context: Context, staffId: string | null, request: StaffRequest) {
   const result = await saveDiaryStaff(context.accessToken, context.businessId, staffId, request);
-  if (result.status !== "ok") return failed(context, result);
+  if (result.status !== "ok") {
+    // A ticked treatment is no longer in the Brain: the treatments are drawn again. The form keeps what was typed.
+    if (result.status === "invalid" && result.fields.some((one) => one.startsWith("service_ids"))) {
+      refresh();
+    }
+    return failed(context, result);
+  }
   refresh();
   return { status: "saved", staffId: result.person.id } as const;
+}
+
+// The person as stored now, not as the page was drawn: it may have changed since. Or what to say instead.
+async function storedPerson(
+  context: Context,
+  staffId: string | null,
+): Promise<{ status: "ok"; person: StaffView } | DiaryState> {
+  const read = await readDiaryStaff(context.accessToken, context.businessId);
+  if (read.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
+  if (read.status !== "ok") return { status: "unavailable" };
+  const person = read.staff.find((one) => one.id === staffId);
+  if (person !== undefined) return { status: "ok", person };
+  refresh();
+  return { status: "gone" };
 }
 
 // A new person, or the whole of one as the form holds it (`staff_id`).
@@ -80,11 +104,11 @@ export async function saveStaffAction(_previous: DiaryState, form: FormData): Pr
   const context = await openAction(form, staffPath);
   if (context.status !== "ok") return context;
   const staffId = parseBusinessId(form.get("staff_id"));
-  const kept = {
-    is_active: text(form, "is_active") !== "false",
-    employee_id: parseBusinessId(form.get("employee_id")),
-  };
-  return save(context, staffId, staffRequest(draftFromForm(form), staffId === null ? null : kept));
+  if (staffId === null) return save(context, null, staffRequest(draftFromForm(form), null));
+  // The form does not show the state or the link to the Brain's employee: both stay as they are.
+  const stored = await storedPerson(context, staffId);
+  if (stored.status !== "ok") return stored;
+  return save(context, staffId, staffRequest(draftFromForm(form), stored.person));
 }
 
 // Inactive, or active again: the person as stored now, with only that changed.
@@ -94,15 +118,9 @@ export async function setStaffActiveAction(
 ): Promise<DiaryState> {
   const context = await openAction(form, staffPath);
   if (context.status !== "ok") return context;
-  const staffId = parseBusinessId(form.get("staff_id"));
-  const read = await readDiaryStaff(context.accessToken, context.businessId);
-  if (read.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
-  if (read.status !== "ok") return { status: "unavailable" };
-  const person = read.staff.find((one) => one.id === staffId);
-  if (person === undefined) {
-    refresh();
-    return { status: "gone" };
-  }
+  const stored = await storedPerson(context, parseBusinessId(form.get("staff_id")));
+  if (stored.status !== "ok") return stored;
+  const { person } = stored;
   return save(context, person.id, {
     name: person.name,
     is_active: text(form, "is_active") !== "false",
@@ -151,7 +169,11 @@ export async function reviewTimeOffAction(
   const booked = read.entries.filter(
     (one) => one.status === "booked" && (staffId === null || one.staff_id === staffId),
   );
-  return { status: "review", appointments: booked.map(listed) };
+  return {
+    status: "review",
+    appointments: booked.map(listed),
+    asked: { staffId, startsAt: asked.from.toISOString(), endsAt: asked.to.toISOString() },
+  };
 }
 
 export async function addTimeOffAction(_previous: DiaryState, form: FormData): Promise<DiaryState> {
@@ -164,7 +186,11 @@ export async function addTimeOffAction(_previous: DiaryState, form: FormData): P
     starts_at: asked.from.toISOString(),
     ends_at: asked.to.toISOString(),
   });
-  if (result.status !== "ok") return failed(context, result);
+  if (result.status !== "ok") {
+    // It has ended: the page was left past midnight. Drawn again, its date fields start at the right day.
+    if (result.status === "invalid" && result.fields.includes("ends_at")) refresh();
+    return failed(context, result);
+  }
   refresh();
   return { status: "added", affected: result.added.affected.map(listed) };
 }
