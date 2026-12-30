@@ -108,8 +108,11 @@ def context(**more: Any) -> ToolContext:
             "turn": 2,
             "customer_texts": ("050-1234567", "כן"),
             "permissions": frozenset(),
-            "proposed": Proposed(1, proposal()),
-            "last_reply_turn": 1,
+            "proposed": Proposed(1, proposal(), seq=2),
+            # Her last reply carries the card of the proposal at seq 2, and the
+            # channel says the customer had it when they wrote (T344 review M2).
+            "shown_card": 2,
+            "reply_seen": True,
             **more,
         }
     )
@@ -130,14 +133,24 @@ def test_a_yes_to_the_card_she_just_showed_is_agreed() -> None:
     ("changed", "code"),
     [
         ({"proposed": None}, "nothing_proposed"),
-        # (a) the newest proposal is not the one her last reply shows.
-        ({"last_reply_turn": 2, "turn": 3}, "card_not_shown"),
-        ({"last_reply_turn": None}, "card_not_shown"),
-        ({"proposed": Proposed(2, proposal())}, "card_not_shown"),
+        # (a) her last reply does not carry the card of the newest proposal, or the
+        # customer had not been sent it when they wrote.
+        ({"shown_card": None}, "card_not_shown"),
+        ({"shown_card": 1}, "card_not_shown"),
+        ({"proposed": Proposed(2, proposal(), seq=5)}, "card_not_shown"),
+        ({"reply_seen": False}, "card_not_shown"),
         # (b) she was written to again and did not answer.
         ({"unanswered_texts": ("לא, ביום רביעי",)}, "card_not_answered"),
         # (c) a tap in the message answered an older reply.
         ({"stale_tap": True}, "card_stale_tap"),
+        # The card's own "no", alone or beside a "yes" (a burst of taps), in either
+        # language (review M1).
+        ({"customer_texts": ("לא",)}, "card_declined"),
+        ({"customer_texts": ("כן\nלא",)}, "card_declined"),
+        ({"customer_texts": (" No \nYes",)}, "card_declined"),
+        ({"customer_texts": ("no",)}, "card_declined"),
+        # Something beside the words was not read (review m4).
+        ({"unread": True}, "message_unread"),
         # (d) a number that is not on the card.
         ({"customer_texts": ("כן אבל עדיף ב-10:30",)}, "card_numbers"),
         ({"customer_texts": ()}, "card_numbers"),
@@ -214,7 +227,7 @@ def test_an_afternoon_time_is_the_one_written_on_the_card() -> None:
     assert numbers_off_card("כן ב-4", four)  # not on the card: she is asked again
 
 
-def test_the_services_numbers_are_the_cards_and_no_name_or_earlier_booking_is() -> None:
+def test_only_the_time_date_and_phone_are_the_cards_numbers() -> None:
     made = proposal(
         service="לק ג'ל 2",
         name="דנה 12",
@@ -226,6 +239,8 @@ def test_the_services_numbers_are_the_cards_and_no_name_or_earlier_booking_is() 
             },
         ),
     )
-    assert not numbers_off_card("כן ל-2", made)
+    # Review m1: a digit of the service's name makes "אבל ב-2" no yes, at the cost of
+    # one more card for "כן ללק ג'ל 2".
+    assert numbers_off_card("אבל ב-2", made)
     assert numbers_off_card("כן ב-12", made)
     assert numbers_off_card("כן אבל ב-14:00", made)

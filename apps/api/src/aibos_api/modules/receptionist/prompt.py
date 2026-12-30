@@ -732,6 +732,29 @@ def _assistant_json(turn: TurnView) -> str:
     )
 
 
+def history_messages(history: Sequence[TurnView]) -> list[Message]:
+    """The turns before this one, each written from its own stored data only (both
+    receptionists send the same)."""
+    messages: list[Message] = []
+    for turn in history:
+        record = "\n".join(
+            block
+            for block in (
+                checks_block(turn.reads),
+                failed_block(turn.failed),
+                actions_block(turn.actions),
+            )
+            if block
+        )
+        said = customer_block(turn.customer_text)
+        messages.append(
+            Message(role="user", content=f"{said}\n{record}" if record else said)
+        )
+        if turn.state == "replied" and turn.reply is not None:
+            messages.append(Message(role="assistant", content=_assistant_json(turn)))
+    return messages
+
+
 def tool_specs(
     document: SnapshotDocument, calendar: CalendarPort | None
 ) -> tuple[ToolSpec, ...]:
@@ -777,23 +800,7 @@ def build_prompt(
         SystemBlock(text=render_wishes(document)),
         SystemBlock(text=render_data(document), cache=True),
     )
-    messages: list[Message] = []
-    for turn in history:
-        record = "\n".join(
-            block
-            for block in (
-                checks_block(turn.reads),
-                failed_block(turn.failed),
-                actions_block(turn.actions),
-            )
-            if block
-        )
-        said = customer_block(turn.customer_text)
-        messages.append(
-            Message(role="user", content=f"{said}\n{record}" if record else said)
-        )
-        if turn.state == "replied" and turn.reply is not None:
-            messages.append(Message(role="assistant", content=_assistant_json(turn)))
+    messages = history_messages(history)
     configuration = document.configuration
     must_know_hours = (
         configuration is not None

@@ -41,10 +41,12 @@ from aibos_api.modules.receptionist.models import (
 )
 from aibos_api.modules.receptionist.prompt import PROMPT_VERSION
 from aibos_api.modules.receptionist.simple import SimpleSettings, simple_settings
+from aibos_api.modules.receptionist.simple_prompt import SIMPLE_PROMPT_VERSION
 from aibos_api.modules.receptionist.turn import finish_turn, run_turn
 
 __all__ = [
     "PROMPT_VERSION",
+    "SIMPLE_PROMPT_VERSION",
     "BegunTurn",
     "Contact",
     "ContactChat",

@@ -218,11 +218,15 @@ async def send_chat_message(
     llm: LLMDep,
 ) -> StreamingResponse:
     """One customer message, answered as an event stream (see `events.py`)."""
+    simple = simple_settings(request.app.state.settings)
     inbound = Inbound(
         conversation_id=conversation_id,
         channel="playground",
         message_key=body.message_key,
         text=body.text,
+        # T344 (v2): a turn that runs refuses a new message, so the customer had
+        # the last reply when they wrote this one.
+        reply_seen=simple is not None,
     )
     runner: TurnRunner = request.app.state.turn_runner
     begun, slot = await _claim(scope, runner, business_id, inbound)
@@ -243,7 +247,7 @@ async def send_chat_message(
                 clock=request.app.state.clock,
                 calendars=request.app.state.calendars,
                 cap=playground_cap(settings),
-                simple=simple_settings(settings),
+                simple=simple,
             ),
             slot,
         )

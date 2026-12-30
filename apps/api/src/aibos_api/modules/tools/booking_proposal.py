@@ -10,25 +10,32 @@ books the chat's newest proposal through `create_booking`'s own path (`booking.p
 key, claim, live check, limits, shield, audit, usage, and the stored tool name
 `create_booking`), and only if code reads an agreement to that card.
 
-THE AGREEMENT (`require_card_yes`). All four, or nothing is booked:
-  (a) `card_not_shown`     her last reply shows the card of the newest proposal (it is
-                           the reply of the turn that made it);
+THE AGREEMENT (`require_card_yes`). All of these, or nothing is booked:
+  (a) `card_not_shown`     her last reply carries the card of the newest proposal (the
+                           marker the reply's writer stored), and the customer had been
+                           sent that reply when they wrote (the channel's word, or a
+                           tap on it);
   (b) `card_not_answered`  the current message is the customer's first since it;
   (c) `card_stale_tap`     a tap in it is a tap on that reply;
+      `card_declined`      no line of it is the card's "no";
+      `message_unread`     nothing came with it that was not read;
   (d) `card_numbers`       it holds no number that is not on the card.
-It does not read the words: whether a typed message is a yes is the model's decision.
+Beyond the card's own "no" it does not read the words: whether a typed message is a
+yes is the model's decision.
 
 WHAT (d) CANNOT SEE. Only digits are read. A time or a day in WORDS ("בעשר וחצי",
-"ביום רביעי", "half past ten") passes, and so do "10 וחצי" against a card of 10:00, a
-number drawn as an emoji, and a date written like the card's but meant as a time. What
-then stands: only the card's own values can be booked, and code says what was booked.
-The numbers accepted are those of the appointment being approved (its time, its date,
-its phone, digits in the service's name), not of an earlier booking the card also names
-and not of the customer's name: "כן, אבל ב-14:00" is not a yes to 10:00.
+"ביום רביעי", "half past ten") passes, and so do "10 וחצי" or "10 PM" against a card
+of 10:00, a number drawn as an emoji, and a date written like the card's but meant as a
+time. What then stands: only the card's own values can be booked, and code says what
+was booked. The numbers accepted are those of the appointment being approved (its time,
+its date, its phone), not of an earlier booking the card also names, not of the
+customer's name and not of the service's ("אבל ב-2" beside "לק ג'ל 2"): "כן, אבל
+ב-14:00" is not a yes to 10:00.
 """
 
 import re
 import unicodedata
+from dataclasses import replace
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -75,6 +82,7 @@ from aibos_api.modules.tools.service import refuse, schema_for_model, succeeded_
 from aibos_api.modules.tools.validation import normalize_phone
 
 __all__ = [
+    "CARD_ANSWERS",
     "CONFIRM_BOOKING",
     "PROPOSE_BOOKING",
     "SIMPLE_CALENDAR_TOOLS",
@@ -117,10 +125,26 @@ CONFIRM_BOOKING = CalendarTool(
     writes=True,
 )
 
+# v2's own words for the look at the calendar: v1's point at a rule of its prompt.
+_LOOK = replace(
+    CHECK_AVAILABILITY,
+    description=(
+        "Find the free times for one service. Pass the service's id and the first "
+        "day, and the last day if the customer is flexible (at most 14 days). It "
+        "returns the free starts, earliest first: offer only those, a few as choices. "
+        "If `more` is true, later days were left out. It knows only the opening hours "
+        "and the calendar, not the team (see `not_checked`) nor a closing written "
+        "only in a note or a FAQ."
+    ),
+)
+
 # The calendar tools of a v2 chat. `create_booking` is not one of them.
-SIMPLE_CALENDAR_TOOLS = {
-    t.name: t for t in (CHECK_AVAILABILITY, CONFIRM_BOOKING, PROPOSE_BOOKING)
-}
+SIMPLE_CALENDAR_TOOLS = {t.name: t for t in (_LOOK, CONFIRM_BOOKING, PROPOSE_BOOKING)}
+
+# The answers under the card, per language: the "yes" and the "no". The one place:
+# the card is written with them and the agreement reads them.
+CARD_ANSWERS = {"he": ("כן", "לא"), "en": ("Yes", "No")}
+_DECLINED = frozenset(no.casefold() for _, no in CARD_ANSWERS.values())
 
 
 def describe_simple_booking_tools() -> list[ToolDescription]:
@@ -163,8 +187,8 @@ def _plain_digits(text: str) -> str | None:
 
 
 def _card_numbers(proposal: Proposal) -> frozenset[str]:
-    """Every way code accepts the card's own time and date to be written, and the
-    numbers in the service's name. The times are the salon's own wall clock."""
+    """Every way code accepts the card's own time and date to be written. The times
+    are the salon's own wall clock."""
     start = proposal.start
     hours = {str(start.hour), f"{start.hour:02d}"}
     found = {f"{h}{sep}{start.minute:02d}" for h in hours for sep in ":."}
@@ -177,7 +201,6 @@ def _card_numbers(proposal: Proposal) -> frozenset[str]:
                 found.add(f"{day}{sep}{month}")
                 found |= {f"{day}{sep}{month}{sep}{year}" for year in years}
     found.add(start.date().isoformat())
-    found |= set(_NUMBER.findall(_plain_digits(proposal.service) or ""))
     return frozenset(found)
 
 
@@ -202,19 +225,24 @@ def numbers_off_card(message: str, proposal: Proposal) -> bool:
 
 
 def require_card_yes(context: ToolContext) -> None:
-    """The four conditions of the module docstring. Raises `ToolRefusal`."""
+    """The conditions of the module docstring. Raises `ToolRefusal`."""
     proposed = context.proposed
     if proposed is None:
         raise ToolRefusal("nothing_proposed")
-    if context.last_reply_turn != proposed.turn:
+    if context.shown_card != proposed.seq or not context.reply_seen:
         raise ToolRefusal("card_not_shown")
     if context.unanswered_texts:
         raise ToolRefusal("card_not_answered")
     if context.stale_tap:
         raise ToolRefusal("card_stale_tap")
-    if not context.customer_texts or numbers_off_card(
-        context.customer_texts[-1], proposed.proposal
-    ):
+    said = context.customer_texts[-1] if context.customer_texts else None
+    if said is None:
+        raise ToolRefusal("card_numbers")
+    if any(line.strip().casefold() in _DECLINED for line in said.splitlines()):
+        raise ToolRefusal("card_declined")
+    if context.unread:
+        raise ToolRefusal("message_unread")
+    if numbers_off_card(said, proposed.proposal):
         raise ToolRefusal("card_numbers")
 
 
@@ -370,10 +398,18 @@ async def _propose(
         proposal=proposal.model_dump(mode="json"),
     )
     if leave is not None:
-        async with scope() as session:
-            if enter is not None:
-                await enter(session)
-            await leave(session, outcome)
+        try:
+            async with scope() as session:
+                if enter is not None:
+                    await enter(session)
+                # `leave` asks once more, under the lock that writes, whether this
+                # turn already has one (two calls run side by side).
+                await leave(session, outcome)
+        except ToolRefusal as refusal:
+            async with scope() as session:
+                if enter is not None:
+                    await enter(session)
+                return await refuse(session, context, tool, refusal.code)
     return outcome
 
 

@@ -263,10 +263,11 @@ class Proposal(_Strict):
 
 @dataclass(frozen=True)
 class Proposed:
-    """The chat's newest proposal and the turn that made it."""
+    """The chat's newest proposal, the turn that made it and its event's `seq`."""
 
     turn: int
     proposal: Proposal
+    seq: int
 
 
 class CaptureLeadInput(_Strict):
@@ -410,11 +411,14 @@ class ToolContext:
     # with no contact.
     earlier_bookings: tuple[EarlierBooking, ...] = ()
     replies: tuple[str, ...] = ()
-    # T344, v2 only (`booking_proposal`): the chat's newest proposal, and the turn of
-    # her last reply before this one. A reply shows the card of the proposal its own
-    # turn made: the code that writes replies must hold that.
+    # T344, v2 only (`booking_proposal.require_card_yes`): the chat's newest proposal;
+    # the proposal whose card her last reply carries (its event's `seq`); whether the
+    # customer had been sent that reply when they wrote; and whether something beside
+    # their words (a voice note, a picture) was not read. Each default refuses.
     proposed: Proposed | None = None
-    last_reply_turn: int | None = None
+    shown_card: int | None = None
+    reply_seen: bool = False
+    unread: bool = False
 
 
 @dataclass(frozen=True)

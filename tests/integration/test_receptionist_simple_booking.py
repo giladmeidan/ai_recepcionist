@@ -3,12 +3,14 @@ calendar, with no model at all (T344 step 2, criteria 4 and 5).
 
 THROWAWAY ONLY: a fresh database `t344p_*`. A chat's turns are claimed (`begin_turn`),
 the tools are run as the loop runs them (`run_tool_call`), and each turn is ended by
-hand: a reply (which shows the card of a proposal the turn made) or a failure. So what
+hand: a reply (which carries the card marker of a proposal the turn made, as the turn's
+writer stores it, and counts as sent) or a failure. So what
 is proven is what the tools do, whatever a model asks: the proposal is kept with the
 chat, `confirm_booking` books only the stored one and only on an agreement code can
 read, and every refusal writes no booking and makes no event in the calendar.
 """
 
+import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
@@ -139,6 +141,7 @@ class World:
         *,
         tapped: tuple[int, ...] = (),
         contact: Contact | None = None,
+        seen: bool = True,
     ) -> BegunTurn:
         async with self.scope() as session:
             return await begin_turn(
@@ -151,6 +154,7 @@ class World:
                     text=text,
                     tapped_turns=tapped,
                     contact=contact,
+                    reply_seen=seen,
                 ),
             )
 
@@ -200,7 +204,13 @@ class World:
         return await self.call(turn, "confirm_booking", **more)
 
     async def reply(self, turn: BegunTurn) -> None:
-        await append_ending(self.scope, turn, "reply", REPLY)
+        async with self.scope() as session:
+            events = await read_events(session, self.business, turn.conversation_id)
+        made = [
+            e.seq for e in events if e.turn == turn.turn and "proposal" in e.payload
+        ]
+        card = {"card": made[-1]} if made else {}
+        await append_ending(self.scope, turn, "reply", {**REPLY, **card})
 
     async def fail(self, turn: BegunTurn) -> None:
         await append_ending(self.scope, turn, "turn_failed", {"code": "model_error"})
@@ -489,6 +499,19 @@ async def test_confirm_takes_no_input_from_the_model(world: World) -> None:
 
 
 # --- criterion 5 ----------------------------------------------------------------------
+
+
+async def test_two_proposals_run_side_by_side_leave_one(world: World) -> None:
+    """Security review m3: both pass the first check before either is stored."""
+    conversation = await world.start()
+    turn = await world.claim(conversation, ASK)
+
+    made = await asyncio.gather(
+        world.propose(turn, at(TUESDAY, 10)), world.propose(turn, at(TUESDAY, 11))
+    )
+
+    assert sorted(o.error_code or "ok" for o in made) == ["already_proposed", "ok"]
+    assert len(await world.proposals(conversation)) == 1
 
 
 async def test_the_second_proposal_of_a_turn_is_refused_and_the_shown_one_is_booked(

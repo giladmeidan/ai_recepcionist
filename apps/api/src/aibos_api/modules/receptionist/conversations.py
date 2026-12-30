@@ -413,6 +413,10 @@ def _claim_payload(inbound: Inbound) -> dict[str, Any]:
         payload["tapped_turns"] = list(inbound.tapped_turns)
     if inbound.greeting:
         payload["greeting"] = inbound.greeting
+    if inbound.reply_seen:
+        payload["reply_seen"] = True
+    if inbound.unread:
+        payload["unread"] = True
     return payload
 
 

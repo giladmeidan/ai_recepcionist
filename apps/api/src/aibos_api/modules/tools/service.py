@@ -218,6 +218,15 @@ HINTS: Mapping[str, str] = {
         "check_availability and propose_booking with it; otherwise call "
         "propose_booking so that the summary is shown again."
     ),
+    "card_declined": (
+        "Nothing was booked: the customer answered no to the summary. Ask what they "
+        "would like to change."
+    ),
+    "message_unread": (
+        "Nothing was booked: the customer also sent something that is not text, which "
+        "was not read. Say so and call propose_booking again, so that they can answer "
+        "the summary."
+    ),
     "booking_not_on_card": (
         "Nothing was booked: this customer has a booking from an earlier chat that "
         "the summary did not show. Call propose_booking again so that the summary "

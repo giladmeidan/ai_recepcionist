@@ -75,18 +75,21 @@ context carries them with the text of every earlier reply of hers: the tool refu
 THE SECOND RECEPTIONIST'S BOOKING (T344, ADR-045). `run_tool_call(..., simple=True)`
 runs v2's calendar tools (`tools.SIMPLE_CALENDAR_TOOLS`: `propose_booking` and
 `confirm_booking`, never `create_booking`); without it they are unknown tools. An
-accepted proposal is kept with the chat like a look at the calendar, and the tool's
-context carries the newest one and the turn of her last reply: the reply of a turn that
-proposed shows that proposal's card, which whoever writes replies must hold.
+accepted proposal is kept with the chat like a look at the calendar, and a v2 call's
+context carries the newest one, the proposal whose card her last reply names (`card` in
+the stored reply, written by `simple.py`) and what the channel said of the customer
+having it (`_card_context`).
 """
 
 import json
 import logging
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
+from functools import partial
 from typing import Any, get_args
 
+from pydantic import ValidationError
 from pydantic_core import from_json
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -117,6 +120,7 @@ from aibos_api.modules.receptionist.conversations import (
     SessionScope,
     is_open,
     lock_conversation,
+    message_of,
     read_events,
     write_event,
 )
@@ -148,6 +152,7 @@ from aibos_api.modules.tools import (
     Proposed,
     ToolContext,
     ToolOutcome,
+    ToolRefusal,
     Upcoming,
     execute,
     execute_calendar_tool,
@@ -566,19 +571,55 @@ def reply_texts(rows: Sequence[EventRow], turn: int) -> tuple[str, ...]:
 
 
 def newest_proposal(rows: Sequence[EventRow]) -> Proposed | None:
-    """The chat's newest stored proposal and the turn that made it (T344)."""
+    """The chat's newest stored proposal and the turn that made it (T344). One that
+    cannot be read (written by other code) is none, never an older one."""
     for row in reversed(rows):
         if row.kind == "action" and PROPOSAL in row.payload:
-            proposal = Proposal.model_validate(row.payload[PROPOSAL])
-            return Proposed(row.turn, proposal)
+            try:
+                proposal = Proposal.model_validate(row.payload[PROPOSAL])
+            except ValidationError:
+                return None
+            return Proposed(row.turn, proposal, row.seq)
     return None
 
 
-def last_reply_turn(rows: Sequence[EventRow], turn: int) -> int | None:
-    """The turn of her last reply before turn `turn`, None when she has not replied."""
-    return max(
-        (r.turn for r in rows if r.kind == "reply" and r.turn < turn), default=None
+def last_reply(rows: Sequence[EventRow], turn: int) -> EventRow | None:
+    """Her last reply before turn `turn`, None when she has not replied."""
+    return next(
+        (r for r in reversed(rows) if r.kind == "reply" and r.turn < turn), None
     )
+
+
+def _without_retaken(rows: Sequence[EventRow], turn: int) -> list[EventRow]:
+    """The rows without the turns that ended `interrupted` and whose messages turn
+    `turn` took again: the same words, not a message still unanswered."""
+    now = message_of(list(rows), turn)
+    taken = set() if now is None else set(now.payload.get("sources", ()))
+    again = {
+        r.turn
+        for r in rows
+        if r.kind == "turn_failed"
+        and r.payload.get("code") == "interrupted"
+        and (sent := (message_of(list(rows), r.turn) or r).payload.get("sources"))
+        and set(sent) <= taken
+    }
+    return [r for r in rows if r.turn not in again]
+
+
+def _card_context(rows: Sequence[EventRow], turn: int) -> dict[str, Any]:
+    """What v2's booking reads of the chat (`tools.booking_proposal`)."""
+    replied = last_reply(rows, turn)
+    message = message_of(list(rows), turn)
+    said = {} if message is None else message.payload
+    taps = said.get("tapped_turns", ())
+    # A tap on the last reply proves by itself that the customer had it.
+    tapped = replied is not None and bool(taps) and set(taps) == {replied.turn}
+    return {
+        "proposed": newest_proposal(rows),
+        "shown_card": None if replied is None else replied.payload.get("card"),
+        "reply_seen": bool(said.get("reply_seen")) or tapped,
+        "unread": bool(said.get("unread")),
+    }
 
 
 def _context(
@@ -587,8 +628,11 @@ def _context(
     permissions: frozenset[str],
     world: Surroundings | None,
     earlier: tuple[EarlierBooking, ...] = (),
+    *,
+    simple: bool = False,
 ) -> ToolContext:
-    return ToolContext(
+    """`simple` is a v2 turn's: it reads the chat's proposals and card; v1 never."""
+    context = ToolContext(
         business_id=turn.business_id,
         conversation_id=turn.conversation_id,
         turn=turn.turn,
@@ -609,8 +653,13 @@ def _context(
         channel=turn.channel,
         earlier_bookings=earlier,
         replies=reply_texts(rows, turn.turn) if earlier else (),
-        proposed=newest_proposal(rows),
-        last_reply_turn=last_reply_turn(rows, turn.turn),
+    )
+    if not simple:
+        return context
+    return replace(
+        context,
+        unanswered_texts=unanswered_texts(_without_retaken(rows, turn.turn), turn.turn),
+        **_card_context(rows, turn.turn),
     )
 
 
@@ -691,7 +740,7 @@ async def _run_calendar_call(
         if checked is None:
             raise TurnClosed
         earlier = checked
-    context = _context(turn, first, permissions, world, earlier.bookings)
+    context = _context(turn, first, permissions, world, earlier.bookings, simple=simple)
     held: list[Sequence[EventRow]] = [first]
 
     async def enter(session: AsyncSession) -> None:
@@ -707,6 +756,10 @@ async def _run_calendar_call(
         # shows it to the model, and no claim and no page rests on it.
         # A booking that did not go through is kept the same way (T330), in the
         # transaction of its refusal (`prompt.failed_block`).
+        if outcome.proposal is not None and any(
+            r.turn == turn.turn and PROPOSAL in r.payload for r in held[0]
+        ):
+            raise ToolRefusal("already_proposed")
         payload = outcome.action if outcome.action is not None else _record(outcome)
         if payload is not None:
             await write_event(
@@ -744,7 +797,7 @@ async def run_tool_call(
         rows = await read_events(session, turn.business_id, turn.conversation_id)
         if not is_open(rows, turn.turn):
             raise TurnClosed
-        context = _context(turn, rows, permissions, world)
+        context = _context(turn, rows, permissions, world, simple=simple)
         outcome = await execute(session, context, call.name, call.input)
         if outcome.action is not None:
             await write_event(
@@ -783,6 +836,8 @@ async def _run_tools(
     sink: TurnSink | None = None,
     world: Surroundings | None = None,
     tried: set[str] | None = None,
+    *,
+    simple: bool = False,
 ) -> Message:
     results: list[ToolResultBlock] = []
     tried = set() if tried is None else tried
@@ -795,8 +850,10 @@ async def _run_tools(
             )
             continue
         tried.add(call.name)
+        # v1's call stays exactly what it was.
+        run = partial(run_tool_call, simple=True) if simple else run_tool_call
         try:
-            outcome = await run_tool_call(scope, turn, call, permissions, world)
+            outcome = await run(scope, turn, call, permissions, world)
         except TurnClosed:
             raise
         except Exception as error:  # noqa: BLE001 - the model gets a fixed failure
@@ -812,7 +869,7 @@ async def _run_tools(
                     }
                 },
             )
-            booking = call.name == "create_booking"
+            booking = call.name == ("confirm_booking" if simple else "create_booking")
             if booking:
                 tried.add(UNCONFIRMED)
             results.append(
