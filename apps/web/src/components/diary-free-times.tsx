@@ -12,7 +12,8 @@ import { useActionForm } from "./diary-staff-status";
 // The free times of one treatment on one day, read when the choice is made and again when `version` goes up (a time
 // was taken meanwhile). Only these can be booked here.
 
-export type FreeQuery = { serviceId: string; day: string; staffId: string };
+// `length` is the appointment's own length in minutes for a move, null for a new one (the treatment's).
+export type FreeQuery = { serviceId: string; day: string; staffId: string; length: number | null };
 
 export type FreeTimesState =
   | { status: "idle" }
@@ -31,7 +32,8 @@ export function useFreeTimes(
   version: number,
 ): FreeTimesState {
   const actionForm = useActionForm(businessId);
-  const key = query && `${query.serviceId}|${query.day}|${query.staffId}|${version}`;
+  const key =
+    query && `${query.serviceId}|${query.day}|${query.staffId}|${query.length}|${version}`;
   const [answer, setAnswer] = useState<{ key: string; state: AppointmentState } | null>(null);
 
   useEffect(() => {
@@ -47,6 +49,7 @@ export function useFreeTimes(
             service_id: query.serviceId,
             day: query.day,
             staff_id: query.staffId,
+            length_minutes: query.length === null ? "" : String(query.length),
             from: startOfDay(query.day, timeZone).toISOString(),
             to: startOfDay(addDays(query.day, 1), timeZone).toISOString(),
           }),

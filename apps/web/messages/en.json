@@ -2945,7 +2945,8 @@
       "gone": "This no longer exists. Someone else may have changed it.",
       "unavailable": "There was no answer, so it may or may not have been saved. Check before trying again.",
       "mode_refused": "Our diary cannot be switched on here.",
-      "error": "Something went wrong. Try again."
+      "error": "Something went wrong. Try again.",
+      "unblocked": "The block was removed."
     },
     "mode": {
       "title": "Which diary is used",
@@ -3080,7 +3081,9 @@
       "reviewSome": "{count, plural, one {One appointment is already booked in this time:} other {# appointments are already booked in this time:}}",
       "added": "The time was blocked.",
       "addedNone": "There are no appointments in this time.",
-      "addedSome": "{count, plural, one {One appointment in this time stays in the diary.} other {# appointments in this time stay in the diary.}} No message was sent, so tell the customers yourself."
+      "addedSome": "{count, plural, one {One appointment in this time stays in the diary.} other {# appointments in this time stay in the diary.}} No message was sent, so tell the customers yourself.",
+      "removeTitle": "Remove this block?",
+      "removeLabel": "Remove the block {dates}"
     },
     "done": {
       "added": "Booked for {customer}: {when}, with {person}.",
@@ -3099,7 +3102,9 @@
       "was_cancelled": "This appointment was already cancelled.",
       "was_no_show": "This appointment is already marked as a no-show.",
       "not_started": "A no-show can be marked only after the appointment's time.",
-      "key_used": "This appointment was saved before and has changed since. Check the diary."
+      "key_used": "This appointment was saved before and has changed since. Check the diary.",
+      "maybe_saved": "This may be the appointment you just sent, when there was no answer. Close and check the diary before choosing another time.",
+      "mark_kept": "Another appointment is booked in this time now, so the no-show mark stays."
     }
   }
 }

@@ -98,6 +98,20 @@ describe("the free times of a day", () => {
     );
   });
 
+  it("offers a longer appointment only the times it fits whole", async () => {
+    const starts = ["09:00", "09:30", "10:30"].map((clock) => `2027-01-06T${clock}:00+02:00`);
+    api.readFreeTimes.mockResolvedValue({
+      status: "ok",
+      minutes: 30,
+      free: [{ staff_id: NOA, starts }],
+    });
+    const move = form({ ...ASKED, staff_id: NOA, length_minutes: "60" });
+    expect(await freeTimesAction(START, move)).toEqual({
+      status: "times",
+      times: [{ startsAt: starts[0], staffId: NOA }],
+    });
+  });
+
   it("counts nothing for one person, and says a failed read", async () => {
     api.readFreeTimes.mockResolvedValue({ status: "ok", free: [free[0]] });
     expect(await freeTimesAction(START, form({ ...ASKED, staff_id: NOA }))).toMatchObject({
@@ -145,6 +159,16 @@ describe("the changes", () => {
       });
       expect(api.markNoShow).toHaveBeenLastCalledWith("tok", ID, KEY, noShow);
     }
+  });
+
+  // The time was booked again while the mark held it: there is no other time to choose here.
+  it("says that a no-show mark stays when its time was booked again", async () => {
+    api.markNoShow.mockResolvedValue({ status: "time_taken" });
+    const one = { appointment_id: KEY };
+    expect(await noShowAction(START, form({ ...one, no_show: "false" }))).toEqual({
+      status: "mark_kept",
+    });
+    expect(next.refresh).toHaveBeenCalled();
   });
 
   // A lost answer is not read again here: the form stays as it is, and closing it reads the day.

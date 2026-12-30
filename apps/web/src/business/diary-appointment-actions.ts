@@ -13,7 +13,7 @@ import {
 } from "../api/diary";
 import { redirectToSignIn } from "../auth/session";
 import { openAction, type ActionContext } from "./action-context";
-import { freeChoices, isDay, type FreeChoice } from "./diary-day";
+import { freeChoices, isDay, startsThatFit, type FreeChoice } from "./diary-day";
 import { parseBusinessId } from "./id";
 import { diaryPath } from "./sections";
 
@@ -33,6 +33,10 @@ export type AppointmentProblem =
   | "was_no_show"
   | "not_started"
   | "key_used"
+  // A no-show mark that cannot be taken back: the time was booked again meanwhile.
+  | "mark_kept"
+  // The form's own words, after a lost answer: the time may be taken by what it just sent.
+  | "maybe_saved"
   | "error";
 
 export type AppointmentState =
@@ -110,8 +114,15 @@ export async function freeTimesAction(
     if (day.status !== "ok") return { status: "unavailable" };
     booked = day.entries;
   }
-  const order = read.free.map((one) => one.staff_id);
-  return { status: "times", times: freeChoices(read.free, booked, order) };
+  // A move says the appointment's own length, which the treatment's may be shorter than by now.
+  const length = Number(text(form, "length_minutes"));
+  const span = read.minutes;
+  const free =
+    length > 0 && span !== null
+      ? read.free.map((one) => ({ ...one, starts: startsThatFit(one.starts, span, length) }))
+      : read.free;
+  const order = free.map((one) => one.staff_id);
+  return { status: "times", times: freeChoices(free, booked, order) };
 }
 
 export async function addAppointmentAction(
@@ -180,13 +191,13 @@ export async function noShowAction(
   if (context.status !== "ok") return context;
   const appointmentId = parseBusinessId(form.get("appointment_id"));
   if (appointmentId === null) return { status: "error" };
-  const result = await markNoShow(
-    context.accessToken,
-    context.businessId,
-    appointmentId,
-    text(form, "no_show") !== "false",
-  );
-  if (result.status !== "ok") return failed(context, result);
+  const noShow = text(form, "no_show") !== "false";
+  const result = await markNoShow(context.accessToken, context.businessId, appointmentId, noShow);
+  if (result.status !== "ok") {
+    const state = await failed(context, result);
+    // "Choose another time" is no answer here: there is nothing to choose.
+    return !noShow && state.status === "time_taken" ? { status: "mark_kept" } : state;
+  }
   refresh();
   return { status: "marked", appointment: result.appointment };
 }

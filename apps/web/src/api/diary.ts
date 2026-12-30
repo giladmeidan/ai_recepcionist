@@ -199,7 +199,7 @@ export async function readFreeTimes(
   businessId: string,
   { serviceId, day, staffId }: { serviceId: string; day: string; staffId: string | null },
   options: Options = {},
-): Promise<{ status: "ok"; free: StaffFreeTimes[] } | ReadFailure> {
+): Promise<{ status: "ok"; minutes: number | null; free: StaffFreeTimes[] } | ReadFailure> {
   const ids = [businessId, serviceId, ...(staffId === null ? [] : [staffId])];
   if (!ids.every((id) => UUID_PATTERN.test(id))) return { status: "error" };
   const query = new URLSearchParams({
@@ -210,8 +210,14 @@ export async function readFreeTimes(
     ...(staffId === null ? {} : { staff_id: staffId }),
   });
   const route = `${base(businessId)}/free-times?${query}`;
-  const result = await read(route, accessToken, options, listOf<StaffFreeTimes>("staff"));
-  return result.status === "ok" ? { status: "ok", free: result.value } : result;
+  // `minutes` is the treatment's length the starts are for; with none, there are no starts.
+  const result = await read(route, accessToken, options, (body) => {
+    const free = listOf<StaffFreeTimes>("staff")(body);
+    if (free === null || !isRecord(body)) return null;
+    const minutes = typeof body.duration_minutes === "number" ? body.duration_minutes : null;
+    return { minutes, free };
+  });
+  return result.status === "ok" ? { status: "ok", ...result.value } : result;
 }
 
 // What a change of an appointment can end as, besides its own success.

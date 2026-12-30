@@ -189,10 +189,11 @@ describe("appointments", () => {
   });
 
   it("asks for one day's free times at the desk, for one person or for all", async () => {
-    const fetcher = answering(200, { staff: [] });
+    const fetcher = answering(200, { staff: [], duration_minutes: 30 });
     const asked = { serviceId: OTHER, day: "2027-01-05" };
     expect(await readFreeTimes(TOKEN, ID, { ...asked, staffId: null }, options(fetcher))).toEqual({
       status: "ok",
+      minutes: 30,
       free: [],
     });
     await readFreeTimes(TOKEN, ID, { ...asked, staffId: OTHER }, options(fetcher));

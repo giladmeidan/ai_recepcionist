@@ -68,6 +68,8 @@ export function AppointmentDialog({
   const people = staff.filter((p) => p.is_active && p.service_ids.includes(one.service_id));
   const movable = services.some((s) => s.id === one.service_id && s.duration !== null);
 
+  // A move keeps it.
+  const length = Date.parse(one.ends_at) - Date.parse(one.starts_at);
   const stored = localDay(one.starts_at, timeZone);
   const [date, setDate] = useState(bookableDay(stored, today) ? stored : today);
   const [staffId, setStaffId] = useState(
@@ -79,7 +81,7 @@ export function AppointmentDialog({
     businessId,
     timeZone,
     step === "move" && movable && staffId !== "" && bookableDay(date, today)
-      ? { serviceId: one.service_id, day: date, staffId }
+      ? { serviceId: one.service_id, day: date, staffId, length: length / 60_000 }
       : null,
     version,
   );
@@ -130,7 +132,6 @@ export function AppointmentDialog({
   };
 
   const started = Date.parse(one.starts_at) <= openedAt;
-  const length = Date.parse(one.ends_at) - Date.parse(one.starts_at);
   const after = picked && {
     starts_at: picked.startsAt,
     ends_at: new Date(Date.parse(picked.startsAt) + length).toISOString(),
@@ -148,7 +149,8 @@ export function AppointmentDialog({
 
   const actions = {
     view: (
-      <>
+      // On a phone they stack, the last one here on top; from `sm` they are the dialog's own row.
+      <div className="flex w-full flex-col-reverse gap-2 sm:contents">
         <Button type="button" variant="ghost" disabled={pending} onClick={close}>
           {t("close")}
         </Button>
@@ -182,7 +184,7 @@ export function AppointmentDialog({
             {t("undoNoShow")}
           </Button>
         )}
-      </>
+      </div>
     ),
     cancel: (
       <>

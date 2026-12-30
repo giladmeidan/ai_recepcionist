@@ -84,7 +84,8 @@ export function AddAppointment({
   const firstTime = useRef<HTMLInputElement>(null);
 
   const people = staff.filter((one) => one.is_active && one.service_ids.includes(serviceId));
-  const query = serviceId !== "" && bookableDay(day, today) ? { serviceId, day, staffId } : null;
+  const query =
+    serviceId !== "" && bookableDay(day, today) ? { serviceId, day, staffId, length: null } : null;
   const free = useFreeTimes(businessId, timeZone, query, version);
   const chosen = picked && staff.find((one) => one.id === picked.staffId);
   const noLength = services.some((service) => service.duration === null);
@@ -98,7 +99,8 @@ export function AddAppointment({
 
   const [, save, saving] = useDiaryAction(addAppointmentAction, (next) => {
     if (next.status === "added") return onAdded(next.appointment);
-    setLast(next);
+    // After a lost answer a taken time may be taken by that very try: choosing another would book twice.
+    setLast(next.status === "time_taken" && unanswered.current ? { status: "maybe_saved" } : next);
     if (next.status === "unavailable") unanswered.current = true;
     // The time is gone, or what it was offered for is: the times are read again.
     if (["time_taken", "time_not_free", "gone"].includes(next.status)) {
