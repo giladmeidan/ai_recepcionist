@@ -6,11 +6,11 @@ track: fast
 tags: ui
 depends:
 touches: `apps/web`, `tests/e2e`
-status: review
+status: done
 lane: rehearsal-screens
 branch: task/T345-rehearsal-screens
 pr: 203
-done:
+done: 2026-12-30
 waits:
 spend:
 ---
@@ -100,6 +100,23 @@ it is true then. The live version in the history comes from its `is_live` row, s
 
 ## Review — one round
 
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | major | `apps/web/src/components/setup-screen.tsx:311-317` | When a reading ends on another step and the read after it fails (`result.status` not `ok`, or the call throws), the old count stays. `advance` sets it to unknown in the same case; here "אין הצעות שממתינות לאישור" stays right after a reading that probably found some. Criterion 4 asks for no number and no "אין הצעות". `readSetupAction` answers `error` when any of its three other reads fails, even if the count was read. | Review open, count 0, one source being read; it ends and `readSetupAction` answers `{status: "error"}` or rejects: the card still says "אין הצעות שממתינות לאישור." and the recap "0 פרטים לאישור". Seen with a temporary unit test (4 of 4 failed: error and throw, he and en; removed). The failing read has no test on this path. Fix: null there too, with that test. | fixed in 2bc3f6a |
+| 2 | minor | `tasks/BEFORE_PILOT.md:315-324` | The T313 entry still lists F2, F4 and two parts of U5 (the main button before a run, the rerun label) as open; this task closes them. #201 also edits that file and the two runbooks that still quote "הרצה חוזרת" (`simulation.md:35,63`, `demo-phase-3.md:154`), so do it at landing, after #201 or in it. | After the merge, read the entry: it asks for work already done. | left on purpose: #201 owns these files now; the coordinator is told |
+
+Verdict: changes needed (1 major, 1 minor).
+
 ---
 
 ## Outcome — written by the orchestrator
+
+- Pull request: #203, 2026-12-30. Works now: "פרסום" names only the live version after a publish or a restore; "בדיקה" and the sources line show
+  the number that waits with no reload, and never "none" when it is not known; "סימולציה" offers the run first while this draft has none,
+  and the button inside a scenario says it reruns all of them.
+- Not done: the sidebar's own badge on "מוח עסקי" still changes only on a navigation. No model call, nothing spent.
+- After #201 merges, whoever lands next takes T313's F2, F4 and the two parts of U5 (main button, rerun label) out of `tasks/BEFORE_PILOT.md`,
+  and the lines about them out of `docs/runbooks/demo-phase-3.md` (step 2; step 5's "הרצה חוזרת") and `docs/runbooks/simulation.md`.
+- Hebrew to read: T345-1. Docs changed: `docs/design/README.md`.
