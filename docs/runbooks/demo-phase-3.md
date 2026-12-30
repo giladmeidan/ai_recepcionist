@@ -99,12 +99,12 @@ press "שליחת קוד" and read the six digits in the local mail catcher at `
 3. Answer the agent's questions (one line each; for example the cancellation policy and the payment methods), then "ממשיכים" until the
    header says "בדיקה". Do not give the prices of men's haircut, root colouring or Japanese straightening: the two sources should disagree.
 4. "מוח עסקי", the first tab: three cards marked "סתירה" under "בחרו את הערך הנכון". Choose a value in each and press "אישור הערך שנבחר".
-   Use the side menu or "לבדיקת ההצעות" to get there, whatever "בדיקה" says about the number waiting.
+   Use the side menu or "לבדיקת ההצעות" to get there.
 5. Tick "בחירת כל מה שאפשר לאשר יחד" and press "אישור מה שנבחר" in the bar at the bottom.
 
 **See.** The sources read ("נקרא"), the agent asks only what the sources did not answer, the cards show where each value came from, and
-"מה המזכירה יודעת" lists the approved facts with their source. "בדיקה" can say "אין הצעות שממתינות לאישור" (or too few) while "מוח עסקי"
-holds about 19, until the page is reloaded; press "לבדיקת ההצעות" anyway. The agent may also ask for your website although it just read it. A critical fact the agent did not get (the city, the phone) stays missing and blocks
+"מה המזכירה יודעת" lists the approved facts with their source. "בדיקה" says how many suggestions
+wait (about 19). The agent may also ask for your website although it just read it. A critical fact the agent did not get (the city, the phone) stays missing and blocks
 "פרסום" in step 5: fill it in "מוח עסקי" or with the agent.
 
 **Proves.** An owner can go from an empty business to an approved Brain on invented data. **Not:** a real salon's site, a scanned list,
@@ -151,7 +151,7 @@ belongs to one draft and one prompt version: a run from before shows as stale, a
    "המזכירה עוד לא נבדקה על הטיוטה הזאת: לא הורצה סימולציה." Publishing is refused ("אי אפשר לפרסם עד שכל התנאים עוברים.").
 2. Open "סימולציה". Run it twice, **as text and as WhatsApp**, each at least 90% (the exit criterion): choose **"טקסט"**, press
    "הרצת כל התרחישים", wait for the counters ("עברו", "נכשלו", "סף לפרסום") to settle (about a minute for this salon's 17 scenarios) and write down how many passed;
-   then choose **"וואטסאפ"**, press it again and write down that figure. Open a failed scenario for "למה זה נכשל". "הרצה חוזרת" runs
+   then choose **"וואטסאפ"**, press it again and write down that figure. Open a failed scenario for "למה זה נכשל". "הרצה חוזרת של כל התרחישים" runs
    everything again; the gate reads the newest run, so end with the mode that counts for the demo (WhatsApp), and one unlucky sample is
    answered by running again.
 3. Back on "פרסום": every gate "עבר" (the simulation's reads "תרחישי החובה עברו (לפחות 90%)"). Tick "קראתי את הטיוטה ואני מאשר/ת שהמזכירה

@@ -96,7 +96,12 @@ export function PublishPanel({
     }
   }, [state]);
 
-  const done = state.status === "published" || state.status === "unchanged";
+  // "Published" and "unchanged" are about a version: said only while it is the live one, which a restore may have
+  // moved since. Compared with what the page was drawn with, so it needs no clearing.
+  const said =
+    (state.status === "published" || state.status === "unchanged") && state.version === liveVersion
+      ? state
+      : null;
   return (
     <section aria-labelledby="publish-action">
       <Card>
@@ -161,9 +166,9 @@ export function PublishPanel({
             <Result state={state} />
           </div>
           <p role="status" className={cn(STATUS_CUE, "not-empty:mt-4")}>
-            {done && <CueIcon />}
-            {state.status === "published" && t("result.done", { version: state.version })}
-            {state.status === "unchanged" && t("result.unchanged", { version: state.version })}
+            {said && <CueIcon />}
+            {said?.status === "published" && t("result.done", { version: said.version })}
+            {said?.status === "unchanged" && t("result.unchanged", { version: said.version })}
           </p>
         </form>
       </Card>

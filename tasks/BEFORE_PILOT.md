@@ -320,13 +320,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 - **T313** `ui` · *the next change to each screen*
 
-  Rehearsal: the setup's "בדיקה" says nothing waits while 19 suggestions do, until a reload (F2); a failed language
-  scenario on "סימולציה" names the wrong language and passes a Hebrew answer to English when English is off (F3); after a restore "פרסום" still shows
-  "גרסה 2 פורסמה" (F4); the setup agent asks for the website it has just read (F5).
+  Rehearsal (F2, F4 and two parts of U5 were fixed in T345): a failed language
+  scenario on "סימולציה" names the wrong language and passes a Hebrew answer to English when English is off (F3); the setup agent asks for the website it has just read (F5).
   Phase 3 screen review: U3 (sign-in: the leading icons are mirrored differently in Hebrew), U4 ("חיבורים": the WhatsApp
   form's error is not tied to its field; focus is lost after "החלפת אסימון"), U5 ("סימולציה" warns that an old run no longer counts
-  when the draft changed, but not when only her rules did: `matches_draft` compares the content alone; before any run the main button is
-  "לפרסום"; "הרצה חוזרת" inside one scenario reruns all 30), U6 (no skip link: 14 tab stops before the page).
+  when the draft changed, but not when only her rules did: `matches_draft` compares the content alone), U6 (no skip link: 14 tab stops before the page).
 
 ## Before the pilot
 

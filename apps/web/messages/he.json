@@ -1086,7 +1086,8 @@
         "close": "סגירה",
         "count": "✓ {done} מתוך {total}",
         "missing": "{n, plural, one {חסר פרט אחד} other {חסרים # פרטים}}",
-        "sources": "{n, plural, one {מקור אחד נקרא} other {# מקורות נקראו}}, {waiting, plural, one {פרט אחד} other {# פרטים}} לאישור"
+        "sources": "{n, plural, one {מקור אחד נקרא} other {# מקורות נקראו}}, {waiting, plural, one {פרט אחד} other {# פרטים}} לאישור",
+        "sourcesOnly": "{n, plural, one {מקור אחד נקרא} other {# מקורות נקראו}}"
       },
       "intro": {
         "business": "נתחיל בפרטים הבסיסיים: איפה העסק ואיך יוצרים איתכם קשר. זה ייקח {estimate}.",
@@ -2232,7 +2233,7 @@
     },
     "run": "הרצת כל התרחישים",
     "running": "מריצים…",
-    "rerun": "הרצה חוזרת",
+    "rerun": "הרצה חוזרת של כל התרחישים",
     "rerunning": "מריצים…",
     "toPublish": "לפרסום",
     "viewerOnly": "רק בעלים ומנהלים יכולים להריץ סימולציה. אפשר לראות את התוצאות.",
