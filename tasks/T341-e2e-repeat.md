@@ -92,6 +92,8 @@ fails a given text only once per process (`chat_api.py` `_failed`; `e2e_worker.p
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
+| 1 | minor | `tests/e2e/playground.spec.ts:440`, `tests/e2e/support/chat_api.py:459,645` | A fifth test cannot be repeated, and the build log's list of four misses it. Rounds of one file run at the same time on different workers, and the booking test's rounds share one `_slot` and one `FakeCalendar` in the API process, so rounds offered the same time clash and one is not booked. It reads as a flake of the product, which is what this task is meant to expose. Keep both per business, or name it in the Outcome with the workaround `E2E_WORKERS=1`. | `throwaway_run.py "--repeat-each 2 playground.spec.ts -g 'a.booking.and.a.lead'"`: 1 failed, 1 passed; with 6 rounds: 4 failed, 2 passed (line 464, the booked line is not found). `E2E_WORKERS=1` with 3 rounds: 3 passed. | |
+| 2 | minor | `tests/e2e/support/chat_api.py:541,551,564`, `tests/e2e/support/e2e_worker.py:221` | The four tests the build log names (`playground:194`, `setup:71`, `receptionist-settings:733`, `simulation:23`) always fail in all rounds but one, because the scripted failure happens once per text per process. The goal ("a spec can be repeated until its flake shows") is not met for them. For the three `chat_api.py` ones, a round in the failing text the spec sends would be enough; otherwise the Outcome must list them. | Read, not run by me: the second round sends the same text, which is already in `_failed`, so it gets an answer and no failure. The build log's full repeated run has these 4 failures. | |
 
 ---
 
