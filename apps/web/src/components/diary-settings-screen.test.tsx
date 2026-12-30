@@ -57,6 +57,8 @@ describe.each(["he", "en"] as const)("the booking settings in %s", (locale) => {
     expect(out.split(esc(m.cards.fits))).toHaveLength(2);
     expect(out).toContain(esc(m.cards.without));
     expect(out).toContain(esc(m.notYet));
+    // Each card says the template's own question, and the example chat a treatment of the business.
+    expect(out).toContain("מה אורך השיער?");
     expect(out).not.toContain("<form");
   });
 
@@ -67,6 +69,7 @@ describe.each(["he", "en"] as const)("the booking settings in %s", (locale) => {
       expect(out).toContain(esc(m.form.health));
       expect(out).toContain(esc(m.form.save));
       expect(out).toContain("data-preview");
+      expect(out).toContain(`<bdi>${SERVICES[0]!.name}</bdi>`);
     }
     expect(draw({ settings: HAIR })).toContain(esc(m.form.change));
   });
@@ -98,6 +101,9 @@ describe.each(["he", "en"] as const)("the booking settings in %s", (locale) => {
     const out = review({ ...DEFAULTS, horizon_days: 45 });
     expect(out).toMatch(/data-review="changes".*data-rule="questions"/s);
     expect(out).toMatch(/data-review="kept".*data-rule="horizon_days"/s);
+    // What the template would have said for the rule that stays.
+    const offered = locale === "he" ? "30 ימים" : "30 days";
+    expect(out.slice(out.indexOf('data-review="kept"'))).toContain(offered);
     expect(out).toMatch(/type="checkbox"[^>]*checked=""/);
     expect(out).toMatch(new RegExp(`name="length-${SERVICES[0]!.id}"[^>]*value="60"`));
     expect(out).not.toMatch(/<button[^>]*type="submit"[^>]*disabled/);
