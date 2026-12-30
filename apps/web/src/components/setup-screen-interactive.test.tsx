@@ -521,6 +521,19 @@ describe.each(["he", "en"] as const)("the setup screen over time, in %s", (local
       expect(recapOf(out)).not.toMatch(/[03]/);
     };
 
+    it.each([
+      ["an error", () => Promise.resolve({ status: "error" } as const)],
+      ["a lost call", () => Promise.reject(new Error("offline"))],
+    ])("a reading that ends, then %s: the old count is not kept", async (_name, answer) => {
+      const reading = { session: inReview, question: null, sources: [source()] };
+      vi.mocked(readSetupAction).mockImplementation(answer);
+      expect(draw(locale, reading)).toContain(cardSays(0));
+      world.onEnded!(read);
+      world.onSources!([read]);
+      await settle();
+      unknown(draw(locale, reading));
+    });
+
     it("a count that cannot be read is no number, never 'none waiting'; the setup still works", async () => {
       vi.mocked(readSetupAction).mockResolvedValue(fresh({ session: inReview, waiting: null }));
       const out = await moveOn(leaving);

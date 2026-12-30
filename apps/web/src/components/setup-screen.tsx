@@ -308,12 +308,11 @@ export function SetupScreen(props: SetupScreenProps) {
             : documents(`announce.${heard}`, { name: now.name }),
         );
         // What it found waits for approval. Only the number is taken: a turn may be running, or a question open.
+        // Not read: not known, since the number from before the reading may be wrong now.
         if (writes) {
           void readSetupAction(form(locale, businessId))
-            .then((result) => {
-              if (result.status === "ok") setWaitingCount(result.waiting);
-            })
-            .catch(() => undefined);
+            .catch(() => null)
+            .then((result) => setWaitingCount(result?.status === "ok" ? result.waiting : null));
         }
       },
       onSources: setSources,
