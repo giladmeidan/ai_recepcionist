@@ -115,6 +115,10 @@ class ToolSpec(_Frozen):
     input_schema: dict[str, Any]
 
 
+# How hard the model works, thinking included. Only the levels something asks for.
+Effort = Literal["low", "medium", "high"]
+
+
 class LLMRequest(_Frozen):
     """One model call.
 
@@ -125,6 +129,8 @@ class LLMRequest(_Frozen):
 
     model: str | None = Field(default=None, min_length=1, max_length=128)
     max_tokens: int = Field(ge=1)
+    # None sends nothing, so the model's own default holds (T344).
+    effort: Effort | None = None
     system: tuple[SystemBlock, ...] = ()
     messages: tuple[Message, ...] = Field(min_length=1)
     tools: tuple[ToolSpec, ...] = ()

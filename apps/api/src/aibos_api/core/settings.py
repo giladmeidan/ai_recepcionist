@@ -69,6 +69,10 @@ _WHATSAPP_TEST_VALUES_REFUSED = (
     "which anyone who can read the repository knows: it is accepted only with "
     "APP_ENV=local set explicitly. Use the real values, or turn the webhook off."
 )
+_RECEPTIONIST_V2_REFUSED = (
+    "RECEPTIONIST_V2 is on, and the second receptionist is for a local stack that "
+    "says so: it needs APP_ENV=local set explicitly."
+)
 _GRAPH_FAKE_REFUSED = (
     "WHATSAPP_GRAPH_FAKE is on, and the fake Graph API is for a local stack that says "
     "so: it needs APP_ENV=local set explicitly."
@@ -304,6 +308,15 @@ class Settings(BaseSettings):
     # claimed, so a turn in flight finishes on the path it began. Unset it and restart
     # to go back: both paths use the same tables.
     setup_agent_v2: bool = False
+    # T344 (ADR-045): the second receptionist. Off by default and local only: on with
+    # anything but an explicit `APP_ENV=local` and the settings do not load. Read by
+    # the API (the playground) and the worker (WhatsApp, simulation) at start, and
+    # carried by each turn they claim. Effort is one value for a whole chat (a change
+    # can drop the prompt cache); thinking counts in the output tokens.
+    receptionist_v2: bool = False
+    receptionist_v2_effort: Literal["low", "medium", "high"] = "high"
+    receptionist_v2_max_calls: int = Field(default=6, ge=2, le=8)
+    receptionist_v2_max_output_tokens: int = Field(default=8000, ge=2000, le=16000)
     # T051 (owner, 2026-12-17): request limits. Every number is a setting, none a
     # constant in the code. The body cap is checked before any parsing (the upload and
     # the webhook cap their own bodies while reading and are exempt, `core/body_limit`);
@@ -393,6 +406,14 @@ class Settings(BaseSettings):
             "app_env" in self.model_fields_set and self.app_env == "local"
         ):
             raise ValueError(_CALENDAR_DEMO_REFUSED)
+        return self
+
+    @model_validator(mode="after")
+    def _check_receptionist_v2(self) -> Self:
+        if self.receptionist_v2 and not (
+            "app_env" in self.model_fields_set and self.app_env == "local"
+        ):
+            raise ValueError(_RECEPTIONIST_V2_REFUSED)
         return self
 
     @model_validator(mode="after")

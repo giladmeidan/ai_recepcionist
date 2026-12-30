@@ -121,6 +121,28 @@ async def test_adapter_sends_no_cache_control_when_nothing_is_flagged() -> None:
     assert "cache_control" not in wire.requests[0].content.decode()
 
 
+@pytest.mark.parametrize("output_model", [None, Booking])
+async def test_adapter_sends_effort_in_output_config_and_nothing_without_one(
+    output_model: type[BaseModel] | None,
+) -> None:
+    """T344: `output_config.effort`, beside `format` when there is a schema. A request
+    with no effort is the same bytes as before the field existed."""
+    answer = json_response(message_body(text='{"name": "דנה", "party_size": 2}'))
+    wire = Wire(answer, answer, answer)
+    port = claude_port(wire.transport)
+    await port.complete(make_request(output_model=output_model))
+    await port.complete(make_request(output_model=output_model, effort=None))
+    await port.complete(make_request(output_model=output_model, effort="high"))
+    unset, none, high = (r.content for r in wire.requests)
+    assert unset == none and b"effort" not in unset
+    body, before = json.loads(high), json.loads(unset)
+    assert body["output_config"].pop("effort") == "high"
+    if output_model is None:
+        assert body.pop("output_config") == {}
+        assert "output_config" not in before
+    assert body == before
+
+
 async def test_adapter_sends_tool_use_and_tool_result_turns() -> None:
     wire = Wire(json_response(message_body(text="done")))
     await claude_port(wire.transport).complete(
