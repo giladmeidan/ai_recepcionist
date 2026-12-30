@@ -35,7 +35,8 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 - **T043 (#179, ADR-044) moved the database logins:** the worker logs in as `aibos_worker` (`WORKER_DATABASE_URL`); `aibos_api` can no longer
   become the job or queue role. The local database has it, so in every checkout bring `main` in and run `make up` once before using the stack.
 - **Phase B, the cloud (T336–T339):** a cloud machine builds a task, CI is the gate (`docs/runbooks/cloud-sessions.md`). Name its branch `task/T###-slug`:
-  `flow.py land` reads no other (#187 became #192). Evals on GitHub (`docs/runbooks/evals-on-github.md`) test `main` only; a paid run passed on 2026-12-30.
+  `flow.py land` reads no other (#187 became #192). Evals on GitHub (`docs/runbooks/evals-on-github.md`) test `main` only.
+- **The coordinator is the owner's Claude Project since 2026-12-30**, on trial for five tasks (`docs/runbooks/project-coordinator.md`). A session in the app is a lane or does a Mac job.
 - **T330 (#180):** `receptionist-v10` books only on a full read-back and a plain yes (`whatsapp.baseline.json` is still v8's).
 - The demo salon's draft holds T303's verifier edits (a test service, a removed FAQ, Friday to 14:00): undo them before `make demo-versions`.
 - Leave the owner's untracked files alone (`docs/audit/`, `docs/product/*.md` that git does not know, `overview/`, two evidence folders).
@@ -56,5 +57,4 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 
 - Flaky: `test_extraction.py::test_a_rolled_back_attempt_keeps_the_cost_of_the_calls_it_made`; `make up` port clash on a runner.
 - The eval-tool tests fail in a worktree whose `.env` has no `APP_ENV=local` (one also wants a model key); CI passes them.
-- e2e `--repeat-each` fails every spec on its second round (one `E2E_RUN` tag per run; T318's verifier, V1).
 - T223: "בטלефון" (Cyrillic in Hebrew) seen once; a not-known turn showed a sources panel; `make demo-brain FRESH=1` empties the demo account.

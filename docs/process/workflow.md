@@ -62,7 +62,7 @@ Until Phase 4 (Pilot) there is no cloud. "Deployed" means `make demo` works on a
 
 - **Owner** — sets priorities, answers the inbox, approves gated tasks, runs demos, judges Hebrew quality, pays for things. Not required to review code for a task to ship.
 - **Orchestrator** — the session that runs a task: starts the right agent for each stage, checks their output, lands the pull request. Does not rubber-stamp: it reads the diff summary and the evidence before moving a task forward. In a lane, that is the lane's own session.
-- **Coordinator** — the session the owner talks to. Hands out lanes, asks the owner everything once, reads changes to the checks, keeps `HANDOFF.md`. It relays nothing else. With one session at work it is also the orchestrator. See [Coordinator and lanes](#coordinator-and-lanes).
+- **Coordinator** — the one the owner talks to: since 2026-12-30 a Claude Project ([project-coordinator.md](../runbooks/project-coordinator.md)). Hands out lanes, asks the owner everything once, reads changes to the checks, keeps `HANDOFF.md`. It relays nothing else. With one session at work it is also the orchestrator. See [Coordinator and lanes](#coordinator-and-lanes).
 - **planner, builder, reviewer, security-reviewer, qa-reviewer, ux-reviewer, eval-engineer, verifier** — subagents defined in `.claude/agents/`. See [agents.md](agents.md).
 
 ## The review panel
@@ -248,18 +248,20 @@ whose questions are not answered is not started; the others are.
 - **Messages another session** only to settle a file both need. Status, and what the coordinator has to read, is in `make flow`.
 - Edits only its own tasks' files, and never `HANDOFF.md` or `tasks/BOARD.md`.
 
-**The coordinator:**
+**The coordinator** is the owner's Claude Project, on trial for five tasks (owner, 2026-12-30). A session in the desktop app is a lane, or does a job that
+needs the Mac; who does what is in [project-coordinator.md](../runbooks/project-coordinator.md). Whoever coordinates:
 
 - Hands out lanes and watches `make flow`: `READY` for long means a lane forgot to land; `QUIET` means a lane stopped. It wakes that session; if it does not
   answer, another session goes on from the task file.
 - Reads every change to the checks and merges it, on the exact commit and from the main checkout (`land` skill, last part). `make flow` lists them.
+  In the project a thread that did not build the change does this; the first one is read in the app as well.
 - Brings the owner the inbox in one go, what stops work first, and records the answers (`flow.py answer`). The waiting lane notices by itself.
   An answer to a task that is not merged lands in that task's worktree, and its lane commits it. Any other answer, and `HANDOFF.md`, goes
   into the coordinator's own worktree on a `docs/<slug>` branch, landed like any pull request; `flow.py` refuses to write on `main`.
 - Frees the slot when its holder's worktree is gone (`make flow` marks it): `flow.py slot release migration --task <holder>`, after looking at
   whether its migration was applied.
 - Never starts a task tagged `owner` without the owner's yes.
-- **Starts every session in a turn the owner typed** (2026-11-29). The desktop app refuses to start a session from a turn that a
+- In the desktop app, **starts every session in a turn the owner typed** (2026-11-29). The app refuses to start a session from a turn that a
   notification or another session's message started, so the owner clicks a card for those.
 
 **An owner approval counts in the session where the owner typed it** (T019). A permission check does not accept a relayed one. When the owner

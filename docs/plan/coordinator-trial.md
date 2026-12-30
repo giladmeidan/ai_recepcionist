@@ -60,3 +60,12 @@ Only the Mac can do these, whoever coordinates:
 Not tried in a project: a red CI, a change to the checks that the coordinator must read, two threads at once, answering the inbox, a full-track task.
 
 Found on the way: `make flow` says READY for a moment after a push, before the new checks exist (`flow.py land` does not); nothing stops `make e2e` beside a worker with a real key.
+
+## Decision (owner, 2026-12-30)
+
+"Choose the project." The Claude Project is the coordinator, reviewed after its next five tasks; who does what, its instructions and the way back:
+[project-coordinator.md](../runbooks/project-coordinator.md). Among the five: a full-track task, two tasks at once, and a change to the checks. The coordinator adds the rows.
+
+| # | Task | Track, kind | Merged by itself | Owner had to act (why) | Green CI to merge | What went wrong |
+|---|---|---|---|---|---|---|
+| 0 | T340 | Fast, Green | Yes | 0 | 12 min | Its branch was left on GitHub |

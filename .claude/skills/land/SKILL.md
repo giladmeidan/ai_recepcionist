@@ -31,7 +31,7 @@ Land pull request $ARGUMENTS. The session that built the task lands it; the rule
 
 ## You are the coordinator, and the pull request is Guarded
 1. Bring the **main checkout** up to date (`git pull --ff-only`) and work from there: in the lane's worktree the pull request's own script would
-   judge itself. Read the whole diff of the guarded files (`gh pr diff <N>`): does any check get weaker, any rule looser? Then it is Red.
+   judge itself. On a cloud machine the clone on `main` is that checkout, and the pull request's branch gets a worktree of its own (`flow.py land` prints the command). Read the whole diff of the guarded files (`gh pr diff <N>`): does any check get weaker, any rule looser? Then it is Red.
 2. `python3 scripts/flow.py land <N> --coordinator-read <head sha>`, and on READY steps 6 to 8 above, a migration included.
 
 If the merge is refused by a permission check, do not try another way: put a `decision` in the inbox that names the pull request.
