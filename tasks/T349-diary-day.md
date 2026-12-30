@@ -6,7 +6,7 @@ track: fast
 tags: ui
 depends: T348
 touches: apps/web/, tests/e2e/diary.spec.ts, docs/design/README.md, tasks/BEFORE_PILOT.md
-status: building
+status: review
 lane: diary-screens
 branch: task/T349-diary-day
 pr:
@@ -92,3 +92,26 @@ schema or Python change.
 tried in the browser for add only. On the night the clocks go back, two free times can read the same (01:30 twice). The Hebrew is a draft (T349-1).
 
 Screenshots: `tasks/evidence/T349/diary-{day,appointment,add,move-confirm}-he-{390,1280}.png` (date fields show month first: the test browser's locale).
+
+**Fix pass** (all six, and the phone's button stack; T347 merged). Commands on the final code: `make lint`, `make typecheck` exit 0; `vitest run` 181 files,
+5247 passed; the two browser specs, 2 passed. A longer appointment moved to a time whose extra is not a whole step may be offered fewer times than are free.
+An assertion of `diary.spec.ts` was wrong (14:30 is free beside a 15:00 booking) and passed only while the times were loading: corrected.
+
+## Review — one round
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | major | `apps/web/src/components/diary-appointment.tsx:78` (`useFreeTimes` of the move) | The move offers the free starts for the treatment's length **now**, but the API keeps the appointment's own length (`move_appointment`: `end = starts_at + (before.ends_at - before.starts_at)`). When the appointment is longer than the treatment is today, times are offered that are always refused, with a false reason ("נתפסה בינתיים" / "כבר לא פנויה"), and the re-read offers the same times again. | Book a 60-minute appointment, then set the treatment to 30 minutes. Person works 09:00 to 13:00, another appointment 11:00 to 12:00: run on `diary/free.py`, 10:15 and 10:30 are offered and refused `time_taken`, 12:15 and 12:30 are offered and refused `time_not_free`. Fix with no API change: when the appointment is longer than the treatment, keep a start only if the read starts, each with the treatment's length, cover the whole appointment without a hole; with a unit test. | fixed in 7d492a6 |
+| 2 | minor | `apps/web/src/components/diary-add.tsx:99-109` | After a lost answer that did save, an edit (a corrected phone) makes a new key, so the API answers `time_taken` because of the owner's own first try. The form says someone took the time and to choose another: doing so makes the second appointment AC 3 is there to prevent. | Lose the answer of an add as `diary.spec.ts` does, change the phone, save: "השעה הזו נתפסה בינתיים. בחרו שעה אחרת." When `unanswered` is set, `time_taken` should say that it may be the appointment just sent and to check the diary first. | fixed in 7d492a6 |
+| 3 | minor | `apps/web/src/components/diary-problem.tsx:28`, used by `diary-appointment.tsx:110` | Taking a no-show mark back when the time was booked again answers `time_taken` (the exclusion constraint counts booked ones), and the dialog says "choose another time", which it has no field for. | Mark a 10:00 appointment as a no-show, book someone else at 10:00 with the same person, open the first and press "הסרת סימון אי-ההגעה". It needs words of its own: another appointment is booked in this time, so the mark stays. | fixed in 7d492a6 |
+| 4 | minor | `apps/web/src/components/diary-screen.tsx:217` | "היום" links to the `today` the page was drawn with. On a diary left open overnight, the usual use at a desk, it opens yesterday. | Leave the page open past the business's midnight, press "היום": the address gets yesterday's date; only a second press is right. Link to `/diary` with no `day`: the server decides. | fixed in 6c7be3a |
+| 5 | minor | `apps/web/src/components/diary-block.tsx:194-207`, `messages/he.json` (`Diary.timeOff.removeTitle`, `removeLabel`, `results.removed`) | A block of an hour and a half is removed with the words of days off: "להסיר את ימי ההיעדרות?", then "ימי ההיעדרות הוסרו." The brief asks that a part-day block reads right here and on "צוות"; the entry's times do, its removal does not. English "time off" is fine. | Block 17:00 to 18:30, press "הסרה" under the day. | fixed in 6c7be3a |
+| 6 | minor | `apps/web/src/components/diary-add.tsx:145`, `diary-appointment.tsx:123`, `diary-block.tsx:67` | "Closing reads the day again" (AC 3) has no test: `diary-screen.test.tsx` mocks `refresh` and never asserts it, and the browser test always sends again instead of closing. | Delete the `if (unanswered.current) router.refresh()` lines: every test still passes. One step in `diary.spec.ts` covers it: lose an answer, close, see the appointment in the grid with no reload. | fixed in 6c7be3a |
+
+Read and run: the whole diff against T348's branch, the diary API, both locale files and five of the eight screenshots; finding 1 was run on
+`free_starts` and `reasons`. The other test files were read, not run (CI). Findings 2 to 6 come from reading the code, not from a browser. Right to
+left, strings in `he` and `en`, the empty, loading and error states, roles, the Google mode, logs and addresses: nothing further found.
+
+Verdict: changes needed (1 major, 5 minor).
