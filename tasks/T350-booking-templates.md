@@ -6,12 +6,12 @@ track: fast
 tags: ui
 depends: T349
 touches: packages/domain-schemas/, apps/api/src/aibos_api/modules/diary/, apps/api/tests/, tests/integration/test_diary.py, packages/api-contracts/, apps/web/, tests/e2e/diary-settings.spec.ts, docs/design/README.md
-status: building
+status: review
 lane: diary-screens
 branch: task/T350-booking-templates
-pr:
+pr: 209
 done:
-waits:
+waits: 207 (T348) and 208 (T349) are merged first
 spend:
 ---
 # T350: Templates and booking settings
@@ -29,7 +29,7 @@ diary add-on (`docs/plan/booking-service-plan.md` sections 3 and 4; ADR-046). Bu
 3. **"הגדרת התורים"** at `/businesses/<id>/diary/settings` (sidebar as "צוות", mode `own` only). With no template chosen: the four cards, and "start without a template". After that: the
    settings form with "change template".
 4. **Applying**: first a review that says what will change (old and new), what stays because the owner set it, and which treatments without a length get a suggestion (each editable, each can
-   be left out). Nothing is saved before the owner confirms. A rule counts as set by the owner when it differs both from the default and from the value of the template chosen before.
+   be left out). Nothing is saved before the owner confirms. A rule counts as set by the owner when it differs from the value of the template chosen before; with none chosen, from the default.
    The rules go through `PUT /diary/settings`; lengths through the Brain's own route for a service, only for a treatment that still has none. After: what was changed and what failed.
 5. **The form**: who picks the person, approval, up to three questions, notice, days ahead, gap, step, cancel until. A note not to ask about health. Fixed rules are said, not shown as switches
    (section 4, "Always fixed"). Beside it a preview: a short example chat made by code from the form's values, marked as an example.
@@ -87,3 +87,22 @@ replaces all rules without a check. The template values and lengths are drafts n
 before this log). Screenshots `tasks/evidence/T350/settings-*.png`.
 **Not verified.** `make verify` and the other stages (CI); the screen in English or as a viewer in a browser (render tests only); a screen reader.
 
+
+## Review — one round
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | major | `apps/web/src/business/diary-settings.ts:116` | Criterion 1 fails for a rule the owner set back to the default. After a template, a value that differs from the template's can only be the owner's, but `planOf` also asks that it differ from the default. The code follows the brief's sentence in scope 4; that sentence contradicts criterion 1, so correct both. Fix: with a known template before, compare with that template only; with none, with the default. Add the test, none covers it. | Apply "סלון שיער", remove its question, save, pick the same template again: the review puts the question under "מה ישתנה", not "נשאר כמו שקבעתם", and confirming brings it back. The same for gap 0 after "ציפורניים" and approval "never" after "קוסמטיקה" (run on `planOf`: all three are `changes`, `kept` is empty). `applied.retry` sends an owner whose length failed down this path. | |
+| 2 | minor | `apps/web/src/business/diary-settings.ts:69` | A treatment made of two listed ones gets the length of the longer phrase, not of the longer appointment, and it is ticked by default. The diary uses it at once. Fix: drop only a match that lies inside or overlaps a longer one, then take the most minutes. | `suggestedMinutes`: "מילוי והסרת לק" gives 30 (מילוי alone is 90), "הסרת לק ובנייה" 30 (120), "גוונים ותספורת גבר" 30 (150). | |
+| 3 | minor | `apps/web/src/components/diary-settings-screen.tsx:155` | "החלפת תבנית" drops what is typed and not saved, with no word, and the review is made from the stored rules. | Type gap 20, do not save, press "החלפת תבנית", then "חזרה להגדרות": the gap is the stored one. | |
+| 4 | minor | `apps/web/src/components/diary-settings-preview.tsx:22` | The example's day is rounded down, so it offers a time the notice forbids. | Notice 47 hours: "יש מקום מחר ב-16:00" above "לפחות 47 שעות מראש". Notice 23 hours: "היום". | |
+| 5 | minor | `apps/web/src/business/diary-settings-actions.ts:150` | A ticked treatment deleted since the review is skipped with `continue`: it is in none of `saved`, `failed`, `skipped`, and the note is the plain success "נשמר." (criterion 6). | Open a review, delete the service in another tab, confirm: nothing says its length was not saved. | |
+| 6 | minor | `apps/web/src/business/diary-settings.ts:45` | The range that strips vowel points, U+0591 to U+05C7, holds the Hebrew hyphen (maqaf, U+05BE), so two words become one and get no suggestion. | `suggestedMinutes` of "תספורת־גבר" in the hair salon is null; with a space it is 30. | |
+
+Checked, no finding: the plan's values against the file; the schema and bad-file tests; the route (signed-in only, no business data); no branch on id or category; 422, 403, 429, lost
+answer, load error; the changed-since-review case; the service PUT carries every field; roles; strings in both files; Hebrew screenshots at 390 and 1280 (review, form) and 1280 (cards). Fast track holds.
+Not run: test suites, `make e2e`, a screen reader. CI on pull request 209 was still running.
+
+Verdict: changes needed (1 major, 5 minor)
