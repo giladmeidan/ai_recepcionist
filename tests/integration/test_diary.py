@@ -588,6 +588,9 @@ async def test_the_same_time_off_twice_is_one_and_the_list_has_an_end(
     everyone = await diary.ok("POST", "/time-off", {**off, "staff_id": None})
     assert everyone["time_off"]["id"] != first["time_off"]["id"]
     assert [a for a, _ in diary.audits()].count("diary_time_off.added") == 2
+    ended = {"starts_at": clock("07:00", 10), "ends_at": clock("08:00", 10)}
+    answer = await diary.call("POST", "/time-off", ended)
+    assert code(answer) == (422, "validation_error", ["past"])
     unknown = {**off, "staff_id": str(uuid.uuid4())}
     answer = await diary.call("POST", "/time-off", unknown)
     assert code(answer) == (422, "validation_error", ["unknown"])
@@ -779,7 +782,12 @@ async def test_the_same_key_makes_one_appointment(diary: Diary) -> None:
     assert len(diary.rows()) == 1
     assert [a for a, _ in diary.audits()].count("diary_appointment.added") == 1
     # The key with other details is not the old booking and not a new one.
-    for change in ({"starts_at": clock("12:00")}, {"customer_name": "דנה"}):
+    changes: list[Json] = [
+        {"starts_at": clock("12:00")},
+        {"customer_name": "דנה"},
+        {"duration_minutes": 90},
+    ]
+    for change in changes:
         answer = await diary.call("POST", "/appointments", {**body, **change})
         assert code(answer) == (409, "appointment_state", ["key_used"])
     assert len(diary.rows()) == 1

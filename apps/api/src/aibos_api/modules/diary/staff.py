@@ -304,6 +304,8 @@ async def add_time_off(
     cancels none of them. The same person and times again (a second click): the row that
     is there, and nothing written."""
     await require_role(session, business_id, MANAGERS)
+    if data.ends_at <= now:  # it blocks nothing, and the count below would miss it
+        raise invalid("ends_at", "past", "the time off has ended already")
     await take_write_lock(session, business_id)
     if data.staff_id is not None and not await staff_exists(
         session, business_id, data.staff_id

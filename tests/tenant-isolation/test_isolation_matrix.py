@@ -1657,6 +1657,7 @@ NOT_PER_TABLE = {
     "test_a_viewer_or_operator_cannot_read_or_write_the_billing_details",
     "test_a_viewer_or_operator_cannot_take_or_settle_a_booking_claim",
     "test_a_viewer_or_operator_of_a_cannot_read_its_calendar_secret_or_write_it",
+    "test_b_naming_a_s_diary_ids_is_answered_as_a_random_id",
     "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_chat_routes_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_inbox_routes_as_for_a_missing_one",

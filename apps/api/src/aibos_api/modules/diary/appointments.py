@@ -327,7 +327,8 @@ async def add_appointment(
     rules = await _open_for_writing(session, business_id)
     before = await _read(session, business_id, "request_key", data.request_key)
     if before is not None:
-        if (
+        length = before.ends_at - before.starts_at
+        if data.duration_minutes not in (None, length // timedelta(minutes=1)) or (
             before.staff_id,
             before.service_id,
             before.starts_at,
