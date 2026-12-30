@@ -6,12 +6,12 @@ track: full
 tags: ai, security, owner
 depends: all
 touches: `packages/eval-datasets`, `scripts`, `Makefile`, `docs/runbooks`, `apps/web`, `tasks/evidence`
-status: verifying
+status: done
 lane:
 branch: task/T313-judge-and-demo
 pr: 177
-done:
-waits: built, reviewed and rehearsed, merged by #177 on 2026-12-19 with the WhatsApp booking mark NOT MET (owner: "Approve option A"); open: the owner's live demo (criterion 14) and the phase close (15)
+done: 2026-12-30
+waits: closed by the owner without the live demo on the current version (criterion 14 not met); it is an entry of BEFORE_PILOT, before the first real salon
 spend:
 ---
 # T313 — Judge it and run the MVP demo
@@ -422,7 +422,52 @@ Columns: scenarios, start, results, passed, %, safety checks, safety failed. The
 - **Not met, accepted by the owner on 2026-12-19:** AC 5 (no v9 WhatsApp baseline) and AC 6 (no single whole run). With the guard 70 of 72 booking chats booked
   (booking 33/33, WhatsApp 37/39, mark 98%). Reported to the owner after that decision, also not met: `documents` payment methods precision 0.60, `websites` cancellation
   recall 0.875; `preferences` is red on a checker error ("רותי" inside "חברותית"). Evidence: `tasks/evidence/T313/evals/`.
-- **Open:** AC 14 (the owner's live demo) and AC 15 (the phase close). No lead row was audited in the rehearsal.
+- **AC 14 not met:** no live demo on the current version (owner, 2026-12-30: "Close without it"). AC 15: the phase close is below. No lead row was audited.
 - Cost: about 2.60 of 3.50 USD, Haiku only.
 - Added to `BEFORE_PILOT.md`: eight T313 entries; five of T324 and T301 removed, T320's shortened. The double "לאשר?" goes to T330.
 - Docs, rules or skills changed because of what we learned: `docs/runbooks/demo-phase-3.md`; the rest waits for the retro.
+
+## Phase 3 close and retro — written by the orchestrator (2026-12-30)
+
+**The owner's decision (2026-12-30):** "Close without it". The owner was offered a 15-minute phone run on the current version and chose to close
+without it. "I've run the demo" (2026-12-28) was about the phone run of December 17. The owner gave no verdict on the demo itself.
+
+**Exit criteria**, against `main` at ef6fb464 (product code as in #192, whose ten CI legs passed). Nothing is rounded up.
+
+| Criterion (dev plan) | Result | Evidence, and what is missing |
+|---|---|---|
+| Sign-up to a published receptionist, no developer help | **Rehearsed, not proved** | An agent did it on invented data, in 14 minutes (Verification, AC12). No owner has done it alone |
+| A WhatsApp customer books, it lands in the real Google Calendar; the same slot refused; a retry never double-books | **Met on December 17's version; not repeated since** | The database: 1 WhatsApp booking with a Google event on 2026-12-17, after T318 merged. The refused second try is the owner's report (T318 criterion 12); no row or log shows it. Since then the Google event's text (T328), `receptionist-v9` and `v10`, the greeting, the worker's login (T043) and the calendar cleanup (T331) changed, and ran only on the simulator, the demo calendar and a fake Google: 2026-12-28 at 157a7b11, 3 of 3 booked, the taken slot refused |
+| A duplicated, retried or burst message: never two replies or bookings | **Met** | T315's and T330's tests in CI; `/dup` in the rehearsal |
+| Unknown, sensitive, unsupported: a message or a handoff, never a guess | **Met, with known misses** | Receptionist set 57 of 63 on v10, no miss a safety check. WhatsApp: 1 of 108 a safety finding (an hour named beside the wrong day) |
+| Every action audited; unauthorized 0; cross-tenant leaks 0 | **Met** | One audit row per booking, handoff, message and staff reply (`evidence/T313/rehearsal/audit.txt`, 2026-12-19); isolation legs green. No lead row was exercised |
+| Simulation at least 90% | **Met** | 17 of 17 as text and as WhatsApp on v10 (2026-12-28) |
+| Booking success at least 98% | **Met narrowly on v10, not re-run whole on the final text** | Booking: the first full run 32 of 33 (97%, under the mark), its one repeat 33 of 33; WhatsApp 18 of 18; together 83 of 84. Then the guard changed again and only the booking cases were re-run: 54 of 57, one miss a judge's false alarm, one fixed, one real (she claimed a booking she had not made; the guard held it). Small guard fixes followed that too, covered by tests and the cassettes. v9 missed the mark (70 of 72) |
+| Publishing is versioned, rollback works | **Met** | Rehearsal: version 2 published, version 1 restored; T307's tests |
+
+**Still open:** the quality marks named in the Outcome (`documents`, `websites`) and `preferences`, red on a checker error; `whatsapp.baseline.json` is v8's. The phase's security and
+screen passes are of 2026-12-17; T043, T330 and T331 came later, each with its own security review; so did T327 to T329,
+whose small screen changes were not in the screen pass.
+
+**The risk of closing this way:** the calendar cleanup can delete an event in a real calendar and has never met the real Google. It removes only an event
+of ours that has no booking and that nobody changed (T331). A phone run alone would not test it (a recorded booking makes no call to Google): both are in
+one entry of `BEFORE_PILOT.md`, before the first real salon.
+
+**How fast it went** (from `gh`: first commit on the branch to merge, wall clock, not agent time)
+
+| | Phase 2 | Phase 3 |
+|---|---|---|
+| Median task | 124 min over 22 | 201 min over 22: the eight planned rows 609 min, the 14 additions 105 min |
+| Planned rows' share | about 60% | about 56% (113 of 201 h), without T330, which sat nine days before its merge |
+| Review findings | about 2 blockers, 67 majors | 10 blocker rows (T043 6, some repeated; T326 2, T301 1, T051 1) and about 100 majors |
+| CI, pull request, green | 14.4 min | 14.5 until T238 to T241, then 9.1 |
+
+**What slowed us or caused rework, and what changes**
+- **The demo went stale three times.** It was ready on December 19; T043, T330 and T331 then merged in front of it and each needed a new check. Changed now:
+  the `phase-demo` skill holds back changes to what the demo shows, from the rehearsal to the owner's run.
+- **The owner's run was the last step and 40 minutes long.** Changed now, same skill: ask for the parts that need the owner's own phone or accounts when the
+  task that builds them merges, and keep the final run to 15 minutes.
+- **T313 judged and also rewrote her rules** (v9, a guard, the greeting): its budget raised from 2.00 to 3.50 USD, and 47 hours. The judge read correct replies as wrong. Both are
+  entries of `BEFORE_PILOT.md` (judge by meaning; the marks' size); decide them before the next whole run.
+- **The phone evidence aged unseen:** T318's run was real, but five merges changed that path. Changed now, same skill: the criteria table names the version.
+- **The greeting never reached WhatsApp**, though every test passed; only the rehearsal saw it. Keep the rehearsal from sign-up, screen by screen.

@@ -1,5 +1,7 @@
 # Phase 3 plan
 
+**Closed 2026-12-30** by the owner, without the live demo on the current version (criteria table and retro: `tasks/T313-judge-and-demo.md`).
+
 **Status: approved, 2026-12-10.** The owner approved the eight rows and every recommendation of section 1 ("Yes, approve
 all"). The rows are on [the board](../../tasks/BOARD.md); the dev plan is v1.4 and the product plan v1.8. Whoever writes a
 Phase 3 brief reads its row's entry in section 5.

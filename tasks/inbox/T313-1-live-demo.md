@@ -4,9 +4,9 @@ kind: check
 asked: 2026-12-19T17:38Z
 stops: closing Phase 3
 go_after:
-status: open
-answered:
-answer:
+status: answered
+answered: 2026-12-30T14:11Z
+answer: Close without it
 ---
 Run the live demo from your phone and give your verdict (about 40 minutes).
 

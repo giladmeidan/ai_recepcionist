@@ -291,7 +291,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   On WhatsApp code now sends the salon's greeting first, so to a bare "שלום" she greets twice ("... במה אפשר לעזור?" then
   "שלום, במה אפשר לעזור היום?", 3 of 3; F7). She also asks for the name with yes/no buttons under it, and writes "אתה כותב"
-  before the customer's gender is known (F6). The default greeting is Hebrew for a customer who writes English.
+  before the customer's gender is known (F6). Seen again on v10 (2026-12-28), with the broken "למספר שממנו נכתבת כאן" in a read-back.
+  The default greeting is Hebrew for a customer who writes English.
 
 - **T313** · *the next change to `channels/turn.py`*
 
@@ -318,10 +319,23 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   scenario on "סימולציה" names the wrong language and passes a Hebrew answer to English when English is off (F3); after a restore "פרסום" still shows
   "גרסה 2 פורסמה" (F4); the setup agent asks for the website it has just read (F5).
   Phase 3 screen review: U3 (sign-in: the leading icons are mirrored differently in Hebrew), U4 ("חיבורים": the WhatsApp
-  form's error is not tied to its field; focus is lost after "החלפת אסימון"), U5 ("סימולציה": before any run the main button is
+  form's error is not tied to its field; focus is lost after "החלפת אסימון"), U5 ("סימולציה" warns that an old run no longer counts
+  when the draft changed, but not when only her rules did: `matches_draft` compares the content alone; before any run the main button is
   "לפרסום"; "הרצה חוזרת" inside one scenario reruns all 30), U6 (no skip link: 14 tab stops before the page).
 
 ## Before the pilot
+
+- **T313, the live run on the current version** `owner` · *before the first real salon (T408), and before any salon's own calendar is connected*
+
+  Phase 3 closed without it (owner, 2026-12-30). (1) About 15 minutes with the owner's phone, on a salon already published with booking on and the
+  calendar and number connected (`docs/runbooks/demo-phase-3.md`, live mode, steps 6 and 7): a booking that lands in the calendar, the same slot refused, a
+  handoff answered from "שיחות". Record what Meta did in `docs/references/whatsapp-cloud-api.md`. Closes the inbox's T309-1, T326-1 and T328-1.
+  (2) T331's cleanup against the real Google, which (1) does **not** test: a recorded booking is only swept from our table (`swept` 1), with no call
+  to Google. It needs an event of ours with no booking (`removed` 1) and one the owner edited (`changed` 1, it stays). No guide says how to make
+  the first: write those steps in `connect-google-calendar.md` before asking the owner. Closes T331-1.
+  (3) First correct `demo-phase-3.md` (the re-check of 2026-12-28): its status (the phase is closed); step 5, "סימולציה" gives no warning when only her rules
+  changed, and from version 2 the box reads "קראתי את השינויים ואני מאשר/ת שהמזכירה תענה לפיהם"; step 6, she greets twice after a bare "שלום", and
+  the example second customer needs new numbers if used before; the last line, "The phase closes when you say so".
 
 - **T051 limits, what is left** `security` · *before a second API process, or public sign-up*
 

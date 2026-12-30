@@ -341,6 +341,9 @@ Phase 2, measured on 2026-12-10 from `gh` (first commit on the branch to merge, 
 median task 124 min over 22 tasks (the seven planned rows 245 min, the owner's additions 75 min); planned rows about 60% of the time,
 no hardening rows; about 2 blockers and 67 majors; CI 14.4 min median (`isolation-e2e` and `integration-rest` the long legs).
 
+Phase 3, measured the same way on 2026-12-30 (retro in `tasks/T313-judge-and-demo.md`): median task 201 min over 22 tasks (the eight planned
+rows 609 min, the additions 105 min); planned rows about 56% of the time; 10 blocker and about 100 major rows; CI 9.1 min median since T241.
+
 Reviews earned their time, so both tracks keep them. The separate verifier clearly rejected one task
 that we could find, so it stays only where a mistake is expensive. The accepted cost of this process is
 that some minor bugs stay open until the pilot.

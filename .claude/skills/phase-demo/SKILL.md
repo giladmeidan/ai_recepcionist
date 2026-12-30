@@ -11,8 +11,12 @@ argument-hint: "[phase-number]"
    to `tasks/BEFORE_PILOT.md` or is dropped.
 4. Update `make demo` and write `docs/runbooks/demo-phase-N.md`: the exact steps the owner
    follows, in plain language, with what they should see at each step. Run it yourself first,
-   start to finish, as the owner would.
-5. Tick each exit criterion with its evidence, or mark it not met. Do not round up.
+   start to finish, as the owner would. Then hold back every change to what the demo shows until the owner has
+   run it; if one must merge, rehearse the changed steps again before you call the demo ready.
+   Keep the owner's run to about 15 minutes: what needs the owner's own phone or accounts is asked for when
+   the task that builds it merges, not saved for the end.
+5. Tick each exit criterion with its evidence, or mark it not met. Do not round up. Name the version the
+   evidence is from; if that path changed since, repeat the check or write that it was not repeated.
 6. Give the owner: the demo steps, the criteria table, the known gaps, and a set of real
    Hebrew transcripts to judge.
 7. After the owner's verdict, write the retro in the phase's demo task file:
@@ -23,4 +27,5 @@ argument-hint: "[phase-number]"
    - make those changes now, before the next phase starts
 8. Update `HANDOFF.md`, then run `plan-phase` for the next phase.
 
-The phase is done when the owner says so, not when the tasks are.
+The phase is done when the owner says so, not when the tasks are. If the owner closes it without the demo, write
+that criterion as not met, and put the run in `tasks/BEFORE_PILOT.md` with its trigger.
