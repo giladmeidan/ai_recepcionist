@@ -566,12 +566,10 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   chapter (UX4); under the end card the composer keeps the generic placeholder; "פרטי העסק מוכנים: 1 מתוך 6 נרשמו" reads
   oddly when items were put off (UX6); a chapter-end "נרשם:" may repeat the whole row, not only the new field (A5).
 
-- **T452** `test` · *the first task that starts or moves a subscription from a job (B3 or B5)*
+- **T452** `billing` · *the next change to the billing job's grants*
 
-  No test starts two trials, or moves one subscription twice, at the same moment. `start_trial` loses a race to the
-  one-live index as `SubscriptionExists` (23505 on `billing_subscriptions_one_live`, unit-tested with a stubbed error) and
-  `transition` locks the row (`for update`), but neither was run against two real connections. Add a two-session test
-  when a second caller exists. Also left as is: the job's `updated_at` column grant (a job could write any time there).
+  Left as is: the job's `updated_at` column grant (a job could write any time there). The two-session tests this entry asked for
+  exist since T455 and T457 (`test_two_trials_started_at_once_leave_one_live_subscription`, `test_two_runs_at_once_write_one_statement`).
 
 - **T453** `billing` · *B5 (the period close) and T322 (Meta's billable flag)*
 
@@ -627,10 +625,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   Meta's typing indicator ends after 25 s; a longer turn shows nothing until the reply. Refresh it once (a second
   call) or accept the gap.
 
-- **T233** `tests` · *when someone is in the setup agent's code anyway*
+- **T341** `tooling` · *the next change to `make e2e` or to `scripts/flow.py`*
 
-  `Catalog.group_of_kind` has no production caller (R3); no test fails the reply call after a sentence was already heard
-  (Q4); the no-salon-words test reads only `prompts.py`'s module constants, not the request builders' inline text (Q5).
+  Nothing stops `make e2e` while a worker with a real key runs on the same stack (`testing.md` only forbids it): on 2026-12-30 such
+  a worker took test jobs and probably made real Haiku calls, a few cents at most, not measured. Refuse to start when one is
+  alive. And `make flow` says READY for a moment after a push, before the new checks exist (`flow.py land` does not).
 
 - **T237** `tests` · *the next v2 cassette re-record*
 
