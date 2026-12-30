@@ -2233,7 +2233,7 @@
     },
     "run": "Run all scenarios",
     "running": "Running…",
-    "rerun": "Run again",
+    "rerun": "Run all scenarios again",
     "rerunning": "Running…",
     "toPublish": "To publishing",
     "viewerOnly": "Only owners and administrators can run a simulation. You can see the results.",

@@ -161,6 +161,9 @@ export function SimulationScreen(props: SimulationScreenProps) {
   const canRun = overview.can_run;
   const ready = overview.draft.ready;
   const stale = run !== null && !run.matches_draft;
+  // With no result for this draft, the next step is to run, not to publish. A run that could not be read is not
+  // "never run", and whoever cannot run has no other step to be offered.
+  const runFirst = canRun && (stale || (run === null && !detailError));
   const status = detail?.scenarios.find((item) => item.key === chosen) ?? null;
   const rows = detail === null ? rowsOfOverview(overview.scenarios) : rowsOfRun(detail.scenarios);
   const versionLabel =
@@ -196,7 +199,7 @@ export function SimulationScreen(props: SimulationScreenProps) {
             ]}
           />
           <SubmitButton
-            variant="secondary"
+            variant={runFirst ? "primary" : "secondary"}
             label={t("run")}
             pendingLabel={t("running")}
             disabled={going || !ready}
@@ -217,7 +220,7 @@ export function SimulationScreen(props: SimulationScreenProps) {
             {canRun && form(run?.mode ?? "text", false)}
             <a
               href={getPathname({ href: publishPath(businessId), locale })}
-              className={buttonVariants({ variant: "primary" })}
+              className={buttonVariants({ variant: runFirst ? "secondary" : "primary" })}
             >
               {t("toPublish")}
             </a>

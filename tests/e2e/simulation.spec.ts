@@ -187,7 +187,13 @@ test("simulation: a run, a failure and its reason, the gate, a second run, and t
   await shot(page, "simulation-whatsapp-he-1280");
 
   // The same screen in English, in the opposite direction.
-  await page.goto(`/en/businesses/${id}/simulation`);
+  await page.goto(`/en/businesses/${id}/simulation?scenario=language_switch`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(en("Simulation.title"));
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+  // The button inside a scenario names all of them, the longer words still inside a phone's width (T345).
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expect(
+    page.getByRole("button", { name: en("Simulation.rerun"), exact: true }),
+  ).toBeVisible();
+  await noSidewaysScroll(page, "the English scenario at 390");
 });

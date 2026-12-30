@@ -236,13 +236,15 @@ scenario, voice, cancellation and move scenarios, the sidebar's status line. Str
 draft for the owner.
 
 - **Top to bottom:** the header line "שיחות מדומות מול הטיוטה · בודקים מה המזכירה עשתה בפועל, לא רק מה אמרה"; "הרצת כל
-  התרחישים" with a טקסט / וואטסאפ `SegmentedControl` and "לפרסום"; five counters (עברו, נכשלו, רצים, סף לפרסום 90%,
+  התרחישים" with a טקסט / וואטסאפ `SegmentedControl` and "לפרסום" (one primary button: the run, while this draft has no
+  result, so never run or stale, and the person may run; else "לפרסום"; T345); five counters (עברו, נכשלו, רצים, סף לפרסום 90%,
   תרחישים); the scenario list, each row with its title and a pill (לא הורץ, ממתין, רץ, עבר, נכשל; "בטיחות" on a failed safety
   check); beside it the chosen scenario (`?scenario=`).
 - **The chosen scenario:** the run's date and time (the contract carries no run number), "טיוטה" or "גרסה N", the transcript
   (the playground's bubbles and action lines; in WhatsApp mode her buttons and list rows exactly as sent, rendered on
   every read from the stored reply), "בדיקות" N/M, "למה זה נכשל" (one plain-Hebrew reason per failed check from its code
-  and parameters, a safety check marked), "הרצה חוזרת" (reruns every scenario) and the run's cost in USD.
+  and parameters, a safety check marked), "הרצה חוזרת של כל
+  התרחישים" (it reruns every scenario, and says so; a draft of the Hebrew, T345-1) and the run's cost in USD.
 - **States:** never run, running (polls every 3 s through a server action, stops when finished, stalled or unmounted),
   finished with a failure, stale ("הטיוטה השתנתה מאז ההרצה הזאת"), stalled, a viewer (no run button), refused (cap, a run
   still going, no model, the draft not ready with its blockers) and unreadable.

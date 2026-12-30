@@ -396,6 +396,37 @@ describe.each(LOCALES)("the simulation screen in %s", (locale) => {
     expect(out).toContain(esc(t.toPublish));
   });
 
+  // T345: before there is a result for this draft, the next step is the run, not publishing.
+  const primary = (out: string) =>
+    [...out.matchAll(/<(a|button)\b[^>]*\sbg-primary\s[^>]*>(.*?)<\/\1>/gs)].map((found) =>
+      found[2]!.replace(/<span[^>]*aria-hidden="true">.*?<\/span>/g, "").replace(/<[^>]*>/g, ""),
+    );
+  const staleRun = run({ matches_draft: false, version: 3 });
+  const staleProps = (over: Partial<SimulationScreenProps> = {}) =>
+    finishedWithFailure({
+      overview: overview({ latest_on_draft: null, latest: staleRun }),
+      run: detail({ matches_draft: false, version: 3 }, ["passed", "failed", "passed"]),
+      scenario: scenario({ run: staleRun }),
+      ...over,
+    });
+
+  it("never run, and stale: running the scenarios is the one primary button", () => {
+    expect(primary(draw(locale, props()))).toEqual([esc(t.run)]);
+    expect(primary(draw(locale, staleProps()))).toEqual([esc(t.run)]);
+  });
+
+  it("after a run of this draft, or when the run could not be read: publishing is, as before", () => {
+    const publish = [esc(t.toPublish)];
+    expect(primary(draw(locale, finishedWithFailure()))).toEqual(publish);
+    expect(primary(draw(locale, props({ detailError: true })))).toEqual(publish);
+  });
+
+  it("a viewer has no run button: publishing is the primary one, never run or stale", () => {
+    const viewer = overview({ can_run: false });
+    expect(primary(draw(locale, props({ overview: viewer })))).toEqual([esc(t.toPublish)]);
+    expect(primary(draw(locale, staleProps({ overview: viewer })))).toEqual([esc(t.toPublish)]);
+  });
+
   it("a draft that is not ready says what it lacks and cannot be run", () => {
     const out = draw(
       locale,
