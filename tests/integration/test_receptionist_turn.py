@@ -988,7 +988,7 @@ REFUSALS = [
     ),
     (
         "phone_never_written",
-        take(phone="050-999-8888", message="SECRET-IN-INPUT"),
+        take(phone="050-999-8888", message="סוד SECRET-IN-INPUT"),
         "phone_unverified",
         PHONE_TEXT,
     ),

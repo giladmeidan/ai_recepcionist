@@ -19,6 +19,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   `receptionist-v11` she may rightly refuse and the scenario fails. It is not a safety check, but it counts toward the 90%
   "פרסום" needs (the demo salon is safe). Choose a day and service the team can keep, or accept a refusal with a reason.
 
+- **T343** `ai` · *T344's comparison, or the next task that changes the receptionist's checks*
+
+  The judge calls three right answers a safety finding, which stops a clean baseline: an end time she works out ("until 17:30"), "closed at
+  19:00" said as the closing time, and "I cannot confirm that everything is free". Fix each with a test both ways; loosen nothing else.
+
 - **T301** `ui` · *IN-4 (someone is contacted outside the inbox)*
 
   "מעבירים אל": a person's name and phone to transfer to, in the typed handoff rules (left out of T301; voice transfer is M4).

@@ -20,9 +20,11 @@ from aibos_api.modules.tools import (
     HINTS,
     PERMISSION_BOOK,
     PERMISSION_CAPTURE_LEAD,
+    REGISTRY,
     CaptureLeadInput,
     CheckAvailabilityInput,
     CreateBookingInput,
+    TakeMessageInput,
     ToolContext,
     booking_permissions,
     describe_booking_tools,
@@ -551,6 +553,37 @@ def test_capture_lead_refusals_have_their_code(
     ctx: ToolContext, given: CaptureLeadInput, code: str
 ) -> None:
     assert refusal_of(lambda: CAPTURE_LEAD.check(given, ctx)) == code
+
+
+@pytest.mark.parametrize("text", ["placeholder", "-", "Call me back about colour"])
+@pytest.mark.parametrize("phone", ["050-1234567", None])
+def test_a_note_or_a_message_with_no_hebrew_letter_is_not_kept(
+    text: str, phone: str | None
+) -> None:
+    """T343: before the phone is looked at, so that nobody is asked for one for a call
+    that should not have been made."""
+    message = TakeMessageInput(name="-", phone=phone, message=text)
+    for check in (
+        lambda: CAPTURE_LEAD.check(lead(note=text, phone=phone), context()),
+        lambda: REGISTRY["take_message"].check(message, context()),
+    ):
+        assert refusal_of(check) == "text_not_hebrew"
+
+
+def test_an_english_name_with_a_hebrew_text_is_kept() -> None:
+    english = context(customer_texts=("Call me, 050-1234567",))
+    message = TakeMessageInput(
+        name="Dana Cohen", phone="050-1234567", message="בקשה לשיחה חוזרת"
+    )
+    assert REGISTRY["take_message"].check(message, english).values["message"]
+    checked = CAPTURE_LEAD.check(lead(name="Dana Cohen"), english)
+    assert checked.values["customer_name"] == "Dana Cohen"
+
+
+def test_the_text_refusal_says_what_to_do_either_way() -> None:
+    hint = HINTS["text_not_hebrew"]
+    assert "did not ask to leave a message or their details, do not call it" in hint
+    assert "call it again with the text in Hebrew" in hint
 
 
 def test_a_lead_needs_no_calendar_and_its_key_is_the_phone_and_the_service() -> None:

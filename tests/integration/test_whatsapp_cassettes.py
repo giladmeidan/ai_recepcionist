@@ -147,8 +147,9 @@ EARLIER: dict[str, dict[str, Any]] = {
 # of RULES, rule 10 reworded in the review) deleted the three of v8. T330:
 # `receptionist-v10` (two sentences of RULES changed, four added, `EARLIER_HEAD`)
 # deleted the three of v9 again. T343: `receptionist-v11` (rule 11, six cuts, a sentence
-# on `check_availability`) deleted the three of v10.
-PENDING_RECORDING: frozenset[str] = frozenset({BURST, LIST_BOOKING, RETURNING})
+# on `check_availability`) deleted the three of v10. Two are recorded again; the booking
+# from a tap stored a message nobody asked for, and is recorded after that fix.
+PENDING_RECORDING: frozenset[str] = frozenset({LIST_BOOKING})
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 
 

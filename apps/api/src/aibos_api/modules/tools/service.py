@@ -53,6 +53,7 @@ from aibos_api.modules.tools.contracts import (
 )
 from aibos_api.modules.tools.leads import CAPTURE_LEAD
 from aibos_api.modules.tools.pinned import resolve_phone
+from aibos_api.modules.tools.policy import require_hebrew
 from aibos_api.modules.tools.validation import phone_written
 
 # Codes the model is told, each with one fixed hint. They never hold the input.
@@ -79,7 +80,12 @@ HINTS: Mapping[str, str] = {
         "The customer has not written that number in this chat. Ask for it and pass "
         "exactly what they write."
     ),
-    # T343: the model's "placeholder" hand-over (`_check_handoff`).
+    # T343: the model's "placeholder" calls (`policy.require_hebrew`).
+    "text_not_hebrew": (
+        "Nothing was done: the text has no Hebrew. If the customer did not ask to "
+        "leave a message or their details, do not call it: go on with what they "
+        "asked. If they did, call it again with the text in Hebrew."
+    ),
     "summary_not_hebrew": (
         "Nothing was done: the summary has no Hebrew. If nobody asked for a person, "
         "do not call it: go on with what the customer asked. If somebody did, call it "
@@ -192,6 +198,8 @@ HINTS: Mapping[str, str] = {
 
 
 def _check_take_message(given: TakeMessageInput, context: ToolContext) -> Checked:
+    # Before the phone: nobody is asked for one for a call that should not be made.
+    require_hebrew(given.message, "text_not_hebrew")
     phone = resolve_phone(given.phone, context)
     wanted = json.dumps(
         [given.name, phone, given.message], ensure_ascii=False, separators=(",", ":")
@@ -244,17 +252,9 @@ def neutral_summary(summary: str) -> str:
     return f"{noun}: {_OBJECT_MARKER.sub('', rest, count=1)}"
 
 
-# T343: the model sometimes hands over a first message nobody asked a person in, with
-# the summary "placeholder", and the chat then pauses. Every real hand-over in the
-# stored runs has a Hebrew summary, as the summary's description asks, so one with no
-# Hebrew letter is refused. LIMIT: a mistaken call with a Hebrew summary still hands
-# over.
-_HEBREW_LETTER = re.compile(r"[א-ת]")
-
-
 def _check_handoff(given: HandoffInput, context: ToolContext) -> Checked:
-    if not _HEBREW_LETTER.search(given.summary):
-        raise ToolRefusal("summary_not_hebrew")
+    # T343: a mistaken hand-over pauses a WhatsApp chat.
+    require_hebrew(given.summary, "summary_not_hebrew")
     return Checked(
         key="handoff_to_human",
         values={"reason": given.reason, "summary": neutral_summary(given.summary)},

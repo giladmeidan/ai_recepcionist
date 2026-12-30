@@ -29,7 +29,7 @@ from aibos_api.modules.tools.pinned import (
     pinned_service,
     resolve_phone,
 )
-from aibos_api.modules.tools.policy import outside_hours_refusal
+from aibos_api.modules.tools.policy import outside_hours_refusal, require_hebrew
 
 __all__ = ["CAPTURE_LEAD", "MAX_LEADS_PER_CHAT"]
 
@@ -42,6 +42,7 @@ def _check_capture_lead(given: CaptureLeadInput, context: ToolContext) -> Checke
         raise ToolRefusal("not_permitted")
     assert document is not None  # a permission needs a document
     outside_hours_refusal(document, context.now)
+    require_hebrew(given.note, "text_not_hebrew")
     service = None
     if given.service_id is not None:
         service = pinned_service(document, given.service_id)
