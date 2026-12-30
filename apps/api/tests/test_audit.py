@@ -349,6 +349,17 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "conversation.resumed",
         "contact.blocked",
         "contact.unblocked",
+        "diary_rules.updated",
+        "diary_mode.changed",
+        "diary_staff.created",
+        "diary_staff.updated",
+        "diary_time_off.added",
+        "diary_time_off.removed",
+        "diary_appointment.added",
+        "diary_appointment.moved",
+        "diary_appointment.cancelled",
+        "diary_appointment.no_show",
+        "diary_appointment.no_show_undone",
     }
     assert {t.value for t in AuditTarget} == {
         "business",
@@ -377,6 +388,9 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "conversation",
         "contact_block",
         "booking_claim",
+        "diary_staff",
+        "diary_time_off",
+        "diary_appointment",
     }
 
 

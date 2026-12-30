@@ -3,7 +3,7 @@
 -- Owned by the module `diary` (overview section 3). Google Calendar stays the default: no row
 -- here changes how a business that books through Google works.
 --
--- Decisions. Each is pinned by a test in `tests/integration/test_diary_tables.py` or the
+-- Decisions. Each is pinned by a test in `tests/integration/test_diary.py` or the
 -- tenant-isolation suite.
 --
 -- 1. THE DATABASE REFUSES A DOUBLE BOOKING: `diary_appointments_no_overlap`, an exclusion

@@ -329,6 +329,33 @@ HANDOFF_INSERT_CHECK = (
     "((c.business_id = handoffs.business_id) AND (c.id = handoffs.conversation_id) AND "
     f"(c.channel = 'whatsapp'::text))))) OR {ADMIN_MEMBERSHIP}))"
 )
+# T347 (ADR-046): every member reads the diary (membership shape). An owner or an
+# administrator writes the rules, the staff and the time off; an operator writes
+# appointments too. No DELETE on settings, staff, appointments; no UPDATE on the rest.
+type Policies = dict[str, tuple[str, str | None, str | None]]
+DIARY_POLICIES: list[tuple[str, Policies]] = [
+    (table, {"insert": ("a", None, writers), "update": ("w", writers, writers)})
+    for table, writers in (
+        ("public.diary_settings", ADMIN_MEMBERSHIP),
+        ("public.diary_staff", ADMIN_MEMBERSHIP),
+        ("public.diary_appointments", DESK_MEMBERSHIP),
+    )
+]
+DIARY_POLICIES += [
+    (
+        table,
+        {
+            "insert": ("a", None, ADMIN_MEMBERSHIP),
+            "delete": ("d", ADMIN_MEMBERSHIP, None),
+        },
+    )
+    for table in (
+        "public.diary_staff_services",
+        "public.diary_staff_hours",
+        "public.diary_time_off",
+    )
+]
+
 # The policies that are not that shape, each as (command, qual, check) exactly. The
 # command is `pg_policy.polcmd`: r select, a insert, w update, d delete, * all, so a
 # policy of the same clauses re-created `for all` is a finding. Only the policies of
@@ -504,40 +531,13 @@ PINNED_POLICIES: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
                     "update": ("w", ADMIN_MEMBERSHIP, ADMIN_MEMBERSHIP),
                 },
             ),
-            # T347 (ADR-046): every member reads the diary (membership shape). An owner
-            # or an administrator writes the rules, the staff and the time off; an
-            # operator writes appointments too. No DELETE on settings, staff and
-            # appointments, no UPDATE on the rest.
-            *(
-                (
-                    table,
-                    {
-                        "insert": ("a", None, writers),
-                        "update": ("w", writers, writers),
-                    },
-                )
-                for table, writers in (
-                    ("public.diary_settings", ADMIN_MEMBERSHIP),
-                    ("public.diary_staff", ADMIN_MEMBERSHIP),
-                    ("public.diary_appointments", DESK_MEMBERSHIP),
-                )
-            ),
-            *(
-                (
-                    table,
-                    {
-                        "insert": ("a", None, ADMIN_MEMBERSHIP),
-                        "delete": ("d", ADMIN_MEMBERSHIP, None),
-                    },
-                )
-                for table in (
-                    "public.diary_staff_services",
-                    "public.diary_staff_hours",
-                    "public.diary_time_off",
-                )
-            ),
         )
         for command, pinned in policies.items()
+    },
+    **{
+        (table, f"{table.split('.')[1]}_{command}"): pinned
+        for table, diary in DIARY_POLICIES
+        for command, pinned in diary.items()
     },
 }
 # The user policies (every policy that is not `to` exactly the job role) of the tables
