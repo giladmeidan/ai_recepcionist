@@ -85,7 +85,7 @@ with mode `own`, the switch card on "חיבורים" with `APP_ENV=local`, `api/
 
 **Commands** (cloud machine, T347's migration applied).
 - `make lint`, `make typecheck`, `make imports`: exit 0; import contracts 27 kept, 0 broken.
-- `vitest run` in `apps/web`: 175 files, 5123 passed. In `packages/ui`: 17 files, 279 passed.
+- `vitest run` in `apps/web`: 175 files, 5123 passed, and then the new staff page test (10 cases). In `packages/ui`: 17 files, 279 passed.
 - `E2E_WORKERS=1 make e2e E2E_ARGS='--trace off diary-staff.spec.ts integrations.spec.ts'`: 5 passed.
 - Not run: `make integration`, `make tenant-isolation` (no Python changed), the other browser specs (CI).
 
