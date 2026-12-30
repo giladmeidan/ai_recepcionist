@@ -30,7 +30,7 @@ there is no public booking page.
 | Paying for it | The placeholder add-on `receptionist.booking` covers any booking; limits are only recorded | T355 splits it, so Google booking stays in the basic plan |
 
 **Module `diary`** (`apps/api/src/aibos_api/modules/diary/`) owns the tables, the free times and every change to an
-appointment. It may import `identity`, `audit` and `brain` (read). It never imports `tools`, `receptionist` or
+appointment. It may import `identity`, `audit`, `brain` (read) and `integrations` (the free-time rules). It never imports `tools`, `receptionist` or
 `channels`: they come to it. This is trigger D of the
 [modular concept](../architecture/modular-business-os.md) (an action needed outside a chat).
 
@@ -43,9 +43,9 @@ appointment. It may import `identity`, `audit` and `brain` (read). It never impo
 | `diary_staff_services` | Which treatments each person does |
 | `diary_staff_hours` | Weekday, start and end; a break is the space between two rows |
 | `diary_time_off` | A person, or everyone, blocked from one moment to another |
-| `diary_appointments` | Person, times, treatment id and name, customer name and phone, contact, source, status (booked, pending, cancelled, no-show), unique event id |
+| `diary_appointments` | Person, times, treatment id and name, customer name and phone, status (booked, cancelled, no-show), the caller's own key. T352 adds the contact, the source and the event id; T353 adds "waiting for approval" |
 
-An exclusion constraint on `diary_appointments` (business, person, time range; booked and pending rows only) is what
+An exclusion constraint on `diary_appointments` (business, person, time range; booked rows only) is what
 prevents a double booking. `btree_gist` is already installed.
 
 ## 2. Order and lanes
@@ -60,8 +60,8 @@ So the owner's side is built first, in files T344 does not touch, and the recept
 | T349 | See the day, add, block, move, cancel, no-show (5, 9, 10, 11) | fast, `ui` | T348 | A |
 | T350 | Pick a template and adjust it (7, 8) | fast, `ui` | T349 | A |
 | T351 | Finish a setup, get the suggestion and a filled template (2, 3) | full, `ai` `schema` `ui` | T350 | A |
-| T352 | Three customers book three people at the same hour by WhatsApp (12) | full, `ai` | T347, T344 | B |
-| T353 | A customer moves or cancels; the owner approves a booking (13) | full, `ai` `security` `ui` | T349, T352 | B |
+| T352 | Three customers book three people at the same hour by WhatsApp (12) | full, `ai` `schema` | T347, T344 | B |
+| T353 | A customer moves or cancels; the owner approves a booking (13) | full, `ai` `schema` `security` `ui` | T349, T352 | B |
 | T354 | Switch a salon with bookings on, then off; the copy to Google (4) | full, `schema` `security` `ui` | T351, T353 | A |
 | T355 | The add-on on the bill, opening only for who has it (1) | full, `owner` `ui`, perhaps `schema` | T354, price | A |
 | T356 | A reminder the day before | full, `paid` `owner` | T353, the pilot | later |
@@ -69,7 +69,8 @@ So the owner's side is built first, in files T344 does not touch, and the recept
 - **Side by side:** lane A (screens, from T348) and lane B (T352) share no files. T353 adds buttons to T349's screen
   and T351 adds a setup step, so these two run side by side only if T353's web part waits for T351. T354 waits for both.
 - **One after another:** T348 to T351 share `messages/he.json`, `messages/en.json` and the sidebar.
-- **One migration at a time:** T347, then T351, then T354. T347 holds only what T347 to T350, T352 and T353 use.
+- **One migration at a time:** T347, then T351 and T352 in either order, then T353 and T354. T347 holds only what T347 to T350 use.
+  T352 needs one because the worker, which answers WhatsApp, may not write here yet; the owner decides that grant.
 - **While T347 is built,** no other booking task can run beside it: they all need its API.
 
 ## 3. The tasks
@@ -161,9 +162,10 @@ So the owner's side is built first, in files T344 does not touch, and the recept
   and one refusal with other times; "booked" is said only after the diary confirmed it; an answer to a question reaches
   the owner and no log; an unknown result is never written twice; with mode `google` the recorded conversations replay
   unchanged; the booking and WhatsApp sets keep their marks.
-- **Files:** `modules/tools/**`, `modules/receptionist/**`, `modules/integrations/calendars.py`,
+- **Files:** a migration (the worker's grants, the contact, the source, the event id), `modules/tools/**`, `modules/receptionist/**`,
+  `modules/integrations/calendars.py`,
   `pyproject.toml` (import contract), evals, cassettes. **Guarded.** The brief is written after T344 merges.
-- **Stops for the owner:** the Mac for paid evals of the branch.
+- **Stops for the owner:** a yes (`schema`: the worker may write appointments); the Mac for the migration and paid evals.
 
 ### T353: customers move and cancel, and the owner approves
 
@@ -176,7 +178,7 @@ So the owner's side is built first, in files T344 does not touch, and the recept
   a refused new time keeps the old one; outside the 24 hours the owner is told to call; a stale "yes" changes nothing;
   with mode `google` nothing changes (she still takes a message).
 - **Files:** `modules/tools/**`, `modules/receptionist/**`, `modules/channels/**`, the diary's appointment components, evals.
-- **Stops for the owner:** a yes (`security`); the Mac for paid evals.
+- **Stops for the owner:** a yes; the Mac for a small migration ("waiting for approval") and paid evals.
 
 ### T354: switching on and off, and the copy to Google
 

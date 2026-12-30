@@ -105,6 +105,7 @@ name = "identity may import only audit (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.identity"]
 forbidden_modules = [
+  "aibos_api.modules.diary",
   "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.llm",
@@ -127,6 +128,7 @@ name = "audit imports no other module (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.audit"]
 forbidden_modules = [
+  "aibos_api.modules.diary",
   "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.identity",
@@ -150,6 +152,7 @@ name = "llm imports no other module (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.llm"]
 forbidden_modules = [
+  "aibos_api.modules.diary",
   "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.identity",
@@ -173,6 +176,7 @@ name = "brain may import only identity, audit (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.brain"]
 forbidden_modules = [
+  "aibos_api.modules.diary",
   "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.llm",
@@ -194,6 +198,7 @@ name = "proposals may import only identity, audit, brain (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.proposals"]
 forbidden_modules = [
+  "aibos_api.modules.diary",
   "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.llm",
@@ -214,6 +219,7 @@ name = "sources may import only identity, audit, llm, brain, proposals (overview
 type = "forbidden"
 source_modules = ["aibos_api.modules.sources"]
 forbidden_modules = [
+  "aibos_api.modules.diary",
   "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.onboarding",
@@ -232,6 +238,7 @@ name = "onboarding may import only identity, audit, llm, brain, proposals, sourc
 type = "forbidden"
 source_modules = ["aibos_api.modules.onboarding"]
 forbidden_modules = [
+  "aibos_api.modules.diary",
   "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.snapshots",
@@ -249,6 +256,7 @@ name = "snapshots may import only identity, audit, brain, proposals, integration
 type = "forbidden"
 source_modules = ["aibos_api.modules.snapshots"]
 forbidden_modules = [
+  "aibos_api.modules.diary",
   "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.llm",
@@ -267,6 +275,7 @@ name = "integrations may import only identity, audit (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.integrations"]
 forbidden_modules = [
+  "aibos_api.modules.diary",
   "aibos_api.modules.billing",
   "aibos_api.modules.channels",
   "aibos_api.modules.llm",
@@ -288,6 +297,7 @@ name = "tools may import only identity, audit, snapshots, integrations, billing 
 type = "forbidden"
 source_modules = ["aibos_api.modules.tools"]
 forbidden_modules = [
+  "aibos_api.modules.diary",
   "aibos_api.modules.channels",
   "aibos_api.modules.llm",
   "aibos_api.modules.brain",
@@ -306,6 +316,7 @@ name = "receptionist may import only identity, audit, llm, snapshots, tools, bil
 type = "forbidden"
 source_modules = ["aibos_api.modules.receptionist"]
 forbidden_modules = [
+  "aibos_api.modules.diary",
   "aibos_api.modules.channels",
   "aibos_api.modules.brain",
   "aibos_api.modules.proposals",
@@ -323,6 +334,7 @@ name = "simulation may import only identity, audit, llm, snapshots, receptionist
 type = "forbidden"
 source_modules = ["aibos_api.modules.simulation"]
 forbidden_modules = [
+  "aibos_api.modules.diary",
   "aibos_api.modules.billing",
   "aibos_api.modules.brain",
   "aibos_api.modules.proposals",
@@ -338,6 +350,7 @@ name = "billing may import only identity, audit (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.billing"]
 forbidden_modules = [
+  "aibos_api.modules.diary",
   "aibos_api.modules.channels",
   "aibos_api.modules.llm",
   "aibos_api.modules.brain",
@@ -354,11 +367,32 @@ allow_indirect_imports = true
 broken_contract_guidance = "Allowed imports: the may-import table, docs/architecture/overview.md section 3."
 
 [[tool.importlinter.contracts]]
+id = "module-diary"
+name = "diary may import only identity, audit, brain, integrations (overview §3)"
+type = "forbidden"
+source_modules = ["aibos_api.modules.diary"]
+forbidden_modules = [
+  "aibos_api.modules.billing",
+  "aibos_api.modules.channels",
+  "aibos_api.modules.llm",
+  "aibos_api.modules.proposals",
+  "aibos_api.modules.sources",
+  "aibos_api.modules.onboarding",
+  "aibos_api.modules.snapshots",
+  "aibos_api.modules.receptionist",
+  "aibos_api.modules.tools",
+  "aibos_api.modules.simulation",
+]
+allow_indirect_imports = true
+broken_contract_guidance = "Allowed imports: the may-import table, docs/architecture/overview.md section 3."
+
+[[tool.importlinter.contracts]]
 id = "module-channels"
 name = "channels may import only identity, audit, integrations, receptionist, tools, billing (usage) (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.channels"]
 forbidden_modules = [
+  "aibos_api.modules.diary",
   "aibos_api.modules.llm",
   "aibos_api.modules.brain",
   "aibos_api.modules.proposals",

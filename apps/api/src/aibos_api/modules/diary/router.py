@@ -1,0 +1,300 @@
+"""diary's HTTP edge (T347, ADR-046). Only `app.py` imports this.
+
+Any member reads. Owner, administrator and operator change appointments; owner and
+administrator change the rules, the mode, staff and time off. Appointments are written
+only while the business's mode is `own`. Times are instants with an offset; days are the
+business's local dates.
+"""
+
+import uuid
+from datetime import datetime
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Query, Request, Response
+
+from aibos_api.core.errors import ErrorEnvelope
+from aibos_api.core.openapi import BUSINESS_RESPONSES, ROLE_RESPONSES
+from aibos_api.modules.diary import appointments, staff
+from aibos_api.modules.diary.models import (
+    FREE_DAYS_MAX,
+    RANGE_DAYS_MAX,
+    AppointmentList,
+    AppointmentRequest,
+    AppointmentView,
+    Day,
+    DiarySettings,
+    FreeTimes,
+    Instant,
+    ModeRequest,
+    MoveRequest,
+    NoShowRequest,
+    Rules,
+    StaffList,
+    StaffRequest,
+    StaffView,
+    TimeOffAdded,
+    TimeOffList,
+    TimeOffRequest,
+)
+from aibos_api.modules.diary.store import invalid
+from aibos_api.modules.identity.service import UserSessionDep
+
+router = APIRouter(prefix="/v1/businesses/{business_id}/diary", tags=["diary"])
+
+_WRITE: dict[int | str, dict[str, Any]] = {**BUSINESS_RESPONSES, **ROLE_RESPONSES}
+_APPOINTMENT: dict[int | str, dict[str, Any]] = {
+    **_WRITE,
+    409: {
+        "model": ErrorEnvelope,
+        "description": (
+            "diary_off, time_taken (another appointment holds it), time_not_free (one "
+            "detail per broken rule, `type` is the rule) or appointment_state. Nothing "
+            "was written."
+        ),
+    },
+}
+From = Annotated[Instant, Query(alias="from")]
+To = Annotated[Instant, Query(alias="to")]
+
+
+def _now(request: Request) -> datetime:
+    now: datetime = request.app.state.clock()
+    return now
+
+
+def _range(start: datetime, end: datetime) -> None:
+    if not start < end or (end - start).days > RANGE_DAYS_MAX:
+        raise invalid("to", "range", f"must be 1 to {RANGE_DAYS_MAX} days after from")
+
+
+@router.get("/settings", responses=BUSINESS_RESPONSES)
+async def get_diary_settings(
+    business_id: uuid.UUID, session: UserSessionDep
+) -> DiarySettings:
+    """The mode (`google` until it is changed) and the booking rules. Any member."""
+    return await staff.get_settings(session, business_id)
+
+
+@router.put("/settings", responses=_WRITE)
+async def save_diary_rules(
+    business_id: uuid.UUID, body: Rules, session: UserSessionDep
+) -> DiarySettings:
+    """Replace the booking rules; the mode stays. Owner or administrator only."""
+    return await staff.save_rules(session, business_id, body)
+
+
+@router.put(
+    "/mode",
+    responses={
+        **_WRITE,
+        409: {
+            "model": ErrorEnvelope,
+            "description": "diary_mode_refused: `own` is for the local setup only.",
+        },
+    },
+)
+async def set_diary_mode(
+    business_id: uuid.UUID, body: ModeRequest, request: Request, session: UserSessionDep
+) -> DiarySettings:
+    """Book through Google or in our diary. No appointment is moved, copied or
+    cancelled. Owner or administrator only."""
+    return await staff.set_mode(
+        session, business_id, body.mode, settings=request.app.state.settings
+    )
+
+
+@router.get("/staff", responses=BUSINESS_RESPONSES)
+async def list_diary_staff(
+    business_id: uuid.UUID, request: Request, session: UserSessionDep
+) -> StaffList:
+    """Everyone, active first, with treatments, weekly hours and the count of booked
+    appointments that have not ended. Any member."""
+    return StaffList(staff=await staff.read_staff(session, business_id, _now(request)))
+
+
+@router.post(
+    "/staff",
+    status_code=201,
+    responses={
+        **_WRITE,
+        409: {"model": ErrorEnvelope, "description": "entry_limit_reached."},
+    },
+)
+async def create_diary_staff(
+    business_id: uuid.UUID,
+    body: StaffRequest,
+    request: Request,
+    session: UserSessionDep,
+) -> StaffView:
+    """Add a person with their treatments and hours. Owner or administrator only."""
+    return await staff.save_staff(session, business_id, None, body, _now(request))
+
+
+@router.put("/staff/{staff_id}", responses=_WRITE)
+async def save_diary_staff(
+    business_id: uuid.UUID,
+    staff_id: uuid.UUID,
+    body: StaffRequest,
+    request: Request,
+    session: UserSessionDep,
+) -> StaffView:
+    """Replace a person, their treatments and their hours. Booked appointments stay,
+    also when the person becomes inactive. Owner or administrator only."""
+    return await staff.save_staff(session, business_id, staff_id, body, _now(request))
+
+
+@router.get("/time-off", responses=BUSINESS_RESPONSES)
+async def list_diary_time_off(
+    business_id: uuid.UUID, start: From, end: To, session: UserSessionDep
+) -> TimeOffList:
+    """The time off that overlaps the range (at most 62 days). Any member."""
+    _range(start, end)
+    return TimeOffList(
+        time_off=await staff.read_time_off(session, business_id, start, end)
+    )
+
+
+@router.post("/time-off", status_code=201, responses=_WRITE)
+async def add_diary_time_off(
+    business_id: uuid.UUID, body: TimeOffRequest, session: UserSessionDep
+) -> TimeOffAdded:
+    """Block time for one person or, with no `staff_id`, for everyone. Answers with the
+    booked appointments inside it, which stay as they are. Owner or administrator
+    only."""
+    return await staff.add_time_off(session, business_id, body)
+
+
+@router.delete("/time-off/{time_off_id}", status_code=204, responses=_WRITE)
+async def remove_diary_time_off(
+    business_id: uuid.UUID, time_off_id: uuid.UUID, session: UserSessionDep
+) -> None:
+    """Give the time back. Owner or administrator only."""
+    await staff.remove_time_off(session, business_id, time_off_id)
+
+
+@router.get("/free-times", responses=BUSINESS_RESPONSES)
+async def list_diary_free_times(
+    business_id: uuid.UUID,
+    service_id: uuid.UUID,
+    first_day: Day,
+    last_day: Day,
+    request: Request,
+    session: UserSessionDep,
+    staff_id: uuid.UUID | None = None,
+    for_customer: Annotated[
+        bool,
+        Query(
+            description=(
+                "True: the shortest notice and the last bookable day hold, as for a "
+                "customer. False: for the desk, only the past is left out."
+            )
+        ),
+    ] = True,
+) -> FreeTimes:
+    """The free starts of every active person who does the treatment, for at most 14
+    local days. Empty for a treatment with no length. Any member."""
+    if not 0 <= (last_day - first_day).days < FREE_DAYS_MAX:
+        raise invalid("last_day", "range", f"must be 1 to {FREE_DAYS_MAX} days")
+    return await appointments.free_times(
+        session,
+        business_id,
+        service_id,
+        first_day,
+        last_day,
+        _now(request),
+        staff_id=staff_id,
+        for_customer=for_customer,
+    )
+
+
+@router.get("/appointments", responses=BUSINESS_RESPONSES)
+async def list_diary_appointments(
+    business_id: uuid.UUID,
+    start: From,
+    end: To,
+    session: UserSessionDep,
+    staff_id: uuid.UUID | None = None,
+) -> AppointmentList:
+    """Every appointment that overlaps the range (at most 62 days), cancelled ones and
+    no-shows too. Any member."""
+    _range(start, end)
+    return AppointmentList(
+        appointments=await appointments.list_appointments(
+            session, business_id, start, end, staff_id=staff_id
+        )
+    )
+
+
+@router.post(
+    "/appointments",
+    status_code=201,
+    responses={
+        **_APPOINTMENT,
+        200: {
+            "model": AppointmentView,
+            "description": "The same `request_key` again: the appointment it made.",
+        },
+    },
+)
+async def add_diary_appointment(
+    business_id: uuid.UUID,
+    body: AppointmentRequest,
+    request: Request,
+    response: Response,
+    session: UserSessionDep,
+) -> AppointmentView:
+    """Book a customer by hand. The customer is not told. Owner, administrator or
+    operator."""
+    made, new = await appointments.add_appointment(
+        session, business_id, body, _now(request)
+    )
+    if not new:
+        response.status_code = 200
+    return made
+
+
+@router.get("/appointments/{appointment_id}", responses=BUSINESS_RESPONSES)
+async def get_diary_appointment(
+    business_id: uuid.UUID, appointment_id: uuid.UUID, session: UserSessionDep
+) -> AppointmentView:
+    """One appointment. Any member."""
+    return await appointments.get_appointment(session, business_id, appointment_id)
+
+
+@router.post("/appointments/{appointment_id}/move", responses=_APPOINTMENT)
+async def move_diary_appointment(
+    business_id: uuid.UUID,
+    appointment_id: uuid.UUID,
+    body: MoveRequest,
+    request: Request,
+    session: UserSessionDep,
+) -> AppointmentView:
+    """Another time or person, in one step: a refused move changes nothing. The customer
+    is not told. Owner, administrator or operator."""
+    return await appointments.move_appointment(
+        session, business_id, appointment_id, body, _now(request)
+    )
+
+
+@router.post("/appointments/{appointment_id}/cancel", responses=_APPOINTMENT)
+async def cancel_diary_appointment(
+    business_id: uuid.UUID, appointment_id: uuid.UUID, session: UserSessionDep
+) -> AppointmentView:
+    """Cancel it and free the time; it stays in the list. Again: the same answer. The
+    customer is not told. Owner, administrator or operator."""
+    return await appointments.cancel_appointment(session, business_id, appointment_id)
+
+
+@router.post("/appointments/{appointment_id}/no-show", responses=_APPOINTMENT)
+async def mark_diary_no_show(
+    business_id: uuid.UUID,
+    appointment_id: uuid.UUID,
+    body: NoShowRequest,
+    request: Request,
+    session: UserSessionDep,
+) -> AppointmentView:
+    """Mark that the customer did not come, once the time has started, or take the mark
+    back. Owner, administrator or operator."""
+    return await appointments.mark_no_show(
+        session, business_id, appointment_id, body.no_show, _now(request)
+    )

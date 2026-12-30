@@ -116,6 +116,16 @@ class ErrorCode(StrEnum):
     REQUEST_TOO_LARGE = "request_too_large"
     RATE_LIMITED = "rate_limited"
     BUSINESS_LIMIT_REACHED = "business_limit_reached"
+    # T347 (ADR-046): our own diary. All 409, nothing was written. `diary_off`: the
+    # business books through Google; `diary_mode_refused`: our diary cannot be switched
+    # on here yet; `time_taken`: another appointment holds the time (never overridden);
+    # `time_not_free`: one detail per rule it breaks, `type` is the rule;
+    # `appointment_state`: it is cancelled or marked already, or has not started yet.
+    DIARY_OFF = "diary_off"
+    DIARY_MODE_REFUSED = "diary_mode_refused"
+    TIME_TAKEN = "time_taken"
+    TIME_NOT_FREE = "time_not_free"
+    APPOINTMENT_STATE = "appointment_state"
 
 
 class ErrorDetail(BaseModel):
