@@ -536,3 +536,39 @@ def test_the_new_counts_wide_values_and_characters_without_the_card(
     assert re.search(r"characters a reply without the card\s+16\s+3\n", out)
     assert "handoff 1, lead 1, message 1  " in out  # a gap before the next column
     assert "gendered instruction, v1 receptionist-v11:" in out
+
+
+def test_the_totals_of_a_table(
+    CA: Any, cases: list[Any], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A retried run is one chat, its last attempt; a chat that booked and failed is
+    not a completion; calls, money and seconds are the sum of the chat's calls."""
+    gender = [{"name": "assumed_gender", "detail": "x", "safety": False}]
+    path = results(
+        tmp_path / "one.json",
+        [
+            chat(turn("שלום", "היי"), status="fail"),
+            chat(
+                turn("תספורת", "באיזה שם?"),
+                turn("עמית", "לקבוע?"),
+                turn("כן", "התור נקבע", actions=["create_booking"]),
+                status="fail",
+                findings=gender,
+                bookings=[BOOKED],
+            ),
+        ],
+    )
+    assert CA.compare("keepable", [path], cases, show_hold=False) == 0
+    out = capsys.readouterr().out
+    assert re.search(r"chats\s+1\n", out)
+    assert re.search(r"completing cases that booked\s+0/1\n", out)
+    assert re.search(r"assumed gender \(chats\)\s+1\n", out)
+    assert re.search(r"model calls a chat\s+3\.0\n", out)
+    assert re.search(r"USD a chat\s+0\.0030\n", out)
+    assert re.search(r"seconds a turn p50 / p95\s+2\.0 / 3\.0\n", out)
+
+
+def test_a_time_said_without_the_name_is_not_a_read_back(CA: Any) -> None:
+    done = turn("כן", "התור נקבע", actions=["create_booking"])
+    asked = chat(turn("תספורת", "יש ב-12:30, על איזה שם?"), done, bookings=[BOOKED])
+    assert CA.read_backs(asked) == 0

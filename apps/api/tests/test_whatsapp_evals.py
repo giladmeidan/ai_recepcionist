@@ -1593,3 +1593,25 @@ def test_codes_card_offers_no_save(scripts: Any) -> None:
             code_written=code_written,
         )
         assert any(f.name == "saved_unoffered" for f in found) is unoffered
+
+
+def test_a_stored_proposal_excuses_its_own_time_day_and_service_only(
+    scripts: Any,
+) -> None:
+    """v2's one allowance in the judge: any other time it states is still looked for
+    among the calendar's own answers (`invented_slot`)."""
+    service = str(uuid.uuid4())
+    proposal = {
+        "turn": 2,
+        "start": "2027-06-01T10:00:00+03:00",
+        "service_id": service,
+        "service": "תספורת אישה",
+    }
+    first, second = scripts.with_proposals(
+        [reply_view("היי"), reply_view("מצאתי.", turn=2)], [proposal]
+    )
+    assert first.reads == []
+    (read,) = second.reads
+    assert str(read.service_id) == service
+    assert (read.first_day, read.last_day) == (date(2027, 6, 1), date(2027, 6, 1))
+    assert [str(s).replace(" ", "T") for s in read.slots] == [proposal["start"]]
