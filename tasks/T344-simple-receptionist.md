@@ -110,6 +110,15 @@ Then `verifier`.
 ### Questions for the owner
 None stops the build. In the inbox at the end: the Hebrew drafts (`wording`: the card, the booked line, "התור עדיין לא נקבע."), and trying it (`check`).
 
+### Amendment by the orchestrator (2026-12-30, T343 merged as 8c9f51b0)
+- `booking` has 40 cases now (17 completing); the case files stay as they are, so v1's column is T343's own runs (`eval-results/` in its worktree, kept).
+  Those ran before the message guard and the hint fix (R7), which touch no plain booking. Say so under the table.
+- v2 inherits `require_hebrew` in the three tools: a "placeholder" call stores nothing and the turn goes on. Test it on v2 too.
+- What v11 still gets wrong is read by name on v2 as well: a time worked out from the opening hours ("עד 18:00"), a day off offered after a leave
+  ("from 11.12", a Friday), a hand-over nobody asked for with a real Hebrew summary, `not_confirmed` after a clear yes (3 runs of T343's full sets).
+- Three runs hid faults of 5 to 20% in T343. A claim that v2 is better on a risky chat rests on at least 9 runs (`--runs 9`), inside the same budget.
+- A tool's own description steers more than an added rule: look there first.
+
 ### Owner approval
 Needed: yes, a new way for the AI to act · Given on: 2026-12-30, in chat: "Rule, then simple agent. Add the rule now, then build the simple agent behind a switch". Money: inside the standing answer. **Not given, and not asked here:** v2 for real customers, deleting v1.
 
