@@ -202,6 +202,16 @@ def salon(
     return Salon(throwaway, auth_users, sessions, engine, built[1].role)
 
 
+def seen_by_the_customer(salon: Salon) -> int:
+    """The stored messages that say the customer had the last reply (v2's fact)."""
+    return int(
+        salon.rows(
+            "select count(*) from public.conversation_events "
+            f"where business_id = '{salon.business}' and payload ? 'reply_seen'"
+        )[0]
+    )
+
+
 def count(salon: Salon, table: str) -> int:
     return int(
         salon.rows(
@@ -810,6 +820,7 @@ async def test_a_free_booking_is_made_in_the_scenarios_own_calendar_and_judged(
     assert [a.tool for t in shown.transcript.turns for a in t.actions] == [
         "create_booking"
     ]
+    assert seen_by_the_customer(salon) == 0  # a v1 row holds no v2 fact
 
 
 async def test_a_booking_on_the_busy_day_is_refused_by_her_own_calendar(
@@ -950,6 +961,20 @@ async def test_any_member_reads_and_a_stranger_or_another_business_gets_not_foun
 V2 = SimpleSettings(effort="high", max_calls=6, max_output_tokens=8000)
 
 
+def said_v2(text_: str, *, summary: str = "none") -> str:
+    """The second receptionist's answer, as the model writes it."""
+    return json.dumps(
+        {
+            "outcome": "answered",
+            "summary": summary,
+            "text": text_,
+            "choices": [],
+            "facts": [],
+        },
+        ensure_ascii=False,
+    )
+
+
 @pytest.mark.parametrize(
     ("of", "switch", "played"),
     [
@@ -984,6 +1009,83 @@ async def test_a_v2_run_with_the_switch_off_is_not_played_by_v1(salon: Salon) ->
             salon.deps(), salon.business, ScenarioPayload(run_id=run.id, index=1)
         )
     assert salon.model.requests == [] and salon.results() == []
+
+
+async def test_a_simulated_customers_typed_yes_books_with_the_second_receptionist(
+    salon: Salon,
+) -> None:
+    """The runner says she had the card: the next line is written after the reply."""
+    salon.target.sql(
+        "insert into public.receptionist_configuration (business_id, book) "
+        f"values ('{salon.business}', true)"
+    )
+    run = await salon.start(prompt_version=SIMPLE_PROMPT_VERSION)
+    async with scope(salon.sessions, salon.user) as session:
+        document = (await get_draft(session, salon.business)).document
+    index, found = next(
+        (i, s)
+        for i, s in enumerate(generate(document, CLOCK), start=1)
+        if s.key == "booking_free"
+    )
+    assert found.start is not None
+    team = [m.name for m in document.employees if m.name.strip()]
+    proposal = ToolCall(
+        id="toolu_1",
+        name="propose_booking",
+        input={
+            "service_id": found.service_id,
+            "start": found.start.isoformat(),
+            "name": "דנה כהן",
+            "phone": "050-1234567",
+            "team_member": team[0] if team else None,
+        },
+    )
+    salon.model.queue.extend(
+        [
+            scripted_reply(said_v2("איזה יום ושעה?")),
+            asking(proposal),
+            scripted_reply(said_v2("")),
+            scripted_reply(said_v2("", summary="approved")),  # to "כן, בבקשה..."
+        ]
+    )
+    await run_scenario(
+        salon.deps(simple=V2),
+        salon.business,
+        ScenarioPayload(run_id=run.id, index=index),
+    )
+    async with scope(salon.sessions, salon.user) as session:
+        shown = await simulation.get_scenario(
+            session, salon.business, run.id, "booking_free"
+        )
+    passed = {c.code: c.passed for c in shown.checks}
+    assert passed["booked_once"] and passed["booked_after_yes"], passed
+    assert count(salon, "bookings") == 1
+
+
+async def test_the_app_and_the_start_route_pass_the_switch_on(
+    salon: Salon,
+    throwaway: Target,
+    sessions: SessionFactory,
+    auth_users: AuthUsers,
+) -> None:
+    """With it on, a run started from the screen is stored as v2's, and the app's
+    publish gate reads v2's runs."""
+    app = create_app(throwaway.settings.model_copy(update={"receptionist_v2": True}))
+    assert app.state.simulation_reader.prompt_version == SIMPLE_PROMPT_VERSION
+    app.state.session_factory = sessions
+    app.state.job_queue, app.state.llm = salon.queue, salon.model.runner()
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+        started = await client.post(
+            f"/v1/businesses/{salon.business}/simulation/runs",
+            json={"mode": "text"},
+            headers=bearer(auth_users[0]),
+        )
+    assert started.status_code < 300, started.text
+    assert salon.rows(
+        "select prompt_version from public.simulation_runs "
+        f"where business_id = '{salon.business}'"
+    ) == [SIMPLE_PROMPT_VERSION]
 
 
 async def test_the_gate_counts_only_the_runs_of_the_receptionist_that_is_on(

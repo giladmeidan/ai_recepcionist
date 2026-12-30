@@ -52,6 +52,19 @@ async def test_a_turn_with_v2s_settings_is_v2s(rig: Rig) -> None:
     assert (request.prompt_version, request.effort) == (SIMPLE_PROMPT_VERSION, "high")
 
 
+async def test_the_playground_keeps_no_v2_fact_with_the_switch_off(rig: Rig) -> None:
+    conversation = await rig.start()
+    rig.model.queue.append(scripted_reply(answer("120 שקלים.", facts=())))
+
+    found, _ = parse((await rig.send(conversation)).text)
+
+    assert names(found)[-1] == "done"
+    assert rig.sql(
+        "select count(*) from public.conversation_events "
+        f"where conversation_id = '{conversation}' and payload ? 'reply_seen'"
+    ) == ["0"]
+
+
 async def test_the_playground_reads_the_switch_when_it_claims_a_turn(rig: Rig) -> None:
     rig.app.state.settings = rig.app.state.settings.model_copy(
         update={"receptionist_v2": True}

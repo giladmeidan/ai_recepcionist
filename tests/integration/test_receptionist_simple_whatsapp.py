@@ -18,7 +18,7 @@ from aibos_api.modules.channels.port import (
     MessagingCode,
 )
 from aibos_api.modules.channels.turn import TurnReport
-from aibos_api.modules.llm import ToolCall, ToolResultBlock
+from aibos_api.modules.llm import ToolCall, ToolResultBlock, scripted_reply
 from aibos_api.modules.receptionist import SimpleSettings
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -34,7 +34,7 @@ from tests.integration.test_receptionist_simple_turn import (
     propose,
     said,
 )
-from tests.integration.test_receptionist_turn import asking
+from tests.integration.test_receptionist_turn import answer, asking
 from tests.integration.test_whatsapp_turn import (
     LIMITS,
     Chat,
@@ -288,6 +288,40 @@ async def test_a_split_card_that_went_out_only_in_part_is_not_approved(
     await assert_no_yes(chat)
 
 
+async def test_a_split_card_whose_second_half_was_never_sent_is_not_approved(
+    chat: SimpleChat,
+) -> None:
+    """A crash between the two sends, or a window that closed: the part has no row."""
+    await chat.card("מילים " * 300)
+    assert len(chat.port.sent) == 2
+    chat.target.sql(
+        "delete from public.channel_messages where direction = 'outbound' and part = 2"
+    )
+    chat.later()
+    await assert_no_yes(chat)
+
+
+@pytest.mark.parametrize("status", ["sent", "delivered"])
+async def test_a_yes_written_before_the_card_with_a_line_after_it_is_no_yes(
+    chat: SimpleChat, status: str
+) -> None:
+    """Every message of the burst must be later than the card, not one of them."""
+    await chat.card()
+    if status == "sent":
+        chat.later(20)  # "כן" reached us 30 seconds ago, "תודה" 5
+    else:
+        chat.target.sql(
+            "update public.channel_messages set delivery_status = 'delivered', "
+            f"delivery_status_at = '{chat.now.isoformat()}'::timestamptz "
+            "- interval '20 seconds' where direction = 'outbound'"
+        )
+    chat.inbound("כן", sent_ago=40, age=30)
+    chat.inbound("תודה", sent_ago=5, age=5)
+    await asks_to_confirm(chat)
+    assert chat.refused() == ["card_not_shown"]
+    assert chat.bookings() == 0
+
+
 async def test_a_card_stored_and_never_sent_is_not_approved(chat: SimpleChat) -> None:
     """A crash between the ending and the send, or a window that closed: no rows."""
     await chat.card()
@@ -412,12 +446,15 @@ async def test_a_voice_note_alone_takes_the_card_down(chat: SimpleChat) -> None:
 async def test_v1s_turns_carry_neither_fact(chat: SimpleChat) -> None:
     """The stored rows of a v1 turn are as before T344."""
     chat.inbound("שלום")
-    chat.model.queue.append(said("שלום"))
+    chat.model.queue.append(scripted_reply(answer("שלום", facts=())))
     await chat.run(simple=None)
     chat.later()
     chat.inbound("כן")
-    chat.model.queue.append(said("כן?"))
+    chat.inbound(None, kind="audio", handled="fixed_reply")  # not read
+    chat.model.queue.append(scripted_reply(answer("כן?", facts=())))
     await chat.run(simple=None)
+    replies = "select count(*) from public.conversation_events where kind = 'reply'"
+    assert chat.number(replies) == 2  # two real turns, each with its reply
     assert (
         chat.number(
             "select count(*) from public.conversation_events where "
