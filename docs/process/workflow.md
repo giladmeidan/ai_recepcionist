@@ -62,7 +62,7 @@ Until Phase 4 (Pilot) there is no cloud. "Deployed" means `make demo` works on a
 
 - **Owner** — sets priorities, answers the inbox, approves gated tasks, runs demos, judges Hebrew quality, pays for things. Not required to review code for a task to ship.
 - **Orchestrator** — the session that runs a task: starts the right agent for each stage, checks their output, lands the pull request. Does not rubber-stamp: it reads the diff summary and the evidence before moving a task forward. In a lane, that is the lane's own session.
-- **Coordinator** — the one the owner talks to: since 2026-12-30 a Claude Project ([project-coordinator.md](../runbooks/project-coordinator.md)). Hands out lanes, asks the owner everything once, reads changes to the checks, keeps `HANDOFF.md`. It relays nothing else. With one session at work it is also the orchestrator. See [Coordinator and lanes](#coordinator-and-lanes).
+- **Coordinator** — the one the owner talks to: since 2026-12-30 a Claude Project ([project-coordinator.md](project-coordinator.md)). Hands out lanes, asks the owner everything once, reads changes to the checks, keeps `HANDOFF.md`. It relays nothing else. With one session at work it is also the orchestrator. See [Coordinator and lanes](#coordinator-and-lanes).
 - **planner, builder, reviewer, security-reviewer, qa-reviewer, ux-reviewer, eval-engineer, verifier** — subagents defined in `.claude/agents/`. See [agents.md](agents.md).
 
 ## The review panel
@@ -235,7 +235,7 @@ A **lane** is one session that owns two to five related tasks and takes each fro
 [dev process v3](../plan/dev-process-v3-plan.md)). Its tasks run one after another, each with its own branch, worktree and pull request.
 Two lanes have disjoint files.
 
-**Before a lane starts, the coordinator asks once.** It reads the lane's tasks, writes down every question that will come up, with a
+**Before a lane starts, the coordinator asks once** (in the project, each thread asks in its own conversation). It reads the lane's tasks, writes down every question that will come up, with a
 recommendation each, and shows the owner one list, together with the briefs that need the owner's yes. The answers go into the inbox files. A task
 whose questions are not answered is not started; the others are.
 
@@ -249,12 +249,13 @@ whose questions are not answered is not started; the others are.
 - Edits only its own tasks' files, and never `HANDOFF.md` or `tasks/BOARD.md`.
 
 **The coordinator** is the owner's Claude Project, on trial for five tasks (owner, 2026-12-30). A session in the desktop app is a lane, or does a job that
-needs the Mac; who does what is in [project-coordinator.md](../runbooks/project-coordinator.md). Whoever coordinates:
+needs the Mac; who does what is in [project-coordinator.md](project-coordinator.md). Whoever coordinates:
 
 - Hands out lanes and watches `make flow`: `READY` for long means a lane forgot to land; `QUIET` means a lane stopped. It wakes that session; if it does not
   answer, another session goes on from the task file.
 - Reads every change to the checks and merges it, on the exact commit and from the main checkout (`land` skill, last part). `make flow` lists them.
-  In the project a thread that did not build the change does this; the first one is read in the app as well.
+  In the project a thread that did not build the change does this, and the first one is read and merged in the app. `make flow`, the inbox and the slot see one clone
+  only: how a yes, a question and a waiting read go between threads is in [project-coordinator.md](project-coordinator.md).
 - Brings the owner the inbox in one go, what stops work first, and records the answers (`flow.py answer`). The waiting lane notices by itself.
   An answer to a task that is not merged lands in that task's worktree, and its lane commits it. Any other answer, and `HANDOFF.md`, goes
   into the coordinator's own worktree on a `docs/<slug>` branch, landed like any pull request; `flow.py` refuses to write on `main`.

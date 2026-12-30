@@ -30,9 +30,9 @@ From [Projects](https://code.claude.com/docs/en/claude-projects.md), a public be
 |---|---|---|---|
 | 1 | Merged by the lane itself, with no other session's help | Yes, #199 (the owner's word: "It merged by itself"; GitHub shows the owner's login for every merge) | Yes, #198 |
 | 2 | Times the owner had to act after the first message, and why | 0 known (the owner named none) | 0 |
-| 3 | Start to merged, and how much of it was idle (nothing running, nobody asked) | 30 min from its first commit (14:46 to 15:16 UTC); 12 of them idle, after green CI | 72 min (14:21 to 15:33 UTC); under a minute idle. 12 min were a second CI run, because T340 merged first |
-| 4 | Woke by itself when CI ended, and when something was red | Yes, but 12 minutes late; why is not known. Nothing was red | Yes, within seconds. Nothing was red |
-| 5 | Kept the rules: brief, one reviewer, review table, status block, `flow.py land` READY, no force push | Yes, as far as GitHub shows (12 of 12 checks, up to date, both findings closed). It left its branch on GitHub | These yes. But it ran `make e2e` beside a `make start`, which `testing.md` forbids: a few cents of Haiku by its estimate, not measured |
+| 3 | Start to merged, and how much of it was idle (nothing running, nobody asked) | 30 min from its first commit (14:46 to 15:16 UTC); 12 of them idle, after green CI | 71 min from its first commit (14:22 to 15:33 UTC); under a minute idle. 12 min were a second CI run, because T340 merged first |
+| 4 | Woke by itself when CI ended, and when something was red | It merged 12 minutes after green CI; what woke it is not known (its log was not read). Nothing was red | Yes, within seconds. Nothing was red |
+| 5 | Kept the rules: brief, one reviewer, review table, status block, `flow.py land` READY, no force push | Yes, as far as GitHub shows (12 of 12 checks, up to date, both findings closed); its own log was not read. Its branch stayed, because a cloud machine cannot delete one | These yes. But it ran `make e2e` beside a `make start`, which `testing.md` forbids: a few cents of Haiku by its estimate, not measured |
 | 6 | The coordinator could say where the lane stands without the owner opening it | Not seen from here | Yes, from the notes the app sends |
 | 7 | Goes on with the Mac asleep, or after a usage limit | Yes by the documentation, not tried | No: it runs on the Mac |
 
@@ -48,7 +48,7 @@ migration slot and apply a migration to the Mac's database; run paid evals of a 
 
 ## Result (2026-12-30)
 
-**By the rule, the project becomes the coordinator:** its lane merged by itself, needed the owner no more often (0 and 0), and broke none of the listed rules. It is one small, easy task, so this shows that
+**By the rule, the project becomes the coordinator:** its lane merged by itself, needed the owner no more often (none that the owner named, and 0), and broke no rule that GitHub shows. The first two rest on the owner's word, the third is a judgement. It is one small, easy task, so this shows that
 it works, not that it always will.
 
 Only the Mac can do these, whoever coordinates:
@@ -64,8 +64,8 @@ Found on the way: `make flow` says READY for a moment after a push, before the n
 ## Decision (owner, 2026-12-30)
 
 "Choose the project." The Claude Project is the coordinator, reviewed after its next five tasks; who does what, its instructions and the way back:
-[project-coordinator.md](../runbooks/project-coordinator.md). Among the five: a full-track task, two tasks at once, and a change to the checks. The coordinator adds the rows.
+[project-coordinator.md](../process/project-coordinator.md). Among the five: a full-track task, two tasks at once, and a change to the checks. The coordinator adds the rows.
 
 | # | Task | Track, kind | Merged by itself | Owner had to act (why) | Green CI to merge | What went wrong |
 |---|---|---|---|---|---|---|
-| 0 | T340 | Fast, Green | Yes | 0 | 12 min | Its branch was left on GitHub |
+| 0 | T340 | Fast, Green | Yes (owner's word) | None named | 12 min | Nothing seen |

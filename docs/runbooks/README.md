@@ -17,7 +17,6 @@ Step-by-step scripts a person follows.
 - `local-stack.md` — the local Supabase stack: per-machine secrets, Studio on and off, rotating, recovering, restarting.
 - `evals-on-github.md` — the real-model evals started by hand on GitHub (T339): the key and where it goes, start, read and book a run, the money rule, the lock.
 - `cloud-sessions.md` — the project on a Claude Code cloud machine (T336): the setup script, and a go or no-go for every stage.
-- `project-coordinator.md` — the Claude Project that coordinates the work (T342): who does what, the instructions the owner pastes, and the way back to the app.
 - `google-sign-in.md` — "Continue with Google" (T215): the owner's Google client, the two values in `.env`, the try, and what each error means.
 - `job-queue.md` — the queue's migrations on the shared local database, a Procrastinate upgrade, reading a job's status.
 - Operational runbooks (deploy, rollback, incident) arrive in Phase 5.

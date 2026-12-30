@@ -48,18 +48,16 @@ python3 scripts/flow.py land <N>
 
 - These three worked. Open it ready for review: a draft was not tried. A session can subscribe to the pull request's events, so it is woken when CI ends.
 - **A thread of the Claude Project merged its own Green task** (T340, #199, 2026-12-30, on the owner's word that it merged by itself), 12 minutes after CI was green. T337 was
-  Guarded (it changes a `conftest.py`), so it stopped at `the coordinator reads the diff`. The merge, and then the branch, which T340 left behind:
+  Guarded (it changes a `conftest.py`), so it stopped at `the coordinator reads the diff`. The merge:
 
 ```bash
 gh api -X PUT repos/giladmeidan/ai_recepcionist/pulls/<N>/merge -f merge_method=squash -f sha=<sha>
 ```
 
-```bash
-git push origin --delete task/T###-slug
-```
+- The branch stays: the machine's GitHub proxy refuses to delete one (T337). A session on the Mac deletes it.
 
 **A Guarded one was landed from the owner's computer**, as #188 was; a thread of the project that did not build it may do it too (not tried; who reads what:
-[project-coordinator.md](project-coordinator.md)). `flow.py land` reads the task file from a checkout of the branch, and a branch built in the
+[project-coordinator.md](../process/project-coordinator.md)). `flow.py land` reads the task file from a checkout of the branch, and a branch built in the
 cloud has none there: the script says so and prints the command that makes one (T338). Then run it again from the main checkout, merge, and remove that worktree.
 
 ## The trial

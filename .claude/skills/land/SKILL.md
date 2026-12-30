@@ -24,6 +24,7 @@ Land pull request $ARGUMENTS. The session that built the task lands it; the rule
 6. **A migration?** Now, not earlier: `flow.py slot take migration --task T###`; apply it to the shared database (`pnpm exec supabase --agent no
    migration up`, never a reset) and run the zero-skip suite with the `REQUIRE_*` flags (`docs/process/gotchas.md`, "Applying a migration"). It fails:
    fix it with the slot still held, and merge nothing. The slot is taken: other work, or `flow.py wait slot` in the background, then step 3 again.
+   **On a cloud machine stop here:** its slot and database are its own, so this step would prove nothing. Say so; a session on the Mac does steps 6 to 8.
 7. **Merge exactly what was checked**: `gh pr merge <N> --squash --match-head-commit <head sha>`. Do not ask the owner.
 8. **Clean up**: release the slot (`flow.py slot release migration --task T###`), delete the remote branch, remove the worktree and the
    local branch once `git status` there is clean. Never remove a worktree you did not make. Then `git fetch`.
@@ -31,7 +32,7 @@ Land pull request $ARGUMENTS. The session that built the task lands it; the rule
 
 ## You are the coordinator, and the pull request is Guarded
 1. Bring the **main checkout** up to date (`git pull --ff-only`) and work from there: in the lane's worktree the pull request's own script would
-   judge itself. On a cloud machine the clone on `main` is that checkout, and the pull request's branch gets a worktree of its own (`flow.py land` prints the command). Read the whole diff of the guarded files (`gh pr diff <N>`): does any check get weaker, any rule looser? Then it is Red.
+   judge itself. On a cloud machine the clone on `main` is that checkout, and the pull request's branch gets a worktree of its own (`flow.py land` prints the command); `gh pr` is refused there, so read with `git diff origin/main...<branch>` and merge as `docs/runbooks/cloud-sessions.md` says. Read the whole diff of the guarded files (`gh pr diff <N>`): does any check get weaker, any rule looser? Then it is Red.
 2. `python3 scripts/flow.py land <N> --coordinator-read <head sha>`, and on READY steps 6 to 8 above, a migration included.
 
 If the merge is refused by a permission check, do not try another way: put a `decision` in the inbox that names the pull request.
