@@ -6,7 +6,7 @@ track: fast
 tags: tests
 depends:
 touches: tests/e2e
-status: building
+status: review
 lane: app
 branch: task/T341-e2e-repeat
 pr:
