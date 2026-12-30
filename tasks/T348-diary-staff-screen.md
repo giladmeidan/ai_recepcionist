@@ -9,9 +9,9 @@ touches: apps/web/, tests/e2e/diary-staff.spec.ts, docs/design/README.md
 status: review
 lane: diary-screens
 branch: task/T348-diary-staff-screen
-pr:
+pr: 207
 done:
-waits:
+waits: 205 (T347) is merged first
 spend:
 ---
 # T348: The staff screen of our own diary
