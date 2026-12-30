@@ -216,6 +216,17 @@ class Settings(BaseSettings):
     # the customer's bookings it lists: 5 to 200. Read by the API at each request.
     inbox_detail_limit: int = Field(default=200, ge=20, le=1000)
     inbox_bookings_limit: int = Field(default=50, ge=5, le=200)
+    # T347 (ADR-046): our own diary. How many people a business can have, and how many
+    # times off that have not ended; the longest range one list answers for and the most
+    # days of free times in one request (the shared free-time rules stop at 14); how far
+    # back and ahead of now the desk may write an appointment. Read by the API at each
+    # request.
+    diary_staff_limit: int = Field(default=50, ge=1, le=200)
+    diary_time_off_limit: int = Field(default=500, ge=10, le=2000)
+    diary_range_days: int = Field(default=62, ge=7, le=366)
+    diary_free_days: int = Field(default=14, ge=1, le=14)
+    diary_days_back: int = Field(default=31, ge=0, le=366)
+    diary_days_ahead: int = Field(default=366, ge=30, le=731)
     # T306 (D9, ADR-036): what one business's simulations may cost in the spend window
     # (`llm_spend_window_seconds`, 24 hours by default), summed from
     # `simulation_results`. At the cap a new run is refused (429

@@ -21,12 +21,7 @@ from pydantic import (
 from aibos_api.modules.brain.models import FIRST_DATE, LAST_DATE, Clock, line
 from aibos_api.modules.diary.phones import normalize_phone
 
-STAFF_MAX = 50
-SERVICES_MAX = 200
-TIME_OFF_MAX = 500  # that have not ended; a row is a person's day off or a break
 SHIFTS_A_DAY = 2  # one break
-RANGE_DAYS_MAX = 62
-FREE_DAYS_MAX = 14
 
 
 class Mode(StrEnum):
@@ -138,7 +133,8 @@ class StaffRequest(_Model):
     name: Annotated[StrictStr, line(120)]
     is_active: StrictBool = True
     employee_id: uuid.UUID | None = None
-    service_ids: Annotated[list[uuid.UUID], Field(max_length=SERVICES_MAX)] = []
+    # No cap of its own: each is a treatment of the Brain, once.
+    service_ids: list[uuid.UUID] = []
     hours: Annotated[list[Shift], Field(max_length=7 * SHIFTS_A_DAY)] = []
 
     @model_validator(mode="after")
