@@ -26,7 +26,6 @@ export function AppliedNote({ applied }: { applied: Applied }) {
   return (
     <Alert
       tone={partly ? "warning" : "success"}
-      role="status"
       title={t(partly ? "partly" : "title")}
       data-applied={partly ? "partly" : "all"}
     >
@@ -174,7 +173,10 @@ export function DiarySettingsScreen({
       <Alert tone="info" data-not-yet>
         {t("notYet")}
       </Alert>
-      {applied && <AppliedNote applied={applied} />}
+      {/* In the page before it is filled, so a screen reader says what was saved. */}
+      <div role="status" className={applied ? undefined : "sr-only"}>
+        {applied && <AppliedNote applied={applied} />}
+      </div>
       {review ? (
         <TemplateReview
           businessId={businessId}

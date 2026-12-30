@@ -153,7 +153,7 @@ test("הגדרת התורים: pick a template, review, apply, change a rule and
     gap_minutes: 5,
   });
   await button(page, s("review.confirm")).click();
-  await expect(page.getByText(s("review.changed"), { exact: true })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: s("review.changed") })).toBeFocused();
   expect(await settings()).toMatchObject({ template: "hair_salon", gap_minutes: 5 });
   await expect(page.locator('[data-review="kept"] [data-rule="gap_minutes"]')).toBeVisible();
 

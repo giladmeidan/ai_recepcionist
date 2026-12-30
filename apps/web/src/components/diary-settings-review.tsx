@@ -67,6 +67,12 @@ export function TemplateReview({
   const choose = (service: string, change: Choice) =>
     setChoices((now) => ({ ...now, [service]: { ...now[service], ...change } }));
 
+  // The refusal is at the top, and the button that was pressed may be far below it.
+  const warning = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (state.status === "changed") warning.current?.focus();
+  }, [state]);
+
   useEffect(() => {
     if (bad.length > 0) {
       form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
@@ -88,7 +94,7 @@ export function TemplateReview({
       <input type="hidden" name="seen" value={JSON.stringify(settings)} />
 
       {state.status === "changed" && (
-        <Alert tone="warning" role="alert">
+        <Alert ref={warning} tabIndex={-1} tone="warning" role="alert">
           {t("changed")}
         </Alert>
       )}

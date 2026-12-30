@@ -3210,7 +3210,7 @@
           "unavailable": "We got no answer, so it is not known whether it was saved.",
           "error": "Saving failed."
         },
-        "retry": "Pick the same template again, or set the length in services."
+        "retry": "Pick the same template again and tick the treatment, or set the length in services."
       },
       "form": {
         "byTemplate": "From the template: {name}",
