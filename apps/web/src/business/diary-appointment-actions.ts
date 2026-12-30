@@ -1,0 +1,192 @@
+"use server";
+
+import { refresh } from "next/cache";
+import {
+  addAppointment,
+  cancelAppointment,
+  markNoShow,
+  moveAppointment,
+  readAppointments,
+  readFreeTimes,
+  type AppointmentFailure,
+  type AppointmentView,
+} from "../api/diary";
+import { redirectToSignIn } from "../auth/session";
+import { openAction, type ActionContext } from "./action-context";
+import { freeChoices, isDay, type FreeChoice } from "./diary-day";
+import { parseBusinessId } from "./id";
+import { diaryPath } from "./sections";
+
+// The diary's server actions (T349). Each form holds `locale` and `business`; the API decides who may and answers for
+// the user's own token. Nothing here logs: the forms and the answers hold names and phones. None of them tells the
+// customer anything, and the screen says so.
+
+export type AppointmentProblem =
+  | "too_many"
+  | "forbidden"
+  | "gone"
+  | "unavailable"
+  | "diary_off"
+  | "time_taken"
+  | "time_not_free"
+  | "was_cancelled"
+  | "was_no_show"
+  | "not_started"
+  | "key_used"
+  | "error";
+
+export type AppointmentState =
+  | { status: "idle" }
+  | { status: "added" | "moved" | "cancel_done" | "marked"; appointment: AppointmentView }
+  | { status: "times"; times: FreeChoice[] }
+  | { status: "invalid"; fields: string[] }
+  | { status: AppointmentProblem };
+
+type Context = Extract<ActionContext, { status: "ok" }>;
+
+const text = (form: FormData, name: string) => {
+  const value = form.get(name);
+  return typeof value === "string" ? value : "";
+};
+
+// What these answers make stale: the day is drawn again. A lost answer is not among them: the form stays as it is.
+const STALE = [
+  "time_taken",
+  "time_not_free",
+  "was_cancelled",
+  "was_no_show",
+  "not_started",
+  "key_used",
+  "diary_off",
+];
+
+async function failed(context: Context, result: AppointmentFailure): Promise<AppointmentState> {
+  switch (result.status) {
+    case "unauthenticated":
+      return redirectToSignIn(context.locale, context.path);
+    case "not_found":
+      refresh();
+      return { status: "gone" };
+    case "invalid":
+      return result;
+    case "duplicate":
+    case "limit":
+    case "mode_refused":
+      return { status: "error" };
+    default:
+      if (STALE.includes(result.status)) refresh();
+      return { status: result.status };
+  }
+}
+
+export async function freeTimesAction(
+  _previous: AppointmentState,
+  form: FormData,
+): Promise<AppointmentState> {
+  const context = await openAction(form, diaryPath);
+  if (context.status !== "ok") return context;
+  const serviceId = parseBusinessId(form.get("service_id"));
+  const staffId = parseBusinessId(form.get("staff_id"));
+  const day = text(form, "day");
+  const [from, to] = [new Date(text(form, "from")), new Date(text(form, "to"))];
+  if (serviceId === null || !isDay(day) || !(from < to)) return { status: "error" };
+  const read = await readFreeTimes(context.accessToken, context.businessId, {
+    serviceId,
+    day,
+    staffId,
+  });
+  if (read.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
+  if (read.status === "not_found") {
+    // The treatment is no longer in the Brain.
+    refresh();
+    return { status: "gone" };
+  }
+  if (read.status !== "ok") return { status: "unavailable" };
+  // "Whoever is free" is named: that needs how busy each one is that day.
+  let booked: AppointmentView[] = [];
+  if (staffId === null) {
+    const day = await readAppointments(context.accessToken, context.businessId, from, to);
+    if (day.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
+    if (day.status !== "ok") return { status: "unavailable" };
+    booked = day.entries;
+  }
+  const order = read.free.map((one) => one.staff_id);
+  return { status: "times", times: freeChoices(read.free, booked, order) };
+}
+
+export async function addAppointmentAction(
+  _previous: AppointmentState,
+  form: FormData,
+): Promise<AppointmentState> {
+  const context = await openAction(form, diaryPath);
+  if (context.status !== "ok") return context;
+  const requestKey = parseBusinessId(form.get("request_key"));
+  const staffId = parseBusinessId(form.get("staff_id"));
+  const serviceId = parseBusinessId(form.get("service_id"));
+  if (requestKey === null || staffId === null || serviceId === null) return { status: "error" };
+  const result = await addAppointment(context.accessToken, context.businessId, {
+    request_key: requestKey,
+    staff_id: staffId,
+    service_id: serviceId,
+    starts_at: text(form, "starts_at"),
+    customer_name: text(form, "customer_name"),
+    phone: text(form, "phone"),
+    outside_rules: false,
+  });
+  if (result.status !== "ok") return failed(context, result);
+  refresh();
+  return { status: "added", appointment: result.appointment };
+}
+
+export async function moveAppointmentAction(
+  _previous: AppointmentState,
+  form: FormData,
+): Promise<AppointmentState> {
+  const context = await openAction(form, diaryPath);
+  if (context.status !== "ok") return context;
+  const appointmentId = parseBusinessId(form.get("appointment_id"));
+  const staffId = parseBusinessId(form.get("staff_id"));
+  if (appointmentId === null || staffId === null) return { status: "error" };
+  const result = await moveAppointment(context.accessToken, context.businessId, appointmentId, {
+    staff_id: staffId,
+    starts_at: text(form, "starts_at"),
+    outside_rules: false,
+  });
+  if (result.status !== "ok") return failed(context, result);
+  refresh();
+  return { status: "moved", appointment: result.appointment };
+}
+
+export async function cancelAppointmentAction(
+  _previous: AppointmentState,
+  form: FormData,
+): Promise<AppointmentState> {
+  const context = await openAction(form, diaryPath);
+  if (context.status !== "ok") return context;
+  const appointmentId = parseBusinessId(form.get("appointment_id"));
+  if (appointmentId === null) return { status: "error" };
+  const result = await cancelAppointment(context.accessToken, context.businessId, appointmentId);
+  if (result.status !== "ok") return failed(context, result);
+  refresh();
+  return { status: "cancel_done", appointment: result.appointment };
+}
+
+// `no_show` "false" takes a mark back.
+export async function noShowAction(
+  _previous: AppointmentState,
+  form: FormData,
+): Promise<AppointmentState> {
+  const context = await openAction(form, diaryPath);
+  if (context.status !== "ok") return context;
+  const appointmentId = parseBusinessId(form.get("appointment_id"));
+  if (appointmentId === null) return { status: "error" };
+  const result = await markNoShow(
+    context.accessToken,
+    context.businessId,
+    appointmentId,
+    text(form, "no_show") !== "false",
+  );
+  if (result.status !== "ok") return failed(context, result);
+  refresh();
+  return { status: "marked", appointment: result.appointment };
+}

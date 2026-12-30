@@ -2,7 +2,15 @@
 // day with a clock change is 23 or 25 hours long. Israel's clocks move forward on 26 March 2027 and back on
 // 31 October 2027.
 import { describe, expect, it } from "vitest";
-import { addDays, localDay, startOfDay, wholeDays, windows } from "./diary-time";
+import {
+  addDays,
+  clockOf,
+  instantAt,
+  localDay,
+  startOfDay,
+  wholeDays,
+  windows,
+} from "./diary-time";
 
 const IL = "Asia/Jerusalem";
 const hours = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 3_600_000;
@@ -49,5 +57,24 @@ describe("ranges of at most 62 days a call", () => {
       expect(end.getTime() - start.getTime()).toBeLessThanOrEqual(62 * 86_400_000);
       if (i > 0) expect(start).toEqual(parts[i - 1]![1]);
     });
+  });
+});
+
+describe("the wall clock of a day", () => {
+  const zone = "Asia/Jerusalem";
+
+  it("gives the instant of a time and reads it back, whatever the offset that day", () => {
+    expect(instantAt("2027-01-05", "09:30", zone).toISOString()).toBe("2027-01-05T07:30:00.000Z");
+    expect(instantAt("2027-07-06", "09:30", zone).toISOString()).toBe("2027-07-06T06:30:00.000Z");
+    expect(clockOf("2027-01-05T07:30:00Z", zone)).toBe("09:30");
+    expect(clockOf("2027-07-06T06:30:00+00:00", zone)).toBe("09:30");
+  });
+
+  // Israel 2027: forward on Friday 26.3 at 02:00, back on Sunday 31.10 at 02:00. The API's rule (Python `fold=0`): a
+  // time that happens twice is the first one; one that is skipped is read with the offset before the change.
+  it("takes the first of a repeated time, and lands after a skipped one", () => {
+    expect(instantAt("2027-10-31", "01:30", zone).toISOString()).toBe("2027-10-30T22:30:00.000Z");
+    expect(instantAt("2027-03-26", "02:30", zone).toISOString()).toBe("2027-03-26T00:30:00.000Z");
+    expect(clockOf("2027-03-26T00:30:00Z", zone)).toBe("03:30");
   });
 });

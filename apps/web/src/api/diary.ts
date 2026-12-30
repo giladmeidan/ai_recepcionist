@@ -14,6 +14,7 @@ export type StaffRequest = Schemas["StaffRequest"];
 export type TimeOffView = Schemas["TimeOffView"];
 export type AppointmentView = Schemas["AppointmentView"];
 export type DiaryMode = Schemas["Mode"];
+export type StaffFreeTimes = Schemas["StaffFreeTimes"];
 
 // What a write of the diary can end as, besides its own success.
 export type DiaryFailure =
@@ -189,4 +190,118 @@ export async function setDiaryMode(
   const route = `${base(businessId)}/mode`;
   const result = await write("PUT", route, accessToken, options, 200, { mode });
   return result.status === "ok" ? { status: "ok" } : result;
+}
+
+// The free starts of one treatment on one day, as the desk sees them: only the past is left out. `staffId` null:
+// everyone who does it.
+export async function readFreeTimes(
+  accessToken: string,
+  businessId: string,
+  { serviceId, day, staffId }: { serviceId: string; day: string; staffId: string | null },
+  options: Options = {},
+): Promise<{ status: "ok"; free: StaffFreeTimes[] } | ReadFailure> {
+  const ids = [businessId, serviceId, ...(staffId === null ? [] : [staffId])];
+  if (!ids.every((id) => UUID_PATTERN.test(id))) return { status: "error" };
+  const query = new URLSearchParams({
+    service_id: serviceId,
+    first_day: day,
+    last_day: day,
+    for_customer: "false",
+    ...(staffId === null ? {} : { staff_id: staffId }),
+  });
+  const route = `${base(businessId)}/free-times?${query}`;
+  const result = await read(route, accessToken, options, listOf<StaffFreeTimes>("staff"));
+  return result.status === "ok" ? { status: "ok", free: result.value } : result;
+}
+
+// What a change of an appointment can end as, besides its own success.
+export type AppointmentFailure =
+  | DiaryFailure
+  // 409: the business books through Google now; another appointment holds the time; the time is not free by the rules.
+  | { status: "diary_off" | "time_taken" | "time_not_free" }
+  // 409 `appointment_state`: what the appointment is by now, or a key that made another booking.
+  | { status: "was_cancelled" | "was_no_show" | "not_started" | "key_used" };
+
+const STATES = {
+  cancelled: "was_cancelled",
+  no_show: "was_no_show",
+  not_started: "not_started",
+  key_used: "key_used",
+} as const;
+
+// One write to `appointments<path>`. The body holds a name and a phone: nothing of it is logged.
+async function change(
+  accessToken: string,
+  businessId: string,
+  path: string,
+  options: Options,
+  expected: number[],
+  body?: unknown,
+): Promise<{ status: "ok"; appointment: AppointmentView } | AppointmentFailure> {
+  const route = `${base(businessId)}/appointments${path}`;
+  const result = await send("POST", route, accessToken, options, expected, body);
+  if (result.status === "error") return { status: result.tooMany ? "too_many" : "error" };
+  if (result.status === "refused") {
+    const [code] = result.types;
+    if (code === "diary_off" || code === "time_taken" || code === "time_not_free") {
+      return { status: code };
+    }
+    const state = result.details[0]?.type;
+    return code === "appointment_state" && typeof state === "string" && state in STATES
+      ? { status: STATES[state as keyof typeof STATES] }
+      : { status: "error" };
+  }
+  if (result.status !== "ok") return result;
+  if (isRecord(result.body) && typeof result.body.id === "string") {
+    return { status: "ok", appointment: result.body as AppointmentView };
+  }
+  logShape("POST", route, expected[0]!);
+  return { status: "error" };
+}
+
+const known = (...ids: string[]) => ids.every((id) => UUID_PATTERN.test(id));
+
+// 200 is the same key again: the appointment it made.
+export async function addAppointment(
+  accessToken: string,
+  businessId: string,
+  request: Schemas["AppointmentRequest"],
+  options: Options = {},
+) {
+  if (!known(businessId)) return { status: "error" } as const;
+  return change(accessToken, businessId, "", options, [201, 200], request);
+}
+
+export async function moveAppointment(
+  accessToken: string,
+  businessId: string,
+  appointmentId: string,
+  request: Schemas["MoveRequest"],
+  options: Options = {},
+) {
+  if (!known(businessId, appointmentId)) return { status: "error" } as const;
+  return change(accessToken, businessId, `/${appointmentId}/move`, options, [200], request);
+}
+
+export async function cancelAppointment(
+  accessToken: string,
+  businessId: string,
+  appointmentId: string,
+  options: Options = {},
+) {
+  if (!known(businessId, appointmentId)) return { status: "error" } as const;
+  return change(accessToken, businessId, `/${appointmentId}/cancel`, options, [200]);
+}
+
+// False takes the mark back.
+export async function markNoShow(
+  accessToken: string,
+  businessId: string,
+  appointmentId: string,
+  noShow: boolean,
+  options: Options = {},
+) {
+  if (!known(businessId, appointmentId)) return { status: "error" } as const;
+  const path = `/${appointmentId}/no-show`;
+  return change(accessToken, businessId, path, options, [200], { no_show: noShow });
 }

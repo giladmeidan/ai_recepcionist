@@ -2,7 +2,12 @@
 // screen has words for.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  addAppointment,
   addTimeOff,
+  cancelAppointment,
+  markNoShow,
+  moveAppointment,
+  readFreeTimes,
   readAppointments,
   readDiaryMode,
   readDiaryStaff,
@@ -164,5 +169,97 @@ describe("writes", () => {
     expect(await setDiaryMode(TOKEN, ID, "own", options(refused))).toEqual({
       status: "mode_refused",
     });
+  });
+});
+
+// T349: the appointments themselves.
+describe("appointments", () => {
+  const APPOINTMENT = { id: OTHER, starts_at: "2027-01-05T08:00:00Z", status: "booked" };
+  const ADD = {
+    request_key: OTHER,
+    staff_id: OTHER,
+    service_id: OTHER,
+    starts_at: "2027-01-05T08:00:00.000Z",
+    customer_name: "דנה",
+    phone: "0500000000",
+    outside_rules: false,
+  };
+  const refusal = (code: string, type?: string) => ({
+    error: { code, message: "x", details: type ? [{ loc: ["body"], type, msg: "x" }] : null },
+  });
+
+  it("asks for one day's free times at the desk, for one person or for all", async () => {
+    const fetcher = answering(200, { staff: [] });
+    const asked = { serviceId: OTHER, day: "2027-01-05" };
+    expect(await readFreeTimes(TOKEN, ID, { ...asked, staffId: null }, options(fetcher))).toEqual({
+      status: "ok",
+      free: [],
+    });
+    await readFreeTimes(TOKEN, ID, { ...asked, staffId: OTHER }, options(fetcher));
+    const query = `service_id=${OTHER}&first_day=2027-01-05&last_day=2027-01-05&for_customer=false`;
+    expect(fetcher.mock.calls.map((call) => call[0])).toEqual([
+      `${BASE}/free-times?${query}`,
+      `${BASE}/free-times?${query}&staff_id=${OTHER}`,
+    ]);
+  });
+
+  it("takes a new appointment (201) and the one the same key made (200) alike", async () => {
+    for (const status of [201, 200]) {
+      expect(await addAppointment(TOKEN, ID, ADD, options(answering(status, APPOINTMENT)))).toEqual(
+        {
+          status: "ok",
+          appointment: APPOINTMENT,
+        },
+      );
+    }
+  });
+
+  it("sends a move, a cancel and a no-show to their routes", async () => {
+    const fetcher = answering(200, APPOINTMENT);
+    await moveAppointment(
+      TOKEN,
+      ID,
+      OTHER,
+      { starts_at: ADD.starts_at, staff_id: OTHER, outside_rules: false },
+      options(fetcher),
+    );
+    await cancelAppointment(TOKEN, ID, OTHER, options(fetcher));
+    await markNoShow(TOKEN, ID, OTHER, false, options(fetcher));
+    expect(fetcher.mock.calls.map((call) => [call[0], call[1].method, call[1].body])).toEqual([
+      [`${BASE}/appointments/${OTHER}/move`, "POST", expect.stringContaining('"starts_at"')],
+      [`${BASE}/appointments/${OTHER}/cancel`, "POST", undefined],
+      [`${BASE}/appointments/${OTHER}/no-show`, "POST", '{"no_show":false}'],
+    ]);
+  });
+
+  it.each([
+    [409, refusal("diary_off"), { status: "diary_off" }],
+    [409, refusal("time_taken"), { status: "time_taken" }],
+    [409, refusal("time_not_free", "outside_hours"), { status: "time_not_free" }],
+    [409, refusal("appointment_state", "cancelled"), { status: "was_cancelled" }],
+    [409, refusal("appointment_state", "no_show"), { status: "was_no_show" }],
+    [409, refusal("appointment_state", "not_started"), { status: "not_started" }],
+    [409, refusal("appointment_state", "key_used"), { status: "key_used" }],
+    [422, error("validation_error", ["body", "phone"]), { status: "invalid", fields: ["phone"] }],
+    [403, error("forbidden"), { status: "forbidden" }],
+    [404, error("not_found"), { status: "not_found" }],
+    [429, error("rate_limited"), { status: "too_many" }],
+    [503, error("unavailable"), { status: "unavailable" }],
+    [401, error("unauthenticated"), { status: "unauthenticated" }],
+    [500, error("internal_error"), { status: "error" }],
+  ])("says what a %s was: %j", async (status, body, expected) => {
+    expect(await addAppointment(TOKEN, ID, ADD, options(answering(status, body)))).toEqual(
+      expected,
+    );
+    expect(logged()).not.toContain("דנה");
+    expect(logged()).not.toContain("0500000000");
+  });
+
+  it("sends nothing for an id that is no id", async () => {
+    const fetcher = answering(200, APPOINTMENT);
+    expect(await cancelAppointment(TOKEN, ID, "../x", options(fetcher))).toEqual({
+      status: "error",
+    });
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });
