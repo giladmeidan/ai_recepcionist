@@ -6,12 +6,12 @@ track: fast
 tags: ui
 depends: T349
 touches: packages/domain-schemas/, apps/api/src/aibos_api/modules/diary/, apps/api/tests/, tests/integration/test_diary.py, packages/api-contracts/, apps/web/, tests/e2e/diary-settings.spec.ts, docs/design/README.md
-status: review
+status: done
 lane: diary-screens
 branch: task/T350-booking-templates
 pr: 209
-done:
-waits: 207 (T348) and 208 (T349) are merged first
+done: 2026-12-31
+waits:
 spend:
 ---
 # T350: Templates and booking settings
@@ -107,3 +107,14 @@ answer, load error; the changed-since-review case; the service PUT carries every
 Not run: test suites, `make e2e`, a screen reader. CI on pull request 209 was still running.
 
 Verdict: changes needed (1 major, 5 minor)
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request: #209, 2026-12-31. Works now, when the business books in our diary: "הגדרת התורים", four ready templates with a review of what changes and what
+  stays before anything is saved, suggested lengths for treatments that have none, and one form for every rule beside an example chat.
+- New route: `GET /v1/diary/templates`, fixed data for a signed-in user. No model call, nothing spent.
+- Not done: the receptionist does not use these settings (T352, T353; the screen says so). Two people who save at the same moment: the last one wins.
+- To answer when convenient: T350-1 (the suggested lengths), T350-2 (the Hebrew). Docs changed: `docs/design/README.md`, `docs/architecture/overview.md`,
+  `packages/domain-schemas/README.md`.
