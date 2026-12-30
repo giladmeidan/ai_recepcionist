@@ -68,3 +68,29 @@ time helpers and the API client, so keep them apart from the components. T344 ow
 
 ### Questions for the owner
 None that stop the work: the local-only switch and "the customer was not told" were agreed on 2026-12-30. The Hebrew is a draft (T348-1).
+
+## Build log
+
+**Built.** "צוות" at `/businesses/<id>/diary/staff` (picker, week, treatments, time off with review, add/edit form, inactive and back), the sidebar entry
+with mode `own`, the switch card on "חיבורים" with `APP_ENV=local`, `api/diary.ts` and `business/diary-time.ts` for T349. No API or schema change.
+
+**Decisions.**
+- `api/call.ts`: a 429 is `error` with a `tooMany` mark only the diary reads, so no other screen changes.
+- A time off can be chosen from today to 364 days ahead, the span the page reads; the list shows what overlaps that span.
+- Making inactive/active re-reads the person and sends them as stored, with only the state changed.
+- Customer phones are not sent to the browser.
+- The switch card also says the receptionist does not book in our diary yet: true until T352, which must remove that sentence.
+
+**Outside "Files likely touched".** `business-dashboard.tsx` (the overview's links leave out diary pages), `config/server-env.ts` (`isLocalSetup`).
+
+**Commands** (cloud machine, T347's migration applied).
+- `make lint`, `make typecheck`, `make imports`: exit 0; import contracts 27 kept, 0 broken.
+- `vitest run` in `apps/web`: 175 files, 5123 passed. In `packages/ui`: 17 files, 279 passed.
+- `E2E_WORKERS=1 make e2e E2E_ARGS='--trace off diary-staff.spec.ts integrations.spec.ts'`: 5 passed.
+- Not run: `make integration`, `make tenant-isolation` (no Python changed), the other browser specs (CI).
+
+**Not verified.** The API's 409 `entry_limit_reached`, 429 and 403 are shown by unit tests only, not against the real API. The Hebrew is a draft (T348-1).
+Screenshots: `tasks/evidence/T348/staff-{list,edit,time-off-review,empty}-he-{390,1280}.png` (time fields show AM/PM: the test browser's locale).
+
+**For T347's author.** `employee_id` has no foreign key: a person linked to a Brain employee who is later deleted gets 422 `employee_id` on every save,
+also when only made inactive. This screen never links one.
