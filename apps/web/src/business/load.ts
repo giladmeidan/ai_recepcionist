@@ -110,7 +110,7 @@ async function optional<T>(
 }
 
 // Every page of a business waits for this number, so it does not wait for long.
-const COUNT_TIMEOUT_MS = 2000;
+export const COUNT_TIMEOUT_MS = 2000;
 
 // How many suggestions wait for a decision, for the sidebar.
 export const loadWaitingCount = cache((locale: AppLocale, id: string) =>

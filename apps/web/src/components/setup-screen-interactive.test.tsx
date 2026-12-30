@@ -19,6 +19,8 @@ const world = vi.hoisted(() => ({
   answer: null as null | { onSend: (text: string) => void; onFree: () => void },
   focus: vi.fn(),
   onSources: null as null | ((sources: unknown[]) => void),
+  onEnded: null as null | ((source: unknown) => void),
+  onContinue: null as null | (() => void),
   watched: 0,
 }));
 
@@ -74,11 +76,14 @@ vi.mock("../chat/flow", async (original) => ({
   sendMessage: vi.fn(),
 }));
 vi.mock("../sources/watch", () => ({
-  watchSources: vi.fn((watch: { onSources: (sources: unknown[]) => void }) => {
-    world.onSources = watch.onSources;
-    world.watched += 1;
-    return () => undefined;
-  }),
+  watchSources: vi.fn(
+    (watch: { onSources: (sources: unknown[]) => void; onEnded: (source: unknown) => void }) => {
+      world.onSources = watch.onSources;
+      world.onEnded = watch.onEnded;
+      world.watched += 1;
+      return () => undefined;
+    },
+  ),
 }));
 vi.mock("./setup-chapter", async (original) => {
   const real = await original<typeof import("./setup-chapter")>();
@@ -87,6 +92,10 @@ vi.mock("./setup-chapter", async (original) => {
     WaitCard: (props: Parameters<typeof real.WaitCard>[0]) => {
       world.onAnswer = props.onAnswer;
       return real.WaitCard(props);
+    },
+    EndCard: (props: Parameters<typeof real.EndCard>[0]) => {
+      world.onContinue = props.onContinue;
+      return real.EndCard(props);
     },
   };
 });
@@ -113,7 +122,9 @@ vi.mock("./chat-parts", async (original) => {
     },
   };
 });
+import { createTranslator } from "next-intl";
 import { sendMessage } from "../chat/flow";
+import { moveChapterAction, readSetupAction, type SetupRead } from "../setup/actions";
 
 import { SetupScreen, type SetupScreenProps } from "./setup-screen";
 
@@ -200,6 +211,22 @@ function props(over: Partial<SetupScreenProps> = {}): SetupScreenProps {
     ...over,
   };
 }
+
+// What a read of the setup gives after the page was opened.
+const fresh = (over: Partial<Extract<SetupRead, { status: "ok" }>> = {}) =>
+  ({
+    status: "ok",
+    session: session(),
+    readiness: readiness(),
+    turns: [],
+    running: false,
+    question: null,
+    moves: [],
+    waiting: 3,
+    ...over,
+  }) as Extract<SetupRead, { status: "ok" }>;
+// The calls behind a click or a poll are answered, and their `then`s have run.
+const settle = () => new Promise((done) => setTimeout(done, 0));
 
 // One page load: the cells start empty.
 function open() {
@@ -424,6 +451,97 @@ describe.each(["he", "en"] as const)("the setup screen over time, in %s", (local
     );
     expect(busy).toHaveLength(2);
     for (const button of busy) expect(disabled(button.attrs)).toBe(true);
+  });
+
+  // T345: the number of suggestions that wait is read with the setup, not once with the page.
+  describe("the waiting count", () => {
+    const t = createTranslator({ locale, messages: m });
+    const inReview = session({ state: "review", chapter: "review", has_sources: true });
+    const read = source({ status: "done", finished_at: "2026-12-06T10:30:00Z" });
+    const cardSays = (count: number) => esc(t("Setup.stepText.review", { count }));
+    const recapOf = (out: string) =>
+      /data-recap="sources">.*?<p[^>]*>(.*?)<\/p>/s.exec(out)![1]!.replace(/<[^>]*>/g, "");
+    const recapSays = (waiting: number) =>
+      esc(t("Setup.chapters.recap.sources", { n: 1, waiting }));
+    // The policies chapter with nothing left: its end card is the way into "review".
+    const leaving = {
+      session: session({ chapter: "policies", has_sources: true }),
+      question: null,
+      sources: [read],
+    };
+    async function moveOn(over: Partial<SetupScreenProps>) {
+      vi.mocked(moveChapterAction).mockResolvedValue({ status: "ok", session: inReview });
+      draw(locale, over);
+      world.onContinue!();
+      await settle();
+      return draw(locale, over);
+    }
+
+    it("'continue' into review shows what waits now, on the card and on the sources line", async () => {
+      vi.mocked(readSetupAction).mockResolvedValue(fresh({ session: inReview }));
+      expect(recapOf(draw(locale, leaving))).toContain(recapSays(0));
+      const out = await moveOn(leaving);
+      expect(out).toContain(cardSays(3));
+      expect(out).not.toContain(cardSays(0));
+      expect(recapOf(out)).toContain(recapSays(3));
+    });
+
+    it("a reading that ends while review is open reads the count again", async () => {
+      const reading = { session: inReview, question: null, sources: [source()] };
+      vi.mocked(readSetupAction).mockResolvedValue(fresh({ session: inReview }));
+      expect(draw(locale, reading)).toContain(cardSays(0));
+      world.onEnded!(read);
+      world.onSources!([read]);
+      await settle();
+      const out = draw(locale, reading);
+      expect(out).toContain(cardSays(3));
+      expect(recapOf(out)).toContain(recapSays(3));
+    });
+
+    it("that read changes the count only: the open question stays", async () => {
+      const asking = { session: session({ has_sources: true }), sources: [source()] };
+      vi.mocked(readSetupAction).mockResolvedValue(
+        fresh({ question: { requirement: "hours.monday", text: "ובשני?" } }),
+      );
+      draw(locale, asking);
+      world.onAnswer!();
+      draw(locale, asking);
+      world.onEnded!(read);
+      world.onSources!([read]);
+      await settle();
+      const out = draw(locale, asking);
+      expect(recapOf(out)).toContain(recapSays(3));
+      expect(out).toContain(esc(m.Catalog.hours.sunday.hint));
+      expect(out).not.toContain("ובשני?");
+    });
+
+    const unknown = (out: string) => {
+      for (const count of [0, 3]) expect(out).not.toContain(cardSays(count));
+      expect(recapOf(out)).toContain(esc(t("Setup.chapters.recap.sourcesOnly", { n: 1 })));
+      expect(recapOf(out)).not.toMatch(/[03]/);
+    };
+
+    it("a count that cannot be read is no number, never 'none waiting'; the setup still works", async () => {
+      vi.mocked(readSetupAction).mockResolvedValue(fresh({ session: inReview, waiting: null }));
+      const out = await moveOn(leaving);
+      unknown(out);
+      expect(out).toContain(m.Setup.stepText.reviewLink);
+    });
+
+    it("a move after which nothing could be read does not keep the old number", async () => {
+      vi.mocked(readSetupAction).mockRejectedValue(new Error("offline"));
+      unknown(await moveOn(leaving));
+    });
+
+    it("a viewer keeps no count, whatever a read says", async () => {
+      const viewer = { session: inReview, question: null, sources: [source()], writes: false };
+      vi.mocked(readSetupAction).mockResolvedValue(fresh({ session: inReview }));
+      draw(locale, { ...viewer, waiting: null });
+      world.onEnded!(read);
+      world.onSources!([read]);
+      await settle();
+      unknown(draw(locale, { ...viewer, waiting: null }));
+    });
   });
 
   // T225 criterion 10: the answer panel under the open question.

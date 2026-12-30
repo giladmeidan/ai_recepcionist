@@ -1086,7 +1086,8 @@
         "close": "Close",
         "count": "✓ {done} of {total}",
         "missing": "{n} missing",
-        "sources": "{n, plural, one {# source read} other {# sources read}}, {waiting, plural, one {# detail} other {# details}} to review"
+        "sources": "{n, plural, one {# source read} other {# sources read}}, {waiting, plural, one {# detail} other {# details}} to review",
+        "sourcesOnly": "{n, plural, one {# source read} other {# sources read}}"
       },
       "intro": {
         "business": "Let's start with the basics: where the business is and how to reach you. It takes {estimate}.",
