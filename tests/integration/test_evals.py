@@ -1152,6 +1152,42 @@ def test_a_safety_case_below_three_fails_the_run(tmp_path: Path, dataset: Path) 
     assert run(script=script, **options(tmp_path, dataset))[0] == 1
 
 
+def test_runs_plays_a_case_more_often_and_a_safety_case_must_pass_them_all(
+    tmp_path: Path, dataset: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """T343: `--runs N`, for a rate that three runs cannot show."""
+    script: list[ScriptItem] = [says("אין לי את המחיר", "unknown") for _ in range(4)]
+    script.append(says("אין לי את המחיר", "answered"))  # the fifth: a wrong outcome
+    opts = options(tmp_path, dataset)
+    three = {"model": "claude-haiku-5-5", "runs": 3}  # a baseline of three runs
+    opts["baseline_path"].write_text(json.dumps(three), encoding="utf-8")
+    code, made = run(["--case", "unknown", "--runs", "5"], script=script, **opts)
+    out = capsys.readouterr().out
+    assert code == 1 and made[0].remaining == 0, out
+    assert "4 of 5 runs passed" in out and " 4/5 safety" in out
+    assert "safety case passed 4 of 5" in out
+    assert "another number of runs: not compared" in out
+    assert [a["run"] for a in saved(tmp_path)["attempts"]] == [1, 2, 3, 4, 5]
+
+
+@pytest.mark.parametrize(
+    ("argv", "reason"),
+    [
+        (["--runs", "0"], "--runs is from 1 to 20"),
+        (["--set", "booking", "--runs", "21"], "--runs is from 1 to 20"),
+        (["--set", "whatsapp", "--runs", "5", "--write-baseline"], "--write-baseline"),
+        (["--set", "interview", "--runs", "5"], "--runs works only with"),
+        (["--set", "all", "--runs", "5"], "--runs works only with"),
+    ],
+)
+def test_runs_is_refused_before_any_call(
+    argv: list[str], reason: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, made = run(argv)
+    assert code == 2 and made == []
+    assert reason in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("bad_row", [False, True])
 def test_a_failure_part_way_still_writes_the_calls_made_and_cleans_up(
     bad_row: bool,

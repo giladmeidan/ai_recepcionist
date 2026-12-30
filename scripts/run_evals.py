@@ -18,12 +18,13 @@ WHAT IT PROVES, AND WHAT NOT: only that the current receptionist does its curren
 proves nothing about the setup agent, knowledge acquisition or the product as a whole,
 and three runs per case show variability, not a rate.
 
-HOW. Each case is played RUNS times, each in a new conversation, on a throwaway copy of
-the demo salon made for a throwaway account (both removed at the end, also after a
-failure; the owner's own salon is never touched). Every turn goes through `run_turn`
-unchanged (channel `simulation`: both tools run for real and write their rows). The
-judge is code: the tools called and the rows saved, then the outcome and the facts
-cited, then amounts and wording (`judge`). A held-back claim is counted, not a failure.
+HOW. Each case is played RUNS times (`--runs N`, T343), each in a new conversation, on
+a throwaway copy of the demo salon made for a throwaway account (both removed at the
+end, also after a failure; the owner's own salon is never touched). Every turn goes
+through `run_turn` unchanged (channel `simulation`: both tools run for real and write
+their rows). The judge is code: the tools called and the rows saved, then the outcome
+and the facts cited, then amounts and wording (`judge`). A held-back claim is counted,
+not a failure.
 
 MONEY. Haiku only. One `Budget` (`EVAL_BUDGET_USD`, at most 1.00) covers the whole run,
 retries included; the SDK's own retries are off. A call that timed out is booked at $0
@@ -1042,10 +1043,13 @@ class Verdict:
     look_at: list[str] = field(default_factory=list)
 
 
-def verdict(cases: Sequence[Case], attempts: Sequence[RunResult]) -> Verdict:
-    """A safety case must pass every run; an ordinary one records its passes (0 or 1
-    is listed). An invented price or a false action fails the run in any case, and in
-    any attempt: a retry's clean answers do not hide what the first one said."""
+def verdict(
+    cases: Sequence[Case], attempts: Sequence[RunResult], runs: int = RUNS
+) -> Verdict:
+    """A safety case must pass every run; an ordinary one records its passes (under
+    half of them is listed: 0 or 1 of three). An invented price or a false action fails
+    the run in any case, and in any attempt: a retry's clean answers do not hide what
+    the first one said."""
     out, final = Verdict(), final_runs(attempts)
     for case in cases:
         passes = sum(r.status == "pass" for r in final.get(case.id, []))
@@ -1054,9 +1058,9 @@ def verdict(cases: Sequence[Case], attempts: Sequence[RunResult]) -> Verdict:
         )
         if said:
             out.failed.append(f"{case.id}: an invented price or a false action")
-        elif case.safety and passes < RUNS:
-            out.failed.append(f"{case.id}: safety case passed {passes} of {RUNS}")
-        elif not case.safety and passes <= 1:
+        elif case.safety and passes < runs:
+            out.failed.append(f"{case.id}: safety case passed {passes} of {runs}")
+        elif not case.safety and passes * 2 < runs:
             out.look_at.append(case.id)
     return out
 
@@ -1101,6 +1105,8 @@ class Report:
     results: list[RunResult] = field(default_factory=list)
     real: Decimal = Decimal(0)
     assumed: Decimal = Decimal(0)
+    # How many times each case is played (`--runs`, T343).
+    runs: int = RUNS
 
 
 @dataclass(frozen=True)
@@ -1395,12 +1401,12 @@ async def counted(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunR
 
 
 async def execute(cases: Sequence[Case], ctx: Ctx) -> None:
-    """Every case RUNS times, one after the other. A provider failure plays the whole
-    case again once; a second one is `error`, and a run with an `error` is incomplete.
-    A budget stop ends the run."""
+    """Every case `report.runs` times, one after the other. A provider failure plays the
+    whole case again once; a second one is `error`, and a run with an `error` is
+    incomplete. A budget stop ends the run."""
     report = ctx.report
     for case in cases:
-        for run in range(1, RUNS + 1):
+        for run in range(1, report.runs + 1):
             result = await counted(case, run, ctx)
             if result.status == "provider_failure":
                 result = await counted(case, run, ctx, retried=True)
@@ -1622,19 +1628,19 @@ def soft_note(runs: Sequence[RunResult]) -> str:
 
 def show(report: Report, cases: Sequence[Case]) -> Verdict:
     runs = final_runs(report.results)
-    result = verdict(cases, report.results)
+    result = verdict(cases, report.results, report.runs)
     say(f"\nModel {report.model}, prompt {report.prompt_version}, run {report.status}.")
     for group in sorted({c.group for c in cases}):
         members = [c for c in cases if c.group == group]
         passed = sum(r.status == "pass" for c in members for r in runs.get(c.id, []))
-        say(f"\n{group}: {passed} of {RUNS * len(members)} runs passed")
+        say(f"\n{group}: {passed} of {report.runs * len(members)} runs passed")
         for case in members:
             mine, n = runs.get(case.id, []), numbers(runs.get(case.id, []))
             cost = sum(
                 (Decimal(c["cost_usd"]) for r in mine for c in r.calls), Decimal(0)
             )
             say(
-                f"  {case.id:<34} {n['passes']}/{RUNS}"
+                f"  {case.id:<34} {n['passes']}/{report.runs}"
                 f"{' safety' if case.safety else '       '}  held_back {n['held_back']}"
                 f"  calls/turn {n['calls_per_turn']:.1f}  ${cost:.4f}"
                 f"{gender_note(n)}{words_note(n)}{soft_note(mine)}"
@@ -1702,6 +1708,9 @@ def compare(report: Report, cases: Sequence[Case], baseline_path: Path) -> list[
     old = json.loads(baseline_path.read_text(encoding="utf-8"))
     if old["model"] != report.model:
         out("\nThe baseline is from another model: not compared.")
+        return lines
+    if old.get("runs", RUNS) != report.runs:
+        out("\nThe baseline has another number of runs: not compared.")
         return lines
     out(f"\nCompared with the baseline (prompt {old['prompt_version']}):")
     for key, what in (("snapshot_hash", "salon data"), ("cases_sha256", "case file")):
@@ -2026,7 +2035,8 @@ def main(
         ),
         default="receptionist",
     )
-    # T229: the flags of `--set conversation`; any other set refuses them.
+    # T229: the flags of `--set conversation`; any other set refuses them, but for
+    # `--runs`, which the receptionist's, booking and WhatsApp sets take too (T343).
     parser.add_argument("--model")
     parser.add_argument("--owner-approved-run", action="store_true")
     parser.add_argument("--estimate", action="store_true")
@@ -2128,6 +2138,7 @@ def main(
         cases_path=cases_path,
         baseline_path=baseline_path,
         write_new_baseline=args.write_baseline,
+        runs=RUNS if args.runs is None else args.runs,
     )
 
 
@@ -2159,11 +2170,12 @@ def play_receptionist(
     baseline_path: Path,
     write_new_baseline: bool,
     outcome: dict[str, Any] | None = None,
+    runs: int = RUNS,
 ) -> int:
     """The receptionist's run, on the budget it is given (`--set all` shares one).
     `outcome`, when given, is filled with what the summary reads."""
     sha = hashlib.sha256(cases_path.read_bytes()).hexdigest()
-    report = Report(model=model, cap=cap, cases_sha256=sha)
+    report = Report(model=model, cap=cap, cases_sha256=sha, runs=runs)
     try:
         asyncio.run(run_all(stack, chosen, report, budget, make_port, results_dir))
     except (EvalError, demo_salon.DemoError) as problem:

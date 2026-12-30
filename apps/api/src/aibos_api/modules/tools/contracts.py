@@ -248,7 +248,9 @@ class BookedResult(_Strict):
 class AvailabilityResult(_Strict):
     """What the model is told when `check_availability` succeeded: the free starts,
     earliest first, as the salon's own times with their offset. `more` is true when
-    later days were left out (a day is never cut inside)."""
+    later days were left out (a day is never cut inside). `not_checked` and `team`
+    (T343: the pinned version's employees, the owner's text) are of this result only:
+    the chat keeps neither."""
 
     status: Literal["ok"] = "ok"
     service_id: uuid.UUID
@@ -257,6 +259,8 @@ class AvailabilityResult(_Strict):
     # The weekday of each date the slots are on, so the model never computes one.
     weekdays: dict[str, str] = Field(default_factory=dict)
     more: bool = False
+    not_checked: str
+    team: list[str] | None = None
 
 
 class ToolRefusal(Exception):

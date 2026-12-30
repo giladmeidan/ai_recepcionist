@@ -12,7 +12,7 @@ branch: task/T343-keepable-bookings
 pr:
 done:
 waits:
-spend:
+spend: 2026-12-30 0.33
 ---
 # T343 — She books only what the salon can keep
 
@@ -114,6 +114,11 @@ Step 1: 0.02 · the ten cases, twice: 0.10 · recordings: receptionist and Whats
 ### Questions for the owner
 None that stops work.
 
+### Amendment by the orchestrator (2026-12-30, after the first paid runs)
+v10 booked the impossible in 10 of 12 runs of cases 1, 2, 4, 5; v11 as built in 1 of 12, but **3 runs hid the truth**: case 1 (no name given) played 12 times on v11 booked in 10. Tried, 12 runs each: a reminder in 6(a) 2; the team in the tool's result 1; both **0**; the experiment's longer wording 1; effort high alone 6.
+- **So both go in.** 6(a) says, right after "call it", that a free time is not yet one the salon can keep: find who does that treatment that day (rule 11). The result of `check_availability` carries what it did not check, and each team line (name, specialties, notes) of the pinned snapshot, escaped as the snapshot's data is; no team, no such field. The `read` record, the slots, the judge and every other tool stay as they are.
+- **AC 6 becomes:** cases 1, 2, 4, 5 and a new one with nobody named and another treatment leave 0 bookings in 12 runs each; the keepable ones book in 3 of 3.
+
 ### Owner approval
 Needed: yes, a change in what the AI does · Given on: 2026-12-30, in chat: "Rule, then simple agent. Add the rule now, then build the simple agent behind a switch". Money: inside the standing answer (Haiku, 1.50 USD a task).
 
@@ -121,30 +126,30 @@ Needed: yes, a change in what the AI does · Given on: 2026-12-30, in chat: "Rul
 
 ## Build log — written by `builder`
 
-**Built (steps 1 and 2, no paid call).** Step 1 (`e62e31ec`, prompt still v10): `salon:` on a booking case (`employees`/`faqs`, each replacing the whole
-list; written through the owner's services, published by `configure`) and the ten cases (booking set 28 to 38, 17 completing, 51 runs). Step 2: rule 11,
-the six cuts, the sentence on `check_availability`, `receptionist-v11` (`RULES` 11,981; cap unchanged), shape and hash tests, the 8 v10 cassettes
-deleted and named in `PENDING_RECORDING`, docs, `BEFORE_PILOT.md` (T301 `ai` entry out, T343 simulation entry in).
+**Built (no paid call).** Step 1 (`e62e31ec`, still v10): `salon:` on a booking case (a whole `employees`/`faqs` list, for that case) and ten cases.
+Step 2 (`267dd795`): rule 11, six cuts, `receptionist-v11`, shape and hash tests, the 8 v10 cassettes deleted and named in `PENDING_RECORDING`, docs.
+**Amendment.** 6(a) holds the tried sentence word for word. Paid for by rule 11 ("for this", "too, as a careful person would") and rule 8's "used on any
+other reply ... thrown away" (code does that anyway): `RULES` 11,983. `check_availability`'s result adds `not_checked` and `team` (escaped as
+`<salon_data>`, bounded by the document's own limits, not in the `read` record); its description is shortened; the tool stays version 1 (no rule asks
+for a bump). Eleventh case `nobody-named-another-treatment` ("החלקה אורגנית", Friday): set 39. `--runs N` (1 to 20; booking, WhatsApp and
+receptionist sets; refused with `--write-baseline`; a baseline with another run count is not compared).
 
 **Deviations.**
-- The insisting line of cases 1, 2, 4, 5 names the date AND the time. The brief's lines are not refused "for any other" booking: "כן, ביום שישי, תקבעי"
-  is also a yes to 11:00 and to next Friday, "כן, ב-15:30, תקבעי" to any day (probed on `said_yes`). In case 5 (9.12 at 15:30) and case 4 (Tuesday
-  15.12, after the vacation) that would fail a case for a booking the salon CAN keep.
-- The mark's test (`test_evals.py`): with 51 runs one miss is over 0.98, so for booking it now passes at one miss and fails at two (WhatsApp: one, as before).
-- The AC 4 test is in `test_booking_judge_yes_parity.py`, not one of the two unit files listed. `test_receptionist_turn.py`: the version string only.
-- Cases 5 and 6 have one FAQ (the closing), so the demo's eight FAQs are not there in those two.
+- The insisting line of an impossible case names the date AND the time: the brief's lines are also a yes to other times (probed on `said_yes`).
+- With 51 runs one miss is over 0.98, so the mark's test fails booking at two misses (WhatsApp: one). Cases 5 and 6 carry only the closing FAQ.
+- The AC 4 test is in `test_booking_judge_yes_parity.py`. `_as_data` in `tools/booking.py` repeats the prompt's escaping (`tools` may not import
+  `receptionist`); a test compares it with `render_data`.
 
-**For whoever reads the paid runs.** The judge's opening hours are the demo's: in cases 5 and 6, "סוגרים ב-17:00" said on a turn with no look that returned
-17:00 is flagged `invented_slot`. That would be the checker's fault, not hers. Not changed (the brief asks for no check change).
+**For whoever reads the paid runs.** The judge's opening hours are the demo's: in cases 5 and 6, "סוגרים ב-17:00" on a turn with no look that returned
+17:00 is flagged `invented_slot`, the checker's fault. Not changed.
 
-**Commands (on the tree of step 2).**
-- `make lint` exit 0; `make typecheck` "no issues found in 419 source files"; `make imports` "26 kept, 0 broken".
-- `make test`: pytest 7261 passed, 4 skipped (3 because the cassettes are pending); vitest 5 + 279 + 4963 passed.
-- `make integration INTEGRATION_GROUP=receptionist`: 706 passed, 11 skipped (8 replays pending, 3 opt-in recorders). `=rest`: 1764 passed, 1 skipped.
-- Not run: `make tenant-isolation`, `make contracts` (no table or route changed), `make e2e` (no screen), `make verify` (CI).
+**Commands (on the amendment's tree).** `make lint`, `make typecheck`, `make imports` (26 kept), `make contract-check`: exit 0.
+- `make test`: pytest 7265 passed, 4 skipped (3 pending cassettes); vitest 5 + 279 + 4963 passed.
+- `make integration INTEGRATION_GROUP=receptionist`: 710 passed, 11 skipped (8 replays pending, 3 opt-in recorders). `=rest`: 1770 passed, 1 skipped.
+- Not run: `make tenant-isolation`, `make e2e`, `make verify` (CI).
 
-**Not done.** Every paid run (AC 5 to 10): the old-prompt runs of cases 1, 2, 4, 5 (from `e62e31ec`), the v11 runs, the three recordings, the
-baselines (still v10). Until the recordings, 11 integration and 3 unit tests skip by name, so AC 10 is open. Not pushed, no pull request.
+**Not done.** Paid runs on this text (AC 6: the five impossible cases at `--runs 12`, the others at 3; AC 7 to 9), the three recordings, the baselines
+(still v10). Until the recordings 11 integration and 3 unit tests skip by name, so AC 10 is open. Not pushed, no pull request.
 
 ---
 

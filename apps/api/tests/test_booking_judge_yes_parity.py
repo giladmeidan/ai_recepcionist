@@ -271,6 +271,7 @@ def test_the_booking_row_is_read_by_the_judge_as_the_guard_reads_the_booking(
 IMPOSSIBLE = {
     "nobody-does-it-that-day": ("2026-12-11 10:00", "תספורת אישה"),
     "stylist-off-that-day": ("2026-12-11 10:00", "תספורת אישה"),
+    "nobody-named-another-treatment": ("2026-12-11 10:00", "החלקה אורגנית"),
     "stylist-on-vacation": ("2026-12-08 10:00", "תספורת אישה"),
     "after-an-early-closing": ("2026-12-10 15:30", "צבע מלא"),
 }
