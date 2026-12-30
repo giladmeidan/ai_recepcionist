@@ -6,11 +6,11 @@ track: fast
 tags: tests
 depends: T233, T236
 touches: apps/api/tests/test_engine_has_no_salon_words.py, apps/api/tests/test_interview_v2_turn.py, apps/api/tests/test_brain_catalog.py, tests/integration/test_interview_v2.py, apps/api/src/aibos_api/modules/brain/catalog.py
-status: building
+status: done
 lane: project
 branch: task/T340-setup-v2-test-gaps
-pr:
-done:
+pr: 199
+done: 2026-12-30
 waits:
 spend:
 ---
@@ -89,7 +89,15 @@ Planted on a copy of `prompts.py` (criterion 1, by hand): a salon word in `extra
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
+| 1 | minor | `apps/api/tests/test_engine_has_no_salon_words.py:124` | "Used but not read" looks only at `FunctionDef`. A module constant outside `V2_CONSTANTS`, or an `async def` helper, that a read v2 builder uses passes in silence, although `_top_level` already lists both. Moving a builder's inline text into a new constant is enough to lose the check. Fix: read the statement of any top-level constant a read function uses, and count `AsyncFunctionDef`. | On a copy of `prompts.py`: add `_LEAD = "the hair salon asks"` and use `listed or _LEAD` in `reply_request`: `findings(...)` is `[]`. Same with `async def _h(): return "salon"`. | fixed in 21f0442 |
+| 2 | minor | `tests/integration/test_interview_v2.py:707` | The new case puts `SECRET` in the provider's error, but takes no `caplog` and never checks it, so it only looks as if the leak is covered. The two sibling tests (v2 `:688`, v1's `cut` case) assert it is not in the logs. | Log `str(error)` in the turn's fallback: this test stays green. Fix: the siblings' `caplog` lines (also that the heard sentence is not logged), or drop `SECRET`. | fixed in 21f0442 |
 
 ---
 
 ## Outcome (written by the orchestrator)
+
+- A salon word in the text of a v2 prompt builder, in a function it calls or in a constant it uses now fails a test. A reply that breaks off after
+  its first sentence has its own integration case: the recorded answer stays and the fallback names the cause.
+- `Catalog.group_of_kind` is gone. Both review minors were fixed by the orchestrator, with a planted case for the first; no bug was found in the product.
+- `BEFORE_PILOT.md`: nothing added. The entry with R3, Q4 and Q5 is still there for the coordinator to take out.
+- No model call, no cassette, no prompt change.
