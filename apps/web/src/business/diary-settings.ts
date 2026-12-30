@@ -42,7 +42,8 @@ export const isDefault = (rules: Rules, defaults: Rules) => sameRules(rules, def
 const words = (text: string) =>
   text
     .normalize("NFC")
-    .replace(/[\u0591-\u05c7]/g, "")
+    // The marks only: the Hebrew hyphen sits among them, and it parts two words.
+    .replace(/\p{Mn}/gu, "")
     .replace(/[\u05f3\u2019`\u00b4]/g, "'")
     .replace(/\s*\+\s*/g, " ו")
     .toLowerCase()

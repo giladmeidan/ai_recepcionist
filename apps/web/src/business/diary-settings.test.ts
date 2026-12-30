@@ -112,6 +112,8 @@ describe("the suggested length of a treatment's name", () => {
     ["hair_salon", "תספורת אישה", 60],
     ["hair_salon", "תספורת נשים ארוכה", 60],
     ["hair_salon", "תספורת לגבר", 30],
+    // The Hebrew hyphen parts two words, as a space does.
+    ["hair_salon", "תספורת\u05beגבר", 30],
     ["hair_salon", "פן", 30],
     ["hair_salon", "החלקה יפנית", 180],
     // A word is a whole word: "פן" is not inside "פנים", and a plain haircut there has no length of its own.
