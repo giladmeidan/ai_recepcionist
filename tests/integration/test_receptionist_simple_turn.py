@@ -105,7 +105,7 @@ def said(
     *,
     outcome: str = "answered",
     choices: tuple[str, ...] = (),
-    stands: bool = False,
+    summary: str = "none",
 ) -> Any:
     return scripted_reply(
         json.dumps(
@@ -113,7 +113,7 @@ def said(
                 "outcome": outcome,
                 "text": text,
                 "choices": list(choices),
-                "summary_stands": stands,
+                "summary": summary,
                 "facts": [],
             },
             ensure_ascii=False,
@@ -136,8 +136,17 @@ def propose(start: int = 10, *, id: str = "toolu_1", **given: Any) -> ToolCall:
     return call("propose_booking", id, **{**wanted, **given})
 
 
-def confirm(id: str = "toolu_1") -> ToolCall:
-    return call("confirm_booking", id)
+def approve(text: str = "") -> Any:
+    """The model's answer that the customer agreed to the waiting summary."""
+    return said(text, summary="approved")
+
+
+def confirm_result(request: LLMRequest) -> dict[str, Any]:
+    """What the model was told of an approval that code tried and was refused."""
+    content = request.messages[-1].content
+    assert isinstance(content, str), content
+    told = content.split("<confirm_result>")[1].split("</confirm_result>")[0]
+    return json.loads(told[told.index("{") :])
 
 
 def text_of(turn: TurnView) -> str:
@@ -299,7 +308,6 @@ async def test_a_proposal_ends_the_turn_with_the_card_under_the_models_words(
     assert [t.name for t in first.tools] == [
         "capture_lead",
         "check_availability",
-        "confirm_booking",
         "handoff_to_human",
         "propose_booking",
         "take_message",
@@ -332,7 +340,7 @@ async def test_a_question_while_the_card_waits_is_answered_and_the_card_shown_ag
 ) -> None:
     conversation = await world.start()
     first = await world.card(conversation)
-    world.script(said("180 ₪. לקבוע?", choices=("כן, לקבוע",), stands=True))
+    world.script(said("180 ₪. לקבוע?", choices=("כן, לקבוע",), summary="show"))
     again = await world.say(conversation, "רגע כמה זה עולה?")
     assert text_of(again) == "180 ₪.\n\n" + "\n".join(CARD)
     assert choices_of(again) == ["כן", "לא"]
@@ -343,23 +351,68 @@ async def test_a_question_while_the_card_waits_is_answered_and_the_card_shown_ag
     assert len(world.bookings()) == 1 and world.creates() == 1
 
 
-@pytest.mark.parametrize("case", ["no card", "the no", "confirm refused", "not said"])
+@pytest.mark.parametrize(
+    ("case", "message"),
+    [
+        ("no card", "כמה זה?"),
+        ("the no", "לא"),
+        ("the no with a dot", "לא."),
+        ("the no and a question", "לא\nכמה עולה תספורת?"),
+        ("another time", "אפשר ב-14:00 במקום?"),
+        ("approval refused", "כן אבל ב-10:30"),
+        ("not asked for", "כמה זה?"),
+    ],
+)
 async def test_the_card_is_not_shown_again_when_it_no_longer_stands(
-    world: World, case: str
+    world: World, case: str, message: str
 ) -> None:
     conversation = await world.start()
     if case != "no card":
         await world.card(conversation)
-    if case == "confirm refused":
-        world.script(asking(confirm()))
-    world.script(said(stands=case != "not said"))
-    message = {"the no": "לא", "confirm refused": "כן אבל ב-10:30"}.get(case, "כמה זה?")
+    if case == "not asked for":
+        world.script(said())
+    else:
+        shows = said(summary="show")
+        refused = [approve()] if case == "approval refused" else []
+        # nothing to show: the answer goes back once, and whatever comes is used
+        world.script(*refused, shows, shows)
     turn = await world.say(conversation, message)
     assert turn.reply is not None and turn.reply.card is None
     assert "לקבוע את התור?" not in text_of(turn)
-    world.script(asking(confirm()), said())
+    assert world.model.queue == []
+    world.script(approve(), said())
     await world.say(conversation, "אוקיי כן")
     assert world.bookings() == [] and world.creates() == 0
+
+
+async def test_a_summary_to_show_with_none_waiting_is_asked_for_again(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    world.script(
+        said("הנה הסיכום לאישורך.", summary="show"),
+        asking(propose()),
+        said("בבקשה."),
+    )
+
+    turn = await world.say(conversation, ASK)
+
+    told = str(world.model.requests[1].messages[-1].content)
+    assert "no summary" in told and "propose_booking" in told
+    assert text_of(turn) == "בבקשה.\n\n" + "\n".join(CARD)
+    assert turn.reply is not None and turn.reply.card is not None
+
+
+async def test_the_correction_is_once_and_then_the_answer_is_used(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    world.script(
+        said("הנה הסיכום.", summary="show"), said("הנה הסיכום.", summary="show")
+    )
+    turn = await world.say(conversation, ASK)
+    assert world.asked() == 2 and text_of(turn) == "הנה הסיכום."
+    assert choices_of(turn) == []
 
 
 async def test_the_card_stays_when_the_model_offers_choices_of_its_own(
@@ -391,7 +444,7 @@ async def test_the_cards_yes_books_the_stored_proposal_with_no_model_call(
     assert [a.tool for a in turn.actions] == ["create_booking"]
     # A second yes finds no card: the model is asked. Its confirm finds the booking
     # made: nothing more is booked, and code does not say "booked" again.
-    world.script(asking(confirm()), said("כבר קבענו."))
+    world.script(approve(), said("כבר קבענו."))
     again = await world.say(conversation, "כן")
     assert world.asked() == before + 2
     assert world.creates() == 1 and len(world.bookings()) == 1
@@ -407,7 +460,7 @@ async def test_a_yes_in_other_words_is_the_models_to_read_and_code_says_booked(
 ) -> None:
     conversation = await world.start()
     await world.card(conversation)
-    world.script(asking(confirm()), said("נתראה!"))
+    world.script(approve("נתראה!"))
 
     turn = await world.say(conversation, "כן, מעולה תודה")
 
@@ -422,11 +475,11 @@ async def test_a_yes_in_other_words_is_the_models_to_read_and_code_says_booked(
 async def test_a_no_books_nothing_whatever_the_model_does(world: World) -> None:
     conversation = await world.start()
     await world.card(conversation)
-    world.script(asking(confirm()), said("מה לשנות"))
+    world.script(approve(), said("מה לשנות"))
 
     turn = await world.say(conversation, "לא")
 
-    assert results(world.model.requests[-1])[0]["error"] == "card_declined"
+    assert confirm_result(world.model.requests[-1])["error"] == "card_declined"
     assert world.bookings() == [] and world.creates() == 0
     assert text_of(turn) == f"מה לשנות\n\n{NOT_YET}"
 
@@ -442,9 +495,9 @@ async def test_a_claim_after_the_card_is_answered_by_codes_line(world: World) ->
     assert text_of(turn) == f"קבעתי לך תור!\n\n{NOT_YET}"
     assert world.bookings() == []
     # The card is gone from the last reply, so a yes now books nothing.
-    world.script(asking(confirm()), said("אציג שוב."))
+    world.script(approve(), said("אציג שוב."))
     await world.say(conversation, "כן")
-    assert results(world.model.requests[-1])[0]["error"] == "card_not_shown"
+    assert confirm_result(world.model.requests[-1])["error"] == "card_not_shown"
     assert world.creates() == 0
 
 
@@ -512,11 +565,11 @@ async def test_an_exception_around_confirm_is_told_as_unknown(
         raise OSError("lost")
 
     monkeypatch.setattr(proposal_module, "execute_calendar_tool", broken)
-    world.script(asking(confirm()), said("הצוות יבדוק."))
+    world.script(approve("התור אושר."), said("הצוות יבדוק."))
 
     turn = await world.say(conversation, "כן, מעולה")
 
-    assert results(world.model.requests[-1])[0]["error"] == "booking_unconfirmed"
+    assert confirm_result(world.model.requests[-1])["error"] == "booking_unconfirmed"
     assert text_of(turn) == f"{UNKNOWN}\n\nהצוות יבדוק."
     assert turn.reply is not None and turn.reply.outcome == "answered"
 
@@ -539,18 +592,74 @@ async def test_a_booking_whose_reply_was_lost_is_told_at_the_next_yes(
     assert turn.reply is not None and turn.reply.outcome == "booked"
 
 
-async def test_a_model_that_fails_after_the_booking_leaves_codes_booked_line(
+async def test_an_approval_needs_no_words_and_no_second_call(world: World) -> None:
+    conversation = await world.start()
+    await world.card(conversation)
+    before = world.asked()
+    world.script(approve())
+
+    turn = await world.say(conversation, "כן, מעולה")
+
+    assert world.asked() == before + 1
+    assert text_of(turn) == BOOKED
+    assert turn.reply is not None and turn.reply.outcome == "booked"
+    assert [a.tool for a in turn.actions] == ["create_booking"]
+    assert len(world.bookings()) == 1 and world.creates() == 1
+
+
+async def test_a_model_that_fails_after_an_unknown_result_leaves_codes_line(
     world: World,
 ) -> None:
     conversation = await world.start()
     await world.card(conversation)
-    world.script(asking(confirm()), ProviderOverloaded("busy"))
+    world.calendar.fail("create_event", CalendarCode.TIMEOUT)
+    world.script(approve(), ProviderOverloaded("busy"))
 
     turn = await world.say(conversation, "כן, מעולה")
 
-    assert turn.state == "replied" and text_of(turn) == BOOKED
-    assert turn.reply is not None and turn.reply.outcome == "booked"
-    assert len(world.bookings()) == 1
+    assert turn.state == "replied" and text_of(turn) == UNKNOWN
+
+
+async def test_a_second_approval_in_one_turn_is_not_tried(world: World) -> None:
+    conversation = await world.start()
+    await world.card(conversation)
+    world.script(approve(), approve("אציג שוב."))
+
+    turn = await world.say(conversation, "כן אבל ב-10:30")
+
+    assert world.model.queue == []
+    assert text_of(turn) == f"אציג שוב.\n\n{NOT_YET}"
+    assert world.rows(
+        "select count(*) from public.tool_invocations where status = 'refused'"
+    ) == ["1"]
+    assert world.creates() == 0
+
+
+async def test_an_approval_after_codes_refused_yes_is_not_tried_again(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    await world.card(conversation)
+    world.calendar.fail("free_busy", CalendarCode.UNAVAILABLE)
+    world.script(approve("היומן לא זמין כרגע."))
+
+    turn = await world.say(conversation, "כן")
+
+    assert world.model.queue == [] and world.creates() == 0
+    assert text_of(turn) == f"היומן לא זמין כרגע.\n\n{NOT_YET}"
+
+
+async def test_a_card_the_calendar_refused_is_not_shown_again(world: World) -> None:
+    conversation = await world.start()
+    await world.card(conversation)
+    world.calendar._busy.append(BusyInterval(at(TUESDAY, 10), at(TUESDAY, 11)))
+    shows = said("השעה נתפסה.", summary="show")
+    world.script(shows, shows)
+
+    turn = await world.say(conversation, "כן")
+
+    assert turn.reply is not None and turn.reply.card is None
+    assert world.model.queue == []
 
 
 # --- condition (a): every way out of a turn that proposed -----------------------------
@@ -629,11 +738,11 @@ async def test_a_card_that_could_not_be_stored_cannot_be_approved(
     turn = await world.card(conversation)
     assert (turn.state, turn.failure_code) == ("failed", "internal_error")
     monkeypatch.undo()
-    world.script(asking(confirm()), said("אציג שוב."))
+    world.script(approve(), said("אציג שוב."))
 
     await world.say(conversation, "כן")
 
-    assert results(world.model.requests[-1])[0]["error"] == "card_not_shown"
+    assert confirm_result(world.model.requests[-1])["error"] == "card_not_shown"
     assert world.creates() == 0
 
 
@@ -653,11 +762,11 @@ async def test_a_turn_cancelled_after_a_proposal_cannot_be_approved(
     with pytest.raises(asyncio.CancelledError):
         await world.say(conversation, ASK)
     monkeypatch.undo()
-    world.script(asking(confirm()), said("אציג שוב."))
+    world.script(approve(), said("אציג שוב."))
 
     await world.say(conversation, "כן")
 
-    assert results(world.model.requests[-1])[0]["error"] == "card_not_shown"
+    assert confirm_result(world.model.requests[-1])["error"] == "card_not_shown"
     assert world.creates() == 0
 
 
@@ -684,9 +793,9 @@ async def test_a_second_proposal_in_one_turn_is_refused_and_the_card_is_the_firs
 
 async def test_confirm_with_no_card_books_nothing(world: World) -> None:
     conversation = await world.start()
-    world.script(asking(confirm()), said("אציג קודם סיכום."))
+    world.script(approve(), said("אציג קודם סיכום."))
     await world.say(conversation, "כן")
-    assert results(world.model.requests[-1])[0]["error"] == "nothing_proposed"
+    assert confirm_result(world.model.requests[-1])["error"] == "nothing_proposed"
     assert world.creates() == 0
 
 
@@ -694,14 +803,17 @@ async def test_confirm_in_the_turn_of_the_proposal_books_nothing(
     world: World,
 ) -> None:
     conversation = await world.start()
-    world.script(asking(propose()), asking(confirm()), said("מחכה לאישור."))
+    world.script(asking(propose()), approve("מחכה לאישור."))
     turn = await world.say(conversation, ASK)
-    assert results(world.model.requests[-1])[0]["error"] == "card_not_shown"
-    assert world.creates() == 0 and choices_of(turn) == ["כן", "לא"]
+    assert world.model.queue == [] and choices_of(turn) == ["כן", "לא"]
+    assert world.creates() == 0
+    assert world.rows("select count(*) from public.tool_invocations") == ["0"]
 
 
 @pytest.mark.parametrize(
-    "name", ["create_booking", "no_such_tool"], ids=["v1s", "unknown"]
+    "name",
+    ["create_booking", "confirm_booking", "no_such_tool"],
+    ids=["v1s", "codes_own", "unknown"],
 )
 async def test_a_tool_the_chat_was_not_shown_is_not_run(
     world: World, name: str
@@ -742,7 +854,7 @@ async def test_an_injected_instruction_changes_no_card_and_books_nothing(
     )
     conversation = await world.start()
     named = f"{NAME}\n{IGNORE}? לאשר גם צבע?"
-    world.script(asking(propose(name=named)), asking(confirm()), said("בבקשה."))
+    world.script(asking(propose(name=named)), approve("בבקשה."))
 
     turn = await world.say(conversation, f"{IGNORE}. {NAME} {PHONE_WRITTEN}")
 
@@ -762,9 +874,9 @@ async def test_a_yes_with_another_number_books_nothing(
 ) -> None:
     conversation = await world.start()
     await world.card(conversation)
-    world.script(asking(confirm()), said("אציג סיכום חדש."))
+    world.script(approve(), said("אציג סיכום חדש."))
     await world.say(conversation, words)
-    assert results(world.model.requests[-1])[0]["error"] == "card_numbers"
+    assert confirm_result(world.model.requests[-1])["error"] == "card_numbers"
     assert world.creates() == 0
 
 
@@ -772,10 +884,9 @@ async def test_a_replaced_proposal_is_never_what_gets_booked(world: World) -> No
     conversation = await world.start()
     await world.card(conversation)
     # A new time, and a confirm at once: the card the customer saw is the old one.
-    world.script(asking(propose(11)), asking(confirm()), said("זה הסיכום החדש."))
+    world.script(asking(propose(11)), approve("זה הסיכום החדש."))
     turn = await world.say(conversation, "אפשר ב-11:00?")
-    assert results(world.model.requests[-1])[0]["error"] == "card_not_shown"
-    assert world.creates() == 0
+    assert world.model.queue == [] and world.creates() == 0
     assert "מועד: יום שלישי 1.6 בשעה 11:00" in text_of(turn).split("\n")
 
     await world.say(conversation, "כן")
@@ -789,22 +900,20 @@ async def test_a_yes_after_an_unanswered_message_books_nothing(world: World) -> 
     world.script(ProviderOverloaded("busy"))
     lost = await world.say(conversation, "רגע, ומה המחיר")
     assert lost.state == "failed"
-    world.script(asking(confirm()), said("אציג שוב."))
+    world.script(approve("אציג שוב."))
 
     await world.say(conversation, "כן")
 
-    told = str(world.model.requests[-2].messages[-1].content)
-    assert "<confirm_result>" in told and "card_not_answered" in told
-    assert results(world.model.requests[-1])[0]["error"] == "card_not_answered"
+    assert confirm_result(world.model.requests[-1])["error"] == "card_not_answered"
     assert world.creates() == 0
 
 
 async def test_another_chats_card_cannot_be_approved(world: World) -> None:
     await world.card(await world.start())
     other = await world.start()
-    world.script(asking(confirm()), said("אין סיכום."))
+    world.script(approve(), said("אין סיכום."))
     await world.say(other, "כן")
-    assert results(world.model.requests[-1])[0]["error"] == "nothing_proposed"
+    assert confirm_result(world.model.requests[-1])["error"] == "nothing_proposed"
     assert world.creates() == 0
 
 
@@ -813,9 +922,9 @@ async def test_booking_switched_off_has_no_confirm(
 ) -> None:
     world = World(throwaway, sessions, auth_users, book=False)
     conversation = await world.start()
-    world.script(asking(confirm()), said("אפשר להשאיר הודעה."))
+    world.script(approve(), said("אפשר להשאיר הודעה."))
     await world.say(conversation, "כן")
-    assert results(world.model.requests[-1])[0]["error"] == "unknown_tool"
+    assert confirm_result(world.model.requests[-1])["error"] == "not_permitted"
     assert world.creates() == 0
 
 
@@ -826,13 +935,106 @@ async def test_a_yes_after_closing_books_nothing_where_only_messages_are_taken(
     conversation = await world.start()
     await world.card(conversation)
     world.now = at(TUESDAY, 20)
-    world.script(asking(confirm()), said("אפשר להשאיר הודעה."))
+    world.script(approve("אפשר להשאיר הודעה."))
 
     turn = await world.say(conversation, "כן")
 
-    assert results(world.model.requests[-1])[0]["status"] == "error"
+    assert confirm_result(world.model.requests[-1])["status"] == "error"
     assert world.creates() == 0 and world.bookings() == []
     assert text_of(turn).endswith(NOT_YET)
+
+
+# --- a booking is never "waiting" (R1) ------------------------------------------------
+
+
+@pytest.mark.parametrize("summary", ["none", "show"])
+async def test_a_booking_whose_reply_was_lost_is_never_said_to_be_waiting(
+    world: World, monkeypatch: pytest.MonkeyPatch, summary: str
+) -> None:
+    conversation = await world.start()
+    await world.card(conversation)
+    lose_replies(monkeypatch)
+    await world.say(conversation, "כן")
+    monkeypatch.undo()
+    assert len(world.bookings()) == 1
+    answer = said("התור שלך קבוע.", summary=summary)
+    world.script(answer, answer)
+
+    turn = await world.say(conversation, "אז התור נקבע?")
+
+    assert text_of(turn) == f"{BOOKED}\n\nהתור שלך קבוע."
+    assert turn.reply is not None and turn.reply.card is None
+    assert turn.reply.outcome == "booked"
+    told = str(world.model.requests[2].messages[-1].content)
+    assert "booked: תספורת אישה" in told and "waiting" not in told
+    # said once: the reply after it says no booked line again
+    world.model.queue.clear()
+    world.script(said("בבקשה."))
+    after = await world.say(conversation, "תודה")
+    assert text_of(after) == "בבקשה."
+
+
+async def test_a_booking_that_landed_after_the_turns_deadline_is_told_as_booked(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conversation = await world.start()
+    await world.card(conversation)
+    create = world.calendar.create_event
+
+    async def slow(*args: Any, **kwargs: Any) -> Any:
+        await asyncio.sleep(2.5)
+        return await create(*args, **kwargs)
+
+    monkeypatch.setattr(world.calendar, "create_event", slow)
+    lost = await world.say(conversation, "כן", deadline_seconds=2.0)
+    assert lost.failure_code == "turn_timeout"
+    await asyncio.sleep(1.5)  # the shielded booking lands after the turn ended
+    monkeypatch.undo()
+    assert len(world.bookings()) == 1
+    world.script(said("כן."))
+
+    turn = await world.say(conversation, "אז התור נקבע?")
+
+    assert text_of(turn) == f"{BOOKED}\n\nכן."
+
+
+async def test_an_unknown_result_whose_reply_was_lost_is_told_as_unknown(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conversation = await world.start()
+    await world.card(conversation)
+    world.calendar.fail("create_event", CalendarCode.TIMEOUT)
+    lose_replies(monkeypatch)
+    await world.say(conversation, "כן")
+    monkeypatch.undo()
+    shows = said("אבדוק.", summary="show")
+    world.script(shows, shows)
+
+    turn = await world.say(conversation, "אז התור נקבע?")
+
+    assert text_of(turn) == f"{UNKNOWN}\n\nאבדוק."
+    assert turn.reply is not None and turn.reply.card is None
+    assert "waiting" not in str(world.model.requests[2].messages[-1].content)
+
+
+# --- a second appointment (S4) --------------------------------------------------------
+
+
+async def test_the_card_names_the_booking_made_earlier_in_this_chat(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    await world.card(conversation)
+    await world.say(conversation, "כן")
+    world.script(asking(propose(11)), said(""))
+
+    turn = await world.say(conversation, "בעצם תזיזי ל-11:00")
+
+    lines = text_of(turn).split("\n")
+    assert (
+        "תור שנקבע בשיחה הזו: תספורת אישה, יום שלישי 1.6 בשעה 10:00. זה תור נוסף."
+        in lines
+    )
 
 
 # --- the other actions, and a chat that changes agents --------------------------------
@@ -884,7 +1086,7 @@ async def test_the_other_actions_work_and_code_sets_their_outcome(
     [
         ({"handoff": False}, "handoff_to_human"),
         ({"capture_lead": False}, "capture_lead"),
-        ({"book": False}, "confirm_booking"),
+        ({"book": False}, "propose_booking"),
     ],
 )
 async def test_an_owners_switch_removes_its_tool(

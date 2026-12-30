@@ -1,12 +1,14 @@
 """`propose_booking` and `confirm_booking`: how the second receptionist books (T344,
-ADR-045). v1 is never shown them and cannot run them.
+ADR-045). v1 is never shown them and cannot run them. The model is shown
+`propose_booking` only: `confirm_booking` is a step code runs, on the card's own "yes"
+or when the model's answer says the customer approved.
 
 TWO STEPS. `propose_booking` takes the details, refuses all that a booking would be
 refused for, looks at the calendar, and hands the accepted `Proposal` to the caller's
 `leave`, which keeps it with the chat. It books nothing and writes no invocation (a
 refusal writes its `refused` row, as every tool does). Code writes a card from the
-stored values (the receptionist's). `confirm_booking` takes NOTHING from the model: it
-books the chat's newest proposal through `create_booking`'s own path (`booking.py`:
+stored values (the receptionist's). `confirm_booking` takes NOTHING: it books the
+chat's newest proposal through `create_booking`'s own path (`booking.py`:
 key, claim, live check, limits, shield, audit, usage, and the stored tool name
 `create_booking`), and only if code reads an agreement to that card.
 
@@ -21,7 +23,7 @@ THE AGREEMENT (`require_card_yes`). All of these, or nothing is booked:
       `message_unread`     nothing came with it that was not read;
   (d) `card_numbers`       it holds no number that is not on the card.
 Beyond the card's own "no" it does not read the words: whether a typed message is a
-yes is the model's decision.
+yes is the model's decision (its answer's `summary`).
 
 WHAT (d) CANNOT SEE. Only digits are read. A time or a day in WORDS ("בעשר וחצי",
 "ביום רביעי", "half past ten") passes, and so do "10 וחצי" or "10 PM" against a card
@@ -47,7 +49,6 @@ from aibos_api.modules.tools.booking import (
     CHECK_AVAILABILITY,
     CREATE_BOOKING,
     MAX_BOOKINGS_PER_CHAT,
-    MAX_BOOKINGS_PER_TURN,
     Agreement,
     CalendarTool,
     Enter,
@@ -64,7 +65,7 @@ from aibos_api.modules.tools.booking import (
     _weekdays,
     execute_calendar_tool,
 )
-from aibos_api.modules.tools.contact_bookings import EarlierBooking
+from aibos_api.modules.tools.contact_bookings import EarlierBooking, chat_bookings
 from aibos_api.modules.tools.contracts import (
     PERMISSION_BOOK,
     ConfirmBookingInput,
@@ -86,6 +87,7 @@ __all__ = [
     "CONFIRM_BOOKING",
     "PROPOSE_BOOKING",
     "SIMPLE_CALENDAR_TOOLS",
+    "card_declined",
     "describe_simple_booking_tools",
     "execute_simple_tool",
     "numbers_off_card",
@@ -96,13 +98,11 @@ PROPOSE_BOOKING = CalendarTool(
     name="propose_booking",
     version=1,
     description=(
-        "Show the customer one appointment to approve. It books nothing. Call it when "
-        "you have the service, a time check_availability returned, the customer's "
-        "name and phone number, and who on the team will do it. A summary of the "
-        "appointment with yes and no buttons is added under your message by the "
-        "system: ask no question of your own, do not repeat its details and do not "
-        "say it is booked. One appointment in a message; call it again when the "
-        "customer changes anything."
+        "Prepare one appointment for the customer to approve; it books nothing. Call "
+        "it with the service, a time check_availability returned, the customer's name "
+        "and phone number, and who on the team will do it. The system puts a summary "
+        "with yes and no buttons under your reply: ask no question of your own. One "
+        "appointment in a message; call it again when they change anything."
     ),
     input_model=ProposeBookingInput,
     permission=PERMISSION_BOOK,
@@ -115,12 +115,8 @@ CONFIRM_BOOKING = CalendarTool(
     name="confirm_booking",
     version=1,
     description=(
-        "Book the appointment in the summary your last message showed. Call it only "
-        "when the customer's latest message agrees to that summary as it is; if they "
-        "changed or asked anything, do not call it. It takes no input. It is booked "
-        "only when the result says booked, and then the system tells the customer so "
-        "with the details: add at most a short goodbye. On an error, say only what "
-        "its hint says."
+        "Code's own step, shown to no model: book the appointment in the summary "
+        "the customer approved. It takes no input."
     ),
     input_model=ConfirmBookingInput,
     permission=PERMISSION_BOOK,
@@ -158,7 +154,11 @@ def describe_simple_booking_tools() -> list[ToolDescription]:
             CAPTURE_LEAD.description,
             schema_for_model(CAPTURE_LEAD.input_model),
         ),
-        *(SIMPLE_CALENDAR_TOOLS[n].described() for n in sorted(SIMPLE_CALENDAR_TOOLS)),
+        *(
+            SIMPLE_CALENDAR_TOOLS[n].described()
+            for n in sorted(SIMPLE_CALENDAR_TOOLS)
+            if n != CONFIRM_BOOKING.name  # code runs it; no model is shown it
+        ),
     ]
 
 
@@ -227,6 +227,11 @@ def numbers_off_card(message: str, proposal: Proposal) -> bool:
     )
 
 
+def card_declined(message: str) -> bool:
+    """Is any line of the message the card's "no"?"""
+    return any(line.strip().casefold() in _DECLINED for line in message.splitlines())
+
+
 def require_card_yes(context: ToolContext) -> None:
     """The conditions of the module docstring. Raises `ToolRefusal`."""
     proposed = context.proposed
@@ -241,7 +246,7 @@ def require_card_yes(context: ToolContext) -> None:
     said = context.customer_texts[-1] if context.customer_texts else None
     if said is None:
         raise ToolRefusal("card_numbers")
-    if any(line.strip().casefold() in _DECLINED for line in said.splitlines()):
+    if card_declined(said):
         raise ToolRefusal("card_declined")
     if context.unread:
         raise ToolRefusal("message_unread")
@@ -351,14 +356,16 @@ async def _propose(
         elif await _existing_booking(session, context, plan) is not None:
             code = "already_booked"
         elif (
-            await succeeded_count(session, context, CREATE_BOOKING.name, this_turn=True)
-            >= MAX_BOOKINGS_PER_TURN
-            or await succeeded_count(session, context, CREATE_BOOKING.name)
+            # The chat's limit only: a proposal is booked in a later turn.
+            await succeeded_count(session, context, CREATE_BOOKING.name)
             >= MAX_BOOKINGS_PER_CHAT
         ):
             code = "booking_limit"
         if code is not None:
             return await refuse(session, context, tool, code)
+        here = await chat_bookings(
+            session, context.business_id, context.conversation_id
+        )
 
     # --- B: the calendar; no transaction, no connection, no lock ---
     verdict = await _not_free(plan)
@@ -382,13 +389,27 @@ async def _propose(
         phone=plan.phone,
         phone_verified=context.contact_phone is not None,
         team_member=team_member,
-        earlier=tuple(
-            EarlierOnCard(
-                booking_id=b.booking_id,
-                service=b.service_name,
-                start=b.start.astimezone(plan.zone),
-            )
-            for b in context.earlier_bookings
+        # What the customer already has: another chat's, and this chat's own, so
+        # that a card for a new time does not read as a move.
+        earlier=(
+            *(
+                EarlierOnCard(
+                    booking_id=b.booking_id,
+                    service=b.service_name,
+                    start=b.start.astimezone(plan.zone),
+                )
+                for b in context.earlier_bookings
+            ),
+            *(
+                EarlierOnCard(
+                    booking_id=b.booking_id,
+                    service=b.service_name,
+                    start=b.starts_at.astimezone(plan.zone),
+                    this_chat=True,
+                )
+                for b in here
+                if context.now is None or b.starts_at > context.now
+            ),
         ),
     )
     start = _iso(plan.start, plan.zone)

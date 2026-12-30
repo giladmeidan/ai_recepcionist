@@ -14,20 +14,13 @@ import unicodedata
 from datetime import datetime
 from typing import Final
 
+from aibos_api.modules.receptionist.prompt import WEEKDAYS
 from aibos_api.modules.receptionist.replies import strip_markdown
 from aibos_api.modules.tools import Proposal, display_phone, is_unsafe_character
 
 _DAYS: Final = {
     "he": ("שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "ראשון"),
-    "en": (
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-        "Thursday",
-        "Friday",
-        "Saturday",
-        "Sunday",
-    ),
+    "en": WEEKDAYS,
 }
 _TEXTS: Final = {
     "he": {
@@ -39,6 +32,7 @@ _TEXTS: Final = {
         "phone": "טלפון: {}",
         "own_phone": "המספר שממנו נשלחה ההודעה",
         "earlier": "תור קיים משיחה קודמת: {service}, {slot}. זה תור נוסף.",
+        "this_chat": "תור שנקבע בשיחה הזו: {service}, {slot}. זה תור נוסף.",
         "ask": "לקבוע את התור?",
         "booked": "התור נקבע: {service}, {slot}.",
         "not_yet": "התור עדיין לא נקבע.",
@@ -57,6 +51,10 @@ _TEXTS: Final = {
         "earlier": (
             "You also have a booking from an earlier chat: {service}, {slot}. This "
             "one is in addition."
+        ),
+        "this_chat": (
+            "You also have a booking made in this chat: {service}, {slot}. This one "
+            "is in addition."
         ),
         "ask": "Book this appointment?",
         "booked": "Your appointment is booked: {service}, {slot}.",
@@ -123,7 +121,7 @@ def card_text(proposal: Proposal, language: str) -> str:
         words["name"].format(_value(proposal.name)),
         words["phone"].format(phone),
         *(
-            words["earlier"].format(
+            words["this_chat" if e.this_chat else "earlier"].format(
                 service=_value(e.service), slot=slot(e.start, language)
             )
             for e in proposal.earlier

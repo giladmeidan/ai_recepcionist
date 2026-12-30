@@ -24,7 +24,9 @@ from aibos_api.modules.tools.booking import (
 from aibos_api.modules.tools.booking_proposal import (
     CARD_ANSWERS,
     SIMPLE_CALENDAR_TOOLS,
+    card_declined,
     execute_simple_tool,
+    numbers_off_card,
 )
 from aibos_api.modules.tools.chat import (
     chat_permissions,
@@ -48,8 +50,10 @@ from aibos_api.modules.tools.claims_store import (
 from aibos_api.modules.tools.contact_bookings import (
     MAX_LISTED,
     BookingCheck,
+    ChatBooking,
     EarlierBooking,
     Upcoming,
+    chat_bookings,
     listed_bookings,
     read_back,
     upcoming_bookings,
@@ -129,6 +133,7 @@ __all__ = [
     "CalendarEvent",
     "CalendarPort",
     "CaptureLeadInput",
+    "ChatBooking",
     "CheckAvailabilityInput",
     "ClaimStore",
     "ConfirmBookingInput",
@@ -160,6 +165,8 @@ __all__ = [
     "booking_permissions",
     "business_zone",
     "calendar_due_businesses",
+    "card_declined",
+    "chat_bookings",
     "chat_permissions",
     "chat_tool_counts_sql",
     "chat_tools",
@@ -175,6 +182,7 @@ __all__ = [
     "is_unsafe_character",
     "listed_bookings",
     "normalize_phone",
+    "numbers_off_card",
     "opening_hours_of",
     "phone_in_texts",
     "phone_written",

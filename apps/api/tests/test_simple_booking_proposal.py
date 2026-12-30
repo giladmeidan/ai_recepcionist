@@ -13,6 +13,7 @@ import pytest
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.tools import (
     HINTS,
+    SIMPLE_CALENDAR_TOOLS,
     ConfirmBookingInput,
     Proposal,
     Proposed,
@@ -66,7 +67,6 @@ def test_each_agent_is_shown_its_own_booking_tools_and_not_the_others() -> None:
     assert names(simple_chat_tools(document(), calendar)) == [
         "capture_lead",
         "check_availability",
-        "confirm_booking",
         "handoff_to_human",
         "propose_booking",
         "take_message",
@@ -84,12 +84,11 @@ def test_v2_has_no_booking_tool_where_v1_has_none(doc: Any, calendar: Any) -> No
     ]
 
 
-def test_confirm_booking_takes_no_input() -> None:
-    (confirm,) = [
-        t
-        for t in simple_chat_tools(document(), FakeCalendar())
-        if t.name == "confirm_booking"
-    ]
+def test_confirm_booking_is_codes_own_step_and_takes_no_input() -> None:
+    """No model is shown it (T344 fix pass); code runs it on the card's yes, or when
+    the answer's `summary` is "approved"."""
+    assert "confirm_booking" not in names(simple_chat_tools(document(), FakeCalendar()))
+    confirm = SIMPLE_CALENDAR_TOOLS["confirm_booking"].described()
     assert confirm.input_schema["properties"] == {}
     assert confirm.input_schema["additionalProperties"] is False
     with pytest.raises(ValidationError):

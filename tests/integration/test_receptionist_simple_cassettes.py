@@ -4,8 +4,9 @@ adapter, and the one session that records it (T344). The design is
 
 ONE CONVERSATION on Haiku, on the playground: a woman's haircut on Sunday with a name
 and a number (she proposes, code writes the card and books nothing), then a typed "כן,
-תקבעי" that is not the card's own "כן", so the MODEL reads it, calls `confirm_booking`,
-and it is booked. The demo salon, the clock and the demo calendar are that file's.
+תקבעי" that is not the card's own "כן", so the MODEL reads it and says
+`summary: "approved"`, and it is booked. The demo salon, the clock and the demo calendar
+are that file's.
 
 REPLAY. It runs in `make integration` and fails on a request nobody recorded; until the
 cassette exists it skips by name through `PENDING_RECORDING`. `test_the_harness_*` shows
@@ -177,14 +178,14 @@ async def test_replay_the_recorded_booking_through_the_real_adapter(
 async def test_the_harness_runs_the_checks_on_hand_built_answers(salon: Salon) -> None:
     haircut = next(s for s in salon.document.services if s.name == "תספורת אישה")
 
-    def said(text: str) -> Any:
+    def said(text: str, summary: str = "none") -> Any:
         return scripted_reply(
             json.dumps(
                 {
                     "outcome": "answered",
                     "text": text,
                     "choices": [],
-                    "summary_stands": False,
+                    "summary": summary,
                     "facts": [],
                 },
                 ensure_ascii=False,
@@ -202,8 +203,7 @@ async def test_the_harness_runs_the_checks_on_hand_built_answers(salon: Salon) -
         [
             asking(ToolCall(id="toolu_1", name="propose_booking", input=proposal)),
             said("אלה הפרטים"),
-            asking(ToolCall(id="toolu_2", name="confirm_booking", input={})),
-            said("בשמחה"),
+            said("בשמחה", summary="approved"),
         ],
         default_model=MODEL,
     )

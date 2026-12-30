@@ -49,9 +49,11 @@ __all__ = [
     "UPCOMING_SQL",
     "BookingCheck",
     "BookingRow",
+    "ChatBooking",
     "DayNamed",
     "EarlierBooking",
     "Upcoming",
+    "chat_bookings",
     "days_named",
     "listed_bookings",
     "names_start",
@@ -139,6 +141,36 @@ async def upcoming_bookings(
         for r in found
     )
     return Upcoming(rows[:MAX_LISTED], more=len(rows) > MAX_LISTED)
+
+
+@dataclass(frozen=True)
+class ChatBooking:
+    """A booking made in this chat, as its row has it."""
+
+    booking_id: uuid.UUID
+    service_id: uuid.UUID
+    service_name: str
+    starts_at: datetime.datetime
+
+
+async def chat_bookings(
+    session: AsyncSession, business_id: uuid.UUID, conversation_id: uuid.UUID
+) -> tuple[ChatBooking, ...]:
+    """What this chat has booked, earliest start first (T344). The rows, not the chat's
+    events: a booking whose turn was lost has a row and no event."""
+    found = (
+        await session.execute(
+            text(
+                "select id, service_id, service_name, starts_at from public.bookings "
+                "where business_id = :business and conversation_id = :conversation "
+                "order by starts_at, id"
+            ),
+            {"business": business_id, "conversation": conversation_id},
+        )
+    ).all()
+    return tuple(
+        ChatBooking(r.id, r.service_id, r.service_name, r.starts_at) for r in found
+    )
 
 
 @dataclass(frozen=True)

@@ -199,18 +199,16 @@ HINTS: Mapping[str, str] = {
     ),
     "card_not_shown": (
         "Nothing was booked: the customer has not been shown the summary of this "
-        "appointment in your last message. If you proposed it in this message, the "
-        "summary goes out with your answer: do not call confirm_booking again, wait "
-        "for theirs. Otherwise call propose_booking again."
+        "appointment. Call propose_booking again so that it is shown."
     ),
     "card_not_answered": (
         "Nothing was booked: the customer wrote something after the summary that was "
-        "not answered, so their yes may not be to it. Answer what they wrote, then "
-        "call propose_booking so that the summary is shown again."
+        "not answered, so their yes may not be to it. Answer what they wrote, with "
+        'summary "show" so that the summary is shown again.'
     ),
     "card_stale_tap": (
-        "Nothing was booked: the customer tapped a choice of an older message. Call "
-        "propose_booking so that the summary is shown again."
+        "Nothing was booked: the customer tapped a choice of an older message. Answer "
+        'with summary "show" so that the summary is shown again.'
     ),
     "card_numbers": (
         "Nothing was booked: the customer's message holds a number that is not on the "
@@ -223,9 +221,8 @@ HINTS: Mapping[str, str] = {
         "would like to change."
     ),
     "message_unread": (
-        "Nothing was booked: the customer also sent something that is not text, which "
-        "was not read. Say so and call propose_booking again, so that they can answer "
-        "the summary."
+        "Nothing was booked: part of what the customer sent was not read. Say so, with "
+        'summary "show" so that they can answer the summary again.'
     ),
     "booking_not_on_card": (
         "Nothing was booked: this customer has a booking from an earlier chat that "

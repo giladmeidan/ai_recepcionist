@@ -163,8 +163,27 @@ def _most_permissions() -> str:
 def test_the_rules_before_the_facts_are_at_most_350_words() -> None:
     words = len(f"{RULES}\n{_most_permissions()}".split())
     assert words <= 350, words
-    assert SIMPLE_PROMPT_VERSION == "receptionist-simple-v1"
+    assert SIMPLE_PROMPT_VERSION == "receptionist-simple-v2"
     assert "salon" not in RULES.replace("<salon_data>", "").casefold()
+
+
+@pytest.mark.parametrize("handoff", [True, False])
+def test_with_no_line_of_the_owners_a_complaint_can_still_be_passed_on(
+    handoff: bool,
+) -> None:
+    bare = permission_lines(document(handoff=handoff, rules=[]), calendar=True)
+    assert "they ask for a person" in bare and "they complain" in bare
+    assert "pass it on with a tool you have" in bare
+
+
+def test_the_owners_own_line_on_complaints_is_the_only_one() -> None:
+    own = permission_lines(
+        document(rules=[{"condition": "complaint", "action": "take_message"}]),
+        calendar=True,
+    )
+    assert own.count("they complain") == 1
+    assert "When they complain: take a message." in own
+    assert "When they ask for a person: pass it on with a tool you have." in own
 
 
 def test_v2_shows_the_calendar_tool_in_its_own_words_and_v1s_are_as_before() -> None:
@@ -271,9 +290,22 @@ def test_the_same_yes_taken_again_after_an_interruption_does_not_block_itself() 
     assert _read(rows, 3).unanswered_texts == ("לא",)
 
 
-def test_the_model_is_asked_for_every_field_and_a_missing_summary_is_false() -> None:
+@pytest.mark.parametrize(
+    ("given", "read"),
+    [
+        ({}, "none"),
+        ({"summary": "yes"}, "none"),
+        ({"summary": True}, "none"),
+        ({"summary": None}, "none"),
+        ({"summary": "show"}, "show"),
+        ({"summary": "approved"}, "approved"),
+    ],
+)
+def test_the_model_is_asked_for_every_field_and_an_unknown_summary_is_none(
+    given: dict[str, Any], read: str
+) -> None:
     schema = SimpleOutput.model_json_schema()
     assert schema["required"] == list(schema["properties"])
-    assert not SimpleOutput.model_validate(
-        {"outcome": "answered", "text": "שלום", "choices": [], "facts": []}
-    ).summary_stands
+    assert schema["properties"]["summary"]["enum"] == ["none", "show", "approved"]
+    answer = {"outcome": "answered", "text": "שלום", "choices": [], "facts": []}
+    assert SimpleOutput.model_validate({**answer, **given}).summary == read

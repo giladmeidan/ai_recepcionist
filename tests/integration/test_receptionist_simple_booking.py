@@ -633,9 +633,10 @@ async def test_a_booked_time_is_not_proposed_again_and_the_chats_limit_holds(
         await world.card(conversation, at(TUESDAY, hour))
         yes = await world.claim(conversation, "כן")
         assert (await world.confirm(yes)).outcome == "booked"
-        # One booking a turn: nothing more is shown in it.
-        over = await world.propose(yes, at(TUESDAY, hour + 4))
-        assert over.error_code == "booking_limit"
+        # "and also at..." is shown in the same message, to be approved later; only
+        # the chat's limit of three stops it.
+        more = await world.propose(yes, at(TUESDAY, hour + 4))
+        assert more.error_code == (None if hour < 11 else "booking_limit")
         await world.reply(yes)
 
     turn = await world.claim(conversation, ASK)

@@ -235,11 +235,13 @@ class ConfirmBookingInput(_Strict):
 
 
 class EarlierOnCard(_Strict):
-    """A booking of an earlier chat that the card names beside the new one."""
+    """A booking the customer already has, that the card names beside the new one: of an
+    earlier chat, or (`this_chat`) made in this one."""
 
     booking_id: uuid.UUID
     service: str
     start: AwareDatetime
+    this_chat: bool = False
 
 
 class Proposal(_Strict):
