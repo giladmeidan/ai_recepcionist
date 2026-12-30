@@ -116,6 +116,13 @@ Checked, with the patches loaded from outside the repository (nothing edited her
 - 1 June 2094 is a Tuesday at UTC+3; the tests of an ended slot keep January 2026, each with a control. Scope: tests only.
 - Not run: criterion 2's two mutations, lint, typecheck.
 
+Second part: no findings (commit e9a0259; patches loaded from outside the repository). The four changed tests pass, and no assertion was
+dropped or loosened. Seeding switched off fails three; `not simulated` taken out of `booked_events` fails the two simulation tests, one of
+them the test that went vacuous. `World.now` defaults to the old `MONDAY_MORNING` for every test that does not set it, and an explicit
+`now=None` still means no clock. With the 2027 days moved to June 2021: `test_whatsapp_turn.py` 31 passed; `test_booking_tools.py`
+51 passed, 3 failed, each on a literal `2027-06-01` only. No other test there reads `booked_events` or a prepared demo calendar.
+Not run: `test_google_reconcile.py` (same constants, moved), lint, typecheck, criterion 6 as written.
+
 Verdict: ready
 
 ---
