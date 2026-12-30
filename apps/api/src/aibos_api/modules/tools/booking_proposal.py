@@ -100,8 +100,9 @@ PROPOSE_BOOKING = CalendarTool(
         "you have the service, a time check_availability returned, the customer's "
         "name and phone number, and who on the team will do it. A summary of the "
         "appointment with yes and no buttons is added under your message by the "
-        "system: ask no question of your own and do not say it is booked. One "
-        "appointment in a message; call it again when the customer changes anything."
+        "system: ask no question of your own, do not repeat its details and do not "
+        "say it is booked. One appointment in a message; call it again when the "
+        "customer changes anything."
     ),
     input_model=ProposeBookingInput,
     permission=PERMISSION_BOOK,
@@ -117,7 +118,9 @@ CONFIRM_BOOKING = CalendarTool(
         "Book the appointment in the summary your last message showed. Call it only "
         "when the customer's latest message agrees to that summary as it is; if they "
         "changed or asked anything, do not call it. It takes no input. It is booked "
-        "only when the result says booked: on an error, say only what its hint says."
+        "only when the result says booked, and then the system tells the customer so "
+        "with the details: add at most a short goodbye. On an error, say only what "
+        "its hint says."
     ),
     input_model=ConfirmBookingInput,
     permission=PERMISSION_BOOK,

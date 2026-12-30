@@ -101,11 +101,21 @@ def sessions(engine: AsyncEngine) -> SessionFactory:
 
 
 def said(
-    text: str = "בשמחה.", *, outcome: str = "answered", choices: tuple[str, ...] = ()
+    text: str = "בשמחה.",
+    *,
+    outcome: str = "answered",
+    choices: tuple[str, ...] = (),
+    stands: bool = False,
 ) -> Any:
     return scripted_reply(
         json.dumps(
-            {"outcome": outcome, "text": text, "choices": list(choices), "facts": []},
+            {
+                "outcome": outcome,
+                "text": text,
+                "choices": list(choices),
+                "summary_stands": stands,
+                "facts": [],
+            },
             ensure_ascii=False,
         )
     )
@@ -309,6 +319,47 @@ async def test_words_that_ask_something_are_dropped_beside_the_card(
     conversation = await world.start()
     turn = await world.card(conversation, words)
     assert text_of(turn).split("\n") == CARD
+
+
+async def test_an_answer_before_a_question_stays_beside_the_card(world: World) -> None:
+    conversation = await world.start()
+    turn = await world.card(conversation, "תספורת עולה 180.50 ₪. לקבוע? זה מהר.")
+    assert text_of(turn) == "תספורת עולה 180.50 ₪.\n\n" + "\n".join(CARD)
+
+
+async def test_a_question_while_the_card_waits_is_answered_and_the_card_shown_again(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    first = await world.card(conversation)
+    world.script(said("180 ₪. לקבוע?", choices=("כן, לקבוע",), stands=True))
+    again = await world.say(conversation, "רגע כמה זה עולה?")
+    assert text_of(again) == "180 ₪.\n\n" + "\n".join(CARD)
+    assert choices_of(again) == ["כן", "לא"]
+    assert first.reply is not None and again.reply is not None
+    assert again.reply.card == first.reply.card
+    booked = await world.say(conversation, "כן")
+    assert text_of(booked) == BOOKED
+    assert len(world.bookings()) == 1 and world.creates() == 1
+
+
+@pytest.mark.parametrize("case", ["no card", "the no", "confirm refused", "not said"])
+async def test_the_card_is_not_shown_again_when_it_no_longer_stands(
+    world: World, case: str
+) -> None:
+    conversation = await world.start()
+    if case != "no card":
+        await world.card(conversation)
+    if case == "confirm refused":
+        world.script(asking(confirm()))
+    world.script(said(stands=case != "not said"))
+    message = {"the no": "לא", "confirm refused": "כן אבל ב-10:30"}.get(case, "כמה זה?")
+    turn = await world.say(conversation, message)
+    assert turn.reply is not None and turn.reply.card is None
+    assert "לקבוע את התור?" not in text_of(turn)
+    world.script(asking(confirm()), said())
+    await world.say(conversation, "אוקיי כן")
+    assert world.bookings() == [] and world.creates() == 0
 
 
 async def test_the_card_stays_when_the_model_offers_choices_of_its_own(

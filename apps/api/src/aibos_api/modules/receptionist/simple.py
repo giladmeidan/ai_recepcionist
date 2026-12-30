@@ -12,6 +12,11 @@ CODE'S YES. When her last reply carries a card and the message is exactly the ca
 "yes" (a tap, or typed), code runs `confirm_booking` itself and asks no model. When the
 tool refuses, the model is told why and answers.
 
+A QUESTION WHILE A CARD WAITS. The customer can approve only the card in her last reply.
+When they ask something first, the model says that the summary still stands and code
+shows the same card again, unless this turn tried to book or propose, or the message is
+the card's "no". The slot is read again when it is booked.
+
 ONE FUNCTION WRITES THE REPLY (`_reply`). It reads the chat's stored events: a proposal
 made in this turn gets its card, under the model's words, with the marker `card` (the
 proposal's `seq`) that `confirm_booking` later asks for; a card that cannot be written
@@ -94,6 +99,9 @@ _log = logging.getLogger("aibos_api.modules.receptionist")
 # model call is what runs out of it.
 _RESERVE_SECONDS: Final = 5.0
 _YES: Final = frozenset(yes for yes, _ in CARD_ANSWERS.values())
+_NO: Final = frozenset(no for _, no in CARD_ANSWERS.values())
+# A turn that called one of these has acted on the card: it is not shown again as is.
+_ON_THE_CARD: Final = frozenset({"confirm_booking", "propose_booking"})
 _UNKNOWN_TOOL: Final = json.dumps(
     {"status": "error", "error": "unknown_tool", "hint": HINTS["unknown_tool"]}
 )
@@ -122,7 +130,16 @@ def simple_settings(settings: Settings) -> SimpleSettings | None:
 class SimpleOutput(BaseModel):
     """What the model returns for one turn. What an action did is not its to say."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+    # The model is asked for every field; an answer without `summary_stands` is read as
+    # false, and no card is shown again.
+    model_config = ConfigDict(
+        frozen=True,
+        extra="forbid",
+        hide_input_in_errors=True,
+        json_schema_extra=lambda schema: schema.update(
+            required=list(schema["properties"])
+        ),
+    )
 
     outcome: Literal["answered", "unknown", "clarify", "declined"] = Field(
         description="What this reply is."
@@ -135,6 +152,15 @@ class SimpleOutput(BaseModel):
             f"Short answers the customer can tap: at most {MAX_CHOICES}, each at most "
             f"{MAX_CHOICE_CHARS} characters; an empty list when none help."
         )
+    )
+    summary_stands: bool = Field(
+        default=False,
+        description=(
+            "true when a summary is waiting for the customer's yes and this reply "
+            "answers something else they asked: the system shows it again under your "
+            "reply. false when none is waiting, or they declined it, changed it or "
+            "want to think."
+        ),
     )
     facts: list[str] = Field(
         description=(
@@ -196,10 +222,12 @@ async def _tool_round(
     permissions: frozenset[str],
     confirmed: set[str],
     tried: set[str],
+    called: set[str],
     sink: TurnSink | None,
     world: Surroundings,
 ) -> Message:
     """v1's tool round with v2's tools, for the tools this chat was shown only."""
+    called.update(c.name for c in calls)
     ran = await _run_tools(
         scope,
         turn,
@@ -230,6 +258,7 @@ async def _converse(
     permissions: frozenset[str],
     confirmed: set[str],
     tried: set[str],
+    called: set[str],
     sink: TurnSink | None,
     world: Surroundings,
     until: float,
@@ -268,6 +297,7 @@ async def _converse(
                     permissions,
                     confirmed,
                     tried,
+                    called,
                     sink,
                     world,
                 )
@@ -291,7 +321,8 @@ async def _reply(
     *,
     confirmed: set[str],
     unconfirmed: bool,
-    card_was_up: bool,
+    card_was_up: int | None,
+    called: set[str],
     language: str,
     extra_text: str | None,
     index: Mapping[str, Entry],
@@ -306,6 +337,16 @@ async def _reply(
         card = newest_proposal(rows)
         if card is None:
             raise RuntimeError("the card of this turn's proposal cannot be written")
+    elif (
+        answer is not None
+        and answer.summary_stands
+        and card_was_up is not None
+        and not called & _ON_THE_CARD
+        and turn.text.strip() not in _NO
+    ):
+        newest = newest_proposal(rows)
+        if newest is not None and newest.seq == card_was_up:
+            card = newest  # the same card again, under the answer
     # What was booked (or found booked) on the card she had shown.
     booked = [
         proposal
@@ -314,8 +355,8 @@ async def _reply(
     ]
 
     words = "" if answer is None else shown_text(answer.text)
-    if card is not None and simple_texts.has_question(words):
-        words = ""  # the only question beside a card is the card's
+    if card is not None:  # the only question beside a card is the card's
+        words = simple_texts.before_a_question(words)
     choices: list[ReplyPart] = []
     facts: list[FactRef] = []
     dropped = 0
@@ -339,7 +380,7 @@ async def _reply(
     if unconfirmed:
         lines.append(simple_texts.unknown_line(language))
     lines += [line for line in (words, extra_text) if line]
-    if card_was_up and card is None and not booked and not unconfirmed:
+    if card_was_up is not None and card is None and not booked and not unconfirmed:
         lines.append(simple_texts.not_yet_line(language))
     if card is not None:
         lines.append(simple_texts.card_text(card.proposal, language))
@@ -414,6 +455,7 @@ async def answer_simply(
     )
     confirmed: set[str] = set()
     tried: set[str] = set()
+    called: set[str] = set()
 
     async def written(
         answer: SimpleOutput | None,
@@ -424,7 +466,8 @@ async def answer_simply(
             answer,
             confirmed=confirmed,
             unconfirmed=UNCONFIRMED in tried,
-            card_was_up=card is not None,
+            card_was_up=card,
+            called=called,
             language=language,
             extra_text=extra_text,
             index=prompt.index,
@@ -440,6 +483,7 @@ async def answer_simply(
             permissions,
             confirmed,
             tried,
+            called,
             sink,
             world,
         )
@@ -467,6 +511,7 @@ async def answer_simply(
             permissions=permissions,
             confirmed=confirmed,
             tried=tried,
+            called=called,
             sink=sink,
             world=world,
             until=until,

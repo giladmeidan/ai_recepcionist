@@ -16,6 +16,7 @@ test named). One attempt: it refuses when the cassette exists, when the budget i
 `RECORD_BUDGET_USD`, or when the model is not Haiku.
 """
 
+import json
 import uuid
 from decimal import Decimal
 from pathlib import Path
@@ -178,7 +179,16 @@ async def test_the_harness_runs_the_checks_on_hand_built_answers(salon: Salon) -
 
     def said(text: str) -> Any:
         return scripted_reply(
-            f'{{"outcome": "answered", "text": "{text}", "choices": [], "facts": []}}'
+            json.dumps(
+                {
+                    "outcome": "answered",
+                    "text": text,
+                    "choices": [],
+                    "summary_stands": False,
+                    "facts": [],
+                },
+                ensure_ascii=False,
+            )
         )
 
     proposal = {

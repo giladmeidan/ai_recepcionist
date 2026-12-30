@@ -9,6 +9,7 @@ A name or a service on the card is data: one line, no markup, no tag, no questio
 so it can add neither a line nor a second question.
 """
 
+import re
 import unicodedata
 from datetime import datetime
 from typing import Final
@@ -67,11 +68,24 @@ _TEXTS: Final = {
     },
 }
 _MARKUP: Final = frozenset("<>*`")
+# After a sentence's end and the spaces behind it: nothing is lost in the split.
+_SENTENCES: Final = re.compile(r"(?<=[.!?\u061f\uff1f]\s)|(?<=\n)")
 
 
 def has_question(text: str) -> bool:
     """Is there a question mark, in any of the forms a reader sees as one?"""
     return any(c in "?؟" for c in unicodedata.normalize("NFKC", text))
+
+
+def before_a_question(text: str) -> str:
+    """The text up to its first sentence that asks something. An answer ("it costs
+    180") stays; whatever comes with or after a question goes."""
+    kept: list[str] = []
+    for sentence in _SENTENCES.split(text):
+        if has_question(sentence):
+            break
+        kept.append(sentence)
+    return "".join(kept).strip()
 
 
 def _value(written: str) -> str:
@@ -135,6 +149,7 @@ def unknown_line(language: str) -> str:
 
 
 __all__ = [
+    "before_a_question",
     "booked_line",
     "card_text",
     "has_question",

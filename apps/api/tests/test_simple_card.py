@@ -11,6 +11,7 @@ from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.receptionist.conversations import BegunTurn, EventRow
 from aibos_api.modules.receptionist.loop import Surroundings, _context
 from aibos_api.modules.receptionist.models import StoredReply, TextPart
+from aibos_api.modules.receptionist.simple import SimpleOutput
 from aibos_api.modules.receptionist.simple_prompt import (
     RULES,
     SIMPLE_PROMPT_VERSION,
@@ -268,3 +269,11 @@ def test_the_same_yes_taken_again_after_an_interruption_does_not_block_itself() 
     # A message the next turn did not take again stays unanswered.
     rows[3] = _row(4, 2, "customer_message", {"text": "לא", "sources": ["w0"]})
     assert _read(rows, 3).unanswered_texts == ("לא",)
+
+
+def test_the_model_is_asked_for_every_field_and_a_missing_summary_is_false() -> None:
+    schema = SimpleOutput.model_json_schema()
+    assert schema["required"] == list(schema["properties"])
+    assert not SimpleOutput.model_validate(
+        {"outcome": "answered", "text": "שלום", "choices": [], "facts": []}
+    ).summary_stands
