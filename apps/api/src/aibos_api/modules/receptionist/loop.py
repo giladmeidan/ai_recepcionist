@@ -71,6 +71,13 @@ the first transaction also reads those bookings, the calendar is asked again for
 (no transaction open; `earlier.py` keeps the result with the chat), and the tool's
 context carries them with the text of every earlier reply of hers: the tool refuses
 `existing_booking` while none of those replies named one.
+
+THE SECOND RECEPTIONIST'S BOOKING (T344, ADR-045). `run_tool_call(..., simple=True)`
+runs v2's calendar tools (`tools.SIMPLE_CALENDAR_TOOLS`: `propose_booking` and
+`confirm_booking`, never `create_booking`); without it they are unknown tools. An
+accepted proposal is kept with the chat like a look at the calendar, and the tool's
+context carries the newest one and the turn of her last reply: the reply of a turn that
+proposed shows that proposal's card, which whoever writes replies must hold.
 """
 
 import json
@@ -104,6 +111,7 @@ from aibos_api.modules.receptionist.booking_words import (
 )
 from aibos_api.modules.receptionist.conversations import (
     FAILED,
+    PROPOSAL,
     BegunTurn,
     EventRow,
     SessionScope,
@@ -133,13 +141,17 @@ from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.tools import (
     CALENDAR_TOOLS,
     HINTS,
+    SIMPLE_CALENDAR_TOOLS,
     CalendarPort,
     EarlierBooking,
+    Proposal,
+    Proposed,
     ToolContext,
     ToolOutcome,
     Upcoming,
     execute,
     execute_calendar_tool,
+    execute_simple_tool,
     upcoming_bookings,
 )
 
@@ -553,6 +565,22 @@ def reply_texts(rows: Sequence[EventRow], turn: int) -> tuple[str, ...]:
     )
 
 
+def newest_proposal(rows: Sequence[EventRow]) -> Proposed | None:
+    """The chat's newest stored proposal and the turn that made it (T344)."""
+    for row in reversed(rows):
+        if row.kind == "action" and PROPOSAL in row.payload:
+            proposal = Proposal.model_validate(row.payload[PROPOSAL])
+            return Proposed(row.turn, proposal)
+    return None
+
+
+def last_reply_turn(rows: Sequence[EventRow], turn: int) -> int | None:
+    """The turn of her last reply before turn `turn`, None when she has not replied."""
+    return max(
+        (r.turn for r in rows if r.kind == "reply" and r.turn < turn), default=None
+    )
+
+
 def _context(
     turn: BegunTurn,
     rows: Sequence[EventRow],
@@ -581,14 +609,18 @@ def _context(
         channel=turn.channel,
         earlier_bookings=earlier,
         replies=reply_texts(rows, turn.turn) if earlier else (),
+        proposed=newest_proposal(rows),
+        last_reply_turn=last_reply_turn(rows, turn.turn),
     )
 
 
 def _record(outcome: ToolOutcome) -> dict[str, Any] | None:
-    """What the chat keeps of a calendar call that is no action: a look, or a booking
-    the calendar did not let through."""
+    """What the chat keeps of a calendar call that is no action: a look, a booking
+    the calendar did not let through, or a proposal of v2's."""
     if outcome.read is not None:
         return {"read": outcome.read}
+    if outcome.proposal is not None:
+        return {PROPOSAL: outcome.proposal}
     if outcome.booking_key is None or outcome.error_code not in FAILED_BOOKINGS:
         return None
     failed = FailedBooking(
@@ -611,23 +643,28 @@ def unconfirmed_keys(rows: Sequence[EventRow]) -> frozenset[str]:
     )
 
 
+# The calls before which a returning customer's earlier bookings are read again.
+_BOOKING_CALLS = frozenset({"create_booking", "propose_booking", "confirm_booking"})
+
+
 async def _run_calendar_call(
     scope: SessionScope,
     turn: BegunTurn,
     call: ToolCall,
     permissions: frozenset[str],
     world: Surroundings | None,
+    simple: bool,
 ) -> ToolOutcome:
-    """A call of `check_availability` or `create_booking`: the tool opens its own short
-    transactions (before and after the calendar call, never during it). In each of them
-    `enter` takes the conversation's lock and checks the turn is still open, and in the
-    one that writes a success `leave` writes the `action` event with it."""
+    """A call of a calendar tool (v1's or, with `simple`, v2's): the tool opens its own
+    short transactions (before and after the calendar call, never during it). In each of
+    them `enter` takes the conversation's lock and checks the turn is still open, and
+    in the one that writes a success `leave` writes the `action` event with it."""
     # T324 (ADR-037 decisions 3 and 5): right before a booking, the contact's upcoming
     # bookings from other chats, read in the same short transaction and then checked
     # against the calendar again (no transaction open), so the refusal of an unnamed
     # one rests on what the calendar holds now.
     rebook = (
-        call.name == "create_booking"
+        call.name in _BOOKING_CALLS
         and turn.contact_id is not None
         and world is not None
     )
@@ -682,9 +719,8 @@ async def _run_calendar_call(
                 payload=payload,
             )
 
-    return await execute_calendar_tool(
-        scope, context, call.name, call.input, enter=enter, leave=leave
-    )
+    run = execute_simple_tool if simple else execute_calendar_tool
+    return await run(scope, context, call.name, call.input, enter=enter, leave=leave)
 
 
 async def run_tool_call(
@@ -693,13 +729,16 @@ async def run_tool_call(
     call: ToolCall,
     permissions: frozenset[str],
     world: Surroundings | None = None,
+    *,
+    simple: bool = False,
 ) -> ToolOutcome:
-    """One tool call in one transaction, as the module docstring says (the two calendar
-    tools in the three steps of `tools.booking`, each of them a short transaction of
-    this kind). Raises `TurnClosed` when the turn is not open (it has an ending, or its
-    message is not there); the transaction then wrote nothing."""
-    if call.name in CALENDAR_TOOLS:
-        return await _run_calendar_call(scope, turn, call, permissions, world)
+    """One tool call in one transaction, as the module docstring says (the calendar
+    tools in the steps of `tools.booking`, each of them a short transaction of this
+    kind). `simple` is a v2 turn's: its own calendar tools. Raises `TurnClosed` when
+    the turn is not open (it has an ending, or its message is not there); the
+    transaction then wrote nothing."""
+    if call.name in (SIMPLE_CALENDAR_TOOLS if simple else CALENDAR_TOOLS):
+        return await _run_calendar_call(scope, turn, call, permissions, world, simple)
     async with scope() as session:
         await lock_conversation(session, turn.conversation_id)
         rows = await read_events(session, turn.business_id, turn.conversation_id)

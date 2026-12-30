@@ -247,11 +247,13 @@ def is_open(rows: list[EventRow], turn: int) -> bool:
 # An `action` event whose payload has one of these keys is a record code keeps with the
 # chat, not an action: `read` is what `check_availability` found (T301), `bookings_read`
 # what the calendar said of the contact's earlier bookings (T324, `earlier.py`),
-# `failed` a booking the calendar did not let through (T330). None backs a claim; the
-# second is never shown to the model or a page.
+# `failed` a booking the calendar did not let through (T330), `proposal` what v2's
+# `propose_booking` accepted (T344), which `confirm_booking` alone may book. None backs
+# a claim; the second and the last are never shown to the model or a page.
 BOOKINGS_READ = "bookings_read"
 FAILED = "failed"
-_RECORD_KEYS = ("read", BOOKINGS_READ, FAILED)
+PROPOSAL = "proposal"
+_RECORD_KEYS = ("read", BOOKINGS_READ, FAILED, PROPOSAL)
 
 
 def _is_record(payload: Mapping[str, Any]) -> bool:
