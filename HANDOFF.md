@@ -43,7 +43,7 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 ## Next
 
 1. `plan-phase` 4 (Pilot). Every row there is paid or needs an owner account: plan first, build nothing without the owner's yes.
-   Before the first real salon: the 15-minute phone run (`tasks/BEFORE_PILOT.md`, T313); T331's cleanup has never met the real Google.
+   Before the first real salon: the phone run and, apart from it, T331's cleanup against the real Google (`tasks/BEFORE_PILOT.md`, T313).
 2. Setup Agent v2: V5/V6 as the owner decides (design `docs/plan/setup-agent-v2-design.md` §16).
 3. Before the first real salon: T322 (WhatsApp cost), then T232 (a salon's own number, 360dialog: the owner's yes).
 4. Billing, only on the owner's word: `enforce` (its own row and yes), a real gateway (paid account: the owner's yes).

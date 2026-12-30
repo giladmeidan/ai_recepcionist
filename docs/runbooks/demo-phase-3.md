@@ -145,7 +145,7 @@ the up to 5 numbers on your list).
 ### Step 5 - "סימולציה", then "פרסום" (publish waits for the simulation)
 
 **The simulation must be run again on `receptionist-v10`.** T330 changed the receptionist's rules (prompt version v10). A simulation run
-belongs to one draft and one prompt version: after a change "פרסום" refuses an older run ("סימולציה" itself still shows it as if it held) and says "הטיוטה או המזכירה השתנו מאז הסימולציה האחרונה.
+belongs to one draft and one prompt version: after a change "פרסום" refuses an older run (when only her rules changed, "סימולציה" itself gives no warning) and says "הטיוטה או המזכירה השתנו מאז הסימולציה האחרונה.
 צריך להריץ אותה שוב." Run it now, on this draft, even if you ran it yesterday.
 
 **Do.**
@@ -288,4 +288,4 @@ Doing the demo as written closes these items of your inbox (`make inbox`); tell 
 
 Write down: the total time and the step that took longest; what you did not understand; any Hebrew that sounded wrong (on the screens or in
 her messages); what Meta did (a `graph send not accepted` line with its code, whether `from_user_id` came on the webhooks, right to left in
-the list and the buttons); and whether you would let a salon owner do this alone. The phase closes when you say so.
+the list and the buttons); and whether you would let a salon owner do this alone. (The phase itself was closed on 2026-12-30.)

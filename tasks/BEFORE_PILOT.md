@@ -319,18 +319,20 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   scenario on "סימולציה" names the wrong language and passes a Hebrew answer to English when English is off (F3); after a restore "פרסום" still shows
   "גרסה 2 פורסמה" (F4); the setup agent asks for the website it has just read (F5).
   Phase 3 screen review: U3 (sign-in: the leading icons are mirrored differently in Hebrew), U4 ("חיבורים": the WhatsApp
-  form's error is not tied to its field; focus is lost after "החלפת אסימון"), U5 ("סימולציה" does not say that an old run no longer
-  counts after the draft or her rules changed, only "פרסום" does; before any run the main button is
+  form's error is not tied to its field; focus is lost after "החלפת אסימון"), U5 ("סימולציה" warns that an old run no longer counts
+  when the draft changed, but not when only her rules did: `matches_draft` compares the content alone; before any run the main button is
   "לפרסום"; "הרצה חוזרת" inside one scenario reruns all 30), U6 (no skip link: 14 tab stops before the page).
 
 ## Before the pilot
 
 - **T313, the live run on the current version** `owner` · *before the first real salon (T408), and before any salon's own calendar is connected*
 
-  Phase 3 closed without it (owner, 2026-12-30). About 15 minutes with the owner's phone and Google Calendar (`docs/runbooks/demo-phase-3.md`,
-  live mode, steps 6 and 7): a booking that lands in the calendar and is still there 15 minutes later (T331's cleanup has never met the real
-  Google; its log line "calendar reconcile ran" should show `changed` 0), the same slot refused, a handoff answered from "שיחות". Record what Meta did
-  in `docs/references/whatsapp-cloud-api.md`. It also closes the inbox's T309-1, T326-1 and T328-1, and T331-1 if an orphan event is tried.
+  Phase 3 closed without it (owner, 2026-12-30). (1) About 15 minutes with the owner's phone, on a salon already published with booking on and the
+  calendar and number connected (`docs/runbooks/demo-phase-3.md`, live mode, steps 6 and 7): a booking that lands in the calendar, the same slot refused, a
+  handoff answered from "שיחות". Record what Meta did in `docs/references/whatsapp-cloud-api.md`. Closes the inbox's T309-1, T326-1 and T328-1.
+  (2) T331's cleanup against the real Google, which (1) does **not** test: a recorded booking is only swept from our table (`swept` 1), with no call
+  to Google. It needs an event of ours with no booking (`removed` 1) and one the owner edited (`changed` 1, it stays). No guide says how to make
+  the first: write those steps in `connect-google-calendar.md` before asking the owner. Closes T331-1.
 
 - **T051 limits, what is left** `security` · *before a second API process, or public sign-up*
 

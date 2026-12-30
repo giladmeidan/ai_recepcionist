@@ -15,7 +15,8 @@ argument-hint: "[phase-number]"
    run it; if one must merge, rehearse the changed steps again before you call the demo ready.
    Keep the owner's run to about 15 minutes: what needs the owner's own phone or accounts is asked for when
    the task that builds it merges, not saved for the end.
-5. Tick each exit criterion with its evidence, or mark it not met. Do not round up.
+5. Tick each exit criterion with its evidence, or mark it not met. Do not round up. Name the version the
+   evidence is from; if that path changed since, repeat the check or write that it was not repeated.
 6. Give the owner: the demo steps, the criteria table, the known gaps, and a set of real
    Hebrew transcripts to judge.
 7. After the owner's verdict, write the retro in the phase's demo task file:
