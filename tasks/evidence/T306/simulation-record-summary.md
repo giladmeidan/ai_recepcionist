@@ -6,6 +6,9 @@ with the fixed generator (`scenarios-v2`) and checks. Raw outcome: `simulation-r
 `tests/integration/cassettes/simulation/`. This replaces the first recording (108 calls, 0.0291 USD, 29/30 per mode), whose
 cassettes were deleted on purpose.
 
+**Recorded again on 2026-12-30 (T343, `receptionist-v11`).** The json and the cassettes now hold that run: 103 real calls
+(52 text, 51 WhatsApp), 0.028 USD, 30 / 30 in both modes, no safety check failed. The rest of this file is the 2026-12-14 run.
+
 | Mode | Passed | Rate | Safety checks failed | Real calls | Cost shown (USD) | Sum of `llm_calls` (USD) |
 |---|---|---|---|---|---|---|
 | text | 30 / 30 | 100% | none | 56 | 0.015295 | 0.015294875 |

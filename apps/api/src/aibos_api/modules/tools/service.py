@@ -53,6 +53,7 @@ from aibos_api.modules.tools.contracts import (
 )
 from aibos_api.modules.tools.leads import CAPTURE_LEAD
 from aibos_api.modules.tools.pinned import resolve_phone
+from aibos_api.modules.tools.policy import require_hebrew
 from aibos_api.modules.tools.validation import phone_written
 
 # Codes the model is told, each with one fixed hint. They never hold the input.
@@ -78,6 +79,18 @@ HINTS: Mapping[str, str] = {
     "phone_unverified": (
         "The customer has not written that number in this chat. Ask for it and pass "
         "exactly what they write."
+    ),
+    # T343: the model's "placeholder" calls (`policy.require_hebrew`).
+    "text_not_hebrew": (
+        "Nothing was done: the text has no Hebrew. If the customer did not ask to "
+        "leave a message or their details and no rule calls for it, do not call it: "
+        "go on with what they asked. Otherwise call it again with the text in Hebrew."
+    ),
+    "summary_not_hebrew": (
+        "Nothing was done: the summary has no Hebrew. If nobody asked for a person "
+        "and no rule calls for one (a complaint, for example), do not call it: go on "
+        "with what the customer asked. Otherwise call it again with a summary in "
+        "Hebrew."
     ),
     # T301: the booking tools.
     "no_calendar": (
@@ -186,6 +199,8 @@ HINTS: Mapping[str, str] = {
 
 
 def _check_take_message(given: TakeMessageInput, context: ToolContext) -> Checked:
+    # Before the phone: nobody is asked for one for a call that should not be made.
+    require_hebrew(given.message, "text_not_hebrew")
     phone = resolve_phone(given.phone, context)
     wanted = json.dumps(
         [given.name, phone, given.message], ensure_ascii=False, separators=(",", ":")
@@ -239,6 +254,8 @@ def neutral_summary(summary: str) -> str:
 
 
 def _check_handoff(given: HandoffInput, context: ToolContext) -> Checked:
+    # T343: a mistaken hand-over pauses a WhatsApp chat.
+    require_hebrew(given.summary, "summary_not_hebrew")
     return Checked(
         key="handoff_to_human",
         values={"reason": given.reason, "summary": neutral_summary(given.summary)},
