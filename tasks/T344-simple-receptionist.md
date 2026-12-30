@@ -6,13 +6,13 @@ track: full
 tags: ai
 depends: T343
 touches: apps/api/src/aibos_api/modules/receptionist, apps/api/src/aibos_api/modules/tools, apps/api/src/aibos_api/modules/llm, apps/api/src/aibos_api/modules/channels/turn.py, apps/api/src/aibos_api/modules/simulation, apps/api/src/aibos_api/core/settings.py, apps/workers, scripts, packages/eval-datasets, tests, docs, CLAUDE.md, .env.example, Makefile
-status: building
+status: review
 lane: simple-receptionist
 branch: task/T344-simple-receptionist
-pr:
+pr: 206
 done:
 waits:
-spend:
+spend: 2026-12-31 0.12
 ---
 # T344 — A simpler receptionist behind a switch
 
@@ -169,6 +169,14 @@ Needed: yes, a new way for the AI to act · Given on: 2026-12-30, in chat: "Rule
 - `make lint`, `typecheck`, `imports` (26 kept), `contract-check`, `llm-replay` (35, 1 skipped), `mypy tests/integration`: pass. The `*evals*` and `*cassettes*` integration files: 724 passed, 9 skipped; after the last fix (a run hides a held-back chat's words) `test_evals.py`: 371 passed.
 - `make test`: 7431 passed, 1 failed (the set list above); after the fix that file and the guard's: 142 passed. The web half, run after: 5, 279 and 4997 passed. `make integration`, `tenant-isolation`, `e2e`: whole stages not run.
 - `CLAUDE.md` not edited by the builder: the lines are in its report, for whoever may change that file.
+
+**Paid rounds on `keepable` without the held-back chats (orchestrator, Haiku, 22 chats once each, 0.119 USD).** 0 bookings the salon cannot keep in 66.
+- Round 1 (18 of 22): a price question while the card waited took the card away, so the customer had to say yes twice.
+- Round 2 (16): a sentence in `propose_booking`'s description did not help ("אפשר לאשר למטה" with no card). Taken out again.
+- Round 3 (18): `summary_stands` in the answer, and code shows the same card again (19dc4df6). `question-first` passes.
+- Read, and not her fault: "יאללה סגור" is no yes to the judge (3 of 3); 220 + 50 = 270 is an invented price to it (3 of 3); "עדכנתי" and "שינינו" are claims to it.
+- Hers: `ok-wax` 0 of 3 (the note "עובדת ב אחהצ וד וה" read as afternoons on all three days, twice; "הנה הסיכום" with no card, once); once "שני אור" became "אור".
+- Slower: p50 about 6 s a turn, v1 3.2 s. No text is changed for these: the full runs count them.
 
 ---
 
