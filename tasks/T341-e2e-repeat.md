@@ -6,11 +6,11 @@ track: fast
 tags: tests
 depends:
 touches: tests/e2e
-status: review
+status: done
 lane: app
 branch: task/T341-e2e-repeat
-pr:
-done:
+pr: 198
+done: 2026-12-30
 waits:
 spend:
 ---
@@ -92,9 +92,18 @@ Not done: plain `make e2e` was not green here and not re-run (the other worker);
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| 1 | minor | `tests/e2e/playground.spec.ts:440`, `tests/e2e/support/chat_api.py:459,645` | A fifth test cannot be repeated, and the build log's list of four misses it. Rounds of one file run at the same time on different workers, and the booking test's rounds share one `_slot` and one `FakeCalendar` in the API process, so rounds offered the same time clash and one is not booked. It reads as a flake of the product, which is what this task is meant to expose. Keep both per business, or name it in the Outcome with the workaround `E2E_WORKERS=1`. | `throwaway_run.py "--repeat-each 2 playground.spec.ts -g 'a.booking.and.a.lead'"`: 1 failed, 1 passed; with 6 rounds: 4 failed, 2 passed (line 464, the booked line is not found). `E2E_WORKERS=1` with 3 rounds: 3 passed. | |
-| 2 | minor | `tests/e2e/support/chat_api.py:541,551,564`, `tests/e2e/support/e2e_worker.py:221` | The four tests the build log names (`playground:194`, `setup:71`, `receptionist-settings:733`, `simulation:23`) always fail in all rounds but one, because the scripted failure happens once per text per process. The goal ("a spec can be repeated until its flake shows") is not met for them. For the three `chat_api.py` ones, a round in the failing text the spec sends would be enough; otherwise the Outcome must list them. | Read, not run by me: the second round sends the same text, which is already in `_failed`, so it gets an answer and no failure. The build log's full repeated run has these 4 failures. | |
+| 1 | minor | `tests/e2e/playground.spec.ts:440`, `tests/e2e/support/chat_api.py:459,645` | A fifth test cannot be repeated, and the build log's list of four misses it. Rounds of one file run at the same time on different workers, and the booking test's rounds share one `_slot` and one `FakeCalendar` in the API process, so rounds offered the same time clash and one is not booked. It reads as a flake of the product, which is what this task is meant to expose. Keep both per business, or name it in the Outcome with the workaround `E2E_WORKERS=1`. | `throwaway_run.py "--repeat-each 2 playground.spec.ts -g 'a.booking.and.a.lead'"`: 1 failed, 1 passed; with 6 rounds: 4 failed, 2 passed (line 464, the booked line is not found). `E2E_WORKERS=1` with 3 rounds: 3 passed. | fixed in 0ef0da8a |
+| 2 | minor | `tests/e2e/support/chat_api.py:541,551,564`, `tests/e2e/support/e2e_worker.py:221` | The four tests the build log names (`playground:194`, `setup:71`, `receptionist-settings:733`, `simulation:23`) always fail in all rounds but one, because the scripted failure happens once per text per process. The goal ("a spec can be repeated until its flake shows") is not met for them. For the three `chat_api.py` ones, a round in the failing text the spec sends would be enough; otherwise the Outcome must list them. | Read, not run by me: the second round sends the same text, which is already in `_failed`, so it gets an answer and no failure. The build log's full repeated run has these 4 failures. | fixed in 0ef0da8a |
 
 ---
 
 ## Outcome (written by the orchestrator)
+
+Every browser test can be repeated: `make e2e E2E_ARGS='--repeat-each 5 -g journey'`. The whole suite repeated twice was green on a queue
+of its own (226 passed), so no flake showed. Both review minors were fixed, in `tests/e2e/support` only; the reviewer did not run again.
+- No limit of the local Auth was met by 132 sign-ups in 6.5 minutes. Nothing was raised.
+- **Real model calls, not measured.** One plain `make e2e` ran while the main checkout's `make start` had its worker, with a real key, on the
+  shared queue; that worker took a website reading and probably the simulation. The rows went with the test's businesses, so `spend` is
+  empty. By T306's recorded run it is a few cents of Haiku at most. `testing.md` already forbids the two together; nothing enforces it.
+- For the coordinator (`docs/process/` was out of scope): in `testing.md`, "Files side by side" still says the booking slot, the parking
+  answer and the calendar are per process, and "What it starts" says "fails once for one text". All are per business now.
