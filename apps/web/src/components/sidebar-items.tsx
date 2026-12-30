@@ -1,4 +1,5 @@
 import { ChatIcon, FlaskIcon, StrokeIcon } from "@aibos/ui";
+import { CalendarIcon } from "./calendar-icon";
 import { TeamIcon } from "./team-icon";
 
 // The pages of one business in the sidebar, in order: a new page is one entry here (and its label in
@@ -6,6 +7,8 @@ import { TeamIcon } from "./team-icon";
 // frame; the chat bubble and the flask are the kit's own, because the create-business page draws them too (T221).
 export const SIDEBAR_ITEMS = [
   { path: "", group: "groupDaily", label: "overview", Icon: GridIcon },
+  // Our own diary, the day (T349), shown only when the business books in it (`diary`).
+  { path: "/diary", group: "groupDaily", label: "diary", Icon: CalendarIcon, diary: true },
   // The customers who wrote on WhatsApp and what the receptionist did (T309, the design's Calls): a bubble with lines.
   { path: "/conversations", group: "groupDaily", label: "conversations", Icon: ConversationsIcon },
   // The setup agent (T203), first of its group as in the design: a chat bubble.

@@ -13,27 +13,28 @@ export const IDLE: DiaryState = { status: "idle" };
 // One server action, run by a button or a form's submit (not as the form's `action`, so React never empties what was
 // typed). A call that fails in the browser (no network, or an answer that is not an action's) is "unavailable", as in
 // `orUnavailable`; Next's own redirect and 404 go on. `answered` runs with each answer.
-export function useDiaryAction(
-  action: (previous: DiaryState, form: FormData) => Promise<DiaryState>,
-  answered?: (state: DiaryState) => void,
+export function useDiaryAction<S extends { status: string } = DiaryState>(
+  action: (previous: S, form: FormData) => Promise<S>,
+  answered?: (state: S) => void,
 ) {
-  const [state, setState] = useState<DiaryState>(IDLE);
+  const idle = IDLE as unknown as S;
+  const [state, setState] = useState<S>(idle);
   const [pending, start] = useTransition();
   const run = (form: FormData) =>
     start(async () => {
-      let next: DiaryState;
+      let next: S;
       try {
-        next = await action(IDLE, form);
+        next = await action(idle, form);
       } catch (error) {
         unstable_rethrow(error);
-        next = { status: "unavailable" };
+        next = { status: "unavailable" } as S;
       }
       start(() => {
         setState(next);
         answered?.(next);
       });
     });
-  return [state, run, pending, () => setState(IDLE)] as const;
+  return [state, run, pending, () => setState(idle)] as const;
 }
 
 // The form of an action that has no `<form>` of its own.
