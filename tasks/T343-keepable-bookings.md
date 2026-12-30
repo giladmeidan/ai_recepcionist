@@ -6,10 +6,10 @@ track: full
 tags: ai
 depends: T330
 touches: apps/api/src/aibos_api/modules/receptionist/prompt.py, apps/api/src/aibos_api/modules/tools/booking.py, scripts/run_evals.py, scripts/booking_evals.py, packages/eval-datasets, tests/integration, tests/integration/cassettes, apps/api/tests, docs/runbooks, CLAUDE.md, tasks/BEFORE_PILOT.md
-status: building
+status: review
 lane: simple-receptionist
 branch: task/T343-keepable-bookings
-pr:
+pr: 201
 done:
 waits:
 spend: 2026-12-30 0.65
