@@ -6,10 +6,10 @@ track: fast
 tags: ui
 depends:
 touches: `apps/web`, `tests/e2e`
-status: building
+status: review
 lane: rehearsal-screens
 branch: task/T345-rehearsal-screens
-pr:
+pr: 203
 done:
 waits:
 spend:
