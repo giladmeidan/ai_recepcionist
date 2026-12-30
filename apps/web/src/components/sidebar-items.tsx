@@ -1,4 +1,5 @@
 import { ChatIcon, FlaskIcon, StrokeIcon } from "@aibos/ui";
+import { TeamIcon } from "./team-icon";
 
 // The pages of one business in the sidebar, in order: a new page is one entry here (and its label in
 // `Sidebar.*`). `path` is what follows `/businesses/<id>`. The icons are the design's, 16 px strokes in the kit's
@@ -10,6 +11,8 @@ export const SIDEBAR_ITEMS = [
   // The setup agent (T203), first of its group as in the design: a chat bubble.
   { path: "/setup", group: "groupSetup", label: "setup", Icon: ChatIcon },
   { path: "/details", group: "groupSetup", label: "details", Icon: DatabaseIcon },
+  // Who works (T348), shown only when the business books in our own diary (`diary`).
+  { path: "/diary/staff", group: "groupSetup", label: "staff", Icon: TeamIcon, diary: true },
   // How she speaks (T211): the design's three sliders (Config.dc.html).
   { path: "/receptionist", group: "groupSetup", label: "receptionist", Icon: SlidersIcon },
   // The connections (T303), after the receptionist's settings as in the design: a plug.

@@ -240,7 +240,8 @@
     "receptionist": "Receptionist settings",
     "integrations": "Connections",
     "publish": "Publish",
-    "billing": "Billing"
+    "billing": "Billing",
+    "staff": "Team"
   },
   "Details": {
     "pageTitle": "Business Brain – AI Business OS",
@@ -2835,6 +2836,124 @@
       "active": "Block active",
       "you": "You",
       "other": "Another user of the business"
+    }
+  },
+  "Diary": {
+    "pageTitle": "Team – AI Business OS",
+    "title": "Team",
+    "lead": "Who is on the team, which days and hours, and which treatments. A change here is saved at once, with no publishing.",
+    "loadError": "We couldn't load the team.",
+    "readOnly": "Only the owner and administrators can change the team.",
+    "add": "Add to the team",
+    "pickerLabel": "Who is on the team",
+    "inactive": "Inactive",
+    "pickerNoTreatments": "No treatments",
+    "emptyTitle": "Nobody on the team yet",
+    "emptyText": "For each person: a name, treatments, days and hours.",
+    "noServices": "There are no treatments in the Business Brain yet, so there is nothing to tick.",
+    "toServices": "Add treatments in Services",
+    "person": {
+      "edit": "Edit",
+      "deactivate": "Make inactive",
+      "activate": "Make active again"
+    },
+    "hours": {
+      "title": "Days and hours",
+      "zone": "By the business's clock (<zone></zone>).",
+      "day": "Day",
+      "hours": "Hours",
+      "break": "Break",
+      "off": "Not working"
+    },
+    "treatments": {
+      "title": "Treatments",
+      "minutes": "{count} min",
+      "noLength": "Cannot be booked until it has a length",
+      "fix": "Set a length in Services",
+      "none": "No treatments ticked."
+    },
+    "inactiveDialog": {
+      "title": "Make {name} inactive?",
+      "text": "{count, plural, =0 {There are no upcoming appointments.} one {One upcoming appointment stays in the diary.} other {# upcoming appointments stay in the diary.}} No new times will be offered, nothing is deleted, and you can undo this at any time.",
+      "confirm": "Make inactive",
+      "cancel": "Cancel"
+    },
+    "form": {
+      "addTitle": "Add to the team",
+      "editTitle": "Edit: <name></name>",
+      "name": "Name",
+      "days": "Days and hours",
+      "from": "From",
+      "to": "To",
+      "breakFrom": "Break from",
+      "breakTo": "Break to",
+      "save": "Save",
+      "cancel": "Cancel",
+      "problems": {
+        "nameRequired": "A name is needed.",
+        "timesRequired": "Fill in both the start and the end time.",
+        "timesOrder": "The end time must be after the start time.",
+        "breakBoth": "A break needs both a start and an end.",
+        "breakInside": "The break must be inside the working hours, with work before and after it.",
+        "refused": "What is written here was not accepted. Check it and try again.",
+        "form": "These details were not accepted as they are. Check them and try again."
+      }
+    },
+    "timeOff": {
+      "title": "Time off",
+      "add": "Add time off",
+      "empty": "No time off coming up.",
+      "everyone": "Everyone",
+      "range": "{from} to {to}",
+      "remove": "Remove",
+      "removeLabel": "Remove the time off {dates}",
+      "removeTitle": "Remove this time off?",
+      "removeText": "{who} · {dates}. Appointments can be booked in this time again.",
+      "removeConfirm": "Remove",
+      "who": "Who",
+      "first": "First day",
+      "last": "Last day (included)",
+      "next": "Continue",
+      "cancel": "Cancel",
+      "back": "Back",
+      "save": "Save",
+      "datesRequired": "Choose a first and a last day.",
+      "datesOrder": "The last day must be the first day or later.",
+      "datesRange": "Choose dates from today up to a year ahead.",
+      "reviewError": "We couldn't check the appointments on these days. Nothing was saved, and you can try again.",
+      "reviewTitle": "Before saving",
+      "reviewNone": "No appointments on these days.",
+      "reviewSome": "{count, plural, one {One appointment is already booked on these days:} other {# appointments are already booked on these days:}}",
+      "stay": "The appointments stay in the diary. The customers are not told.",
+      "added": "The time off was saved.",
+      "addedNone": "There are no appointments on these days.",
+      "addedSome": "{count, plural, one {One appointment on these days stays in the diary.} other {# appointments on these days stay in the diary.}} The customers were not told."
+    },
+    "results": {
+      "saved": "Saved.",
+      "removed": "The time off was removed.",
+      "limit": "The list is full, so nothing more can be added.",
+      "too_many": "Too many changes in a short time. Wait a moment and try again.",
+      "forbidden": "You don't have permission to change this.",
+      "gone": "This no longer exists. Someone else may have changed it.",
+      "unavailable": "There was no answer, so it may or may not have been saved. What you typed is still here. Check the list before trying again.",
+      "mode_refused": "Our diary cannot be switched on here.",
+      "error": "Something went wrong. Try again."
+    },
+    "mode": {
+      "title": "Which diary is used",
+      "local": "For this local setup only, to try things out.",
+      "google": "Now: Google Calendar.",
+      "own": "Now: our diary.",
+      "note": "Switching moves and cancels no appointment. The receptionist does not book in our diary yet.",
+      "toOwn": "Switch to our diary",
+      "toGoogle": "Back to Google Calendar",
+      "staff": "Set up the team",
+      "loadError": "We couldn't check which diary is used.",
+      "switched": {
+        "google": "Switched to Google Calendar.",
+        "own": "Switched to our diary."
+      }
     }
   }
 }

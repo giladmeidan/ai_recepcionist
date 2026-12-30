@@ -8,7 +8,7 @@ import { publishPath } from "../business/sections";
 import { setupPath } from "../setup/paths";
 import { isStep, nextStep, setupCard, STEPS, type OnboardingState, type Step } from "../setup/view";
 import { LinkRow } from "./link-row";
-import { SIDEBAR_ITEMS } from "./sidebar-items";
+import { SIDEBAR_ITEMS, type SidebarItem } from "./sidebar-items";
 
 // Where the setup is, for the dashboard's progress: the step of the four the session is at (0 before it started)
 // and the step after it (none at READY).
@@ -24,8 +24,12 @@ export function setupProgress(state: OnboardingState): {
   };
 }
 
-// The pages the dashboard links to: the sidebar's "setup and settings" group, in its order and with its icons.
-const LINKS = SIDEBAR_ITEMS.filter((item) => item.group === "groupSetup");
+// The pages the dashboard links to: the sidebar's "setup and settings" group, in its order and with its icons. Our
+// diary's pages (T348) are in the sidebar only, where they are shown when the business books in it.
+const LINKS = SIDEBAR_ITEMS.filter(
+  (item): item is Exclude<Extract<SidebarItem, { group: "groupSetup" }>, { diary: true }> =>
+    item.group === "groupSetup" && !("diary" in item),
+);
 
 // What the dashboard shows, for the answer of `GET /v1/businesses/{id}`: only what the API holds about a business
 // (the design's KPIs and charts come with later phases). The name is user content, rendered as text inside

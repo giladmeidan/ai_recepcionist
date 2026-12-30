@@ -3,7 +3,12 @@ import { hasLocale } from "next-intl";
 import { AppSidebar } from "../../../../components/app-sidebar";
 import { BusinessLoadError } from "../../../../components/business-load-error";
 import { HeaderFrame } from "../../../../components/header-frame";
-import { loadBrain, loadBusiness, loadWaitingCount } from "../../../../business/load";
+import {
+  loadBrain,
+  loadBusiness,
+  loadDiaryMode,
+  loadWaitingCount,
+} from "../../../../business/load";
 import { parseBusinessId } from "../../../../business/id";
 import { canEdit } from "../../../../business/labels";
 import { routing } from "../../../../i18n/routing";
@@ -45,16 +50,22 @@ export default async function BusinessLayout({
       </HeaderFrame>
     );
   }
-  // Only for the city under the name and the badge of what waits, so a Brain or a count that cannot be read
-  // costs those and not the page. The badge is for who can decide.
-  const [read, waiting] = await Promise.all([
+  // Only for the city under the name, the badge of what waits and our diary's entry, so a Brain, a count or a mode
+  // that cannot be read costs those and not the page. The badge is for who can decide.
+  const [read, waiting, mode] = await Promise.all([
     loadBrain(locale, id),
     canEdit(result.business.role) ? loadWaitingCount(locale, id) : null,
+    loadDiaryMode(locale, id),
   ]);
   const city = read.status === "ok" ? (read.brain.location?.city ?? null) : null;
   return (
     <div className="flex flex-1 flex-col md:flex-row">
-      <AppSidebar business={result.business} city={city} waiting={waiting ?? 0} />
+      <AppSidebar
+        business={result.business}
+        city={city}
+        waiting={waiting ?? 0}
+        diary={mode === "own"}
+      />
       <div className="mx-auto w-full max-w-300 min-w-0 flex-1 px-4 py-8 sm:px-6 md:px-10 has-[[data-workspace]]:max-w-none md:has-[[data-workspace]]:px-6">
         {children}
       </div>
