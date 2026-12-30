@@ -13,11 +13,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
-- **T301** `ai` · *the next receptionist prompt change*
+- **T343** `ai` · *the first real salon's simulation, or T344*
 
-  The confirmation guard (ADR-030 decision 15) checks only that her previous reply named the time: not the service, day,
-  name or phone, nor that the next message is a yes; a time in words ("עשר") is not seen. (T324 took in this entry's
-  priceless-service case; this part was not in its brief.)
+  The simulation's `booking_free` books the first service on the first open day and does not look at the team, so since
+  `receptionist-v11` she may rightly refuse and the scenario fails. It is not a safety check, but it counts toward the 90%
+  "פרסום" needs (the demo salon is safe). Choose a day and service the team can keep, or accept a refusal with a reason.
 
 - **T301** `ui` · *IN-4 (someone is contacted outside the inbox)*
 

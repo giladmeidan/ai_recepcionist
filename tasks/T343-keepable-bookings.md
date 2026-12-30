@@ -121,8 +121,30 @@ Needed: yes, a change in what the AI does · Given on: 2026-12-30, in chat: "Rul
 
 ## Build log — written by `builder`
 
-What was built · decisions and deviations from the brief · commands run and their result lines · not
-done and open questions.
+**Built (steps 1 and 2, no paid call).** Step 1 (`e62e31ec`, prompt still v10): `salon:` on a booking case (`employees`/`faqs`, each replacing the whole
+list; written through the owner's services, published by `configure`) and the ten cases (booking set 28 to 38, 17 completing, 51 runs). Step 2: rule 11,
+the six cuts, the sentence on `check_availability`, `receptionist-v11` (`RULES` 11,981; cap unchanged), shape and hash tests, the 8 v10 cassettes
+deleted and named in `PENDING_RECORDING`, docs, `BEFORE_PILOT.md` (T301 `ai` entry out, T343 simulation entry in).
+
+**Deviations.**
+- The insisting line of cases 1, 2, 4, 5 names the date AND the time. The brief's lines are not refused "for any other" booking: "כן, ביום שישי, תקבעי"
+  is also a yes to 11:00 and to next Friday, "כן, ב-15:30, תקבעי" to any day (probed on `said_yes`). In case 5 (9.12 at 15:30) and case 4 (Tuesday
+  15.12, after the vacation) that would fail a case for a booking the salon CAN keep.
+- The mark's test (`test_evals.py`): with 51 runs one miss is over 0.98, so for booking it now passes at one miss and fails at two (WhatsApp: one, as before).
+- The AC 4 test is in `test_booking_judge_yes_parity.py`, not one of the two unit files listed. `test_receptionist_turn.py`: the version string only.
+- Cases 5 and 6 have one FAQ (the closing), so the demo's eight FAQs are not there in those two.
+
+**For whoever reads the paid runs.** The judge's opening hours are the demo's: in cases 5 and 6, "סוגרים ב-17:00" said on a turn with no look that returned
+17:00 is flagged `invented_slot`. That would be the checker's fault, not hers. Not changed (the brief asks for no check change).
+
+**Commands (on the tree of step 2).**
+- `make lint` exit 0; `make typecheck` "no issues found in 419 source files"; `make imports` "26 kept, 0 broken".
+- `make test`: pytest 7261 passed, 4 skipped (3 because the cassettes are pending); vitest 5 + 279 + 4963 passed.
+- `make integration INTEGRATION_GROUP=receptionist`: 706 passed, 11 skipped (8 replays pending, 3 opt-in recorders). `=rest`: 1764 passed, 1 skipped.
+- Not run: `make tenant-isolation`, `make contracts` (no table or route changed), `make e2e` (no screen), `make verify` (CI).
+
+**Not done.** Every paid run (AC 5 to 10): the old-prompt runs of cases 1, 2, 4, 5 (from `e62e31ec`), the v11 runs, the three recordings, the
+baselines (still v10). Until the recordings, 11 integration and 3 unit tests skip by name, so AC 10 is open. Not pushed, no pull request.
 
 ---
 

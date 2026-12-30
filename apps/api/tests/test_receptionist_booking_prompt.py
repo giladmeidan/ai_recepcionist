@@ -361,6 +361,10 @@ SENTENCES_OF = {
     "receptionist-v10": (
         "14517a5fd2b5b77a3055d7dc3136bf5cc92412025adbd79d512a9c0b01a8d7f2"
     ),
+    # T343: v10 plus rule 11, less the six cuts that pay for it (`test_v11_...`)
+    "receptionist-v11": (
+        "f53ed56b36875fcda4c5f43d0324ef23511ea2302c697eaecf292dd6ab7f7c6a"
+    ),
 }
 
 
@@ -456,6 +460,80 @@ V10_EARLIER = (
 )
 
 
+# v10's `RULES` (T343: v11 added rule 11 and cut six places; `undo_v11` puts them back).
+V10_RULES = "0e3eeb2bdc681fb85b90225a1d23079cee541ed330e19f71fabe5b4fb1c90e3b"
+V11_RULE_11 = (
+    "11. Before you offer, read back or book an appointment, make sure the salon can "
+    "keep it: open for its whole length that day, and someone on the team who does "
+    "that treatment, works that day and is not away. Read the owner's notes for this, "
+    "FAQs and team lines too, as a careful person would. If not, say so, and offer "
+    "who can or another day. What they do not say (no team, no days, a treatment on "
+    "no one's line) is no reason to refuse. Name a person for it only if they can do "
+    "it.\n"
+)
+# Each cut as (what is there now, what v10 had there); cuts 2 and 3 are one place.
+_CALL_V10 = (
+    'ask first. Then call it with the service\'s id (the "id" of its line in '
+    "<salon_data>) and the day, or a range of at most 14 days if the customer is "
+    "flexible. Offer up to"
+)
+_TIMES_V10 = (
+    '"שלישי 8.12, 10:00"; the result names the weekday of each date). If it returns '
+    "none, say so and offer another day or to take a message. Inside"
+)
+_ONE_YES_V10 = (
+    "and ask. Never book on a guess, and never more than one booking for one yes. "
+    "When your last"
+)
+_NO_CONFIRMATION_V10 = (
+    "no confirmation message (the read-back and the booked reply in this chat are "
+    'the confirmation): never say "נשלח'
+)
+_CHOICES_V10 = (
+    "or a yes and a no to a confirmation. Never offer a time or a booking you cannot "
+    "make.\n"
+)
+V11_CUTS = (
+    ("ask first. Then call it. Offer up to", _CALL_V10),
+    ('"שלישי 8.12, 10:00"). Inside', _TIMES_V10),
+    ("and ask. When your last", _ONE_YES_V10),
+    ('no confirmation message: never say "נשלח', _NO_CONFIRMATION_V10),
+    ("or a yes and a no to a confirmation.\n", _CHOICES_V10),
+)
+
+
+def undo_v11(rules: str) -> str:
+    """v11's `RULES` with its changes undone: rule 11 out, the cut words back."""
+    assert rules.count(V11_RULE_11) == 1
+    rules = rules.replace(V11_RULE_11, "")
+    for new, old in V11_CUTS:
+        assert rules.count(new) == 1, new
+        rules = rules.replace(new, old)
+    return rules
+
+
+def test_v11_added_rule_11_made_six_cuts_and_changed_nothing_else() -> None:
+    """T343: undo them and v10's rules are what is left, byte for byte (the second and
+    third cut are one place, so they are one pair). From there `test_v10_...` reaches
+    v9."""
+    assert len(RULES) < 12_000
+    assert hashlib.sha256(undo_v11(RULES).encode()).hexdigest() == V10_RULES
+
+
+def test_v11_the_rule_and_the_tools_own_sentence_are_in_what_is_sent() -> None:
+    """The rule is in the system text; the sentence about what its result cannot know
+    stands on the tool, where the model decides to call it."""
+    assert PROMPT_VERSION == "receptionist-v11"
+    prompt = build_prompt(document(), [], "x", now=NOW, calendar=CALENDAR)
+    assert V11_RULE_11 in prompt.system[0].text
+    described = {t.name: t.description for t in prompt.tools}
+    assert described["check_availability"].endswith(
+        " It knows only the opening hours and the calendar: not who does which "
+        "treatment, who works that day or is away, nor a closing written only in a "
+        "note or a FAQ (rule 11)."
+    )
+
+
 def undo_v10(rules: str) -> str:
     """v10's `RULES` with its changes undone: the additions out, the changed sentences
     back as v9 had them."""
@@ -476,8 +554,9 @@ def test_v10_changed_two_sentences_and_added_four_and_changed_nothing_else() -> 
     and the sentence of rule 9, and v9's rules are what is left, byte for byte (so a
     chat sends v9's request but for those; `EARLIER_HEAD` is in `SENTENCES_OF`'s
     digest, below). From there `test_v9_...` reaches v8."""
-    plain = undo_v10(RULES)
-    assert len(plain) < len(RULES)
+    v10 = undo_v11(RULES)
+    plain = undo_v10(v10)
+    assert len(plain) < len(v10)
     assert hashlib.sha256(plain.encode()).hexdigest() == V9_RULES
     assert V10_EARLIER in EARLIER_HEAD
     assert EARLIER_HEAD.endswith(V10_EARLIER)
@@ -500,11 +579,15 @@ def test_v10_sentences_are_in_the_system_text_that_is_sent() -> None:
 def test_v9_added_two_lines_and_one_clause_and_changed_nothing_else() -> None:
     """Take rule 6(e), rule 10 and the clause of rule 7 ("handoff_to_human needs no
     name and no phone number ...", added before v9 was merged) out of v9's rules (v10's
-    with its own changes undone, `undo_v10`) and v8's rules are what is left, byte for
-    byte; the configuration's sentences are v7's. So a chat sends v8's request but for
-    those, and any other change to the text needs the next version name."""
+    with its own changes undone, `undo_v10`, after v11's) and v8's rules are what is
+    left, byte for byte; the configuration's sentences are v7's. So a chat sends v8's
+    request but for those, and any other change to the text needs the next version
+    name."""
     plain = re.sub(
-        r"\(e\) Words.*?\n(?=7\. Tools)", "", undo_v10(RULES), flags=re.DOTALL
+        r"\(e\) Words.*?\n(?=7\. Tools)",
+        "",
+        undo_v10(undo_v11(RULES)),
+        flags=re.DOTALL,
     )
     plain = re.sub(r"10\. Promise.*?\n(?=\nYour answer)", "", plain, flags=re.DOTALL)
     plain = plain.replace(HANDOFF_CLAUSE, "").replace(WHO_AND_WHEN_CLAUSE, "")

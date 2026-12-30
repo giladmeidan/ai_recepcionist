@@ -207,7 +207,10 @@ CHECK_AVAILABILITY = CalendarTool(
         "choices and never name a time it did not return. A time the customer "
         "names is free only if it is in the list for that day. If `more` is true, "
         "later days were left out: look again from the day after the last one. If "
-        "it returns none, say so and offer other days or to take a message."
+        "it returns none, say so and offer other days or to take a message. It "
+        "knows only the opening hours and the calendar: not who does which "
+        "treatment, who works that day or is away, nor a closing written only in a "
+        "note or a FAQ (rule 11)."
     ),
     input_model=CheckAvailabilityInput,
     permission=PERMISSION_BOOK,
