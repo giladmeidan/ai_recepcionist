@@ -32,7 +32,7 @@ if [ -f ai_recepcionist/scripts/cloud-setup.sh ]; then sh ai_recepcionist/script
 
 ## Landing from a cloud machine
 
-Done once, with T337 (#188). `<N>` is the pull request, `<sha>` the full head commit. `gh pr` is refused, so everything goes through `gh api`:
+Done with T337 (#188) and, up to the merge, T340 (#199). `<N>` is the pull request, `<sha>` the full head commit. `gh pr` is refused, so everything goes through `gh api`:
 
 ```bash
 gh api repos/giladmeidan/ai_recepcionist/pulls -f title="T###: ..." -f head=task/T###-slug -f base=main -F body=@body.md --jq .number
@@ -47,14 +47,17 @@ python3 scripts/flow.py land <N>
 ```
 
 - These three worked. Open it ready for review: a draft was not tried. A session can subscribe to the pull request's events, so it is woken when CI ends.
-- **Not proven: the merge by the cloud session itself.** T337 turned out Guarded (it changes a `conftest.py`), so the script says `the coordinator reads the diff`, and the
-  session stopped there as the rules say. No permission check or GitHub refused anything: the merge was not tried. For a Green task the command would be:
+- **A thread of the Claude Project merged its own Green task** (T340, #199, 2026-12-30, on the owner's word that it merged by itself), 12 minutes after CI was green. T337 was
+  Guarded (it changes a `conftest.py`), so it stopped at `the coordinator reads the diff`. The merge:
 
 ```bash
 gh api -X PUT repos/giladmeidan/ai_recepcionist/pulls/<N>/merge -f merge_method=squash -f sha=<sha>
 ```
 
-**The coordinator lands a Guarded one from the owner's computer**, as #188 was. `flow.py land` reads the task file from a checkout of the branch, and a branch built in the
+- The branch stays: the machine's GitHub proxy refuses to delete one (T337). A session on the Mac deletes it.
+
+**A Guarded one was landed from the owner's computer**, as #188 was; a thread of the project that did not build it may do it too (not tried; who reads what:
+[project-coordinator.md](../process/project-coordinator.md)). `flow.py land` reads the task file from a checkout of the branch, and a branch built in the
 cloud has none there: the script says so and prints the command that makes one (T338). Then run it again from the main checkout, merge, and remove that worktree.
 
 ## The trial

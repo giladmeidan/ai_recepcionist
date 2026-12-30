@@ -24,7 +24,7 @@ brief. The **full track** uses the planner, the panel and the verifier. Which ta
 | `verifier` | 4 Verify (full track) | Sonnet · medium | Verification section, `tasks/evidence/` | Fixes code, says "should work" |
 
 The **orchestrator** is the session that runs a task and lands it. When several sessions work, each is a **lane** with its own tasks, and the
-one the owner talks to is also the **coordinator**; see [workflow.md, "Coordinator and lanes"](workflow.md#coordinator-and-lanes).
+one the owner talks to is the **coordinator**, since 2026-12-30 a Claude Project; see [workflow.md, "Coordinator and lanes"](workflow.md#coordinator-and-lanes).
 
 Stage 3 is one round: `reviewer` alone on the fast track; on the full track a **review panel**, which
 is `reviewer` plus the specialists the task needs, all in parallel and once. Which agents join for which task is in
