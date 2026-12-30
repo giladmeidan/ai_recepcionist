@@ -1,0 +1,90 @@
+---
+id: T346
+title: Two unreliable tests give the same answer every time
+group: phase-3
+track: fast
+tags:
+depends: T331
+touches: tests/integration
+status: building
+lane: project-unreliable-tests
+branch: task/T346-unreliable-tests
+pr:
+done:
+waits:
+spend:
+---
+# T346 — Two unreliable tests
+
+## Brief — written by the orchestrator (fast)
+
+### Goal
+A red CI run means a real problem: one test stops failing at random, and the calendar clean-up's tests stop having an end date
+(1 June 2027). Trial task 1 of the project coordinator (owner, 2026-12-30: "do for now only the 1 , 2").
+
+### What is wrong (checked on `main` at 9441dab)
+1. `test_extraction.py::test_a_rolled_back_attempt_keeps_the_cost_of_the_calls_it_made`: a document's chunks are read at the same time
+   (`sources/reading.py`, `CONCURRENCY = 3`), so an attempt's two cost rows are written in two transactions that start together, and
+   `order by created_at, id` may give either first. The test expects "ok" before "unavailable". The product is right: both rows are
+   always kept (`CallRunner._write` is shielded). Attempt 2 starts only after attempt 1 has waited for its writes, so the first two
+   rows are always attempt 1's.
+2. `test_google_reconcile.py`: the slots are fixed days of June and July 2027, and the reconciler and `private.calendar_claims_due` leave
+   a slot that has ended alone, by the database's clock. With `TUESDAY` moved to 2 June 2026, 27 of its 53 tests fail (one of them is
+   the T331 guard, which only says so earlier).
+
+### In scope
+- (1) Compare the rows of each attempt whatever their order inside it; every other assertion stays as strict.
+- (2) The file gets slots of its own, fixed and far ahead: Tuesday 1 June 2094 and 1 July 2094, with a turn clock on the Monday before.
+  Fixed, not "today plus n": the same day, weekday and summer time in every run. (`READ_BACK` names days as "1.6", so it still fits.)
+- (2) `test_google_booking.booking()` takes the turn's clock (`now`), default as today.
+- The guard `test_these_tests_use_slots_in_2027_and_stop_being_valid_after_them` goes: what it warned of can no longer happen.
+
+### Out of scope
+- Any product code, `booking_world.py`, `test_booking_tools.py`, `test_whatsapp_turn.py`, `BEFORE_PILOT.md` (open in T343, #201), `apps/web` (T345).
+- Three more tests that expire on 1 June 2027, found while checking, in T343's files (see Outcome).
+
+### Acceptance criteria
+1. With the "ok" row's write delayed so that it lands second (a temporary edit, not committed), the old test fails and the new one passes;
+   without the delay the new one passes too.
+2. The new test still fails when a cost row is missing, and when the two attempts' rows differ from one "ok" and one "unavailable" each.
+3. With `booking_world`'s days moved to June 2026 (temporary, not committed), every test of `test_google_reconcile.py` passes.
+4. No `2027` is left in `test_google_reconcile.py`; the tests of a slot that HAS ended (January 2026) are unchanged.
+5. `test_extraction.py`, `test_google_reconcile.py`, `test_google_booking.py` pass; `make lint` and `make typecheck` pass.
+6. The diff holds test files and this file only.
+
+### Files likely touched
+- `tests/integration/test_extraction.py`, `test_google_reconcile.py`, `test_google_booking.py`
+
+### Tests
+The tests are the change; criteria 1 to 3 are the proof that they changed for the right reason.
+
+### Risks, invariants and what to read first
+- `.claude/rules/api.md`; `tests/support/booking_world.py`; ADR-030 and `tools/claims_store.py` for the clock.
+- Do not loosen (1) into a count: invariant 12 (a rolled-back attempt keeps its cost) is what it proves.
+
+### Questions for the owner
+None: tests only, no product behaviour changes.
+
+### Owner approval
+Not needed (no `schema`, `security`, `paid` or `owner` tag).
+
+---
+
+## Build log — written by `builder`
+
+---
+
+## Review — one round
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+
+Verdict:
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request:
