@@ -157,7 +157,7 @@ by my own caps (0.24 and 0.10 USD), so neither is judged and no baseline is writ
 - `handoff_to_human` refuses a summary with no Hebrew letter (its description already asks for Hebrew): no row, no pause, a hint of its own (nobody asked
   for a person: do not call it, go on; somebody did: call it again with a summary in Hebrew). No prompt or description text changes.
 - The WhatsApp recording then stored a message nobody asked for in the middle of a booking: `take_message` with name "-" and message "placeholder" (the
-  phone is known there, so nothing else refuses it). So the same check covers `take_message`'s message and, when it is given, `capture_lead`'s note.
+  phone is known there, so nothing else refuses it). So the same check covers `take_message`'s message and `capture_lead`'s note.
 
 ### Owner approval
 Needed: yes, a change in what the AI does · Given on: 2026-12-30, in chat: "Rule, then simple agent. Add the rule now, then build the simple agent behind a switch". Money: inside the standing answer (Haiku, 1.50 USD a task).
@@ -241,7 +241,7 @@ Verdict: changes requested.
 |---|---|---|---|---|---|
 | Q1 | major | `run_evals.py` `MESSAGE_OBJECT` | "שמרתי את השם והטלפון" is not seen as a claim | `claims()` returns an empty set | fixed in 5e0fbb5e |
 | Q2 | minor | the five impossible cases | nothing checks that no choice offers the impossible time | v10, `stylist-off-that-day` run 2 | not fixed |
-| Q3 | note | `PENDING_RECORDING` | CI stays green if the 8 cassettes are never recorded | read the marker test | |
+| Q3 | note | `PENDING_RECORDING` | CI stays green if the 8 cassettes are never recorded | read the marker test | dropped: all 8 are recorded and the three markers are empty |
 | Q4 | note | `run_evals.py` | the ordinary-case threshold is untested | put `passes <= 1` back | fixed in 5e0fbb5e |
 
 Verdict: changes needed.

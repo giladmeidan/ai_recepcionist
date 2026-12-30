@@ -149,7 +149,7 @@ EARLIER: dict[str, dict[str, Any]] = {
 # deleted the three of v9 again. T343: `receptionist-v11` (rule 11, six cuts, a sentence
 # on `check_availability`) deleted the three of v10. Two are recorded again; the booking
 # from a tap stored a message nobody asked for, and is recorded after that fix.
-PENDING_RECORDING: frozenset[str] = frozenset({LIST_BOOKING})
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 
 
