@@ -385,7 +385,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   `CALENDAR_RECONCILE_TOUCH_TOLERANCE_SECONDS` (10) it removes nothing, and `changed` in the log line shows it; (2) put the
   business id in the event id's hash: two businesses on one Google account could delete each other's event through a planted
   claim (S5); (3) the lookup's order lets one user with many businesses delay everyone's clean-up (S4); (4) a delete that
-  timed out but happened has no audit event (S6); (5) the integration tests' fixed June 2027 slots fail from 2027-06-01.
+  timed out but happened has no audit event (S6). (5), the tests that failed from 2027-06-01, is done by T346.
 
 - **T330** `ai` `security` · *the first real customers, or the next change to `receptionist/confirmation.py`*
 
