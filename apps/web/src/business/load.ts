@@ -6,6 +6,7 @@ import { readBrain, readLiveVersion } from "../api/brain";
 import { getBusiness } from "../api/businesses";
 import { readPreferenceDefaults } from "../api/preferences";
 import { readPublishView } from "../api/snapshots";
+import { readDiaryMode, readDiaryStaff, readTimeOff } from "../api/diary";
 import {
   readBilling,
   readBillingAccount,
@@ -94,6 +95,17 @@ export const loadLiveVersion = cache((locale: AppLocale, id: string) =>
   load(locale, id, readLiveVersion),
 );
 
+// Our own diary's staff screen (T348): everyone, and the time off between two instants (ISO, so React `cache` can
+// tell the calls apart).
+export const loadDiaryStaff = cache((locale: AppLocale, id: string) =>
+  load(locale, id, readDiaryStaff),
+);
+export const loadDiaryTimeOff = cache((locale: AppLocale, id: string, from: string, to: string) =>
+  load(locale, id, (accessToken, businessId) =>
+    readTimeOff(accessToken, businessId, new Date(from), new Date(to)),
+  ),
+);
+
 // The reads a page can be drawn without. Whatever goes wrong is null, and never a redirect or a 404 of its
 // own: the reads above have already decided those for the page.
 async function optional<T>(
@@ -117,6 +129,15 @@ export const loadWaitingCount = cache((locale: AppLocale, id: string) =>
   optional(locale, id, async ({ accessToken }) => {
     const result = await countWaiting(accessToken, id, { timeoutMs: COUNT_TIMEOUT_MS });
     return result.status === "ok" ? result.waiting : null;
+  }),
+);
+
+// Google or our diary, for the sidebar and the switch. Null is "could not be read": the sidebar then has no entry for
+// our diary, and the switch says it could not check. It does not wait for long either.
+export const loadDiaryMode = cache((locale: AppLocale, id: string) =>
+  optional(locale, id, async ({ accessToken }) => {
+    const result = await readDiaryMode(accessToken, id, { timeoutMs: COUNT_TIMEOUT_MS });
+    return result.status === "ok" ? result.mode : null;
   }),
 );
 

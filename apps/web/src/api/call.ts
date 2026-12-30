@@ -28,7 +28,9 @@ export type WriteFailure =
   // 503, no answer, or the timeout. Whether it was saved is not known, so the input is kept and a
   // retry is the person's to make.
   | { status: "unavailable" }
-  | { status: "error" };
+  // `tooMany` is a 429: too many requests in a short time, nothing written. A screen with no words of its own for it
+  // reads the status and says what it says for any error.
+  | { status: "error"; tooMany?: true };
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -105,6 +107,8 @@ export async function send(
       return { status: "not_found" };
     case 422:
       return { status: "invalid", fields: bodyPaths(answer.body) };
+    case 429:
+      return { status: "error", tooMany: true };
     case 503:
       return { status: "unavailable" };
     case 409:
@@ -121,6 +125,7 @@ export async function send(
             details: errorDetails(answer.body),
           };
         // The code itself is the reason.
+        case "diary_mode_refused":
         case "proposal_decided":
         case "proposal_changed":
         case "proposal_incomplete":

@@ -50,12 +50,15 @@ export function AppSidebar({
   business,
   city,
   waiting = 0,
+  diary = false,
 }: {
   business: Pick<BusinessView, "id" | "name" | "category">;
   // Null when the business has no address yet, or it could not be read.
   city: string | null;
   // How many suggestions wait for a decision. 0 is also "not known" and "not for this person": no badge.
   waiting?: number;
+  // The business books in our own diary (T348): its pages are shown. False is also "could not be read".
+  diary?: boolean;
 }) {
   const locale = useLocale();
   const t = useTranslations("Sidebar");
@@ -171,7 +174,9 @@ export function AppSidebar({
               {/* Plain anchors, so each is a full request and every check runs again: a client-side link
                 between pages of one business fetches the page but not the layout, so this sidebar would
                 stay as drawn around the page's new answer or its error state. */}
-              {SIDEBAR_ITEMS.filter((item) => item.group === group).map((item) => (
+              {SIDEBAR_ITEMS.filter(
+                (item) => item.group === group && (diary || !("diary" in item)),
+              ).map((item) => (
                 <a
                   key={item.path}
                   href={getPathname({ href: `/businesses/${business.id}${item.path}`, locale })}

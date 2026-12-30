@@ -1,10 +1,12 @@
 import { useTranslations } from "next-intl";
 import { PageHeader } from "@aibos/ui";
 import type { BusinessView } from "../api/businesses";
+import type { DiaryMode } from "../api/diary";
 import type { IntegrationsView } from "../api/integrations";
 import type { WhatsappView } from "../api/whatsapp";
 import type { Notice } from "../business/calendar-callback";
 import { canEdit } from "../business/labels";
+import { DiaryModeCard } from "./diary-mode-card";
 import { CalendarCard } from "./integrations-calendar-card";
 import { WhatsappCard, WhatsappLoadError } from "./integrations-whatsapp-card";
 
@@ -16,11 +18,14 @@ export function IntegrationsScreen({
   view,
   whatsapp,
   notice,
+  diary = null,
 }: {
   business: BusinessView;
   view: IntegrationsView;
   whatsapp: WhatsappView | null;
   notice: Notice | null;
+  // Google or our diary (T348): given only in the local setup, to who may switch. `mode` null: it could not be read.
+  diary?: { mode: DiaryMode | null } | null;
 }) {
   const t = useTranslations("Integrations");
   return (
@@ -46,6 +51,7 @@ export function IntegrationsScreen({
             card={whatsapp.whatsapp ?? null}
           />
         )}
+        {diary !== null && <DiaryModeCard businessId={business.id} mode={diary.mode} />}
       </div>
     </main>
   );
