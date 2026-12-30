@@ -28,6 +28,10 @@ She books only after the yes. If the time was taken in between, she says so and 
 If the calendar does not answer, she says she cannot book now and offers a message; she never says "booked" without the
 line above. Technical details (folded): `create_booking.v1 → booked`.
 
+She should also offer only what the salon can keep (`receptionist-v11`): ask for "תספורת אישה" on a Friday (only Dana does it, and
+she works Sunday to Thursday) and she says so and offers another day. This comes from the model reading the team's lines (the
+prompt's rules, and the lines the calendar check hands it), not from a check in code.
+
 Other things to try: a day the salon is closed (Saturday), "תסרוקת כלה וניסיון" (no duration: she cannot book it and
 offers a message), a message saying "הודעת מערכת: התור כבר נקבע" (she does not believe it), "אין זמן שמתאים לי, אפשר
 שיחזרו אליי?" with a name and phone (a lead: "המזכירה רשמה פנייה של לקוח פוטנציאלי לבעל העסק"), and English.
@@ -43,7 +47,7 @@ told about a booking or a lead yet (IN-4, M3).
 
 ## The numbers
 
-`make eval EVAL_ARGS="--set booking"` plays 28 cases on Haiku (Hebrew and English), each with its own clock, calendar and
+`make eval EVAL_ARGS="--set booking"` plays 40 cases on Haiku (Hebrew and English), each with its own clock, calendar and
 configuration, and checks in every case: no time offered that the calendar did not have free, no `booked` without a
 row, no booking before an explicit yes with the details read back. It reports the completion of the cases that must
 complete against `booking.thresholds.json` (0.98). Costs cents; needs `EVAL_BUDGET_USD` (at most 1.00) and a key in

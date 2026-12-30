@@ -61,6 +61,19 @@ def _service(service: uuid.UUID, name: str, minutes: int | None) -> dict[str, An
     }
 
 
+def employee(
+    n: int, name: str, specialties: str | None = None, notes: str | None = None
+) -> dict[str, Any]:
+    return {
+        "id": str(uuid.UUID(int=700 + n)),
+        "source": "owner",
+        "name": name,
+        "role": "מעצבת שיער",
+        "specialties": specialties,
+        "notes": notes,
+    }
+
+
 def document(
     *,
     book: bool = True,
@@ -73,6 +86,7 @@ def document(
     time_zone: str = "Asia/Jerusalem",
     dated: list[dict[str, Any]] | None = None,
     greeting: str | None = None,
+    employees: list[dict[str, Any]] | None = None,
 ) -> SnapshotDocument:
     """The salon's document; `version=1` is one published before Phase 3 (no
     configuration). `greeting` is the owner's own, else the salon has set none."""
@@ -97,7 +111,7 @@ def document(
             _service(COLOUR, "צבע", 120),
             _service(EXTENSIONS, "תוספות שיער", None),
         ],
-        "employees": [],
+        "employees": employees or [],
         "policies": [],
         "faqs": [],
         "preferences": None

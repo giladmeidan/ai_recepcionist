@@ -1,10 +1,12 @@
-"""The refusals the booking tools share, decided by code (T301).
+"""The refusals the tools share, decided by code (T301).
 
 Each function raises `ToolRefusal` with a code from `service.HINTS` or returns. They
-read the pinned document and the clock the caller handed over, never the model's words.
+read the pinned document and the clock the caller handed over, never the model's words,
+but for `require_hebrew` (T343), which looks only at whether a text has a Hebrew letter.
 """
 
 import datetime
+import re
 from zoneinfo import ZoneInfo
 
 from aibos_api.modules.integrations.availability import is_open_at
@@ -13,7 +15,19 @@ from aibos_api.modules.snapshots.document import OutsideHours, SnapshotDocument
 from aibos_api.modules.tools.contracts import ToolRefusal
 from aibos_api.modules.tools.pinned import opening_hours_of
 
-__all__ = ["is_open_now", "outside_hours_refusal", "zone_of"]
+__all__ = ["is_open_now", "outside_hours_refusal", "require_hebrew", "zone_of"]
+
+_HEBREW_LETTER = re.compile(r"[א-ת]")
+
+
+def require_hebrew(text: str, code: str) -> None:
+    """T343: the model sometimes calls a tool nobody asked for, with "placeholder" as
+    its text: a hand-over on a first message, a message in the middle of a booking. A
+    summary, a message and a note are each described to it as Hebrew, so one with no
+    Hebrew letter is refused. A name is not checked: it may be English. LIMIT: a
+    mistaken call with a Hebrew text still goes through."""
+    if not _HEBREW_LETTER.search(text):
+        raise ToolRefusal(code)
 
 
 def zone_of(document: SnapshotDocument) -> ZoneInfo:

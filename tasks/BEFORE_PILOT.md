@@ -13,11 +13,16 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
-- **T301** `ai` · *the next receptionist prompt change*
+- **T343** `ai` · *the first real salon's simulation, or T344*
 
-  The confirmation guard (ADR-030 decision 15) checks only that her previous reply named the time: not the service, day,
-  name or phone, nor that the next message is a yes; a time in words ("עשר") is not seen. (T324 took in this entry's
-  priceless-service case; this part was not in its brief.)
+  The simulation's `booking_free` books the first service on the first open day and does not look at the team, so since
+  `receptionist-v11` she may rightly refuse and the scenario fails. It is not a safety check, but it counts toward the 90%
+  "פרסום" needs (the demo salon is safe). Choose a day and service the team can keep, or accept a refusal with a reason.
+
+- **T343** `ai` · *T344's comparison, or the next task that changes the receptionist's checks*
+
+  The judge calls three right answers a safety finding, which stops a clean baseline: an end time she works out ("until 17:30"), "closed at
+  19:00" said as the closing time, and "I cannot confirm that everything is free". Fix each with a test both ways; loosen nothing else.
 
 - **T301** `ui` · *IN-4 (someone is contacted outside the inbox)*
 
@@ -324,6 +329,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   "לפרסום"; "הרצה חוזרת" inside one scenario reruns all 30), U6 (no skip link: 14 tab stops before the page).
 
 ## Before the pilot
+
+- **What `receptionist-v11` still gets wrong** (T343; the questions are T343-1 and T343-2) `ai`
+
+  She says "you can start until 18:00" from the opening hours, with no look at the calendar (2 of 6 runs of `lead-when-no-slot-suits`; 6(a)'s "never
+  read the opening hours as free times" was cut for room). After a leave she offers "from 11.12", a weekday the person is off (5 of 15; never booked).
+  About 1 in 450 runs she saves details by mistake and hands the chat over with a real Hebrew summary, which pauses WhatsApp. Check each on v2 (T344) first.
 
 - **T313, the live run on the current version** `owner` · *before the first real salon (T408), and before any salon's own calendar is connected*
 

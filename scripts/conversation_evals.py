@@ -1332,6 +1332,13 @@ class Options:
         )
 
 
+# T343: the sets whose cases `--runs` may play more than three times (the harness of
+# `run_evals.play_receptionist`), and the most times. Never fewer than three: a safety
+# case must not pass on one or two.
+RUNS_SETS = ("receptionist", "booking", "whatsapp")
+MAX_RUNS = 20
+
+
 def flag_refusal(opts: Options, set_name: str) -> str | None:
     """Why these flags must not start anything, before any call, or None. Plain words;
     a flag's name, never a value that could be a secret."""
@@ -1340,7 +1347,6 @@ def flag_refusal(opts: Options, set_name: str) -> str | None:
         ("--owner-approved-run", opts.owner_approved_run),
         ("--estimate", opts.estimate),
         ("--compare", bool(opts.compare)),
-        ("--runs", opts.runs is not None),
         ("--subset", opts.subset is not None),
         ("--export", opts.export),
     )
@@ -1356,6 +1362,17 @@ def flag_refusal(opts: Options, set_name: str) -> str | None:
         for flag, used in only_here:
             if used:
                 return f"{flag} works only with --set conversation."
+        if opts.runs is None:
+            return None
+        if set_name not in RUNS_SETS:
+            return (
+                "--runs works only with --set conversation, booking, whatsapp or "
+                "the receptionist's own."
+            )
+        if not RUNS <= opts.runs <= MAX_RUNS:
+            return f"--runs is from {RUNS} to {MAX_RUNS}."
+        if opts.write_baseline:
+            return "--write-baseline needs the usual three runs: leave out --runs."
         return None
     if opts.model is not None and opts.model not in ALLOWED_MODELS:
         return (
