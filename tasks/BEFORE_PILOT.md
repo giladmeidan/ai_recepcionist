@@ -330,6 +330,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before the pilot
 
+- **What `receptionist-v11` still gets wrong** (T343; the questions are T343-1 and T343-2) `ai`
+
+  She says "you can start until 18:00" from the opening hours, with no look at the calendar (2 of 6 runs of `lead-when-no-slot-suits`; 6(a)'s "never
+  read the opening hours as free times" was cut for room). After a leave she offers "from 11.12", a weekday the person is off (5 of 15; never booked).
+  About 1 in 450 runs she saves details by mistake and hands the chat over with a real Hebrew summary, which pauses WhatsApp. Check each on v2 (T344) first.
+
 - **T313, the live run on the current version** `owner` · *before the first real salon (T408), and before any salon's own calendar is connected*
 
   Phase 3 closed without it (owner, 2026-12-30). (1) About 15 minutes with the owner's phone, on a salon already published with booking on and the
