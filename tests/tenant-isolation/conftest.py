@@ -634,6 +634,51 @@ def own_channel_credential(user: uuid.UUID) -> list[SqlAndParams]:
     ]
 
 
+# T347 (ADR-046): our own diary.
+DIARY_SETTINGS_INSERT = (
+    "insert into public.diary_settings (business_id, mode) values (:business, 'google')"
+)
+DIARY_STAFF_INSERT = (
+    "insert into public.diary_staff (business_id, name) values (:business, 'Noa')"
+)
+DIARY_OWN_STAFF_INSERT = (
+    "insert into public.diary_staff (id, business_id, name) "
+    "values (:business, :business, 'Noa')"
+)
+SEED_DIARY_STAFF = (
+    "insert into public.diary_staff (id, business_id, name) "
+    "values ('{business}', '{business}', 'Noa'); "
+)
+DIARY_STAFF_SERVICE_INSERT = (
+    "insert into public.diary_staff_services (business_id, staff_id, service_id) "
+    "values (:business, :business, gen_random_uuid())"
+)
+DIARY_STAFF_HOURS_INSERT = (
+    "insert into public.diary_staff_hours (business_id, staff_id, weekday, starts_at, "
+    "ends_at) values (:business, :business, 2, '09:00', '17:00')"
+)
+DIARY_TIME_OFF_INSERT = (
+    "insert into public.diary_time_off (business_id, starts_at, ends_at) "
+    "values (:business, '2027-01-10 08:00+00', '2027-01-11 08:00+00')"
+)
+DIARY_APPOINTMENT_INSERT = (
+    "insert into public.diary_appointments (business_id, staff_id, service_id, "
+    "service_name, starts_at, ends_at, customer_name, phone, request_key) values "
+    "(:business, :business, :business, 'S', '2027-01-12 08:00+00', "
+    "'2027-01-12 09:00+00', 'Noa', '+972509999999', gen_random_uuid())"
+)
+
+
+def own_diary(sql: str) -> Callable[[uuid.UUID], list[SqlAndParams]]:
+    """`own_insert` for a row that hangs off a person: the business, the membership, a
+    person whose id is the business's, then `sql`."""
+
+    def own(user: uuid.UUID) -> list[SqlAndParams]:
+        return [*own_member(user), (DIARY_OWN_STAFF_INSERT, {}), (sql, {})]
+
+    return own
+
+
 # T452: the billing tables.
 ACCOUNT_INSERT = (
     "insert into public.billing_accounts (business_id, legal_name) "
@@ -1629,6 +1674,100 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "message_key, body, created_by) values ('{business}', 1, 1, "
             "'owner_message', gen_random_uuid(), 'seed', '{owner}')"
         ),
+    ),
+    # T347 (ADR-046): our own diary. In the seeds a person's id is the business's, so no
+    # lookup is needed. Absent from `real` until the merge window.
+    IsolationEntry(
+        "public.diary_settings",
+        "business_id",
+        forging(DIARY_SETTINGS_INSERT),
+        owning(DIARY_SETTINGS_INSERT),
+        seed_row=seeded(
+            "insert into public.diary_settings (business_id) values ('{business}')"
+        ),
+        touch="updated_at",
+        grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
+        key_updatable=False,
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.diary_staff",
+        "business_id",
+        forging(DIARY_STAFF_INSERT),
+        owning(DIARY_STAFF_INSERT),
+        seed_row=seeded(SEED_DIARY_STAFF),
+        id_insert=with_id(
+            "insert into public.diary_staff (business_id, id, name) "
+            "values (:business, :id, 'N{n}')"
+        ),
+        touch="updated_at",
+        grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
+        key_updatable=False,
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.diary_staff_services",
+        "business_id",
+        forging(DIARY_STAFF_SERVICE_INSERT),
+        own_diary(DIARY_STAFF_SERVICE_INSERT),
+        seed_row=seeded(
+            SEED_DIARY_STAFF
+            + "insert into public.diary_staff_services (business_id, staff_id, "
+            "service_id) values ('{business}', '{business}', '{business}')"
+        ),
+        grants=frozenset({"SELECT", "INSERT", "DELETE"}),
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.diary_staff_hours",
+        "business_id",
+        forging(DIARY_STAFF_HOURS_INSERT),
+        own_diary(DIARY_STAFF_HOURS_INSERT),
+        seed_row=seeded(
+            SEED_DIARY_STAFF
+            + "insert into public.diary_staff_hours (business_id, staff_id, weekday, "
+            "starts_at, ends_at) values ('{business}', '{business}', 1, '09:00', "
+            "'17:00')"
+        ),
+        grants=frozenset({"SELECT", "INSERT", "DELETE"}),
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.diary_time_off",
+        "business_id",
+        forging(DIARY_TIME_OFF_INSERT),
+        owning(DIARY_TIME_OFF_INSERT),
+        seed_row=seeded(
+            "insert into public.diary_time_off (business_id, starts_at, ends_at) "
+            "values ('{business}', '2027-01-10 08:00+00', '2027-01-11 08:00+00')"
+        ),
+        id_insert=with_id(
+            "insert into public.diary_time_off (business_id, id, starts_at, ends_at) "
+            "values (:business, :id, '2027-02-1{n} 08:00+00', '2027-02-1{n} 09:00+00')"
+        ),
+        grants=frozenset({"SELECT", "INSERT", "DELETE"}),
+        absent_on=frozenset({"real"}),
+    ),
+    IsolationEntry(
+        "public.diary_appointments",
+        "business_id",
+        forging(DIARY_APPOINTMENT_INSERT),
+        own_diary(DIARY_APPOINTMENT_INSERT),
+        seed_row=seeded(
+            SEED_DIARY_STAFF
+            + DIARY_APPOINTMENT_INSERT.replace(":business", "'{business}'")
+        ),
+        id_insert=with_id(
+            "insert into public.diary_appointments (business_id, id, staff_id, "
+            "service_id, service_name, starts_at, ends_at, customer_name, phone, "
+            "request_key) values (:business, :id, :business, :business, 'S', "
+            "'2027-02-1{n} 08:00+00', '2027-02-1{n} 09:00+00', 'Noa', "
+            "'+972509999999', gen_random_uuid())"
+        ),
+        touch="updated_at",
+        grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
+        key_updatable=False,
+        absent_on=frozenset({"real"}),
     ),
 )
 

@@ -133,6 +133,13 @@ export const REFUSAL_OF: Record<ApiErrorCode | RelayErrorCode, RefusalKind> = {
   simulation_cap_reached: "unavailable",
   // T455: the billing preview's own code; a send in the playground never meets it.
   billing_not_rateable: "unavailable",
+  // T347: the booking diary's own codes get their words on its screens (T348, T349); a send in the
+  // playground never meets them.
+  diary_off: "unavailable",
+  diary_mode_refused: "unavailable",
+  time_taken: "unavailable",
+  time_not_free: "unavailable",
+  appointment_state: "unavailable",
   ...CHAT_REFUSAL_OF,
   forbidden_origin: "unavailable",
   unsupported_media_type: "unavailable",

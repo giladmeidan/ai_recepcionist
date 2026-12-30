@@ -16,7 +16,11 @@ from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.core.rate_limit import SlidingWindow
 from aibos_api.core.settings import ENV_FILE, Settings
 from aibos_api.modules.identity.businesses import require_room_for_one_more
-from aibos_api.modules.identity.limits import brain_write_limit, publish_limit
+from aibos_api.modules.identity.limits import (
+    brain_write_limit,
+    diary_write_limit,
+    publish_limit,
+)
 from aibos_api.modules.identity.service import UserContext, get_current_user
 from fastapi import FastAPI, Request
 from fastapi.dependencies.models import Dependant
@@ -501,6 +505,7 @@ def test_rate_route_table_limits_every_write_of_the_brain_and_no_read(
     POSTs. Nothing else, and no GET."""
     brain_writes: set[tuple[str, str]] = set()
     publishes: set[tuple[str, str]] = set()
+    diary_writes: set[tuple[str, str]] = set()
     for route in iter_route_contexts(app.routes):
         assert route.path is not None
         calls = _calls_of(route)
@@ -508,14 +513,24 @@ def test_rate_route_table_limits_every_write_of_the_brain_and_no_read(
             if brain_write_limit in calls:
                 assert method != "GET", route.path
                 brain_writes.add((method, route.path))
+            if diary_write_limit in calls:
+                diary_writes.add((method, route.path))
             if publish_limit in calls:
                 assert method != "GET", route.path
                 publishes.add((method, route.path))
+    prefix = "/v1/businesses/{business_id}"
+    # T347: every write of the diary, and nothing but the diary.
+    assert diary_writes == {
+        (method, route.path)
+        for route in iter_route_contexts(app.routes)
+        for method in route.methods or ()
+        if (route.path or "").startswith(f"{prefix}/diary/") and method != "GET"
+    }
+    assert len(diary_writes) == 10
     assert publishes == {
         ("POST", "/v1/businesses/{business_id}/snapshots"),
         ("POST", "/v1/businesses/{business_id}/snapshots/rollback"),
     }
-    prefix = "/v1/businesses/{business_id}"
     assert {p for _, p in brain_writes if p.startswith(f"{prefix}/brain/")} >= {
         f"{prefix}/brain/policies",
         f"{prefix}/brain/location",
