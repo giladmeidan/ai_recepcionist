@@ -6,7 +6,14 @@ import { readBrain, readLiveVersion } from "../api/brain";
 import { getBusiness } from "../api/businesses";
 import { readPreferenceDefaults } from "../api/preferences";
 import { readPublishView } from "../api/snapshots";
-import { readAppointments, readDiaryMode, readDiaryStaff, readTimeOff } from "../api/diary";
+import {
+  readAppointments,
+  readBookingTemplates,
+  readDiaryMode,
+  readDiarySettings,
+  readDiaryStaff,
+  readTimeOff,
+} from "../api/diary";
 import {
   readBilling,
   readBillingAccount,
@@ -93,6 +100,15 @@ export const loadBillingCard = cache((locale: AppLocale, id: string) =>
 );
 export const loadLiveVersion = cache((locale: AppLocale, id: string) =>
   load(locale, id, readLiveVersion),
+);
+
+// The booking settings and the templates they start from (T350). The list names no business; it is read with the same
+// session check as every page read.
+export const loadDiarySettings = cache((locale: AppLocale, id: string) =>
+  load(locale, id, readDiarySettings),
+);
+export const loadBookingTemplates = cache((locale: AppLocale, id: string) =>
+  load(locale, id, (accessToken) => readBookingTemplates(accessToken)),
 );
 
 // Our own diary (T348, T349): everyone, and the time off and the appointments between two instants (ISO, so React
