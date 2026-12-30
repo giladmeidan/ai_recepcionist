@@ -689,11 +689,12 @@ async def test_a_refused_reply_falls_back_and_keeps_the_answer(
 
 
 async def test_a_reply_cut_off_after_its_first_sentence_keeps_the_answer(
-    rig: V2Rig, monkeypatch: pytest.MonkeyPatch
+    rig: V2Rig, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The provider drops while the reply is written, after its first sentence was
     heard (T340, review Q4). The turn replies with the cause and no text: the hint
     replaces what was heard, and the failed call counts its whole reservation."""
+    caplog.set_level(logging.DEBUG)
     # A retry is possible here (the autouse fixture turns it off): it is for a reply a
     # guard refused, and a provider error must not use it and say the sentence again.
     monkeypatch.setattr(agent, "RETRY_MIN_SECONDS", 0.0)
@@ -730,6 +731,8 @@ async def test_a_reply_cut_off_after_its_first_sentence_keeps_the_answer(
         "from public.llm_calls where purpose = 'interview_ask' "
         f"and business_id = '{rig.salon.id}'"
     ) == ["0:0:true"]
+    logged = "\n".join(r.getMessage() + str(r.__dict__) for r in caplog.records)
+    assert SECRET not in logged and PRICE not in logged
 
 
 # --- criterion 10: the bare answer ----------------------------------------------------

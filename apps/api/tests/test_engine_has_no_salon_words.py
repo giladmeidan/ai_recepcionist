@@ -85,7 +85,9 @@ def _vertical_word(text: str) -> str | None:
 def _docstrings(tree: ast.AST) -> set[int]:
     found: set[int] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef):
+        if isinstance(
+            node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+        ):
             first = node.body[0] if node.body else None
             if (
                 isinstance(first, ast.Expr)
@@ -114,7 +116,8 @@ def findings(source: str, only: tuple[str, ...] | None = None) -> list[str]:
     finding for each place. `only`: the names of the module-level constants and
     functions to read (the rest of the file is v1's); also found: a name of `only` that
     the file does not have, and a function of the file that a read one uses and that is
-    neither read nor `SHARED_WITH_V1`."""
+    neither read nor `SHARED_WITH_V1`. A constant of the file that a read function uses
+    is read too."""
     tree = ast.parse(source)
     scope: list[ast.AST] = [tree]
     out: list[str] = []
@@ -122,15 +125,22 @@ def findings(source: str, only: tuple[str, ...] | None = None) -> list[str]:
         named = _top_level(tree)
         scope = [node for name, node in named if name in only]
         out += [f'"{n}" is not in the file' for n in only if n not in dict(named)]
-        functions = {n for n, node in named if isinstance(node, ast.FunctionDef)}
+        constants = {
+            n for n, node in named if isinstance(node, ast.Assign | ast.AnnAssign)
+        }
         used = {
             node.id
             for root in scope
             for node in ast.walk(root)
             if isinstance(node, ast.Name)
         }
-        unread = (used & functions) - set(only) - set(SHARED_WITH_V1)
+        unread = (
+            (used & (set(dict(named)) - constants)) - set(only) - set(SHARED_WITH_V1)
+        )
         out += [f'"{n}" is used but not read' for n in sorted(unread)]
+        # A constant that a read function uses is read with it, listed or not.
+        extra = (used & constants) - set(only)
+        scope += [node for name, node in named if name in extra]
     skip = _docstrings(tree)
     ids = requirement_ids()
     for root in scope:
@@ -226,6 +236,18 @@ def test_a_listed_name_that_is_gone_or_a_call_of_an_unread_function_is_found() -
     assert findings(source, only=("build", "helper")) == []
     assert findings(source, only=("build", "helper", "gone")) == [
         '"gone" is not in the file'
+    ]
+
+
+def test_a_constant_and_an_async_helper_of_a_read_function_are_not_missed() -> None:
+    source = (
+        "HINT = 'for the salon'\nV1 = 'salon'\n"
+        "async def helper():\n    pass\n"
+        "def build():\n    return HINT, helper()\n"
+    )
+    assert findings(source, only=("build",)) == [
+        '"helper" is used but not read',
+        'vertical word "salon" (line 1)',
     ]
 
 
