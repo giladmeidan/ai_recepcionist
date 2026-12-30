@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. In flight, live: `make flow`. Waiting for the owner: `make inbox`. Open and done
-tasks: `make board`. Traps: `docs/process/gotchas.md`. Last updated: 2026-12-28 (T236 merged, dev process v3 phase B; the live demo is next).
+tasks: `make board`. Traps: `docs/process/gotchas.md`. Last updated: 2026-12-30 (Phase 3 closed; planning Phase 4 is next).
 
 ## Where we are
 
@@ -12,7 +12,7 @@ as typed tables published as immutable versions; "שיחת ניסיון", where 
 suggestions, sources and conflicts, documents and websites read by the worker, `make eval EVAL_ARGS="--set all"` within one cap.
 **"הגדרות מזכירה"** (`/businesses/<id>/receptionist`): settings (T211), a profile built by code (T226), describe her in words (T227).
 
-**Phase 3 (receptionist that books): every row is merged; it closes on the owner's live demo** (plan `docs/plan/phase-3-plan.md`).
+**Phase 3 (receptionist that books) is closed** (2026-12-30, by the owner, **without the live demo on the current version**; criteria and retro in `tasks/T313-judge-and-demo.md`).
 - **T313 (#177):** rehearsed from sign-up to a handoff (`docs/runbooks/demo-phase-3.md`); `receptionist-v9`, a guard on "booked" words, the greeting
   opens each WhatsApp chat. The WhatsApp booking mark (98%) is not met, accepted by the owner; figures in the task's Outcome.
 - Booking in the playground (T301, ADR-030), a simulated WhatsApp customer (T315, `make whatsapp-sim`, ADR-031/032),
@@ -42,15 +42,15 @@ foundations only: no real gateway, no real money, nothing is ever blocked (`BILL
 
 ## Next
 
-1. The owner's live demo (T313 criterion 14, guide `docs/runbooks/demo-phase-3.md`), then the verdict, the retro and the phase close
-   (criterion 15, `phase-demo`), then `plan-phase` 4. Before it, a short live re-check on `main` (v10 changes booking).
+1. `plan-phase` 4 (Pilot). Every row there is paid or needs an owner account: plan first, build nothing without the owner's yes.
+   Before the first real salon: the phone run and, apart from it, T331's cleanup against the real Google (`tasks/BEFORE_PILOT.md`, T313).
 2. Setup Agent v2: V5/V6 as the owner decides (design `docs/plan/setup-agent-v2-design.md` §16).
 3. Before the first real salon: T322 (WhatsApp cost), then T232 (a salon's own number, 360dialog: the owner's yes).
 4. Billing, only on the owner's word: `enforce` (its own row and yes), a real gateway (paid account: the owner's yes).
 
 ## Waiting on the owner
 
-`make inbox` is the list. First on it: the live demo. The WhatsApp token expires about 2027-02-09 (a no-expiry system-user token is planned, runbook).
+`make inbox` is the list. First on it: who pays 360dialog (T232-1). The WhatsApp token expires about 2027-02-09 (a no-expiry system-user token is planned, runbook).
 
 ## Known issues (not blocking)
 

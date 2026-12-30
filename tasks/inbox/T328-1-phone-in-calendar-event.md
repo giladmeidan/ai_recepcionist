@@ -10,7 +10,7 @@ answer:
 ---
 Book once and see the customer's phone in the Google Calendar event, then answer the two questions below.
 
-**Recommendation:** Look at it during the live demo (T313-1), whose booking makes such an event.
+**Recommendation:** Look at it in the 15-minute phone run before the first real salon (`tasks/BEFORE_PILOT.md`, T313).
 
 The row as the board had it:
 
