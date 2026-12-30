@@ -19,7 +19,7 @@ import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -73,7 +73,8 @@ from tests.integration.test_google_booking import (
     booking as book_in_google,
 )
 from tests.support.booking_sql import booking_sql
-from tests.support.booking_world import at
+from tests.support.booking_world import FAR_MONDAY_MORNING, at
+from tests.support.booking_world import FAR_TUESDAY as TUESDAY
 from tests.support.throwaway_db import JobPrincipal, login_connection
 
 __all__ = [
@@ -96,10 +97,8 @@ POLICY = ReconcilePolicy(
     touch_tolerance=timedelta(seconds=10),
     max_run=timedelta(seconds=60),
 )
-# Slots of this file's own, fixed and far ahead: the reconciler leaves a slot that has
-# ended alone, by the database's clock. A Tuesday in summer time and the Monday before.
-TUESDAY = date(2094, 6, 1)
-MONDAY_MORNING = datetime(2094, 5, 31, 6, 0, tzinfo=UTC)
+# Every slot here is far ahead: the reconciler leaves a slot that has ended alone, by
+# the database's clock.
 ELEVEN = at(TUESDAY, 11)
 TWELVE_THIRTY = at(TUESDAY, 12, 30)
 FOURTEEN = at(TUESDAY, 14)
@@ -108,7 +107,7 @@ FOURTEEN = at(TUESDAY, 14)
 async def booking(google: Google, **more: Any) -> ToolOutcome:
     """`test_google_booking.booking` on this file's slot and clock."""
     more.setdefault("start", at(TUESDAY, 10))
-    return await book_in_google(google, now=MONDAY_MORNING, **more)
+    return await book_in_google(google, now=FAR_MONDAY_MORNING, **more)
 
 
 class Died(BaseException):

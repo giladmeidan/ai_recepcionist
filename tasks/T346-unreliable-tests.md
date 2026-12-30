@@ -40,8 +40,11 @@ A red CI run means a real problem: one test stops failing at random, and the cal
 - The guard `test_these_tests_use_slots_in_2027_and_stop_being_valid_after_them` goes: what it warned of can no longer happen.
 
 ### Out of scope
-- Any product code, `booking_world.py`, `test_booking_tools.py`, `test_whatsapp_turn.py`, `BEFORE_PILOT.md` (open in T343, #201), `apps/web` (T345).
-- Three more tests that expire on 1 June 2027, found while checking, in T343's files (see Outcome).
+- Any product code; `apps/web` (T345).
+
+**Added when T343 (#201) merged and freed its files:** four tests in `test_booking_tools.py` and `test_whatsapp_turn.py` seed the demo calendar
+from `booked_events`, which leaves out a booking that has ended by the database's clock: three would fail from 1 June 2027, one would pass
+while checking nothing. They use the far slot too; it lives in `booking_world.py` (`FAR_TUESDAY`, `FAR_MONDAY_MORNING`).
 
 ### Acceptance criteria
 1. With the "ok" row's write delayed so that it lands second (a temporary edit, not committed), the old test fails and the new one passes;
@@ -50,7 +53,9 @@ A red CI run means a real problem: one test stops failing at random, and the cal
 3. With `booking_world`'s days moved to June 2026 (temporary, not committed), every test of `test_google_reconcile.py` passes.
 4. No `2027` is left in `test_google_reconcile.py`; the tests of a slot that HAS ended (January 2026) are unchanged.
 5. `test_extraction.py`, `test_google_reconcile.py`, `test_google_booking.py` pass; `make lint` and `make typecheck` pass.
-6. The diff holds test files and this file only.
+6. With the database clock's three uses against a slot's end set to 2028 (temporary, not committed), those two files and
+   `test_google_reconcile.py` pass.
+7. The diff holds test files, `BEFORE_PILOT.md` and this file only.
 
 ### Files likely touched
 - `tests/integration/test_extraction.py`, `test_google_reconcile.py`, `test_google_booking.py`
@@ -118,10 +123,7 @@ Verdict: ready
 ## Outcome — written by the orchestrator
 
 - Pull request: #202. No model spend. Nothing for the owner to try: tests only.
-- Left over, not fixed here because the files are open in T343 (#201). These also fail from 2027-06-01, because `booked_events`
-  leaves out a booking that has ended, by the database's clock (seen by setting that clock to 2028 in the query, not committed):
-  `test_booking_tools.py::test_after_a_restart_the_demo_calendar_is_seeded_from_the_booking_rows`,
-  `test_booking_tools.py::test_a_simulated_booking_is_on_its_own_calendar_and_never_the_playgrounds`,
-  `test_whatsapp_turn.py::test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reverse`.
-- Added to `BEFORE_PILOT.md`: nothing, T343 has it open. After #201, T331's item (5) there must name these three instead, or go with
-  their fix; the "Flaky" line in `HANDOFF.md` loses `test_extraction.py` (the coordinator's page).
+- The second part (built by the orchestrator after T343 merged): `test_booking_tools.py` 54, `test_whatsapp_turn.py` 31, reconcile and
+  `test_google_booking.py` 103 passed; the same numbers with the clock set to 2028 (criterion 6), where three tests failed before.
+- `BEFORE_PILOT.md`: T331's item (5) is closed.
+- The "Flaky" line of `HANDOFF.md` can lose `test_extraction.py` (the coordinator's page).
