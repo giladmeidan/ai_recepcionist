@@ -137,6 +137,18 @@ Needed: yes, a new way for the AI to act · Given on: 2026-12-30, in chat: "Rule
 - `make tenant-isolation`: first run 1 failed (`aibos_api` was a member of `aibos_job` at that moment, probably another
   worktree's run on the shared cluster); run again: 2016 passed.
 
+**Step 2, the two tools.** `tools/booking_proposal.py`; the proposal is an `action` event (`proposal`, no migration); `run_tool_call(..., simple=True)` runs them, never v1. `booking.py`'s read-back is one of two `Agreement`s, v1's by default.
+- Conditions (a) to (d): each removed alone, a unit test and a real-turn test fail ((a) 8 failures; (b), (c), (d) 2 each). Also 1 to 5 for: second proposal, earlier booking, newest proposal, v1 running the new tools.
+- Criterion 4: all 13 cases proven through real turns with no model (another business also in isolation). Waiting for step 3: the same under a scripted model calling `confirm_booking` in the v2 turn.
+- Criterion 5: second proposal refused, the first booked; slot taken gives no booking and other times in the tool result. Waiting: that she says so.
+- A second yes after the booking answers `already_done`: no new row, no `create_event`.
+- Narrower than the brief: (d) counts only the appointment's own numbers (not an earlier booking's on the card, not the name's); a channel number unlike the card's is refused. An accepted proposal writes no `tool_invocations` row.
+- Step 3 must: put the card in every reply of a turn that proposed (`card_not_shown` rests on it); run only shown tools; treat an exception around `confirm_booking` as `booking_unconfirmed`; decide on `check_availability`'s "(rule 11)".
+- Open: after `booking_unconfirmed`, v2 cannot finish by retrying if the event did land (ADR-045, "given up").
+- Size: application code added by steps 1+2 is 864 lines (627 without comments and docstrings), so v2 will pass 800; the card's refusals, their hints and two tool descriptions are most of it.
+- `make lint`, `typecheck` (422 files), `imports` (26 kept), `contract-check`, `llm-replay` (35, 1 skipped): pass. `make test`: 7340 passed, 1 skipped; web 4963.
+- `make integration INTEGRATION_GROUP=receptionist`: 772 passed, 3 skipped; the other 8 integration files that use these modules: 557 passed. `make tenant-isolation`: 2017 passed. No paid model call.
+
 ---
 
 ## Review — one round

@@ -12,8 +12,11 @@ The receptionist (v1) works from about 11,900 characters of rules, most added af
 
 1. **One boundary, two agents.** `begin_turn`, `finish_turn`, the pinned snapshot, stored events, tables, caps, `LLMPort` and logging are shared. v2 replaces only what the model sees and the loop inside a turn. Plain code, no framework (ADR-007), no migration.
 2. **`RECEPTIONIST_V2`**, off by default, read when a turn is claimed, refused unless `APP_ENV=local`. v1's requests, rows, prompt, guards and tests do not change. Effort, model calls and output tokens are bounded settings; effort is an optional field of `LLMRequest`.
-3. **A booking is two tools.** `propose_booking` takes the details, runs every check a booking runs, and stores the proposal in the chat's events. Code writes the card from the stored values, with its one question and "כן" / "לא". `confirm_booking` takes nothing and books that proposal through the existing create path, with a new live look at the calendar.
-4. **Code decides whether the proposal may be booked:** it is the newest, her last reply shows its card, this is the customer's first message since, a tap belongs to that reply, and the message holds no number that is not on the card. It fails closed.
+3. **A booking is two tools.** `propose_booking` takes the details, runs every check a booking runs, and stores the proposal in the chat's events. Code writes the card from the stored values, with its one question and "כן" / "לא". `confirm_booking` takes nothing and books that proposal through the existing create path, with a new live look at the calendar. An accepted proposal is that event alone, with no `tool_invocations` row; the booking it becomes is stored as `create_booking`'s.
+4. **Code decides whether the proposal may be booked:** it is the newest, her last reply shows its card, this is the customer's first message since, a tap belongs to that reply, and the message holds no number that is not on the card. It fails closed. In code:
+   - "Her last reply shows its card" is "her last reply is that of the turn that proposed": whatever writes a reply of such a turn must put the card in it.
+   - The numbers "on the card" are those of the appointment being approved (time, date, phone, digits in the service's name). Those of an earlier booking the card also names, and of the customer's name, do not count: narrower than the card, so that "כן, אבל ב-14:00" is never a yes to 10:00.
+   - The card names the customer's bookings from earlier chats in place of v1's rule that a reply named them; one that appears after the card asks for a new card, and so does a channel phone number that is not the card's.
 5. **Who reads the yes.** A tap on "כן", or exactly that word, books with no model call. For any other typed answer the model decides.
 6. **Code says what happened.** The model cannot return the outcome `booked`; the booked line is written by code after the calendar confirmed, and "not booked yet" is added when a card was left open. No word lists. What remains is measured in the evals.
 7. **The team member** the model names is checked against the pinned team and kept with the proposal only: not on the card, not booked.
@@ -23,6 +26,8 @@ The receptionist (v1) works from about 11,900 characters of rules, most added af
 
 Given up, in v2 only: code no longer reads a typed yes, and no longer checks her own words. If the model takes "כן, אבל ביום רביעי" or "עדיף בעשר וחצי" (no digits) for a yes, the appointment on the card is booked, against her wish.
 Still true: only values she was shown whole, in the message just before, can be booked; never two for one card; never a slot that is taken, closed or not permitted; "booked" is said only after the calendar confirmed, with the details, so a wrong one is visible at once. Injected text can at worst cause a yes to a card the customer has seen.
+
+Also given up: after a booking whose result is unknown (`booking_unconfirmed`), asking again does not finish it. v1's retry reads the event back by its id; in v2 a new proposal of that time reads the event, if it did land, as busy. The customer is never told it was booked, and the calendar reconciler (T331) still sees the event.
 
 ## Consequences
 
