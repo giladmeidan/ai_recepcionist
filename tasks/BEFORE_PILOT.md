@@ -333,6 +333,9 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   (2) T331's cleanup against the real Google, which (1) does **not** test: a recorded booking is only swept from our table (`swept` 1), with no call
   to Google. It needs an event of ours with no booking (`removed` 1) and one the owner edited (`changed` 1, it stays). No guide says how to make
   the first: write those steps in `connect-google-calendar.md` before asking the owner. Closes T331-1.
+  (3) First correct `demo-phase-3.md` (the re-check of 2026-12-28): its status (the phase is closed); step 5, "סימולציה" gives no warning when only her rules
+  changed, and from version 2 the box reads "קראתי את השינויים ואני מאשר/ת שהמזכירה תענה לפיהם"; step 6, she greets twice after a bare "שלום", and
+  the example second customer needs new numbers if used before; the last line, "The phase closes when you say so".
 
 - **T051 limits, what is left** `security` · *before a second API process, or public sign-up*
 
