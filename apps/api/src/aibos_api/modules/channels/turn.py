@@ -1160,7 +1160,7 @@ async def _claim(
             and await _reply_seen(
                 deps, session, business_id, conversation, rows, batch
             ),
-            unread=v2 and folded.non_text,
+            unread=v2 and (folded.non_text or folded.cut),
             greeting=await _greeting_due(session, business_id, conversation),
         )
         try:
@@ -1195,9 +1195,12 @@ async def _reply_seen(
     """Had the customer been sent the chat's last reply when they wrote all of `batch`
     (T344)? "Stored" is not "received": every part of it must have gone out, and every
     message must be later than the last part. A part still `sent` is compared on our
-    clock (when we recorded the send; when we received the message); one `delivered` or
-    `read` on the provider's (when it says so; when the customer sent the message),
-    because its status replaced our time. False for anything else: a failed or unknown
+    clock (when we recorded the send; when we received the message) AND by when the
+    provider says the message was written, which must be after our send: one written
+    before the card and delivered to us late is no answer to it. One `delivered` or
+    `read` is compared on the provider's clock (when it says so; when the customer sent
+    the message), because its status replaced our time. False for anything else: a
+    failed or unknown
     send, a part with no row (a split card half sent, a closed window, a crash before
     the send), or the apology sent in place of a reply with too many parts. A tap on
     the reply proves it without this (`receptionist.loop`)."""
@@ -1223,7 +1226,10 @@ async def _reply_seen(
         return False
     for part in parts:
         if part.delivery_status == "sent":
-            later = all(m.age_seconds < part.age for m in batch)
+            later = all(
+                m.age_seconds < part.age and m.at > part.delivery_status_at
+                for m in batch
+            )
         elif part.delivery_status in ("delivered", "read"):
             later = all(m.at > part.delivery_status_at for m in batch)
         else:

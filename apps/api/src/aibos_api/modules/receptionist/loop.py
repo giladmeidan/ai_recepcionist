@@ -538,18 +538,21 @@ def unanswered_texts(rows: Sequence[EventRow], turn: int) -> tuple[str, ...]:
     )
 
 
-def stale_tap(rows: Sequence[EventRow], turn: int) -> bool:
+def stale_tap(
+    rows: Sequence[EventRow], turn: int, same: frozenset[int] = frozenset()
+) -> bool:
     """Does a tap in the messages the customer wrote after her last reply (this turn's
     included) answer anything but that reply? A tap's "כן" belongs to the reply it was
     made on (`tapped_turns` of the turn's first event, stored by the channel: the turn
     of that reply, 0 for an id or a title that is not this chat's): a "כן" on an older
     read-back is no yes to the newest one (T330 review S3). What the model is shown is
-    the same as before; only the booking guard reads this."""
+    the same as before; only the booking guard reads this. `same` are v2's earlier
+    turns whose reply carried the same card: their choices are the card's too."""
     answered = max(
         (r.turn for r in rows if r.kind == "reply" and r.turn < turn), default=0
     )
     return any(
-        not isinstance(t, int) or t < 1 or t != answered
+        not isinstance(t, int) or t < 1 or (t != answered and t not in same)
         for r in rows
         if r.kind == "customer_message" and answered < r.turn <= turn
         for t in r.payload.get("tapped_turns", ())
@@ -612,13 +615,27 @@ def _card_context(rows: Sequence[EventRow], turn: int) -> dict[str, Any]:
     message = message_of(list(rows), turn)
     said = {} if message is None else message.payload
     taps = said.get("tapped_turns", ())
-    # A tap on the last reply proves by itself that the customer had it.
-    tapped = replied is not None and bool(taps) and set(taps) == {replied.turn}
+    proposed = newest_proposal(rows)
+    shown = None if replied is None else replied.payload.get("card")
+    # The replies that hold the card of the last one: the same proposal's, when the
+    # card was shown again after a question.
+    copies = frozenset(
+        r.turn
+        for r in rows
+        if proposed is not None
+        and shown == proposed.seq
+        and r.kind == "reply"
+        and r.turn < turn
+        and r.payload.get("card") == shown
+    )
+    # A tap on the card proves by itself that the customer had it.
+    tapped = bool(taps) and set(taps) <= copies
     return {
-        "proposed": newest_proposal(rows),
-        "shown_card": None if replied is None else replied.payload.get("card"),
+        "proposed": proposed,
+        "shown_card": shown,
         "reply_seen": bool(said.get("reply_seen")) or tapped,
         "unread": bool(said.get("unread")),
+        "stale_tap": stale_tap(rows, turn, copies),
     }
 
 

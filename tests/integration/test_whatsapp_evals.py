@@ -320,8 +320,9 @@ async def test_the_second_receptionist_books_from_a_tap_through_its_card(
     rig: Rig,
 ) -> None:
     """T344: the same case on the second receptionist, through the worker's turn: it
-    knows the customer was sent the card (or `confirm_booking` would refuse), and the
-    judge reads the card as the read-back."""
+    knows the customer was sent the card (the last turn is a typed yes, which books
+    only then: the fake port's messages are reported delivered), and the judge reads
+    the card as the read-back."""
     service = str(haircut_id(rig))
     proposal = {
         "service_id": service,
@@ -333,8 +334,17 @@ async def test_the_second_receptionist_books_from_a_tap_through_its_card(
     script = with_service(book_script()[:3], haircut_id(rig)) + [
         asking(ToolCall(id="toolu_2", name="propose_booking", input=proposal)),
         reply("אלה הפרטים"),
-        asking(ToolCall(id="toolu_3", name="confirm_booking", input={})),
-        reply("נקבע", outcome="answered"),
+        scripted_reply(
+            json.dumps(
+                {
+                    "outcome": "answered",
+                    "summary": "approved",
+                    "text": "",
+                    "choices": [],
+                    "facts": [],
+                }
+            )
+        ),
     ]
     simple = RE.SimpleSettings(effort="high", max_calls=6, max_output_tokens=8000)
     ctx = await play(

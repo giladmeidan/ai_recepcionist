@@ -6,8 +6,10 @@ THROWAWAY ONLY (`t315_*`, `test_channel_tables.py`): the worker's real turn and 
 the job scope, the fake messaging port, a scripted model, a fake calendar.
 """
 
+import json
 import uuid
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -16,7 +18,7 @@ from aibos_api.modules.channels.port import (
     MessagingCode,
 )
 from aibos_api.modules.channels.turn import TurnReport
-from aibos_api.modules.llm import ToolResultBlock
+from aibos_api.modules.llm import ToolCall, ToolResultBlock
 from aibos_api.modules.receptionist import SimpleSettings
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -28,7 +30,7 @@ from tests.integration.test_receptionist_simple_turn import (
     NOT_YET,
     SIMPLE,
     TEAM,
-    confirm,
+    approve,
     propose,
     said,
 )
@@ -39,6 +41,7 @@ from tests.integration.test_whatsapp_turn import (
     api_engine,
     engine,
 )
+from tests.support.booking_world import at
 from tests.support.throwaway_db import JobPrincipal
 
 __all__ = ["api_engine", "built", "engine", "throwaway"]
@@ -53,7 +56,15 @@ class SimpleChat(Chat):
         self, *, contact: uuid.UUID | None = None, **changes: Any
     ) -> TurnReport:
         changes.setdefault("simple", SIMPLE)
-        return await super().run(contact=contact, **changes)
+        report = await super().run(contact=contact, **changes)
+        # Our send time is the database's clock and `self.now` is the test's: keep
+        # what was sent before what is written next, whatever today's date is.
+        self.target.sql(
+            "update public.channel_messages set delivery_status_at = least("
+            f"delivery_status_at, '{self.now.isoformat()}'::timestamptz "
+            "- interval '5 minutes') where direction = 'outbound'"
+        )
+        return report
 
     async def card(self, words: str = "מצאתי.", **changes: Any) -> None:
         """The customer asks, she proposes 10:00 and the card is sent."""
@@ -81,14 +92,16 @@ class SimpleChat(Chat):
         self.inbound(button.title, kind="button_reply", reply_id=button.id, **given)
 
     def refused(self) -> list[str]:
-        """The error codes the model was told of by its tools, and by code's yes."""
+        """The error codes the model was told of: by its tools, and by code of an
+        approval it tried (code's yes, or the answer's)."""
         out: list[str] = []
         for request in self.model.requests:
             content = request.messages[-1].content
             if isinstance(content, str):
                 if "<confirm_result>" in content:
                     told = content.split("<confirm_result>")[1]
-                    out.append("yes:" + told.split('"error": "')[1].split('"')[0])
+                    told = told.split("</confirm_result>")[0]
+                    out.append(json.loads(told[told.index("{") :])["error"])
             else:
                 out += [
                     b.content.split('"error": "')[1].split('"')[0]
@@ -121,8 +134,8 @@ def chat(
 
 
 async def asks_to_confirm(chat: SimpleChat) -> None:
-    """The next turn, with a model that calls `confirm_booking` whatever it was told."""
-    chat.model.queue += [asking(confirm()), said("אציג שוב.")]
+    """The next turn, with a model that says approved whatever it was told."""
+    chat.model.queue += [approve(), said("אציג שוב.")]
     await chat.run()
 
 
@@ -194,8 +207,28 @@ async def test_a_tap_on_an_older_cards_yes_books_nothing(chat: SimpleChat) -> No
     chat.inbound(old.title, kind="button_reply", reply_id=old.id)
     await asks_to_confirm(chat)
 
-    assert chat.refused() == ["yes:card_stale_tap", "card_stale_tap"]
+    assert chat.refused() == ["card_stale_tap"]
     assert chat.bookings() == 0
+
+
+async def test_a_tap_on_the_upper_copy_of_the_same_card_books(
+    chat: SimpleChat,
+) -> None:
+    await chat.card()
+    upper = chat.button("כן")
+    chat.later()
+    chat.inbound("כמה זה עולה?")
+    chat.model.queue.append(said("180 ₪.", summary="show"))
+    await chat.run()
+    assert chat.button("כן").id != upper.id
+    chat.later()
+    before = chat.asked()
+
+    chat.inbound(upper.title, kind="button_reply", reply_id=upper.id)
+    await chat.run()
+
+    assert chat.asked() == before and chat.bookings() == 1
+    assert chat.bodies()[-1] == BOOKED
 
 
 # --- a yes to a card the customer did not have ----------------------------------------
@@ -204,7 +237,7 @@ async def test_a_tap_on_an_older_cards_yes_books_nothing(chat: SimpleChat) -> No
 async def assert_no_yes(chat: SimpleChat) -> None:
     chat.inbound("כן")
     await asks_to_confirm(chat)
-    assert chat.refused() == ["yes:card_not_shown", "card_not_shown"]
+    assert chat.refused() == ["card_not_shown"]
     assert chat.bookings() == 0
     assert "create_event" not in chat.calendar.calls  # type: ignore[union-attr]
 
@@ -270,10 +303,58 @@ async def test_an_apology_sent_in_place_of_a_long_card_is_not_the_card(
     assert "טלפון" not in chat.bodies()[-1]  # the card did not go
     chat.later()
     chat.inbound("כן")
-    chat.model.queue += [asking(confirm()), said("אציג שוב.")]
+    chat.model.queue += [approve(), said("אציג שוב.")]
     await chat.run(limits=one_part)
-    assert chat.refused() == ["yes:card_not_shown", "card_not_shown"]
+    assert chat.refused() == ["card_not_shown"]
     assert chat.bookings() == 0
+
+
+async def test_a_yes_written_before_the_card_and_received_late_is_no_yes(
+    chat: SimpleChat,
+) -> None:
+    """The listener was down, or Meta retried: we receive it after the card went out,
+    and the provider says it was written nine minutes before (the clock here is today's,
+    as our send time is)."""
+    chat.now = datetime.now(UTC)
+    day = (chat.now + timedelta(days=3)).date()
+    while day.weekday() != 1:  # a Tuesday, within the booking horizon
+        day += timedelta(days=1)
+    chat.inbound("תספורת ביום שלישי ב-10, שמי דנה כהן")
+    start = at(day, 10).isoformat()
+    found = propose(phone=None)
+    proposed = ToolCall(
+        id=found.id, name=found.name, input={**found.input, "start": start}
+    )
+    chat.model.queue += [asking(proposed), said("מצאתי.")]
+    await chat.run()
+    assert "לקבוע את התור?" in chat.bodies()[-1]
+    chat.later(120)
+    chat.inbound("כן", sent_ago=600)
+    await asks_to_confirm(chat)
+    assert chat.refused() == ["card_not_shown"] and chat.bookings() == 0
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        ("רגע, עדיף ב-14:00 ביום רביעי. " + "כי " * 700)[:1999],  # dropped whole
+        "כן " * 660 + "אבל ב-14:00" + " " * 5 + "בבקשה " * 10,  # its tail is cut
+    ],
+    ids=["an_older_line_is_dropped", "a_long_message_loses_its_tail"],
+)
+async def test_a_yes_after_words_that_were_cut_off_shows_the_card_again(
+    chat: SimpleChat, change: str
+) -> None:
+    await chat.card()
+    chat.later()
+    if change.startswith("כן "):
+        chat.inbound(change, sent_ago=40)
+    else:
+        chat.inbound(change, sent_ago=50, age=40)
+        chat.inbound("כן", sent_ago=40)
+    chat.model.queue += [approve(), asking(propose(phone=None)), said("")]
+    await chat.run()
+    assert chat.refused() == ["message_unread"] and chat.bookings() == 0
 
 
 # --- a no, and what was not read ------------------------------------------------------
@@ -305,10 +386,9 @@ async def test_a_yes_beside_a_message_that_was_not_read_shows_the_card_again(
     chat.later()
     chat.inbound(None, kind=kind, handled="fixed_reply", sent_ago=50)
     chat.inbound("כן", sent_ago=40)
-    chat.model.queue += [asking(confirm()), asking(propose(phone=None)), said("")]
-    chat.model.queue.append(said(""))
+    chat.model.queue += [asking(propose(phone=None)), said("")]
     await chat.run()
-    assert chat.refused() == ["yes:message_unread", "message_unread"]
+    assert chat.refused() == ["message_unread"]
     assert chat.bookings() == 0
     assert chat.bodies()[-1].split("\n")[-1] == CARD[-1]
     # The new card was sent; a yes to it, with nothing else, books.

@@ -65,9 +65,9 @@ from aibos_api.modules.channels.port import (
 )
 from aibos_api.modules.channels.protect import limits_from_settings
 from aibos_api.modules.channels.render import choice_style, utf16_length
-from aibos_api.modules.channels.store import store_message
+from aibos_api.modules.channels.store import apply_status, store_message
 from aibos_api.modules.channels.turn import TurnDeps, run_whatsapp_turn
-from aibos_api.modules.channels.updates import InboundMessage
+from aibos_api.modules.channels.updates import InboundMessage, StatusUpdate
 from aibos_api.modules.integrations.calendar_port import (
     CalendarPort,
     event_id_from_key,
@@ -1093,6 +1093,20 @@ class Play:
             return False
         world = self.world
         async with world.scope(world.business_id) as session:
+            # T344: v2 books on a yes only when the customer had its card, and our send
+            # time is the database's clock, not the case's: as the provider would,
+            # report what she sent delivered, just before the customer writes again.
+            if self.simple is not None:
+                for sent in self.port.sent:
+                    await apply_status(
+                        session,
+                        world.business_id,
+                        StatusUpdate(
+                            sent.provider_message_id,
+                            "delivered",
+                            stored[0].at - timedelta(seconds=1),
+                        ),
+                    )
             for message in stored:
                 made = await store_message(
                     session, world.business_id, world.connection_id, message
