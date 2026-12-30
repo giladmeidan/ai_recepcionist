@@ -4,7 +4,8 @@
 import { describe, expect, it, vi } from "vitest";
 import file from "../../../../packages/domain-schemas/booking-templates.v1.json";
 import { catalogues, esc, html, ID } from "../test-support/businesses";
-import { rulesOf, type Rules, type Template } from "../business/diary-settings";
+import { draftOfRules, rulesOf, type Rules, type Template } from "../business/diary-settings";
+import { BookingPreview } from "./diary-settings-preview";
 import { TemplateReview } from "./diary-settings-review";
 import { AppliedNote, DiarySettingsScreen } from "./diary-settings-screen";
 
@@ -80,6 +81,30 @@ describe.each(["he", "en"] as const)("the booking settings in %s", (locale) => {
     expect(out).toMatch(/<fieldset disabled=""/);
     expect(out).not.toContain("<button");
     expect(out).not.toContain("data-template=");
+  });
+
+  it("offers in the example no day earlier than the notice allows", () => {
+    const offer = (hours: number) =>
+      html(
+        locale,
+        <BookingPreview
+          draft={draftOfRules({ ...DEFAULTS, min_notice_minutes: hours * 60 })}
+          service={null}
+        />,
+      );
+    const inTwoDays = locale === "he" ? "בעוד יומיים" : "in 2 days";
+    for (const [hours, when] of [
+      [0, m.preview.today],
+      [2, m.preview.tomorrow],
+      [23, m.preview.tomorrow],
+      [24, m.preview.tomorrow],
+      [47, inTwoDays],
+      [48, inTwoDays],
+    ] as const) {
+      expect(offer(hours), `${hours} hours`).toContain(
+        esc(m.preview.offer.replace("{when}", when)),
+      );
+    }
   });
 
   const review = (settings: Rules) =>

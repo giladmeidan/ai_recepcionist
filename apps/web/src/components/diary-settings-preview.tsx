@@ -19,7 +19,8 @@ export function BookingPreview({ draft, service }: { draft: RulesDraft; service:
   const notice = rules.min_notice_minutes as number | null;
   const horizon = rules.horizon_days as number | null;
   const cancel = rules.cancel_until_minutes as number | null;
-  const days = notice === null || notice < 0 ? 0 : Math.floor(notice / DAY);
+  // Up, to whole days: a day rounded down offers a time the notice forbids.
+  const days = notice === null || notice < 0 ? 0 : Math.ceil(notice / DAY);
   const when =
     days === 0
       ? t("today")
