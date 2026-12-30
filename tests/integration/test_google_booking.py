@@ -27,7 +27,7 @@ import os
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -974,13 +974,15 @@ async def test_a_machine_that_cannot_open_the_token_gets_no_calendar(
 # --- booking in Google (criteria 6, 8 and 9) ------------------------------------------
 
 
-async def booking(google: Google, **more: Any) -> ToolOutcome:
+async def booking(
+    google: Google, *, now: datetime = MONDAY_MORNING, **more: Any
+) -> ToolOutcome:
     calendar = await google.calendar()
     assert isinstance(calendar, GoogleCalendar)
     conversation = more.pop("conversation", None) or await google.world.conversation()
     return await google.world.book(
         conversation,
-        context=google.world.context(conversation, calendar=calendar),
+        context=google.world.context(conversation, calendar=calendar, now=now),
         **more,
     )
 

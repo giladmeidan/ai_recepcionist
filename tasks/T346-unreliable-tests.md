@@ -72,6 +72,27 @@ Not needed (no `schema`, `security`, `paid` or `owner` tag).
 
 ## Build log — written by `builder`
 
+Built as briefed. The extraction test compares each attempt's two rows in sorted order. The reconcile file has its own
+`TUESDAY`, `MONDAY_MORNING` (2094) and a thin `booking()`; `test_google_booking.booking()` takes `now`; the guard is gone.
+Deviations: none. Open questions: none.
+
+Proof, each with a temporary edit that was then undone with `git checkout`:
+- Criterion 1, "ok" row delayed 0.3 s in `llm/_db_sink.py`: old test `1 failed, 21 deselected` (`unavailable` came first);
+  new test `1 passed, 21 deselected`. Without the delay it passes too (below).
+- Criterion 2, attempt 2's "unavailable" row never written: `1 failed` (`['ok|1000|true']` != the pair). Same four rows and
+  total but both "ok" in attempt 1: `1 failed` (`['ok|1000|true', 'ok|1000|true']`), so a count alone would not catch it.
+- Criterion 3, `booking_world.py` days moved to 1, 2 and 6 June 2026: `test_google_reconcile.py` `52 passed` (53 less the guard).
+- Criterion 4: `grep -n 2027 tests/integration/test_google_reconcile.py` finds nothing. `booking_sql.py` still dates its
+  booking row in 2027; the reconciler matches that row by key only, so it does not expire.
+
+Final runs, the three files side by side:
+- `uv run pytest tests/integration/test_extraction.py`: `22 passed`
+- `uv run pytest tests/integration/test_google_reconcile.py`: `52 passed`
+- `uv run pytest tests/integration/test_google_booking.py`: `51 passed`
+- `make lint`: exit 0, `All checks passed!`; `make typecheck`: `Success: no issues found in 419 source files`, tsc done
+- `uv run mypy tests/integration`: `Success: no issues found in 114 source files`; `make imports`: `26 kept, 0 broken`
+- Not run: `make integration`, `make verify` (CI runs them on the pull request). `make test`: no code it covers changed.
+
 ---
 
 ## Review — one round

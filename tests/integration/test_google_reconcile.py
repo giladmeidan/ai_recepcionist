@@ -19,7 +19,7 @@ import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -36,6 +36,7 @@ from aibos_api.modules.integrations.calendar_port import (
 from aibos_api.modules.integrations.calendars import CalendarDirectory
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.integrations.fake_google import FakeEvent
+from aibos_api.modules.tools import ToolOutcome
 from aibos_api.modules.tools.booking import CALENDAR_CALL_SECONDS
 from aibos_api.modules.tools.claims import (
     DueClaim,
@@ -61,7 +62,6 @@ from tests.integration.test_businesses import (
 )
 from tests.integration.test_google_booking import (
     Google,
-    booking,
     engine,
     google,
     google_built,
@@ -69,8 +69,11 @@ from tests.integration.test_google_booking import (
     throwaway,
     throwaway_db,
 )
+from tests.integration.test_google_booking import (
+    booking as book_in_google,
+)
 from tests.support.booking_sql import booking_sql
-from tests.support.booking_world import TUESDAY, at
+from tests.support.booking_world import at
 from tests.support.throwaway_db import JobPrincipal, login_connection
 
 __all__ = [
@@ -93,9 +96,19 @@ POLICY = ReconcilePolicy(
     touch_tolerance=timedelta(seconds=10),
     max_run=timedelta(seconds=60),
 )
+# Slots of this file's own, fixed and far ahead: the reconciler leaves a slot that has
+# ended alone, by the database's clock. A Tuesday in summer time and the Monday before.
+TUESDAY = date(2094, 6, 1)
+MONDAY_MORNING = datetime(2094, 5, 31, 6, 0, tzinfo=UTC)
 ELEVEN = at(TUESDAY, 11)
 TWELVE_THIRTY = at(TUESDAY, 12, 30)
 FOURTEEN = at(TUESDAY, 14)
+
+
+async def booking(google: Google, **more: Any) -> ToolOutcome:
+    """`test_google_booking.booking` on this file's slot and clock."""
+    more.setdefault("start", at(TUESDAY, 10))
+    return await book_in_google(google, now=MONDAY_MORNING, **more)
 
 
 class Died(BaseException):
@@ -189,7 +202,7 @@ class Rig:
         )
 
     def put_claim(
-        self, key: str, *, minutes: int = 30, day: str = "2027-07-01", hour: int = 8
+        self, key: str, *, minutes: int = 30, day: str = "2094-07-01", hour: int = 8
     ) -> None:
         """A claim as postgres writes it (no policy): `minutes` old, an empty lease."""
         self.google.target.sql(
@@ -338,16 +351,6 @@ async def test_the_owners_own_event_at_the_same_time_is_never_touched(
     assert rig.claim_keys() == [] and rig.audits() == []  # no event: no audit
 
 
-async def test_these_tests_use_slots_in_2027_and_stop_being_valid_after_them() -> None:
-    """The slots are fixed days of June 2027 (`booking_world`), and the reconciler
-    leaves a slot that has ended alone (the database's clock): from 2027-06-01 every
-    orphan here is in the past. Fail loudly and once, before ten confusing failures."""
-    assert datetime.now(UTC) < datetime(2027, 6, 1, tzinfo=UTC), (
-        "move TUESDAY and the claims' slots in tests/support/booking_world.py and "
-        "this file forward (T331)"
-    )
-
-
 async def test_an_event_the_owner_moved_is_hers_the_claims_go_and_it_stays(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -472,7 +475,7 @@ async def test_two_old_claims_of_one_key_are_one_candidate_and_one_removal(
     """The real `distinct on` of the store: a retry's second claim of the same key."""
     key, _ = await rig.died_after_create(monkeypatch)
     rig.age(key, 30)
-    rig.put_claim(key, minutes=35, day="2027-06-01", hour=8)  # same key, older
+    rig.put_claim(key, minutes=35, day="2094-06-01", hour=8)  # same key, older
     assert rig.claim_keys() == [key, key]
     done = await rig.run()
     assert (done.removed, done.skipped_young) == (1, 0)
@@ -923,8 +926,8 @@ async def test_a_store_of_one_business_never_touches_another(
     throwaway.sql(
         "insert into public.booking_claims (business_id, booking_key, starts_at, "
         "ends_at, created_at, lease_ends_at) values "
-        f"('{other}', 'reconcile:create_booking:b', '2027-07-01 08:00+00', "
-        "'2027-07-01 08:30+00', now() - interval '40 days', now() - interval '40 days')"
+        f"('{other}', 'reconcile:create_booking:b', '2094-07-01 08:00+00', "
+        "'2094-07-01 08:30+00', now() - interval '40 days', now() - interval '40 days')"
     )
     rig.put_claim("reconcile:create_booking:a", minutes=40 * 24 * 60)
     assert await rig.store().sweep(grace=GRACE, keep_age=POLICY.keep_age, limit=10) == 1
@@ -957,8 +960,8 @@ async def test_the_lookup_returns_the_businesses_with_work_and_only_those(
         throwaway.sql(
             "insert into public.booking_claims (business_id, booking_key, starts_at, "
             "ends_at, created_at, lease_ends_at) values "
-            f"('{business}', '{key}', '2027-07-01 {hour:02d}:00+00', "
-            f"'2027-07-01 {hour:02d}:30+00', now() - interval '{minutes} minutes', "
+            f"('{business}', '{key}', '2094-07-01 {hour:02d}:00+00', "
+            f"'2094-07-01 {hour:02d}:30+00', now() - interval '{minutes} minutes', "
             f"now() - interval '{minutes} minutes')"
         )
 
@@ -1026,8 +1029,8 @@ async def test_the_lookup_orders_oldest_first_and_stops_at_max(
         throwaway.sql(
             "insert into public.booking_claims (business_id, booking_key, starts_at, "
             "ends_at, created_at, lease_ends_at) values "
-            f"('{business}', 'reconcile:create_booking:x', '2027-07-01 08:00+00', "
-            "'2027-07-01 08:30+00', "
+            f"('{business}', 'reconcile:create_booking:x', '2094-07-01 08:00+00', "
+            "'2094-07-01 08:30+00', "
             f"now() - interval '{minutes} minutes', "
             f"now() - interval '{minutes} minutes')"
         )
@@ -1195,8 +1198,8 @@ async def test_the_tick_queues_one_job_per_due_business_and_the_job_removes_the_
     throwaway.sql(
         "insert into public.booking_claims (business_id, booking_key, starts_at, "
         "ends_at, created_at, lease_ends_at) values "
-        f"('{b}', 'create_booking:ancient', '2027-07-01 08:00+00', "
-        "'2027-07-01 08:30+00', now() - interval '31 days', now() - interval '31 days')"
+        f"('{b}', 'create_booking:ancient', '2094-07-01 08:00+00', "
+        "'2094-07-01 08:30+00', now() - interval '31 days', now() - interval '31 days')"
     )
     calendar_reconcile.configure(throwaway.settings, rig.directory)
     queue = ProcrastinateJobQueue(throwaway.settings, [CALENDAR_RECONCILE])
