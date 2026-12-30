@@ -587,10 +587,6 @@ class Catalog(_Model):
         has no topics (v1's `TOPICS` is then the one to read)."""
         return self.requirement(rid).topic or rid
 
-    def group_of_kind(self, kind: EntryKind) -> str:
-        """The group an entry kind belongs to (`kind_group`)."""
-        return self.kind_group[kind]
-
     def panel_of(self, rid: str) -> PanelSpec | None:
         """The answer panel of a requirement; None when it has none or is unknown."""
         return next((r.panel for r in self.requirements if r.id == rid), None)
