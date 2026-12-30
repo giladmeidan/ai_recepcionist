@@ -55,6 +55,35 @@ None. The line in `HANDOFF.md` is taken out by the coordinator.
 
 ## Build log (written by `builder`)
 
+Built: each round of `--repeat-each` has its own users. The round goes into the name part of the address (`recovery`,
+then `recoveryzzb`, `recoveryzzc`), so no shape check widens; `emailOf` refuses a name holding `zz`. The teardown deletes
+the mail of every round, the count read from `config.projects[].repeatEach` (the mail count below shows it holds the CLI
+value). The WhatsApp number id of `integrations.spec.ts` moves on by the round (unique across businesses).
+Decision: business names are unchanged; each is seen only by its own user. `runTag()` stays the run's tag.
+
+- Red, unchanged code: `--repeat-each 2 journey.spec.ts`: 1 failed, 1 passed (stayed on `/sign-up`, Auth 500).
+- Red, pure tests first: `mailpit-guard.spec.ts`: 2 failed, 8 passed. Red with the addresses fixed and the number id not:
+  `--repeat-each 2 integrations.spec.ts mailpit-guard.spec.ts`: 2 failed (both WhatsApp tests, `not_connected`), 26 passed.
+- AC1, `--repeat-each 2 journey recovery sign-in-code integrations business-limit`: `18 passed (46.2s)`;
+  `e2e cleanup: run c9251414: removed 20 users and 30 businesses and 4 mail messages, 0 left`.
+- AC3: 4 mails = recovery + codeuser, times 2 rounds (codeghost gets none). A Mailpit search after the run for
+  `recovery`, `codeuser`, `codeghost`, each plain and `zzb`: 0 messages for all six.
+- AC4: the pure tests in `mailpit-guard.spec.ts`; the guard also refuses a digit round and an `@gmail.com` address.
+- AC5, one-off: with the teardown made to return early (not committed), `--repeat-each 2 business-limit.spec.ts` left
+  `limit` and `limitzzb` with 10 businesses each (run f9c76c36). Aged those two rows by 2 hours, ran the next
+  `make e2e` (guard spec): its `sweepStale` removed both; users 0, orphaned `Limit` businesses 0.
+- `make lint`, `make typecheck`, `make imports`: pass.
+- AC2, `make e2e` on the shared queue: `2 failed, 5 skipped, 1 did not run, 110 passed` (`simulation`, `websites`). A
+  `make start` from the main checkout (begun 16:16) had its worker on the same queue; the website row showed 16
+  suggestions where the script finds 2, so a real model likely read it (spend on that checkout's key, not measured).
+- AC2 again, `throwaway_run.py ""` (same suite, its own database and queue): `113 passed, 5 skipped`, 0 left.
+- Beyond the ACs, `throwaway_run.py "--repeat-each 2"`: `222 passed, 10 skipped, 4 failed`, 132 users removed, 0 left.
+
+Not done: four specs cannot be repeated yet; each failed in 1 of its 2 rounds (one run), because a scripted server
+fails a given text only once per process (`chat_api.py` `_failed`; `e2e_worker.py`, the parking question):
+`playground:194` (`getByText(failure.busy)` not found), `setup:71` (`toContainText(failure.busy)`),
+`receptionist-settings:733` (`toHaveText(model_failed)` got the new-suggestion line), `simulation:23` (`10/11`, got 11/11).
+
 ---
 
 ## Review (one round)
