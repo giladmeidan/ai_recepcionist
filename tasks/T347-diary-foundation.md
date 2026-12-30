@@ -76,6 +76,24 @@ Needed: yes (`schema`, `security`, scope). Given on 2026-12-30, 22:48 Israel tim
 
 ## Review: one round
 
+Panel: `reviewer`, `security-reviewer`, `qa-reviewer`, all on `2a0a5fe`. No leak between businesses, no double booking and no clock-change fault was found. The same finding from two reviewers is one row.
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | blocker | `test_isolation_matrix.py` | The 16 diary routes and their 12 id fields had no wrong-business case, so criterion 6 was unproven over HTTP | `-k "place_an_id or planted"`: 14 failed | fixed in `4e479b8` |
+| 2 | blocker | `test_schema_self_check.py:540` | A type error stopped both isolation legs before a test ran | `mypy tests/tenant-isolation` | fixed in `6e28579` |
+| 3 | blocker | `test_audit.py` | The pinned audit actions lacked the diary's | run the file | fixed in `6e28579` |
+| 4 | blocker | `web/src/chat/failure.ts` | No words for the five new error codes | web typecheck | fixed in `6e28579` |
+| 5 | blocker | `test_diary.py`, two requests at once | Flaky: two of its four times do not overlap | 20 runs: 4 failed | fixed in `4e479b8` |
+| 6 | major | `diary/staff.py` | A person whose Brain employee was deleted could not be saved as shown | PUT what GET returned: 422 | fixed in `4e479b8` |
+| 7 | major | `diary/free.py`, `staff.py` | One account could hold the process: 50 people and 2,000 short times off took 19.6 s. Now 1.2 s in a thread, at most 500 times off, and 120 writes a minute | one 14-day GET `/free-times` | fixed in `4e479b8` |
+| 8 | major | `appointments.py`, treatment and gap | No test refused the wrong person or a time in the gap, on an add or a move | `if False:` there: all green | fixed in `4e479b8` |
+| 9 | major | `appointments.py`, time off | No test that one person's time off leaves the others free | drop the filter: all green | fixed in `4e479b8` |
+| 10 | minor | `appointments.py`, `request_key` | A used key with other details answered with the old booking; now refused (`key_used`) | POST twice, another hour | fixed in `4e479b8` |
+| 11 | minor | `diary/staff.py`, time off | A double click stored it twice | POST twice | fixed in `4e479b8` |
+| 12 | minor | `test_diary.py` | Not tested: `APP_ENV` not given, five audit events, the `staff_id` filters, another time zone; `765` could match a random id | mutations in the QA report | fixed in `4e479b8` |
+| 13 | minor | migration header, `overview.md`, contract `routers` | A wrong test file name (`6e28579`), 14 modules, the diary's router unlisted | read | fixed in `4e479b8` |
+
 ---
 
 ## Verification
