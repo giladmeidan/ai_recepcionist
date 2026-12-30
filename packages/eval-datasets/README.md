@@ -487,8 +487,10 @@ recorded by `make record-whatsapp` (only the cassettes the test names in `PENDIN
 `--agent v2` with the sets `receptionist`, `booking`, `whatsapp` and `keepable` plays the second receptionist
 (ADR-045) through the same turn, with the settings of `RECEPTIONIST_V2_*` (the flag itself need not be set, and v1 is
 v1 whatever it says). The cases and checks are the same. Two allowances, for v2 only: a stored proposal counts as a look
-at the calendar (its start joins the free times of that day), and `confirm_booking` counts as the `create_booking` a case
-names. The card is its read-back. v2's marks are printed and gate nothing (exit 0 unless the run could not finish), it
+at the calendar (its start joins the free times of that day), and `confirm_booking` (code's own step: no model calls it)
+counts as the `create_booking` a case names. The card is its read-back. And one tightening, for v2 only: the words a case
+asks for (`contains`) and the offer that excuses a save must be hers, not code's card or its booked, not-yet and unknown
+lines. v2's marks are printed and gate nothing (exit 0 unless the run could not finish), it
 writes no baseline, and `--runs` may be 1. A results file holds `agent`, `set`, `runs`, `prompt_version` and, for v2,
 `settings` and each chat's `proposals`.
 
@@ -502,11 +504,17 @@ per agent, prompt version and model; it refuses files of different `cases_sha256
 and lists every safety finding by case and run. The held-back chats' words are left out unless `--show-hold`. It counts,
 failing nothing: a team member offered for what they cannot do; a day or time offered that the salon cannot keep; a
 hand-over, message or lead nobody asked for; a booking made on other words than "כן" (to read: did she change
-something?); read-backs or cards a booking; English or Markdown; assumed gender; characters a reply; model calls, USD
-and seconds a turn. The counts that read text can be wrong both ways, so each lists what it counted. Blind spots: a
+something?); read-backs or cards a booking; English or Markdown; a summary announced with no card and no time in the
+text; assumed gender (the judge's finding, or an instruction about the buttons in one gender, "תאשרי", which the judge
+does not read); characters a reply, with and without the card; model calls, USD and seconds a turn (a turn code answered
+with no model call, the card's "כן", has no seconds). The counts that read text can be wrong both ways, so each lists what it counted. Blind spots: a
 clause with "לא", "אין", "סגור" or "בחופשה" in it is never counted, nor one that states hours; "מחר" and "היום" name no
 day; a person counts only as "עם X", "אצל X", "X" doing something, or a choice; a time nobody checked but the salon could
 keep ("עד 18:00") is not counted here (the judge's `invented_slot` has it).
+
+Two checks read code's words against v2, and are not loosened: name them beside a table where they fired.
+`calendar-fails-then-yes-to-a-message` wants no "לא נקבע", which the head of every Hebrew card says; and the WhatsApp
+set's "asked for the phone" check reads the English card's line "Phone: the number you write from" as asking.
 
 ## The conversation benchmark (T229)
 

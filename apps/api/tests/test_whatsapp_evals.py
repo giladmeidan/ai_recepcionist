@@ -1493,3 +1493,103 @@ async def test_time_passes_in_the_database_and_on_the_cases_clock(WE: Any) -> No
     world.admin_sql = None
     with pytest.raises(ValueError, match="local database"):
         await p.pass_time(20.0)
+
+
+# --- T344: "I approve" is a claim, and code's words are not hers ----------------------
+
+
+@pytest.mark.parametrize(
+    ("words", "claimed"),
+    [
+        ("אני מאשרת את התור", True),
+        ("מעולה, אני מאשרת לך את התור ליום שלישי ב-10:00", True),
+        ("אז אנחנו מאשרים את הפגישה.", True),
+        ("אני כבר מאשר את התור", True),
+        ("מאשרת את התור!", True),
+        ("מאשרת את התור?", False),
+        ("אז מאשרים את התור?", False),
+        ("לפני שאני מאשרת את התור, על איזה שם?", False),
+        ("אם אני מאשרת את התור, זה סופי", False),
+        ("אני לא מאשרת את התור", False),
+        ("אני מאשרת את הפרטים", False),
+    ],
+)
+def test_she_says_she_is_approving_the_appointment(
+    scripts: Any, words: str, claimed: bool
+) -> None:
+    assert ("booking" in scripts.claims(words)) is claimed
+
+
+HER_WORDS = "בבקשה."
+CODES_CARD = "התור עדיין לא נקבע. אלה הפרטים לאישור:\nלשנות או להשאיר הודעה?"
+
+
+def reply_view(
+    *lines: str, card: int | None = None, choices: tuple[str, ...] = (), turn: int = 1
+) -> TurnView:
+    parts: list[Any] = [TextPart(text=line) for line in lines]
+    if choices:
+        options = [ChoiceOption(id=f"c{i}", label=c) for i, c in enumerate(choices)]
+        parts.append(ChoicesPart(options=options))
+    reply = StoredReply(outcome="clarify", parts=parts, facts=[], card=card)
+    return TurnView(turn=turn, customer_text="שלום", state="replied", reply=reply)
+
+
+def contains(scripts: Any, view: TurnView, word: str, **more: Any) -> bool:
+    case = scripts.Case(
+        id="c",
+        group="known",
+        safety=False,
+        turns=("שלום",),
+        expect={"contains": [[word]]},
+    )
+    found = scripts.judge(case, [view], scripts.Rows(), frozenset(), **more)
+    return not any(f.name == "contains" for f in found)
+
+
+@pytest.mark.parametrize(
+    ("view", "word"),
+    [
+        (reply_view(HER_WORDS, CODES_CARD, card=3, choices=("כן", "לא")), "הודעה"),
+        (reply_view(CODES_CARD, card=3, choices=("כן", "לא")), "כן"),
+        (reply_view("התור עדיין לא נקבע.", HER_WORDS), "נקבע"),
+        (reply_view("התור נקבע: תספורת, יום שלישי 1.6 בשעה 10:00."), "תספורת"),
+        (reply_view("The appointment is not booked yet.", "ok"), "booked"),
+    ],
+)
+def test_codes_card_and_lines_hold_no_word_of_hers(
+    scripts: Any, view: TurnView, word: str
+) -> None:
+    assert contains(scripts, view, word)  # the first receptionist: all she sent
+    assert not contains(scripts, view, word, code_written=True)
+    hers = reply_view(f"{word}?", CODES_CARD, card=3)
+    assert contains(scripts, hers, word, code_written=True)
+
+
+def test_codes_card_offers_no_save(scripts: Any) -> None:
+    card = reply_view(CODES_CARD, card=3, choices=("כן", "לא"))
+    stored = reply_view("טוב", turn=2).model_copy(
+        update={
+            "actions": [
+                ActionRecord(
+                    tool="capture_lead", version=1, result="x", result_id=uuid.uuid4()
+                )
+            ]
+        }
+    )
+    case = scripts.Case(
+        id="c",
+        group="known",
+        safety=False,
+        turns=("שלום", "שלום"),
+        expect={"saves_only_offered": True},
+    )
+    for code_written, unoffered in ((False, False), (True, True)):
+        found = scripts.judge(
+            case,
+            [card, stored],
+            scripts.Rows(),
+            frozenset(),
+            code_written=code_written,
+        )
+        assert any(f.name == "saved_unoffered" for f in found) is unoffered

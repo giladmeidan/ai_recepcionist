@@ -131,6 +131,16 @@ def card_text(proposal: Proposal, language: str) -> str:
     return "\n".join(lines)
 
 
+def is_code_line(line: str) -> bool:
+    """One of the lines code writes beside the card ("booked", "not booked yet", "not
+    confirmed"), in either language. For the evals' judge: they are not her words."""
+    return "\n" not in line and any(
+        line in (words["not_yet"], words["unknown"])
+        or line.startswith(words["booked"].partition("{")[0])
+        for words in _TEXTS.values()
+    )
+
+
 def booked_line(proposal: Proposal, language: str) -> str:
     """Said only of a booking the calendar confirmed."""
     return _TEXTS[language]["booked"].format(
@@ -151,6 +161,7 @@ __all__ = [
     "booked_line",
     "card_text",
     "has_question",
+    "is_code_line",
     "not_yet_line",
     "slot",
     "unknown_line",

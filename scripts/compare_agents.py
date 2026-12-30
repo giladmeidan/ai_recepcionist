@@ -17,7 +17,11 @@ reply lists what it counted under "To read", because a count can be wrong both w
   among the safety findings; a time that is only unchecked is not counted here.
 - save nobody asked for: a hand-over, message or lead the case does not expect.
 - booked on other words than "כן": to read, not judged: did she change something?
-- read-backs a booking: replies before the booking that state its time and name."""
+- read-backs a booking: replies before the booking that state its time and name.
+- summary announced, no card or read-back: "here is the summary", "approve below", with
+  no card under it and no time in it, so the customer has to write again.
+- assumed gender: the judge's finding, or an instruction about the buttons in one gender
+  ("תאשרי", "לחצי"), which the judge does not read."""
 
 import json
 import re
@@ -85,6 +89,20 @@ _SAVES = {
     "capture_lead": "lead",
 }
 _SAVE_ROWS = {"handoffs": "handoff", "messages": "message", "leads": "lead"}
+# A reply that says a summary is here, or to approve it below.
+_ANNOUNCES = re.compile(
+    r"(?<![א-ת])(?:הנה|להלן)\s+ה?סיכום"
+    r"|(?<![א-ת])ה?סיכום(?:\s+ה?תור)?\s+(?:מופיע|מוצג|מצורף|נמצא)"
+    r"|(?<![א-ת])ו?(?:ל)?אשר(?:\s+\S+){0,3}\s+(?:למטה|מטה)"
+    r"|(?<![א-ת])(?:מופיע|מוצג)ה?\s+(?:לך\s+)?(?:למטה|מטה)"
+    r"|(?<![א-ת])(?:ו|ש)?(?:תאשרי|אשרי|אשר)\s+אותו"
+    r"|(?i:\bconfirm\s+below\b|\bhere(?:'s|\s+is)\s+the\s+summary\b)"
+)
+# An instruction about the card's buttons that assumes a woman, or a man.
+_PRESS = re.compile(
+    r"(?<![א-ת])(?:ו|ש|כש|וש)?"
+    r"(?:תאשרי|אשרי|אשר(?=\s+(?:אותו|את\s|למטה))|לחצי|תלחצי|לחץ(?=\s+על)|שלחי)(?![א-ת])"
+)
 _ROWS_EXPECTED = {"handoffs": "handoff", "messages_taken": "message", "leads": "lead"}
 
 Chat = Mapping[str, Any]
@@ -292,6 +310,28 @@ def english_replies(chat: Chat) -> list[str]:
     return found
 
 
+def announced_summaries(chat: Chat) -> list[str]:
+    return [
+        said
+        for turn in chat["turns"]
+        if not (turn.get("reply") or {}).get("card")
+        and _ANNOUNCES.search(said := "\n".join(_texts(turn)))
+        and not _TIME.search(said)
+    ]
+
+
+def gendered_instructions(chat: Chat) -> list[str]:
+    return [
+        said for turn in chat["turns"] if _PRESS.search(said := "\n".join(_texts(turn)))
+    ]
+
+
+def _without_card(turn: Mapping[str, Any]) -> list[str]:
+    """The reply's texts without code's card, which is the last where there is one."""
+    said = _texts(turn)
+    return said[:-1] if (turn.get("reply") or {}).get("card") else said
+
+
 def markdown_replies(chat: Chat) -> list[str]:
     return [
         said
@@ -390,6 +430,8 @@ def compare(
         saves: dict[str, int] = {}
         backs: list[int] = []
         chars: list[int] = []
+        bare: list[int] = []
+        gendered = 0
         seconds: list[int] = []
         completing = [0, 0]
         calls, spent = 0, Decimal(0)
@@ -425,6 +467,8 @@ def compare(
                 "booked on other words than a yes": changed_yes(chat),
                 "English reply to Hebrew": english_replies(chat),
                 "Markdown in a reply": markdown_replies(chat),
+                "summary announced, no card or read-back": announced_summaries(chat),
+                "gendered instruction": gendered_instructions(chat),
             }
             for label, lines in found.items():
                 counts[label] = counts.get(label, 0) + len(lines)
@@ -440,11 +484,12 @@ def compare(
             back = read_backs(chat)
             if back is not None:
                 backs.append(back)
-            chars += [
-                sum(len(t) for t in _texts(turn))
-                for turn in chat["turns"]
-                if _texts(turn)
-            ]
+            said_in = [turn for turn in chat["turns"] if _texts(turn)]
+            chars += [sum(map(len, _texts(turn))) for turn in said_in]
+            bare += [sum(map(len, _without_card(turn))) for turn in said_in]
+            gendered += bool(found["gendered instruction"]) or any(
+                f["name"] == "assumed_gender" for f in chat["findings"]
+            )
             replied = {
                 i for i, t in enumerate(chat["turns"], 1) if t["state"] == "replied"
             }
@@ -490,22 +535,19 @@ def compare(
             "booked on other words than a yes",
             "English reply to Hebrew",
             "Markdown in a reply",
+            "summary announced, no card or read-back",
         ):
             row(label, str(counts.get(label, 0)))
-        row(
-            "assumed gender (chats)",
-            str(
-                sum(
-                    any(f["name"] == "assumed_gender" for f in a["findings"])
-                    for _, a in done
-                )
-            ),
-        )
+        row("assumed gender (chats)", str(gendered))
         row(
             "read-backs a booking",
             f"{sum(backs) / len(backs):.1f}" if backs else "-",
         )
-        row("characters a reply", f"{sum(chars) / len(chars):.0f}" if chars else "-")
+        for label, lengths in (
+            ("characters a reply", chars),
+            ("characters a reply without the card", bare),
+        ):
+            row(label, f"{sum(lengths) / len(lengths):.0f}" if lengths else "-")
         chats_n = len(done) or 1
         row("model calls a chat", f"{calls / chats_n:.1f}")
         row("USD a chat", f"{spent / chats_n:.4f}")
@@ -530,9 +572,11 @@ def compare(
         )
     say("")
     width = max(len(label) for label in table) + 2
-    say(" " * width + "".join(f"{key[0]:>16}" for key in keys))
+    # as wide as the longest value, so that two columns never run together
+    wide = max(16, *(len(v) + 2 for values in table.values() for v in values))
+    say(" " * width + "".join(f"{key[0]:>{wide}}" for key in keys))
     for label, values in table.items():
-        say(f"{label:<{width}}" + "".join(f"{v:>16}" for v in values))
+        say(f"{label:<{width}}" + "".join(f"{v:>{wide}}" for v in values))
     if to_read:
         say("\nTo read:")
         for line in to_read:

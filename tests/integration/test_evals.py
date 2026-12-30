@@ -3485,7 +3485,7 @@ def test_the_second_receptionist_is_judged_like_the_first(
     assert ported[0].remaining == 0 and len(ported[0].requests) == 2
     data = saved(tmp_path)
     assert (data["agent"], data["set"], data["runs"]) == ("v2", "booking", 1)
-    assert data["prompt_version"] == "receptionist-simple-v1"
+    assert data["prompt_version"] == "receptionist-simple-v2"
     assert data["settings"] == {
         "effort": "high",
         "max_calls": 6,

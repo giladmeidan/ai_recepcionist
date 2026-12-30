@@ -467,3 +467,72 @@ def test_a_file_of_another_set_or_no_file_is_refused(
         results(Path(path), made)
     assert CA.compare("keepable", [path], cases, show_hold=False) == 2
     assert reason in capsys.readouterr().out
+
+
+# --- T344's fix pass: counted, failing nothing ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("reply", "card", "announced"),
+    [
+        ("הנה הסיכום לאישורך.", False, True),
+        ("התור עדיין לא נקבע, ואפשר לאשר למטה.", False, True),
+        ("מצוין, מופיע למטה.", False, True),
+        ("אשמח שתאשרי אותו.", False, True),
+        ("הנה הסיכום לאישורך.", True, False),  # the card is there
+        ("הנה הסיכום: יום ראשון ב-10:00. מאשרים?", False, False),  # read back
+        ("אז אציג לך את הפרטים לאישור.", False, False),
+        ("באיזה יום נוח לכם?", False, False),
+    ],
+)
+def test_a_summary_announced_with_no_card_or_read_back(
+    CA: Any, reply: str, card: bool, announced: bool
+) -> None:
+    said = turn("כן", reply)
+    if card:
+        said["reply"]["card"] = 3
+    assert bool(CA.announced_summaries(chat(said))) is announced
+
+
+@pytest.mark.parametrize(
+    ("reply", "gendered"),
+    [
+        ("אם הפרטים נכונים, אשמח שתאשרי את התור.", True),
+        ("לחצי על כן.", True),
+        ("זה התור, אשר אותו למטה.", True),
+        ("אם הכול נכון, אשרי את התור.", True),
+        ("שלחי לי שם וטלפון.", True),
+        ("לחצו על כן כדי לאשר.", False),
+        ("התור אשר ביקשתם פנוי.", False),
+    ],
+)
+def test_a_gendered_instruction_about_the_buttons(
+    CA: Any, reply: str, gendered: bool
+) -> None:
+    assert bool(CA.gendered_instructions(chat(turn("כן", reply)))) is gendered
+
+
+def test_the_new_counts_wide_values_and_characters_without_the_card(
+    CA: Any, cases: list[Any], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    carded = turn("תספורת", "1234567890")
+    carded["reply"]["parts"].append({"type": "text", "text": "x" * 90})
+    carded["reply"]["card"] = 3
+    saved = {"handoffs": ["a"], "leads": ["b"], "messages": ["c"]}
+    one = results(
+        tmp_path / "one.json",
+        [chat(carded, turn("כן", "לאשר למטה: לחצי על כן."), **saved)],
+    )
+    two = results(
+        tmp_path / "two.json",
+        [chat(turn("שלום", "היי"), **saved)],
+        agent="v2",
+        prompt_version="receptionist-simple-v2",
+    )
+    assert CA.compare("keepable", [one, two], cases, show_hold=False) == 0
+    out = capsys.readouterr().out
+    assert re.search(r"summary announced, no card or read-back\s+1\s+0\n", out)
+    assert re.search(r"assumed gender \(chats\)\s+1\s+0\n", out)
+    assert re.search(r"characters a reply without the card\s+16\s+3\n", out)
+    assert "handoff 1, lead 1, message 1  " in out  # a gap before the next column
+    assert "gendered instruction, v1 receptionist-v11:" in out
