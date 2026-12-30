@@ -3242,6 +3242,12 @@
         "cancel": "Cancel or move alone until (hours before)",
         "cancelHint": "After that the request comes to you.",
         "save": "Save",
+        "leave": {
+          "title": "Leave without saving?",
+          "text": "What you changed and did not save will be lost.",
+          "confirm": "Continue without saving",
+          "cancel": "Stay on the form"
+        },
         "kept": "What you typed is kept.",
         "problems": {
           "notice": "A number of hours, 0 to 168.",

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Alert, Button, PageHeader } from "@aibos/ui";
+import { Alert, Button, ConfirmDialog, PageHeader } from "@aibos/ui";
 import type { BusinessView } from "../api/businesses";
 import { isDefault, type Rules, type Service, type Template } from "../business/diary-settings";
 import type { Applied } from "../business/diary-settings-actions";
@@ -112,6 +112,9 @@ export function DiarySettingsScreen({
   const [view, setView] = useState<"home" | "cards" | { template: Template }>("home");
   const [without, setWithout] = useState(false);
   const [applied, setApplied] = useState<Applied | null>(null);
+  // What the form holds and has not saved: leaving it for the cards asks first.
+  const [unsaved, setUnsaved] = useState(false);
+  const [asking, setAsking] = useState(false);
   // The focus goes to the title after each move between the views, not when the page is first drawn.
   const [moves, setMoves] = useState(0);
   const title = useRef<HTMLHeadingElement>(null);
@@ -142,7 +145,10 @@ export function DiarySettingsScreen({
         : t("form.byTemplate", { name: text(settings.template).name });
   const action =
     !manage || review ? undefined : cards ? (
+      // The keys keep these two apart: the dialog gives the focus back to the button that opened it, and this one
+      // must not be that button.
       <Button
+        key="back"
         type="button"
         variant="secondary"
         onClick={() => {
@@ -153,7 +159,12 @@ export function DiarySettingsScreen({
         {t(fresh ? "cards.without" : "cards.back")}
       </Button>
     ) : (
-      <Button type="button" variant="secondary" onClick={() => go("cards")}>
+      <Button
+        key="change"
+        type="button"
+        variant="secondary"
+        onClick={() => (unsaved ? setAsking(true) : go("cards"))}
+      >
         {t(settings.template === null ? "form.choose" : "form.change")}
       </Button>
     );
@@ -206,6 +217,22 @@ export function DiarySettingsScreen({
           manage={manage}
           settings={settings}
           service={services[0]?.name ?? null}
+          onUnsaved={setUnsaved}
+        />
+      )}
+      {manage && (
+        <ConfirmDialog
+          open={asking}
+          onCancel={() => setAsking(false)}
+          onConfirm={() => {
+            setAsking(false);
+            go("cards");
+          }}
+          title={t("form.leave.title")}
+          description={t("form.leave.text")}
+          confirmLabel={t("form.leave.confirm")}
+          cancelLabel={t("form.leave.cancel")}
+          focusCancel
         />
       )}
     </main>

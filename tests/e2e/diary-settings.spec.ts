@@ -114,6 +114,22 @@ test("הגדרת התורים: pick a template, review, apply, change a rule and
   await expect(page.getByText(s("form.health"), { exact: true })).toBeVisible();
   await look(page, "form");
 
+  // Typed and not saved: changing the template asks first, and staying keeps what was typed. (With nothing typed it
+  // goes at once, as below.)
+  await field(page, "gap").fill("20");
+  const ask = page.getByRole("dialog", { name: s("form.leave.title") });
+  const answer = (key: string) =>
+    ask.getByRole("button", { name: s(`form.leave.${key}`), exact: true }).press("Enter");
+  await button(page, s("form.change")).press("Enter");
+  await expect(ask).toBeVisible();
+  await answer("cancel");
+  await expect(field(page, "gap")).toHaveValue("20");
+  await button(page, s("form.change")).press("Enter");
+  await answer("confirm");
+  await expect(title(page, s("cards.title"))).toBeFocused();
+  await button(page, s("cards.back")).press("Enter");
+  await expect(field(page, "gap")).toHaveValue("0");
+
   // Out of the API's limits: said at the field, and what was typed stays.
   await field(page, "days").fill("500");
   await button(page, s("form.save")).click();

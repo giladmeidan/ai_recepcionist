@@ -8,6 +8,8 @@ import {
   draftOfRules,
   MAX_QUESTIONS,
   problemsOfRefusal,
+  rulesFromDraft,
+  sameRules,
   STEPS,
   type DraftField,
   type Rules,
@@ -28,12 +30,15 @@ export function RulesForm({
   manage,
   settings,
   service,
+  onUnsaved,
 }: {
   businessId: string;
   manage: boolean;
   settings: Rules;
   // A treatment's name for the example chat, if the business has one.
   service: string | null;
+  // Whether something is typed that is not saved, which leaving the form would lose.
+  onUnsaved: (unsaved: boolean) => void;
 }) {
   const t = useTranslations("Diary.setup.form");
   const values = useTranslations("Diary.setup.values");
@@ -67,6 +72,10 @@ export function RulesForm({
     setGeneral(Object.keys(found).length === 0);
     setRefusal((count) => count + 1);
   });
+
+  // As the API would get it, so an empty line that was added and left is nothing to lose.
+  const unsaved = !sameRules(rulesFromDraft(draft, settings.template), settings);
+  useEffect(() => onUnsaved(unsaved), [unsaved, onUnsaved]);
 
   useEffect(() => {
     if (refusal === 0) return;
