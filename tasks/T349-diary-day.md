@@ -6,12 +6,12 @@ track: fast
 tags: ui
 depends: T348
 touches: apps/web/, tests/e2e/diary.spec.ts, docs/design/README.md, tasks/BEFORE_PILOT.md
-status: review
+status: done
 lane: diary-screens
 branch: task/T349-diary-day
 pr: 208
-done:
-waits: 205 (T347) and 207 (T348) are merged first
+done: 2026-12-31
+waits:
 spend:
 ---
 # T349: The diary
@@ -115,3 +115,14 @@ Read and run: the whole diff against T348's branch, the diary API, both locale f
 left, strings in `he` and `en`, the empty, loading and error states, roles, the Google mode, logs and addresses: nothing further found.
 
 Verdict: changes needed (1 major, 5 minor).
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request: #208, 2026-12-31. Works now, when the business books in our diary: "יומן" (the day per person on a computer, a list on a phone), adding by hand at
+  a free time, moving, cancelling, a no-show and taking it back, blocking part of a day. No model call, nothing spent.
+- To try it on the Mac: as T348 (the migration of T347, `make start`, the switch on "חיבורים"), add people in "צוות", then "יומן".
+- Not done: messages to customers (T353; the screen says they were not told), a week view, booking outside the free times.
+- Added to `BEFORE_PILOT.md`: a move does not offer a time that overlaps the appointment's own (T353).
+- Hebrew to read: T349-1. Docs changed: `docs/design/README.md`.
