@@ -6,7 +6,7 @@ track: fast
 tags: tests
 depends: T233, T236
 touches: apps/api/tests/test_engine_has_no_salon_words.py, apps/api/tests/test_interview_v2_turn.py, apps/api/tests/test_brain_catalog.py, tests/integration/test_interview_v2.py, apps/api/src/aibos_api/modules/brain/catalog.py
-status: planned
+status: building
 lane: project
 branch: task/T340-setup-v2-test-gaps
 pr:
