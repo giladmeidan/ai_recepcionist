@@ -6,7 +6,7 @@ track: fast
 tags: ui
 depends: T347
 touches: apps/web/, tests/e2e/diary-staff.spec.ts, docs/design/README.md
-status: building
+status: review
 lane: diary-screens
 branch: task/T348-diary-staff-screen
 pr:
@@ -92,5 +92,26 @@ with mode `own`, the switch card on "חיבורים" with `APP_ENV=local`, `api/
 **Not verified.** The API's 409 `entry_limit_reached`, 429 and 403 are shown by unit tests only, not against the real API. The Hebrew is a draft (T348-1).
 Screenshots: `tasks/evidence/T348/staff-{list,edit,time-off-review,empty}-he-{390,1280}.png` (time fields show AM/PM: the test browser's locale).
 
-**For T347's author.** `employee_id` has no foreign key: a person linked to a Brain employee who is later deleted gets 422 `employee_id` on every save,
-also when only made inactive. This screen never links one.
+**Fix pass** (review findings 1 to 5, `cf7006d`; T347 merged at `3a33d37`). A review answers with whom and when it looked at, and that is what is
+said and saved. An ended time off (422 `ends_at`) goes back to the dates with words. Diary unit tests and a temporary browser probe of 1, 2, 4 passed.
+After it: `make lint`, `make typecheck` exit 0; `vitest run` in `apps/web` 177 files, 5149 passed; `diary-staff.spec.ts` 1 passed. `make imports` not rerun.
+The new words for an ended time off and a removed treatment are draft Hebrew too.
+
+## Review — one round
+
+### Code — `reviewer`
+
+Diff: `origin/task/T347-diary-foundation...HEAD`. #1, #2 and #3 were seen in the browser with a temporary probe spec (real API, since deleted); #4 and #5 are read from the code.
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | major | `components/diary-staff-time-off.tsx:286-303`, `:308-321`, `:365-370` | The person and the dates stay editable while the review loads, and the review step then draws and saves the current fields, not the ones that were reviewed. So it can say "no appointments" about days that have one, and save them unreviewed (criterion 2). Keep the reviewed `staff_id` and range and use those for the text and the save, or disable the fields while `reviewing`. | Appointment on day 12. First and last = day 10, "המשך", and before the answer change last to day 14. Seen: "9.1.2027 עד 13.1.2027, אין תורים בימים האלה"; after "שמירה": "תור אחד בימים האלה נשאר ביומן". | fixed in cf7006d |
+| 2 | major | `business/diary-actions.ts:49-68`, `components/diary-staff-screen.tsx:109-112` | A new person whose save was committed but whose answer was lost: the form says "check before trying again", but nothing reads the list again, so after "ביטול" the picker still lacks the person. Adding again makes a second one, and a person cannot be deleted, only made inactive. Read the page again when the form closes after `unavailable` (not while it is open: a load error would drop what was typed). | Let the save reach the API and drop its answer, "ביטול": the picker shows only Noa, the API has Noa and Tal. Add Tal again: the API has Noa, Tal, Tal. | fixed in cf7006d |
+| 3 | minor | `business/diary-actions.ts:81-85`, `components/diary-staff-form.tsx:124` | `is_active` is sent as it was when the page was drawn, so saving an edit undoes an inactivation made meanwhile in another tab or by another administrator (brief, item 2: kept as it was). `setStaffActiveAction` already reads the person again; do the same here. | Open "עריכה" for an active person, make the person inactive elsewhere, save: active again. | fixed in cf7006d |
+| 4 | minor | `business/diary-actions.ts:60-61`, `components/diary-staff-form.tsx:158-185` | A ticked treatment removed from the Brain meanwhile gives 422 `service_ids`. The list is not read again, so the removed treatment stays ticked, nothing says which one it is, and every retry fails until a reload drops what was typed. `refresh()` on this refusal is enough: the request takes only the boxes that are drawn. | Open the form, delete a ticked service in another tab, save, save again: the same refusal. | fixed in cf7006d |
+| 5 | minor | `components/diary-staff-time-off.tsx:176-192`, `:199-202` | The results of adding and of removing do not clear each other. | Add a time off, then remove it: "ימי ההיעדרות נשמרו" (with its appointments) stays above "ימי ההיעדרות הוסרו". Add another: both show again. | fixed in cf7006d |
+
+Checked with nothing to report: roles, sidebar by mode, the switch by `APP_ENV` (also under `make start`), the 409, 429, 403 and 503 words, whole local days over both clock changes and a skipped midnight,
+the 62-day windows, `he`/`en` strings, RTL and the screenshots at 390 and 1280 px, focus, phones and logs, scope and track. CI was not looked at.
+
+Verdict: changes needed
