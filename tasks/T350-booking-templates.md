@@ -63,3 +63,27 @@ the length suggestions, the changed-since-review case, a partly saved apply, rol
 
 ### Questions for the owner
 None that stop the work. The template values are the plan's (its question 6: start with them); the lengths are my own draft (T350-1), and the Hebrew is a draft (T350-2).
+
+## Build log
+
+**Built.** Four templates as data with a schema (`diary/templates.py`), `GET /v1/diary/templates` (templates and the default rules), and "הגדרת התורים" at
+`/businesses/<id>/diary/settings`: cards, a review before applying, one form for every rule with an example chat beside it, a sidebar entry with mode `own`.
+No schema change; no new dependency. What a template changes, keeps and suggests is one pure module, `apps/web/src/business/diary-settings.ts`.
+
+**Decisions.** "No template chosen" (cards shown) means `template` is null and every rule is the default, so rules saved without a template are not hidden
+behind the cards. Re-applying the current template leaves its suggested lengths unticked, so confirming changes nothing. A suggestion needs whole words (a
+leading ה, ו or ל is allowed, "+" reads as "ו"); the longest phrase wins, a tie goes to the longer appointment. I added spelling variants to the listed
+words (נשים, צביעת שורש, שעוה, ...). Operator and viewer get the form switched off, not the cards. Apply re-reads settings and Brain, then writes rules, then lengths.
+**Outside "Files likely touched".** `app.py` (include the new router), `.prettierignore` (the generated schema, as for the other two), `business/load.ts`,
+`business/sections.ts`, `diary-staff-status.tsx` (its status line takes any state), the domain-schemas README, `docs/architecture/overview.md` (diary row).
+**Limits.** `PUT /diary/settings` has no version: a change made between the apply's re-read and its write is overwritten, and the form's own "שמירה"
+replaces all rules without a check. The template values and lengths are drafts no salon was asked about; the Hebrew is a draft (T350-2).
+
+**Found in the browser.** `t.rich` drops a function given for a `{value}` placeholder: three texts were blank (now tags, with assertions).
+
+**Commands (final code).** `make lint`, `make typecheck`, `make imports`: exit 0, 27 contracts kept. `make contract-check`: in sync.
+`pytest` diary free, templates, user routes: 56 passed. `tests/integration/test_diary.py`: 39 passed. Tenant isolation, route-walk tests only: 15 passed.
+`pnpm vitest run` (apps/web): 185 files, 5311 passed. `make e2e E2E_ARGS='--trace off diary-settings.spec.ts diary.spec.ts'`: 2 passed (the last commit
+before this log). Screenshots `tasks/evidence/T350/settings-*.png`.
+**Not verified.** `make verify` and the other stages (CI); the screen in English or as a viewer in a browser (render tests only); a screen reader.
+
