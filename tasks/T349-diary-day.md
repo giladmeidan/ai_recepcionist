@@ -9,9 +9,9 @@ touches: apps/web/, tests/e2e/diary.spec.ts, docs/design/README.md, tasks/BEFORE
 status: review
 lane: diary-screens
 branch: task/T349-diary-day
-pr:
+pr: 208
 done:
-waits:
+waits: 205 (T347) and 207 (T348) are merged first
 spend:
 ---
 # T349: The diary
