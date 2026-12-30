@@ -386,6 +386,42 @@ async def test_the_card_is_not_shown_again_when_it_no_longer_stands(
     assert world.bookings() == [] and world.creates() == 0
 
 
+async def test_the_old_card_does_not_return_under_a_proposal_that_was_refused(
+    world: World,
+) -> None:
+    """ "That time is closed" above the 10:00 card: a yes to it would book 10:00."""
+    conversation = await world.start()
+    await world.card(conversation)
+    closed = said("בשעה הזו אנחנו סגורים.", summary="show")
+    world.script(asking(propose(23)), closed, closed)
+
+    turn = await world.say(conversation, "אפשר מאוחר בלילה במקום?")
+
+    assert turn.reply is not None and turn.reply.card is None
+    assert CARD[-1] not in text_of(turn) and choices_of(turn) == []
+    assert world.model.queue == [] and world.bookings() == []
+
+
+async def test_an_older_card_does_not_return_after_a_newer_one_that_was_lost(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The 11:00 summary was never seen: neither it nor 10:00 comes back by itself."""
+    conversation = await world.start()
+    await world.card(conversation)
+    lose_replies(monkeypatch)
+    world.script(asking(propose(11)), said(""))
+    assert (await world.say(conversation, "ואפשר ב-11:00?")).state == "failed"
+    monkeypatch.undo()
+    stands = said("180 ₪.", summary="show")
+    world.script(stands, stands)
+
+    turn = await world.say(conversation, "כמה זה עולה?")
+
+    assert turn.reply is not None and turn.reply.card is None
+    assert CARD[-1] not in text_of(turn) and choices_of(turn) == []
+    assert world.model.queue == [] and world.bookings() == []
+
+
 async def test_a_summary_to_show_with_none_waiting_is_asked_for_again(
     world: World,
 ) -> None:
