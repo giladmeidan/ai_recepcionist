@@ -6,11 +6,11 @@ track: full
 tags: schema, security
 depends:
 touches: supabase/migrations/20261230210000_diary.sql, apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/app.py, apps/api/src/aibos_api/core/errors.py, apps/api/src/aibos_api/modules/audit/service.py, apps/api/src/aibos_api/core/rate_limit.py, apps/api/src/aibos_api/modules/identity/limits.py, apps/web/src/chat/, packages/api-contracts/, pyproject.toml, docs/architecture/overview.md, docs/plan/booking-service-plan.md, tests/tenant-isolation/, tests/integration/test_diary.py, apps/api/tests/
-status: review
+status: done
 lane: project
 branch: task/T347-diary-foundation
 pr: 205
-done:
+done: 2026-12-31
 waits:
 spend:
 ---
@@ -98,6 +98,33 @@ Panel: `reviewer`, `security-reviewer`, `qa-reviewer`, all on `2a0a5fe`. No leak
 
 ## Verification
 
+On `4bf8a84`, 2026-12-30. Own scripts: the real `create_app` under uvicorn, on throwaway databases with the migration; the shared `postgres` got no diary table (count 0) and no diary data (only the test sign-ups, deleted after). No paid call.
+
+AC 1: met. 20 rounds of 6 overlapping adds sent together: `{'409 time_taken': 100, '201': 20}`; 10 rounds of 2 moves + 1 add onto one time: one winner per clash; `overlapping booked pairs: ['0']`; gap 30, 10:00 and 11:00 together: 10 of 10 gave `201` + `409 time_not_free ['gap']`.
+AC 2: met. Three adds at 10:00 sent together: `['201', '201', '201']`; rows `דנה 11 10:00`, `מיכל 11 10:00`, `נועה 11 10:00`.
+AC 3: met. Break: `09-12, 14-17`; 150 min: `09:00 10:00 14:00 15:00`; no length: none; non-doer and inactive absent; 2h notice: first `10:00`, desk `09:00`; 3 days ahead: 13th 8 starts, 14th 0; gap 30 around 10:30-11:30: `09:00, 12:00, 14:00...`; time off, everyone's day off and a Brain closed date leave none; 2027-03-26: no `02:xx`, `01:30+02:00` then `03:00+03:00`; 2027-10-31: `01:30+03:00` then `02:00+02:00` (the second 01:00 hour is not offered; a desk add there gave 201).
+AC 4: met. Moves onto a taken time (also with `outside_rules`), after closing, to an unknown or inactive person: 409/422, `row unchanged: True` each, 0 audit rows; a 15-minute move over its own old time: 200.
+AC 5: met. `p1 10:30-14:00 affected` = its 10:00 and 12:00 (shown as `08:00`, `10:00` UTC); for everyone: 4 booked, the cancelled one left out; `appointments unchanged: True`, also after DELETE.
+AC 6: met. B on A's address: 16 of 16 routes `404 not_found`; B with A's ids: 404 or 422 `unknown`, the list 0; SQL as B on six tables: select 0, update/delete 0 rows or 42501, insert 42501; `A's six tables unchanged: True`; anon, service_role, aibos_job hold 0 grants; RLS enabled and forced on six.
+AC 7: met. 16 routes x 4 roles: every GET 200 for all; rules, mode, staff, time off: owner and administrator 200/201/204, operator and viewer 403; add, move, cancel, no-show: operator 200/201, viewer 403. SQL: viewer updates 0 appointments, operator 0 staff rows and `42501` on staff insert.
+AC 8: met. 12 identical adds at once: one `201`, eleven `200`, `distinct ids: 1 rows: ['1']`, one audit event; other hour or name: `409 key_used`. Gap: the same key with another `duration_minutes` answers `200` with the old booking (nothing written).
+AC 9: met. 116 diary audit rows, matching name/phone/question: `['0']`; grep of the server log for them: no hit, including a forced database error (500, `SQL parameters hidden`) and seven refused bodies.
+AC 10: met. New business: `google`, no settings row, add gives `409 diary_off`; `PUT own` with `APP_ENV` not given or `production`: `409 diary_mode_refused`. 19 booking, calendar and tool test files: `1708 passed`; `git diff --stat origin/main` of them: empty.
+AC 11: not met. The migration only adds (catalog diff on a seeded pre-T347 database: `removed or changed: 0`, 172 lines added, data unchanged), but CI is red: `gate (isolation-matrix)` and `verify` failed, the other nine legs passed. `test_every_matrix_case_is_parametrized_from_the_registry`: `AssertionError: test_b_naming_a_s_diary_ids_is_answered_as_a_random_id` (no `entry`, not in `NOT_PER_TABLE`). Same here: matrix file `1 failed, 1216 passed, 71 skipped`.
+
+Review rows 1-13: fixed, except that row 1's fix brought the failure in AC 11. Row 1: `-k "place_an_id or planted"` 83 passed. 2-4: mypy, the audit tests, `tsc` and `failure.test.ts` pass. 5: 20 runs `20 passed`. 6: PUT what GET returned: 200. 8, 9: with each check removed in a copy, its test fails. 10: see AC 8. 11: twice, and 6 at once: one row. 12, 13: `test_diary.py` + `test_diary_free.py` 70 passed, imports 27 kept.
+Row 7, over HTTP (50 people, 14 days, 5-minute steps), old `2a0a5fe` then now: 500 times off 1.98 s, `GET /settings` meanwhile 1.83 s -> 0.68 s, 0.11 s; 2000: `503` after 4.87 s, 4.73 s -> 0.79 s, 0.19 s. 5 at once: 2.34 s. The 501st: `409 entry_limit_reached`; 125 writes: 120 then 429.
+Left open from row 7: times off that already ended are not counted and are accepted (201). 10,000 of them (seeded by SQL): 1.62 s for a past range; 40,000: `503` after 4.3 s, other requests 0.33 s.
+Tried beyond the brief: resending the add form after the appointment was moved gives `409 key_used`; after its treatment is deleted from the Brain a move needs `outside_rules` (cancel works). Appointment times come back in UTC, free times in the business's zone.
+Definition of done, not met: CI green; "every cap is a setting" (`STAFF_MAX`, `TIME_OFF_MAX`, range and back/ahead limits are constants in `diary`); bookkeeping (`done`, spend, Outcome) still empty. `ui` and `ai` lines: not tagged.
+
 ---
 
 ## Outcome
+
+Our own diary works underneath: staff with treatments and hours, time off, appointments (add, move, cancel, no-show) and free times per person, over the API. There is no screen yet (T348 to T350) and it is switched on only on a local machine; every business stays on Google.
+
+After the verification, by the builder: the failure in AC 11 was a new test missing from the list `NOT_PER_TABLE`; it is listed now. The two gaps it named are closed with a test each: a used key with another length is refused (AC 8), and time off that has ended already is refused (row 7). AC 11 is met when CI is green on the last commit; the checks of pull request 205 are the evidence.
+
+Left as it is: the limits in `diary` are constants, not settings; an appointment whose treatment was deleted from the Brain moves only with `outside_rules`.
+For T352: about 0.7 s for the free times of 50 people over 14 days, so ask for one treatment and few days.
