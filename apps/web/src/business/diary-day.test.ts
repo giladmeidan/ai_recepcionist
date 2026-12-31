@@ -8,7 +8,6 @@ import {
   keysOfForm,
   layoutDay,
   parseDay,
-  startsThatFit,
   weekOf,
   type DatedDay,
 } from "./diary-day";
@@ -254,26 +253,5 @@ describe("the key of an add", () => {
     // Back to what was sent before: the same request again, which makes no second one.
     expect(keyFor(details)).toBe(first);
     expect(made).toBe(2);
-  });
-});
-
-// A move keeps the appointment's own length, but the free times are for the treatment's length today.
-describe("the starts an appointment longer than its treatment fits at", () => {
-  const at = (clock: string) => `2027-01-06T${clock}:00+02:00`;
-  // A 30-minute treatment every 15 minutes: work 09:00 to 13:00, another appointment 11:00 to 12:00.
-  const starts = [
-    ...["09:00", "09:15", "09:30", "09:45", "10:00", "10:15", "10:30"],
-    ...["12:00", "12:15", "12:30"],
-  ].map(at);
-  const fit = (minutes: number) => startsThatFit(starts, 30, minutes);
-
-  it("keeps a start only if the treatment's free times cover the whole appointment", () => {
-    expect(fit(60)).toEqual(["09:00", "09:15", "09:30", "09:45", "10:00", "12:00"].map(at));
-    expect(fit(90)).toEqual(["09:00", "09:15", "09:30"].map(at));
-  });
-
-  it("keeps every start when the appointment is no longer than the treatment", () => {
-    expect(fit(30)).toEqual(starts);
-    expect(fit(15)).toEqual(starts);
   });
 });

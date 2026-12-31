@@ -13,10 +13,9 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
-- **T352** `ai` `privacy` · *T353 (a customer moves or cancels), T354 (switching the diary on and off), or the first salon that uses our diary*
+- **T352** `ai` `privacy` · *T354 (switching the diary on and off), or the first salon that uses our diary*
 
-  (1) T353: the desk cancels an appointment and the same chat asks about it without booking again: the old time is still said. A time the desk cancelled
-  or moved cannot be booked again in that chat. `approvalHint` on "הגדרת התורים" promises a held time that does not exist yet. (2) T354: in mode `own`
+  (1) Done in T353. (2) T354: in mode `own`
   an expired Google connection still blocks "פרסום", and a Google event left without a booking before the switch is not removed. (3) First salon:
   "סימולציה" plays the salon-wide calendar, so it does not test choosing a person or the salon's questions. (4) Before real customers: an answer to a
   salon's question may hold a health remark, every member of the business can read it, and nobody can erase it, also after a cancellation; it belongs
@@ -29,9 +28,10 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   the screen did not show. (C6) A treatment length the owner later removes on purpose is offered again as unsaved. (E11) Above about 40 people the reading
   of the notes may run out of time or tokens (an estimate, never measured); the draft then opens empty and says so.
 
-- **T349** `ui` · *T353*
+- **T353** `ui` · *the first salon that uses our diary*
 
-  Moving an appointment in "יומן" does not offer a time that overlaps its own: `free-times` counts the appointment being moved as busy.
+  "שיחות" shows a booking at its original time after the desk or the customer moved or cancelled it: `channels` may not
+  import `diary`, and the `bookings` row is never changed (since T352 for the desk's changes).
 
 - **T344** `ai` · *T352 (she books in the diary), or before v2 (`RECEPTIONIST_V2`) is turned on for anybody*
 

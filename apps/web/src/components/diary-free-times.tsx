@@ -12,8 +12,14 @@ import { useActionForm } from "./diary-staff-status";
 // The free times of one treatment on one day, read when the choice is made and again when `version` goes up (a time
 // was taken meanwhile). Only these can be booked here.
 
-// `length` is the appointment's own length in minutes for a move, null for a new one (the treatment's).
-export type FreeQuery = { serviceId: string; day: string; staffId: string; length: number | null };
+// `moving` is null for a new one. For a move: the appointment, whose own time counts as free, and `skip`, the start
+// that would change nothing ("" with another person).
+export type FreeQuery = {
+  serviceId: string;
+  day: string;
+  staffId: string;
+  moving: { id: string; skip: string } | null;
+};
 
 export type FreeTimesState =
   | { status: "idle" }
@@ -33,7 +39,10 @@ export function useFreeTimes(
 ): FreeTimesState {
   const actionForm = useActionForm(businessId);
   const key =
-    query && `${query.serviceId}|${query.day}|${query.staffId}|${query.length}|${version}`;
+    query &&
+    [query.serviceId, query.day, query.staffId, query.moving?.id, query.moving?.skip, version].join(
+      "|",
+    );
   const [answer, setAnswer] = useState<{ key: string; state: AppointmentState } | null>(null);
 
   useEffect(() => {
@@ -49,7 +58,8 @@ export function useFreeTimes(
             service_id: query.serviceId,
             day: query.day,
             staff_id: query.staffId,
-            length_minutes: query.length === null ? "" : String(query.length),
+            moving: query.moving?.id ?? "",
+            skip: query.moving?.skip ?? "",
             from: startOfDay(query.day, timeZone).toISOString(),
             to: startOfDay(addDays(query.day, 1), timeZone).toISOString(),
           }),

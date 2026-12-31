@@ -135,6 +135,10 @@ done and open questions.
 - `make lint`, `typecheck`, `imports`, `contract-check`, `mypy tests/integration`: exit 0. New unit + integration files `108 passed`; diary chat files (the new one among them) `118 passed`; booking/Google/v2 files `299 passed`;
   turn and cassettes `154 passed, 3 skipped`; tools unit files `1443 passed`. Not run: whole stages, `make e2e` (CI).
 
+**Step 4, web and documents (2026-12-31).** The customer's mark (day, list, window); the desk's move asks free times with `moving`, so `startsThatFit` and its test are gone; `notYet` gone, approval texts say she takes a message
+(cards too; the example chat drops its booking and cancel lines there). Docs as listed; Hebrew asked in inbox T353-7. ADR notes on decisions 2, 3, 5 and the runbook's section follow the brief: check against step 3.
+- New browser case in `diary.spec.ts` (rows marked by SQL), screenshots `tasks/evidence/T353/`. `make e2e` diary + diary-settings specs `3 passed`; `lint`, `typecheck`, `contract-check` exit 0; web tests `5845 passed` (ui 279). No paid call.
+
 ---
 
 ## Review — one round
