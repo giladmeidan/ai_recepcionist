@@ -144,8 +144,8 @@ function Row({
           current && "bg-accent hover:bg-accent",
         )}
       >
-        <span className="flex items-center gap-2">
-          <span className="min-w-0 truncate font-semibold">
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="shrink-0 font-semibold">
             <Contact last4={row.phone_last4} />
           </span>
           {row.blocked ? (
