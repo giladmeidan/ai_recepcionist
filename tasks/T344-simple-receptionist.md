@@ -12,7 +12,7 @@ branch: task/T344-simple-receptionist
 pr: 206
 done:
 waits:
-spend: 2026-12-31 0.12
+spend: 2026-12-31 0.26
 ---
 # T344 — A simpler receptionist behind a switch
 
@@ -184,6 +184,12 @@ Needed: yes, a new way for the AI to act · Given on: 2026-12-30, in chat: "Rule
 - Each new test failed with its condition taken out. No paid call: E1, E7 and the three rule changes are not verified on the model; the cassette is not recorded (Q6).
 - `lint`, `typecheck` (428 files), `imports` (26 kept), `contract-check`, `llm-replay` (35, 1 skipped): pass. `make test`: pass, web 4997. Integration: receptionist 878 passed, 5 skipped; worker 162; rest 1815, 1 skipped.
 - `make tenant-isolation`: 2014 passed, 3 failed: the shared local database holds `diary_*` (T347, merged to main after this branch); every failure names those tables only. `git merge-tree` with main: no conflict. `make e2e` not run.
+
+**`booking` once (0.097 USD), then the fix.** 28 of 39, completion 10 of 17: "כן, תקבעי את התור" was answered "אני מאשרת את התור" with no
+`confirm_booking` call (5 of 16). The tool went, the approval became a field of the answer (5937bb47). The same five cases x 3 on 9c857321: 14 of 15,
+completion 12 of 12 (0.039 USD); the miss is the judge's ("לא נקבע תור בוודאות" after a calendar that did not answer, which is true).
+**Cassette:** recorded on the third try (0.004 USD in all). First the invented customer shared a stylist's name (מיכל) and she took it for a request for
+that stylist and asked for a name: the name was changed, and the confusion stays as a finding about v2. Then the check still held the old name.
 
 ---
 

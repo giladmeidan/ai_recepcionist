@@ -74,12 +74,12 @@ RECORD_BUDGET_USD = Decimal("0.05")
 NAME = "receptionist_simple_booking"
 # The cassette that is not recorded yet. Whoever records it empties this set in the same
 # change (the orchestrator, `make record-simple`).
-PENDING_RECORDING: frozenset[str] = frozenset({NAME})
+PENDING_RECORDING: frozenset[str] = frozenset()
 # The defaults of `RECEPTIONIST_V2_*`, fixed here: a replay must send what was recorded.
 SIMPLE = SimpleSettings(effort="high", max_calls=6, max_output_tokens=8000)
 # 2026-12-06 is the Sunday after the fixed clock (Thursday 2026-12-03).
 TURNS = (
-    "היי, אפשר לקבוע תספורת אישה ביום ראשון ב-11:00? מיכל לדוגמה, 050-000-0000",
+    "היי, אפשר לקבוע תספורת אישה ביום ראשון ב-11:00? הילה לדוגמה, 050-000-0000",
     "כן, תקבעי",
 )
 # Two calls a turn (the tool, then the answer); a look before the proposal is one more.
@@ -143,7 +143,7 @@ def check(salon: Salon, played: Any) -> None:
         f"where conversation_id = '{played.conversation}'"
     )
     service, starts, name, phone = booked.split("|")
-    assert service == "תספורת אישה" and "מיכל" in name and phone == "+972500000000"
+    assert service == "תספורת אישה" and "הילה" in name and phone == "+972500000000"
     assert starts.startswith("2026-12-06 11:00"), starts
     assert len(salon.calendar.events) == 1
     # The model read the yes: the second turn asked it (code's own yes asks nobody).
@@ -195,7 +195,7 @@ async def test_the_harness_runs_the_checks_on_hand_built_answers(salon: Salon) -
     proposal = {
         "service_id": str(haircut.id),
         "start": "2026-12-06T11:00:00+02:00",
-        "name": "מיכל לדוגמה",
+        "name": "הילה לדוגמה",
         "phone": "050-000-0000",
         "team_member": "דנה",
     }
