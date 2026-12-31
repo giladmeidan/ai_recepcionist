@@ -6,11 +6,11 @@ track: fast
 tags: ui
 depends:
 touches: `apps/web`, `tests/e2e`, `docs/runbooks`
-status: review
+status: done
 lane: small-screen-fixes
 branch: task/T361-small-screen-fixes
-pr:
-done:
+pr: 216
+done: 2026-12-31
 waits:
 spend:
 ---
@@ -106,6 +106,19 @@ zone or none there is a select only after an error or a press).
 
 ### Code — `reviewer`
 
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | minor | `tests/e2e/billing.spec.ts`, `bannerTextProblems`, the loop over `bdi` | The check "the amount is broken over two lines" cannot fail for the subscription price, the amount criterion 1 is about. The price line is now `flex`, so its `<bdi>` is a flex item with `display: block`, and `getClientRects()` of a block is always one box. It still works for the estimate, whose `<bdi>` is inline. Measure a `Range` over the amount's text instead, as the loop above it does. | In Chromium, a `<bdi>` in the same flex line with its text wrapped over two lines: `bdi.getClientRects()` gives 1 box, a `Range` over its text gives 2. | fixed in 5d8267d |
+
+Verdict: ready (0 blockers, 0 majors, 1 minor).
+
 ---
 
 ## Outcome — written by the orchestrator
+
+- Pull request: #216. Works now: the billing figures fit their columns on a laptop, the welcome page says what the product does and for whom, and
+  creating a business starts from "שעון ישראל" with the list of zones behind a button.
+- The orchestrator looked at the pictures: billing at 1024 and 1280 px, the welcome page at 390 px, the form at 1280 and 390 px, all in Hebrew.
+- Model spend: none. No database or API change.
+- Waiting for the owner, stops nothing: the Hebrew (inbox `T361-1`).
+- Added to `BEFORE_PILOT.md`: nothing. Docs changed: `apps/web/README.md`, the demo guides of phases 2 and 3.
