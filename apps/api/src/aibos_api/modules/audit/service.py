@@ -112,6 +112,14 @@ class AuditAction(StrEnum):
     BILLING_CHARGE_FAILED = "billing_charge.failed"
     BILLING_CHARGE_REFUSED = "billing_charge.refused"
     BILLING_CHARGE_UNRESOLVED = "billing_charge.unresolved"
+    # T460 (ADR-041 note): an owner or administrator agreed to be charged automatically
+    # and started adding a card (the wording's version only; the actor and the time are
+    # the row's), came back from the card page (the attempt's one job is queued), and
+    # an attempt that ended with no card saved (a code; the job has no actor). All
+    # target the card the attempt would save.
+    BILLING_CARD_CONSENTED = "billing_card.consent_given"
+    BILLING_CARD_RETURNED = "billing_card.returned"
+    BILLING_CARD_SETUP_FAILED = "billing_card.setup_failed"
     # T458 (ADR-038 note, plan 3.8): in shadow, a customer's turn or booking the plan
     # would have limited (a reason, a metric, counts and the chat's id; never a phone,
     # a contact id, a name or text). The job principal writes it, with no actor.
@@ -284,6 +292,33 @@ async def record(
             "payload": body,
         },
     )
+
+
+_SELECT_EVENT_TIME = (
+    "select min(created_at) from public.audit_events where business_id = :business_id "
+    "and action = :action and target_id = :target_id"
+)
+
+
+async def event_time(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    action: AuditAction,
+    target_id: uuid.UUID,
+) -> datetime.datetime | None:
+    """When the business's first event of `action` about `target_id` was written, or
+    None with none. Read in the caller's session, so Row-Level Security decides (T460:
+    how the billing screen learns where a card attempt stands)."""
+    found = await session.execute(
+        text(_SELECT_EVENT_TIME),
+        {
+            "business_id": business_id,
+            "action": action.value,
+            "target_id": target_id,
+        },
+    )
+    at: datetime.datetime | None = found.scalar_one()
+    return at
 
 
 @dataclass(frozen=True)

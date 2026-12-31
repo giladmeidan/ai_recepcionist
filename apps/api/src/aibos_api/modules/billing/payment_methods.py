@@ -6,11 +6,14 @@ bound to `<business>|<method id>|billing.card_token`: a row copied to another bu
 or method does not open. No token, nonce or ciphertext reaches a route, a log line, an
 audit payload or a job payload; `CardSummary` has none of them.
 
-WHO WRITES. The job principal (`save_card`): in T457 the only way a card is added is a
-local script standing in for the provider's hosted page (`scripts/billing_card.py`); an
-owner route that adds one waits for a public address (T401). Saving a card replaces the
-active one (it is marked `replaced`, never deleted or revived) and makes collection due
-at once, so a card that declined is tried again without waiting for the schedule.
+WHO WRITES. The job principal (`save_card`): the job `billing.save_card` after an
+owner's card setup (T460, `card_setup.py`), and the local script
+`scripts/billing_card.py`. Saving a card replaces the active one (it is marked
+`replaced`, never deleted or revived) and makes collection due at once, so a card that
+declined is tried again without waiting for the schedule. Two saves for one business
+run one after the other (an advisory lock), and a save that names its row's id saves it
+once: a second one finds the row, active or replaced, and writes nothing. A save that
+names when its setup started is refused if a card was saved since (`CardSuperseded`).
 
 WHEN IT CANNOT BE OPENED. No key on this machine: `CredentialsNotConfigured`, nothing is
 written, and a charge is neither tried nor counted against the customer. A key or a row
@@ -39,8 +42,11 @@ __all__ = [
     "CARD_PURPOSE",
     "ActiveCard",
     "CardSummary",
+    "CardSuperseded",
+    "card_saved_since",
     "open_token",
     "read_active_card",
+    "read_card",
     "read_card_summary",
     "save_card",
 ]
@@ -67,6 +73,10 @@ class ActiveCard:
 
     summary: CardSummary
     sealed: SealedCredential
+
+
+class CardSuperseded(Exception):
+    """A card was saved after this setup started: it must not take its place."""
 
 
 def _binding(business_id: uuid.UUID, method_id: uuid.UUID) -> CredentialBinding:
@@ -99,6 +109,36 @@ async def read_card_summary(
         )
     ).one_or_none()
     return None if row is None else _summary(tuple(row))
+
+
+async def read_card(
+    session: AsyncSession, business_id: uuid.UUID, method_id: uuid.UUID
+) -> CardSummary | None:
+    """This card of the business, active or replaced, without its sealed columns."""
+    row = (
+        await session.execute(
+            text(
+                f"select {_SUMMARY_COLUMNS} from public.billing_payment_methods "
+                "where business_id = :b and id = :id"
+            ),
+            {"b": business_id, "id": method_id},
+        )
+    ).one_or_none()
+    return None if row is None else _summary(tuple(row))
+
+
+async def card_saved_since(
+    session: AsyncSession, business_id: uuid.UUID, since: datetime
+) -> bool:
+    """Whether a card of the business, active or replaced, was saved after `since`."""
+    found = await session.execute(
+        text(
+            "select exists (select 1 from public.billing_payment_methods "
+            "where business_id = :b and created_at > :since)"
+        ),
+        {"b": business_id, "since": since},
+    )
+    return bool(found.scalar_one())
 
 
 async def read_active_card(
@@ -140,12 +180,32 @@ async def save_card(
     info: PaymentMethodInfo,
     provider: str,
     keyring: CredentialKeyring,
+    *,
+    method_id: uuid.UUID | None = None,
+    started_at: datetime | None = None,
 ) -> CardSummary:
     """Seal the token and make the card the business's active one, replacing the one on
     file, and make collection due now. The job principal's session, one transaction.
-    Raises `CredentialsNotConfigured` before anything is written when this machine has
-    no key."""
-    method_id = uuid.uuid4()
+    With `method_id`, a card already saved under it is answered as it is and nothing is
+    written (even when a newer card replaced it since). With `started_at`, a card saved
+    after it raises `CardSuperseded`. Raises `CredentialsNotConfigured` before anything
+    is written when this machine has no key."""
+    # One save at a time per business: without it, two saves of one id could mark the
+    # first's new row `replaced` and leave no active card.
+    await session.execute(
+        text("select pg_advisory_xact_lock(hashtext('billing.card'), hashtext(:b))"),
+        {"b": str(business_id)},
+    )
+    if method_id is None:
+        method_id = uuid.uuid4()
+    else:
+        saved = await read_card(session, business_id, method_id)
+        if saved is not None:
+            return saved
+    if started_at is not None and await card_saved_since(
+        session, business_id, started_at
+    ):
+        raise CardSuperseded
     sealed = keyring.seal(_binding(business_id, method_id), info.token.reveal())
     replaced = (
         await session.execute(

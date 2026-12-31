@@ -173,6 +173,14 @@ describe.each(["he", "en"] as const)("the playground page in %s", (locale) => {
     expect(out).toContain(`>${m.tryAgain}</a>`);
   });
 
+  // T371: a move from another page does not run the layout, so the page says it too.
+  it("the business is not theirs any more: the 404", async () => {
+    api.readVersions.mockResolvedValue({ status: "not_found" });
+    await expect(draw(locale)).rejects.toMatchObject({
+      digest: expect.stringContaining("404"),
+    });
+  });
+
   it("the versions cannot be read: the page's error state with a retry of it", async () => {
     api.readVersions.mockResolvedValue({ status: "error" });
     const out = await draw(locale);

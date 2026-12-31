@@ -89,6 +89,8 @@ trap 'stop_servers; exit 0' INT TERM HUP
 # and the writes must fit inside STOP_SECONDS (a test pins the sum).
 # The API also gets the local demo calendar (T301): the playground books in it, in memory (gone when this
 # stops). `CALENDAR_DEMO=1` with an explicit `APP_ENV=local`; any other APP_ENV and the API refuses to start.
+# T460: and the demo payment gateway (`PAYMENTS_DEMO=1`, as the worker below): "חיוב" can add a card, on a
+# marked test page.
 # T315 step 5: and the WhatsApp webhook, on, with the two LOCAL TEST values (the same two as
 # `scripts/whatsapp_sim.py`; no real secret exists before T318). The values are given here on the command
 # line, so a Meta secret in `.env` (T318) never reaches the simulator, and the simulator's never reaches Meta.
@@ -108,7 +110,7 @@ fi
 API_LOGINS=
 [ -n "$LIVE" ] && API_LOGINS="WORKER_DATABASE_URL="
 # shellcheck disable=SC2086
-env APP_ENV=local $DEMO_CALENDAR $WHATSAPP_ENV $API_LOGINS uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app \
+env APP_ENV=local $DEMO_CALENDAR PAYMENTS_DEMO=1 $WHATSAPP_ENV $API_LOGINS uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app \
   --host 127.0.0.1 --port "$API_PORT" --timeout-graceful-shutdown 2 &
 api_pid=$!
 pnpm --config.verify-deps-before-run=error --filter @aibos/web --fail-if-no-match run dev -p "$WEB_PORT" &

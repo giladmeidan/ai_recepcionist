@@ -10,8 +10,9 @@ What the owner can try on the laptop, and what runs by itself. Design: ADR-038, 
   adjustments. It changes as usage arrives and writes nothing. A period that cannot be rated shows a short message
   (409 `billing_not_rateable`); the close waits an hour and tries again. The usage list shown with it is the count the
   bill uses: the allowance is the part after the trial, in proportion, and the trial's own units are listed apart.
-- **Card for charging** (T457): the card on file, its last four digits and expiry, or that none is saved. Adding a card
-  is not on the screen yet (it waits for a public address, T401); locally the script below does it.
+- **Card for charging** (T457, T460): the card on file, its last four digits and expiry, or that none is saved, and
+  "הוספת כרטיס" or "החלפת כרטיס" where a card can be added. With no payment provider (every setup but a local test one)
+  the button stays "coming soon".
 - **Closed statements**: one per closed period, with its lines, the VAT once, the total and any carried credit.
   A closed statement never changes, even if the catalog does. Each says where its payment stands: paid (with the tax
   document number), being checked with the provider, failed with the next try, no tries left, held for review, or not
@@ -37,6 +38,30 @@ applied); without it they stop with a plain line.
 
 Both scripts are local only: they refuse unless `APP_ENV=local` was given and the stack and Docker are loopback. There
 is no operator screen yet (BEFORE_PILOT).
+
+## Try adding a card (T460)
+
+Needs `make up`, `make demo-salon` and `make start` (the API and the worker both get the demo gateway, `PAYMENTS_DEMO=1`).
+
+1. On "חיוב" press "הוספת כרטיס" (or "החלפת כרטיס"). The next screen says what is charged and when; nothing starts without
+   the tick.
+2. The test page says it is a test and has no field for a card. Choose a card that works, one that is declined or one
+   without funds, or cancel.
+3. Back on "חיוב" the card is saved a few seconds later (the worker reads it from the gateway), with its last four
+   digits: 4242 works, 0002 is declined, 9995 has no funds.
+4. To see it charged, give the billing details (step 1 below) and close a period (`make billing-close`):
+   the next tick charges the statement. A declined card is retried later; a working card put in its place is charged at
+   once, and the page draws itself again until the result is in. A statement that used all ten attempts is not charged
+   again, not even on a new card: the screen says to contact us (BEFORE_PILOT).
+
+How it works: `POST .../billing/card/setup` records the consent (`billing_card.consent_given`, with the wording's version)
+and answers the provider's address and a sealed attempt, which the web keeps in an httpOnly cookie for this browser. The
+provider sends the browser back to `BILLING_CARD_RETURN_URL` (`/auth/billing-card`); `POST .../card/finish` queues
+`billing.save_card`, once for each attempt (`billing_card.returned`), and the worker asks the gateway for the card. An
+attempt is good for 30 minutes. Signed out on the way back, sign-in leads to the return address again. The card is saved
+under the attempt's id, so a second return saves nothing more. A provider that says it never heard of the setup, or does
+not answer three times, ends as `billing_card.setup_failed` (a code only) and the card on file stays. So does a job that
+runs 40 minutes after the start (`too_late`), and one whose setup started before another card was saved (`superseded`).
 
 ## Try the charge (T457)
 
