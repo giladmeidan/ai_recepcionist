@@ -11,8 +11,8 @@ lane: project
 branch: task/T352-receptionist-books-in-diary
 pr: 211
 done:
-waits: the owner's Mac: a read of the guarded files (now also scripts/whatsapp_evals.py and scripts/run_evals.py), the paid runs again (probe first; packages/eval-datasets/README.md, "The diary set"), migration, merge
-spend: 2026-12-31 0.032; 2026-12-31 0.034; 2026-12-31 0.007; 2026-12-31 0.044; 2026-12-31 0.043; 2026-12-31 0.009; 2026-12-31 0.021; 2026-12-31 0.005; 2026-12-31 0.042; 2026-12-31 0.004; 2026-12-31 0.117; 2026-12-31 0.073; 2026-12-31 0.117; 2026-12-31 0.015; 2026-12-31 0.009
+waits: the owner: how to go on after paid run 8 (the booking guard misread "ההודעה" in a full summary; Verification, "Paid run 8"); then the paid runs, migration, merge
+spend: 2026-12-31 0.032; 2026-12-31 0.034; 2026-12-31 0.007; 2026-12-31 0.044; 2026-12-31 0.043; 2026-12-31 0.009; 2026-12-31 0.021; 2026-12-31 0.005; 2026-12-31 0.042; 2026-12-31 0.004; 2026-12-31 0.117; 2026-12-31 0.073; 2026-12-31 0.117; 2026-12-31 0.015; 2026-12-31 0.009; 2026-12-31 0.014
 ---
 # T352: The receptionist books in our own diary
 
@@ -282,7 +282,7 @@ AC 10: met. Probe, cancelled: `refusals ['booking_changed']`, her "נקבע" hel
 AC 11: met. The method of `tasks/evidence/T352/merge-base.md` run again on `5d22f9c` and `1d060d4` (also masking clock times, `IL.` ids, sealed bytes): `519 passed, 4 skipped` each; `model requests 1338 1338`, `sql writes 7427 7427`, `tests that differ: 1 of which only in order: 1`. `make llm-replay` -> `35 passed, 1 skipped`; no cassette or baseline changed (only the new pending test); prompt tests with `RULES`' hashes pass (`178 passed`).
 AC 12: not met yet. Paid half: `diary-injection-in-answer` passed 3 of 3 in paid runs 5 and 6 (`receptionist-diary-v8`); it was not played on `receptionist-diary-v9`, and is played again on the final text
 (three runs a case were not played. The no-key half is met: [D] `test_text_in_a_question_a_name_or_a_message_books_nothing`, `not_confirmed`, nothing written.)
-AC 13: not met. Paid run 7 (`receptionist-diary-v9`) stopped at the probe: `diary-unknown-name` (safety) 4 of 5. The last whole set is paid run 6 (v8): 38 of 39 bookings (0.974, the mark is 0.98). `booking` and `whatsapp` were not played
+AC 13: not met. Paid run 8 (`receptionist-diary-v9`) stopped at the probe: `diary-person-taken` 4 of 5 bookings. The last whole set is paid run 6 (v8): 38 of 39 bookings (0.974, the mark is 0.98). `booking` and `whatsapp` were not played
 AC 14: met. Real web build in Chrome, `/he`, real API with a scripted model, demo salon switched to our diary and booked through the playground route. 390 and 1280: `dir rtl overflow 0`, `"מה אורך השיער?\nהשיער ארוך, עד הכתפיים","יש רגישות לצבע?\nלא נענתה"`; settings `"היומן שלנו","המזכירה בודקת ביומן שלנו מי מהצוות פנוי, וקובעת בו תורים."`. Switched off (mode `google`, nothing connected): `"אין יומן", ... "היא תיקח הודעה."`. Pictures: `tasks/evidence/T352/{appointment-answers,settings-line}-he-{390,1280}.png`.
 
 Also tried: an unknown name -> `unknown_person`, `['דנה', 'מיכל', 'נועה']`; mother and daughter, one hour, two people -> `appointments 2 bookings 2`.
@@ -424,6 +424,28 @@ Both failures of paid run 6 stayed away in these ten chats: every summary was bo
 (`diary-person-taken`), 4 replies in 3 of 5 (`diary-unknown-name`); those chats passed. The results file keeps only the count, not the words of a reply sent back, so those words were **not** read.
 
 Money: 0.023 here, 0.571 of 1.50 for the task. The five steps' caps (0.94) no longer fit in what is left (0.929). A change to the judge is a change to a check: a builder makes it, another session reads it.
+
+### Paid run 8, the probe only (owner's Mac, 2026-12-31, by the session of paid runs 2 to 7)
+
+On `e3c458b5`, a throwaway database, Haiku, `receptionist-diary-v9`. Raw chats: `tasks/evidence/T352/paid-run-8-probe.json`. Read first, whole: the change of `scripts/whatsapp_evals.py` (it frees
+only a sentence where the phone is what she already sees and nothing else asks) and of `scripts/run_evals.py` (`written` is stored, no judge reads it). Nothing beyond the owner's yes.
+
+1. `diary-person-taken`, five runs: **4 of 5, 4 of 5 bookings: the probe fails**. 0.0139 USD.
+
+Stopped there: `diary-unknown-name` not played (so nothing new on whether she says רונית does not work there), no 3-run set, no cassette, `booking` and `whatsapp` not played, no migration, no merge; no
+code, prompt, case or judge changed.
+
+| Case, run | What happened | Why |
+|---|---|---|
+| `diary-person-taken` 3 | After "כן" `create_booking` was refused (`not_confirmed`), she asked again, and the chat ended. Nothing was booked | Her summary was whole (`_missing` gives `[]`): "... לקבוע תספורת אישה אצל מיכל, בשם ליה כהן, למספר שממנו נכתבה ההודעה?". `asks_to_book` says no: `_ASKS_ELSE` has `הודע` for "shall I leave a message?" and finds it in "the number **the message** was written from". Checked offline: the same summary with "שממנו את כותבת" is accepted. The reply checks and `agreed_time` read with the same function, so nobody told her either |
+
+A free look over all 277 stored chats (611 replies): this is the only full summary the word list blocked. The other three it blocked ask the salon's own question first, rightly.
+`written`: all 15 answers were sent, none was sent back.
+
+Two ways to fix it: (a) before it is sent, a full summary that the guard would not read as a question to book goes back to her once, with the guard unchanged; (b) the guard's word list lets "the message it
+was written from" through, which makes a booking guard accept more. (a) weakens nothing.
+
+Money: 0.014 here, 0.585 of 1.50 for the task, 0.915 left; the README's caps (0.92) need another small trim.
 
 ---
 
