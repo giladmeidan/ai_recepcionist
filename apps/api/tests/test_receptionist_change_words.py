@@ -10,6 +10,7 @@ import pytest
 from aibos_api.modules.receptionist.booking_words import slot_of
 from aibos_api.modules.receptionist.change_words import (
     Changes,
+    asks_to_change,
     change_claims,
     unbacked_change,
 )
@@ -233,3 +234,98 @@ def test_what_code_writes_claims_only_what_it_made(language: str) -> None:
         assert change_claims(refusal_text(code, language)) == [], code
     for at in (start, None):
         assert change_claims(standing_text(at, "נועה", language)) == []
+
+
+# --- a question about a move or a cancellation, in her own words ----------------------
+
+# Each asks whether to do it: code writes that question, so she is told to call for it.
+ASKS = [
+    "לבטל את התור?",
+    "לבטל?",
+    "רוצה שאבטל את התור?",
+    "את בטוחה שאת רוצה לבטל את התור?",
+    "האם לבטל את התור של יום שלישי?",
+    "אז לבטל אותו?",
+    "אם כך, לבטל את התור?",
+    "להעביר את התור?",
+    "להעביר את התור ליום שלישי ב-12:00?",
+    "שאעביר את התור ל-12:00?",
+    "להעביר אותו לשעה 12?",
+    "להזיז ל-12:00?",
+    "רוצה שאשנה את התור?",
+    "לאשר את הביטול?",
+    "לאשר את ההעברה?",
+    "אעביר את התור ל-12:00. מתאים?",
+    "אפשר לבטל את התור של יום שלישי. לאשר?",
+    "התור נמצא ביום שלישי ב-10:00.\nלהעביר אותו ל-12:00?",
+    "Shall I cancel it?",
+    "Do you want me to move your appointment to 12:00?",
+    "Would you like me to reschedule it?",
+    "Are you sure you want to cancel the appointment?",
+    "Cancel the appointment?",
+    "I can move it to 12:00. Shall I?",
+]
+# Each asks for something else, or says what can be done: it goes out as it is.
+OTHERS = [
+    "איזה תור לבטל?",
+    "את איזה תור להעביר?",
+    "לאיזו שעה להעביר?",
+    "מתי להעביר את התור?",
+    "לאיזה יום להזיז אותו?",
+    "מה להעביר?",
+    "רוצה לבטל או להעביר?",
+    "לבטל את התור של יום שלישי או את זה של יום חמישי?",
+    "רוצה שאעביר הודעה לצוות?",
+    "להעביר לצוות בקשה לבטל את התור?",
+    "להשאיר להם הודעה על הביטול?",
+    "שאעביר את הבקשה למספרה?",
+    "כאן כבר אי אפשר לבטל. להשאיר הודעה לצוות?",
+    "אז לא לבטל?",
+    "אפשר לעזור בעוד משהו?",
+    "לקבוע את התור?",
+    "על שם מי לקבוע?",
+    "אפשר לבטל את התור עד יום לפני.",
+    "אם תרצי לבטל, אפשר לכתוב כאן.",
+    "ביום שלישי ב-12:00 פנוי. מתאים?",
+    "באיזה יום ושעה? אפשר להעביר עד יום לפני.",
+    "רוצה לשנות את השם?",
+    "Which appointment should I cancel?",
+    "What time shall I move it to?",
+    "When would you like to move it?",
+    "Would you like to cancel it or move it?",
+    "Shall I pass a message to the team about the cancellation?",
+    "Is there anything else I can help with?",
+    "You can cancel up to a day before.",
+    "Shall I book it?",
+]
+
+
+@pytest.mark.parametrize("text", ASKS)
+def test_her_own_question_whether_to_move_or_cancel_is_seen(text: str) -> None:
+    assert asks_to_change(text)
+
+
+@pytest.mark.parametrize("text", OTHERS)
+def test_another_question_or_no_question_is_not(text: str) -> None:
+    assert not asks_to_change(text)
+
+
+@pytest.mark.parametrize("language", ["he", "en"])
+def test_a_question_is_no_claim_and_code_s_done_line_asks_nothing(
+    language: str,
+) -> None:
+    zone = ZoneInfo("Asia/Jerusalem")
+    start = datetime.datetime(2027, 6, 1, 10, tzinfo=zone)
+    change = Change(
+        action="cancel",
+        event_id="e",
+        service_id=uuid.UUID(int=1),
+        service="תספורת אישה",
+        name="אורית כהן",
+        start=start,
+        end=start,
+        person_id=uuid.UUID(int=2),
+        person="נועה",
+    )
+    assert asks_to_change(change_text(change, language).splitlines()[-1])
+    assert not asks_to_change(done_text(change, language))

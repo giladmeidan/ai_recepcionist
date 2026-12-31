@@ -85,6 +85,19 @@ CORRECTION_CHANGE_WORDS = (
     "done, and offer to take a message. "
 )
 
+# She asked whether to move or cancel in her own words: code writes that question, and
+# only when she calls for it (`change_words.asks_to_change`). Told once a turn.
+CALL_PROPOSE_CHANGE = (
+    "Our system check. The message that sums a move or a cancellation up and asks "
+    "whether to make it is the system's to write, and it is added only when you call "
+    "propose_change: with this reply the customer gets no summary and nothing can be "
+    "changed. If it is clear which appointment and, for a move, the new time, call "
+    "propose_change now with them. If something is missing, ask for that instead of "
+    "asking whether to move or cancel. If you meant something else (to book the new "
+    "appointment first, or to offer a message for the team), send the same reply "
+    "again. Reply again with the same JSON format."
+)
+
 # Added to `CALL_PROPOSE` where she can change: a question about a move must not be
 # turned into a second booking.
 NOT_FOR_A_CHANGE = (

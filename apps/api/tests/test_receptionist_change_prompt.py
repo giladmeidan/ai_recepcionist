@@ -36,7 +36,7 @@ DIARY = DiaryCalendar(never, uuid.UUID(int=9), as_job=True)
 # bump `DIARY_CHANGE_PROMPT_VERSION` and put the new name and digest here.
 CHANGE_SENTENCES_OF = {
     "receptionist-diary-change-v1": (
-        "118b0a8069c7e11e8def57e2740116849caadd087bcd1cbd004ae9ef6b19ad84"
+        "4ec2dce8bcdfe92f32019e679fb96629657369961260deb86f31ca2561c20e38"
     ),
 }
 
@@ -78,6 +78,7 @@ def test_a_changed_sentence_needs_a_new_version_name() -> None:
         change_sentences.NOT_CHANGEABLE,
         change_sentences.APPOINTMENT_GONE,
         change_sentences.CORRECTION_CHANGE_WORDS,
+        change_sentences.CALL_PROPOSE_CHANGE,
         change_sentences.NOT_FOR_A_CHANGE,
         change_sentences.ONE_OF_EACH,
         f"{tool.name} {tool.description}",

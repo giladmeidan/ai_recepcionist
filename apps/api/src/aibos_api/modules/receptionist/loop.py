@@ -128,6 +128,7 @@ from aibos_api.modules.receptionist.booking_words import (
     unbacked_claim,
 )
 from aibos_api.modules.receptionist.change_sentences import (
+    CALL_PROPOSE_CHANGE,
     CORRECTION_CHANGE_WORDS,
     DIARY_CHANGE_PROMPT_VERSION,
     NOT_FOR_A_CHANGE,
@@ -136,6 +137,7 @@ from aibos_api.modules.receptionist.change_sentences import (
 from aibos_api.modules.receptionist.change_words import (
     NO_CHANGES,
     Changes,
+    asks_to_change,
     unbacked_change,
 )
 from aibos_api.modules.receptionist.conversations import (
@@ -1201,7 +1203,8 @@ class DiaryLooks:
         """What to tell her of a well-formed reply before it is sent: it says something
         was saved and nothing was; it asks again about the booking the customer said
         yes to; it reads a booking back or asks whether to book in her own words, where
-        code writes that message; it offers a time no look returned; the
+        code writes that message; it asks in her own words whether to move or cancel
+        (a turn that shows `propose_change`); it offers a time no look returned; the
         customer answered the summary with no yes, and it is not shown again. Each is
         told once.
         None when it is fine; when this turn did something (she may be offering another
@@ -1261,6 +1264,17 @@ class DiaryLooks:
                     found["look"] = NOT_LOOKED_FOR.format(time=unlooked)
         if self.can_change and "summary" in found:
             found["summary"] += NOT_FOR_A_CHANGE
+        # T353: she asks whether to move or cancel, where code writes that question.
+        # It takes the place of what a booking's reply is sent back for: the tool
+        # checks the time itself, and the same reply again goes out.
+        if (
+            self.can_change
+            and DIARY_PROPOSE_CHANGE.name not in tried
+            and asks_to_change(text)
+        ):
+            for kind in ("summary", "open", "look"):
+                found.pop(kind, None)
+            found["change"] = CALL_PROPOSE_CHANGE
         told = [t for kind, t in found.items() if kind not in self.asked]
         if not told:
             return None

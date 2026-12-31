@@ -22,6 +22,7 @@ from aibos_api.modules.receptionist import conversations, prompt
 from aibos_api.modules.receptionist import turn as turn_module
 from aibos_api.modules.receptionist.change_sentences import (
     APPOINTMENT_GONE,
+    CALL_PROPOSE_CHANGE,
     CHANGE_ON,
     CHANGEABLE,
     CORRECTION_CHANGE_WORDS,
@@ -620,6 +621,63 @@ async def test_the_salon_s_cancellation_is_said(salon: Salon) -> None:
     desk(salon, "status = 'cancelled'")
     words = "המספרה ביטלה את התור."
     await salon.turn("מה קרה לתור שלי?", said(words, outcome="answered"))
+    assert last(salon) == words
+
+
+# --- her own question whether to move or cancel ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("words", "then", "asks"),
+    [
+        ("לבטל את התור?", cancelling(), "לבטל את התור?"),
+        # A time no look gave: only the change's correction, the tool checks it.
+        ("להעביר את התור ל-12:00?", moving(at(12)), "להעביר את התור?"),
+    ],
+)
+async def test_her_own_question_whether_to_change_is_sent_back_for_the_call(
+    salon: Salon, words: str, then: Reply, asks: str
+) -> None:
+    await books(salon)
+    asked = len(salon.model.requests)
+    await salon.turn("אני צריכה לשנות משהו בתור", said(words), then, said(""))
+    sent_back = salon.model.requests[asked + 1].messages[-1].content
+    assert sent_back == CALL_PROPOSE_CHANGE
+    assert last(salon).endswith(asks) and last(salon) != words
+    assert moves(salon) == 0
+    await salon.turn("כן")
+    assert moves(salon) == 1
+
+
+async def test_the_same_question_again_goes_out(salon: Salon) -> None:
+    await books(salon)
+    words = "לבטל את התור?"
+    asked = len(salon.model.requests)
+    await salon.turn("לא יכולה להגיע", said(words), said(words))
+    assert len(salon.model.requests) == asked + 2
+    assert last(salon) == words
+    assert (moves(salon), stands(salon)) == (0, ["12 10 נועה booked"])
+
+
+@pytest.mark.parametrize(
+    "words", ["איזה תור לבטל?", "לאיזו שעה להעביר?", "רוצה שאעביר הודעה לצוות?"]
+)
+async def test_a_true_question_of_a_change_turn_is_not_sent_back(
+    salon: Salon, words: str
+) -> None:
+    await books(salon)
+    asked = len(salon.model.requests)
+    await salon.turn("לגבי התור שלי", said(words))
+    assert len(salon.model.requests) == asked + 1
+    assert last(salon) == words
+
+
+async def test_where_there_is_nothing_to_change_her_question_goes_out(
+    salon: Salon,
+) -> None:
+    words = "לבטל את התור?"
+    await salon.turn("אני רוצה לבטל", said(words))
+    assert len(salon.model.requests) == 1
     assert last(salon) == words
 
 

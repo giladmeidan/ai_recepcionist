@@ -6,7 +6,7 @@ track: full
 tags: ai, schema, security, ui
 depends: T349, T352
 touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/tools/, apps/api/src/aibos_api/modules/receptionist/, apps/api/src/aibos_api/modules/integrations/calendar_port.py, packages/api-contracts/, packages/eval-datasets/, scripts/, apps/web/, tests/, docs/
-status: building
+status: review
 lane: project
 branch: task/T353-move-and-cancel
 pr: 228

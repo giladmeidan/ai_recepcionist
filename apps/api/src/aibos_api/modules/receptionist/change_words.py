@@ -40,6 +40,7 @@ __all__ = [
     "NO_CHANGES",
     "ChangeClaim",
     "Changes",
+    "asks_to_change",
     "change_claims",
     "unbacked_change",
 ]
@@ -264,6 +265,103 @@ def change_claims(text: str) -> list[ChangeClaim]:
                     found.append(claim)
             said += clause + " "
     return found
+
+
+# --- asking whether to, in her own words ----------------------------------------------
+
+# "Which one", "to when", "what": it asks for something, not whether to do it.
+_WHICH = re.compile(
+    rf"(?<![{_HE}])ו?[בלמ]?(?:איזה|איזו|אילו|מתי|מי|איפה|לאן|כמה|מה|למה|איך)(?![{_HE}])"
+    r"|\b(?:which|what|when|where|who|how|why)\b",
+    re.IGNORECASE,
+)
+_EITHER = re.compile(rf"(?<![{_HE}])או(?![{_HE}])|\bor\b", re.IGNORECASE)
+_EN_PASSED = re.compile(r"\b(?:message|request|note|team)\b", re.IGNORECASE)
+# "אם כך, לבטל את התור?": "if so" is no condition.
+_IF_SO = re.compile(rf"(?<![{_HE}])אם\s+(?:כך|כן)(?![{_HE}])")
+
+
+def _to(alternatives: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<![{_HE}])ו?ש?(?:{alternatives})(?![{_HE}])")
+
+
+_TO_CANCEL = _to("לבטל|אבטל|נבטל|מבטלים|מבטלות")
+_TO_MOVE = _to(
+    "להעביר|אעביר|נעביר|מעבירים|להזיז|אזיז|נזיז|מזיזים|לדחות|אדחה|להקדים|אקדים"
+)
+_TO_CHANGE = _to("לשנות|אשנה|נשנה|משנים")
+_TO_DO_IT = re.compile(
+    rf"(?<![{_HE}])(?:לאשר|לבצע|לעשות)\s+(?:את\s+)?ה?(?:ביטול|העברה|הזזה|שינוי)(?![{_HE}])"
+)
+_THIS = re.compile(rf"(?<![{_HE}])את\s+זה(?![{_HE}])")
+_EN_ASKS = re.compile(
+    r"\b(?:shall|should|may|can)\s+(?:I|we)\b[^?]{0,30}?\b(?:cancel|move|reschedule)\b"
+    r"|\b(?:do|would)\s+you\s+(?:want|like)\s+(?:(?:me|us)\s+)?to\s+"
+    r"(?:cancel|move|reschedule)\b"
+    r"|\bsure\b[^?]{0,30}?\b(?:cancel|move|reschedule)\b"
+    r"|^\W*(?:(?:so|ok|okay)\W+)?(?:cancel|move|reschedule)\s+(?:it|the|your|this|that)\b"
+    r"|\bconfirm\s+(?:the\s+|your\s+)?(?:cancellation|change|move)\b",
+    re.IGNORECASE,
+)
+_EN_NAMED = re.compile(
+    r"\b(?:cancel|move|reschedule)\s+(?:it|the|your|this|that)\b", re.IGNORECASE
+)
+# A question that only asks for the go-ahead of what the reply said before it.
+_GO_AHEAD = re.compile(
+    r"^\W*(?:(?:אז|so)\W+)?(?:מתאים|לאשר|מאשרת|מאשרים|נכון|בסדר|סגור|shall\s+i|should\s+i"
+    r"|ok|okay|sound\s+good|is\s+that\s+(?:right|ok|okay))(?:\s+לך)?\W*$",
+    re.IGNORECASE,
+)
+
+
+def _hebrew_change(sentence: str) -> bool:
+    """Does the sentence speak of moving or cancelling as a thing to do: not denied,
+    not on a condition, and not of a message passed to the team?"""
+    sentence = _IF_SO.sub(" ", sentence)
+    if _PASSED.search(sentence):
+        return False
+    of_it = any(p.search(sentence) for p in (_NOUN, _IT, _THIS))
+    found = [*_TO_CANCEL.finditer(sentence), *_TO_DO_IT.finditer(sentence)]
+    if of_it or _WHEN.search(sentence):
+        found += _TO_MOVE.finditer(sentence)
+    if of_it:
+        found += _TO_CHANGE.finditer(sentence)
+    return any(
+        not _denied(sentence[: m.start()])
+        and not _CONDITION.search(sentence[: m.start()])
+        for m in found
+    )
+
+
+def _english_change(sentence: str) -> bool:
+    """The same of an English sentence: "I can move it to 12:00"."""
+    named = _EN_NAMED.search(sentence)
+    return bool(
+        named
+        and not _EN_PASSED.search(sentence)
+        and not _EN_NEGATION.search(sentence[: named.end()])
+        and not _EN_CONDITION.search(sentence[: named.end()])
+    )
+
+
+def asks_to_change(text: str) -> bool:
+    """Does `text` ask, in her own words, whether to move or cancel? A question that
+    asks which appointment, when, or one of two things is another question, and so is
+    one about a message to the team."""
+    named_before = False
+    for sentence, end in _split(_SENTENCE, text):
+        if not sentence.strip():
+            continue
+        if end.startswith("?") and not (
+            _WHICH.search(sentence) or _EITHER.search(sentence)
+        ):
+            english = _EN_ASKS.search(sentence) and not _EN_PASSED.search(sentence)
+            if english or _hebrew_change(sentence):
+                return True
+            if named_before and _GO_AHEAD.search(sentence):
+                return True
+        named_before |= _hebrew_change(sentence) or _english_change(sentence)
+    return False
 
 
 def _says_one_that_stands(clause: str, stands: tuple[Slot, ...]) -> bool:
