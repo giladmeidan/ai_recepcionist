@@ -11,7 +11,7 @@ lane: project
 branch: task/T352-receptionist-books-in-diary
 pr: 211
 done:
-waits:
+waits: the owner's Mac (paid runs, migration, merge)
 spend:
 ---
 # T352: The receptionist books in our own diary
@@ -256,6 +256,8 @@ Found, for the builder:
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: 211. She books in our own diary, proven with a scripted model; **not merged**. AC 13 and the paid half of AC 12 are not verified.
+- The verifier's point 1 (`make record-diary` could not start) and point 2 (`BEFORE_PILOT`) are fixed in the commit after its section; point 3 is in `BEFORE_PILOT`.
+- Left for the owner's Mac: paid runs 1 to 4 (`packages/eval-datasets/README.md`, "The diary set"), the cassette, `land` steps 6 to 8, a read of the guarded files by a session that did not build this.
+- Added to `BEFORE_PILOT.md`: one T352 entry (T353, T354, the first diary salon); point 1 of T344's entry marked.
+- Docs changed: ADR-046, ADR-030, overview §3 and §5, the plan, two runbooks, the eval README, `CLAUDE.md`.

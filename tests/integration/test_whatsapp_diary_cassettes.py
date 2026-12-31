@@ -59,6 +59,7 @@ from tests.support.throwaway_db import JobPrincipal
 
 pytestmark = pytest.mark.anyio
 
+load_script("booking_evals")  # `diary_evals` imports it by name
 DE: Any = load_script("diary_evals")
 
 RECORD_TEST = "test_record_diary_cassette"
