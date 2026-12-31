@@ -71,6 +71,29 @@ None. New Hebrew (the back link) goes to the inbox as `wording`. **Owner approva
 
 ## Build log — written by `builder`
 
+**Built.** Below 1024 px "שיחות" is the list or one chat (CSS only, so the server's markup is right); the chat has a sticky
+bar back to the same list; the page scrolls; the reply box sticks to the foot and is short; a chat opens at its end and
+T360's following moved to the window; the link and the browser's Back restore the list's place and the row's focus; no
+model cost on the rows or in "פרטי שיחה" (the "cost" fold is gone, "תחילת השיחה" is under "activity").
+
+**Decisions.** The window logic is `conversations/phone.ts` (tested with a fake window). The bar learns how tall the
+"not current" line is from a `ResizeObserver` (CSS variable). `revealOnPhone` is no longer used here (the simulation keeps
+it). With a chat opened by its address the focus is left where a fresh page has it (it moves to the panel on a press, as
+before). With no remembered place (opened by address, then "back") the list starts at the top and the row is scrolled into view.
+New string, a draft for the owner: `Conversations.detail.back`, "חזרה לרשימה" / "Back to the list". Removed: `Conversations.cost`,
+`outcomeCard.cost`, `details.cost`.
+
+**Changed older tests** (the brief contradicts them): three screen unit assertions that expected the cost and the "cost"
+fold now do without them; the Hebrew "no Latin word" test no longer allows "USD". No existing browser spec changed.
+
+**Commands.** `pnpm vitest run` (apps/web): 5392 passed. `make lint`, `make typecheck`, `make imports`: exit 0.
+`E2E_WORKERS=1 make e2e E2E_ARGS='--trace off conversations'`: 6 passed (8.0m). Pictures: `tasks/evidence/T362/`.
+
+**Not verified.** A real phone (iOS Safari's moving toolbars, the on-screen keyboard over the sticky box); returning to the
+list by the menu's "שיחות" link (Next scrolls to the top there, as for any menu link).
+
+**Open.** The `wording` inbox question for the new string is not filed.
+
 ---
 
 ## Review — one round
