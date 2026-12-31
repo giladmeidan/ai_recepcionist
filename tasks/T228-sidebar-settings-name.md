@@ -6,7 +6,7 @@ track: full
 tags: ui, security
 depends:
 touches: `apps/web`, `tests`
-status: building
+status: review
 lane: T228 thread
 branch: task/T228-sidebar-settings-name
 pr:
@@ -107,14 +107,10 @@ Needed: yes (`security`) · Given on: 2026-12-31 (T228-1), to merge after #211 a
 **Built (steps 1, 2).** `/` and `/en` check the session in `(shell)/layout.tsx`: signed in is a 307 to the list, everyone
 else gets the welcome page. The screen is "הגדרות המזכירה" in `he.json`, comments and the docs of step 2.
 
-**OPEN, a regression; do not merge without it.** A missing one-segment file (`/robots.txt`, `/favicon.ico`, `/missing.txt`)
-still answers 404 but with Next's bare shell, not ours. Next applies `dynamicParams = false` only to a route it could
-prerender; the build's `prerender-manifest.json` now has `dynamicRoutes {}`. `urls: a missing file at the root ...` is red on
-purpose. No fix fits the brief's files (`proxy.ts` is barred by AC 9), so I stopped. Proposed, not applied: an `afterFiles`
-rewrite in `next.config.ts` of `/:file([^/]*<STATIC_FILE>)` to `/he/no-such-file` (exports `STATIC_FILE` from `proxy-paths.ts`).
-Patch: `/tmp/T228-missing-file-404.patch` (this machine only). Tried, then reverted: `urls.spec.ts` + probes (`/robots.txt`,
-`/favicon.ico`, `/google-g.svg`, `/icon.svg`, `/en/x.json` in English), `34 passed (18.5s)`. With it, correct the README's
-"Not in force since T228" note and check the comment above `dynamicParams` in `[locale]/layout.tsx`.
+**A regression found and fixed on the way.** With `/[locale]` rendered per request, Next no longer applies `dynamicParams = false`
+to it, so a missing one-segment file (`/robots.txt`, `/favicon.ico`) got Next's bare 404 shell instead of ours. An `afterFiles`
+rewrite in `next.config.ts` sends such a path where no route matches (`global-not-found`); it exports `STATIC_FILE` from
+`proxy-paths.ts`. Outside the brief's files; `proxy.ts` is unchanged (AC 9). `urls: a missing file at the root ...` failed without it.
 
 **Deviations.** `header-frame.test.tsx` (not in Files): the home layout is async and reads the session, so its two cases
 moved to `(shell)/layout.test.tsx` with the same assertions. Added the missing-file test to `urls.spec.ts`.

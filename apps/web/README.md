@@ -631,9 +631,10 @@ gate: `/businesses` checks the session for itself.
   applies to the whole `[locale]` route tree (`next/dist/build/static-paths/app.js:708-711`): a future
   child page with its own `generateStaticParams` will 404 every param it did not generate, and its own
   `dynamicParams = true` cannot undo it.
-  **Not in force since T228** (open): Next applies it only to a route it could prerender, and `/[locale]`
-  now reads the session. A missing one-segment file (`/robots.txt`, `/favicon.ico`) answers 404 with
-  Next's bare error shell, and `urls.spec.ts` fails on it until that is fixed (the task's build log).
+  **It no longer covers `/[locale]` itself (T228):** Next applies it only to a route it could prerender, and
+  the home page now reads the session. A missing one-segment file (`/robots.txt`, `/favicon.ico`) would get
+  Next's bare 404, so an `afterFiles` rewrite in `next.config.ts` sends it where no route matches, which is
+  `global-not-found`. Files in `public/` are served before it. `urls.spec.ts` checks it.
 - For such a one-segment static-file path (`/robots.txt`) Next runs the proxy twice per request, under
   `next start` as well as `next dev`. Anything added to the proxy must be safe to run twice and
   must go after the early returns (the session refresh does; a test runs the proxy twice on one
