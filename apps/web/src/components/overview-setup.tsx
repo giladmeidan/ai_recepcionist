@@ -4,7 +4,6 @@ import { buttonVariants, Card } from "@aibos/ui";
 import type { BusinessView } from "../api/businesses";
 import { canEdit } from "../business/labels";
 import type { DashboardData } from "../business/overview-load";
-import { publishPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { setupPath } from "../setup/paths";
 import { isStep, nextStep, setupCard, STEPS, type OnboardingState, type Step } from "../setup/view";
@@ -24,11 +23,10 @@ export function setupProgress(state: OnboardingState): {
   };
 }
 
-// The setup, on the page until it is READY and a version was published (T366); then it is gone, as it is for a business
-// published with a setup that never started. First on the page until a version was published, then below the status
-// (`BusinessDashboard`). A setup that could not be read says so. Until READY it
-// links to the setup agent (T203, owner decision 5), and at READY to the publish while nothing was ever published; only
-// for someone who may answer (`setupCard`): that link is the page's one primary button.
+// An unfinished setup of a business that was published, below the status (T366), or where it could not be read whether it
+// was; gone at READY, and for a business published with a setup that never started. Before the first publish the go-live
+// checklist holds the setup as its first step (T365). A setup that could not be read says so. It links to the setup agent
+// (T203, owner decision 5), only for someone who may answer (`setupCard`).
 export function OverviewSetup({
   business,
   setup,
@@ -36,14 +34,14 @@ export function OverviewSetup({
 }: {
   business: BusinessView;
   setup: DashboardData["setup"];
-  published: DashboardData["published"];
+  // False: not known.
+  published: boolean;
 }) {
   const t = useTranslations("Dashboard");
   const steps = useTranslations("Setup");
   const locale = useLocale();
   const headingId = useId();
-  const wasPublished = published === null ? null : published !== false;
-  if (wasPublished === true && (setup === "ready" || setup === "created")) return null;
+  if (published && (setup === "ready" || setup === "created")) return null;
   // Not read: say so, with the way there.
   if (setup === null) {
     return (
@@ -57,12 +55,11 @@ export function OverviewSetup({
       </Card>
     );
   }
-  const card = setupCard(setup, wasPublished, canEdit(business.role));
+  const card = setupCard(setup, canEdit(business.role));
   const progress = setupProgress(setup);
   const words = {
     start: { title: "setupTitle", text: "setupText", link: "setupStart" },
     continue: { title: "setupTitle", text: "setupText", link: "setupLink" },
-    publish: { title: "publishTitle", text: "publishText", link: "publishLink" },
   } as const;
   return (
     <section aria-labelledby={headingId}>
@@ -100,10 +97,7 @@ export function OverviewSetup({
         </div>
         {card !== null && (
           <a
-            href={getPathname({
-              href: card === "publish" ? publishPath(business.id) : setupPath(business.id),
-              locale,
-            })}
+            href={getPathname({ href: setupPath(business.id), locale })}
             className={buttonVariants()}
           >
             {t(words[card].link)}
