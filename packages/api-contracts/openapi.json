@@ -5769,6 +5769,218 @@
         "title": "OutsideHours",
         "type": "string"
       },
+      "OverviewBooking": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation_id": {
+            "description": "The chat it was booked in.",
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "customer_name": {
+            "description": "The name the booking was made under.",
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "service_name": {
+            "title": "Service Name",
+            "type": "string"
+          },
+          "starts_at": {
+            "description": "Shown in the business's time zone.",
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "conversation_id",
+          "starts_at",
+          "service_name",
+          "customer_name"
+        ],
+        "title": "OverviewBooking",
+        "type": "object"
+      },
+      "OverviewCounts": {
+        "additionalProperties": false,
+        "description": "The four numbers of one period.",
+        "properties": {
+          "bookings": {
+            "description": "Bookings made in the period in WhatsApp chats, by when they were made and not when they start. Simulated ones left out; blocked customers' kept.",
+            "title": "Bookings",
+            "type": "integer"
+          },
+          "customers": {
+            "description": "Distinct customers who wrote on WhatsApp. Blocked ones left out.",
+            "title": "Customers",
+            "type": "integer"
+          },
+          "handoffs": {
+            "description": "Chats handed to a person, each once. The owner's own take-over and blocked customers' chats left out.",
+            "title": "Handoffs",
+            "type": "integer"
+          },
+          "unanswered": {
+            "description": "Replies that said she does not know the answer. Blocked customers' left out.",
+            "title": "Unanswered",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "customers",
+          "bookings",
+          "handoffs",
+          "unanswered"
+        ],
+        "title": "OverviewCounts",
+        "type": "object"
+      },
+      "OverviewDay": {
+        "additionalProperties": false,
+        "properties": {
+          "customers": {
+            "description": "Distinct customers who wrote that day.",
+            "title": "Customers",
+            "type": "integer"
+          },
+          "day": {
+            "description": "A local day of the business.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "customers"
+        ],
+        "title": "OverviewDay",
+        "type": "object"
+      },
+      "OverviewToday": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Earliest first, at most 50 of them.",
+            "items": {
+              "$ref": "#/components/schemas/OverviewBooking"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "description": "How many there are, listed or not.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "OverviewToday",
+        "type": "object"
+      },
+      "OverviewView": {
+        "additionalProperties": false,
+        "properties": {
+          "has_chats": {
+            "description": "A WhatsApp chat ever existed; false: draw no zeros.",
+            "title": "Has Chats",
+            "type": "boolean"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewCounts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The same stretch 7 local days earlier, ending at the same time of day. Null while the first WhatsApp chat is later than that stretch's start."
+          },
+          "today": {
+            "$ref": "#/components/schemas/OverviewToday",
+            "description": "Bookings made in WhatsApp chats that start today, by the business's clock."
+          },
+          "today_date": {
+            "description": "Today by the business's clock.",
+            "format": "date",
+            "title": "Today Date",
+            "type": "string"
+          },
+          "tomorrow": {
+            "description": "How many such bookings start tomorrow.",
+            "title": "Tomorrow",
+            "type": "integer"
+          },
+          "week": {
+            "$ref": "#/components/schemas/OverviewWeek"
+          }
+        },
+        "required": [
+          "today_date",
+          "has_chats",
+          "week",
+          "previous",
+          "today",
+          "tomorrow"
+        ],
+        "title": "OverviewView",
+        "type": "object"
+      },
+      "OverviewWeek": {
+        "additionalProperties": false,
+        "description": "The last 7 local days, today included.",
+        "properties": {
+          "bookings": {
+            "description": "Bookings made in the period in WhatsApp chats, by when they were made and not when they start. Simulated ones left out; blocked customers' kept.",
+            "title": "Bookings",
+            "type": "integer"
+          },
+          "customers": {
+            "description": "Distinct customers who wrote on WhatsApp. Blocked ones left out.",
+            "title": "Customers",
+            "type": "integer"
+          },
+          "days": {
+            "description": "Always 7, oldest first, today last, zeros included. A customer who wrote on two days is in both, and once in `customers`.",
+            "items": {
+              "$ref": "#/components/schemas/OverviewDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "handoffs": {
+            "description": "Chats handed to a person, each once. The owner's own take-over and blocked customers' chats left out.",
+            "title": "Handoffs",
+            "type": "integer"
+          },
+          "unanswered": {
+            "description": "Replies that said she does not know the answer. Blocked customers' left out.",
+            "title": "Unanswered",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "customers",
+          "bookings",
+          "handoffs",
+          "unanswered",
+          "days"
+        ],
+        "title": "OverviewWeek",
+        "type": "object"
+      },
       "OwnerChangeView": {
         "additionalProperties": false,
         "description": "One save by the owner or an administrator that was not undone. `undoable`: every\nentry still is what it left. (The undo can still be refused, when the old name or\nthe place in the list was taken.)",
@@ -20169,6 +20381,95 @@
         "summary": "Move Onboarding State",
         "tags": [
           "onboarding"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/overview": {
+      "get": {
+        "description": "The owner's dashboard in one read: the last 7 local days with today last, the\nsame stretch a week earlier, and the bookings of today and tomorrow, by the\nbusiness's clock. WhatsApp chats only. No phone number and no message text. Any\nmember.",
+        "operationId": "get_overview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Overview",
+        "tags": [
+          "conversations"
         ]
       }
     },

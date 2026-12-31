@@ -3,21 +3,28 @@ routes
 that queue the channel's job live here, in `channels`, because `receptionist` imports no
 channel code.
 
-Any member reads the list and a chat (`inbox_reads`); an owner or an administrator
+Any member reads the list and a chat (`inbox_reads`) and the dashboard's numbers
+(`overview_reads`, T366); an owner or an administrator
 writes to a customer, gives a chat back and takes one over (`staff`), blocks a contact
 and lifts the block (`block_actions`, T321). The business is a
 path value the database's membership checks, never trusted: another business's id, a
 playground's or a simulation's chat, and a non-member are all 404."""
 
 import uuid
+from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Path, Query, Request, Response
 
-from aibos_api.core.errors import ErrorEnvelope
+from aibos_api.core.errors import AppError, ErrorCode, ErrorEnvelope
 from aibos_api.core.jobs.port import JobQueuePort
 from aibos_api.core.openapi import BUSINESS_RESPONSES, ROLE_RESPONSES
-from aibos_api.modules.channels import block_actions, inbox_reads, staff
+from aibos_api.modules.channels import (
+    block_actions,
+    inbox_reads,
+    overview_reads,
+    staff,
+)
 from aibos_api.modules.channels.block_actions import BlockRequest, BlockResult
 from aibos_api.modules.channels.inbox_reads import (
     InboxDetail,
@@ -25,6 +32,7 @@ from aibos_api.modules.channels.inbox_reads import (
     InboxPage,
     StaffReplyView,
 )
+from aibos_api.modules.channels.overview_reads import OverviewView
 from aibos_api.modules.channels.staff import ReplyRequest, ResumeView, TakeOverView
 from aibos_api.modules.identity.service import UserSessionDep
 
@@ -40,6 +48,26 @@ _CONFLICT_NOT_PAUSED: dict[int | str, dict[str, Any]] = {
         ),
     }
 }
+
+
+@router.get("/overview", responses=BUSINESS_RESPONSES)
+async def get_overview(
+    # A string that the contract still calls a UUID: here an id that is none is the same
+    # 404 as a stranger's, not a 422 (T366).
+    business_id: Annotated[str, Path(json_schema_extra={"format": "uuid"})],
+    request: Request,
+    session: UserSessionDep,
+) -> OverviewView:
+    """The owner's dashboard in one read: the last 7 local days with today last, the
+    same stretch a week earlier, and the bookings of today and tomorrow, by the
+    business's clock. WhatsApp chats only. No phone number and no message text. Any
+    member."""
+    try:
+        business = uuid.UUID(business_id)
+    except ValueError:
+        raise AppError(ErrorCode.NOT_FOUND, 404, "Not found.") from None
+    now: datetime = request.app.state.clock()
+    return await overview_reads.read_overview(session, business, now=now)
 
 
 @router.get("/conversations", responses=BUSINESS_RESPONSES)

@@ -58,7 +58,8 @@ export function expectHeaderFrame(out: string, locale: "he" | "en") {
 function accountEntries(out: string, locale: "he" | "en") {
   const m = catalogues[locale];
   const prefix = locale === "he" ? "" : "/en";
-  const links = [...out.matchAll(/<a\b[^>]*>(?:<span>)?([^<]*)/g)].filter(
+  // The sidebar's has an icon before the name (T366).
+  const links = [...out.matchAll(/<a\b[^>]*>(?:<svg\b.*?<\/svg>)?(?:<span>)?([^<]*)/g)].filter(
     (tag) => tag[0].includes(`href="${prefix}/account"`) && tag[1] === m.Account.title,
   );
   const forms = [...out.matchAll(/<form\b.*?<\/form>/gs)].filter(

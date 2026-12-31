@@ -52,20 +52,8 @@ export async function loadSetup(locale: AppLocale, businessId: string): Promise<
   };
 }
 
-// How ready the Brain is, for a page that can be drawn without it (the publish warning of "מוח עסקי", the
-// dashboard's link). Null when it could not be read. Short: every such page waits for it.
+// For the dashboard, which is drawn without it when it cannot be read. Short: the page waits for it.
 const OPTIONAL_TIMEOUT_MS = 2000;
-
-export const loadReadiness = cache(async (locale: AppLocale, businessId: string) => {
-  try {
-    const { accessToken } = await requireUser(locale, `/businesses/${businessId}`);
-    const result = await readStatus(accessToken, businessId, { timeoutMs: OPTIONAL_TIMEOUT_MS });
-    return result.status === "ok" ? result.readiness : null;
-  } catch (error) {
-    if (error instanceof AuthUnavailableError) return null;
-    throw error;
-  }
-});
 
 export const loadSession = cache(async (locale: AppLocale, businessId: string) => {
   try {

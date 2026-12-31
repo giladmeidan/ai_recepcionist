@@ -107,6 +107,7 @@ test("journey: sign up, create a business, see the dashboard in Hebrew RTL", asy
   await expect(shownZone).toHaveAttribute("dir", "ltr");
   await expect(shownZone).toHaveCSS("direction", "ltr");
   await expect(main.getByText("Asia/Jerusalem")).toHaveCount(0);
+  await expect(main.getByText(he("CreateBusiness.timeZoneIsrael"))).toHaveCount(0);
   await expect(main.getByText(he(`Categories.${CHOSEN_CATEGORY}`), { exact: true })).toBeVisible();
   await expect(main.getByText(he("Categories.hair_salon"), { exact: true })).toHaveCount(0);
   await expect(main.getByText(he("Businesses.roleOwner"), { exact: true })).toBeVisible();
@@ -122,15 +123,18 @@ test("journey: sign up, create a business, see the dashboard in Hebrew RTL", asy
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("Dashboard.title", { name }));
   await expect(sidebar).toBeVisible();
 
-  // On a phone the sidebar is above the page and closed (T102 decision 6): the mark, the business and the
-  // menu button. What is behind the button opens by keyboard and is reached by Tab.
+  // On a phone the sidebar is above the page and closed (T102 decision 6): the mark, the menu button, and the
+  // business with the way back to the list (T366). What is behind the button opens by keyboard and is reached by Tab,
+  // in the order seen.
   const back = sidebar.getByRole("link", { name: he("Sidebar.allBusinesses") });
   const menu = sidebar.getByRole("button", { name: he("Sidebar.menu") });
   await expect(menu).toBeHidden();
   const desktop = page.viewportSize()!;
   await page.setViewportSize({ width: 375, height: 812 });
+  const overview = sidebar.getByRole("link", { name: he("Sidebar.overview") });
   await expect(menu).toHaveAttribute("aria-expanded", "false");
-  await expect(back).toBeHidden();
+  await expect(overview).toBeHidden();
+  await expect(back).toBeVisible();
   await expect(sidebar).toContainText(name);
   await expect(page.getByRole("heading", { level: 1 })).toBeInViewport({ ratio: 1 });
   const phone = await page.evaluate(() => ({
@@ -143,8 +147,9 @@ test("journey: sign up, create a business, see the dashboard in Hebrew RTL", asy
   await page.keyboard.press("Enter");
   await expect(menu).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Tab");
-  await expect(sidebar.getByRole("link", { name: he("Sidebar.overview") })).toBeFocused();
-  await expect(back).toBeVisible();
+  await expect(back).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(overview).toBeFocused();
   await expect(sidebar.getByRole("link", { name: he("Account.title") })).toBeVisible();
   await expect(sidebar.getByRole("button", { name: he("Account.signOut") })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: he("LocaleSwitch.names.en") })).toBeVisible();
@@ -152,7 +157,7 @@ test("journey: sign up, create a business, see the dashboard in Hebrew RTL", asy
   await page.keyboard.press("Escape");
   await expect(menu).toHaveAttribute("aria-expanded", "false");
   await expect(menu).toBeFocused();
-  await expect(back).toBeHidden();
+  await expect(overview).toBeHidden();
   // T216 review U1: the open menu dims the page; a press on it closes the menu, so does Tab past its
   // last item (the focus would be on the page under the panel), and Escape closes it wherever the focus
   // is. A press on the panel's own padding leaves it open.
@@ -163,12 +168,12 @@ test("journey: sign up, create a business, see the dashboard in Hebrew RTL", asy
   await page.mouse.click(box.x + box.width / 2, box.y + box.height + 40);
   await expect(menu).toHaveAttribute("aria-expanded", "false");
   await menu.click();
-  await sidebar.getByRole("link", { name: he("LocaleSwitch.names.en") }).focus();
+  await sidebar.getByRole("button", { name: he("Account.signOut") }).focus();
   await page.keyboard.press("Tab");
   await expect(menu).toHaveAttribute("aria-expanded", "false");
-  await expect(back).toBeHidden();
+  await expect(overview).toBeHidden();
   await menu.click();
-  await sidebar.getByText(he("Sidebar.groupDaily")).click();
+  await sidebar.getByText(he("Sidebar.groupReceptionist"), { exact: true }).click();
   await expect(menu).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Escape");
   await expect(menu).toHaveAttribute("aria-expanded", "false");
@@ -237,5 +242,9 @@ test("create: the fresh form makes a business in Asia/Jerusalem", async ({ page 
   await expect(page).toHaveURL(new RegExp(`^${webUrl}/businesses/[0-9a-f-]{36}/setup$`));
 
   await page.goto(page.url().replace(/\/setup$/, ""));
-  await expect(page.locator("main").getByText("Asia/Jerusalem", { exact: true })).toBeVisible();
+  // The dashboard reads it by its name (T366); the zone itself is `Asia/Jerusalem`.
+  const israel = page
+    .locator("main")
+    .getByText(he("CreateBusiness.timeZoneIsrael"), { exact: true });
+  await expect(israel).toBeVisible();
 });

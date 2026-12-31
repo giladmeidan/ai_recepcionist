@@ -156,7 +156,7 @@ Tailwind's 4 px scale (`p-1` = 4 px, `p-4` = 16 px), nothing custom. The steps t
 | Header row | `min-h-16 px-4 py-2.5 sm:px-6` | 64 tall, 16 then 24 at the sides |
 | Header pages' column | `max-w-3xl px-4 py-10 sm:px-6` | 768 wide, 40 above and below |
 | A business's column (beside the sidebar) | `max-w-300 px-4 py-8 sm:px-6 md:px-10` | 1200 wide, 16 / 24 / 40 at the sides |
-| Sidebar | `px-4` on a phone, `md:px-3.5 md:pt-5`, groups `gap-5`, items `gap-0.5` | 14 at the sides, 20 between groups |
+| Sidebar | `px-4` on a phone, `md:px-3.5 md:pt-5`, groups `gap-5`, items `gap-px` | 14 at the sides, 20 between groups |
 | Card | `p-5` | 20 |
 | Panel card (sign-in) | `p-6 sm:p-10` | 24, then 40 |
 | Alert | `p-4`, `gap-3` | 16 |
@@ -461,16 +461,19 @@ Every page has exactly one frame (`frames.test.ts`).
   page (it stretches in the layout's row); its content is a window-tall box that is sticky (`md:sticky md:top-0
   md:h-dvh`, scrolling on its own if taller), so the white and the hairline reach the foot of a long page (T221). Top: `BrandLogo`; the business
   in a block on the page ground with a hairline (`md:rounded-xl md:border md:bg-background`): a 36 px navy tile with
-  its first letter (decorative) and the name and city (or category) in `<bdi>`.
-- **Groups** with an overline name ("תפעול יומי", "הקמה והגדרות"); then "כל העסקים"; at the foot, under a hairline, the
-  account, sign-out and the language switch.
-- **Items:** 40 px (44 on a phone), 10 px radius, a 16 px stroke icon, 14 px text. Inactive: secondary text, `secondary`
-  fill on hover. **Current** (`aria-current="page"`): navy text, weight 500, on the `accent` fill, with a 3 px cobalt
-  bar on its start edge. The Brain's waiting count is a round warning `Badge` at the item's end, with a screen-reader
-  sentence.
+  its first letter (decorative) and the name and city (or category) in `<bdi>`, and under a hairline the link "כל
+  העסקים" (13 px, muted).
+- **Pages:** the daily ones first, with a 16 px stroke icon and no heading, 38 px rows; then two groups, each a list
+  named by a quiet label (12 px, weight 500, muted; not a heading element), no icons, 32 px rows, the text starting where
+  the label does. Rows are 1 px apart, 20 px between groups. At the foot, pushed down and under a hairline: the account
+  (person), the language (globe) and sign-out (door with an arrow, mirrored right-to-left), 36 px, muted.
+- **Items:** 10 px radius, 14 px text; 44 px tall on a phone. Inactive: foreground text, `secondary` fill on hover.
+  **Current** (`aria-current="page"`): navy text, weight 500, on the `accent` fill, with a 3 px cobalt bar on its start
+  edge. A waiting count is a round warning `Badge` at the item's end, with a screen-reader sentence.
 - **On a phone** (below `md`): a white bar above the page: the logo and a ghost "תפריט" button (`aria-expanded`,
-  `aria-controls`), the business under them. The menu opens as a white panel under the bar, over the page
-  (`z-dropdown`, `shadow-md`), in the same order; the foot row wraps. The page under it is dimmed by the `overlay`
+  `aria-controls`), the business under them with "כל העסקים" at the end of its line. The menu opens as a white panel under
+  the bar, over the page (`z-dropdown`, `shadow-md`), in the same order: the daily pages one a line, the two groups in two
+  columns, the foot one row with no icons. The page under it is dimmed by the `overlay`
   scrim (the nav is in `z-overlay` on a phone; its bar and the panel paint above the scrim). A press on the scrim
   closes it, so does the focus moving outside the nav (Tab past the last item), and Escape wherever the focus is,
   which also gives the focus back to the button.

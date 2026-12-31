@@ -18,6 +18,9 @@ export const REPLY_MAX_CHARS = 4096;
 // before it draws itself again.
 export const BADGE_REFRESH_MS = 30_000;
 export const INBOX_REFRESH_MS = 15_000;
+// How often "סקירה" draws itself again (T366): each draw is about 12 reads, and 45 s still shows a customer who asks for
+// a person within the 65 s the task allows.
+export const OVERVIEW_REFRESH_MS = 45_000;
 
 // How the screen watches a reply that is still on its way (`watch.ts`): the page is drawn again every REFRESH_MS, at most
 // MAX_REFRESHES times (a minute). The web app has no per-screen setting mechanism (its limits are constants in the file of

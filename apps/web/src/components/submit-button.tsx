@@ -20,6 +20,9 @@ import { Button, cn } from "@aibos/ui";
 // screen readers, so the name stays the label. It is drawn inside each label's layer, not after the grid:
 // the shown label and its icon are centred together, so the shorter label's chevron does not sit apart
 // across the room the hidden longer one keeps. Without it the markup is what it was.
+//
+// `startIcon` (T366) is the same before the label, at the start of the button (the sidebar's sign-out). It has no
+// wrapper, so a class that hides it takes its gap away too.
 export function SubmitButton({
   label,
   pendingLabel,
@@ -29,6 +32,7 @@ export function SubmitButton({
   name,
   value,
   disabled = false,
+  startIcon,
   endIcon,
   describedBy,
   type = "submit",
@@ -46,6 +50,8 @@ export function SubmitButton({
   name?: string;
   value?: string;
   disabled?: boolean;
+  // Decorative: it says `aria-hidden` itself.
+  startIcon?: React.ReactNode;
   endIcon?: React.ReactNode;
   // The id of the text that says why it is disabled (T307).
   describedBy?: string;
@@ -62,7 +68,10 @@ export function SubmitButton({
       {endIcon}
     </span>
   );
-  const layout = endIcon != null && "inline-flex items-center justify-center gap-2";
+  const layout = [
+    endIcon != null && "inline-flex items-center justify-center gap-2",
+    startIcon != null && "flex items-center gap-2.5",
+  ];
   return (
     <Button
       ref={ref}
@@ -84,6 +93,7 @@ export function SubmitButton({
           className={cn("col-start-1 row-start-1", layout, pending && "invisible")}
           aria-hidden={pending || undefined}
         >
+          {startIcon}
           {label}
           {icon}
         </span>
@@ -91,6 +101,7 @@ export function SubmitButton({
           className={cn("col-start-1 row-start-1", layout, !pending && "invisible")}
           aria-hidden={!pending || undefined}
         >
+          {startIcon}
           {pendingLabel}
           {icon}
         </span>

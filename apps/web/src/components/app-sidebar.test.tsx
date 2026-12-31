@@ -35,47 +35,53 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     expect(out).not.toMatch(/<h[1-6]\b/);
   });
 
-  it("holds, in order: the mark and name, the menu button, the business, the groups, the list, the account link, sign-out, the switch", () => {
+  it("holds, in order: the mark and name, the menu button, the business with the way to the list, the daily pages, the two groups, the account, the language and sign-out", () => {
+    const item = (path: string, label: string) => [
+      `href="${prefix}/businesses/${ID}${path}"`,
+      label,
+    ];
     const order = [
       '<path d="M13.5 6.5H20L8.1 20.5H4.6q-3 0-1.06-2.29z" class="fill-primary stroke-primary">',
       `<span lang="en" class="text-base font-semibold tracking-tight text-foreground">${m.Header.productName}</span>`,
       m.Sidebar.menu,
       "<bdi>Dana &amp; &lt;b&gt;Sons&lt;/b&gt;</bdi>",
       m.Categories.barbershop,
-      m.Sidebar.groupDaily,
-      `href="${prefix}/businesses/${ID}"`,
-      m.Sidebar.overview,
-      `href="${prefix}/businesses/${ID}/conversations"`,
-      m.Sidebar.conversations,
-      m.Sidebar.groupSetup,
-      `href="${prefix}/businesses/${ID}/setup"`,
-      m.Sidebar.setup,
-      `href="${prefix}/businesses/${ID}/details"`,
-      m.Sidebar.details,
-      `href="${prefix}/businesses/${ID}/receptionist"`,
-      m.Sidebar.receptionist,
-      `href="${prefix}/businesses/${ID}/integrations"`,
-      m.Sidebar.integrations,
-      `href="${prefix}/businesses/${ID}/playground"`,
-      m.Sidebar.playground,
-      `href="${prefix}/businesses/${ID}/simulation"`,
-      m.Sidebar.simulation,
-      `href="${prefix}/businesses/${ID}/publish"`,
-      m.Sidebar.publish,
-      `href="${prefix}/businesses/${ID}/billing"`,
-      m.Sidebar.billing,
       `href="${prefix}/businesses"`,
       m.Sidebar.allBusinesses,
+      ...item("", m.Sidebar.overview),
+      ...item("/conversations", m.Sidebar.conversations),
+      ...item("/diary", m.Sidebar.diary),
+      `>${m.Sidebar.groupReceptionist}</span>`,
+      ...item("/receptionist", m.Sidebar.receptionist),
+      ...item("/playground", m.Sidebar.playground),
+      ...item("/simulation", m.Sidebar.simulation),
+      ...item("/publish", m.Sidebar.publish),
+      `>${m.Sidebar.groupBusiness}</span>`,
+      ...item("/setup", m.Sidebar.setup),
+      ...item("/details", m.Sidebar.details),
+      ...item("/diary/staff", m.Sidebar.staff),
+      ...item("/diary/settings", m.Sidebar.diarySettings),
+      ...item("/integrations", m.Sidebar.integrations),
+      ...item("/billing", m.Sidebar.billing),
       `href="${prefix}/account"`,
       m.Account.title,
+      `hrefLang="${locale === "he" ? "en" : "he"}"`,
       "<form",
       `name="locale" value="${locale}"`,
       m.Account.signOut,
-      `hrefLang="${locale === "he" ? "en" : "he"}"`,
     ];
-    const positions = order.map((part) => out.indexOf(part));
-    expect(positions.every((at) => at >= 0)).toBe(true);
-    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    at.path = `${prefix}/businesses/${ID}`;
+    const all = html(locale, <AppSidebar business={business} city={null} diary />);
+    let from = 0;
+    for (const part of order) {
+      const found = all.indexOf(part, from);
+      expect(found, part).toBeGreaterThanOrEqual(0);
+      from = found + part.length;
+    }
+    // Without our diary, its three pages are not there.
+    for (const path of ["/diary", "/diary/staff", "/diary/settings"]) {
+      expect(out).not.toContain(`href="${prefix}/businesses/${ID}${path}"`);
+    }
   });
 
   it("shows the name as text in a <bdi> inside a block that keeps the page's direction", () => {
@@ -121,99 +127,95 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     expect(current[0]).toContain('aria-current="page"');
   });
 
-  // T348: our diary's page is in the setup group, after the Brain, only when the business books in our own diary.
-  it("shows the team's page only with our diary, and marks it as the current one there", () => {
-    const link = `href="${prefix}/businesses/${ID}/diary/staff"`;
-    expect(out).not.toContain(link);
-    expect(out).not.toContain(`<span>${m.Sidebar.staff}</span>`);
-    at.path = `${prefix}/businesses/${ID}/diary/staff`;
-    const own = html(locale, <AppSidebar business={business} city={null} diary />);
-    const current = [...own.matchAll(/<a\b[^>]*aria-current[^>]*>/g)].map(([tag]) => tag);
-    expect(current).toHaveLength(1);
-    expect(current[0]).toContain(link);
-    expect(own.indexOf(`href="${prefix}/businesses/${ID}/details"`)).toBeLessThan(
-      own.indexOf(link),
-    );
-    expect(own.indexOf(link)).toBeLessThan(
-      own.indexOf(`href="${prefix}/businesses/${ID}/receptionist"`),
-    );
-    // With Google, the page still opens; nothing in the sidebar claims to be it.
-    expect(html(locale, <AppSidebar business={business} city={null} />)).not.toContain(link);
-  });
+  // T348, T349: our diary's pages are there only when the business books in it, and each is marked on itself.
+  it.each(["/diary", "/diary/staff", "/diary/settings"])(
+    "shows %s only with our diary, and marks it as the current one there",
+    (path) => {
+      const link = `href="${prefix}/businesses/${ID}${path}"`;
+      at.path = `${prefix}/businesses/${ID}${path}`;
+      const own = html(locale, <AppSidebar business={business} city={null} diary />);
+      const current = [...own.matchAll(/<a\b[^>]*aria-current[^>]*>/g)].map(([tag]) => tag);
+      expect(current).toHaveLength(1);
+      expect(current[0]).toContain(link);
+      // With Google, the page still opens; nothing in the sidebar claims to be it.
+      expect(html(locale, <AppSidebar business={business} city={null} />)).not.toContain(link);
+    },
+  );
 
-  // T349: the day's diary is in the daily group, after the overview, with the same condition.
-  it("shows the diary only with our diary, and marks it as the current one there", () => {
-    const link = `href="${prefix}/businesses/${ID}/diary"`;
-    at.path = `${prefix}/businesses/${ID}/diary`;
-    const own = html(locale, <AppSidebar business={business} city={null} diary />);
-    const current = [...own.matchAll(/<a\b[^>]*aria-current[^>]*>/g)].map(([tag]) => tag);
-    expect(current).toHaveLength(1);
-    expect(current[0]).toContain(link);
-    expect(own.indexOf(link)).toBeLessThan(
-      own.indexOf(`href="${prefix}/businesses/${ID}/conversations"`),
-    );
-    expect(html(locale, <AppSidebar business={business} city={null} />)).not.toContain(link);
-  });
-
-  // T075 A1/D6: after "all businesses", in this order: the account link, the sign-out form, the
-  // switch. The link is an inactive item like "all businesses"; sign-out is the quiet button, one
-  // POST form with the hidden locale; the three share one row that wraps on a phone and stacks from `md`.
-  it("ends with the account link, one sign-out form and the language switch, in a row that stacks from md", () => {
-    const tail = out.slice(out.indexOf(`href="${prefix}/businesses"`));
-    expect(tail).toMatch(
-      new RegExp(
-        `<a [^>]*href="${prefix}/account"><span>${m.Account.title}</span></a>` +
-          `<form [^>]*><input type="hidden" name="locale" value="${locale}"/><button [^>]*data-variant="ghost"[^>]*type="submit"[^>]*>.*?${m.Account.signOut}.*?</button></form>` +
-          `.*?<a [^>]*hrefLang="${locale === "he" ? "en" : "he"}"`,
-        "s",
-      ),
+  // T075 A1/D6, T366: at the foot, under a hairline: the account, the language and sign-out, one row on a phone and a
+  // line each with an icon from `md`.
+  it("ends with the account, the language and one sign-out form, a row on a phone and lines with icons from md", () => {
+    const foot =
+      /<div class="([^"]*\bmt-auto\b[^"]*)">(<a [^>]*href="[^"]*\/account".*?<\/form>)/s.exec(out)!;
+    const row = foot[1]!.split(" ");
+    expect(row).toEqual(
+      expect.arrayContaining(["flex", "justify-between", "border-t", "md:flex-col"]),
     );
     expect(out.match(/<form\b/g)).toHaveLength(1);
-    const row = /<div class="([^"]*\bmt-auto\b[^"]*)"><a [^>]*href="[^"]*\/account"/.exec(out)!;
-    expect(row[1]!.split(" ")).toEqual(
-      expect.arrayContaining(["flex", "flex-wrap", "md:flex-col"]),
+    expect(foot[2]).toMatch(
+      new RegExp(
+        `^<a [^>]*href="${prefix}/account"><svg[\\s\\S]*?</svg><span>${m.Account.title}</span></a>` +
+          `<a [^>]*hrefLang="${locale === "he" ? "en" : "he"}"[\\s\\S]*?</a>` +
+          `<form [^>]*><input type="hidden" name="locale" value="${locale}"/><button [^>]*data-variant="ghost"[^>]*type="submit"`,
+      ),
     );
-    const account = /<a [^>]*class="([^"]*)"[^>]*href="[^"]*\/account"/.exec(out)![1]!;
-    expect(account.split(" ")).toEqual(
-      expect.arrayContaining(["h-11", "md:h-10", "rounded-lg", "text-muted-foreground"]),
+    // Each icon is for the eye, and not drawn on a phone.
+    const icons = [...foot[2]!.matchAll(/<svg [^>]*>/g)].map(([tag]) => tag);
+    for (const tag of icons) expect(tag).toContain('aria-hidden="true"');
+    const classes = (tag: RegExp) => /class="([^"]*)"/.exec(tag.exec(foot[2]!)![0])![1]!.split(" ");
+    expect(classes(/<a [^>]*\/account"[^>]*>/)).toEqual(
+      expect.arrayContaining(["min-h-11", "md:min-h-9", "text-muted-foreground"]),
     );
-    expect(account.split(" ")).not.toContain("bg-accent");
-    expect(tail).not.toMatch(/aria-current/);
-    // UX-1: the button's label has the items' weight (400), not the button's own 500.
-    const button = /<button [^>]*class="([^"]*)"/.exec(tail)![1]!.split(" ");
-    expect(button).toContain("font-normal");
-    expect(button).toEqual(
-      expect.arrayContaining(["h-11", "md:h-10", "text-start", "justify-start"]),
+    expect(classes(/<button [^>]*>/)).toEqual(
+      expect.arrayContaining(["min-h-11", "md:min-h-9", "font-normal", "text-muted-foreground"]),
     );
-    // A hairline above the three, which separates them from the pages.
-    expect(row[1]!.split(" ")).toContain("border-t");
+    // The arrow out of the door follows the direction of the page.
+    const door = /<svg [^>]*rtl:-scale-x-100[^>]*>/.exec(foot[2]!)![0];
+    expect(door).toContain("max-md:hidden");
+    expect(foot[2]).not.toMatch(/aria-current/);
   });
 
-  // UX-1: leaving the business is not one of its pages. The link comes after the groups, outside them.
-  it("has the link to the list after the groups, outside them", () => {
-    const groups = [
-      ...out.matchAll(/<div class="[^"]*"><span[^>]*>([^<]*)<\/span>(<a .*?)<\/div>/g),
-    ];
-    expect(groups.map((group) => group[1])).toEqual([m.Sidebar.groupDaily, m.Sidebar.groupSetup]);
-    // The daily group has the overview and the conversations; the setup group has the setup agent, the details, the receptionist's settings,
-    // the connections, the playground, the simulation and publishing and billing.
-    expect(groups.map((group) => group[2]!.match(/<a /g)!.length)).toEqual([2, 8]);
-    const last = groups.at(-1)!;
-    expect(out.slice(last.index + last[0].length)).toMatch(
-      new RegExp(`^<a [^>]*href="${prefix}/businesses"><span>${m.Sidebar.allBusinesses}`),
-    );
+  // UX-1, T366: leaving the business is not one of its pages. The link is in the business's box, before the pages.
+  it("has the link to the list with the business, outside the menu", () => {
+    const menu = /aria-controls="([^"]+)"/.exec(out)![1]!;
+    const link = out.indexOf(`href="${prefix}/businesses"`);
+    expect(link).toBeGreaterThan(out.indexOf("<bdi>Dana"));
+    expect(link).toBeLessThan(out.indexOf(`<div id="${menu}"`));
+    expect(out.match(new RegExp(`href="${prefix}/businesses"`, "g"))).toHaveLength(1);
   });
 
-  // T216: 40 px from md, 44 px on a phone; the current one navy on the soft cobalt fill, with a 3 px
-  // cobalt bar on its start edge (logical: `start-0`, rounded on its end side).
-  it("styles the items: 40 px (44 on a phone), 10 px radius; the current one filled, navy, weight 500, a cobalt bar at its start, its icon navy", () => {
-    const current = /<a [^>]*aria-current="page"[^>]*>(.*?)<\/a>/.exec(out)!;
-    const classes = /class="([^"]*)"/.exec(current[0])![1]!.split(" ");
-    expect(classes).toEqual(
-      expect.arrayContaining(["h-11", "md:h-10", "rounded-lg", "bg-accent", "font-medium"]),
-    );
-    expect(classes).toEqual(
+  // T366: three daily pages with no heading, then two lists, each named by its heading, two columns on a phone.
+  it("has the daily pages, then two labelled lists", () => {
+    at.path = `${prefix}/businesses/${ID}`;
+    const all = html(locale, <AppSidebar business={business} city={null} diary />);
+    const lists = [...all.matchAll(/<ul([^>]*)>(.*?)<\/ul>/gs)];
+    expect(lists.map((list) => list[2]!.match(/<a /g)!.length)).toEqual([3, 4, 6]);
+    expect(lists[0]![1]).not.toContain("aria-labelledby");
+    const names = lists.slice(1).map((list) => {
+      const id = /aria-labelledby="([^"]+)"/.exec(list[1]!)![1]!;
+      expect(/class="([^"]*)"/.exec(list[1]!)![1]!.split(" ")).toEqual(
+        expect.arrayContaining(["grid", "grid-cols-2", "md:flex", "md:flex-col"]),
+      );
+      return new RegExp(`<span id="${id}" class="[^"]*">([^<]*)</span>`).exec(all)![1];
+    });
+    expect(names).toEqual([m.Sidebar.groupReceptionist, m.Sidebar.groupBusiness]);
+  });
+
+  // T216, T366: 44 px rows on a phone; from md, 38 px for the daily pages, which have icons, and 32 px for the two
+  // groups, which have none. The current one navy on the soft cobalt fill, with a 3 px cobalt bar on its start edge
+  // (logical: `start-0`, rounded on its end side).
+  it("styles the rows, and fills the current one", () => {
+    const row = (path: string) =>
+      new RegExp(`<a [^>]*href="${prefix}/businesses/${ID}${path}"[^>]*>(.*?)</a>`).exec(out)!;
+    const classes = (tag: string) => /class="([^"]*)"/.exec(tag)![1]!.split(" ");
+    const current = row("");
+    expect(classes(current[0])).toEqual(
       expect.arrayContaining([
+        "min-h-11",
+        "md:min-h-9.5",
+        "rounded-lg",
+        "bg-accent",
+        "font-medium",
         "relative",
         "text-primary",
         "before:absolute",
@@ -224,12 +226,15 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     );
     expect(current[1]).toMatch(/^<svg aria-hidden="true"[^>]*\bstroke-primary\b/);
     expect(current[1]).toContain(`<span>${m.Sidebar.overview}</span>`);
-    const other = /<a [^>]*href="[^"]*\/details"[^>]*>(.*?)<\/a>/.exec(out)!;
-    expect(/class="([^"]*)"/.exec(other[0])![1]!.split(" ")).toEqual(
-      expect.arrayContaining(["h-11", "md:h-10", "rounded-lg", "text-muted-foreground"]),
+    const daily = row("/conversations");
+    expect(classes(daily[0])).toEqual(expect.arrayContaining(["text-foreground"]));
+    expect(daily[1]).toMatch(/^<svg aria-hidden="true"[^>]*\bstroke-current\b/);
+    const grouped = row("/details");
+    expect(classes(grouped[0])).toEqual(
+      expect.arrayContaining(["min-h-11", "md:min-h-8", "rounded-lg", "text-foreground"]),
     );
-    expect(other[0]).not.toMatch(/[\s"]bg-accent[\s"]|before:/);
-    expect(other[1]).toMatch(/^<svg aria-hidden="true"[^>]*\bstroke-current\b/);
+    expect(grouped[0]).not.toMatch(/[\s"]bg-accent[\s"]|before:/);
+    expect(grouped[1]).not.toContain("<svg");
   });
 
   it("is 232 px wide from md up, with its border on the end side, and stacked with a bottom border below", () => {
@@ -256,7 +261,7 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     const at = out.indexOf('data-slot="sidebar-content"');
     expect(out.indexOf('data-slot="scrim"')).toBeLessThan(at);
     expect(out.indexOf("<bdi>Dana")).toBeGreaterThan(at);
-    expect(out.indexOf(m.Sidebar.groupDaily)).toBeGreaterThan(at);
+    expect(out.indexOf(m.Sidebar.groupBusiness)).toBeGreaterThan(at);
   });
 
   // Decision 6. The open state is checked in a browser (tests/e2e/journey.spec.ts).
@@ -268,7 +273,7 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     const rest = out.indexOf(`<div id="${menu}" class="`);
     expect(out.slice(rest)).toMatch(/^<div [^>]*\bmax-md:hidden\b/);
     expect(out.indexOf("<bdi>Dana")).toBeLessThan(rest);
-    expect(out.indexOf(m.Sidebar.groupDaily)).toBeGreaterThan(rest);
+    expect(out.indexOf(m.Sidebar.groupReceptionist)).toBeGreaterThan(rest);
   });
 
   // U1 of the T216 review. The open menu dims the page under a scrim that a press closes; the nav is in
