@@ -115,3 +115,59 @@ Web half (items 1 to 5, 7 to 9), 2026-12-31. Rules `business/overview.ts`; reads
 - Changed to fit: the account-entry test helper (an icon before the name), the approved-copy test (two new group names for the old one), and order or text checks in `journey`, `receptionist-settings` and `overview` specs.
 - Lint, typecheck, imports (27 kept) green; web unit 5577 passed; browser, menu-touching specs: journey, overview, then 27 and 52 passed. Whole `make e2e` not run.
 - Pictures `tasks/evidence/T366/` (invented data): `{live,new}-he-{1440,375}.png`, `menu-phone-he-390.png`. The Hebrew is a draft for the owner.
+
+---
+
+## Review — one round
+
+On c2f573c (CI green there). Statuses are filled after the fix pass.
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| C1 | major | `overview.ts` `calendarState`, `overview-today.tsx` | With no Google connection the page says she cannot book, false with the demo calendar (`make start`); a stored connection on a machine with no key reads "connected". `BrainView.calendar` has the real answer | Demo salon, no Google, book through the simulator: the booking is listed above "cannot book" | |
+| C2 | minor | `overview-setup.tsx` | After a publish a failed setup read makes an unfinished setup's card vanish with no word | `readSession` fails on one redraw | |
+| C3 | minor | `overview-load.ts` `TIMEOUT_MS` | "The longest wait" is 8 s (`loadLiveVersion` has no timeout), not 5 | `/snapshots/live` hangs | |
+| C4 | minor | `docs/design/README.md:203`, `:322` | Two lines describe the old menu | Compare with `sidebar-items.tsx` | |
+
+Verdict: changes needed.
+
+### Security — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| S1 | minor | `overview-refresh.tsx`, `overview_reads.py` | Each visible tab draws about 12 reads every 30 s; two of them grow with history and the pool of 15 is shared by all businesses | 250,000 messages: `/overview` 418 to 678 ms; 4 draws at once gave 503s | |
+| S2 | note | `overview-refresh.tsx:41` | After a 401 or 404 names stay on the screen (as T360 S3) | By reading | |
+| S3 | note | `overview-refresh.tsx:39` | A draw in flight at sign-out is not aborted (T086, very unlikely) | By reading | |
+
+RLS alone, tried as another owner on every read, gave nothing. The route shows no role anything it could not read before. Verdict: ready.
+
+### Tests — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| Q1 | major | `test_overview.py` | Playground and simulation left out of `handoffs` and `unanswered` is not proven: the blocked contact in the test hides it | Remove the channel filter: 9 of 9 pass | |
+| Q2 | major | `test_overview.py` | The `business_id` filters are not proven for one owner of two businesses | `or true` in the filters: 9 of 9 pass | |
+| Q3 | major | `overview-load.ts`, `dashboard.test.tsx` | Which days the loader asks our diary for is not tested | Ask for yesterday, or use the UTC day: all pass | |
+| Q4 | major | `overview-load.ts` | Unpublished changes and suggestions are not tested from the reads to the page | Always `false` or 0: all pass | |
+| Q5 | minor | `test_overview.py` | Blocked contacts in the week before are not tested | Pass `[]`: all pass | |
+| Q6 | minor | `overview-refresh.tsx` | The "not current" and signed-out lines have no test | Never set them: all pass | |
+| Q7 | minor | `overview-load.ts` | The number may be the page's rows instead of the total | `rows.length`: all pass | |
+
+Verdict: changes needed.
+
+### Screens — `ux-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| U1 | minor | `overview-today.tsx` | A name in the other direction jumps to the far edge of its column | A Latin service name in Hebrew at 375 | |
+| U2 | minor | `overview-waiting.tsx` | A long message takes 5 to 6 lines on a phone, and a cut one looks whole | A 170-character message | |
+| U3 | minor | `app-sidebar.tsx` | On a 375x667 phone the menu's foot is below the fold with no sign of it | Open the menu there | |
+| U4 | minor | `overview.ts` | Our diary's day is not capped, so the numbers end up many screens down | 20 appointments today | |
+| U5 | minor | `overview-week.tsx` | The tile's link is a 16 px target | Measure it at 375 | |
+| U6 | note | `overview-waiting.tsx` | "לפני דקה (1)", "לפני שעתיים (2)" read wrong | A wait of one minute | |
+| U7 | note | `overview-setup.tsx` | A live salon whose setup never started opens with "the setup is not finished" above "she is live" | Publish without the setup agent | |
+| U8 | note | tile link | The tile counts 7 days, its link opens a list of all time | Follow it | |
+
+Verdict: ready.
