@@ -32,8 +32,20 @@ test("journey: sign up, create a business, see the dashboard in Hebrew RTL", asy
   // The create page.
   await expect(page).toHaveURL(`${webUrl}/businesses/new`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("CreateBusiness.title"));
+  // T361: Israel's time zone is ready and no list of zones is shown.
   const zone = page.getByLabel(he("CreateBusiness.timeZoneLabel"));
+  await expect(page.getByText(he("CreateBusiness.timeZoneIsrael"), { exact: true })).toBeVisible();
+  await expect(page.getByRole("combobox")).toHaveCount(0);
+
+  // By keyboard: Tab from the name reaches the button, which gives its place to the list, with the focus on it.
+  const another = page.getByRole("button", { name: he("CreateBusiness.timeZoneOther") });
+  await page.getByLabel(he("CreateBusiness.nameLabel")).focus();
+  await page.keyboard.press("Tab");
+  await expect(another).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(zone).toBeFocused();
   await expect(zone).toHaveValue("Asia/Jerusalem");
+  await expect(another).toHaveCount(0);
 
   // Unhappy path: an empty name is refused by the server (the form is noValidate).
   await page.getByRole("button", { name: he("CreateBusiness.submit") }).click();
@@ -41,6 +53,8 @@ test("journey: sign up, create a business, see the dashboard in Hebrew RTL", asy
   await expect(
     page.getByRole("alert").filter({ hasText: he("CreateBusiness.errorNameRequired") }),
   ).toBeVisible();
+  // Once shown, the list stays, also on Israel's zone.
+  await expect(zone).toHaveValue("Asia/Jerusalem");
 
   // Values that are NOT the defaults (the preselected zone, the first category), so the dashboard
   // proves that what the person chose reached the API and came back, not that a default was saved.
@@ -209,4 +223,19 @@ test("journey: sign up, create a business, see the dashboard in Hebrew RTL", asy
   await expect(page.getByRole("link", { name })).toHaveCount(0);
   await page.goto("/businesses");
   await expect(page).toHaveURL(`${webUrl}/sign-in?next=%2Fbusinesses`);
+});
+
+// T361: the form as it opens, the list of zones never asked for, makes the business in Israel's time zone.
+test("create: the fresh form makes a business in Asia/Jerusalem", async ({ page }) => {
+  await page.goto("/sign-up?next=/businesses/new");
+  await signUp(page, emailOf("israel"));
+  await expect(page).toHaveURL(`${webUrl}/businesses/new`);
+
+  await page.getByLabel(he("CreateBusiness.nameLabel")).fill(`Israel ${runTag()}`); // test data
+  await chooseCategory(page, "hair_salon");
+  await page.getByRole("button", { name: he("CreateBusiness.submit") }).click();
+  await expect(page).toHaveURL(new RegExp(`^${webUrl}/businesses/[0-9a-f-]{36}/setup$`));
+
+  await page.goto(page.url().replace(/\/setup$/, ""));
+  await expect(page.locator("main").getByText("Asia/Jerusalem", { exact: true })).toBeVisible();
 });

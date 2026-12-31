@@ -154,6 +154,8 @@
     "title": "Tell us about your business",
     "nameLabel": "Business name",
     "timeZoneLabel": "Time zone",
+    "timeZoneIsrael": "Israel time",
+    "timeZoneOther": "Another time zone",
     "categoryLabel": "Business type",
     "submit": "Create business",
     "pending": "Creating the business…",
