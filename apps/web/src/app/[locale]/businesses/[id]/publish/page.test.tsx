@@ -457,6 +457,31 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     expect(out).toContain(esc(m.Publish.gates.running));
     expect(out).not.toContain(esc(m.Publish.gates.failed));
     expect(api.readOverview).toHaveBeenCalledTimes(1);
+    // No run came back to follow, so the page does not pretend that it follows one.
+    expect(out).toContain("data-poll-failed");
+  });
+
+  it("a running simulation that is followed: no word that it cannot refresh", async () => {
+    shows({ gates: [gate("simulation", { passed: false, items: ["simulation_running"] })] });
+    api.readOverview.mockResolvedValue({
+      status: "ok",
+      overview: { latest_on_draft: { id: "run-1" } },
+    });
+    expect(await draw(locale)).not.toContain("data-poll-failed");
+  });
+
+  it("a refused publish is not said once what it points at is gone", async () => {
+    // The change was undone meanwhile: nothing waits, and that is what is said.
+    actions.publish = { status: "refused", refusal: { reason: "changed" } };
+    shows({ ...liveIs(3), unchanged: true, changes: { rows: [] } });
+    let out = await draw(locale);
+    expect(out).not.toContain(esc(m.Publish.result.changed));
+    expect(out).toContain(esc(m.Publish.result.unchanged.replace("{version}", "3")));
+    // The conditions pass now: none is marked, so the refusal has nothing to point at.
+    actions.publish = { status: "refused", refusal: { reason: "gates", gates: [] } };
+    shows();
+    out = await draw(locale);
+    expect(out).not.toContain(esc(m.Publish.result.refused));
   });
 
   it("no simulation is running: the overview is not read", async () => {

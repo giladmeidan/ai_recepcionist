@@ -17,14 +17,16 @@ import { VersionHistory } from "./version-history";
 // one read of the API (`GET /snapshots/publish`): the draft is only a hash, the gates are the server's, and a publish
 // is refused unless it carries that hash. Anyone in the business reads it; only the owner publishes and restores.
 // With nothing waiting (T363) there is nothing to approve: one line says so, and the conditions, the changes and the
-// approval are not drawn. `runId` is the simulation the screen follows while one is running.
+// approval are not drawn. `runId` is the simulation the screen follows while one is `running`; null then: it could not be read.
 export function PublishScreen({
   business,
   view,
+  running,
   runId,
 }: {
   business: BusinessView;
   view: PublishView;
+  running: boolean;
   runId: string | null;
 }) {
   const t = useTranslations("Publish");
@@ -73,7 +75,7 @@ export function PublishScreen({
 
       {/* Each part keeps its place when it is left out, so the history and the panel keep their state. */}
       {nothing && <ReconnectAlerts gates={view.gates} businessId={business.id} />}
-      <SimulationWatch businessId={business.id} runId={runId} quiet={nothing} />
+      <SimulationWatch businessId={business.id} running={running} runId={runId} quiet={nothing} />
       {!nothing && <PublishGates gates={view.gates} businessId={business.id} />}
       {!nothing && (
         <PublishChanges changes={view.changes ?? null} liveVersion={live?.version ?? null} />

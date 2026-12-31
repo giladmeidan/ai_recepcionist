@@ -38,11 +38,14 @@ export function followRun({
 
 export function SimulationWatch({
   businessId,
+  running,
   runId,
   quiet,
 }: {
   businessId: string;
-  // The run to follow; null: none is running.
+  // The condition says a simulation is running.
+  running: boolean;
+  // The run to follow; null: none is running, or it could not be read, which is said.
   runId: string | null;
   // The page has nothing to publish: how a run ended is no news.
   quiet: boolean;
@@ -59,6 +62,9 @@ export function SimulationWatch({
     setEnded(null);
     setFailing(false);
   }
+
+  // Published meanwhile: it is not said again when something waits once more.
+  if (quiet && ended !== null) setEnded(null);
 
   useEffect(() => {
     if (runId === null) return;
@@ -86,9 +92,9 @@ export function SimulationWatch({
   return (
     <>
       <p role="status" className="text-small text-muted-foreground empty:hidden">
-        {quiet || ended === null ? null : ended === "stalled" ? t("stalled.title") : t("finished")}
+        {ended === null ? null : ended === "stalled" ? t("stalled.title") : t("finished")}
       </p>
-      {runId !== null && failing && (
+      {(runId === null ? running : failing) && (
         <p data-poll-failed className="text-small text-muted-foreground">
           {t("pollFailed")}
         </p>

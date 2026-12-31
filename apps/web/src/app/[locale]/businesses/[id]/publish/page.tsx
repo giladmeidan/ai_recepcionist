@@ -47,5 +47,7 @@ export default async function PublishPage({ params }: Props) {
   const { view } = read;
   const following = !nothingWaits(view) && view.gates.some(simulationRunning);
   const runId = following ? await loadRunOnDraft(locale, id) : null;
-  return <PublishScreen business={business.business} view={view} runId={runId} />;
+  return (
+    <PublishScreen business={business.business} view={view} running={following} runId={runId} />
+  );
 }

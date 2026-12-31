@@ -100,10 +100,16 @@ export function PublishPanel({
 
   // "Published" and "unchanged" are about a version: said only while it is the live one, which a restore may have
   // moved since. Compared with what the page was drawn with, so it needs no clearing.
+  // A refused publish of a draft that no longer differs from the live version ends the same way: nothing to publish.
+  const refused = state.status === "refused";
   const said =
     (state.status === "published" || state.status === "unchanged") && state.version === liveVersion
       ? state
-      : null;
+      : refused && nothing && liveVersion !== null
+        ? { status: "unchanged" as const, version: liveVersion }
+        : null;
+  // A refusal is said while what it points at is on the page: the changes, or a condition that did not pass.
+  const over = refused && (nothing || (state.refusal.reason === "gates" && ready));
 
   // The button leaves when nothing is left to publish, and what was said about it takes its focus.
   const message = useRef<HTMLParagraphElement>(null);
@@ -183,7 +189,7 @@ export function PublishPanel({
               nothing ? "not-empty:mb-4" : "not-empty:mt-4",
             )}
           >
-            <Result state={state} />
+            {!over && <Result state={state} />}
           </div>
           <p
             role="status"
