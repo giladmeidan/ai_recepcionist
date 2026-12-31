@@ -57,7 +57,8 @@ import datetime
 import html
 import re
 import unicodedata
-from collections.abc import Iterable, Iterator
+import uuid
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple
@@ -67,7 +68,11 @@ if TYPE_CHECKING:
     # Only for the annotations: `contracts` imports `contact_bookings`, which imports
     # this module, so the runtime import of `ToolRefusal` is inside the entry point.
     from aibos_api.modules.snapshots.document import Service
-    from aibos_api.modules.tools.contracts import CreateBookingInput, ToolContext
+    from aibos_api.modules.tools.contracts import (
+        CreateBookingInput,
+        LookedTime,
+        ToolContext,
+    )
 
 __all__ = [
     "HARMLESS_WORDS",
@@ -1311,6 +1316,52 @@ def missing_parts(
     salon's other services."""
     booking = _Booking(start, today, service.name, name, None, tuple(other_services))
     return _missing(reply, booking, phone, business_name)
+
+
+_LETTER = re.compile(r"[א-תa-z]")
+
+
+def unnamed_time(
+    reply: str,
+    looked: Sequence["LookedTime"],
+    *,
+    today: datetime.date,
+    services: Mapping[uuid.UUID, str],
+    business_name: str,
+) -> "LookedTime | None":
+    """For a reply not yet sent, on a calendar that knows people: the looked time it
+    asks to book, with whom the newest look returned it, when it does not name them as
+    the salon does ("with Michal" for מיכל), which `require_read_back` would refuse
+    after the yes. None when the name is written, when it asks for no booking of a
+    looked time, and when it names times of different people (a choice, not a
+    read-back). It accepts nothing and refuses nothing: that guard stays the only one.
+    """
+    norm = normalised(html.unescape(reply))
+    days = days_in(norm)
+    here = [
+        t
+        for t in looked
+        if (t.start.hour, t.start.minute) in named_times(reply, t.start.hour)
+        and _names_day(days, t.start.date(), today)
+    ]
+    names = tuple(dict.fromkeys(t.person for t in here))
+    own = (*services.values(), business_name, *names)
+    if not here or not asks_to_book(reply, here[-1].start, own):
+        return None
+    if len({person for person in {t.start: t.person for t in here}.values()}) > 1:
+        return None
+    # In Hebrew a name that is there in its own letters is not this mistake, whatever
+    # leads to it. In another language it must be the one led to: "with Michal (מיכל)"
+    # is refused after the yes.
+    hebrew = 2 * len(_HEBREW.findall(norm)) > len(_LETTER.findall(norm))
+    words = _without(_words(norm), _words(normalised(business_name)))
+    for time in here:
+        booking = _Booking(time.start, today, person=time.person)
+        if _mentions(norm, booking)[0] or (
+            hebrew and _name_named(norm, words, time.person)
+        ):
+            return None
+    return here[-1]
 
 
 def require_read_back(

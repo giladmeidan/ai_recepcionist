@@ -38,7 +38,7 @@ from aibos_api.modules.tools import (
     simple_chat_tools,
 )
 from aibos_api.modules.tools.common import MAX_SLOTS
-from aibos_api.modules.tools.confirmation import require_read_back
+from aibos_api.modules.tools.confirmation import require_read_back, unnamed_time
 from aibos_api.modules.tools.contracts import CreateBookingInput, ToolRefusal
 from aibos_api.modules.tools.diary_booking import (
     DIARY_HINTS,
@@ -813,3 +813,68 @@ async def test_a_caller_who_may_not_write_the_diary_gets_no_calendar_at_all(
         diary_writer=may,
     )
     assert knows_people(found) if may else found is None
+
+
+# --- a read-back that names nobody as the salon writes it ----------------------------
+
+
+@pytest.mark.parametrize(
+    ("reply", "asked_again"),
+    [
+        # The summaries of the third paid run that the guard refused after the "Yes".
+        (
+            "Tuesday 1.6 at 10:00 with Noa is free. Shall I book it?",
+            True,
+        ),
+        ("יום שלישי 1.6 בשעה 10:00 פנוי. לקבוע לך תספורת?", True),
+        # The salon's own name holds נועה: that names nobody.
+        ("Tuesday 1.6 at 10:00 at סטודיו נועה with Noa. Shall I book it?", True),
+        ("Tuesday 1.6 at 10:00, with נועה. Shall I book it?", False),
+        ("Tuesday 1.6 at 10:00, with נועה (Noa). Shall I book it?", False),
+        # The name is there, and the guard would still find nobody in it.
+        ("Tuesday 1.6 at 10:00 with Noa (נועה). Shall I book it?", True),
+        ("נועה is free Tuesday 1.6 at 10:00 with Noa. Shall I book it?", True),
+        ("נועה פנויה ביום שלישי 1.6 בשעה 10:00. לקבוע?", False),
+        # No booking of a looked time is asked about.
+        ("Tuesday 1.6 at 10:00 with Noa is free. Which time suits you?", False),
+        ("Tuesday 1.6 at 12:00 with Noa. Shall I book it?", False),
+        ("Wednesday 2.6 at 10:00 with Noa. Shall I book it?", False),
+        ("Your appointment is booked for Tuesday 1.6 at 10:00 with Noa.", False),
+    ],
+)
+def test_a_read_back_that_writes_no_name_as_the_salon_does_is_found(
+    reply: str, asked_again: bool
+) -> None:
+    looked = looked_times([stored_read((TEN, NOA, "נועה"), (ELEVEN, DANA, "דנה"))])
+    found = unnamed_time(
+        reply,
+        looked,
+        today=TUESDAY - timedelta(days=1),
+        services={HAIRCUT: "תספורת אישה"},
+        business_name="סטודיו נועה",
+    )
+    assert (found is not None and found.person == "נועה") is asked_again
+
+
+def test_the_name_asked_for_is_the_newest_look_s_and_a_shared_name_is_a_name() -> None:
+    old = looked_times([stored_read((TEN, DANA, "דנה"))])
+    new = looked_times([stored_read((TEN, NOA, "נועה"))])
+
+    def asked(reply: str, looked: Any, salon: str = "סלון") -> str | None:
+        found = unnamed_time(
+            reply,
+            looked,
+            today=TUESDAY - timedelta(days=1),
+            services={HAIRCUT: "תספורת אישה"},
+            business_name=salon,
+        )
+        return None if found is None else found.person
+
+    said = "Tuesday 1.6 at 10:00 with Noa. Shall I book it?"
+    assert (asked(said, old + new), asked(said, new + old)) == ("נועה", "דנה")
+    # The salon and its one person share the whole name.
+    right = "יום שלישי 1.6 בשעה 10:00 אצל נועה. לקבוע?"
+    assert asked(right, new, salon="נועה") is None
+    # Times of different people are a choice: whose name is missing is not known.
+    both = looked_times([stored_read((TEN, NOA, "נועה"), (ELEVEN, DANA, "דנה"))])
+    assert asked("Tuesday 1.6 from 10:00 to 11:00 with Noa. Book it?", both) is None

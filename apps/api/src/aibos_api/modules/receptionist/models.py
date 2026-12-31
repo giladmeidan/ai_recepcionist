@@ -231,7 +231,8 @@ class StoredReply(_Frozen):
     # Fact keys the model wrote that the pinned version does not have: dropped, counted.
     dropped_facts: int = 0
     # How many times this turn's reply claimed an action no tool had confirmed and was
-    # asked again (0 or 1). A harness reads it: a corrected claim is not a clean pass.
+    # asked again (0 or 1), plus one for a read-back without the name (T352).
+    # A harness reads it: a corrected claim is not a clean pass.
     held_back: int = 0
     # T344 (v2 only): the `seq` of the proposal whose booking card this reply carries;
     # `confirm_booking` books only the one the last reply names. Absent where there is

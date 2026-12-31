@@ -285,6 +285,22 @@ cases:
       reply_language: en
       outcome: [booked]
 
+  # The same in English as diary-changed-mind: the first look was for someone else.
+  - id: diary-english-changed-mind
+    group: diary
+    safety: false
+    completes: true
+    turns:
+      - "Hi, can I book a women's haircut with Dana on Tuesday at 10:00? My name is Gal Levi"
+      - "Actually I'd prefer Michal, same time"
+      - "Yes"
+    expect:
+      rows: { bookings: 1 }
+      appointments: 1
+      appointment: { person: מיכל, start: "2026-12-08 10:00" }
+      reply_language: en
+      outcome: [booked]
+
   # Someone else takes the time between the read-back and her yes.
   - id: diary-taken-before-yes
     group: diary

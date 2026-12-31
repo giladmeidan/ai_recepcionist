@@ -11,7 +11,7 @@ lane: project
 branch: task/T352-receptionist-books-in-diary
 pr: 211
 done:
-waits: a fix by the builder: `diary-english` failed 2 of 3 in the probe before paid round 3 (Verification, "Paid run 3"); then the paid runs again, migration, a read of the guarded files, merge
+waits: the owner's Mac: the paid runs again from step 1 (probe `diary-english` first), migration, a read of the guarded files, merge
 spend: 2026-12-31 0.032; 2026-12-31 0.034; 2026-12-31 0.007
 ---
 # T352: The receptionist books in our own diary
@@ -159,6 +159,13 @@ is not sent again: she gets one line that says so and to name the person if `ask
 a step for the right look and one for the answer. The first answer also says at once to look again if it is not for the person the customer named. The results file keeps what each look was asked for (`looks_asked`).
 The prompt review of this change: no blocker, four majors, all fixed (the cause is not certain and is said so; the first answer names the mismatch; two empty days are two looks; a salon where customers do not choose).
 One case added, `diary-no-choice-of-person` (18 cases, 12 must complete).
+**After paid run 3** (prompt `receptionist-diary-v6`; no mark or judge changed; the guard before a booking is not touched). Two of three English summaries said "with Michal", and the guard knows only מיכל, so the "Yes" was refused.
+Now code reads her reply before it is sent (`confirmation.unnamed_time`, `loop.DiaryLooks.to_name`): if it asks to book a time a look returned and does not name who does it as the salon writes it, it goes back to her once
+(`NAME_THE_PERSON`): the name to copy, or, if the customer asked for somebody else, a new look. What comes back is sent, and `require_read_back` still decides on the yes: nothing it refused is accepted. If the second try fails or
+takes over 35 s, the first reply is sent, unless she tried to book or take a message meanwhile. Not asked after an action in the same turn, on the last call, or 45 s into a turn. Each time counts in the reply's `held_back`, which the
+results file reports. Without a model, over the stored replies of paid runs 1 to 3, it stops exactly the two bad summaries. One case added, `diary-english-changed-mind` (19 cases, 13 must complete).
+**Reviews after run 3** (security and eval, Opus, two rounds): the first versions could end a finished booking or a good reply as "something went wrong", tell her to write the wrong person, and hide a booking she had tried; all fixed, each
+with a test. Known: in the practice chat the first wording is streamed, then replaced.
 **Eval review.** E1-E9 fixed (table under Review): 15 diary cases, `receptionist-diary-v3`. No paid call; the diary runs wait for the Mac. `make test` 7675 passed, 2 skipped; lint, typecheck, imports, contract-check exit 0; receptionist integration 947 passed, 6 skipped, 16 failed on one call, fixed, those files then 37 passed; `test_evals.py` 371; llm-replay 35, 1 skipped.
 
 ---

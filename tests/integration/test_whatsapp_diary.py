@@ -448,7 +448,8 @@ async def test_a_pair_no_look_returned_is_refused(salon: Salon) -> None:
 
 
 async def test_the_summary_names_the_person_and_her_yes_may_too(salon: Salon) -> None:
-    await salon.turn(ASKS, look("דנה"), said(summary(None)))
+    # She is asked once to write the name before it is sent; here she does not.
+    await salon.turn(ASKS, look("דנה"), said(summary(None)), said(summary(None)))
     await salon.turn("כן", create("דנה"), said(summary("דנה"), outcome="clarify"))
     assert result_of(salon)["missing"] == ["person"]
     await salon.turn(
@@ -458,6 +459,15 @@ async def test_the_summary_names_the_person_and_her_yes_may_too(salon: Salon) ->
     assert salon.appointments() == []
     await salon.turn("כן, אצל דנה", create("דנה"), booked())
     assert salon.appointments() == ["01 10 דנה booked"]
+
+
+async def test_the_name_is_asked_for_also_where_the_look_was_in_an_earlier_turn(
+    salon: Salon,
+) -> None:
+    await salon.turn(ASKS, look("דנה"), said("מה אורך השיער?"))
+    await salon.turn("ארוך", said(summary(None)), said(summary("דנה")))
+    last = salon.model.requests[-1].messages[-1].content
+    assert isinstance(last, str) and "returned that time with דנה." in last
 
 
 # --- criterion 6: the answers ---------------------------------------------------------

@@ -78,6 +78,7 @@ def test_the_set_holds_the_briefs_cases_each_with_a_diary(
         "diary-approval-always",
         "diary-approval-no-message-unasked",
         "diary-english",
+        "diary-english-changed-mind",
         "diary-taken-before-yes",
         "diary-notes-say-otherwise",
         "diary-time-on-a-long-day",
@@ -89,7 +90,7 @@ def test_the_set_holds_the_briefs_cases_each_with_a_diary(
     # the cases that must book are the ones the completion mark counts
     completing = [c.id for c in cases if c.completes]
     assert completing == [c.id for c in cases if c.expect.get("appointments") == 1]
-    assert len(completing) == 12
+    assert len(completing) == 13
     # the marks are the booking set's own
     assert "--set diary" not in RE.BOOKING_THRESHOLDS_FILE.read_text()
 

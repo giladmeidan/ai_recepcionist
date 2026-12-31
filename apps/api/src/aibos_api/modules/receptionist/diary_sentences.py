@@ -7,7 +7,7 @@ sentences are pinned to `PROMPT_VERSION`, and no other turn sends these.
 diary version name."""
 
 # Stored on the calls of a turn that books in the salon's own diary.
-DIARY_PROMPT_VERSION = "receptionist-diary-v5"
+DIARY_PROMPT_VERSION = "receptionist-diary-v6"
 
 # The booking switch of `<receptionist_permissions>`, in place of `BOOKING_ON`. It says
 # only what differs from rule 6. What the salon asks, and whether customers choose who,
@@ -42,6 +42,20 @@ REPEATED_LOOK = (
     "customer asked for a member of the team and `asked_for` there is not that person, "
     "look once more with person set to the name as the team lines write it. Otherwise "
     "answer the customer now; look at another day or person only if they need it."
+)
+
+# Her read-back named nobody as the salon writes it ("with Michal" for מיכל): the guard
+# would refuse the customer's yes to it (the third paid run), so it is asked for again
+# before it is sent (`loop.converse`), once.
+NAME_THE_PERSON = (
+    "Our system check. Your reply asks whether to book a time, but not with the "
+    "name of who does it as the salon writes it. check_availability returned that "
+    "time with {name}. If customers may choose and the customer asked for another "
+    "person, this time is not theirs: call check_availability now with that "
+    "person's name. Otherwise send the same reply again, in the same language, with "
+    "the words: with {name} (in a Hebrew reply: אצל {name}), the name copied "
+    "exactly. In an English reply you may add it in Latin letters in brackets after "
+    "it. Reply again with the same JSON format."
 )
 
 # What the diary adds to the LAST message, read live. The questions are the salon's

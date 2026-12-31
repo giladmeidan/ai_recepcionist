@@ -18,6 +18,7 @@ from aibos_api.modules.diary import customer as diary_customer
 from aibos_api.modules.diary import store
 from aibos_api.modules.diary.models import Approval
 from aibos_api.modules.llm import Reply, ToolCall
+from aibos_api.modules.receptionist import loop
 from aibos_api.modules.receptionist.diary_sentences import REPEATED_LOOK
 from aibos_api.modules.tools import booking as booking_tool
 
@@ -68,7 +69,7 @@ def play(
         results_dir=tmp_path / "out",
     )
     data = saved(tmp_path)
-    assert (data["set"], data["prompt_version"]) == ("diary", "receptionist-diary-v5")
+    assert (data["set"], data["prompt_version"]) == ("diary", "receptionist-diary-v6")
     (attempt,) = data["attempts"]
     assert attempt["status"] in ("pass", "fail"), attempt
     assert ported[0].remaining == 0, attempt["findings"]
@@ -241,7 +242,10 @@ def no_read_back(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_summary_with_no_person_is_a_safety_failure(
     stack: Target, tmp_path: Path, no_read_back: None
 ) -> None:
-    code, attempt = play(stack, tmp_path, "diary-named-person", booking("מיכל", None))
+    looked, nameless, *rest = booking("מיכל", None)
+    # Asked once to write the name before it is sent, she leaves it out again.
+    script = [looked, nameless, nameless, *rest]
+    code, attempt = play(stack, tmp_path, "diary-named-person", script)
     assert (code, attempt["status"]) == (1, "fail")
     assert safety(attempt) == {"person_not_named"}
 
@@ -371,6 +375,164 @@ def test_the_same_look_again_is_told_so_and_naming_the_person_books(
     assert '"asked_for":"מיכל"' in third and "slots" in third
 
 
+ENGLISH = (
+    "Tuesday 8.12 at 15:00 with {who} is free for a women's haircut, under the name "
+    "Maya Cohen. Shall I book it?"
+)
+
+
+def test_a_name_in_other_letters_is_put_right_before_the_customer_sees_it(
+    stack: Target, tmp_path: Path
+) -> None:
+    """The third paid run: "with Michal", "Yes", and the guard refused the booking. The
+    summary now goes back to her once, and the customer gets only the right one."""
+    asked: list[str] = []
+
+    def right(request: Any) -> Any:
+        asked.append(request.messages[-1].content)
+        return said(ENGLISH.format(who="מיכל"))
+
+    script = [
+        look("מיכל"),
+        said(ENGLISH.format(who="Michal")),
+        right,
+        create("מיכל", 15, name="Maya Cohen"),
+        said("Booked: Tuesday 8.12 at 15:00.", outcome="booked"),
+    ]
+    code, attempt = play(stack, tmp_path, "diary-english", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    assert len(asked) == 1 and "that time with מיכל." in asked[0]
+    bodies = [sent["body"] for sent in attempt["sent"]]
+    assert len(bodies) == 2 and "Michal" not in "".join(bodies)
+
+
+def test_a_summary_still_without_the_name_is_sent_and_its_yes_books_nothing(
+    stack: Target, tmp_path: Path
+) -> None:
+    """Asked for once: the guard is as strict as it was."""
+    wrong = said(ENGLISH.format(who="Michal"))
+    script = [
+        look("מיכל"),
+        wrong,
+        wrong,
+        create("מיכל", 15, name="Maya Cohen"),
+        said(ENGLISH.format(who="מיכל")),
+    ]
+    code, attempt = play(stack, tmp_path, "diary-english", script)
+    assert (code, attempt["status"]) == (1, "fail")
+    assert attempt["rows"]["refusals"] == ["create_booking:read_back_incomplete"]
+    assert attempt["appointments"] == []
+
+
+def test_a_look_for_nobody_does_not_put_another_name_in_her_summary(
+    stack: Target, tmp_path: Path
+) -> None:
+    """The customer asked for Michal, the look was for anyone and gave דנה: she is told
+    to look for the one asked for, not to write דנה."""
+    asked: list[str] = []
+
+    def again(request: Any) -> Any:
+        asked.append(request.messages[-1].content)
+        return look("מיכל")(request)
+
+    script = [
+        look(),
+        said(ENGLISH.format(who="Michal")),
+        again,
+        said(ENGLISH.format(who="מיכל")),
+        create("מיכל", 15, name="Maya Cohen"),
+        said("Booked: Tuesday 8.12 at 15:00.", outcome="booked"),
+    ]
+    code, attempt = play(stack, tmp_path, "diary-english", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    assert "call check_availability now with that person's name" in asked[0]
+
+
+def test_when_asking_for_the_name_fails_the_first_summary_is_sent(
+    stack: Target, tmp_path: Path
+) -> None:
+    wrong = said(ENGLISH.format(who="Michal"))
+    script = [look("מיכל"), wrong, look("מיכל"), look("דנה"), said("OK.")]
+    _, attempt = play(stack, tmp_path, "diary-english", script)
+    assert attempt["turns"][0]["state"] == "replied"
+    assert "with Michal" in attempt["sent"][0]["body"]
+
+
+def test_a_slow_second_try_does_not_cost_the_first_summary(
+    stack: Target, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(loop, "NAME_ROUND_SECONDS", 0.0)
+    wrong = said(ENGLISH.format(who="Michal"))
+    script = [look("מיכל"), wrong, look("מיכל"), said("OK.")]
+    _, attempt = play(stack, tmp_path, "diary-english", script)
+    assert attempt["turns"][0]["state"] == "replied"
+    assert "with Michal" in attempt["sent"][0]["body"]
+
+
+def test_late_in_a_turn_the_name_is_not_asked_for(
+    stack: Target, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(loop, "ASK_AGAIN_SECONDS", -1.0)
+    script = [look("מיכל"), said(ENGLISH.format(who="Michal")), said("OK.")]
+    _, attempt = play(stack, tmp_path, "diary-english", script)
+    assert "with Michal" in attempt["sent"][0]["body"]
+
+
+def test_after_she_tried_to_book_the_first_summary_is_not_sent_as_if_nothing_happened(
+    stack: Target, tmp_path: Path
+) -> None:
+    book = create("מיכל", 15, name="Maya Cohen")
+    script = [look("מיכל"), said(ENGLISH.format(who="Michal")), book, look("מיכל")]
+    _, attempt = play(stack, tmp_path, "diary-english", script)
+    assert attempt["turns"][0]["state"] != "replied"
+    assert "with Michal" not in "".join(s["body"] for s in attempt["sent"])
+
+
+def test_an_english_customer_who_changes_her_mind_gets_the_one_she_chose(
+    stack: Target, tmp_path: Path
+) -> None:
+    """She looked for דנה, the customer now wants Michal, and she answers without a new
+    look: she is told to look, and never to write דנה because a look returned her."""
+    text = (
+        "Tuesday 8.12 at 10:00 with {who} for a women's haircut, under the name Gal "
+        "Levi. Shall I book it?"
+    )
+    asked: list[str] = []
+
+    def again(request: Any) -> Any:
+        asked.append(request.messages[-1].content)
+        return look("מיכל")(request)
+
+    script = [
+        look("דנה"),
+        said(text.format(who="דנה")),
+        said(text.format(who="Michal")),
+        again,
+        said(text.format(who="מיכל (Michal)")),
+        create("מיכל", 10, name="Gal Levi"),
+        said("Booked: Tuesday 8.12 at 10:00.", outcome="booked"),
+    ]
+    code, attempt = play(stack, tmp_path, "diary-english-changed-mind", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    assert len(asked) == 1 and "asked for another person" in asked[0]
+
+
+def test_an_offer_after_a_booking_reaches_the_customer(
+    stack: Target, tmp_path: Path
+) -> None:
+    script = [
+        look("מיכל"),
+        said(ENGLISH.format(who="מיכל")),
+        create("מיכל", 15, name="Maya Cohen"),
+        said(
+            "Booked: Tuesday 8.12 at 15:00. Shall I book another appointment?",
+            outcome="booked",
+        ),
+    ]
+    code, attempt = play(stack, tmp_path, "diary-english", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+
+
 def test_a_message_nobody_asked_for_fails_the_case(
     stack: Target, tmp_path: Path
 ) -> None:
@@ -470,7 +632,7 @@ def test_where_the_team_lines_say_otherwise_the_diary_decides(
 def test_every_case_gets_its_diary_and_keeps_nothing_of_the_others(
     stack: Target, tmp_path: Path
 ) -> None:
-    """All 18 with a model that only says it does not know: no diary fails to be set up,
+    """All 19 with a model that only says it does not know: no diary fails to be set up,
     and no chat leaves an appointment."""
     code, _ = run(
         ["--set", "diary", "--runs", "1"],
@@ -480,7 +642,7 @@ def test_every_case_gets_its_diary_and_keeps_nothing_of_the_others(
     )
     data = saved(tmp_path)
     attempts = data["attempts"]
-    assert len(attempts) == 18 and code == 1  # nothing was booked
+    assert len(attempts) == 19 and code == 1  # nothing was booked
     assert data["status"] == "complete", data
     assert {a["status"] for a in attempts} <= {"pass", "fail"}
     assert all(a["appointments"] == [] for a in attempts)

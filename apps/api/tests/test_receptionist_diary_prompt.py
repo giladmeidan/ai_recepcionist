@@ -11,6 +11,7 @@ from aibos_api.modules.receptionist import prompt
 from aibos_api.modules.receptionist.diary_sentences import (
     BOOKING_ON_DIARY,
     DIARY_PROMPT_VERSION,
+    NAME_THE_PERSON,
     NO_CHOICE,
     QUESTIONS_HEAD,
     REPEATED_LOOK,
@@ -33,8 +34,8 @@ from aibos_api.modules.tools.diary_booking import (
 # Change a sentence of the diary's, or what every turn shares (`PROMPT_VERSION`), bump
 # `DIARY_PROMPT_VERSION` and put the new name and digest here.
 DIARY_SENTENCES_OF = {
-    "receptionist-diary-v5": (
-        "0bab746b0de5f7805992e0d2185b24c8035ab4c9b68306152235ddd86b8581af"
+    "receptionist-diary-v6": (
+        "65bc618aa35600b501a399268a34e97bdf36ebd4e0ec4cd4e602c2a2f7371849"
     )
 }
 
@@ -45,6 +46,7 @@ def test_a_changed_diary_sentence_needs_a_new_version_name() -> None:
     parts += [f"{t.name} {t.description}" for t in describe_diary_booking_tools()]
     parts += [
         REPEATED_LOOK,
+        NAME_THE_PERSON,
         _RIGHT_PERSON,
         _NEXT,
         *(f"{code} {hint}" for code, hint in sorted(DIARY_HINTS.items())),

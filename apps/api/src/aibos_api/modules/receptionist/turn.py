@@ -118,6 +118,7 @@ from aibos_api.modules.tools import (
     Upcoming,
     chat_permissions,
     knows_people,
+    looked_times,
     upcoming_bookings,
 )
 
@@ -333,6 +334,13 @@ async def _ask(
         world=Surroundings(document, clock, calendar),
         known=known_bookings(
             context.history, earlier.bookings, ZoneInfo(document.business.time_zone)
+        ),
+        looked=()
+        if people is None
+        else looked_times(
+            read.model_dump(mode="json")
+            for view in context.history
+            for read in view.reads
         ),
     )
     reply, found = build_reply(answer.output, prompt.index)
