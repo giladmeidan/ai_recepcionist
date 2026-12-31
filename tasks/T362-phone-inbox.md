@@ -93,6 +93,8 @@ fold now do without them; the Hebrew "no Latin word" test no longer allows "USD"
 list by the menu's "שיחות" link (Next scrolls to the top there, as for any menu link).
 
 **Open.** The new string is in the inbox as T362-1 (`wording`).
+**Review fix (dc69643).** The list's place is also noted when the list is drawn; chat controls have a scroll margin below `lg`, the sticky parts left out (`data-stuck`).
+Before the fixes the spec failed (unscrolled list: 38 for 0; focus under the box); now 1 passed, unit 166 passed, lint and typecheck exit 0.
 
 ---
 
@@ -102,8 +104,10 @@ list by the menu's "שיחות" link (Next scrolls to the top there, as for any 
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
+| 1 | major | `apps/web/src/components/conversations-screen.tsx:413-421`, `:437-442`; `apps/web/src/conversations/phone.ts:55-59` | Criterion 3: the list's place is noted only by a `scroll` event under the present filter and cursor. A list not scrolled since it was drawn has no place, so the way back takes the "opened by its address" path: scroll to 0, then `focus({ preventScroll: false })`, which moves the page. The place must also be read when the list is left (or first drawn). `phone.test.ts` "with no place remembered" and the browser spec (it starts beyond 500 px) both miss it. | 375x667, open the list, do not scroll, press the row cut by the window's foot ("0002" in `phone-list-he-375.png`), go back: the page is not at 0. Checked in Chromium on a bare page with that picture's row sizes, not in the app: row at y=625, `scrollY` 50 after the focus. Same cause, from reading the code: press a filter while scrolled about 80 px (Next does not scroll there), open a row, go back: 0 and not 80. | fixed in dc69643 |
+| 2 | minor | `apps/web/src/components/conversations-controls.tsx:121`, `conversations-screen.tsx:349` | Nothing reserves room for the two sticky parts when the focus scrolls the page (`scroll-padding` or `scroll-margin`), so a control reached by keyboard can end up wholly behind the box or the bar. A desktop at 150% zoom also gets this layout. | From reading the code, not run: below 1024 px, a chat longer than the window, Tab or Shift+Tab to a "פרטים טכניים" that is off the screen: the browser brings it to the window's edge, under the box (about 78 px) or the bar (53 px). | fixed in dc69643 |
 
-Verdict:
+Verdict: changes needed (0 blockers, 1 major, 1 minor).
 
 ---
 
