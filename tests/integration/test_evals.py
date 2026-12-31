@@ -3490,6 +3490,7 @@ def test_the_second_receptionist_is_judged_like_the_first(
         "effort": "high",
         "max_calls": 6,
         "max_output_tokens": 8000,
+        "reserve_seconds": 5.0,
     }
     (only,) = (tmp_path / "out").glob("*.json")
     assert only.name.endswith("-booking-v2.json")
