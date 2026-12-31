@@ -1321,6 +1321,7 @@
           "outcome": {
             "enum": [
               "paused",
+              "staff_answered",
               "handed_off",
               "booked",
               "message_taken",
@@ -3196,6 +3197,7 @@
           "outcome": {
             "enum": [
               "paused",
+              "staff_answered",
               "handed_off",
               "booked",
               "message_taken",
@@ -3390,6 +3392,7 @@
           "outcome": {
             "enum": [
               "paused",
+              "staff_answered",
               "handed_off",
               "booked",
               "message_taken",

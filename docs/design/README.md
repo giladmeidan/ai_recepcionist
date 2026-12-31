@@ -372,12 +372,15 @@ cost is the model's, in USD). Test chats from "שיחת ניסיון" and simula
   On a phone the list, then the chat (no sideways scroll at 375 px), the details in the same dialog. The list is one row
   per customer, not per chat: the masked number (`•••-1234`) or "ללא מספר", the time and a preview of her last message,
   the outcome in words, the counts (chats, bookings, messages taken, leads, handoffs, questions without an answer,
-  failures) and the model's cost; the chosen row on the soft cobalt fill. Paused customers come first, marked "ממתינה לך"
-  with an amber edge; the filters "הכול", "ממתינות לך" and "שאלה ללא מענה" show their counts; "עוד לקוחות" is a cursor
+  failures) and the model's cost; the chosen row on the soft cobalt fill. Those who wait for a person come first, marked
+  "ממתינה לך" with an amber edge, then the paused ones the team answered ("עניתם", T360); the filters "הכול", "ממתינות לך" and "שאלה ללא מענה" show their counts; "עוד לקוחות" is a cursor
   link. The search above the filters looks only through the rows of the page shown (the API has no search); it says so to
   a screen reader. "נקבע תור" is cobalt, not green.
+- **Who waits (T360):** how many, on "שיחות" in the sidebar (on a phone also on the closed "תפריט" button) and before the tab's title, for owner and
+  administrator, asked every 30 seconds. The open inbox draws itself every 15 seconds while seen and leaves what is typed,
+  the focus, a dialog and the reading place alone (unsent text is each chat's own, held in the page only); if it cannot, the last draw stays with one line that it is not current.
 - **פרטי שיחה (T325):** read only from the chat the API returns and the customer's list row: the status first (when paused,
-  "נדרשת התערבות" on the amber soft fill, the latest handoff's reason and summary; then "הפעולה הבאה" in words for the
+  "נדרשת התערבות" on the amber soft fill, or "עניתם" on a plain box once the team answered, the latest handoff's reason and summary; then "הפעולה הבאה" in words for the
   chat's state and the reader's role), then six folds (native `details`, each with a one-line digest): customer (masked
   number, the names she gave in a booking, message or lead, her other chats), activity (counts, last activity, messages
   taken, leads), appointments, business context (services named in bookings and leads, the pinned version), handoff

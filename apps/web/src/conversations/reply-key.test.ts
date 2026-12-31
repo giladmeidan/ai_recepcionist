@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { keyAfter, keyForPress } from "./reply-key";
+import { afterSend, keyAfter, keyForPress, NO_DRAFT } from "./reply-key";
 
 describe("the key of an owner's reply", () => {
   it("is made at the first press and reused by every retry of the same reply", () => {
@@ -32,5 +32,11 @@ describe("the key of an owner's reply", () => {
     const one = keyForPress(null, make);
     const after = keyAfter({ status: "sent" } as never, one);
     expect(keyForPress(after, make)).not.toBe(one);
+  });
+
+  it("goes with the words of its chat: both are kept until stored, then both are gone (T360)", () => {
+    const draft = { text: "שלום", key: "key-1" };
+    expect(afterSend({ status: "unavailable" }, draft)).toEqual(draft);
+    expect(afterSend({ status: "sent" }, draft)).toBe(NO_DRAFT);
   });
 });

@@ -208,7 +208,8 @@ Meta's delivery and ordering, Hebrew on a real phone, a real calendar. **Not:** 
 If she did not hand the chat over (it is the model's call), say it again plainly, or press "השתלטות", which pauses her on any chat.
 
 **Proves.** She goes quiet when a person is asked for, nothing is lost, the owner's reply is sent once and only inside the 24-hour window,
-and she returns. **Not:** a notification to you (you see it only by opening "שיחות"), who the handoff goes to, a second member answering.
+and she returns. A number on "שיחות" and in the tab's title says a customer waits, and after your reply the chat says "עניתם"
+(T360). **Not:** a message outside the app, who the handoff goes to, a second member answering.
 
 ## Timing sheet
 

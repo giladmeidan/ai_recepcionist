@@ -12,6 +12,11 @@ a tap, a voice note or a picture: `handled_as` `turn` or `fixed_reply`; a reacti
 ignore opens nothing we rely on) was sent at most `window_hours` ago, by the database's
 clock. `window_closes_at` is that message's time plus the window.
 
+ANSWERED (T360) says whether a person of the business has answered her in a chat: a
+staff reply of that chat, written after her newest message that a turn answers was
+received, whose delivery did not fail (one still queued is an answer). A paused chat
+that is not answered WAITS for a person (`inbox_reads`).
+
 A route that WRITES takes the contact's advisory lock first (`lock_contact`, the same
 key the turn job and the webhook take), then reads the state, so a customer's message is
 either taken silently before the write or answered after it."""
@@ -28,7 +33,7 @@ from aibos_api.modules.channels.port import MessagingCapabilities
 from aibos_api.modules.channels.turn import IDLE_SECONDS
 from aibos_api.modules.tools import handed_off_sql
 
-__all__ = ["ChatState", "lock_contact", "read_chat_state"]
+__all__ = ["ChatState", "lock_contact", "read_chat_state", "staff_answered_sql"]
 
 WINDOW_HOURS = MessagingCapabilities().window_hours
 
@@ -40,6 +45,25 @@ _CONTACT_OF = text(
 _LOCK = text(
     "select pg_advisory_xact_lock(hashtext('channels.contact'), hashtext(:contact))"
 )
+
+
+def staff_answered_sql(business: str, conversation: str, contact: str) -> str:
+    """`exists (...)`: ANSWERED, as above. The three are SQL expressions (a column or a
+    bind name) of the chat and its contact."""
+    return (
+        "exists (select 1 from public.staff_replies s "
+        f"where s.business_id = {business} and s.conversation_id = {conversation} "
+        "and s.created_at > coalesce((select max(i.received_at) "
+        "from public.channel_messages i "
+        f"where i.business_id = {business} and i.contact_id = {contact} "
+        "and i.direction = 'inbound' "
+        "and i.handled_as in ('turn', 'fixed_reply')), '-infinity') "
+        "and not exists (select 1 from public.channel_messages o "
+        "where o.business_id = s.business_id and o.staff_reply_id = s.id "
+        "and o.delivery_status = 'failed'))"
+    )
+
+
 _STATE = text(
     "select c.contact_id, "
     "not exists (select 1 from public.conversations n "
@@ -53,6 +77,7 @@ _STATE = text(
     "exists (select 1 from public.conversation_resumes r "
     "where r.business_id = c.business_id and r.conversation_id = c.id) as resumed, "
     "l.sent_at, l.connection_id, "
+    f"{staff_answered_sql('c.business_id', 'c.id', 'c.contact_id')} as answered, "
     "coalesce(now() - l.sent_at <= make_interval(hours => :hours), false) "
     "as window_open "
     "from public.conversations c "
@@ -71,6 +96,7 @@ class ChatState:
     idle_seconds: float
     handed: bool
     resumed: bool
+    answered: bool  # a person of the business answered her last message
     window_open: bool
     window_opened_at: datetime | None  # when her newest message was sent
     connection_id: uuid.UUID | None  # the connection that received it
@@ -122,6 +148,7 @@ async def read_chat_state(
         idle_seconds=row.idle,
         handed=bool(row.handed),
         resumed=bool(row.resumed),
+        answered=bool(row.answered),
         window_open=bool(row.window_open),
         window_opened_at=row.sent_at,
         connection_id=row.connection_id,
