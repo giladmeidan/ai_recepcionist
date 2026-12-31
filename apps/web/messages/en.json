@@ -1041,6 +1041,8 @@
       "handed_off": "The receptionist handed the chat to a person",
       "booked": "The receptionist booked an appointment in the calendar",
       "lead_captured": "The receptionist saved a lead for the owner",
+      "moved": "The customer moved an appointment in the calendar",
+      "cancelled": "The customer cancelled an appointment in the calendar",
       "other": "The receptionist did something",
       "repeat": "(already recorded earlier, not recorded again)",
       "technical": "Technical details",
@@ -1048,7 +1050,9 @@
         "message_taken": "Recorded",
         "handed_off": "Handed off",
         "booked": "Booked",
-        "lead_captured": "Recorded"
+        "lead_captured": "Recorded",
+        "moved": "Moved",
+        "cancelled": "Cancelled"
       }
     },
     "facts": {
@@ -3136,6 +3140,7 @@
       "fromBefore": "Started the day before",
       "toAfter": "Goes on to the next day",
       "movedByCustomer": "Moved by the customer",
+      "movedShort": "Moved",
       "cancelledByCustomer": "Cancelled by the customer",
       "week": "Days of the week",
       "filter": "Whose appointments to show",
@@ -3143,6 +3148,7 @@
       "list": "Appointments by time",
       "listEmpty": "No appointments to show.",
       "cancelled": "Cancelled appointments ({count})",
+      "cancelledByCustomers": "{count, plural, one {# cancelled by the customer} other {# cancelled by the customer}}",
       "timeOff": "Blocked time and time off on this day",
       "when": "{day}, {from} to {to}"
     },

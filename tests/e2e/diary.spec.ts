@@ -1,17 +1,21 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { addDays, instantAt, localDay } from "../../apps/web/src/business/diary-time";
 import en from "../../apps/web/messages/en.json";
-import { emailOf, runBusinessSql, runTag } from "./support/admin-sql";
+import { connectWhatsapp, emailOf, runBusinessSql, runTag } from "./support/admin-sql";
 import { callApi } from "./support/api";
 import { signUp } from "./support/auth";
+import { newBusiness } from "./support/details";
 import { he } from "./support/messages";
 import { webUrl } from "./support/ports";
+import { completeCriticalFacts, publishDraft } from "./support/publish";
 import { shot } from "./support/shots";
+import { customerWrites } from "./support/whatsapp";
 
 // T349, "יומן" in a real browser with the real API: blocking a part of a day with its review, marking a no-show,
 // adding by hand (also on a phone, on a time taken meanwhile, and after a lost answer), moving and cancelling with
 // their questions, and taking the block away. And (T353) the mark of a customer's own move or cancel, which a move at
-// the desk takes away. Screenshots go to `E2E_SHOTS`
+// the desk takes away and which never hides the name in a narrow column; and "שיחות" saying what the customer changed.
+// Screenshots go to `E2E_SHOTS`
 // (`E2E_SHOTS=tasks/evidence/T349 make e2e E2E_ARGS='diary.spec.ts'`).
 
 test.setTimeout(180_000);
@@ -530,4 +534,112 @@ test("יומן: what the customer changed is marked, until the desk moves it", a
   await expect(dialog).not.toContainText(d("appointment.customerMoved"));
   await button(dialog, d("appointment.close")).click();
   await look(page, "after-desk-move");
+
+  // A crowded day: the columns are at their narrowest, and the short slots have one line. The name is whole in each,
+  // whatever follows it, and the mark is still said.
+  const others: string[] = [];
+  for (const name of ["מאיה", "טל", "רוני", "שקד"]) others.push(await person(name));
+  const marked: string[] = [];
+  const short = async (staff: string, clock: string, customer: string, minutes: number) => {
+    const made = await callApi<Appointment>(page, "POST", `${api}/diary/appointments`, {
+      request_key: crypto.randomUUID(),
+      staff_id: staff,
+      service_id: cut,
+      starts_at: at(later, clock),
+      customer_name: customer,
+      phone: "050-555-0142",
+      duration_minutes: minutes,
+    });
+    expect(made.id).toMatch(uuid);
+    marked.push(made.id);
+  };
+  await short(others[0]!, "10:00", "שני עמר", 15);
+  await short(others[1]!, "10:00", "מורן אלון", 30);
+  await short(others[2]!, "10:00", "ליאור טל", 45);
+  await short(others[3]!, "10:00", "אביגיל רוזנברג", 60);
+  runBusinessSql(
+    "update public.diary_appointments set by_receptionist = true, customer_change = 'moved' " +
+      `where business_id = '${id}' and id in ('${marked.join("','")}');`,
+  );
+  await page.reload();
+  const width = await grid
+    .locator("[data-column]")
+    .first()
+    .evaluate((column) => column.getBoundingClientRect().width);
+  expect(Math.round(width), "the narrowest column").toBeLessThanOrEqual(161);
+  for (const customer of ["שני עמר", "מורן אלון", "ליאור טל", "אביגיל רוזנברג"]) {
+    const one = grid.getByRole("button", { name: new RegExp(`^${customer}`) });
+    await expect(one).toHaveAccessibleName(new RegExp(d("day.movedByCustomer")));
+    const whole = await one
+      .locator("bdi")
+      .first()
+      .evaluate((name) => {
+        const [box, inside] = [name.closest("button")!, name.parentElement!];
+        const [n, b] = [name.getBoundingClientRect(), box.getBoundingClientRect()];
+        return (
+          inside.scrollWidth <= inside.clientWidth &&
+          n.left >= b.left &&
+          n.right <= b.right &&
+          n.top >= b.top &&
+          n.bottom <= b.bottom
+        );
+      });
+    expect(whole, `${customer} is whole inside the entry`).toBe(true);
+  }
+  await shot(page, "diary-customer-narrow-he-1280");
+});
+
+// Her own write of these records is the integration tests'; here they are added to a chat that was answered.
+test("שיחות: says that the customer moved and cancelled an appointment", async ({ page }) => {
+  const id = await newBusiness(page, "diarychat");
+  const api = `/v1/businesses/${id}`;
+  await callApi(page, "POST", `${api}/brain/services`, {
+    name: "תספורת אישה",
+    price_kind: "fixed",
+    price_amount: 120,
+    duration_minutes: 45,
+  });
+  await completeCriticalFacts(page, id);
+  await publishDraft(page, id);
+  const account = connectWhatsapp(id);
+  const url = `${webUrl}/businesses/${id}/conversations`;
+  const rows = page.getByRole("list", { name: he("Conversations.list.label") }).getByRole("link");
+  const transcript = page.getByRole("region", { name: he("Conversations.detail.transcript") });
+  const customer = { id: "IL.1000000000003", phone: "972501234567" };
+  const writes = async (text: string, nonce: string, turns: number) => {
+    customerWrites(account, customer, text, nonce);
+    await expect(async () => {
+      await page.goto(url);
+      await rows.first().click({ timeout: 2_000 });
+      // Each turn is answered before the next message.
+      await expect(transcript.locator('[data-entry="turn"]')).toHaveCount(turns, {
+        timeout: 2_000,
+      });
+      await expect(transcript).not.toContainText(he("Conversations.chat.running"), {
+        timeout: 2_000,
+      });
+    }).toPass({ timeout: 90_000, intervals: [1_000, 2_000, 3_000] });
+  };
+  await writes("אפשר להעביר את התור?", "one", 1);
+  await writes("ולבטל את התור של הבת שלי", "two", 2);
+  expect(id).toMatch(/^[0-9a-f-]{36}$/);
+  const action = (turn: number, result: string) =>
+    "insert into public.conversation_events (business_id, conversation_id, seq, turn, kind, payload) " +
+    `select business_id, conversation_id, max(seq) + 1, ${turn}, 'action', ` +
+    `jsonb_build_object('tool', 'change_booking', 'version', 1, 'result', '${result}', ` +
+    "'result_id', gen_random_uuid(), 'repeat', false) from public.conversation_events " +
+    `where business_id = '${id}' group by business_id, conversation_id;`;
+  runBusinessSql(action(1, "moved") + action(2, "cancelled"));
+
+  await page.reload();
+  for (const result of ["moved", "cancelled"]) {
+    await expect(transcript).toContainText(he(`Playground.actions.${result}`));
+    await expect(transcript).toContainText(he(`Playground.actions.status.${result}`));
+  }
+  await expect(transcript).not.toContainText(he("Playground.actions.other"));
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await noSidewaysScroll(page);
+    await shot(page, `conversations-customer-changes-he-${width}`);
+  }
 });
