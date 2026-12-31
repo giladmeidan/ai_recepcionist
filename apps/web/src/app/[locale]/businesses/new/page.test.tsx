@@ -21,6 +21,7 @@ vi.mock("../../../../business/actions", () => ({ createBusinessAction: vi.fn() }
 vi.mock("next-intl/server", () => ({ getTranslations: vi.fn() }));
 
 import { AuthUnavailableError, redirectToSignIn } from "../../../../auth/session";
+import { keepDraft, registerDraftReader } from "../../../../business/create-draft";
 import { timeZoneOptions } from "../../../../business/rules";
 import NewBusinessPage from "./page";
 
@@ -121,10 +122,20 @@ describe.each(["he", "en"] as const)("the create-business page in %s", (locale) 
     expect(out.match(/<form\b/g)).toHaveLength(2);
     expect(main.match(/<form\b/g)).toHaveLength(1);
     expect(main).toContain(`name="locale" value="${locale}"`);
+    // T361: Israel's zone is ready and no list is shown.
+    expect(main).toContain('<input type="hidden" name="time_zone" value="Asia/Jerusalem"/>');
+    expect(main).not.toContain("<select");
+  });
+
+  it("the list, once there, offers the server's zones", async () => {
+    // A draft with another zone, as the language switch leaves one, shows the list from the start.
+    const unregister = registerDraftReader(() => ({ name: "", timeZone: "UTC", category: "" }));
+    keepDraft();
+    const out = html(locale, await page(locale));
+    unregister();
     const offered = [...out.matchAll(/<option value="([^"]*)"/g)].map((match) => match[1]);
     expect(offered).toEqual([...timeZoneOptions()]);
-    expect(offered).toContain("UTC");
-    expect(out).toContain('<option value="Asia/Jerusalem" selected="">');
+    expect(out).toContain('<option value="UTC" selected="">');
   });
 
   it("Auth unavailable: the error state, with no create form, no redirect and no other check", async () => {

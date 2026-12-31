@@ -48,6 +48,10 @@ migration slot from a phase task without the owner's word.
 
 <!-- rows: upgrades -->
 
+Screens and daily use (owner, 2026-12-31): T360 to T371, in that order. T360 and T361 can run side by side now; they share only
+`messages/{he,en}.json`. T362 follows T360; T363 waits for T228; T364, T365 and T370 change the setup, one after another, after T351; T366 waits
+for T352, T351, T360 and T365; T368 waits for T352, and T369 for T363 and T368; T367 follows T362; T371 is last. T353 to T356 are the booking plan's.
+
 Setup Agent v2 (owner, 2026-12-12): Phase 0 audit `docs/plan/setup-agent-v2-audit.md` (lands with T229). T229 (benchmark, baseline `docs/plan/setup-agent-v2-baseline.md`), T230 (spend cap) and T231 (design `docs/plan/setup-agent-v2-design.md`, ADR-035 Proposed) done; its build rows V1–V7 (design §16) replace the audit's T4–T9; the owner approved them on 2026-12-12. V1 is T233 (done, #140); V2 is T234 (done, #142); V3 is T235 (done, #143); V4 is T237 (done, #144); T236 is V3's follow-up (owner's Q1).
 
 Setup UX (owner, 2026-12-09): spec in [`docs/plan/setup-ux-plan.md`](../docs/plan/setup-ux-plan.md). T223 → T224 → T225, one

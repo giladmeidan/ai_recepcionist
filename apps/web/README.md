@@ -442,9 +442,9 @@ No design draws these entries; they are built from the tokens.
   not inside `(list)/` (that group's layout and `loading.tsx` would wrap it), and has no `loading.tsx`
   and no layout, so the redirect `requireUser` throws is a real 307 and the static `new` segment wins
   over `[id]`. The list links to it (`Businesses.createCta`): in the page header when there are
-  businesses, under the empty text when there are none. A signed-in owner enters a name, keeps or
-  changes the time zone (`Asia/Jerusalem` is preselected), picks one of five categories (required, no
-  default) and lands on the new business's dashboard.
+  businesses, under the empty text when there are none. A signed-in owner enters a name, keeps Israel's
+  time zone or asks for another one, picks one of five categories (required, no default) and lands on the
+  new business's setup screen.
 - **The action** (`src/business/actions.ts`, `createBusinessAction`, a server action, so Next refuses a
   request from another origin) runs in this order: `requireUser` first; then every field is checked again
   with `src/business/rules.ts` and every problem is returned together without calling the API; then
@@ -468,6 +468,10 @@ No design draws these entries; they are built from the tokens.
   older names (`Asia/Calcutta`, `Europe/Kiev`), which the API accepts. The page computes it and passes
   it to the form as a prop. If the API ever refuses a zone Node lists, the owner sees the time-zone
   message and keeps what they typed.
+  **The list is not shown until it is needed (T361):** the form says "Israel time" and sends
+  `Asia/Jerusalem` in a hidden field; "Another time zone" puts the select in its place and moves the focus
+  to it in the same step (`flushSync`). The select is there from the start when the returned state or the
+  language switch's draft holds another zone, or the zone has an error; once shown it stays.
 - **Form** (`create-business-form.tsx`, like `sign-in-form.tsx`): each field has an always-present
   `role="alert"` region, empty until there is an error; a field in error is `aria-invalid` and described
   by its region (for the category, the radios carry `aria-invalid` and the fieldset `aria-describedby`);
