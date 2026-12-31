@@ -63,6 +63,11 @@ const attr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).e
 const input = (html: string, name: string) =>
   tags(html, "input").find((tag) => attr(tag, "name") === name)!;
 const hintId = (html: string) => /<p data-slot="field-hint"[^>]* id="([^"]+)"/.exec(html)![1]!;
+// The time zone as the form sends it while the list is closed (T361).
+const hiddenZone = (html: string) =>
+  tags(html, "input").find(
+    (tag) => attr(tag, "name") === "time_zone" && attr(tag, "type") === "hidden",
+  );
 const radios = (html: string) => tags(html, "input").filter((tag) => attr(tag, "type") === "radio");
 // T218: the regions are the kit's `FieldError` (its own attributes come first, and once it has text an icon
 // starts it), so a region is found by its slot and its text is read without the icon.
@@ -112,8 +117,24 @@ describe.each(["he", "en"] as const)("the create-business form in %s", (locale) 
     expect(attr(tag, "value")).toBe("");
   });
 
-  it("has a labelled left-to-right select of the zones, Asia/Jerusalem selected", () => {
+  // T361: almost every business is in Israel, so the list of zones is not shown until it is asked for.
+  it("says Israel time under the time-zone label, with a button for another zone and no list", () => {
     const html = view();
+    expect(tags(html, "select")).toEqual([]);
+    expect(html).toContain(`>${esc(m.CreateBusiness.timeZoneLabel)}</p>`);
+    expect(html).toContain(`>${esc(m.CreateBusiness.timeZoneIsrael)}</span>`);
+    const button = new RegExp(`<button[^>]*>${esc(m.CreateBusiness.timeZoneOther)}</button>`).exec(
+      html,
+    )![0];
+    expect(attr(button, "type")).toBe("button");
+    expect(attr(hiddenZone(html)!, "value")).toBe("Asia/Jerusalem");
+  });
+
+  it("the list, when it is there, is a labelled left-to-right select of the zones, Asia/Jerusalem selected", () => {
+    // Opened here by a time-zone error; the button is pressed in the browser test.
+    const html = view(withErrors({ timeZone: "errorTimeZone" }));
+    expect(hiddenZone(html)).toBeUndefined();
+    expect(html).not.toContain(esc(m.CreateBusiness.timeZoneOther));
     const select = tags(html, "select")[0]!;
     const id = attr(select, "id")!;
     expect(html).toMatch(
@@ -213,7 +234,7 @@ describe.each(["he", "en"] as const)("the create-business form in %s", (locale) 
 
   // UX-6: the zone keeps `dir="ltr"` but is aligned to the start of a right-to-left page.
   it("aligns the select's text to the page start in Hebrew while it stays dir=ltr", () => {
-    const select = tags(view(), "select")[0]!;
+    const select = tags(view(withErrors({}, { timeZone: "UTC" })), "select")[0]!;
     expect(attr(select, "dir")).toBe("ltr");
     expect(attr(select, "class")).toContain("rtl:text-end");
   });
@@ -348,9 +369,16 @@ describe.each(["he", "en"] as const)("the create-business form in %s", (locale) 
   });
 
   // B7: pending.
+  it("pending: the button for another zone is disabled", () => {
+    form.pending = true;
+    expect(view()).toMatch(
+      new RegExp(`<button[^>]*\\sdisabled=""[^>]*>${esc(m.CreateBusiness.timeZoneOther)}</button>`),
+    );
+  });
+
   it("pending: the button, the name, the select and the five radios are disabled, and the status line says so", () => {
     form.pending = true;
-    const html = view();
+    const html = view(withErrors({}, { timeZone: "Europe/London" }));
     expect(html).toMatch(/<button[^>]*\sdisabled=""/);
     expect(attr(input(html, "name"), "disabled")).toBe("");
     expect(tags(html, "select")[0]).toContain('disabled=""');
@@ -401,8 +429,8 @@ describe("the create-business form after the language switch", () => {
     left({ name: "", timeZone: "", category: "other" });
     const html = render("he");
     expect(attr(input(html, "name"), "value")).toBe("");
-    const options = [...html.matchAll(/<option value="([^"]*)"( selected="")?>/g)];
-    expect(options.filter((o) => o[2]).map((o) => o[1])).toEqual(["Asia/Jerusalem"]);
+    expect(tags(html, "select")).toEqual([]);
+    expect(attr(hiddenZone(html)!, "value")).toBe("Asia/Jerusalem");
     expect(
       radios(html)
         .filter((tag) => tag.includes("checked"))
@@ -413,8 +441,8 @@ describe("the create-business form after the language switch", () => {
   it("an unknown zone or category gives the field's normal start", () => {
     left({ name: "Noa", timeZone: "Mars/Base", category: "__proto__" });
     const html = render("en");
-    const options = [...html.matchAll(/<option value="([^"]*)"( selected="")?>/g)];
-    expect(options.filter((o) => o[2]).map((o) => o[1])).toEqual(["Asia/Jerusalem"]);
+    expect(tags(html, "select")).toEqual([]);
+    expect(attr(hiddenZone(html)!, "value")).toBe("Asia/Jerusalem");
     expect(radios(html).filter((tag) => tag.includes("checked"))).toEqual([]);
   });
 

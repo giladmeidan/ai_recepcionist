@@ -93,7 +93,7 @@ press "שליחת קוד" and read the six digits in the local mail catcher at `
 
 **Do.** The same as `demo-phase-2.md` steps 1 to 4, in short:
 1. "יצירת עסק חדש": "שם העסק" `מספרת דנה חדשה` (rehearsal) or `מספרת דנה` (live; a name another of your businesses does not have is easier
-   to tell apart), "אזור זמן" Asia/Jerusalem, "תחום העסק", then "יצירת העסק".
+   to tell apart), "אזור זמן" left at "שעון ישראל", "תחום העסק", then "יצירת העסק".
 2. "הקמת העסק" (the side menu's "סוכן הקמה"): "מתחילים". On "מקורות": in "כתובת האתר" type `dana-salon.example` and press "קריאת האתר";
    press "העלאת מסמך" and choose `packages/eval-datasets/samples/dana-price-list.txt`; then "ממשיכים".
 3. Answer the agent's questions (one line each; for example the cancellation policy and the payment methods), then "ממשיכים" until the

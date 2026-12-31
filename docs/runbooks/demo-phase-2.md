@@ -45,7 +45,7 @@ November 2026).
 **Start the clock when you press "יצירת עסק חדש".**
 
 **Do.**
-1. On "העסקים שלי" press "יצירת עסק חדש". Fill "שם העסק": `מספרת דנה`; "אזור זמן" is already Asia/Jerusalem; "תחום העסק": "סלון שיער".
+1. On "העסקים שלי" press "יצירת עסק חדש". Fill "שם העסק": `מספרת דנה`; "אזור זמן" already says "שעון ישראל" (Israel); "תחום העסק": "סלון שיער".
    Press "יצירת העסק".
 2. You land on "הקמת העסק" (`/businesses/<id>/setup`, "סוכן הקמה" in the side menu). Press "מתחילים".
 3. You are on "מקורות" (step 1 of 4). In the chat, under the agent's line ("נתחיל ממה שכבר כתוב ..."), one card holds the website field and

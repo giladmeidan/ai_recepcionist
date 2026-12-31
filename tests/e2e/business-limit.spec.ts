@@ -21,6 +21,7 @@ test("business limit: the 11th is refused on the form, in Hebrew and in English,
   expect(businessCountOf(email)).toBe(10);
 
   await page.getByLabel(he("CreateBusiness.nameLabel")).fill(name);
+  await page.getByRole("button", { name: he("CreateBusiness.timeZoneOther") }).click();
   await page.getByLabel(he("CreateBusiness.timeZoneLabel")).selectOption(zone);
   await chooseCategory(page, "nail_studio");
   await page.getByRole("button", { name: he("CreateBusiness.submit") }).click();
