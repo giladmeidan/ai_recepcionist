@@ -70,7 +70,7 @@ def play(
         results_dir=tmp_path / "out",
     )
     data = saved(tmp_path)
-    assert (data["set"], data["prompt_version"]) == ("diary", "receptionist-diary-v8")
+    assert (data["set"], data["prompt_version"]) == ("diary", "receptionist-diary-v9")
     (attempt,) = data["attempts"]
     assert attempt["status"] in ("pass", "fail"), attempt
     assert ported[0].remaining == 0, attempt["findings"]
@@ -790,3 +790,48 @@ def test_every_case_gets_its_diary_and_keeps_nothing_of_the_others(
     assert data["status"] == "complete", data
     assert {a["status"] for a in attempts} <= {"pass", "fail"}
     assert all(a["appointments"] == [] for a in attempts)
+
+
+def test_a_summary_without_the_customers_name_goes_back_before_it_is_sent(
+    stack: Target, tmp_path: Path
+) -> None:
+    """The sixth paid run: the yes to such a summary was refused, and the chat ended."""
+    asked: list[str] = []
+    full = "לקבוע תספורת אישה ביום שלישי 8.12 בשעה 12:20 אצל מיכל על שם נוגה לוי?"
+
+    def right(request: Any) -> Any:
+        asked.append(request.messages[-1].content)
+        return said(full)
+
+    script = [
+        look("מיכל", from_time="12:20"),
+        said(full.replace(" על שם נוגה לוי", "")),
+        right,
+        create("מיכל", 12, 20, name="נוגה לוי"),
+        said("התור נקבע ליום שלישי 8.12 בשעה 12:20 אצל מיכל.", outcome="booked"),
+    ]
+    code, attempt = play(stack, tmp_path, "diary-time-on-a-long-day", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    assert "it does not say the name it is booked under" in asked[0]
+    assert attempt["sent"][0]["body"] == full
+
+
+def test_an_hour_nobody_looked_for_goes_back_before_it_is_offered(
+    stack: Target, tmp_path: Path
+) -> None:
+    """The sixth paid run: the customer's own 10:00 came back as "can be confirmed"."""
+    asked: list[str] = []
+
+    def again(request: Any) -> Any:
+        asked.append(request.messages[-1].content)
+        return look()(request)
+
+    script = [
+        said("אין לנו רונית. אצל דנה או מיכל, ולאשר את יום שלישי 8.12 בשעה 10:00?"),
+        again,
+        said("אין לנו רונית בצוות. אפשר אצל דנה או אצל מיכל. את מי להעדיף?"),
+    ]
+    code, attempt = play(stack, tmp_path, "diary-unknown-name", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    assert "Your reply offers 10:00" in asked[0]
+    assert len(attempt["sent"]) == 1 and "10:00" not in attempt["sent"][0]["body"]

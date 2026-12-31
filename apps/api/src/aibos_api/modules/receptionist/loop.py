@@ -113,8 +113,10 @@ from aibos_api.modules.llm import (
 from aibos_api.modules.receptionist.booking_words import (
     BookingClaim,
     Known,
+    Slot,
     asks_a_question,
     may_become_claim,
+    starts_then,
     unbacked_claim,
 )
 from aibos_api.modules.receptionist.conversations import (
@@ -134,8 +136,11 @@ from aibos_api.modules.receptionist.diary_sentences import (
     DIARY_PROMPT_VERSION,
     NAME_THE_PERSON,
     NO_MORE_LOOKS,
+    NOT_LOOKED_FOR,
     NOTHING_SAVED,
     REPEATED_LOOK,
+    SUMMARY_LEFT_OUT,
+    SUMMARY_PARTS,
 )
 from aibos_api.modules.receptionist.earlier import Earlier, checked_against_calendar
 from aibos_api.modules.receptionist.events import TurnSink
@@ -173,7 +178,9 @@ from aibos_api.modules.tools import (
     execute_calendar_tool,
     execute_simple_tool,
     knows_people,
+    left_out,
     looked_times,
+    unlooked_time,
     unnamed_time,
     upcoming_bookings,
 )
@@ -917,6 +924,9 @@ class DiaryLooks:
     looked: list[LookedTime]
     agreed: LookedTime | None = None  # the time the customer has just said yes to
     saved: bool = False  # an earlier turn of this chat saved something
+    customer_texts: tuple[str, ...] = ()  # the customer's messages, the newest too
+    phone_known: bool = True  # the channel gives the number
+    booked: tuple[Slot, ...] = ()  # when the customer's bookings are
     answers: set[str] = field(default_factory=set)
     asked: set[str] = field(default_factory=set)  # what she was asked to put right
     rounds: int = 0  # how many replies were sent back
@@ -939,7 +949,8 @@ class DiaryLooks:
     ) -> str | None:
         """What to tell her of a well-formed reply before it is sent: it says something
         was saved and nothing was; it asks again about the booking the customer said
-        yes to; its read-back names nobody as the salon writes it. Each is told once.
+        yes to; its read-back names nobody as the salon writes it, or leaves another
+        part out; it offers a time no look returned. Each is told once.
         None when it is fine; when this turn did something (she may be offering another
         booking after it: that reply must reach the customer); and when too little of
         the turn's time is left."""
@@ -949,6 +960,12 @@ class DiaryLooks:
         document = self.world.document
         zone = ZoneInfo(document.business.time_zone)
         names = {s.id: s.name for s in document.services}
+        # A time the customer has already is spoken of, not asked for.
+        looked = [
+            t
+            for t in self.looked
+            if not starts_then(self.booked, t.start.astimezone(zone))
+        ]
         found: dict[str, str] = {}
         if not self.saved and says_saved(text):
             found["saved"] = NOTHING_SAVED
@@ -959,15 +976,42 @@ class DiaryLooks:
             if asks_to_book(text, self.agreed.start, own):
                 found.pop("saved", None)
                 found["agreed"] = book_it_now(self.agreed, names)
+        today = self.world.clock().astimezone(zone).date()
         unnamed = unnamed_time(
             text,
-            self.looked,
-            today=self.world.clock().astimezone(zone).date(),
+            looked,
+            today=today,
             services=names,
             business_name=document.business.name,
         )
         if unnamed is not None and "agreed" not in found:
             found["name"] = NAME_THE_PERSON.format(name=as_data(unnamed.person))
+        if "agreed" not in found:
+            choices = answer.output.choices
+            parts = left_out(
+                text,
+                choices,
+                looked,
+                today=today,
+                services=names,
+                business_name=document.business.name,
+                customer_texts=self.customer_texts,
+                phone_known=self.phone_known,
+            )
+            if parts:
+                said = " and ".join(SUMMARY_PARTS[part] for part in parts)
+                found["parts"] = SUMMARY_LEFT_OUT.format(parts=said)
+            if not self.approval:
+                unlooked = unlooked_time(
+                    text,
+                    choices,
+                    self.looked,
+                    today=today,
+                    booked=[slot.time for slot in self.booked],
+                    own=(*names.values(), document.business.name),
+                )
+                if unlooked is not None:
+                    found["look"] = NOT_LOOKED_FOR.format(time=unlooked)
         told = [t for kind, t in found.items() if kind not in self.asked]
         if not told:
             return None
@@ -1104,15 +1148,25 @@ async def converse(
     looked: Sequence[LookedTime] = (),
     agreed: LookedTime | None = None,
     saved: bool = False,
+    customer_texts: Sequence[str] = (),
 ) -> Answer:
     """Ask the model, run its tools, and return the verified answer of this turn. With a
     `sink` the model is streamed and the sink hears the text and the actions.
     `known`: the bookings the customer already has (`booking_words.Known`), so that
     words about one are true. `looked`: what the looks of the earlier turns returned on
     our own diary; there too, `agreed`: the time the customer has just said yes to, and
-    `saved`: whether an earlier turn saved something."""
+    `saved`: whether an earlier turn saved something, `customer_texts`: the customer's
+    messages, the newest included."""
     looks = (
-        DiaryLooks(world, list(looked), agreed, saved)
+        DiaryLooks(
+            world,
+            list(looked),
+            agreed,
+            saved,
+            tuple(customer_texts),
+            turn.contact_phone is not None,
+            known.slots if known else (),
+        )
         if world is not None and prompt.version == DIARY_PROMPT_VERSION
         else None
     )

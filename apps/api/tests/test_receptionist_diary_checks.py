@@ -8,6 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
+from aibos_api.modules.receptionist.booking_words import slot_of
 from aibos_api.modules.receptionist.conversations import BegunTurn
 from aibos_api.modules.receptionist.loop import (
     Answer,
@@ -147,3 +148,38 @@ def test_a_reply_written_after_a_refused_booking_can_still_be_sent() -> None:
     unnamed = answer("Tuesday 1.6 at 10:00 with Noa. Shall I book it?")
     assert state.wrong_with(unnamed, set(), {"create_booking"}) is not None
     assert state.held is not None and state.acted is False
+
+
+def test_a_summary_that_leaves_out_the_name_is_told_once() -> None:
+    state = looks(None)
+    state.customer_texts = ("אפשר תספורת אישה? שמי תמר לוי",)
+    unnamed = answer(ASKS.replace(", על שם תמר לוי", ""))
+    told = state.wrong_with(unnamed, set(), set())
+    assert told is not None and "the name it is booked under, so" in told
+    assert state.wrong_with(unnamed, set(), set()) is None
+    other = answer(ASKS.replace("תמר", "ליה"))
+    assert looks(None).wrong_with(other, set(), set()) is None  # no name known
+    state = looks(None)
+    state.customer_texts = ("שמי תמר לוי",)
+    assert state.wrong_with(other, set(), set()) is not None
+    state = looks(None)
+    state.phone_known = False
+    told = state.wrong_with(answer(ASKS), set(), set())
+    assert told is not None and "the phone number" in told
+
+
+def test_the_appointment_the_customer_has_is_not_asked_for_again() -> None:
+    more = answer("התור שלך ביום שלישי 1.6 ב-10:00. לקבוע תור נוסף?")
+    assert looks(None).wrong_with(more, set(), set()) is not None
+    state = looks(None)
+    state.booked = (slot_of(TEN),)
+    assert state.wrong_with(more, set(), set()) is None
+
+
+def test_a_time_nobody_looked_for_is_told_but_not_where_the_salon_approves() -> None:
+    offer = answer("לקבוע ביום שלישי 1.6 בשעה 15:00?")
+    told = looks(None).wrong_with(offer, set(), set())
+    assert told is not None and "Your reply offers 15:00" in told
+    state = looks(None)
+    state.approval = True
+    assert state.wrong_with(offer, set(), set()) is None

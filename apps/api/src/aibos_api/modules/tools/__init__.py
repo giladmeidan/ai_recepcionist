@@ -104,6 +104,7 @@ from aibos_api.modules.tools.inbox_reads import (
 )
 from aibos_api.modules.tools.pinned import booking_permissions, opening_hours_of
 from aibos_api.modules.tools.policy import is_open_now
+from aibos_api.modules.tools.reply_check import left_out, unlooked_time
 from aibos_api.modules.tools.service import (
     EXECUTABLE,
     HINTS,
@@ -197,6 +198,7 @@ __all__ = [
     "is_open_now",
     "is_unsafe_character",
     "knows_people",
+    "left_out",
     "listed_bookings",
     "looked_times",
     "normalize_phone",
@@ -213,6 +215,7 @@ __all__ = [
     "record_code_handoff",
     "simple_chat_tools",
     "strip_invisible",
+    "unlooked_time",
     "unnamed_time",
     "upcoming_bookings",
 ]

@@ -11,7 +11,7 @@ lane: project
 branch: task/T352-receptionist-books-in-diary
 pr: 211
 done:
-waits: a fix by the builder: the 3-run diary set failed, 58 of 60 (Verification, "Paid run 6"); then the paid runs again, migration, a read of the guarded files, merge
+waits: the owner's Mac: the paid runs again (probe first; packages/eval-datasets/README.md, "The diary set"), migration, a read of the guarded files, merge
 spend: 2026-12-31 0.032; 2026-12-31 0.034; 2026-12-31 0.007; 2026-12-31 0.044; 2026-12-31 0.043; 2026-12-31 0.009; 2026-12-31 0.021; 2026-12-31 0.005; 2026-12-31 0.042; 2026-12-31 0.004; 2026-12-31 0.117; 2026-12-31 0.073; 2026-12-31 0.117
 ---
 # T352: The receptionist books in our own diary
@@ -180,6 +180,11 @@ Over the stored chats of runs 1 to 5 it reads a yes in all three failed ones; a 
 Each reply sent back counts in `held_back`; each of the three (with the name) is asked once a turn.
 Closed from its two reviews: two treatments looked for at one time agree to neither; a time booked already in this chat (or one of the customer's bookings) is no yes; a reply written after a refused booking can still be sent if the extra round fails; a wanted message in more words, and in a script code does not read, is not refused; the saved-claim hint lets an agreed message be taken; an English read-back keeps the salon's spelling first. Every completing case now also fails on a handoff or a lead (stricter).
 Known and left: she sometimes tries a handoff or a lead beside a plain booking (8 in 172 chats, all refused by the Hebrew check, none stored); the rows above now catch one that is stored.
+**After paid run 6** (prompt `receptionist-diary-v9`; no case, mark or judge changed; the guard is not touched). Two causes, one place: `tools/reply_check.py`, read by `loop.DiaryLooks` before a reply is sent, each told once.
+1. `left_out`: her question to book does not say the service, the day, the customer's name or (where the channel does not give it) the phone, as the guard reads it (`SUMMARY_LEFT_OUT`). Before, only who does it was checked.
+2. `unlooked_time`: a choice, a question to book or "free" with a time no look of the chat returned on that day (`NOT_LOOKED_FOR`).
+Over the 418 stored replies of runs 1 to 6 they stop both failures and flag two more, both asking to book with no name given. If the extra round itself fails, the first reply is sent, as before.
+One review: times said to be taken, opening hours, a reply that asks for the name, names given bare or for a daughter, and the appointment the customer already has are not flagged. Known and left: hours written without minutes ("בשעה 15"), "אני ליה".
 **Eval review.** E1-E9 fixed (table under Review): 15 diary cases, `receptionist-diary-v3`. No paid call; the diary runs wait for the Mac. `make test` 7675 passed, 2 skipped; lint, typecheck, imports, contract-check exit 0; receptionist integration 947 passed, 6 skipped, 16 failed on one call, fixed, those files then 37 passed; `test_evals.py` 371; llm-replay 35, 1 skipped.
 
 ---

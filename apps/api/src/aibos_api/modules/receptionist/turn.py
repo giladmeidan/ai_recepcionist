@@ -70,6 +70,7 @@ from aibos_api.modules.receptionist.booking_words import (
     Slot,
     slot_of,
     slots_in,
+    starts_then,
 )
 from aibos_api.modules.receptionist.conversations import (
     BegunTurn,
@@ -288,13 +289,7 @@ def said_yes_to(
     )
     if agreed is None:
         return None
-    slot = slot_of(agreed.start.astimezone(zone))
-    booked = any(
-        s.time == slot.time
-        and s.weekday in (None, slot.weekday)
-        and s.date in (None, slot.date)
-        for s in known.slots
-    )
+    booked = starts_then(known.slots, agreed.start.astimezone(zone))
     return None if booked else agreed
 
 
@@ -403,6 +398,7 @@ async def _ask(
         looked=looked,
         agreed=agreed,
         saved=any(view.actions for view in context.history),
+        customer_texts=[*(v.customer_text for v in context.history), turn.text],
     )
     reply, found = build_reply(answer.output, prompt.index)
     reply = reply.model_copy(update={"held_back": answer.held_back})

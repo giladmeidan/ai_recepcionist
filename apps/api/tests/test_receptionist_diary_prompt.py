@@ -15,9 +15,12 @@ from aibos_api.modules.receptionist.diary_sentences import (
     NAME_THE_PERSON,
     NO_CHOICE,
     NO_MORE_LOOKS,
+    NOT_LOOKED_FOR,
     NOTHING_SAVED,
     QUESTIONS_HEAD,
     REPEATED_LOOK,
+    SUMMARY_LEFT_OUT,
+    SUMMARY_PARTS,
 )
 from aibos_api.modules.receptionist.models import (
     ActionRecord,
@@ -39,8 +42,8 @@ from aibos_api.modules.tools.diary_booking import (
 # Change a sentence of the diary's, or what every turn shares (`PROMPT_VERSION`), bump
 # `DIARY_PROMPT_VERSION` and put the new name and digest here.
 DIARY_SENTENCES_OF = {
-    "receptionist-diary-v8": (
-        "94f0e300bf0636e4fea596fbae3cf2d82192845d9616dcc4df198d4ca89dfb4e"
+    "receptionist-diary-v9": (
+        "627f8c8aba69204184e9545f6e4bf059120c685a6d8e37a53451e70a76a70fbc"
     )
 }
 
@@ -53,6 +56,9 @@ def test_a_changed_diary_sentence_needs_a_new_version_name() -> None:
         REPEATED_LOOK,
         NAME_THE_PERSON,
         BOOK_IT_NOW,
+        SUMMARY_LEFT_OUT,
+        *SUMMARY_PARTS.values(),
+        NOT_LOOKED_FOR,
         NOTHING_SAVED,
         NO_MORE_LOOKS,
         OFFER_A_MESSAGE,

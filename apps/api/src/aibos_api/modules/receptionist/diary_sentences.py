@@ -7,7 +7,7 @@ sentences are pinned to `PROMPT_VERSION`, and no other turn sends these.
 diary version name."""
 
 # Stored on the calls of a turn that books in the salon's own diary.
-DIARY_PROMPT_VERSION = "receptionist-diary-v8"
+DIARY_PROMPT_VERSION = "receptionist-diary-v9"
 
 # The booking switch of `<receptionist_permissions>`, in place of `BOOKING_ON`. It says
 # only what differs from rule 6. What the salon asks, and whether customers choose who,
@@ -57,6 +57,38 @@ NAME_THE_PERSON = (
     "exactly, right after that word. In an English reply the name in Latin letters "
     "may come in brackets after it, never before it. Reply again with the same JSON "
     "format."
+)
+
+# Her question to book leaves out a part the guard looks for after the yes (the
+# sixth paid run: the customer's name). Which parts, code says (`SUMMARY_PARTS`).
+SUMMARY_LEFT_OUT = (
+    "Our system check. Your reply asks whether to book a time, but it does not say "
+    "{parts}, so the customer's yes to it could not be booked. If the customer has "
+    "not told you that yet, or a question of the salon's was not asked yet, ask for "
+    "it now and do not ask whether to book. Otherwise send the question again, in "
+    "the same language, with every part in one message: the service, the day and "
+    "date, the time, who does it, and the name it is booked under. Keep everything "
+    "else your reply told the customer. Reply again with the same JSON format."
+)
+
+SUMMARY_PARTS = {
+    "service": "the service as the salon writes it",
+    "day": "the day and date",
+    "name": "the name it is booked under",
+    "phone": "the phone number",
+}
+
+# She offers a time, often the customer's own wish, that no look of the chat
+# returned (the sixth paid run).
+NOT_LOOKED_FOR = (
+    "Our system check. Your reply offers {time}, and no check_availability of this "
+    "chat returned that time on that day, so it is not known to be free. If the "
+    "service is known, call check_availability now for that day with from_time set "
+    "to it (with the person the customer chose, or null). Otherwise, or if it "
+    "cannot be looked up, send the reply again without that time, also in the "
+    "choices. Keep everything else your reply told the customer. Never offer the "
+    "customer's own wish back as a free time before a look returned it. Reply again "
+    "with the same JSON format."
 )
 
 # The customer said yes to the booking her last message read back
