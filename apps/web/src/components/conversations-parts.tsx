@@ -74,15 +74,6 @@ export function useWhen() {
     });
 }
 
-export function useCost() {
-  const t = useTranslations("Conversations");
-  const format = useFormatter();
-  return (usd: number) =>
-    t("cost", {
-      cost: format.number(usd, { minimumFractionDigits: 2, maximumFractionDigits: 4 }),
-    });
-}
-
 export const COUNT_WORDS = [
   ["bookings", "bookings"],
   ["messages_taken", "messagesTaken"],
@@ -126,7 +117,6 @@ function Row({
 }) {
   const t = useTranslations("Conversations");
   const when = useWhen();
-  const cost = useCost();
   const counts = COUNT_WORDS.filter(([key]) => row.counts[key] > 0);
   const current = row.conversation_id === chosen;
   const waiting = isWaiting(row);
@@ -136,6 +126,9 @@ function Row({
         href={conversationsPath(businessId, { ...query, chat: row.conversation_id })}
         scroll={false}
         aria-current={current ? "true" : undefined}
+        // How the screen finds her row again on the way back from a chat (`conversations/phone.ts`).
+        data-contact={row.contact_id}
+        data-chat={row.conversation_id}
         data-paused={row.paused ? "true" : undefined}
         data-blocked={row.blocked ? "true" : undefined}
         className={cn(
@@ -160,18 +153,18 @@ function Row({
         <span dir="auto" className="line-clamp-2 text-muted-foreground wrap-anywhere">
           {row.last_message_preview ?? t(`kind.${kindWord(row.last_message_kind)}`)}
         </span>
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted-foreground">
-          {!waiting && (
-            <Badge tone={OUTCOME_TONE[row.outcome]}>{t(`outcome.${row.outcome}`)}</Badge>
-          )}
-          {row.counts.chats > 1 && <span>{t("counts.chats", { count: row.counts.chats })}</span>}
-          {counts.map(([key, word]) => (
-            <span key={key}>{t(`counts.${word}`, { count: row.counts[key] })}</span>
-          ))}
-          <span className="ms-auto">
-            <bdi>{cost(row.cost_usd)}</bdi>
+        {/* A waiting row with nothing to count ends at her message. */}
+        {(!waiting || row.counts.chats > 1 || counts.length > 0) && (
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted-foreground">
+            {!waiting && (
+              <Badge tone={OUTCOME_TONE[row.outcome]}>{t(`outcome.${row.outcome}`)}</Badge>
+            )}
+            {row.counts.chats > 1 && <span>{t("counts.chats", { count: row.counts.chats })}</span>}
+            {counts.map(([key, word]) => (
+              <span key={key}>{t(`counts.${word}`, { count: row.counts[key] })}</span>
+            ))}
           </span>
-        </span>
+        )}
       </Link>
     </li>
   );
@@ -185,19 +178,24 @@ const SEARCH_ICON = (
 );
 
 // The list of customers, the workspace's first panel (on the start side): its title is the page's heading. The header
-// stays; the rows scroll under it.
+// stays; the rows scroll under it. On a phone it is the whole screen until a chat is opened (T362).
 export function ConversationList({
   businessId,
   page,
   query,
   chosen,
   timeZone,
+  hiddenOnPhone,
+  ref,
 }: {
   businessId: string;
   page: InboxPage;
   query: { filter: InboxFilter; cursor: string | null };
   chosen: string | null;
   timeZone: string;
+  // A chat has the phone's screen: the list stays in the page, so what was typed in the search lives on.
+  hiddenOnPhone: boolean;
+  ref?: React.Ref<HTMLElement>;
 }) {
   const t = useTranslations("Conversations");
   const [typed, setTyped] = useState("");
@@ -213,9 +211,14 @@ export function ConversationList({
   const onlyBlocked = page.totals.blocked > 0;
   return (
     <section
+      ref={ref}
+      tabIndex={-1}
       aria-labelledby="conversations-list"
       data-panel="list"
-      className="flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs lg:min-h-0"
+      className={cn(
+        "flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs outline-offset-4 lg:min-h-0",
+        hiddenOnPhone && "max-lg:hidden",
+      )}
     >
       <div className="flex flex-col gap-3 border-b px-4 pt-4 pb-3">
         <h1 id="conversations-list" className="text-h2">

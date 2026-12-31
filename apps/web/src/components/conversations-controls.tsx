@@ -2,7 +2,17 @@
 
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Alert, Button, Dialog, FieldError, FieldHint, Label, Radio, Textarea } from "@aibos/ui";
+import {
+  Alert,
+  Button,
+  cn,
+  Dialog,
+  FieldError,
+  FieldHint,
+  Label,
+  Radio,
+  Textarea,
+} from "@aibos/ui";
 import { CHAT_REFUSAL_OF } from "../chat/failure";
 import { newKey } from "../chat/uuid";
 import { afterSend, keyForPress, type Draft } from "../conversations/reply-key";
@@ -22,6 +32,9 @@ import { SubmitButton } from "./submit-button";
 // receptionist, take it over. Each is a form of a server action with `locale`, `business` and `conversation`; the API
 // decides again who may. What is written stays in the box until the API has stored it, and a retry of the same reply
 // carries the same key, so the customer is never written to twice.
+
+// From how long a reply the counter shows on a phone.
+const COUNTER_FROM = REPLY_MAX_CHARS * 0.8;
 
 const IDLE: ChatActionState = { status: "idle" };
 const reply = orUnavailable<ChatActionState>(replyAction, () => ({ status: "unavailable" }));
@@ -103,7 +116,9 @@ export function ReplyBox({
   return (
     <form
       action={send}
-      className="flex flex-col gap-1.5 border-t bg-card px-4 pt-3 pb-3"
+      // On a phone the page scrolls, so the box stays in reach at the foot of the window: over the transcript, under the
+      // sidebar's menu (T362). It is short there.
+      className="flex flex-col gap-1.5 border-t bg-card px-4 pt-3 pb-3 max-lg:sticky max-lg:bottom-0 max-lg:z-sticky"
       data-conversation-reply
     >
       <Hidden businessId={businessId} conversationId={conversationId} />
@@ -136,11 +151,18 @@ export function ReplyBox({
           className="min-h-11 shrink-0"
         />
       </div>
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-        <FieldHint id={`${id}-hint`} className="min-w-0 flex-1">
+      {/* On a phone the hint is for a screen reader only (the banner says until when) and the counter shows near the limit;
+          `contents`, so that the row that holds nothing to see takes no room. */}
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 max-lg:contents">
+        <FieldHint id={`${id}-hint`} className="min-w-0 flex-1 max-lg:sr-only">
           {t("reply.hint")}
         </FieldHint>
-        <span className="text-small text-muted-foreground tabular-nums">
+        <span
+          className={cn(
+            "self-end text-small text-muted-foreground tabular-nums",
+            text.length < COUNTER_FROM && "max-lg:hidden",
+          )}
+        >
           <bdi>{t("reply.counter", { count: text.length, max: REPLY_MAX_CHARS })}</bdi>
         </span>
       </div>
