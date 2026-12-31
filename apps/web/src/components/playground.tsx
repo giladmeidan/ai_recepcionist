@@ -23,6 +23,7 @@ import {
 import type { TurnView } from "../chat/sse";
 import { newKey } from "../chat/uuid";
 import { getPathname } from "../i18n/navigation";
+import { useStillHere } from "./business-navigation";
 import { ChatComposer, ChatIcon } from "./chat-parts";
 import { Transcript } from "./playground-parts";
 
@@ -137,6 +138,7 @@ export function Playground({ businessId, versions, truncated, initial, problem }
   // The send that is on its way, so a second submit in the same moment is not a second message.
   const inFlight = useRef<symbol | null>(null);
   const focusNewChat = useRef(false);
+  const stillHere = useStillHere();
   const ids = useId();
 
   const chatId = state.chat?.id ?? null;
@@ -211,6 +213,7 @@ export function Playground({ businessId, versions, truncated, initial, problem }
     setStartError(null);
     try {
       const result = await startChatAction(data);
+      if (!stillHere()) return;
       if (result.status === "ok") {
         const href = getPathname({
           href: { pathname: playgroundPath(businessId), query: { chat: result.chat.id } },

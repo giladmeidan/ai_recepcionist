@@ -39,7 +39,7 @@ vi.mock("next/navigation", async (original) => ({
     () => at.path,
   ),
   // The page redraws itself (T366), which needs a router outside Next.
-  useRouter: () => ({ refresh: vi.fn() }),
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
 }));
 const session = vi.hoisted(() => ({ requireUser: vi.fn() }));
 vi.mock("../../../../auth/session", async (original) => ({
