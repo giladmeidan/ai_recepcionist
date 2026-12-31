@@ -6,6 +6,8 @@ Accepted, 16 December 2026 (approved with the T457 brief; the owner's go on the 
 
 T043, 18 December 2026 (ADR-044), the "until T043" of the Bad line and the Revisit line are answered. `private.billing_collect_due` is executable by `aibos_worker`, no longer by `aibos_api` (ADR-044 D5; decision 4's "`aibos_api` alone" now names the worker login). The job role's grants of this ADR are unchanged and reached by the worker login only; `PAYMENTS_DEMO` and the demo scripts build the job scope on the worker engine (`scripts/billing_*.py`). The residual that stays is the worker login's (ADR-044 D6). Decision text is not edited.
 
+T460, 31 December 2026: the owner's card route of "Revisit when" is built, ahead of T401, on the same port and `save_card`. The API starts a setup and records the consent with the wording's version; the attempt (business, user, the provider's reference, 30 minutes) is sealed with `core/credentials.py` and held in the browser's httpOnly, SameSite=Lax cookie, so there is no table and no new grant. The return address (`BILLING_CARD_RETURN_URL`, from configuration only) proves nothing: the web asks the API to finish, which queues `billing.save_card`, and the worker reads the card from the gateway and saves it under the ATTEMPT'S ID, under a per-business advisory lock, so a second return or a second run writes nothing. The API now also holds the gateway (to start a setup) and `PAYMENTS_DEMO`; the demo's card page is the app's own marked test page, not found anywhere else. A real adapter still needs its consent terms, the check of its page's host (redirect or frame) and its notifications.
+
 ## Context
 
 B6b (T457) charges a closed statement (ADR-040) through `PaymentPort` (T456, on the fake) and keeps the business paying.
