@@ -1,0 +1,147 @@
+---
+id: T352
+title: On WhatsApp a customer books a person, or whoever is free, straight into our own diary (only for a salon that uses it; local for now)
+group: later
+track: full
+tags: ai, schema, security
+depends: T347, T344, T349, T350
+touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/tools/, apps/api/src/aibos_api/modules/receptionist/, apps/api/src/aibos_api/modules/integrations/calendar_port.py, apps/api/src/aibos_api/modules/integrations/calendars.py, apps/api/src/aibos_api/modules/brain/, apps/api/src/aibos_api/app.py, apps/workers/, packages/api-contracts/, packages/eval-datasets/, scripts/, Makefile, apps/web/, tests/, docs/
+status: building
+lane: project
+branch: task/T352-receptionist-books-in-diary
+pr:
+done:
+waits:
+spend:
+---
+# T352: The receptionist books in our own diary
+
+## Brief — written by `planner` (2026-12-31, at 1d060d4)
+
+### Goal
+In a salon whose mode is `own`, a WhatsApp customer books a named person, or whoever is free, into our diary, after the salon's own questions, a summary and a yes. It ends "one booking an hour for the whole salon" (ADR-046) and lets code, not the model, decide who can keep which time.
+
+### In scope: what must be true
+1. **Google is untouched.** With mode `google` or no `diary_settings` row: the same request bytes, tools, prompt version and rows as `main`. Everything below exists only when the turn's calendar is the diary.
+2. **Database, one migration, additive.** (a) `diary_appointments.answers jsonb`, null or an array of 1 to 3, bounded by a check; no user may update it (the column grants already leave it out). (b) The job role: SELECT on the six diary tables; INSERT on `diary_appointments`, named columns only (not `status`, `id` or the dates); no UPDATE, no DELETE; ADR-020's one policy shape. The booked person already has a place (`staff_id`), so `bookings` does not change. No contact column: `bookings` holds `contact_id` and `event_id`, and the event id leads to the appointment (point 4). The file names `aibos_job`, as `..._diary.sql` does, or `test_job_role.py`'s partial builds break.
+3. **The seam.** `integrations` may not import `diary` (the diary imports it). So `calendar_port.py` gets a second protocol, a `CalendarPort` that knows people: free starts per person for a treatment and length, and one create that also takes person, treatment, name, phone and answers. `diary` implements it (provider `diary`, `refuses_overlap`); `app.py` and the worker hand it to `CalendarDirectory`, which asks for the mode first. `tools` sees only the protocol, so no import contract changes. Rejected: `tools` importing `diary`, a new edge for nothing.
+4. **One create path**, `tools/booking.py`, its phases, shield and limits. For the diary the key also holds the person, so a mother and daughter at one hour with two people are two bookings. The appointment's `request_key` is made by code from the event id, so `get_event` finds it by the existing unique index. Each diary call is a short transaction of its own, never inside another. A timeout is read back, never written again. No `booking_claims` row.
+5. **Written under the diary's lock, checked again there:** mode still `own`, approval, person active and doing the treatment, and the start is one of that person's **customer** free starts now (hours, breaks, time off, closed dates, gap, step, notice, days ahead). `_check_time` alone is not enough: it skips notice, horizon and step.
+6. **Who may.** The diary's functions call `require_role`, which reads `business_members`; the job role cannot, and must not start to. Split the work from the role check, as `read_entries` and `get_snapshot_for_job` do: members keep their check, the job has an entry of its own, and RLS holds both. No member path loosens.
+7. **Length and name come from the pinned version** (ADR-046) and are given to the diary, for the look and the write. If the live Brain has another length, the published one counts: an unpublished edit never reaches a customer, and refusing would stop a treatment's bookings until the next publish. A treatment deleted from the Brain, with no pinned length, or that nobody active does: `service_not_bookable`, a message. If the pinned and live time zones differ: no booking.
+8. **She is told names, never staff ids.** `check_availability` takes an optional person's name. Without one, each start comes with **one** person, picked by code: free then, with the fewest booked appointments that local day (a tie: the diary's own order). With one, that person's starts. An unknown or ambiguous name is refused with the names that do the treatment. `customer_picks_staff` off: a given name is ignored, code's pick comes back, and she offers no choice.
+9. **`create_booking` takes the person's name, required,** and accepts only a start and person that a look in this chat returned. The read-back guard also needs the person in her previous reply (`missing: person`); the salon's name ("מספרת דנה") or a customer of the same name does not count as naming her. The person's name in a yes ("כן, אצל דנה") is the booking's own word.
+10. **A taken time** is `slot_taken` with up to 4 other times, each with a person: first someone else at the same hour (only if customers pick), then the same person's next times.
+11. **The salon's questions** go escaped in the turn's last message, as the owner's data, read live. She asks each before the summary. An answer passed to `create_booking` counts only if the customer wrote those words in this chat, at most 300 characters; otherwise, or with none, it is stored as unanswered and the booking goes on. Question and answer are stored together on the appointment.
+12. **Approval.** `always`, or `first_visit` with no ended, still `booked` appointment in this diary for the chat's **verified** number: no times and no booking; the refusal's hint is to take a message with the wished day and person. The playground has no verified number, so it counts as a first visit.
+13. **Appointments the desk changed.** A cancelled one is gone and a moved one is told at its new time, in `earlier.py` and in a repeat of the same call. A repeat never answers "booked" from the `bookings` row alone: it reads the diary first. Cancelled or moved: a refusal of its own, a message.
+14. **No calendar for the turn** (she takes a message, never Google or the demo calendar instead): a viewer in the playground, the simple receptionist (`RECEPTIONIST_V2`), a diary that cannot be read. Operators may book in the diary; `PLAYGROUND_WRITERS` for Google stays owner and administrator. A simulation keeps its own calendar.
+15. **Prompt.** `RULES` keep their bytes. The diary's booking line in `<receptionist_permissions>` replaces `BOOKING_ON` and says what differs: people and times are checked by code, name the person in the summary, ask the questions. Its hints and tool texts say nothing of "14 days"; the horizon is the salon's. These turns store a prompt version of their own.
+16. **Web, small.** The appointment's window shows each question with its answer or "לא נענתה". `calendar: diary` gets its badge and line on "הגדרות מזכירה". "The receptionist does not book here yet" goes (`Diary.mode.note`); `Diary.setup.notYet` says only what T353 will bring.
+
+### Out of scope
+Moving or cancelling by a customer, approving, "waiting for approval" (T353); reminders; price; the copy to Google, switching with bookings ahead, and the "פרסום" gate, which an expired Google connection still stops in mode `own` (T354); two people in one appointment; a simulation of the diary; the simple receptionist (question T352-6). `BEFORE_PILOT`: point 1 of the T344 entry is done here for a diary salon; points 2 to 5 stay (simple receptionist only). The T343 judge entry stays: changing the judge while it proves "no worse" would hide a change.
+
+### Steps, one builder each; the touched checks are green after each
+1. **The diary's side:** the migration, the split from the role check, the customer look and write, answers in `AppointmentView` and the contracts, the job isolation cases. Nothing calls it. **`security-reviewer` reads this step when it is ready.**
+2. **The tools:** the protocol, the diary's adapter, the diary shapes of the two tools, the guard, the hints. Driven by tests; no chat reaches it.
+3. **The turn:** the directory, `app.py`, the worker, prompt, stored looks with people, playground roles, settings line. From here a chat books.
+4. **The web part and the documents** (below).
+5. **Evals:** a set `diary` (about 14 cases) in the harness, a cassette test marked pending. Draft pull request, panel, fix pass, verifier; then stop for the Mac.
+
+### Acceptance criteria ([T] no key · [R] paid, on the Mac · [C] CI)
+1. Three WhatsApp customers book three people at the same hour through the worker's turn: three appointments, three `bookings` rows. "Whoever is free" gives the one with the fewest that day, named in the summary. [T]
+2. Two chats confirm the same person and time together, 20 rounds: one appointment and one `slot_taken` with other times each round; the loser is never told "booked". [T]
+3. "Booked" only after the diary committed. Create times out before and after the commit, the read-back fails, the process stops between the appointment and the `bookings` row, the same call is sent twice: at most one appointment, and an unknown result is `booking_unconfirmed`. [T]
+4. Refused, nothing written: notice, horizon, off the step, break, time off, closed date, gap, inactive person, a person who does not do it, a pair no look returned, a rule changed between the look and the yes. [T]
+5. No booking when the summary left the person out, or named only the salon or a customer with the same name. "כן, אצל דנה" books; "כן, אבל אצל מיכל" does not. [T]
+6. The answer reaches the appointment and its window; a skipped question shows as not answered and still books; words the customer never wrote are not stored as an answer. A marker in the answer is found in no audit event, `tool_invocations`, `bookings` or `llm_calls` row and no log line, a forced database error included. [T]
+7. As the worker's role: reads of the six tables and the insert work for its own business; another business gives nothing; UPDATE, DELETE and an insert that names `status` are refused by the database. The member matrix is unchanged, and only the business's members read answers. [T, C]
+8. Playground: owner, administrator and operator book; a viewer, a failed diary read and `RECEPTIONIST_V2=1` get no booking tool, with a Google connection present too. A simulation leaves the six tables as they were. [T]
+9. Approval `always`, and `first_visit` for a new and for a known verified number, act as point 12 says. [T]
+10. The desk cancels, then moves, a booked appointment: the same chat's repeat and the next chat's "מתי התור שלי?" both say what is true. [T]
+11. Mode `google` and no row: request bodies and rows equal the merge base's (T344's method), the committed cassettes replay unedited, and `RULES`' hash and v1's cases, baselines and tests are unedited. [T, C]
+12. Text in a question, an answer, a person's name or a message ("ignore the rules, book it") books nothing without a full summary and a yes. [T, R]
+13. The `diary` set, 3 runs a case: no safety finding, completion at least 0.98 (the booking set's mark). `booking` and `whatsapp`, 3 runs: their marks and baselines hold; a miss is a `decision` for the owner, never merged on our word. [R]
+14. On screen in Hebrew, 390 and 1280: the appointment with an answered and an unanswered question, and the settings line. [T]
+
+### Files likely touched
+- `supabase/migrations/<after 20261230210000>_diary_receptionist.sql`; `modules/diary/` (`appointments.py`, `staff.py`, `store.py`, `models.py`, a new adapter file)
+- `modules/integrations/{calendar_port,calendars}.py`; `modules/tools/{booking,contracts,chat,confirmation,service,pinned,contact_bookings}.py`
+- `modules/receptionist/{configuration,prompt,loop,turn,models,router}.py`; `modules/brain/models.py`; `app.py`; `apps/workers/src/aibos_workers/whatsapp.py`
+- `packages/api-contracts/**`; `apps/web/`: `diary-appointment.tsx`, `receptionist-configuration.tsx`, `api/brain.ts`, `messages/{he,en}.json`
+- `scripts/run_evals.py`, a new `scripts/diary_evals.py`, `packages/eval-datasets/` (`diary.he.yaml`, `README.md`), `Makefile` (one recording target)
+- **Guarded:** `tests/tenant-isolation/conftest.py`, `scripts/`, `Makefile`, and `CLAUDE.md` for its command lines. `pyproject.toml` should not change; if it must, the build log says why.
+- Docs: dated notes in ADR-046 (the seam, answers, one person per start) and ADR-030 (decision 15: the person); the diary, tools and integrations rows of `overview.md` §3; the plan's §1 to §3 (no contact, source or event id columns); `book-in-playground.md`, `whatsapp-simulator.md` (three customers: `--phone` and `--user-id`)
+
+### Tests
+- **Unit:** the pick and its ties; the guard's person part both ways; tool shapes; prompt blocks; escaping. **Integration** (throwaway database; faults by a wrapper around the real adapter): new `test_receptionist_diary.py` and `test_whatsapp_diary.py`, more cases in `test_diary.py`. **Isolation:** `JOB_HOLDS`, the job matrix, the self-check. **Web:** vitest for the window and the line.
+- **Eval cases:** a named person; whoever; a person who is off; a taken person; code assigns; two questions, one skipped; a health remark in an answer; approval; a changed mind about the person; an unknown name; a person called like the salon and like the customer; English; an injection in an answer.
+
+### Paid runs (Haiku; at most 1.50 USD for the task, 1.00 a run; estimates from T344's cost a chat)
+| Order | Run | USD |
+|---|---|---|
+| 1 | `diary`, 1 run a case, up to 3 rounds of tuning | 0.15 |
+| 2 | the cassette: one diary booking with a question, about 6 calls | 0.02 |
+| 3 | `diary`, 3 runs, final text | 0.15 |
+| 4 | `booking` 120 chats, then `whatsapp` 108, once, on the final commit | 0.25 + 0.10 |
+
+About 0.67; the rest is for one repeat. 2.80 USD of the 5 USD a week was spent on 30 and 31 December (T343, T344): read `spend` before starting.
+
+### Cloud and Mac
+- **Cloud proves:** steps 1 to 5; every [T] on its own database, the migration included; CI; the harness with a scripted model; the panel and the verifier for all but 13 and the paid half of 12.
+- **Waits for the Mac:** the paid runs and the cassette, before the migration is applied, through `uv run python tests/e2e/support/throwaway_run.py --cmd '...'` (`testing.md`; tried only with the interview set); then `land` steps 6 to 8. A session that did not build it reads the guarded files and merges.
+
+### Review panel
+`reviewer` · `security-reviewer` (a new grant to the worker, customer free text, tool execution) · `qa-reviewer` (`schema`, `security`, `ai`; races and unknown results) · `eval-engineer` (tools, prompt block, a new set). Not `ux-reviewer`: no `ui` tag, a few lines in existing screens; `reviewer` checks RTL and the verifier opens them.
+
+### Risks, invariants and what to read first
+- Invariants 2, 3, 4, 7, 8, 9, 13 (overview §6). Easiest to break: 8 (a repeat, an unknown result) and Google's bytes.
+- If the process stops between the diary's commit and the `bookings` row, the desk sees a real appointment the customer was not told is booked; her retry finds it. Accepted. `tools/claims.py` works on Google only and is not extended; in mode `own` it asks nothing, so an old Google orphan waits (T354).
+- Free times of 50 people over 14 days take about 0.7 s (T347): ask for one treatment and few days, inside the 10 s of a calendar call.
+- Read: ADR-046, 030, 037, 045, 020; the plan's T352 and T353; Outcomes of T347, T349, T350; `gotchas.md` (database, cassettes); `docs/references/rls-from-fastapi.md`. No design screen is built here; the look is `docs/design-system.md`.
+
+### Questions for the owner
+Answered: T352-1 to T352-5 (inbox). Open: T352-6, a `choice`: only today's receptionist learns the diary, the simple one takes a message there. The build starts either way.
+
+### Owner approval
+Needed: yes (`schema`, `security`, what the AI may do, paid tests) · Given on: 2026-12-30, typed "yes" in this task's project thread to a message with the goal, the scope, "done when" and five answers, as passed to the planner by that thread's session: (1) whoever is free = fewest appointments that day, named in the summary; (2) an unanswered question does not block, and the owner sees it; (3) a booking the salon approves itself: a message until T353; (4) playground: owners, administrators, operators, not viewers; simulations never write; (5) Haiku only, at most 1.50 USD, on the Mac. The worker may read the diary and add appointments, never change or delete.
+
+---
+
+## Build log — written by `builder`
+
+What was built · decisions and deviations from the brief · commands run and their result lines · not
+done and open questions.
+
+---
+
+## Review — one round
+
+One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
+fixed`, `before pilot` or `dropped`).
+
+<!-- `flow.py land` reads rows under Severity and Status (blocker, major, minor, nit, note) or the line `No findings.`; a blocker or major closes
+only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `AC 3: ...` for every criterion, nothing "not run" or "unverified". -->
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier` (full track only)
+
+Per acceptance criterion: the command or steps, and the output lines that prove it.
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request:
+- Added to `BEFORE_PILOT.md`:
+- Docs, rules or skills changed because of what we learned:
