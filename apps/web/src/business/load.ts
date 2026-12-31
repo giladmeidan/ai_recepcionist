@@ -14,6 +14,7 @@ import {
   readDiaryStaff,
   readTimeOff,
 } from "../api/diary";
+import { readDraftStatus } from "../api/diary-draft";
 import {
   readBilling,
   readBillingAccount,
@@ -109,6 +110,11 @@ export const loadDiarySettings = cache((locale: AppLocale, id: string) =>
 );
 export const loadBookingTemplates = cache((locale: AppLocale, id: string) =>
   load(locale, id, (accessToken) => readBookingTemplates(accessToken)),
+);
+
+// The draft of our diary (T351); for the owner and an administrator only, as the API says.
+export const loadDiaryDraft = cache((locale: AppLocale, id: string) =>
+  load(locale, id, readDraftStatus),
 );
 
 // Our own diary (T348, T349): everyone, and the time off and the appointments between two instants (ISO, so React

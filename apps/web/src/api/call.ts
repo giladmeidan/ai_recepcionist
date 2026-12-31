@@ -126,10 +126,12 @@ export async function send(
             details: errorDetails(answer.body),
           };
         // Our diary's (T349): the code says what stopped it, and for `appointment_state` the detail's type which.
+        // The draft's (T351) has one detail per item still to check, its id in `loc`.
         case "diary_off":
         case "time_taken":
         case "time_not_free":
         case "appointment_state":
+        case "diary_draft_unchecked":
           return {
             status: "refused",
             types: [codeOf(answer.body)],
