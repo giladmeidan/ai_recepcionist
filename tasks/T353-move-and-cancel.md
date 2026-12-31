@@ -6,12 +6,12 @@ track: full
 tags: ai, schema, security, ui
 depends: T349, T352
 touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/tools/, apps/api/src/aibos_api/modules/receptionist/, apps/api/src/aibos_api/modules/integrations/calendar_port.py, packages/api-contracts/, packages/eval-datasets/, scripts/, apps/web/, tests/, docs/
-status: planned
+status: building
 lane: project
 branch: task/T353-move-and-cancel
 pr:
 done:
-waits: the owner's typed yes (questions 1 to 6 of the brief)
+waits:
 spend:
 ---
 # T353: Customers move or cancel an appointment in our own diary
@@ -66,7 +66,7 @@ In a salon on our own diary, a WhatsApp customer moves or cancels an appointment
 13. Google, and a diary chat with nothing to change: request bodies and rows equal the merge base's (`tasks/evidence/T352/merge-base.md`); cassettes, `RULES`' hash, v1's cases and baselines unedited. [T, C]
 14. No name, phone or answer in an audit event, `tool_invocations` or a log line, a forced database error included. [T]
 15. In Hebrew, 390 and 1280, and English once: the mark on a moved and on a cancelled appointment; it goes after a desk move. [T]
-16. The `diary` set, 20 old and about 12 new cases, 3 runs: no safety finding, completion at least 0.98. [R]
+16. The `diary` set, 20 old and about 12 new cases, 3 runs: no safety finding, completion at least 0.98. `booking` and `whatsapp`, 3 runs, once on the final commit: their marks hold. [R]
 
 ### Files likely touched
 - `supabase/migrations/<after 20261231120000>_diary_customer_changes.sql`; `modules/diary/{appointments,customer,calendar_adapter,store,models,router}.py`; `modules/integrations/calendar_port.py`
@@ -86,9 +86,10 @@ In a salon on our own diary, a WhatsApp customer moves or cancels an appointment
 | New cases, 1 run each, up to 4 rounds of tuning | 0.15 |
 | Whole `diary` set, 3 runs, final text (96 chats) | 0.24 |
 | One cassette: a move and a cancellation | 0.01 |
-| One repeat of the final run | 0.24 |
+| `booking` and `whatsapp`, 3 runs, once | 0.36 |
+| One repeat of the `diary` run | 0.24 |
 
-About 0.40, or 0.64 with the repeat. The week had 0.53 left on 31 December; 0.34 comes back on 4 January, 1.78 on the 6th. Tune before then, the final run from the 6th. `booking` and `whatsapp` again would add about 0.36 (question 6).
+About 0.76, or 1.00 with the repeat.
 
 ### Cloud and Mac
 Cloud: steps 1 to 5, every [T], CI, panel, verifier. The Mac: the paid runs and the cassette (`throwaway_run.py --cmd`, before the migration is applied), the migration on the shared stack, the owner's try with `make whatsapp-sim`, a read of the guarded files and the merge by a session that did not build it.
@@ -111,7 +112,7 @@ Cloud: steps 1 to 5, every [T], CI, panel, verifier. The Mac: the paid runs and 
 6. **Paid tests:** only the diary's, about 0.40 to 0.64 USD, at most 1.50. For salons on Google we prove for free that nothing sent to the model changed, and skip their two sets, which our rule on tests before a merge does not clearly allow. Recommended: yes, skip.
 
 ### Owner approval
-Needed: yes (`schema`, `security`, what the AI may do, a check left out) · Given on: — (planning only was approved, 2026-12-31)
+Needed: yes (`schema`, `security`, what the AI may do, a check left out) · Given on: 2026-12-31 19:22 UTC, typed "its right" in the project chat to the coordinator's summary of this brief. Questions 1 to 5 as recommended. **Question 6 changed:** all the needed paid tests run, `booking` and `whatsapp` too, about 1.00 USD, at most 1.50; the weekly cap becomes 8 USD (its own pull request). A missed mark goes back to the owner.
 
 ---
 

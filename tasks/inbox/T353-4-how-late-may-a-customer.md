@@ -4,9 +4,9 @@ kind: decision
 asked: 2026-12-31T19:15Z
 stops: The build of T353.
 go_after:
-status: open
-answered:
-answer:
+status: answered
+answered: 2026-12-31T19:22Z
+answer: "its right" (typed by the owner in the project chat, 2026-12-31 19:22 UTC, to the coordinator's summary of T353 with this recommendation unchanged)
 ---
 How late may a customer move or cancel alone?
 
