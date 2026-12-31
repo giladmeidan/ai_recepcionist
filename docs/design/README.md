@@ -200,7 +200,7 @@ same component (`apps/web/src/components/chat-parts.tsx`). Differences, each dec
 
 ## Publish as built (T307)
 
-"פרסום" (`/businesses/<id>/publish`, the last item of the setup group of the sidebar, after "שיחת ניסיון") is design row 7 with
+"פרסום" (`/businesses/<id>/publish`, the last item of the sidebar's "המזכירה" group, after "סימולציה") is design row 7 with
 what the server holds built: gates, the changes since the live version, the history with a restore. Not built, on
 purpose: an approval flow with a second person, a scheduled publish, a "send for review" state, a diff of the whole
 document (the table shows the fields that differ).
@@ -319,7 +319,7 @@ with only what the Brain holds built; what is not built is left out, not drawn d
 
 ## Integrations as built (T303)
 
-"חיבורים" (`/businesses/<id>/integrations`, in the sidebar's setup group between "הגדרות המזכירה" and "שיחת ניסיון") is design row 5 with the one card that exists today: Google Calendar. Not built, on purpose (the brief's
+"חיבורים" (`/businesses/<id>/integrations`, in the sidebar's "העסק" group, before "חיוב") is design row 5 with the one card that exists today: Google Calendar. Not built, on purpose (the brief's
 "left out", not drawn disabled): the phone-line card's telephony rows (routing, recording notice, caller ID, test call; T318 builds only the WhatsApp card), the health table and "פרטים טכניים", "בשלב הבא" (WhatsApp, CRM,
 Outlook), the header's "חיבור ספק", "תורים חוזרים" and the calendar's name "תורים" (we use the account's `primary` calendar and
 call it "יומן ראשי"); no periodic health check ("רצות כל 5 דקות"): "בדיקת חיבור" is a button.
@@ -447,20 +447,24 @@ it is not the owner's concern here; "סימולציה" and "שיחת ניסיו�
 The business's home, after the drawing the owner approved on 2026-12-31 rather than the canvas. Top to bottom:
 
 - **The title** ("סקירה · name") and today's date by the business's clock.
-- **The setup card**, only until the setup is READY and a version was published.
+- **The setup card**, only until the setup is READY and a version was published. It is first until a version was published;
+  after that the status card comes first and the setup card below it, and a setup that never started has no card. A setup
+  that could not be read is one quiet line with the way there.
 - **Before the first publish** there is one next step and no empty card: the setup card; the status without a link of its
   own (a viewer, who gets no setup button, keeps it); "מה מחכה לכם" only if something waits or could not be read; "התורים
   היום" only with our diary, for appointments today (or a failed read).
 - **The status card:** "פעילה" only with a published version and WhatsApp connected (or the local simulator, which the chip
   names); otherwise the first thing missing with one link, or "could not check". Chips: WhatsApp, the calendar, the version.
-- **Two cards side by side from `lg`:** "מה מחכה לכם" (up to three waiting customers, suggestions, unpublished changes; the last
-  two for an owner or an administrator) and "התורים היום" (our diary's booked appointments; with Google only what she booked,
-  said so, with a link to Google Calendar and no end time; with no calendar connected, or one that needs reconnecting, a
-  line that she cannot book and the way to "חיבורים" instead of the link; with the calendar unread, neither).
+- **Two cards side by side from `lg`:** "מה מחכה לכם" (up to three waiting customers, each with how long ago and two lines of
+  her message at most; suggestions, unpublished changes; the last two for an owner or an administrator) and "התורים היום"
+  (the first 6 of the day and how many more; our diary's booked appointments; with Google only what she booked, said so,
+  with a link to Google Calendar and no end time; with no calendar connected, or one that needs reconnecting, a line that
+  she cannot book and the way to "חיבורים" instead of the link; with the local demo calendar or the calendar unread,
+  neither). The calendar is what the Brain says is behind booking.
 - **"7 הימים האחרונים":** four numbers, two to a row on a phone, each with the change in per cent (only when the week before had
   at least 5), the week before and a plain meaning, then one bar a day. Not drawn before the first publish.
 - **A quiet line:** time zone (Israel's by its name), category, role. The sidebar holds the links to the pages.
-- Every read but the business's own can fail alone, and its card says so. The page draws itself again every 30 seconds while
+- Every read but the business's own can fail alone, and its card says so. The page draws itself again every 45 seconds while
   seen. Screenshots `tasks/evidence/T366/`; the Hebrew is a draft.
 
 ## Recurring patterns
