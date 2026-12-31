@@ -36,7 +36,7 @@ The owner says "after 5 visits, a small gift". Our own diary counts, marks the a
 **The diary**
 8. A "מתנה" mark on a due appointment, in the grid, the phone's list and to a screen reader. In its window: "ביקור 3 מתוך 5"; or "ביקור 5 מתוך 5, מגיעה מתנה" with the gift's words and the button "המתנה ניתנה"; or that it was given, with undo. Nothing on a cancelled or no-show one, or on a day before counting began.
 9. "Given": owner, administrator, operator, under the diary's write lock, from the start of the appointment's local day, only when due. A second press changes nothing and answers the same. Two appointments of one phone on one day act as one: given or undone on either. Refusals reuse `appointment_state` (`gift_off`, `gift_not_due`, `not_started`).
-10. **"סקירה":** in "התורים היום" the same mark on a due appointment, and under the list one line with the number of customers due today, those past the shown rows included; none due, no line. The marks come with the diary day the page already reads: no new request. No new card (the alternative in the demo, the owner's choice below).
+10. **"סקירה":** in "התורים היום" the same mark on a due appointment, and under the list one line with the number of customers due today, those past the shown rows included; none due, no line. The marks come with the diary day the page already reads: no new request. No new card (the alternative in the demo, turned down by the owner).
     Off, or on Google: no line, no mark, no button on the diary or "סקירה", and no history is read. A switch to Google and back changes nothing in the count.
 
 **The suggested terms**
@@ -87,7 +87,7 @@ Telling a customer anything (T374); points, discounts, expiry, gifts for some tr
 - `supabase/migrations/<after 20261231192627>_diary_gift.sql`; `modules/diary/`: new `gift.py`, `gift_terms.py`, `gift_read.py`; `appointments.py` (the list only), `models.py`, `router.py`; `audit/service.py`, `core/settings.py`, `.env.example`; `packages/api-contracts/**`
 - `apps/web/`: `diary/gift/page.tsx`, new `diary-gift-*.tsx`, `diary-{screen,grid,list,appointment}.tsx`, `sidebar-items.tsx`, `overview-today.tsx`, `src/business/{load,sections,overview,overview-load}.ts` and new action files, `src/api/diary.ts`, `messages/{he,en}.json`
 - **Guarded:** `scripts/{run_evals,evals_guard}.py`, new `scripts/{gift_evals,demo_gift}.py`, `Makefile` (one target), `.github/workflows/evals.yml` (one option), `CLAUDE.md` (two lines). No import contract changes (`diary` may call `llm` since T351)
-- Docs: a dated note in ADR-046, `overview.md` §3, `booking-service-plan.md` (T373, T374), `docs/design/README.md`, `packages/eval-datasets/README.md`, a short runbook
+- Docs: one line in `docs/product/product_plan.md` (v1.10), a dated note in ADR-046, `overview.md` §3, `booking-service-plan.md` (T373, T374), `docs/design/README.md`, `packages/eval-datasets/README.md`, a short runbook
 
 ### Tests
 - **Unit:** the count, the plain calculation and each check of point 14, as tables of cases. **Integration:** `tests/integration/test_diary_gift.py` with an injected clock and scripted model answers. **Isolation:** `test_schema_self_check.py` (column grants), `test_job_role.py`, the route cases. **Web:** vitest. **Browser:** `tests/e2e/diary-gift.spec.ts`.
@@ -107,10 +107,10 @@ Prices in `budget.py`: 0.10 in, 0.50 out per million tokens. One suggestion, abo
 
 ### Questions for the owner (none stops the start; each with what I recommend)
 1. **Off, then on again:** everyone starts from zero, and the page warns first. Recommended: yes, it is what the page already says ("from the day you turn it on").
-2. **The product plan says nothing of a gift.** One line in it (v1.10), under the diary add-on. Recommended: yes; the plan changes only on the owner's word.
+2. **The product plan says nothing of a gift.** Answered: yes, one line in it (v1.10), under the diary add-on.
 
 ### Owner approval
-Needed: yes (`schema`, `paid`, scope) · Given on: 2026-12-31 in the project chat ("looks good ."), with two changes in the same message: the AI also suggests the terms from the data (points 13 to 15), and customers are not told now, but it is noted (T374). Open: the place in the menu and on "סקירה" (point 10), asked on 2026-12-31 with the demo.
+Needed: yes (`schema`, `paid`, scope) · Given on: 2026-12-31 in the project chat ("looks good ."), with two changes in the same message: the AI also suggests the terms from the data (points 13 to 15), and customers are not told now, but it is noted (T374). The place in the menu and the mark on "סקירה" (point 10), and one line in the product plan (v1.10): yes, on the card in the task's thread, 2026-12-31 20:44 UTC ("Yes, as I recommend").
 
 ---
 
