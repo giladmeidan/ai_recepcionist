@@ -66,6 +66,7 @@ __all__ = [
     "appointment_by_key",
     "customer_book",
     "customer_look",
+    "customer_rules",
 ]
 
 
@@ -117,6 +118,15 @@ class Look:
 
     rules: DiarySettings
     people: list[PersonTimes]
+
+
+async def customer_rules(
+    session: AsyncSession, business_id: uuid.UUID, *, as_job: bool = False
+) -> DiarySettings:
+    """The mode and the booking rules as they are now: what a chat needs of them."""
+    if not as_job:
+        await require_role(session, business_id, DESK)
+    return await read_settings(session, business_id)
 
 
 async def customer_look(
