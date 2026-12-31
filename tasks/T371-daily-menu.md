@@ -6,11 +6,11 @@ track: full
 tags: ui
 depends: T360, T366
 touches: `apps/web`, `tests`
-status: verifying
+status: done
 lane: project thread
 branch: task/T371-daily-menu
 pr: 230
-done:
+done: 2026-12-31
 waits:
 spend:
 ---
@@ -140,3 +140,26 @@ Verdict: changes needed (0 blockers, 1 major). U5: the same as the app's other l
 ---
 
 ## Verification — written by `verifier`
+
+How: a temporary browser spec of the verifier's own (deleted after), `E2E_WORKERS=1 make e2e E2E_ARGS='--trace off zz-verify-t371'`, on 436f993; the output lines are its log.
+
+AC 1: met. All 12 other pages from "סקירה", our diary's three included: `{"sameMenu":true,"noReload":true,"current":1}` each; `document requests during 24 moves 0`; the 12 titles equal a full load's.
+AC 2: met. Answer held: at 32 and 72 ms `"current":"פרסום","old":"visible","loader":"0"`; at 372 ms `"old":"hidden","loader":"1","status":"טוען…"`; released: `h1: פרסום {"loaders":0}`.
+AC 3: met. Press on the current page: `/details?view=sources -> full load, at /details` (also the diary's date, the overview). Ctrl and middle press: a tab on /billing, here `/publish`, `"noReload":true`. Back: `badge 1`, the suggestion added while away is on the page; Back again `scrollY 600`, current "הגדרות המזכירה"; Forward "מוח עסקי".
+AC 4: met. Another user's, unknown and malformed id, all 13 pages: `statuses [404]`. Signed out, real and unknown id: `["307 /sign-in"]`.
+AC 5: met. Suggestion and `mode = 'own'` while open, one move: `badge 1 diary entries 3 {"noReload":true}`; back to `google` and one more: `badge 2 diary entries 0`.
+AC 6: met. Member removed, then a move (six pages): `h1: הדף לא נמצא navs: 0`. Signed out in another tab, next press: `session over, ends on /sign-in navs: 0`.
+AC 7: met. Owner `200 cache-control=no-store {"suggestions":2,"chats":0,"diary":true}`; signed out `401`, no location; stranger's, unknown, malformed id `404`; POST `405`; viewer `{"suggestions":0,"chats":0,"diary":true}`, 0 badges before and after a move. `vitest run menu/route.test.ts menu-numbers`: `Tests 17 passed (17)`.
+AC 8: met. 375 px, four pages each in `rtl` and `ltr`: `"menuExpanded":"false"`, focus on the menu button, `"overflow":0` while loading and after, h1 shown; `scrollAfter` 0 to 10 (10 where the page was 10 px down at the press).
+Tried besides: a second press before the first page came ends on the second (`/billing`, `loaders 0`); Enter on a link and then "English" keep the page; the menu route answering 503 leaves the badge as it was.
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request: #230. The menu of a business moves between its pages in the browser; the frame stays, the pressed page is marked, skeletons stand in for a slow one.
+- Back and forward to another page still load whole, on purpose. Links inside the pages are as they were.
+- Added to `BEFORE_PILOT.md`: nothing (T086 there already covers a move in flight at sign-out).
+- Docs changed: `docs/design-system.md` (Sidebar). A line for `docs/process/gotchas.md` is left out (Guarded): a page under `businesses/[id]` decides 404 and sign-in
+  itself, because a move does not run the layout. It stands in the layout's own comment.
+- Not tried on a real phone or with a screen reader. No spend, no new words.
