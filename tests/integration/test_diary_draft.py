@@ -22,11 +22,10 @@ from aibos_api.modules.llm import (
 )
 from aibos_api.modules.llm.fake import ScriptedLLM, scripted_reply
 
-from tests.integration.test_businesses import Target
+from tests.integration.test_businesses import AuthUsers, Target
 from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
 from tests.integration.test_diary import (
     EVERY_DAY,
-    AuthUsers,
     Diary,
     Json,
     code,
@@ -194,7 +193,7 @@ async def test_a_new_draft_holds_what_code_knows_and_nothing_guessed(
         "failed",  # there is a note and a policy to read, and no model is wired
     )
     people = {person["employee_id"]: person for person in draft["people"]}
-    empty = {"source": None, "words": None, "to_check": True, "value": []}
+    empty: Json = {"source": None, "words": None, "to_check": True, "value": []}
     assert people[noa] == {
         "employee_id": noa,
         "name": "נועה",
@@ -843,8 +842,10 @@ async def test_every_quote_is_cleared_by_a_no_a_discard_and_a_confirm(
     assert (draft["cancel"]["source"], draft["cancel"]["words"]) == ("read", NOTE)
     for item in draft["open_items"]:
         kind = item["kind"]
-        value = {"hours": MONDAY} if kind == "hours" else None
-        await answer(diary, item["id"], **(value or {"service_ids": [str(diary.cut)]}))
+        value: Json = {"service_ids": [str(diary.cut)]}
+        if kind == "hours":
+            value = {"hours": MONDAY}
+        await answer(diary, item["id"], **value)
     await diary.ok("POST", "/draft/confirm")
     (row,) = draft_rows(diary)
     assert row.startswith("confirmed ") and NOTE not in row
