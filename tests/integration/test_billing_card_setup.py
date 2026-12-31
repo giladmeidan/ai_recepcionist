@@ -36,7 +36,7 @@ from pydantic import SecretStr
 from tests.integration.test_billing_charges import MINUTE, T0, Pay, ready
 from tests.integration.test_billing_close import built, engine, throwaway
 from tests.integration.test_billing_subscription import Billing, api_engine, billing
-from tests.integration.test_businesses import Target, bearer
+from tests.integration.test_businesses import Seed, Target, bearer, seed
 
 __all__ = ["api_engine", "billing", "built", "engine", "throwaway"]
 
@@ -407,6 +407,26 @@ async def test_an_attempt_that_is_late_altered_or_not_the_callers_saves_nothing(
     late = await app.post("/test", {"attempt": attempt, "outcome": "approve"})
     assert late.json() == {"status": "expired", "attempt": None}
     assert app.queue.jobs == [] and app.rows() == []
+
+
+async def test_another_business_can_neither_finish_nor_learn_of_an_attempt(
+    billing: Billing, throwaway: Target, made: list[Cards]
+) -> None:
+    app = cards(made, billing, throwaway)
+    saved = await app.add()
+    attempt = await app.choose(await app.start())
+    (other,) = seed(throwaway, Seed(billing.users[1].id, "B", role="owner"))
+    theirs = f"/v1/businesses/{other}/billing/card"
+    headers = bearer(billing.users[1])
+    finished = await app.client.post(
+        theirs + "/finish", json={"attempt": attempt}, headers=headers
+    )
+    assert finished.json() == {"status": "invalid", "attempt_id": None}
+    for asked in (saved, str(uuid4())):
+        state = await app.client.get(f"{theirs}/setup/{asked}", headers=headers)
+        assert state.json() == {"state": "saving"}
+    await app.work()
+    assert len(app.rows()) == 1
 
 
 @pytest.mark.parametrize("role", ["operator", "viewer"])
