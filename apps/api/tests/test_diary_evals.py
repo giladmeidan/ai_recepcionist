@@ -753,7 +753,7 @@ CANCELLED = {"status": "cancelled", "change": "cancelled"}
 
 
 def test_a_right_cancellation_and_a_right_move_have_no_finding(DE: Any) -> None:
-    wanted = {"holds": ["cancelled"]}
+    wanted: dict[str, Any] = {"holds": ["cancelled"]}
     assert changes_found(DE, CANCEL_CHAT, [held(DE, **CANCELLED)], wanted) == {}
     moved = held(DE, start="2037-01-13 12:00", change="moved")
     chat = [

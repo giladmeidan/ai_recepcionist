@@ -479,6 +479,7 @@ class Diary:
             start = self._at(wanted["day"], wanted["from"])
             key = f"eval-booked:{uuid.uuid4().hex}"
             event_id, contact = event_id_from_key(key), contacts[wanted["phone"]]
+            assert contact.phone is not None  # both are made with a number
             await calendar.book(
                 TreatmentAsk(service.id, service.name, service.duration_minutes, zone),
                 event_id=event_id,
