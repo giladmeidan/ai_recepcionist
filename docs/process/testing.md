@@ -454,7 +454,7 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   keeping its three values across the language switch, both ways, and the account page from the sidebar
   and sign-out from the shell: T075), the create error round trip (API 503 keeps the name, time zone and category), the focus ring of the
   language switch and the Tab order of the Hebrew 404, the T024 URL spellings (`/en//sign-in`,
-  `%20`, `%E2%80%A8`, `//evil.example`), that the home page is still prerendered (T075), the real 404s and 307s of pages that check the session
+  `%20`, `%E2%80%A8`, `//evil.example`), that the home page is rendered per request and never kept by a shared cache (T228), the real 404s and 307s of pages that check the session
   (T093, `statuses.spec.ts`), the details of a business (T102: `details.spec.ts` fills them in on the real
   forms, the week on a phone, and publishes twice; `details-refusals.spec.ts` has the refused, repeated and
   foreign saves and the delete by keyboard), and the password recovery journey (T092): sign up, sign out,

@@ -24,10 +24,10 @@ in a chat change this file; a pull request that touches it is Guarded (below).
 - Scope: the brief and the product plan disagree, a task would change what we build, or `docs/product/product_plan.md` changes.
 - A task tagged `owner`, `paid`, `schema` or `security` is shown to the owner (goal, scope, acceptance criteria) before it is built.
 
-## Model tests (owner, 2026-12-28)
+## Model tests (owner, 2026-12-28; the seven-day cap 2026-12-31)
 
-Haiku only. **At most 1.50 USD a task and 5 USD in any seven days, all tasks together.** Inside that, nobody asks. The 10 USD monthly API
-limit (owner, 2026-12-11) still holds; whichever is reached first stops the runs. One run stays capped by `EVAL_BUDGET_USD` (at most 1.00).
+Haiku only. **At most 1.50 USD a task and 8 USD in any seven days, all tasks together** (5 until 2026-12-31). Inside that, nobody asks. The 10 USD
+monthly API limit (owner, 2026-12-11) still holds; whichever is reached first stops the runs. One run stays capped by `EVAL_BUDGET_USD` (at most 1.00).
 Write each run into the task's status block (`spend: 2026-12-28 0.42; 2026-12-29 0.30`); `make flow` adds them up.
 
 ## Small choices (owner, 2026-12-28)
