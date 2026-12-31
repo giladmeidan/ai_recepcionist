@@ -121,6 +121,12 @@ Outside "Files likely touched": `identity.read_time_zone` (the job cannot use `g
 Results: `test_diary.py` 49 passed; job role 51; job isolation and self-check 905; matrix `-k diary` 142; module units 170; web 68; lint,
 typecheck, imports, contract-check exit 0. Not run: whole suites (CI). Docs rows (ADR notes, overview) are step 4's.
 
+**Step 2 (the tools).** Built: `PeopleCalendarPort`, `diary/calendar_adapter.py` (`DiaryCalendar`), `tools/diary_booking.py`; diary tools are version 2; no chat reaches them.
+Decisions: a diary range over 14 days is cut with `more`; other times of `slot_taken` are `ToolOutcome.offered` (step 3 stores it as a look). Added to step 1: `customer_rules`.
+Results: tools unit 45; affected unit 2097 passed, 1 skipped; `test_receptionist_diary.py` 29; with booking, Google, diary, cassette files 369 passed, 3 skipped;
+llm-replay 35 passed, 1 skipped; lint, typecheck, imports, contract-check exit 0. Not run: whole suites (CI).
+Open: answers pair to questions by order; contiguous words can drop a negation; a cancelled or moved time cannot be rebooked in the same chat.
+
 ---
 
 ## Review — one round
