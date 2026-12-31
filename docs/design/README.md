@@ -60,13 +60,13 @@ ones mirror in RTL.
 
 Built so far: three frames (their look, after T216: `docs/design-system.md`, section 13).
 
-- **Sidebar** (T073), on every page of a business: the product, the business with its city (its category
-  until there is one), the group "תפעול יומי" with "סקירה", the group "הקמה והגדרות" with "סוכן הקמה" (T203), "מוח עסקי" (T102, T201; with the badge of what waits, for who can decide), "שיחת ניסיון" (T105),
-  "כל העסקים" after the groups (the way back to the businesses list, not in the design), then, above the
-  language switch, "החשבון שלי" (an item like "כל העסקים") and a quiet "התנתקות" button (T075; the design has
-  neither). The language switch is where the design has the receptionist status. 232 px from 768 px up. On a
-  phone (no design) it is above the page and closed: the product, the business and a "תפריט" button, which
-  opens the rest under them. The other items below come with the screens they open.
+- **Sidebar** (as drawn for T366, `tasks/evidence/T366/menu-drawing.png`, not the canvas), on every page of a business:
+  the product; the business with its city (its category until there is one) and "כל העסקים" in one box; "סקירה",
+  "שיחות" (with the badge of who waits) and "יומן" (our diary only) with icons and no heading; "המזכירה": הגדרות
+  המזכירה, שיחת ניסיון, סימולציה, פרסום; "העסק": סוכן הקמה, מוח עסקי (with the badge of what waits, for who can decide),
+  צוות and הגדרת התורים (our diary only), חיבורים, חיוב; at the foot "החשבון שלי", the language and "התנתקות" (T075).
+  232 px from 768 px up. On a phone it is above the page and closed: the product and a "תפריט" button, then the business
+  with "כל העסקים"; the menu opens under them, the two groups in two columns and the foot in one row.
 - **Header** (T063), on every other page: the logo (`BrandLogo`: the mark and the product name),
   the language switch at the end, and a centred column. The create page is the Onboarding screen, so it
   has the header and a "כל העסקים" link above its title. On a page that needs a signed-in owner (the
@@ -81,10 +81,11 @@ Built so far: three frames (their look, after T216: `docs/design-system.md`, sec
 - **App shell** (every screen except onboarding): a sidebar nav of about 232 px on the start
   side (right in Hebrew) with a border on its end side, then the content column.
   - Sidebar top: product mark and name, then the business name and city.
-  - Group "תפעול יומי": סקירה, שיחות.
-  - Group "הקמה והגדרות": סוכן הקמה, מוח עסקי (with a count badge of pending items), הגדרות
-    המזכירה, חיבורים, סימולציה, פרסום.
-  - Sidebar bottom: receptionist status ("המזכירה פעילה") with the live and draft snapshot
+  - Daily pages, no heading: סקירה, שיחות, יומן.
+  - Group "המזכירה": הגדרות המזכירה, שיחת ניסיון, סימולציה, פרסום.
+  - Group "העסק": סוכן הקמה, מוח עסקי (with a count badge of pending items), צוות, הגדרת התורים,
+    חיבורים, חיוב.
+  - Sidebar bottom (the canvas; not built): receptionist status ("המזכירה פעילה") with the live and draft snapshot
     versions ("גרסה חיה 12 · טיוטה 13 בעבודה").
 - **Page header:** title, one-line description in secondary text, actions at the end (primary
   action last).
@@ -359,7 +360,7 @@ connection never shows here.
 
 ## שיחות as built (T309)
 
-"שיחות" (`/businesses/<id>/conversations`, in the sidebar's "תפעול יומי" group after "סקירה") is design row 9 (Calls) for
+"שיחות" (`/businesses/<id>/conversations`, in the sidebar's daily pages after "סקירה") is design row 9 (Calls) for
 WhatsApp only, and the owner's place to answer a customer after a handoff (ADR-042). Not built, on purpose: call recordings,
 the transcript export, "הוספה לסימולציות", "סימון כבעייתית", "פתיחה ביומן", voice, durations and the model's cost (T362:
 it is not the owner's concern here; "סימולציה" and "שיחת ניסיון" show theirs). Test chats from "שיחת ניסיון" and simulations are never listed.
@@ -438,14 +439,18 @@ The business's home, after the drawing the owner approved on 2026-12-31 rather t
 
 - **The title** ("סקירה · name") and today's date by the business's clock.
 - **The setup card**, only until the setup is READY and a version was published.
+- **Before the first publish** there is one next step and no empty card: the setup card; the status without a link of its
+  own (a viewer, who gets no setup button, keeps it); "מה מחכה לכם" only if something waits or could not be read; "התורים
+  היום" only with our diary, for appointments today (or a failed read).
 - **The status card:** "פעילה" only with a published version and WhatsApp connected (or the local simulator, which the chip
   names); otherwise the first thing missing with one link, or "could not check". Chips: WhatsApp, the calendar, the version.
 - **Two cards side by side from `lg`:** "מה מחכה לכם" (up to three waiting customers, suggestions, unpublished changes; the last
   two for an owner or an administrator) and "התורים היום" (our diary's booked appointments; with Google only what she booked,
-  said so, with a link to Google Calendar and no end time).
+  said so, with a link to Google Calendar and no end time; with no calendar connected, or one that needs reconnecting, a
+  line that she cannot book and the way to "חיבורים" instead of the link; with the calendar unread, neither).
 - **"7 הימים האחרונים":** four numbers, two to a row on a phone, each with the change in per cent (only when the week before had
   at least 5), the week before and a plain meaning, then one bar a day. Not drawn before the first publish.
-- **A quiet line:** time zone, category, role. The sidebar holds the links to the pages.
+- **A quiet line:** time zone (Israel's by its name), category, role. The sidebar holds the links to the pages.
 - Every read but the business's own can fail alone, and its card says so. The page draws itself again every 30 seconds while
   seen. Screenshots `tasks/evidence/T366/`; the Hebrew is a draft.
 
