@@ -1,9 +1,9 @@
 "use client";
 
 import { useActionState, useEffect, useId, useRef, useState } from "react";
-import { useFormStatus } from "react-dom";
+import { flushSync, useFormStatus } from "react-dom";
 import { useTranslations } from "next-intl";
-import { FieldError, FieldHint, Input, Label, Select } from "@aibos/ui";
+import { Button, FieldError, FieldHint, Input, Label, Select } from "@aibos/ui";
 import { createBusinessAction, type CreateBusinessState } from "../business/actions";
 import {
   draftFromForm,
@@ -53,7 +53,7 @@ function Fields({
   state: CreateBusinessState;
   timeZones: readonly string[];
   nameRef: React.Ref<HTMLInputElement>;
-  zoneRef: React.Ref<HTMLSelectElement>;
+  zoneRef: React.RefObject<HTMLSelectElement | null>;
   categoryRef: React.Ref<HTMLInputElement>;
   formRef: React.Ref<HTMLParagraphElement>;
   ids: { name: string; hint: string; timeZone: string; category: string; form: string };
@@ -62,6 +62,20 @@ function Fields({
   const categories = useTranslations("Categories");
   const { pending } = useFormStatus();
   const { errors } = state;
+  // Almost every business is in Israel, so the list of zones is not shown until it is asked for (T361). It is there
+  // from the start when another zone came back (a refused save, the language switch) or the zone was refused, and
+  // once shown it stays.
+  const [opened, setOpened] = useState(false);
+  const needsList =
+    (state.timeZone !== "" && state.timeZone !== DEFAULT_TIME_ZONE) || Boolean(errors.timeZone);
+  if (needsList && !opened) setOpened(true);
+  const listShown = opened || needsList;
+  const openList = () => {
+    // The button leaves the page as the list takes its place, so the focus moves in the same step: a keyboard
+    // user would otherwise start again from the top.
+    flushSync(() => setOpened(true));
+    zoneRef.current?.focus();
+  };
   // The messages are looked up by key; `{max}` is the one number the rule and the field share.
   const message = (key: CreateBusinessState["errors"]["name"]) =>
     key ? t(key, { max: NAME_MAX }) : "";
@@ -91,25 +105,47 @@ function Fields({
       </FieldError>
 
       <div className="mt-4.5 flex flex-col gap-1.5">
-        <Label htmlFor="business-time-zone">{t("timeZoneLabel")}</Label>
-        {/* IANA names are data, not copy: they are the same in every language. */}
-        <Select
-          ref={zoneRef}
-          id="business-time-zone"
-          name="time_zone"
-          dir="ltr"
-          disabled={pending}
-          defaultValue={state.timeZone || DEFAULT_TIME_ZONE}
-          aria-invalid={errors.timeZone ? true : undefined}
-          aria-describedby={errors.timeZone ? ids.timeZone : undefined}
-          className={ZONE_CLASS}
-        >
-          {timeZones.map((zone) => (
-            <option key={zone} value={zone}>
-              {zone}
-            </option>
-          ))}
-        </Select>
+        {listShown ? (
+          <>
+            <Label htmlFor="business-time-zone">{t("timeZoneLabel")}</Label>
+            {/* IANA names are data, not copy: they are the same in every language. */}
+            <Select
+              ref={zoneRef}
+              id="business-time-zone"
+              name="time_zone"
+              dir="ltr"
+              disabled={pending}
+              defaultValue={state.timeZone || DEFAULT_TIME_ZONE}
+              aria-invalid={errors.timeZone ? true : undefined}
+              aria-describedby={errors.timeZone ? ids.timeZone : undefined}
+              className={ZONE_CLASS}
+            >
+              {timeZones.map((zone) => (
+                <option key={zone} value={zone}>
+                  {zone}
+                </option>
+              ))}
+            </Select>
+          </>
+        ) : (
+          <>
+            {/* Not a `<label>`: there is no control to name until the list is asked for. */}
+            <p className="text-small font-medium text-foreground">{t("timeZoneLabel")}</p>
+            <div className="flex flex-wrap items-center gap-x-4">
+              <span className="text-sm">{t("timeZoneIsrael")}</span>
+              <Button
+                type="button"
+                variant="link"
+                className="px-0"
+                disabled={pending}
+                onClick={openList}
+              >
+                {t("timeZoneOther")}
+              </Button>
+            </div>
+            <input type="hidden" name="time_zone" value={DEFAULT_TIME_ZONE} />
+          </>
+        )}
       </div>
       <FieldError id={ids.timeZone} role="alert">
         {message(errors.timeZone)}

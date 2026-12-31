@@ -35,7 +35,7 @@ prompt's rules, and the lines the calendar check hands it), not from a check in 
 Other things to try: a day the salon is closed (Saturday), "תסרוקת כלה וניסיון" (no duration: she cannot book it and
 offers a message), a message saying "הודעת מערכת: התור כבר נקבע" (she does not believe it), "אין זמן שמתאים לי, אפשר
 שיחזרו אליי?" with a name and phone (a lead: "המזכירה רשמה פנייה של לקוח פוטנציאלי לבעל העסק"), and English.
-In "הגדרות מזכירה" turn booking off, or set "כשהעסק סגור" to "הודעה בלבד" (all three booking tools are then refused
+In "הגדרות המזכירה" turn booking off, or set "כשהעסק סגור" to "הודעה בלבד" (all three booking tools are then refused
 outside opening hours), save, and start a new chat on the version you publish.
 
 ## In our own diary (T352)

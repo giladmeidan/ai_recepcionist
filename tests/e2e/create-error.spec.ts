@@ -19,6 +19,7 @@ test("create error round trip: the API answers 503 and the form keeps everything
   await expect(page).toHaveURL(`${webDownUrl}/businesses/new`);
 
   await page.getByLabel(he("CreateBusiness.nameLabel")).fill(name);
+  await page.getByRole("button", { name: he("CreateBusiness.timeZoneOther") }).click();
   await page.getByLabel(he("CreateBusiness.timeZoneLabel")).selectOption(zone);
   // nail_studio is not the first category.
   await chooseCategory(page, "nail_studio");

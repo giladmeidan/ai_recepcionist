@@ -1,5 +1,8 @@
+"use client";
+
 import { useTranslations } from "next-intl";
 import { signOutAction } from "../auth/actions";
+import { announceSignOut } from "../conversations/poller";
 import { SubmitButton } from "./submit-button";
 
 // Sign-out is a form posting to a server action: POST only, there is no GET route that signs out.
@@ -10,7 +13,8 @@ import { SubmitButton } from "./submit-button";
 export function SignOutButton({ locale, className }: { locale: string; className?: string }) {
   const t = useTranslations("Account");
   return (
-    <form action={signOutAction}>
+    // The press stops the asking of every open tab before the session is ended (T360).
+    <form action={signOutAction} onSubmit={() => announceSignOut()}>
       <input type="hidden" name="locale" value={locale} />
       <SubmitButton
         variant="ghost"

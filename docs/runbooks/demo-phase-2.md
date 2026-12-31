@@ -5,7 +5,7 @@ interviews you about what is missing, you settle a disagreement between the two 
 receptionist should speak, publish, and ask her questions as a customer would. The clock runs from "create the business" to her first answer. The target is under 30 minutes of your time.
 
 It follows the dev plan's seven exit criteria for Phase 2 (`docs/plan/mvp_dev_plan.md`) and the product plan's 3.2, with its step 5
-(how she speaks, on "הגדרות מזכירה") before publishing. Everything on the screen is invented: the salon "מספרת דנה", its website and its price list.
+(how she speaks, on "הגדרות המזכירה") before publishing. Everything on the screen is invented: the salon "מספרת דנה", its website and its price list.
 
 **Status of this guide.** Since T223 the setup opens on the sources (website and files) and the interview comes second; steps 1 and 2
 below were reordered for that and **have not been rehearsed yet** (the rehearsal numbers below, and the timing sheet, are from T212's
@@ -45,7 +45,7 @@ November 2026).
 **Start the clock when you press "יצירת עסק חדש".**
 
 **Do.**
-1. On "העסקים שלי" press "יצירת עסק חדש". Fill "שם העסק": `מספרת דנה`; "אזור זמן" is already Asia/Jerusalem; "תחום העסק": "סלון שיער".
+1. On "העסקים שלי" press "יצירת עסק חדש". Fill "שם העסק": `מספרת דנה`; "אזור זמן" already says "שעון ישראל" (Israel); "תחום העסק": "סלון שיער".
    Press "יצירת העסק".
 2. You land on "הקמת העסק" (`/businesses/<id>/setup`, "סוכן הקמה" in the side menu). Press "מתחילים".
 3. You are on "מקורות" (step 1 of 4). In the chat, under the agent's line ("נתחיל ממה שכבר כתוב ..."), one card holds the website field and
@@ -152,7 +152,7 @@ staff and the rest of what the site said are in there.
 
 ### Step 5 — Say how she speaks (product plan 3.2, step 5)
 
-**Do.** Open "הגדרות מזכירה" (in the side menu; the setup's last chapter, "פרסום", has a card that links to it, and its "מה עוד חסר" list links
+**Do.** Open "הגדרות המזכירה" (in the side menu; the setup's last chapter, "פרסום", has a card that links to it, and its "מה עוד חסר" list links
 tone, greeting and handoff to their cards on that page). The setup agent never asks these three: you set them here. Press "הצעה מתוך הראיון".
 Wait a few seconds.
 
@@ -176,8 +176,8 @@ Nothing here reaches customers until step 6's publish.
 **Do.**
 1. Open "פרסום" in the side menu (the setup's ready step and the bar of "מוח עסקי" link there too).
 2. **The gates (T307).** "תנאים לפרסום" lists four conditions. Some critical details are probably still missing: the
-   screen names each, with a link to where it is put right ("לשעות הפעילות", "מוח עסקי", "להגדרות מזכירה", "להשלמה עם סוכן ההקמה").
-   Fill them (the setup agent, or "מוח עסקי", or "הגדרות מזכירה") until all four say "עבר"; nothing can be published before.
+   screen names each, with a link to where it is put right ("לשעות הפעילות", "מוח עסקי", "להגדרות המזכירה", "להשלמה עם סוכן ההקמה").
+   Fill them (the setup agent, or "מוח עסקי", or "הגדרות המזכירה") until all four say "עבר"; nothing can be published before.
    The fourth ("כללי ההעברה לאדם מוגדרים") passes on the defaults (a person asked for, a complaint: hand over); it fails only if
    you switch "להעביר שיחה לאדם" off or leave no rule that hands over and no words of your own.
    "אמרתם שאין:" appears apart, **only if you said at some point that there is none of something** and the agent recorded it.

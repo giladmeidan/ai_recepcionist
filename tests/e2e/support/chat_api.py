@@ -97,11 +97,15 @@ The uploaded documents (T206): Storage is `FakeStorage` and the queue is the rea
 `e2e_worker.py` is the worker with a scripted reading, and (T306) with a scripted
 receptionist for the simulation's scenarios; the API's queue knows
 `simulation.scenario` so that a run can be started.
+
+T360: `POST /__e2e/fail-once?path=...[&filter=...]` makes the next GET of that path
+(with that `filter`) answer 503, once, so a spec can break one read of a redraw.
 """
 
 import asyncio
 import json
 import re
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -129,7 +133,8 @@ from aibos_api.modules.llm.port import (
 from aibos_api.modules.llm.runner import CallRunner, Reply, StreamSink
 from aibos_api.modules.simulation.jobs import SIMULATION_JOBS
 from aibos_api.modules.sources.jobs import SOURCE_JOBS
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 
 PIECE_CHARS = 6
 PIECE_SECONDS = 0.08
@@ -659,7 +664,26 @@ def build_app() -> FastAPI:
     app.state.calendars = CalendarDirectory(
         lambda _business: FakeCalendar(), google=app.state.google
     )
+    _fail_once(app)
     return app
+
+
+def _fail_once(app: FastAPI) -> None:
+    armed: list[tuple[str, str | None]] = []
+
+    @app.middleware("http")
+    async def fail(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        wanted = (request.url.path, request.query_params.get("filter"))
+        if request.method == "GET" and wanted in armed:
+            armed.remove(wanted)
+            return JSONResponse({"error": {"code": "unavailable"}}, status_code=503)
+        return await call_next(request)
+
+    @app.post("/__e2e/fail-once", include_in_schema=False)
+    async def arm(path: str, filter: str | None = None) -> None:
+        armed.append((path, filter))
 
 
 __all__: list[str] = ["build_app"]

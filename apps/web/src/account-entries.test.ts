@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // T075 D2/D3: the caller says whether its page has the account link and sign-out, the frame never
-// looks (it reads no cookie, so the home page stays static). This test is the list of who says so:
+// looks (it reads no cookie). This test is the list of who says so:
 // the files that passed `requireUser`, and no other. A page that is not here and passes `account=`
 // would show a sign-out button to a person who may not be signed in; a page that is here and forgets
 // it leaves an owner who cannot leave (each file's own test holds that).

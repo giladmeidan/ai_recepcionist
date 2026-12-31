@@ -16,7 +16,7 @@ import { publishDraft } from "./support/publish";
 import { shot } from "./support/shots";
 import { suggestFacts } from "./support/suggestions";
 
-// T211 step 3, "הגדרות מזכירה" in a real browser. The API behind it has a scripted model (`support/chat_api.py`,
+// T211 step 3, "הגדרות המזכירה" in a real browser. The API behind it has a scripted model (`support/chat_api.py`,
 // `preferences_suggest`): from the interview below it suggests a tone, short replies, a greeting, English (its quote
 // "דוברי אנגלית") and the handoff (its quote "תלונות תעבירו אליי"), and says nothing of topics, so code adds the fixed
 // default. The interview is written straight to the table (no route writes the owner's side without a model turn).

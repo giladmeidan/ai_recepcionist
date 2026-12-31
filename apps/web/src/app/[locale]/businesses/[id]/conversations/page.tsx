@@ -3,10 +3,11 @@ import { hasLocale } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import { businessParams, loadBusiness } from "../../../../../business/load";
 import { canEdit } from "../../../../../business/labels";
-import { ConversationsScreen } from "../../../../../components/conversations-screen";
+import { ConversationsLive } from "../../../../../components/conversations-live";
 import { DetailsLoadError } from "../../../../../components/details-load-error";
 import { loadConversations } from "../../../../../conversations/load";
 import { conversationsPath, parseQuery } from "../../../../../conversations/params";
+import { getPathname } from "../../../../../i18n/navigation";
 import { routing } from "../../../../../i18n/routing";
 
 type Props = {
@@ -32,27 +33,33 @@ export default async function ConversationsPage({ params, searchParams }: Props)
     loadBusiness(locale, id),
     loadConversations(locale, id, query),
   ]);
-  if (business.status === "error" || data.status === "error") {
-    const t = await getTranslations({ locale, namespace: "Conversations" });
-    return (
-      <DetailsLoadError
-        locale={locale}
-        title={t("title")}
-        text={t("loadError")}
-        path={conversationsPath(id)}
-      />
-    );
-  }
+  const t = await getTranslations({ locale, namespace: "Conversations" });
   return (
-    <ConversationsScreen
-      businessId={id}
-      timeZone={business.business.time_zone}
-      manage={canEdit(business.business.role)}
-      page={data.page}
-      query={{ filter: query.filter, cursor: query.cursor }}
-      chosen={data.chosen}
-      detail={data.detail}
-      detailProblem={data.detailProblem}
+    <ConversationsLive
+      view={conversationsPath(id, query)}
+      waitingUrl={getPathname({ href: `/businesses/${id}/conversations/waiting`, locale })}
+      draw={
+        business.status === "error" || data.status === "error"
+          ? null
+          : {
+              businessId: id,
+              timeZone: business.business.time_zone,
+              manage: canEdit(business.business.role),
+              page: data.page,
+              query: { filter: query.filter, cursor: query.cursor },
+              chosen: data.chosen,
+              detail: data.detail,
+              detailProblem: data.detailProblem,
+            }
+      }
+      fallback={
+        <DetailsLoadError
+          locale={locale}
+          title={t("title")}
+          text={t("loadError")}
+          path={conversationsPath(id)}
+        />
+      }
     />
   );
 }

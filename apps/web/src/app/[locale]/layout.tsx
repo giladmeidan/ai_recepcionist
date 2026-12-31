@@ -18,6 +18,8 @@ type Props = {
 // with its own `generateStaticParams` will 404 params it did not generate, and its own
 // `dynamicParams = true` cannot undo it. Not available with `cacheComponents`: turning that on
 // brings the empty error shell back for those paths.
+// Since T228 the home page reads the session, and Next no longer applies this to `/[locale]` itself: a missing
+// file at the root is sent to global-not-found by the rewrite in `next.config.ts`.
 export const dynamicParams = false;
 
 export function generateStaticParams() {

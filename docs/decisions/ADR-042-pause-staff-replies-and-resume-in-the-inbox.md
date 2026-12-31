@@ -46,3 +46,14 @@ Bad:
 ## Revisit when
 
 A second channel or voice needs a pause (the rule moves to the shared turn), or the owner wants her to see the person's replies after a resume.
+
+## Note, 2026-12-31 (T360: who waits)
+
+A paused chat now has two readings for the owner. It is **answered** when a staff reply of that chat was written after the
+contact's newest answerable message was received and its delivery did not fail; `chat_state.staff_answered_sql` is the one
+definition, for the list and the detail. A contact **waits** while her newest chat is paused, unanswered and she is not
+blocked. The inbox's outcome `staff_answered`, its `waiting` total, the filter `paused` and the order (waiting, answered, the
+rest; the cursor carries the rank) follow it. The pause rule itself and what the turn job does are unchanged. The web asks
+`GET /[locale]/businesses/[id]/conversations/waiting` (a count and nothing else, the user's own session) from one poller
+(`apps/web/src/conversations/poller.ts`), which stops, in every tab, when sign-out is pressed. Polling, not a push channel: one owner, one
+screen; revisit with messages outside the app (T407) or if the reads cost too much.
