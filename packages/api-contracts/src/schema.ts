@@ -184,8 +184,8 @@ export interface paths {
         /**
          * Get Brain
          * @description Everything the business has told us. A null is "not known". `calendar` says
-         *     which calendar is behind booking: `google` (connected), `needs_reconnect`, `demo`
-         *     or `none`.
+         *     which calendar is behind booking: `google` (connected), `needs_reconnect`, `demo`,
+         *     `diary` (our own) or `none`.
          */
         get: operations["get_brain"];
         put?: never;
@@ -2136,6 +2136,18 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * AppointmentAnswer
+         * @description One of the salon's own questions (`Rules.questions`) with the customer's words
+         *     to it, or null: not answered. Stored together on the appointment (T352). The sizes
+         *     fit the column's check.
+         */
+        AppointmentAnswer: {
+            /** Answer */
+            answer: string | null;
+            /** Question */
+            question: string;
+        };
         /** AppointmentList */
         AppointmentList: {
             /** Appointments */
@@ -2189,6 +2201,8 @@ export interface components {
         AppointmentStatus: "booked" | "cancelled" | "no_show";
         /** AppointmentView */
         AppointmentView: {
+            /** Answers */
+            answers: components["schemas"]["AppointmentAnswer"][];
             /** Customer Name */
             customer_name: string;
             /**
@@ -2251,6 +2265,10 @@ export interface components {
              * @default false
              */
             more: boolean;
+            /** Partial Days */
+            partial_days?: string[] | null;
+            /** People */
+            people?: components["schemas"]["ReadPerson"][] | null;
             /** Service */
             service: string;
             /**
@@ -2382,8 +2400,9 @@ export interface components {
          *     calendar the business has: its Google Calendar connection (`"google"`, or
          *     `"needs_reconnect"` when Google refused its token: she takes messages until the
          *     owner reconnects; T303), else the local demo calendar (`"demo"`), else `"none"`, so
-         *     the settings screen can say whether the receptionist can book. A snapshot compiles
-         *     from `Brain`, never from this.
+         *     the settings screen can say whether the receptionist can book. `"diary"` is our own
+         *     diary, for a business that books in it (T352). A snapshot compiles from `Brain`,
+         *     never from this.
          */
         BrainView: {
             /**
@@ -2396,7 +2415,7 @@ export interface components {
              * @default none
              * @enum {string}
              */
-            calendar: "google" | "needs_reconnect" | "demo" | "none";
+            calendar: "google" | "needs_reconnect" | "demo" | "diary" | "none";
             configuration?: components["schemas"]["ConfigurationEntry"] | null;
             /** Employees */
             employees?: components["schemas"]["EmployeeEntry"][];
@@ -4874,6 +4893,20 @@ export interface components {
             next_version: number;
             /** Unchanged */
             unchanged: boolean;
+        };
+        /**
+         * ReadPerson
+         * @description Who a free start was offered with, on our own diary (T352). The id is for code
+         *     (`tools.looked_times`); only the name is ever shown to the model.
+         */
+        ReadPerson: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
         };
         /**
          * RecordedChange

@@ -337,6 +337,17 @@ def slot_of(local: datetime.datetime) -> Slot:
     return Slot((local.hour, local.minute), local.weekday(), (local.day, local.month))
 
 
+def starts_then(slots: Iterable[Slot], local: datetime.datetime) -> bool:
+    """Whether one of the slots is this start, read in the salon's own zone."""
+    slot = slot_of(local)
+    return any(
+        s.time == slot.time
+        and s.weekday in (None, slot.weekday)
+        and s.date in (None, slot.date)
+        for s in slots
+    )
+
+
 def slots_in(text: str) -> list[Slot]:
     """The slots her own words name: a sentence with ONE clock time and a day. Used on
     her earlier `booked` replies of this chat (the start of a booking made in this chat
@@ -464,5 +475,6 @@ __all__ = [
     "may_become_claim",
     "slot_of",
     "slots_in",
+    "starts_then",
     "unbacked_claim",
 ]

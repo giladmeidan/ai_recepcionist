@@ -1358,6 +1358,40 @@ def t331_applied(database: str) -> bool:
     ) == ["t"]
 
 
+# T352 (the owner's "yes" of 2026-12-30; ADR-046): the worker reads our diary and adds
+# appointments through named columns; it changes and removes none.
+T352_SELECT = (
+    "diary_appointments",
+    "diary_settings",
+    "diary_staff",
+    "diary_staff_hours",
+    "diary_staff_services",
+    "diary_time_off",
+)
+T352_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("diary_appointments", "INSERT"): [
+        "answers",
+        "business_id",
+        "customer_name",
+        "ends_at",
+        "phone",
+        "request_key",
+        "service_id",
+        "service_name",
+        "staff_id",
+        "starts_at",
+    ],
+}
+
+
+def t352_applied(database: str) -> bool:
+    return psql(
+        database,
+        "select count(*) from pg_attribute where attrelid = "
+        "to_regclass('public.diary_appointments') and attname = 'answers'",
+    ) == ["1"]
+
+
 def expected_job_acl(database: str) -> list[str]:
     """T047's entries, and T206's where its migration is applied (`real`, until the
     merge window, has only T047's)."""
@@ -1416,6 +1450,10 @@ def expected_job_acl(database: str) -> list[str]:
     sweep_relations = (
         ["relation public.booking_claims DELETE"] if t331_applied(database) else []
     )
+    diary = T352_COLUMNS if t352_applied(database) else {}
+    diary_relations = (
+        [f"relation public.{table} SELECT" for table in T352_SELECT] if diary else []
+    )
     billing_relations = (
         [
             f"relation public.{table} {privilege}"
@@ -1438,6 +1476,7 @@ def expected_job_acl(database: str) -> list[str]:
         + chat_relations
         + calendar_relations
         + simulation_relations
+        + diary_relations
         + [
             f"column public.{table}.{column} {privilege}"
             for (table, privilege), columns in [
@@ -1449,6 +1488,7 @@ def expected_job_acl(database: str) -> list[str]:
                 *usage.items(),
                 *close.items(),
                 *payments.items(),
+                *diary.items(),
             ]
             for column in columns
         ]
@@ -1609,6 +1649,7 @@ T206_SUFFIXES = (
     "_whatsapp_connection_job_policy.sql",  # T318's: the job role's token read
     "_contact_blocks.sql",  # T321's: it needs T315's contacts; the job role's read
     "_booking_claims_sweep.sql",  # T331's: DELETE on the claims, and the due lookup
+    "_diary_receptionist.sql",  # T352's: the job role's diary reads and its insert
 )
 
 

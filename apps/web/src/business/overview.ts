@@ -35,6 +35,7 @@ const BEHIND_BOOKING = {
   google: "google",
   needs_reconnect: "google_reconnect",
   demo: "demo",
+  diary: "own",
   none: "google_none",
 } as const satisfies Record<Calendar, CalendarState>;
 

@@ -9,7 +9,7 @@ UV_RUN := uv run --locked --all-packages
 PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests scripts
 
-.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim start-live whatsapp-tunnel record-interview record-documents record-preferences record-whatsapp record-simulation billing-catalog billing-adjust billing-close billing-card billing-collect billing-shadow flow inbox board
+.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim start-live whatsapp-tunnel record-interview record-documents record-preferences record-whatsapp record-diary record-simulation billing-catalog billing-adjust billing-close billing-card billing-collect billing-shadow flow inbox board
 
 help: ## Show this list
 	@echo "Targets:"
@@ -192,6 +192,12 @@ tenant-isolation: ## Tenant-isolation suite against the local Postgres (needs ma
 .PHONY: record-receptionist
 record-receptionist: ## Record the receptionist's cassettes: about 14 real Haiku calls (three conversations), cap 0.25 USD, one attempt (owner or orchestrator only)
 	LLM_RECORD=1 LLM_RUN_BUDGET_USD=0.25 $(UV_RUN) pytest tests/integration/test_receptionist_cassettes.py -k test_record_receptionist_cassettes -rs -s
+
+# T352: one booking in our own diary with a question, the same way (`make up`; the
+# database is a throwaway one the test makes). The test refuses any budget above 0.25.
+.PHONY: record-diary
+record-diary: ## Record the own diary's booking cassette: about 6 real Haiku calls, cap 0.25 USD, one attempt (owner or orchestrator only)
+	LLM_RECORD=1 LLM_RUN_BUDGET_USD=0.25 $(UV_RUN) pytest tests/integration/test_whatsapp_diary_cassettes.py -k test_record_diary_cassette -rs -s
 
 # T344: the second receptionist's one booking chat, the same way (`make up`, no cassette yet). The
 # test refuses any budget above 0.05.

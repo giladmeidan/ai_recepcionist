@@ -65,7 +65,7 @@ Bad:
   total can pass the cap by what the other processes had in flight when the cap was reached (that
   bound assumes one API process and one worker: `uvicorn --workers N` or a second worker adds N more
   gates). A turn that began is finished, so the total can pass the cap by a turn's rounds times the
-  turns in flight (`MAX_MODEL_CALLS`, 4, rounds of the receptionist's loop; three at most for
+  turns in flight (`MAX_MODEL_CALLS`, 4, rounds of the receptionist's loop, 5 on our own diary (T352); three at most for
   setup's). SDK retries after a dropped connection
   and a sink write that failed are spent and not counted; the margin over the pilot's caps and the
   Anthropic Console's monthly limit cover them (a pilot step).

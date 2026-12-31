@@ -4,6 +4,8 @@
 Israel time. **T348 to T356 are proposed.** Their numbers are reserved here, and each gets a task file from its section when it starts;
 `schema`, `security`, `paid` and `owner` tasks need the owner's own yes first.
 
+**31 December 2026:** T347 to T350 are merged; T352 is in build ([its task](../../tasks/T352-receptionist-books-in-diary.md)).
+
 Decided by the owner on 2026-12-30: Google Calendar is the default way to book; our own booking system is an add-on at
 an extra price; ready templates per kind of business, with a place to adjust them ("not fully"); the setup agent may
 recommend the add-on and fill the template. Customers book on WhatsApp only. The owner's diary is inside this app, and
@@ -22,7 +24,7 @@ there is no public booking page.
 |---|---|---|
 | Same hour | One booking for the whole business (`free_busy` of one calendar) | Unchanged on Google. In the diary, one booking per person, refused by the database |
 | Booking write | Two phases around `CalendarPort`; "booked" is said after a confirmed read | The diary becomes one more adapter of that port, so there is one booking path for both |
-| Which calendar | `CalendarDirectory.prepare()` picks Google, then the local demo | It reads the business's mode first |
+| Which calendar | `CalendarDirectory.prepare()` picks Google, then the local demo | It reads the business's mode first (T352) |
 | Treatments and lengths | The Brain (`services.duration_minutes` may be empty) | Stay in the Brain. A treatment with no length cannot be booked in the diary |
 | Staff | Free text in the Brain | The diary has its own staff rows, with an optional link to the Brain's employee |
 | Rules | 14 days ahead, set in code | Per business in the diary: notice, days ahead, gap, cancel limit |
@@ -43,7 +45,7 @@ appointment. It may import `identity`, `audit`, `brain` (read) and `integrations
 | `diary_staff_services` | Which treatments each person does |
 | `diary_staff_hours` | Weekday, start and end; a break is the space between two rows |
 | `diary_time_off` | A person, or everyone, blocked from one moment to another |
-| `diary_appointments` | Person, times, treatment id and name, customer name and phone, status (booked, cancelled, no-show), the caller's own key. T352 adds the contact, the source and the event id; T353 adds "waiting for approval" |
+| `diary_appointments` | Person, times, treatment id and name, customer name and phone, status (booked, cancelled, no-show), the caller's own key. T352 adds the salon's questions with the answers, and no contact, source or event id column: the `bookings` row holds the contact and the event id, and the key is made from the event id. T353 adds "waiting for approval" |
 
 An exclusion constraint on `diary_appointments` (business, person, time range; booked rows only) is what
 prevents a double booking. `btree_gist` is already installed.
@@ -154,6 +156,8 @@ So the owner's side is built first, in files T344 does not touch, and the recept
 
 ### T352: the receptionist books in the diary
 
+- **Status (31 December 2026):** in build. Today's receptionist only: whether the simple one (T344) books in the diary
+  too is open (question T352-6); until then it takes a message in a salon on `own`.
 - **Goal:** a customer books a person, or whoever is free, on WhatsApp.
 - **Scope:** a `CalendarPort` adapter over the diary; the directory reads the mode; an availability answer per person; the
   business's questions asked before the summary; both receptionists (v1 and T344's) through the same create path. The
@@ -162,9 +166,9 @@ So the owner's side is built first, in files T344 does not touch, and the recept
   and one refusal with other times; "booked" is said only after the diary confirmed it; an answer to a question reaches
   the owner and no log; an unknown result is never written twice; with mode `google` the recorded conversations replay
   unchanged; the booking and WhatsApp sets keep their marks.
-- **Files:** a migration (the worker's grants, the contact, the source, the event id), `modules/tools/**`, `modules/receptionist/**`,
-  `modules/integrations/calendars.py`,
-  `pyproject.toml` (import contract), evals, cassettes. **Guarded.** The brief is written after T344 merges.
+- **Files:** a migration (the worker's grants and the answers column), `modules/diary/**`, `modules/tools/**`,
+  `modules/receptionist/**`, `modules/integrations/**`, evals, cassettes; no new import contract. **Guarded.** The brief
+  is in the task file.
 - **Stops for the owner:** a yes (`schema`: the worker may write appointments); the Mac for the migration and paid evals.
 
 ### T353: customers move and cancel, and the owner approves

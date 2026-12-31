@@ -57,6 +57,7 @@ const appointment = (over: Partial<AppointmentView> = {}): AppointmentView => ({
   customer_name: "דנה לוי",
   phone: "+972501234567",
   status: "booked",
+  answers: [],
   ...over,
 });
 const OFF = {
@@ -200,6 +201,27 @@ describe.each(["he", "en"] as const)("the diary in %s", (locale) => {
     expect(controls(dialog({ status: "no_show" }))).toEqual([0, 0, 0, 1]);
     expect(controls(dialog({ status: "cancelled" }))).toEqual([0, 0, 0, 0]);
     expect(controls(dialog({}, false))).toEqual([0, 0, 0, 0]);
+  });
+
+  it("shows each salon question with the customer's words as text, or that it was not answered", () => {
+    const asked = ["צבעתם בחצי השנה האחרונה?", "יש העדפה לאורך?"];
+    const out = dialog({
+      answers: [
+        { question: asked[0]!, answer: '<img src=x onerror="alert(1)">' },
+        { question: asked[1]!, answer: null },
+      ],
+    });
+    const rows = [
+      ...out.matchAll(/<div data-question[^>]*><dt[^>]*>(.*?)<\/dt><dd[^>]*>(.*?)<\/dd>/g),
+    ];
+    expect(
+      rows.map(([, question, answer]) => [question, answer!.replace(/<\/?(bdi|span)[^>]*>/g, "")]),
+    ).toEqual([
+      [`<bdi>${esc(asked[0]!)}</bdi>`, esc('<img src=x onerror="alert(1)">')],
+      [`<bdi>${esc(asked[1]!)}</bdi>`, esc(m.appointment.notAnswered)],
+    ]);
+    expect(out).not.toContain("<img");
+    expect(dialog()).not.toContain("data-question");
   });
 
   it("shows the phone as a link to call", () => {

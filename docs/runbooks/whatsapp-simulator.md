@@ -90,6 +90,20 @@ webhook, worker and window (her replies are routed to her, not to you). They sho
    a new one.
 6. A flood costs a little (about 0.05 USD of Haiku; her share of the day's cap stops it); `/fast` about 0.01 USD.
 
+## Three customers in our own diary (T352)
+
+Set the demo salon up for the diary first (`book-in-playground.md`, "In our own diary"), with three people who do the
+same treatment. The window listens on one port, so play the customers one after another (`/quit` between them):
+
+```bash
+make whatsapp-sim WA_ARGS="--user-id IL.90000000000000000001 --phone 972500000001"
+make whatsapp-sim WA_ARGS="--user-id IL.90000000000000000002 --phone 972500000002"
+make whatsapp-sim WA_ARGS="--user-id IL.90000000000000000003 --phone 972500000003"
+```
+
+Each asks for that treatment at the same hour and says "כן". "יומן" then shows three appointments at that hour, one for
+each person. A fourth is not offered that hour.
+
 ## A customer who comes back (T324)
 
 A chat ends when it has been quiet for 24 hours, by the database's clock. To be a returning customer without waiting a

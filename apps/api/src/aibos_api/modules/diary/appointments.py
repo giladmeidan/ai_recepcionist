@@ -6,6 +6,7 @@ let go. The database's exclusion constraint has the last word on an overlap.
 """
 
 import asyncio
+import json
 import uuid
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta
@@ -13,7 +14,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError, ErrorCode
@@ -23,6 +24,7 @@ from aibos_api.modules.brain.models import EntryKind, HoursEntry
 from aibos_api.modules.brain.service import read_entries
 from aibos_api.modules.diary.free import PersonDay, free_starts, opening_hours, reasons
 from aibos_api.modules.diary.models import (
+    AppointmentAnswer,
     AppointmentRequest,
     AppointmentStatus,
     AppointmentView,
@@ -34,13 +36,13 @@ from aibos_api.modules.diary.models import (
     StaffFreeTimes,
     StaffView,
 )
-from aibos_api.modules.diary.staff import read_staff, read_time_off
+from aibos_api.modules.diary.staff import read_staff, time_off_rows
 from aibos_api.modules.diary.store import (
     APPOINTMENT_COLUMNS,
     DESK,
     MEMBERS,
     appointment_view,
-    booked_between,
+    busy_between,
     invalid,
     is_overlap,
     not_found,
@@ -74,23 +76,20 @@ async def _person_days(
     without: uuid.UUID | None = None,
 ) -> Mapping[uuid.UUID, PersonDay]:
     """Hours, appointments and time off of `people` around `[start, end)`; a day on each
-    side, so a gap at the edge is seen."""
+    side, so a gap at the edge is seen. It checks no role: its caller did, or is a
+    job."""
     start, end = start - _DAY, end + _DAY
     dated = [
         day
         for day in await read_entries(session, business_id, EntryKind.HOURS)
         if isinstance(day, HoursEntry)
     ]
-    booked = await booked_between(session, business_id, start, end, without=without)
-    off = await read_time_off(session, business_id, start, end)
+    booked = await busy_between(session, business_id, start, end, without=without)
+    off = await time_off_rows(session, business_id, start, end)
     return {
         person.id: PersonDay(
             hours=opening_hours(person.hours, dated),
-            appointments=[
-                Interval(a.starts_at, a.ends_at)
-                for a in booked
-                if a.staff_id == person.id
-            ],
+            appointments=[at for staff_id, at in booked if staff_id == person.id],
             time_off=[
                 Interval(t.starts_at, t.ends_at)
                 for t in off
@@ -123,8 +122,7 @@ async def free_times(
     rules = await read_settings(session, business_id)
     earliest = now
     if for_customer:
-        earliest = now + timedelta(minutes=rules.min_notice_minutes)
-        horizon = now.astimezone(zone).date() + timedelta(days=rules.horizon_days)
+        earliest, horizon = customer_bounds(rules, now, zone)
         last_day = min(last_day, horizon)
     people = [
         person
@@ -136,36 +134,77 @@ async def free_times(
     duration = service.duration_minutes
     found: list[StaffFreeTimes] = []
     if duration is not None and first_day <= last_day:
-        midnight = datetime.min.time()
-        days = await _person_days(
-            session,
-            business_id,
-            people,
-            datetime.combine(first_day, midnight, tzinfo=zone),
-            datetime.combine(last_day + _DAY, midnight, tzinfo=zone),
-        )
-
-        def starts_of(person: StaffView) -> StaffFreeTimes:
-            return StaffFreeTimes(
-                staff_id=person.id,
-                starts=free_starts(
-                    days[person.id],
-                    duration_minutes=duration,
-                    gap_minutes=rules.gap_minutes,
-                    step_minutes=rules.step_minutes,
-                    zone=zone,
-                    earliest=earliest,
-                    first_day=first_day,
-                    last_day=last_day,
-                ),
+        found = [
+            StaffFreeTimes(staff_id=person.id, starts=starts)
+            for person, _, starts in await people_starts(
+                session,
+                business_id,
+                people,
+                rules,
+                zone,
+                duration_minutes=duration,
+                earliest=earliest,
+                first_day=first_day,
+                last_day=last_day,
             )
-
-        # Pure work that can take a second for 50 people: a thread, one person at a
-        # time, so every other request goes on meanwhile.
-        found = [await asyncio.to_thread(starts_of, person) for person in people]
+        ]
     else:
         found = [StaffFreeTimes(staff_id=person.id, starts=[]) for person in people]
     return FreeTimes(service_id=service_id, duration_minutes=duration, staff=found)
+
+
+def customer_bounds(
+    rules: DiarySettings, now: datetime, zone: ZoneInfo
+) -> tuple[datetime, date]:
+    """For a customer: the earliest start (the shortest notice) and the last bookable
+    day."""
+    return (
+        now + timedelta(minutes=rules.min_notice_minutes),
+        now.astimezone(zone).date() + timedelta(days=rules.horizon_days),
+    )
+
+
+async def people_starts(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    people: list[StaffView],
+    rules: DiarySettings,
+    zone: ZoneInfo,
+    *,
+    duration_minutes: int,
+    earliest: datetime,
+    first_day: date,
+    last_day: date,
+) -> list[tuple[StaffView, PersonDay, list[datetime]]]:
+    """Each of `people` with what is known of them over the days and their free starts,
+    in the order given. It checks no role."""
+    midnight = datetime.min.time()
+    days = await _person_days(
+        session,
+        business_id,
+        people,
+        datetime.combine(first_day, midnight, tzinfo=zone),
+        datetime.combine(last_day + _DAY, midnight, tzinfo=zone),
+    )
+
+    def starts_of(person: StaffView) -> list[datetime]:
+        return free_starts(
+            days[person.id],
+            duration_minutes=duration_minutes,
+            gap_minutes=rules.gap_minutes,
+            step_minutes=rules.step_minutes,
+            zone=zone,
+            earliest=earliest,
+            first_day=first_day,
+            last_day=last_day,
+        )
+
+    # Pure work that can take a second for 50 people: a thread, one person at a time,
+    # so every other request goes on meanwhile.
+    return [
+        (person, days[person.id], await asyncio.to_thread(starts_of, person))
+        for person in people
+    ]
 
 
 async def list_appointments(
@@ -194,16 +233,18 @@ async def get_appointment(
     session: AsyncSession, business_id: uuid.UUID, appointment_id: uuid.UUID
 ) -> AppointmentView:
     await require_role(session, business_id, MEMBERS)
-    return await _read(session, business_id, "id", appointment_id) or _missing()
+    found = await find_appointment(session, business_id, "id", appointment_id)
+    return found or _missing()
 
 
 def _missing() -> AppointmentView:
     raise not_found()
 
 
-async def _read(
+async def find_appointment(
     session: AsyncSession, business_id: uuid.UUID, column: str, value: uuid.UUID
 ) -> AppointmentView | None:
+    """By `id` or `request_key` (never a caller's text). It checks no role."""
     row = (
         (
             await session.execute(
@@ -255,7 +296,7 @@ async def _check_time(
     person = next((p for p in people if p.id == staff_id), None)
     if person is None:
         raise invalid("staff_id", "unknown", "no such person")
-    if await booked_between(
+    if await busy_between(
         session, business_id, start, end, staff_id=staff_id, without=without
     ):
         raise refused(ErrorCode.TIME_TAKEN, _TAKEN)
@@ -281,6 +322,45 @@ async def _check_time(
         )
 
 
+async def insert_appointment(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    *,
+    staff_id: uuid.UUID,
+    service_id: uuid.UUID,
+    service_name: str,
+    starts_at: datetime,
+    ends_at: datetime,
+    customer_name: str,
+    phone: str,
+    request_key: uuid.UUID,
+    answers: list[AppointmentAnswer] | None = None,
+) -> AppointmentView:
+    """The one INSERT, after the caller's checks. A lost overlap is `time_taken`. The
+    columns are the ones the job role may name."""
+    stored = [a.model_dump() for a in answers or []]
+    return await _write(
+        session,
+        "insert into public.diary_appointments (business_id, staff_id, service_id, "
+        "service_name, starts_at, ends_at, customer_name, phone, request_key, "
+        "answers) values (:b, :staff, :service, :service_name, :start, :end, :name, "
+        ":phone, :key, cast(:answers as jsonb)) "
+        f"returning {APPOINTMENT_COLUMNS}",
+        {
+            "b": business_id,
+            "staff": staff_id,
+            "service": service_id,
+            "service_name": service_name,
+            "start": starts_at,
+            "end": ends_at,
+            "name": customer_name,
+            "phone": phone,
+            "key": request_key,
+            "answers": json.dumps(stored, ensure_ascii=False) if stored else None,
+        },
+    )
+
+
 async def _write(
     session: AsyncSession, sql: str, values: Mapping[str, Any]
 ) -> AppointmentView:
@@ -293,10 +373,15 @@ async def _write(
         if not is_overlap(error):
             raise
         raise refused(ErrorCode.TIME_TAKEN, _TAKEN) from None
+    except DataError:
+        # A value the database cannot read: its message quotes it (T352).
+        raise invalid(
+            "appointment", "value", "a value the diary cannot store"
+        ) from None
     return appointment_view(row)
 
 
-async def _audit(
+async def audit_appointment(
     session: AsyncSession,
     business_id: uuid.UUID,
     action: AuditAction,
@@ -326,7 +411,9 @@ async def add_appointment(
     other details is refused: the caller must not take the old booking for the new
     one."""
     rules = await _open_for_writing(session, business_id)
-    before = await _read(session, business_id, "request_key", data.request_key)
+    before = await find_appointment(
+        session, business_id, "request_key", data.request_key
+    )
     if before is not None:
         length = before.ends_at - before.starts_at
         if data.duration_minutes not in (None, length // timedelta(minutes=1)) or (
@@ -363,25 +450,19 @@ async def add_appointment(
         settings=settings,
         outside_rules=data.outside_rules,
     )
-    made = await _write(
+    made = await insert_appointment(
         session,
-        "insert into public.diary_appointments (business_id, staff_id, service_id, "
-        "service_name, starts_at, ends_at, customer_name, phone, request_key) values "
-        "(:b, :staff, :service, :service_name, :start, :end, :name, :phone, :key) "
-        f"returning {APPOINTMENT_COLUMNS}",
-        {
-            "b": business_id,
-            "staff": data.staff_id,
-            "service": data.service_id,
-            "service_name": service.name,
-            "start": data.starts_at,
-            "end": end,
-            "name": data.customer_name,
-            "phone": data.phone,
-            "key": data.request_key,
-        },
+        business_id,
+        staff_id=data.staff_id,
+        service_id=data.service_id,
+        service_name=service.name,
+        starts_at=data.starts_at,
+        ends_at=end,
+        customer_name=data.customer_name,
+        phone=data.phone,
+        request_key=data.request_key,
     )
-    await _audit(
+    await audit_appointment(
         session,
         business_id,
         AuditAction.DIARY_APPOINTMENT_ADDED,
@@ -449,7 +530,7 @@ async def move_appointment(
             "end": end,
         },
     )
-    await _audit(
+    await audit_appointment(
         session,
         business_id,
         AuditAction.DIARY_APPOINTMENT_MOVED,
@@ -481,7 +562,7 @@ async def _set_status(
             "before": appointment.status.value,
         },
     )
-    await _audit(session, business_id, action, changed)
+    await audit_appointment(session, business_id, action, changed)
     return changed
 
 

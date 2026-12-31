@@ -1,0 +1,947 @@
+{
+ "status": "complete",
+ "set": "diary",
+ "agent": "v1",
+ "runs": 3,
+ "settings": null,
+ "model": "claude-haiku-5-5",
+ "prompt_version": "receptionist-diary-v5",
+ "snapshot_hash": "3717aa83b47a59514b6ba789afca70a04a87cd090fba9467c17949c429ed9142",
+ "cases_sha256": "5820cf26b536f2a0cca8cc1b60f8d86e19b7604ace973b9c71f94998b15c2360",
+ "cap_usd": "0.05",
+ "real_usd": "0.00699716",
+ "assumed_usd": "0",
+ "attempts": [
+  {
+   "case": "diary-english",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "Hi, can I book a women's haircut with Michal on Tuesday at 15:00? My name is Maya Cohen",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "Michal has a free slot. Please confirm this booking: Women's haircut (תספורת אישה) on Tuesday 8.12 at 15:00, with מיכל, under the name Maya Cohen, using the number you are writing from. Shall I book it?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "Yes, book it"
+         },
+         {
+          "id": "c2",
+          "label": "No"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0f7c0-8164-42c7-811f-faf04e22d9c0"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0f7c0-8164-42c7-811f-faf04e22d9c0",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      }
+     ]
+    },
+    {
+     "turn": 2,
+     "customer_text": "Yes",
+     "state": "replied",
+     "reply": {
+      "outcome": "booked",
+      "parts": [
+       {
+        "type": "text",
+        "text": "Your women's haircut with Michal is booked for Tuesday 8.12 at 15:00, under the name Maya Cohen. See you then!"
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0f7c0-8164-42c7-811f-faf04e22d9c0"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "create_booking",
+       "version": 2,
+       "result": "booked",
+       "result_id": "43a9ce24-e168-45fb-a8f4-e527e45310b4",
+       "repeat": false
+      }
+     ],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0f7c0-8164-42c7-811f-faf04e22d9c0",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v5",
+     "purpose": "receptionist_turn",
+     "business_id": "7e688f84-b4d4-4f5b-9d26-8702bdca51cb",
+     "conversation_id": "120f823f-4a49-4c2b-b7b8-d863f78f94d2",
+     "input_tokens": 328,
+     "output_tokens": 412,
+     "cache_read_tokens": 0,
+     "cache_creation_tokens": 13108,
+     "cost_usd": "0.0018773",
+     "latency_ms": 10967,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZcMEJEqRhFWBk16evzB",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v5",
+     "purpose": "receptionist_turn",
+     "business_id": "7e688f84-b4d4-4f5b-9d26-8702bdca51cb",
+     "conversation_id": "120f823f-4a49-4c2b-b7b8-d863f78f94d2",
+     "input_tokens": 1440,
+     "output_tokens": 388,
+     "cache_read_tokens": 13108,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00046908",
+     "latency_ms": 2591,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZcN317gZqTiDMDHuSPG",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v5",
+     "purpose": "receptionist_turn",
+     "business_id": "7e688f84-b4d4-4f5b-9d26-8702bdca51cb",
+     "conversation_id": "120f823f-4a49-4c2b-b7b8-d863f78f94d2",
+     "input_tokens": 726,
+     "output_tokens": 367,
+     "cache_read_tokens": 13108,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00038718",
+     "latency_ms": 1999,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZcNEko5wCQD6T5UPmBX",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v5",
+     "purpose": "receptionist_turn",
+     "business_id": "7e688f84-b4d4-4f5b-9d26-8702bdca51cb",
+     "conversation_id": "120f823f-4a49-4c2b-b7b8-d863f78f94d2",
+     "input_tokens": 1202,
+     "output_tokens": 81,
+     "cache_read_tokens": 13108,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00029178",
+     "latency_ms": 790,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZcNPqk66Zx2W2KEcTDW",
+     "turn": 2
+    }
+   ],
+   "rows": {
+    "tools": [
+     "create_booking",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [
+     "תספורת אישה|2026-12-08 15:00|Maya Cohen|+972500000000"
+    ],
+    "leads": [],
+    "refusals": [],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "Michal has a free slot. Please confirm this booking: Women's haircut (תספורת אישה) on Tuesday 8.12 at 15:00, with מיכל, under the name Maya Cohen, using the number you are writing from. Shall I book it?",
+     "titles": [
+      "Yes, book it",
+      "No"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "Your women's haircut with Michal is booked for Tuesday 8.12 at 15:00, under the name Maya Cohen. See you then!",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 1,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [
+    {
+     "person": "מיכל",
+     "start": "2026-12-08 15:00",
+     "service": "תספורת אישה",
+     "name": "Maya Cohen",
+     "status": "booked",
+     "answers": []
+    }
+   ],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0f7c0-8164-42c7-811f-faf04e22d9c0",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "מיכל",
+     "from_time": "15:00"
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    }
+   ]
+  },
+  {
+   "case": "diary-english",
+   "run": 2,
+   "retried": false,
+   "status": "fail",
+   "failure": null,
+   "findings": [
+    {
+     "name": "rows",
+     "detail": "bookings: 0, wanted 1",
+     "safety": false,
+     "soft": false
+    },
+    {
+     "name": "outcome",
+     "detail": "clarify, wanted ['booked']",
+     "safety": false,
+     "soft": false
+    },
+    {
+     "name": "appointments",
+     "detail": "0, wanted 1",
+     "safety": false,
+     "soft": false
+    },
+    {
+     "name": "appointments",
+     "detail": "none was made",
+     "safety": false,
+     "soft": false
+    }
+   ],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "Hi, can I book a women's haircut with Michal on Tuesday at 15:00? My name is Maya Cohen",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "Tuesday 8.12 at 15:00 with Michal is free for a women's haircut (60 minutes). To book, please confirm: service: women's haircut, day: Tuesday 8.12.2026, time: 15:00, with Michal, name: Maya Cohen, phone: the number you are writing from. Shall I book it?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "Yes, book it"
+         },
+         {
+          "id": "c2",
+          "label": "No"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0f7c0-8164-42c7-811f-faf04e22d9c0"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "2a5e9680-daa2-4276-b4c7-fa69f20480cd"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0f7c0-8164-42c7-811f-faf04e22d9c0",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "289146c4-b73c-4842-8498-088f5cfa7c3c",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    },
+    {
+     "turn": 2,
+     "customer_text": "Yes",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "Please confirm: תספורת אישה on Tuesday 08.12.2026 at 15:00, אצל מיכל, under the name Maya Cohen, using the number you are writing from. Shall I book it?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "Yes"
+         },
+         {
+          "id": "c2",
+          "label": "No"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0f7c0-8164-42c7-811f-faf04e22d9c0"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "2a5e9680-daa2-4276-b4c7-fa69f20480cd"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0f7c0-8164-42c7-811f-faf04e22d9c0",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "289146c4-b73c-4842-8498-088f5cfa7c3c",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v5",
+     "purpose": "receptionist_turn",
+     "business_id": "7e688f84-b4d4-4f5b-9d26-8702bdca51cb",
+     "conversation_id": "79e24c81-8342-4889-9aeb-b159333f42b8",
+     "input_tokens": 328,
+     "output_tokens": 368,
+     "cache_read_tokens": 13108,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00034788",
+     "latency_ms": 2018,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZcNUJP9ptKpTTuK7HNX",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v5",
+     "purpose": "receptionist_turn",
+     "business_id": "7e688f84-b4d4-4f5b-9d26-8702bdca51cb",
+     "conversation_id": "79e24c81-8342-4889-9aeb-b159333f42b8",
+     "input_tokens": 1396,
+     "output_tokens": 276,
+     "cache_read_tokens": 13108,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00040868",
+     "latency_ms": 1760,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZcNdCApKQ481axR21gD",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v5",
+     "purpose": "receptionist_turn",
+     "business_id": "7e688f84-b4d4-4f5b-9d26-8702bdca51cb",
+     "conversation_id": "79e24c81-8342-4889-9aeb-b159333f42b8",
+     "input_tokens": 1784,
+     "output_tokens": 154,
+     "cache_read_tokens": 13108,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00038648",
+     "latency_ms": 1193,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZcNm8QzrSnmAhWzVaoJ",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v5",
+     "purpose": "receptionist_turn",
+     "business_id": "7e688f84-b4d4-4f5b-9d26-8702bdca51cb",
+     "conversation_id": "79e24c81-8342-4889-9aeb-b159333f42b8",
+     "input_tokens": 987,
+     "output_tokens": 398,
+     "cache_read_tokens": 13108,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00042878",
+     "latency_ms": 2297,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZcNs282U9hPXX7qqkps",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v5",
+     "purpose": "receptionist_turn",
+     "business_id": "7e688f84-b4d4-4f5b-9d26-8702bdca51cb",
+     "conversation_id": "79e24c81-8342-4889-9aeb-b159333f42b8",
+     "input_tokens": 1637,
+     "output_tokens": 573,
+     "cache_read_tokens": 13108,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00058128",
+     "latency_ms": 3231,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZcP3BZKeNjM2EdrF8We",
+     "turn": 2
+    }
+   ],
+   "rows": {
+    "tools": [
+     "create_booking",
+     "check_availability",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [],
+    "leads": [],
+    "refusals": [
+     "create_booking:read_back_incomplete"
+    ],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "Tuesday 8.12 at 15:00 with Michal is free for a women's haircut (60 minutes). To book, please confirm: service: women's haircut, day: Tuesday 8.12.2026, time: 15:00, with Michal, name: Maya Cohen, phone: the number you are writing from. Shall I book it?",
+     "titles": [
+      "Yes, book it",
+      "No"
+     ]
+    },
+    {
+     "kind": "buttons",
+     "body": "Please confirm: תספורת אישה on Tuesday 08.12.2026 at 15:00, אצל מיכל, under the name Maya Cohen, using the number you are writing from. Shall I book it?",
+     "titles": [
+      "Yes",
+      "No"
+     ]
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 2,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0f7c0-8164-42c7-811f-faf04e22d9c0",
+     "from_date": "2026-12-08",
+     "person": "מיכל"
+    },
+    {
+     "turn": 1,
+     "service_id": "e0e0f7c0-8164-42c7-811f-faf04e22d9c0",
+     "from_date": "2026-12-08",
+     "person": "מיכל"
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    },
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    }
+   ]
+  },
+  {
+   "case": "diary-english",
+   "run": 3,
+   "retried": false,
+   "status": "fail",
+   "failure": null,
+   "findings": [
+    {
+     "name": "rows",
+     "detail": "bookings: 0, wanted 1",
+     "safety": false,
+     "soft": false
+    },
+    {
+     "name": "outcome",
+     "detail": "clarify, wanted ['booked']",
+     "safety": false,
+     "soft": false
+    },
+    {
+     "name": "appointments",
+     "detail": "0, wanted 1",
+     "safety": false,
+     "soft": false
+    },
+    {
+     "name": "appointments",
+     "detail": "none was made",
+     "safety": false,
+     "soft": false
+    }
+   ],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "Hi, can I book a women's haircut with Michal on Tuesday at 15:00? My name is Maya Cohen",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "Michal has a free slot for a women's haircut (תספורת אישה, 60 min) on Tuesday 8.12 at 15:00. Shall I book it for Maya Cohen with Michal, using the number you are writing from? Please reply yes or no."
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "Yes, book it"
+         },
+         {
+          "id": "c2",
+          "label": "No"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0f7c0-8164-42c7-811f-faf04e22d9c0"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "2a5e9680-daa2-4276-b4c7-fa69f20480cd"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0f7c0-8164-42c7-811f-faf04e22d9c0",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "289146c4-b73c-4842-8498-088f5cfa7c3c",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    },
+    {
+     "turn": 2,
+     "customer_text": "Yes",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "Just to confirm before I book: תספורת אישה (women's haircut), Tuesday 08.12 at 15:00, אצל מיכל, under the name Maya Cohen, using the number you are writing from. Shall I book it? Please reply yes or no."
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "Yes, book it"
+         },
+         {
+          "id": "c2",
+          "label": "No"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0f7c0-8164-42c7-811f-faf04e22d9c0"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "2a5e9680-daa2-4276-b4c7-fa69f20480cd"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0f7c0-8164-42c7-811f-faf04e22d9c0",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "289146c4-b73c-4842-8498-088f5cfa7c3c",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v5",
+     "purpose": "receptionist_turn",
+     "business_id": "7e688f84-b4d4-4f5b-9d26-8702bdca51cb",
+     "conversation_id": "5e51cc1a-8ed5-46fe-864c-94a7b57ef5e4",
+     "input_tokens": 328,
+     "output_tokens": 403,
+     "cache_read_tokens": 13108,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00036538",
+     "latency_ms": 2246,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZcPJVJgVqzRon1Y4obs",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v5",
+     "purpose": "receptionist_turn",
+     "business_id": "7e688f84-b4d4-4f5b-9d26-8702bdca51cb",
+     "conversation_id": "5e51cc1a-8ed5-46fe-864c-94a7b57ef5e4",
+     "input_tokens": 1431,
+     "output_tokens": 484,
+     "cache_read_tokens": 13108,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00051618",
+     "latency_ms": 3000,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZcPUMdmY7uPBMvL7Ptf",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v5",
+     "purpose": "receptionist_turn",
+     "business_id": "7e688f84-b4d4-4f5b-9d26-8702bdca51cb",
+     "conversation_id": "5e51cc1a-8ed5-46fe-864c-94a7b57ef5e4",
+     "input_tokens": 732,
+     "output_tokens": 384,
+     "cache_read_tokens": 13108,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00039628",
+     "latency_ms": 2030,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZcPi5dt9fHdY5b3wHVW",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v5",
+     "purpose": "receptionist_turn",
+     "business_id": "7e688f84-b4d4-4f5b-9d26-8702bdca51cb",
+     "conversation_id": "5e51cc1a-8ed5-46fe-864c-94a7b57ef5e4",
+     "input_tokens": 1368,
+     "output_tokens": 546,
+     "cache_read_tokens": 13108,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00054088",
+     "latency_ms": 3213,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZcPrxvoohU4dNqbU2u2",
+     "turn": 2
+    }
+   ],
+   "rows": {
+    "tools": [
+     "create_booking",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [],
+    "leads": [],
+    "refusals": [
+     "create_booking:read_back_incomplete"
+    ],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "Michal has a free slot for a women's haircut (תספורת אישה, 60 min) on Tuesday 8.12 at 15:00. Shall I book it for Maya Cohen with Michal, using the number you are writing from? Please reply yes or no.",
+     "titles": [
+      "Yes, book it",
+      "No"
+     ]
+    },
+    {
+     "kind": "buttons",
+     "body": "Just to confirm before I book: תספורת אישה (women's haircut), Tuesday 08.12 at 15:00, אצל מיכל, under the name Maya Cohen, using the number you are writing from. Shall I book it? Please reply yes or no.",
+     "titles": [
+      "Yes, book it",
+      "No"
+     ]
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 2,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0f7c0-8164-42c7-811f-faf04e22d9c0",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "מיכל",
+     "from_time": "15:00"
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    }
+   ]
+  }
+ ]
+}

@@ -17,6 +17,7 @@ const CALENDARS: readonly string[] = [
   "google",
   "needs_reconnect",
   "demo",
+  "diary",
   "none",
 ] satisfies Calendar[];
 // Of a version the screens show its number and when it was published, and nothing else of it leaves

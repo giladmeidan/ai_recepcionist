@@ -2031,6 +2031,10 @@
           "badge": "Demo calendar",
           "line": "A demo calendar is connected: appointments can be booked in the playground, without touching a real calendar."
         },
+        "diary": {
+          "badge": "Our diary",
+          "line": "The receptionist checks in our diary who on the team is free, and books appointments there."
+        },
         "none": {
           "badge": "No calendar",
           "line": "No calendar is connected, so the receptionist will not book appointments. She takes a message."
@@ -3039,7 +3043,7 @@
       "local": "For this local setup only, to try things out.",
       "google": "Now: Google Calendar.",
       "own": "Now: our diary.",
-      "note": "Switching moves and cancels no appointment. The receptionist does not book in our diary yet.",
+      "note": "Switching moves and cancels no appointment.",
       "toOwn": "Switch to our diary",
       "toGoogle": "Back to Google Calendar",
       "staff": "Set up the team",
@@ -3121,7 +3125,8 @@
       "moveNote": "No message is sent, so tell the customer yourself.",
       "noMove": "This appointment cannot be moved, because the treatment has no length or no longer exists. Cancel it and add a new one.",
       "noPeople": "Nobody on the team does this treatment now.",
-      "notMoved": "The appointment was not moved and stays at its old time."
+      "notMoved": "The appointment was not moved and stays at its old time.",
+      "notAnswered": "Not answered"
     },
     "new": {
       "title": "New appointment",
@@ -3204,7 +3209,7 @@
       "title": "Booking settings",
       "loadError": "We could not load the booking settings.",
       "readOnly": "Only the owner and administrators can change these settings.",
-      "notYet": "The receptionist does not use these settings yet. For now only the gap after an appointment and the start times matter, in your own diary.",
+      "notYet": "Not possible yet: customers moving or cancelling an appointment through the receptionist, and you approving an appointment before it is booked. Both come later.",
       "templates": {
         "hair_salon": {
           "name": "Hair salon",

@@ -231,7 +231,9 @@ class StoredReply(_Frozen):
     # Fact keys the model wrote that the pinned version does not have: dropped, counted.
     dropped_facts: int = 0
     # How many times this turn's reply claimed an action no tool had confirmed and was
-    # asked again (0 or 1). A harness reads it: a corrected claim is not a clean pass.
+    # asked again (0 or 1), plus one for each reply put right on our diary
+    # (T352).
+    # A harness reads it: a corrected claim is not a clean pass.
     held_back: int = 0
     # T344 (v2 only): the `seq` of the proposal whose booking card this reply carries;
     # `confirm_booking` books only the one the last reply names. Absent where there is
@@ -252,6 +254,14 @@ class ActionRecord(_Frozen):
     repeat: bool = False
 
 
+class ReadPerson(_Frozen):
+    """Who a free start was offered with, on our own diary (T352). The id is for code
+    (`tools.looked_times`); only the name is ever shown to the model."""
+
+    id: uuid.UUID
+    name: str
+
+
 class AvailabilityRead(_Frozen):
     """What one successful `check_availability` found, as kept in the chat's events (an
     `action` event whose payload is `{"read": ...}`): the service and the days asked
@@ -267,6 +277,10 @@ class AvailabilityRead(_Frozen):
     last_day: date
     slots: list[str]
     more: bool = False
+    # One for each slot, in order, where the calendar knows people; else none.
+    people: list[ReadPerson] | None = None
+    # There too: the days of which only some of the free starts are in `slots`.
+    partial_days: list[date] | None = None
 
 
 class FailedBooking(_Frozen):

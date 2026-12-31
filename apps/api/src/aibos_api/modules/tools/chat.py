@@ -14,7 +14,7 @@ what the configuration does not allow.
 
 from collections.abc import Mapping
 
-from aibos_api.modules.integrations.calendar_port import CalendarPort
+from aibos_api.modules.integrations.calendar_port import CalendarPort, knows_people
 from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.tools.booking import CALENDAR_TOOLS, describe_booking_tools
 from aibos_api.modules.tools.booking_proposal import (
@@ -26,6 +26,7 @@ from aibos_api.modules.tools.contracts import (
     PERMISSION_TAKE_MESSAGE,
     ToolDescription,
 )
+from aibos_api.modules.tools.diary_booking import describe_diary_booking_tools
 from aibos_api.modules.tools.leads import CAPTURE_LEAD
 from aibos_api.modules.tools.pinned import booking_permissions
 from aibos_api.modules.tools.service import REGISTRY, describe_tools
@@ -39,6 +40,9 @@ _PERMISSION_OF: Mapping[str, str] = {
     **{name: tool.permission for name, tool in CALENDAR_TOOLS.items()},
     **{name: tool.permission for name, tool in SIMPLE_CALENDAR_TOOLS.items()},
 }
+
+
+_BOOKING_NAMES = frozenset({*CALENDAR_TOOLS, *SIMPLE_CALENDAR_TOOLS})
 
 
 def chat_permissions(
@@ -59,17 +63,25 @@ def chat_tools(
     document: SnapshotDocument, calendar: CalendarPort | None
 ) -> tuple[ToolDescription, ...]:
     """The tools the model is shown, by name (a fixed order: it is part of the cached
-    prefix): the ones this chat's permissions allow."""
-    everything = [*describe_tools(), *describe_booking_tools()]
-    return _allowed(everything, document, calendar)
+    prefix): the ones this chat's permissions allow. On a calendar that knows people the
+    two booking tools have the diary's shapes (T352)."""
+    booking = (
+        describe_diary_booking_tools()
+        if knows_people(calendar)
+        else describe_booking_tools()
+    )
+    return _allowed([*describe_tools(), *booking], document, calendar)
 
 
 def simple_chat_tools(
     document: SnapshotDocument, calendar: CalendarPort | None
 ) -> tuple[ToolDescription, ...]:
     """`chat_tools` for the second receptionist (T344): `propose_booking` and
-    `confirm_booking` in place of `create_booking`, under the same permissions."""
+    `confirm_booking` in place of `create_booking`, under the same permissions. It does
+    not know people: on such a calendar it is shown no booking tool (T352 point 14)."""
     everything = [*describe_tools(), *describe_simple_booking_tools()]
+    if knows_people(calendar):
+        everything = [t for t in everything if t.name not in _BOOKING_NAMES]
     return _allowed(everything, document, calendar)
 
 

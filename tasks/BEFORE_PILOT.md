@@ -13,6 +13,16 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
+- **T352** `ai` `privacy` · *T353 (a customer moves or cancels), T354 (switching the diary on and off), or the first salon that uses our diary*
+
+  (1) T353: the desk cancels an appointment and the same chat asks about it without booking again: the old time is still said. A time the desk cancelled
+  or moved cannot be booked again in that chat. `approvalHint` on "הגדרת התורים" promises a held time that does not exist yet. (2) T354: in mode `own`
+  an expired Google connection still blocks "פרסום", and a Google event left without a booking before the switch is not removed. (3) First salon:
+  "סימולציה" plays the salon-wide calendar, so it does not test choosing a person or the salon's questions. (4) Before real customers: an answer to a
+  salon's question may hold a health remark, every member of the business can read it, and nobody can erase it, also after a cancellation; it belongs
+  in retention and deletion. (5) With `RECEPTIONIST_V2=1` (local trial) the settings line says she books in our diary, while she takes a message. (6) From
+  the paid tests, on Google salons: she once saved a customer's details on a "yes" that was to the hour, and once asked again before a returning
+  customer's second appointment; the 25-question WhatsApp chat had one full run of three; three findings read as the checker's false alarms.
 - **T351** `ui` · *the first salon that uses our diary*
 
   From the review of the setup's diary draft. (C4) "Confirm" does not say which version of the draft the owner saw, so with two tabs it can write answers
@@ -25,7 +35,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 - **T344** `ai` · *T352 (she books in the diary), or before v2 (`RECEPTIONIST_V2`) is turned on for anybody*
 
-  From the comparison in T344. (1) Who does what on which day is checked by code against the diary, for v1 and v2: v2 booked 8 appointments the salon
+  From the comparison in T344. (1) Done in T352 for a salon on our diary; still open on Google. Who does what on which day is checked by code against the diary, for v1 and v2: v2 booked 8 appointments the salon
   cannot keep, v1 none in these chats. (2) v2: a handoff becomes a field code acts on, like `summary`; "אעביר אותך לדנה" was written with no handoff in 5 of 6. (3) v2: the
   sentence "What the notes do not say ... is no reason to refuse" is wrong for a team member whose notes name other treatments. (4) v2: she assumes
   the customer's gender in 100 of 387 chats (v1: 19), takes a customer called like a stylist for a request for that stylist, and gives up after code's

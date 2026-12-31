@@ -147,6 +147,24 @@ JOB_HOLDS: dict[str, set[str]] = {
     # T321 (ADR-043): the webhook and the worker read whether a contact is blocked; a
     # block is the owner's act, so the job role writes none.
     "public.contact_blocks": {"SELECT"},
+    # T352 (the owner's "yes" of 2026-12-30; ADR-046): the worker reads the diary and
+    # adds appointments (named columns); it changes and removes none.
+    "public.diary_settings": {"SELECT"},
+    "public.diary_staff": {"SELECT"},
+    "public.diary_staff_services": {"SELECT"},
+    "public.diary_staff_hours": {"SELECT"},
+    "public.diary_time_off": {"SELECT"},
+    "public.diary_appointments": {"SELECT", "INSERT"},
+}
+# What T352's migration added, by table: a database without it holds JOB_HOLDS minus
+# these.
+T352_ADDS: dict[str, set[str]] = {
+    "public.diary_settings": {"SELECT"},
+    "public.diary_staff": {"SELECT"},
+    "public.diary_staff_services": {"SELECT"},
+    "public.diary_staff_hours": {"SELECT"},
+    "public.diary_time_off": {"SELECT"},
+    "public.diary_appointments": {"SELECT", "INSERT"},
 }
 # What T331's migration added, by table: a database without it holds JOB_HOLDS minus
 # this.
@@ -220,6 +238,8 @@ GRANTED_CASES: dict[str, set[str]] = {
     # T457: `test_the_job_roles_payment_writes_stay_inside_its_business`.
     "public.billing_payment_methods": {"INSERT", "UPDATE"},
     "public.billing_charges": {"INSERT", "UPDATE"},
+    # T352: `test_the_job_roles_diary_writes_stay_inside_its_business`.
+    "public.diary_appointments": {"INSERT"},
 }
 # What T306's migration added: a database without it (`real`, until the merge window)
 # holds JOB_HOLDS minus these.
@@ -532,6 +552,15 @@ def claims_sweep_applied(target: Target) -> bool:
     ) == ["t"]
 
 
+def diary_job_applied(target: Target) -> bool:
+    """T352's column, policies and grants are on this database (not yet on `real` before
+    the merge window)."""
+    return target.sql(
+        "select count(*) from pg_attribute where attrelid = "
+        "to_regclass('public.diary_appointments') and attname = 'answers'"
+    ) == ["1"]
+
+
 def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
     target: Target, entry: Entry, job_principal: JobPrincipal
 ) -> None:
@@ -551,6 +580,8 @@ def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
         expected = expected - T457_ADDS.get(entry.table, set())
     if not claims_sweep_applied(target):
         expected = expected - T331_ADDS.get(entry.table, set())
+    if not diary_job_applied(target):
+        expected = expected - T352_ADDS.get(entry.table, set())
     if not sources_applied(target):
         expected = expected if entry.table == "public.businesses" else set()
     elif entry.table == "public.documents" and not t207_applied(target.database):
@@ -2373,3 +2404,123 @@ def test_the_job_roles_payment_writes_stay_inside_its_business(
         )
         for table in PAYMENT_TABLES
     ] == before
+
+
+# --- T352: the job role and our diary (the owner's "yes" of 2026-12-30) -------------
+
+DIARY_TABLES = (
+    "public.diary_settings",
+    "public.diary_staff",
+    "public.diary_staff_services",
+    "public.diary_staff_hours",
+    "public.diary_time_off",
+    "public.diary_appointments",
+)
+# A person whose id is the business's own, with one row in every table around her.
+SEED_DIARY = (
+    "insert into public.diary_settings (business_id, mode) values ('{b}', 'own'); "
+    "insert into public.diary_staff (id, business_id, name) "
+    "values ('{b}', '{b}', 'Noa'); "
+    "insert into public.diary_staff_services (business_id, staff_id, service_id) "
+    "values ('{b}', '{b}', '{b}'); "
+    "insert into public.diary_staff_hours (business_id, staff_id, weekday, starts_at, "
+    "ends_at) values ('{b}', '{b}', 1, '09:00', '17:00'); "
+    "insert into public.diary_time_off (business_id, starts_at, ends_at) values "
+    "('{b}', '2027-01-20 08:00+00', '2027-01-20 09:00+00'); "
+    "insert into public.diary_appointments (business_id, staff_id, service_id, "
+    "service_name, starts_at, ends_at, customer_name, phone, request_key) values "
+    "('{b}', '{b}', '{b}', 'S', '2027-01-12 08:00+00', '2027-01-12 09:00+00', 'N', "
+    "'+972509999999', gen_random_uuid())"
+)
+JOB_APPOINTMENT_COLUMNS = (
+    "business_id, staff_id, service_id, service_name, starts_at, ends_at, "
+    "customer_name, phone, request_key, answers"
+)
+JOB_APPOINTMENT_VALUES = (
+    "%(business)s, %(business)s, %(business)s, 'S', '2027-01-13 08:00+00', "
+    "'2027-01-13 09:00+00', 'N', '+972509999999', gen_random_uuid(), "
+    """'[{{"question": "q", "answer": null}}]'"""
+)
+
+
+DIARY_SETTINGS_ROW = (
+    "insert into public.diary_settings (business_id) values (%(business)s)"
+)
+DIARY_STAFF_ROW = (
+    "insert into public.diary_staff (business_id, name) values (%(business)s, 'x')"
+)
+DIARY_TIME_OFF_ROW = (
+    "insert into public.diary_time_off (business_id, starts_at, ends_at) "
+    "values (%(business)s, '2027-02-01 08:00+00', '2027-02-01 09:00+00')"
+)
+
+
+def job_appointment(column: str = "", value: str = "") -> str:
+    """The job's insert, naming one more column when given."""
+    columns = (
+        f"{JOB_APPOINTMENT_COLUMNS}, {column}" if column else (JOB_APPOINTMENT_COLUMNS)
+    )
+    values = JOB_APPOINTMENT_VALUES.format()
+    return (
+        f"insert into public.diary_appointments ({columns}) values "
+        f"({values}{', ' + value if column else ''})"
+    )
+
+
+def test_the_job_roles_diary_writes_stay_inside_its_business(
+    target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
+) -> None:
+    """The job for A reads A's diary and nothing of B's, adds A's appointments through
+    named columns, and changes and removes nothing."""
+    if not diary_job_applied(target):
+        pytest.skip(f"T352's grants are not on the {target.name} ({DECLARED_ABSENT})")
+    user_a, user_b = auth_users
+    a, b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
+    for business in (a, b):
+        target.sql(SEED_DIARY.format(b=business))
+
+    def stored() -> list[list[str]]:
+        return [
+            target.sql(f"select md5(t::text) from {table} t order by 1")
+            for table in DIARY_TABLES
+        ]
+
+    before = stored()
+
+    def job(sql: str, **params: Any) -> tuple[list[tuple[Any, ...]], str | None]:
+        return run_as_job(connection, job_principal, a, sql, params)
+
+    with login_connection(target.database, job_principal) as connection:
+        for table in DIARY_TABLES:
+            assert job(f"select distinct business_id from {table}") == (
+                [(a,)],
+                None,
+            ), table
+            assert job(f"delete from {table}") == ([], "42501"), table
+            assert job(f"update {table} set business_id = business_id") == (
+                [],
+                "42501",
+            ), table
+        # The read-back of the insert, its own row only.
+        assert job(job_appointment() + " returning business_id", business=a) == (
+            [(a,)],
+            None,
+        )
+        assert job(job_appointment(), business=b) == ([], "42501")
+        for column, value in (
+            ("status", "'booked'"),
+            ("id", "gen_random_uuid()"),
+            ("created_at", "now()"),
+            ("updated_at", "now()"),
+        ):
+            assert job(job_appointment(column, value), business=a) == ([], "42501"), (
+                column
+            )
+        for sql in (
+            DIARY_SETTINGS_ROW,
+            DIARY_STAFF_ROW,
+            DIARY_TIME_OFF_ROW,
+        ):
+            assert job(sql, business=a) == ([], "42501"), sql
+    # Every probe was rolled back: nothing of A's or B's changed.
+    assert stored() == before

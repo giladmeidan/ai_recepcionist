@@ -51,6 +51,8 @@ describe("calendarState: the Brain's word for what is behind booking (review C1)
   it.each([
     ["own", "none", "own"],
     ["own", null, "own"],
+    ["own", "diary", "own"],
+    ["google", "diary", "own"],
     ["google", "google", "google"],
     ["google", "needs_reconnect", "google_reconnect"],
     ["google", "demo", "demo"],

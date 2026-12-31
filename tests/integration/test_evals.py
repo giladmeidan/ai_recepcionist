@@ -93,6 +93,7 @@ whatsapp_evals: Any = load_script("whatsapp_evals")  # and this one (T315)
 conversation_evals: Any = load_script("conversation_evals")  # and this one (T229)
 keepable_evals: Any = load_script("keepable_evals")  # and this one (T344)
 compare_agents: Any = load_script("compare_agents")  # and this one
+diary_evals: Any = load_script("diary_evals")  # and this one (T352)
 RE: Any = load_script("run_evals")
 
 ENV = {"EVAL_BUDGET_USD": "0.50", "EVAL_MODEL": "claude-haiku-5-5"}
@@ -893,8 +894,8 @@ def test_a_case_with_an_unknown_expectation_or_group_is_refused(
         ("booking", "{}", "`employees:` and/or `faqs:`"),
         ("booking", "{employees: דנה}", "`employees:` and/or `faqs:`"),
         ("booking", "{employees: [{nickname: דנה}]}", "the Brain would refuse"),
-        ("known", "{faqs: []}", "only a booking case has a salon override"),
-        ("whatsapp", "{faqs: []}", "only a booking case has a salon override"),
+        ("known", "{faqs: []}", "only a booking or diary case has a salon override"),
+        ("whatsapp", "{faqs: []}", "only a booking or diary case has a salon override"),
     ],
 )
 def test_a_salon_override_that_is_not_two_lists_of_a_booking_case_is_refused(

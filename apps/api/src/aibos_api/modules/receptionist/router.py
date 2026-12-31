@@ -358,14 +358,17 @@ async def _run(
 # 11): an operator or a viewer chatting there gets no calendar and she takes a message.
 # The demo calendar keeps T301's rule (any member).
 PLAYGROUND_WRITERS = frozenset({Role.OWNER, Role.ADMINISTRATOR})
+# Our own diary is the desk's: an operator books there too, a viewer does not (T352).
+PLAYGROUND_DIARY_WRITERS = PLAYGROUND_WRITERS | {Role.OPERATOR}
 
 
 async def _calendar_of(
     scope: Any, calendars: CalendarDirectory, business_id: uuid.UUID
 ) -> CalendarPort | None:
-    """This business's calendar for this turn: its Google connection when it is
-    connected (only for an owner or an administrator), else the demo calendar seeded
-    from its booking rows (review R3), else none. A database that cannot be read, or a
+    """This business's calendar for this turn: our own diary when it books in it (for
+    the desk's roles, T352); else its Google connection when it is connected (only for
+    an owner or an administrator), else the demo calendar seeded from its booking rows
+    (review R3), else none. A database that cannot be read, or a
     lookup that fails, leaves no calendar for this turn: booking is off and she takes a
     message, rather than offering a time that may already be booked."""
 
@@ -381,6 +384,7 @@ async def _calendar_of(
             load,
             scope=scope,
             writer=member.role in PLAYGROUND_WRITERS,
+            diary_writer=member.role in PLAYGROUND_DIARY_WRITERS,
         )
     except Exception as error:  # noqa: BLE001 - a turn goes on without a calendar
         _log.warning(

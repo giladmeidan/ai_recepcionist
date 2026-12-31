@@ -12,8 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
 from aibos_api.modules.brain.models import STORED, EntryKind, ServiceEntry
 from aibos_api.modules.brain.service import read_entries
-from aibos_api.modules.diary.models import AppointmentView, DiarySettings
+from aibos_api.modules.diary.models import AppointmentView, DiarySettings, Mode
 from aibos_api.modules.identity.businesses import Role
+from aibos_api.modules.integrations.availability import Interval
 
 MEMBERS = frozenset(Role)
 DESK = frozenset({Role.OWNER, Role.ADMINISTRATOR, Role.OPERATOR})
@@ -24,9 +25,14 @@ _RULES = (
     "mode, template, min_notice_minutes, horizon_days, gap_minutes, step_minutes, "
     "cancel_until_minutes, customer_picks_staff, approval, questions"
 )
+_BOOKED_BETWEEN = (
+    "business_id = :b and status = 'booked' "
+    "and starts_at < :end and ends_at > :start "
+    "and (cast(:staff as uuid) is null or staff_id = :staff)"
+)
 APPOINTMENT_COLUMNS = (
     "id, staff_id, service_id, service_name, starts_at, ends_at, customer_name, "
-    "phone, status"
+    "phone, status, answers"
 )
 
 
@@ -38,6 +44,17 @@ async def take_write_lock(session: AsyncSession, business_id: uuid.UUID) -> None
         text("select pg_advisory_xact_lock(hashtext('diary.write'), hashtext(:b))"),
         {"b": str(business_id)},
     )
+
+
+async def read_mode(session: AsyncSession, business_id: uuid.UUID) -> Mode:
+    """Which calendar the business books in: what every chat asks before anything."""
+    row = (
+        await session.execute(
+            text("select mode from public.diary_settings where business_id = :b"),
+            {"b": business_id},
+        )
+    ).one_or_none()
+    return Mode.GOOGLE if row is None else Mode(row.mode)
 
 
 async def read_settings(session: AsyncSession, business_id: uuid.UUID) -> DiarySettings:
@@ -69,7 +86,10 @@ async def read_services(
 
 
 def appointment_view(row: Any) -> AppointmentView:
-    return AppointmentView.model_validate(dict(row))
+    # Stored text was cleaned when it was written: read as it is.
+    return AppointmentView.model_validate(
+        {**row, "answers": row["answers"] or []}, context=STORED
+    )
 
 
 async def booked_between(
@@ -79,15 +99,39 @@ async def booked_between(
     end: datetime,
     *,
     staff_id: uuid.UUID | None = None,
-    without: uuid.UUID | None = None,
 ) -> list[AppointmentView]:
-    """The booked appointments that overlap `[start, end)`, earliest first."""
+    """The booked appointments that overlap `[start, end)`, earliest first, whole: for
+    the desk. A caller that only needs who is busy when takes `busy_between`."""
     result = await session.execute(
         text(
             f"select {APPOINTMENT_COLUMNS} from public.diary_appointments "
-            "where business_id = :b and status = 'booked' "
-            "and starts_at < :end and ends_at > :start "
-            "and (cast(:staff as uuid) is null or staff_id = :staff) "
+            f"where {_BOOKED_BETWEEN} order by starts_at, id"
+        ),
+        {
+            "b": business_id,
+            "start": start,
+            "end": end,
+            "staff": staff_id,
+        },
+    )
+    return [appointment_view(row) for row in result.mappings().all()]
+
+
+async def busy_between(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    start: datetime,
+    end: datetime,
+    *,
+    staff_id: uuid.UUID | None = None,
+    without: uuid.UUID | None = None,
+) -> list[tuple[uuid.UUID, Interval]]:
+    """Who is booked when in `[start, end)`, earliest first. No customer's name, phone
+    or answers are read (T352)."""
+    result = await session.execute(
+        text(
+            "select staff_id, starts_at, ends_at from public.diary_appointments "
+            f"where {_BOOKED_BETWEEN} "
             "and (cast(:without as uuid) is null or id <> :without) "
             "order by starts_at, id"
         ),
@@ -99,7 +143,7 @@ async def booked_between(
             "without": without,
         },
     )
-    return [appointment_view(row) for row in result.mappings().all()]
+    return [(row.staff_id, Interval(row.starts_at, row.ends_at)) for row in result]
 
 
 def is_overlap(error: IntegrityError) -> bool:

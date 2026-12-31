@@ -26,6 +26,14 @@ mean nothing was written. The error carries the code only: no title, no name, no
 CAPABILITIES (IN-2). Connecting a provider never implies every operation works the same
 way; `capabilities` says what this adapter does, and callers ask it instead of assuming.
 
+A CALENDAR THAT KNOWS PEOPLE (T352, ADR-046). `PeopleCalendarPort` is a `CalendarPort`
+whose free times are per person and whose create also takes the person, the treatment,
+the customer and their answers: our own diary. `capabilities.people` says which kind a
+calendar is (`knows_people`); a caller asks, it does not look at classes. Its reads are
+the port's own two plus `read_booking`; a taken or no longer allowed time is
+`SLOT_TAKEN` (nothing written), and a refusal of the business's own rules is
+`PeopleRefused`, a code.
+
 NO TRANSACTION IS OPEN DURING A CALL. The caller holds no database transaction and no
 conversation lock while it awaits a port (ADR-030, T301): a port call can take seconds
 and the real one is a network call.
@@ -34,10 +42,12 @@ and the real one is a network call.
 import base64
 import hashlib
 import re
+import uuid
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
-from typing import Protocol
+from typing import Protocol, TypeGuard
 
 __all__ = [
     "MAX_DESCRIPTION_CHARS",
@@ -49,7 +59,18 @@ __all__ = [
     "CalendarEvent",
     "CalendarPort",
     "EventState",
+    "PeopleCalendarPort",
+    "PeopleCode",
+    "PeopleLook",
+    "PeopleRefused",
+    "PeopleRules",
+    "PersonAnswer",
+    "PersonBooking",
+    "PersonTimes",
+    "TeamMember",
+    "TreatmentAsk",
     "event_id_from_key",
+    "knows_people",
     "valid_event_id",
 ]
 
@@ -140,6 +161,96 @@ class CalendarCapabilities:
     # True only for the calendar a simulation makes for itself (T306 D8): a `simulation`
     # chat may write to no other. Real adapters and the demo calendar leave it False.
     simulated: bool = False
+    # Free times are per person: the calendar is a `PeopleCalendarPort` (T352).
+    people: bool = False
+
+
+class PeopleCode(StrEnum):
+    """Why the business's own rules refuse a look or a booking. Nothing was written."""
+
+    DIARY_OFF = "diary_off"  # the business does not book in this calendar now
+    APPROVAL_NEEDED = "approval_needed"  # the business approves this booking itself
+    NOT_BOOKABLE = "not_bookable"  # no length, deleted, or nobody active does it
+    TIME_ZONE = "time_zone_differs"  # the published and the live zone differ
+
+
+class PeopleRefused(Exception):
+    """The message is the code."""
+
+    def __init__(self, code: PeopleCode) -> None:
+        super().__init__(code.value)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class TreatmentAsk:
+    """The treatment as the chat's published version has it: an unpublished edit never
+    reaches a customer."""
+
+    service_id: uuid.UUID
+    name: str
+    duration_minutes: int
+    time_zone: str
+
+
+@dataclass(frozen=True)
+class TeamMember:
+    """One active person of the salon and the treatments they do. For code only: the
+    id never reaches the model."""
+
+    person_id: uuid.UUID
+    name: str
+    service_ids: frozenset[uuid.UUID]
+
+
+@dataclass(frozen=True)
+class PeopleRules:
+    """What a chat needs of the business's booking rules, as they are now."""
+
+    customer_picks: bool
+    questions: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class PersonTimes:
+    """One active person who does the treatment. `starts` are in the business's zone,
+    earliest first. `booked` counts their booked appointments per local day looked
+    at."""
+
+    person_id: uuid.UUID
+    name: str
+    starts: Sequence[datetime]
+    booked: Mapping[date, int]
+
+
+@dataclass(frozen=True)
+class PeopleLook:
+    """`people` in the calendar's own order; `last_day` is the last day a customer may
+    book now."""
+
+    customer_picks: bool
+    last_day: date
+    people: tuple[PersonTimes, ...]
+
+
+@dataclass(frozen=True)
+class PersonAnswer:
+    """One of the business's questions with the customer's words to it, or None."""
+
+    question: str
+    answer: str | None
+
+
+@dataclass(frozen=True)
+class PersonBooking:
+    """An appointment as the calendar has it NOW. `booked` is False when it was
+    cancelled (or marked as not come)."""
+
+    event_id: str
+    start: datetime
+    end: datetime
+    person_id: uuid.UUID
+    booked: bool
 
 
 class CalendarPort(Protocol):
@@ -186,6 +297,65 @@ class CalendarPort(Protocol):
         `BAD_REQUEST` for an id or a version the port refuses (no call is made),
         `TIMEOUT` or `UNAVAILABLE` (the event may or may not be gone: read it back)."""
         ...
+
+
+class PeopleCalendarPort(CalendarPort, Protocol):
+    """A calendar that knows people. `now` is the caller's clock; `verified_phone` is
+    the channel's own number for the chat, or None."""
+
+    async def rules(self) -> PeopleRules:
+        """Raises `CalendarError`."""
+        ...
+
+    async def team(self, now: datetime) -> tuple[TeamMember, ...]:
+        """Every active person, as the diary names them now. Raises
+        `CalendarError`."""
+        ...
+
+    async def look(
+        self,
+        ask: TreatmentAsk,
+        first_day: date,
+        last_day: date,
+        *,
+        now: datetime,
+        verified_phone: str | None,
+    ) -> PeopleLook:
+        """Each person's free starts from `first_day` to `last_day`, by every rule of a
+        customer's booking. Raises `PeopleRefused` or `CalendarError`."""
+        ...
+
+    async def book(
+        self,
+        ask: TreatmentAsk,
+        *,
+        event_id: str,
+        person_id: uuid.UUID,
+        start: datetime,
+        customer_name: str,
+        phone: str,
+        answers: Sequence[PersonAnswer],
+        now: datetime,
+        verified_phone: str | None,
+    ) -> PersonBooking:
+        """Book one person, every rule checked again, and return only once it is
+        stored. An `event_id` used already gives its appointment as it is now and
+        writes nothing: the caller compares. Raises `PeopleRefused`, or `CalendarError`:
+        `SLOT_TAKEN` (the time is not free for this person, nothing written),
+        `BAD_REQUEST` (nothing written), `TIMEOUT` or `UNAVAILABLE` (unknown: read it
+        back, never write again)."""
+        ...
+
+    async def read_booking(self, event_id: str) -> PersonBooking | None:
+        """The appointment this event id made, whatever its status, or None. Raises
+        `CalendarError`."""
+        ...
+
+
+def knows_people(calendar: CalendarPort | None) -> TypeGuard[PeopleCalendarPort]:
+    """Is this a calendar that knows people? By its capability, so a wrapper around one
+    answers as the one inside."""
+    return calendar is not None and calendar.capabilities.people
 
 
 def valid_event_id(event_id: str) -> bool:

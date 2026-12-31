@@ -18,7 +18,13 @@ from pydantic import (
     model_validator,
 )
 
-from aibos_api.modules.brain.models import FIRST_DATE, LAST_DATE, Clock, line
+from aibos_api.modules.brain.models import (
+    FIRST_DATE,
+    LAST_DATE,
+    Clock,
+    block,
+    line,
+)
 from aibos_api.modules.diary.phones import normalize_phone
 
 SHIFTS_A_DAY = 2  # one break
@@ -199,6 +205,15 @@ class TimeOffList(_Model):
     time_off: list[TimeOffView]
 
 
+class AppointmentAnswer(_Model):
+    """One of the salon's own questions (`Rules.questions`) with the customer's words
+    to it, or null: not answered. Stored together on the appointment (T352). The sizes
+    fit the column's check."""
+
+    question: Annotated[StrictStr, line(200)]
+    answer: Annotated[StrictStr, block(300)] | None
+
+
 class AppointmentView(_Model):
     id: uuid.UUID
     staff_id: uuid.UUID
@@ -209,6 +224,8 @@ class AppointmentView(_Model):
     customer_name: str
     phone: str
     status: AppointmentStatus
+    # Empty for one that was made by hand, or where the salon asks nothing.
+    answers: list[AppointmentAnswer]
 
 
 class AppointmentList(_Model):
@@ -245,6 +262,20 @@ class MoveRequest(_Model):
     starts_at: Instant
     staff_id: uuid.UUID | None = None
     outside_rules: StrictBool = False
+
+
+class CustomerBooking(_Model):
+    """What a customer's yes books (T352). Never a request body: code builds it.
+    `request_key` is made by code from the booking, so the same yes again is the same
+    appointment. The treatment's length and name are not here: they are the published
+    version's (`customer.Treatment`)."""
+
+    request_key: uuid.UUID
+    staff_id: uuid.UUID
+    starts_at: Instant
+    customer_name: Annotated[StrictStr, line(100)]
+    phone: Phone
+    answers: Annotated[list[AppointmentAnswer], Field(max_length=3)] = []
 
 
 class NoShowRequest(_Model):
