@@ -6,11 +6,11 @@ track: fast
 tags: ui
 depends: T360
 touches: `apps/web`, `tests/e2e`, `docs/design`
-status: building
+status: done
 lane: project thread
 branch: task/T362-phone-inbox
-pr:
-done:
+pr: 218
+done: 2026-12-31
 waits:
 spend:
 ---
@@ -112,3 +112,8 @@ Verdict: changes needed (0 blockers, 1 major, 1 minor).
 ---
 
 ## Outcome — written by the orchestrator
+
+- Pull request: #218. Web only: no migration, no API change, no model calls. The one major and the one minor are fixed.
+- Added to `BEFORE_PILOT.md`: nothing.
+- Hebrew for the owner to read: `tasks/inbox/T362-1`.
+- Not verified: a real phone (the on-screen keyboard, iOS Safari's moving toolbars).
