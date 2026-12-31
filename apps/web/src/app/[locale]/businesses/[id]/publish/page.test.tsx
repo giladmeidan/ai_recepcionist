@@ -703,7 +703,10 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     "after the publish answers %j the %s region says so, and the other is empty",
     async (state, role, text) => {
       actions.publish = state;
-      shows(liveIs(3));
+      // A refusal for the conditions comes with one that did not pass.
+      const refused = "refusal" in state && state.refusal?.reason === "gates";
+      const gates = [gate("handoff", { passed: false, items: ["handoff_off"] })];
+      shows({ ...liveIs(3), ...(refused ? { gates } : {}) });
       const out = await draw(locale);
       const regions = [
         ...out.matchAll(

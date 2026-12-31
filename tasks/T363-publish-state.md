@@ -125,7 +125,7 @@ the watch stops at the end, at a stall and on unmount, and a new run id clears t
 
 - Pull request: #219. Works now: "מוח עסקי" warns only when something is really unpublished, "פרסום" says in one line that nothing waits, and an
   open "פרסום" shows by itself that a simulation ended. What blocks a publish is unchanged.
-- The orchestrator fixed findings 1 to 3 itself and looked at the pictures (Hebrew, 1280 and 390 px). Finding 4 is dropped: the suggestions beside it
+- The orchestrator fixed findings 1 to 3 itself (with tests for 1 and 3; the test of a refusal now shows the condition that failed) and looked at the pictures (Hebrew, 1280 and 390 px). Finding 4 is dropped: the suggestions beside it
   are read with the same time limit, and a shorter one would turn a slow answer into the vaguer banner.
 - Model spend: none. No database or API change.
 - Waiting for the owner, stops nothing: the Hebrew (inbox `T363-1`).
