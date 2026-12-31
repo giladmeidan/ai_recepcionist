@@ -5,8 +5,8 @@ import { LocaleSwitch } from "./locale-switch";
 // The frame of the signed-out pages (sign-in, sign-up, forgot and reset password, home), after the
 // owner's sign-in mockup (tasks/evidence/T216/reference-sign-in.webp). Self-contained like
 // `HeaderFrame`: it reads the product name (`Header`) and the editorial words (`AuthEditorial`) and puts
-// the language switch at the header's end. `useTranslations`, no cookie and no header read, so the home
-// page stays static.
+// the language switch at the header's end. `useTranslations`, no cookie and no header read: who the person
+// is is the page's or its layout's question.
 //
 // The logo is at the top start, the switch at the end. Then the panel (the kit's raised
 // `Card variant="panel"`, at most 480 px) holding the page, which brings its own `<main>` and the page's

@@ -1,9 +1,10 @@
+import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type PlaywrightWorkerArgs } from "@playwright/test";
 import { businessCountOf, emailOf, runTag } from "./support/admin-sql";
 import { chooseCategory, signUp } from "./support/auth";
 import { postFromForeignOrigin } from "./support/foreign-origin";
-import { he } from "./support/messages";
+import { en, he } from "./support/messages";
 import { webUrl } from "./support/ports";
 
 // T093 (in T102). The HTTP statuses and redirects the unit tests can only imitate: a layout that calls
@@ -40,6 +41,122 @@ test("statuses: a business page signed out is a 307 to sign-in, and a malformed 
   }
   const malformed = await request.get(`${webUrl}/businesses/not-a-uuid`, { maxRedirects: 0 });
   expect(malformed.status()).toBe(404);
+});
+
+// T228. The home page reads the session: a signed-in owner is sent to their businesses, and a person the
+// web cannot verify gets the welcome page.
+const HOMES = [
+  ["/", "/businesses", "/sign-up", he],
+  ["/en", "/en/businesses", "/en/sign-up", en],
+] as const;
+
+type Cookie = { name: string; value: string };
+
+// One GET with exactly these cookies, from a context with none of its own.
+async function getWith(
+  playwright: PlaywrightWorkerArgs["playwright"],
+  path: string,
+  sent: Cookie[],
+) {
+  const context = await playwright.request.newContext();
+  try {
+    const response = await context.get(`${webUrl}${path}`, {
+      maxRedirects: 0,
+      headers: { cookie: sent.map(({ name, value }) => `${name}=${value}`).join("; ") },
+    });
+    return {
+      status: response.status(),
+      location: response.headers()["location"],
+      cookiesSet: response
+        .headersArray()
+        .filter((h) => h.name.toLowerCase() === "set-cookie")
+        .map((h) => h.value),
+      body: await response.text(),
+    };
+  } finally {
+    await context.dispose();
+  }
+}
+
+// The real session as it would be an hour after it ran out, with a refresh token Auth does not know: the
+// same cookie names and the same number of chunks (`support/api.ts` shows the format). Never printed.
+function expired(real: Cookie[]): Cookie[] {
+  const value = real.map((cookie) => cookie.value).join("");
+  const session = JSON.parse(
+    Buffer.from(value.slice("base64-".length), "base64url").toString("utf8"),
+  ) as object;
+  const ended = {
+    ...session,
+    expires_at: Math.floor(Date.now() / 1000) - 3600,
+    refresh_token: randomUUID(),
+  };
+  const next = `base64-${Buffer.from(JSON.stringify(ended)).toString("base64url")}`;
+  const size = Math.ceil(next.length / real.length);
+  return real.map(({ name }, i) => ({ name, value: next.slice(i * size, (i + 1) * size) }));
+}
+
+test("statuses: `/` sends a signed-in owner to their businesses, and a bad, ended or signed-out session gets the welcome page", async ({
+  page,
+  playwright,
+}) => {
+  await page.goto("/sign-up");
+  await signUp(page, emailOf("statushome"));
+  await expect(page).toHaveURL(`${webUrl}/businesses`);
+
+  for (const [path, list] of HOMES) {
+    const response = await page.request.get(`${webUrl}${path}`, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(307);
+    expect(response.headers()["location"], path).toBe(list);
+    expect(response.headers()["cache-control"], path).toMatch(/no-store/);
+  }
+
+  // The sign-in page keeps showing its form to a signed-in person, so a session the web accepts and the
+  // API refuses ends there and does not loop.
+  const signIn = await page.goto("/sign-in");
+  expect(signIn?.status()).toBe(200);
+  expect(new URL(page.url()).pathname).toBe("/sign-in");
+  await expect(page.getByLabel(he("SignIn.email"))).toBeVisible();
+
+  const real = (await page.context().cookies())
+    .filter((cookie) => /^sb-.+-auth-token(\.\d+)?$/.test(cookie.name))
+    .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }))
+    .map(({ name, value }) => ({ name, value }));
+  expect(real.length, "session cookies").toBeGreaterThan(0);
+
+  // The control: sent this way, the real cookies are read.
+  expect((await getWith(playwright, "/", real)).status).toBe(307);
+
+  const garbage = real.map(({ name }) => ({ name, value: "garbage" }));
+  for (const [kind, sent] of [
+    ["a garbage cookie", garbage],
+    ["an expired session", expired(real)],
+  ] as const) {
+    for (const [path, , signUpPath, message] of HOMES) {
+      const answer = await getWith(playwright, path, sent);
+      expect(answer.status, `${path} with ${kind}`).toBe(200);
+      expect(answer.location, `${path} with ${kind}`).toBeUndefined();
+      expect(answer.body).toMatch(new RegExp(`<h1 [^>]*>${message("Home.title")}</h1>`));
+      expect(answer.body).toMatch(new RegExp(`<a [^>]*href="${signUpPath}"`));
+      // Auth was asked and refused the refresh token: the session cookie is removed.
+      if (kind === "an expired session") {
+        expect(
+          answer.cookiesSet.some(
+            (set) => set.startsWith(`${real[0]!.name}=;`) && /max-age=0/i.test(set),
+          ),
+          `${path} removes the ended session`,
+        ).toBe(true);
+      }
+    }
+  }
+
+  // After sign-out, the same browser is a visitor.
+  await page.goto("/businesses");
+  await page.getByRole("button", { name: he("Account.signOut") }).click();
+  await expect(page).toHaveURL(`${webUrl}/sign-in`);
+  const home = await page.goto("/");
+  expect(home?.status()).toBe(200);
+  expect(page.url()).toBe(`${webUrl}/`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("Home.title"));
 });
 
 async function expectNotFound(page: Page, path: string) {
