@@ -294,6 +294,7 @@ Read at d65c654. Verdict: changes needed.
 | W12 | minor | `loop.py` | The extra round did not know the turn's deadline | fixed in 2cf2d5f9 |
 | W13 | minor | `diary_summary.py` | A looked time already in the past was summed up | fixed in 2cf2d5f9 |
 | W14 | minor | hints | A skipped question read as a no; a placeholder as a name; the probe left out two exposed chats | fixed in 2cf2d5f9 |
+| W16 | major | `reply_check.py` `leaves_it_open` | Second look at 2cf2d5fc: "10:00 פנוי. מתאים?" with no summary was not caught | fixed in 13fad130 |
 | W15 | nit | `diary_summary.py` `_value` | A customer's name may hold a sentence or a link; only that customer sees it | not fixed |
 
 Neither found a way to book without a yes to a full summary, nor a looser case, mark or judge.
