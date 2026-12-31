@@ -14,7 +14,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError, ErrorCode
@@ -42,7 +42,7 @@ from aibos_api.modules.diary.store import (
     DESK,
     MEMBERS,
     appointment_view,
-    booked_between,
+    busy_between,
     invalid,
     is_overlap,
     not_found,
@@ -84,16 +84,12 @@ async def _person_days(
         for day in await read_entries(session, business_id, EntryKind.HOURS)
         if isinstance(day, HoursEntry)
     ]
-    booked = await booked_between(session, business_id, start, end, without=without)
+    booked = await busy_between(session, business_id, start, end, without=without)
     off = await time_off_rows(session, business_id, start, end)
     return {
         person.id: PersonDay(
             hours=opening_hours(person.hours, dated),
-            appointments=[
-                Interval(a.starts_at, a.ends_at)
-                for a in booked
-                if a.staff_id == person.id
-            ],
+            appointments=[at for staff_id, at in booked if staff_id == person.id],
             time_off=[
                 Interval(t.starts_at, t.ends_at)
                 for t in off
@@ -300,7 +296,7 @@ async def _check_time(
     person = next((p for p in people if p.id == staff_id), None)
     if person is None:
         raise invalid("staff_id", "unknown", "no such person")
-    if await booked_between(
+    if await busy_between(
         session, business_id, start, end, staff_id=staff_id, without=without
     ):
         raise refused(ErrorCode.TIME_TAKEN, _TAKEN)
@@ -377,6 +373,11 @@ async def _write(
         if not is_overlap(error):
             raise
         raise refused(ErrorCode.TIME_TAKEN, _TAKEN) from None
+    except DataError:
+        # A value the database cannot read: its message quotes it (T352).
+        raise invalid(
+            "appointment", "value", "a value the diary cannot store"
+        ) from None
     return appointment_view(row)
 
 

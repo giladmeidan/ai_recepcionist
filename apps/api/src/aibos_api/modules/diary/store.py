@@ -14,6 +14,7 @@ from aibos_api.modules.brain.models import STORED, EntryKind, ServiceEntry
 from aibos_api.modules.brain.service import read_entries
 from aibos_api.modules.diary.models import AppointmentView, DiarySettings
 from aibos_api.modules.identity.businesses import Role
+from aibos_api.modules.integrations.availability import Interval
 
 MEMBERS = frozenset(Role)
 DESK = frozenset({Role.OWNER, Role.ADMINISTRATOR, Role.OPERATOR})
@@ -23,6 +24,12 @@ _NO_OVERLAP = "diary_appointments_no_overlap"
 _RULES = (
     "mode, template, min_notice_minutes, horizon_days, gap_minutes, step_minutes, "
     "cancel_until_minutes, customer_picks_staff, approval, questions"
+)
+_BOOKED_BETWEEN = (
+    "business_id = :b and status = 'booked' "
+    "and starts_at < :end and ends_at > :start "
+    "and (cast(:staff as uuid) is null or staff_id = :staff) "
+    "and (cast(:without as uuid) is null or id <> :without)"
 )
 APPOINTMENT_COLUMNS = (
     "id, staff_id, service_id, service_name, starts_at, ends_at, customer_name, "
@@ -82,17 +89,40 @@ async def booked_between(
     end: datetime,
     *,
     staff_id: uuid.UUID | None = None,
-    without: uuid.UUID | None = None,
 ) -> list[AppointmentView]:
-    """The booked appointments that overlap `[start, end)`, earliest first."""
+    """The booked appointments that overlap `[start, end)`, earliest first, whole: for
+    the desk. A caller that only needs who is busy when takes `busy_between`."""
     result = await session.execute(
         text(
             f"select {APPOINTMENT_COLUMNS} from public.diary_appointments "
-            "where business_id = :b and status = 'booked' "
-            "and starts_at < :end and ends_at > :start "
-            "and (cast(:staff as uuid) is null or staff_id = :staff) "
-            "and (cast(:without as uuid) is null or id <> :without) "
-            "order by starts_at, id"
+            f"where {_BOOKED_BETWEEN} order by starts_at, id"
+        ),
+        {
+            "b": business_id,
+            "start": start,
+            "end": end,
+            "staff": staff_id,
+            "without": None,
+        },
+    )
+    return [appointment_view(row) for row in result.mappings().all()]
+
+
+async def busy_between(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    start: datetime,
+    end: datetime,
+    *,
+    staff_id: uuid.UUID | None = None,
+    without: uuid.UUID | None = None,
+) -> list[tuple[uuid.UUID, Interval]]:
+    """Who is booked when in `[start, end)`, earliest first. No customer's name, phone
+    or answers are read (T352)."""
+    result = await session.execute(
+        text(
+            "select staff_id, starts_at, ends_at from public.diary_appointments "
+            f"where {_BOOKED_BETWEEN} order by starts_at, id"
         ),
         {
             "b": business_id,
@@ -102,7 +132,7 @@ async def booked_between(
             "without": without,
         },
     )
-    return [appointment_view(row) for row in result.mappings().all()]
+    return [(row.staff_id, Interval(row.starts_at, row.ends_at)) for row in result]
 
 
 def is_overlap(error: IntegrityError) -> bool:

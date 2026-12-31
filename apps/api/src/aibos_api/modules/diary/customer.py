@@ -19,7 +19,7 @@ customer's."""
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
@@ -46,7 +46,7 @@ from aibos_api.modules.diary.staff import staff_rows
 from aibos_api.modules.diary.store import (
     DESK,
     MEMBERS,
-    booked_between,
+    busy_between,
     read_services,
     read_settings,
     take_write_lock,
@@ -56,6 +56,7 @@ from aibos_api.modules.identity.businesses import (
     read_time_zone,
     require_role,
 )
+from aibos_api.modules.integrations.availability import MAX_RANGE_DAYS
 
 __all__ = [
     "DiaryRefused",
@@ -158,7 +159,8 @@ async def customer_look(
         raise DiaryRefused(Refusal.NOT_BOOKABLE)
     earliest, horizon = customer_bounds(rules, now, zone)
     first_day = max(first_day, earliest.astimezone(zone).date())
-    last_day = min(last_day, horizon)
+    # One look holds at most `MAX_RANGE_DAYS` days: a longer one is cut.
+    last_day = min(last_day, horizon, first_day + timedelta(days=MAX_RANGE_DAYS - 1))
     if first_day > last_day:
         return Look(
             rules,
@@ -220,7 +222,8 @@ async def customer_book(
     person = next((p for p in doing if p.id == booking.staff_id), None)
     if person is None:
         raise DiaryRefused(Refusal.NOT_FREE)
-    start = booking.starts_at
+    # Sums are made on UTC: on the wall clock one is wrong at a clock change.
+    start = booking.starts_at.astimezone(UTC)
     end = start + timedelta(minutes=minutes)
     day = start.astimezone(zone).date()
     earliest, horizon = customer_bounds(rules, now, zone)
@@ -240,7 +243,7 @@ async def customer_book(
     # By the instant: two zones' times of a repeated hour never compare equal.
     if start.timestamp() not in {s.timestamp() for s in free}:
         gap = timedelta(minutes=rules.gap_minutes)
-        near = await booked_between(
+        near = await busy_between(
             session, business_id, start - gap, end + gap, staff_id=person.id
         )
         raise DiaryRefused(Refusal.TAKEN if near else Refusal.NOT_FREE)

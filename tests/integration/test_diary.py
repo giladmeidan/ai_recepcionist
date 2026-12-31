@@ -19,6 +19,7 @@ import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -27,6 +28,7 @@ from aibos_api.core.db import create_engine, create_session_factory
 from aibos_api.core.errors import AppError
 from aibos_api.core.jobs.business import JobScope, business_scope
 from aibos_api.core.settings import Settings
+from aibos_api.modules.diary.appointments import insert_appointment
 from aibos_api.modules.diary.customer import (
     DiaryRefused,
     Look,
@@ -43,7 +45,7 @@ from aibos_api.modules.diary.models import (
     CustomerBooking,
 )
 from aibos_api.modules.identity.service import UserContext, user_session_scope
-from sqlalchemy import text
+from sqlalchemy import Engine, event, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from tests.integration.test_businesses import (
@@ -1545,3 +1547,91 @@ async def test_the_answers_are_bounded_and_no_user_changes_them(diary: Diary) ->
                 text("update public.diary_appointments set answers = null")
             )
     assert getattr(refused.value.orig, "sqlstate", None) == "42501"
+
+
+async def test_a_booking_across_a_clock_change_is_stored_with_its_true_length(
+    diary: Diary, job: JobScope
+) -> None:
+    """Friday 26 March 2027: 02:00 becomes 03:00 in Israel. A sum on the wall clock
+    would end the appointment an hour early."""
+    await diary.own()
+    nights = [
+        {"weekday": day, "starts_at": "00:00", "ends_at": "06:00"} for day in range(7)
+    ]
+    noa = await diary.person(hours=nights)
+    await diary.ok("PUT", "/settings", {"step_minutes": 60, "horizon_days": 180})
+    start = datetime(2027, 3, 26, 1, 0, tzinfo=ZoneInfo(ZONE))
+    made, new = await book(
+        diary,
+        job,
+        asked(noa, clock("10:00")).model_copy(update={"starts_at": start}),
+        treatment=pinned(diary, duration_minutes=120),
+    )
+    assert new and made.ends_at.timestamp() - made.starts_at.timestamp() == 7200
+    assert diary.target.sql(
+        "select extract(epoch from ends_at - starts_at)::int / 60 "
+        f"from public.diary_appointments where business_id = '{diary.business}'"
+    ) == ["120"]
+
+
+async def test_a_look_over_more_days_than_one_look_holds_is_cut(
+    diary: Diary, job: JobScope
+) -> None:
+    await diary.own()
+    await diary.person()
+    found = await look(diary, job, 11, 31)
+    days = {s.date() for p in found.people for s in p.starts}
+    assert (min(days), max(days)) == (date(2027, 1, 11), date(2027, 1, 24))
+
+
+async def test_a_value_the_database_cannot_read_is_quoted_in_no_error(
+    diary: Diary, job: JobScope
+) -> None:
+    await diary.own()
+    noa = await diary.person()
+    # Past the model, which refuses it: the driver's error would quote the answer.
+    bad = AppointmentAnswer.model_construct(question="q", answer=f"{MARK}\x00")
+    with pytest.raises(AppError) as raised:
+        async with job(diary.business) as session:
+            await insert_appointment(
+                session,
+                diary.business,
+                staff_id=uuid.UUID(noa),
+                service_id=diary.cut,
+                service_name="S",
+                starts_at=datetime.fromisoformat(clock("10:00")),
+                ends_at=datetime.fromisoformat(clock("11:00")),
+                customer_name=f"{MARK}-name",
+                phone=VERIFIED,
+                request_key=uuid.uuid4(),
+                answers=[bad],
+            )
+    assert MARK not in "".join(traceback.format_exception(raised.value))
+    assert diary.rows() == []
+
+
+async def test_a_customer_look_and_write_read_no_one_else_s_details(
+    diary: Diary, job: JobScope
+) -> None:
+    await diary.own()
+    noa = await diary.person()
+    await diary.book(noa, clock("12:00"))
+    seen: list[str] = []
+
+    def record(conn: Any, cursor: Any, statement: str, *_: Any) -> None:
+        seen.append(statement)
+
+    event.listen(Engine, "before_cursor_execute", record)
+    try:
+        await look(diary, job)
+        taken = book(diary, job, asked(noa, clock("12:00")))
+        assert await refusal(taken) is Refusal.TAKEN
+    finally:
+        event.remove(Engine, "before_cursor_execute", record)
+    reads = [s for s in seen if "from public.diary_appointments" in s]
+    # The one read by key (the appointment of this booking) is whole; no other is.
+    others = [s for s in reads if "request_key" not in s]
+    assert others
+    for statement in others:
+        for column in ("customer_name", "phone", "answers"):
+            assert column not in statement.split(" from ")[0]
