@@ -12,8 +12,8 @@
     }
   },
   "Home": {
-    "title": "Welcome",
-    "description": "The system is under construction. Soon you will set up your business's receptionist here.",
+    "title": "A digital receptionist for your business",
+    "description": "For hair and beauty salons and other businesses that work by appointment. She answers customers on WhatsApp, books appointments and passes on to you only what needs you.",
     "signIn": "Sign in",
     "signUp": "Sign up"
   },
