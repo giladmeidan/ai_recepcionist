@@ -114,6 +114,13 @@ Needed: yes (`schema`, `security`, what the AI may do, paid tests) · Given on: 
 What was built · decisions and deviations from the brief · commands run and their result lines · not
 done and open questions.
 
+**Step 1 (the diary's side).** Built: `..._diary_receptionist.sql` (answers column; the job role's reads and insert) and `diary/customer.py`
+(`customer_look`, `customer_book`, `appointment_by_key`; nothing calls them yet). Decisions: one `as_job` flag as in `turn.py` (default: desk role
+checked); a repeat of a key returns the row as it is now with no rule asked again; inside the gap of another appointment is `time_taken`.
+Outside "Files likely touched": `identity.read_time_zone` (the job cannot use `get_business`), two web test fixtures, `test_job_role.py`.
+Results: `test_diary.py` 49 passed; job role 51; job isolation and self-check 905; matrix `-k diary` 142; module units 170; web 68; lint,
+typecheck, imports, contract-check exit 0. Not run: whole suites (CI). Docs rows (ADR notes, overview) are step 4's.
+
 ---
 
 ## Review — one round
