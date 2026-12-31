@@ -60,6 +60,12 @@ async function stored(table: "handoffs" | "conversations", business: string, cou
     .toBe(String(count));
 }
 
+// A tap on the part of a row that is in the window: `click()` would scroll the whole row into view first.
+const tapAsItIs = async (page: Page, part: Locator) => {
+  const box = await boxOf(part);
+  await page.mouse.click(box.x + box.width / 2, box.y + 5);
+};
+
 // Fifteen customers who wrote an hour and more ago and were not handed to anyone: rows enough to scroll the list.
 function moreCustomers(business: string) {
   runBusinessSql(`
@@ -145,6 +151,39 @@ test("שיחות on a phone: one thing at a time, the box in reach, and back whe
   await expect(rows).toHaveCount(17);
   await noSidewaysScroll(page, "the list at 375");
   await shot(page, "phone-list-he-375", false);
+
+  // 3. A list nobody has scrolled: the row cut by the window's foot is opened, and back is the top, as it was.
+  expect(await scrollY(page)).toBe(0);
+  const cutAt = await rows.evaluateAll((all) =>
+    all.findIndex((one) => {
+      const { top, bottom } = one.getBoundingClientRect();
+      return top < window.innerHeight - 10 && bottom > window.innerHeight;
+    }),
+  );
+  expect(cutAt, "a row is cut by the window's foot").toBeGreaterThanOrEqual(0);
+  const cut = rows.nth(cutAt);
+  await tapAsItIs(page, cut);
+  await expect(chat).toBeFocused();
+  await back.click();
+  await expect(cut).toBeFocused();
+  await page.waitForTimeout(1_000);
+  expect(await scrollY(page)).toBe(0);
+
+  // A filter pressed while the list is scrolled a little: the window does not move, and that is the place to come back to.
+  await page.setViewportSize({ width: PHONE.width, height: 450 });
+  await scrollTo(page, 80);
+  await list.getByRole("link", { name: `${c("list.paused")} 2`, exact: true }).click();
+  await expect(rows).toHaveCount(2);
+  expect(await scrollY(page)).toBe(80);
+  await tapAsItIs(page, row("4111"));
+  await expect(chat).toBeFocused();
+  await back.click();
+  await expect(row("4111")).toBeFocused();
+  await page.waitForTimeout(1_000);
+  expect(await scrollY(page)).toBe(80);
+  await page.setViewportSize(PHONE);
+  await page.goto(url);
+  await expect(rows).toHaveCount(17);
   await row("4111").click();
   await expect(box).toBeVisible();
   await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
@@ -163,6 +202,26 @@ test("שיחות on a phone: one thing at a time, the box in reach, and back whe
   expect((await boxOf(bar)).y).toBeLessThanOrEqual(1);
   await insideWindow(form, "the box");
   await shot(page, "phone-chat-scrolled-up-he-375", false);
+
+  // What the keyboard reaches is not left under the box or the bar; the box itself takes the focus where it is.
+  const technical = chat.locator("[data-entry] summary").last();
+  const headerButton = chat.locator("header").getByRole("button").first();
+  for (const [part, at] of [
+    [technical, PHONE.height - 40],
+    [headerButton, 10],
+  ] as const) {
+    await scrollTo(page, (await scrollY(page)) + (await boxOf(part)).y - at);
+    await part.focus();
+    const focused = await boxOf(part);
+    const under = await boxOf(bar);
+    expect(focused.y, "below the bar").toBeGreaterThanOrEqual(under.y + under.height - 0.5);
+    expect(focused.y + focused.height, "above the box").toBeLessThanOrEqual(
+      (await boxOf(form)).y + 0.5,
+    );
+  }
+  await scrollTo(page, 500);
+  await box.focus();
+  expect(await scrollY(page)).toBe(500);
 
   // The same when the chat is opened by its address.
   const chatUrl = page.url();

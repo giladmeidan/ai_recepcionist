@@ -868,9 +868,9 @@ describe.each(LOCALES)("שיחות on a phone in %s (T362)", (locale) => {
     const out = draw(locale, props({ query: { filter: "paused", cursor: "abc_-123" } }));
     const chat = out.slice(out.indexOf('data-panel="chat"'));
     expect(chat.indexOf("data-chat-bar")).toBeLessThan(chat.indexOf("<header"));
-    expect(/<div data-chat-bar="true" class="([^"]*)"/.exec(out)![1]!.split(" ")).toEqual(
-      expect.arrayContaining(["sticky", "z-sticky", "lg:hidden"]),
-    );
+    expect(
+      /<div data-chat-bar="true" data-stuck="true" class="([^"]*)"/.exec(out)![1]!.split(" "),
+    ).toEqual(expect.arrayContaining(["sticky", "z-sticky", "lg:hidden"]));
     expect(bar(out)).toContain(
       `href="${prefix(locale)}/businesses/${ID}/conversations?filter=paused&amp;cursor=abc_-123"`,
     );

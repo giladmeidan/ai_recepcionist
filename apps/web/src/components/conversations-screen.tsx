@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import {
   Alert,
@@ -346,6 +346,7 @@ function BackBar({
   return (
     <div
       data-chat-bar
+      data-stuck
       className="sticky top-[var(--not-current,0px)] z-sticky flex items-center justify-between gap-3 border-b bg-card px-2 py-1 lg:hidden"
     >
       <Link
@@ -368,6 +369,12 @@ function BackBar({
 // Below `lg` the panel is not a scroll container, or nothing in it could stick to the window.
 const PANEL =
   "flex min-w-0 flex-col overflow-clip rounded-xl border bg-card shadow-xs lg:min-h-0 lg:overflow-hidden";
+
+// On a phone, room for the bar and the box when the focus scrolls the page to a control of the chat, so that neither covers
+// it. A margin on the controls and not a padding on the page, which would move the page when the box itself is focused:
+// what is in the bar and in the box (`data-stuck`) is left out, and so is the dialog, which scrolls in itself.
+const CLEAR_OF_STICKY =
+  "max-lg:[&_:is(a,button,summary,[tabindex]):not([data-stuck]_*,dialog_*,[role=group])]:scroll-mt-[calc(var(--not-current,0px)+4rem)] max-lg:[&_:is(a,button,summary,[tabindex]):not([data-stuck]_*,dialog_*,[role=group])]:scroll-mb-32";
 
 export function ConversationsScreen(props: ConversationsScreenProps) {
   const { businessId, timeZone, manage, page, query, chosen, detail, detailProblem } = props;
@@ -403,22 +410,26 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
   const listRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   // Where the list was scrolled to, noted while it is on the screen: once the chat has taken its place the browser has
-  // already moved the window. Kept per filter and page of the list.
+  // already moved the window. Kept per filter and page of the list. Noted on a scroll, and when the list is drawn (the
+  // first time, or under another filter or page): a list nobody scrolls has a place too.
   const listView = `${query.filter} ${query.cursor ?? ""}`;
   const onScreen = useRef<string | null>(null);
   const listPlace = useRef<{ view: string; top: number } | null>(null);
   useLayoutEffect(() => {
     onScreen.current = shown === null ? listView : null;
   }, [shown, listView]);
-  useEffect(() => {
-    const note = () => {
-      if (onScreen.current !== null && onPhone(window)) {
-        listPlace.current = { view: onScreen.current, top: window.scrollY };
-      }
-    };
-    window.addEventListener("scroll", note, { passive: true });
-    return () => window.removeEventListener("scroll", note);
+  const notePlace = useCallback(() => {
+    if (onScreen.current !== null && onPhone(window)) {
+      listPlace.current = { view: onScreen.current, top: window.scrollY };
+    }
   }, []);
+  useEffect(() => {
+    window.addEventListener("scroll", notePlace, { passive: true });
+    return () => window.removeEventListener("scroll", notePlace);
+  }, [notePlace]);
+  // Passive, so after every layout effect of the commit: on the way back from a chat the place has been read and put back
+  // by then (the effect below), and what is noted is where the window really is.
+  useEffect(() => notePlace(), [shown, listView, notePlace]);
   // A phone moves between the two: into a chat at its end, back to the list where it was.
   const last = useRef<{ chat: string | null; contact: string | null } | null>(null);
   const contact = detail?.contact_id ?? null;
@@ -533,6 +544,7 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
           data-empty={open || detailProblem !== null ? undefined : "true"}
           className={cn(
             "outline-offset-4",
+            CLEAR_OF_STICKY,
             open || detailProblem !== null
               ? PANEL
               : "hidden min-w-0 flex-col items-center justify-center lg:flex",

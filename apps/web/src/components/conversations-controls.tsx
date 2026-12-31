@@ -120,6 +120,7 @@ export function ReplyBox({
       // sidebar's menu (T362). It is short there.
       className="flex flex-col gap-1.5 border-t bg-card px-4 pt-3 pb-3 max-lg:sticky max-lg:bottom-0 max-lg:z-sticky"
       data-conversation-reply
+      data-stuck
     >
       <Hidden businessId={businessId} conversationId={conversationId} />
       <Label htmlFor={`${id}-text`} className="sr-only">
