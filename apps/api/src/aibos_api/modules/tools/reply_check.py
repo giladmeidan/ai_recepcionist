@@ -107,17 +107,37 @@ def reads_back(
     )
 
 
+# "Michal is free on Tuesday at 10:00. Does that suit you?" asks for the yes too.
+_AGREES = re.compile(
+    r"(?<![א-ת])(?:מתאים|מתאימה|נוח|בסדר|להמשיך|להתקדם|סגור|מאשרת?|טוב)(?![א-ת])"
+    r"|\b(?:suits?|works?|ok|okay|good|fine|proceed|sounds?)\b",
+    re.IGNORECASE,
+)
+
+
+def _asks_only_to_agree(text: str) -> bool:
+    """Is every question of hers one that only wants a "fine"? Not about a message."""
+    questions = [q for q in _SENTENCE_END.split(text) if _QUESTION.search(q)]
+    return not _A_REQUEST.search(text) and all(
+        _AGREES.search(q) and not _ASKS_ELSE_OPEN.search(q) for q in questions
+    )
+
+
 def leaves_it_open(
     reply: str, choices: Iterable[str], looked: Sequence[LookedTime]
 ) -> bool:
-    """Free times are known, and a reply asks whether to book with no time beside it, or
-    asks nothing at all ("Michal is free on Tuesday at 10:00."), as if the summary came
-    by itself? Not one that offers several times, or asks for the name."""
+    """Free times are known, and a reply waits for the summary without calling for it:
+    it asks whether to book with no time beside it, asks only whether one time suits, or
+    asks nothing at all ("Michal is free on Tuesday at 10:00.")? Not one that offers
+    several times, or asks for the name."""
     text, labels = html.unescape(reply), list(choices)
     if not looked or _ASKS_THE_NAME.search(text) or len(_offered(text, labels)) > 1:
         return False
     if _QUESTION.search(text):
-        return not times_named(text) and _means_to_book(_BEFORE_IT.sub(" ", text))
+        asked = _BEFORE_IT.sub(" ", text)
+        return _asks_only_to_agree(asked) or (
+            not times_named(text) and _means_to_book(asked)
+        )
     return not labels
 
 

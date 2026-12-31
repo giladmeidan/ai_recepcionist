@@ -702,6 +702,7 @@ def test_an_answer_that_is_no_yes_gets_the_summary_again(
     [
         "תודה תמר, מיכל פנויה ביום שלישי 8.12 בשעה 10:00.",
         "תודה תמר, מיכל פנויה. לקבוע את התור?",
+        "תודה תמר, מיכל פנויה ביום שלישי 8.12 בשעה 10:00. מתאים?",
     ],
 )
 def test_a_reply_that_waits_for_the_summary_is_told_to_call_for_it(
