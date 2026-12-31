@@ -1,7 +1,13 @@
 import type { Metadata } from "next";
 import { hasLocale } from "next-intl";
 import { getTranslations } from "next-intl/server";
-import { businessParams, loadBusiness, loadPublishView } from "../../../../../business/load";
+import {
+  businessParams,
+  loadBusiness,
+  loadPublishView,
+  loadRunOnDraft,
+} from "../../../../../business/load";
+import { nothingWaits, simulationRunning } from "../../../../../business/publish-state";
 import { publishPath } from "../../../../../business/sections";
 import { DetailsLoadError } from "../../../../../components/details-load-error";
 import { PublishScreen } from "../../../../../components/publish-screen";
@@ -19,7 +25,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 // Publishing (T307). The layout above has decided 404, sign-in and the state where the business itself cannot be
 // read. The view (the draft's hash, the gates, the changes, the history) is the page's one read: with no view there
 // is nothing to approve, so the page says so and offers a retry instead of a publish button. There is no
-// `loading.tsx` here or above (`route-boundaries.test.ts`).
+// `loading.tsx` here or above (`route-boundaries.test.ts`). While the view says a simulation is running (T363), the
+// latest run on the draft is read too, for the screen to follow.
 export default async function PublishPage({ params }: Props) {
   const { locale, id } = await businessParams(params);
   const [business, read] = await Promise.all([
@@ -37,5 +44,8 @@ export default async function PublishPage({ params }: Props) {
       />
     );
   }
-  return <PublishScreen business={business.business} view={read.view} />;
+  const { view } = read;
+  const following = !nothingWaits(view) && view.gates.some(simulationRunning);
+  const runId = following ? await loadRunOnDraft(locale, id) : null;
+  return <PublishScreen business={business.business} view={view} runId={runId} />;
 }
