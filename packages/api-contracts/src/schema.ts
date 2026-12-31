@@ -1451,6 +1451,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Overview
+         * @description The owner's dashboard in one read: the last 7 local days with today last, the
+         *     same stretch a week earlier, and the bookings of today and tomorrow, by the
+         *     business's clock. WhatsApp chats only. No phone number and no message text. Any
+         *     member.
+         */
+        get: operations["get_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/proposals": {
         parameters: {
             query?: never;
@@ -4280,6 +4303,141 @@ export interface components {
          * @enum {string}
          */
         OutsideHours: "as_usual" | "message_only";
+        /** OverviewBooking */
+        OverviewBooking: {
+            /**
+             * Conversation Id
+             * Format: uuid
+             * @description The chat it was booked in.
+             */
+            conversation_id: string;
+            /**
+             * Customer Name
+             * @description The name the booking was made under.
+             */
+            customer_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Service Name */
+            service_name: string;
+            /**
+             * Starts At
+             * Format: date-time
+             * @description Shown in the business's time zone.
+             */
+            starts_at: string;
+        };
+        /**
+         * OverviewCounts
+         * @description The four numbers of one period.
+         */
+        OverviewCounts: {
+            /**
+             * Bookings
+             * @description Bookings made in the period in WhatsApp chats, by when they were made and not when they start. Simulated ones left out; blocked customers' kept.
+             */
+            bookings: number;
+            /**
+             * Customers
+             * @description Distinct customers who wrote on WhatsApp. Blocked ones left out.
+             */
+            customers: number;
+            /**
+             * Handoffs
+             * @description Chats handed to a person, each once. The owner's own take-over and blocked customers' chats left out.
+             */
+            handoffs: number;
+            /**
+             * Unanswered
+             * @description Replies that said she does not know the answer. Blocked customers' left out.
+             */
+            unanswered: number;
+        };
+        /** OverviewDay */
+        OverviewDay: {
+            /**
+             * Customers
+             * @description Distinct customers who wrote that day.
+             */
+            customers: number;
+            /**
+             * Day
+             * Format: date
+             * @description A local day of the business.
+             */
+            day: string;
+        };
+        /** OverviewToday */
+        OverviewToday: {
+            /**
+             * Items
+             * @description Earliest first, at most 50 of them.
+             */
+            items: components["schemas"]["OverviewBooking"][];
+            /**
+             * Total
+             * @description How many there are, listed or not.
+             */
+            total: number;
+        };
+        /** OverviewView */
+        OverviewView: {
+            /**
+             * Has Chats
+             * @description A WhatsApp chat ever existed; false: draw no zeros.
+             */
+            has_chats: boolean;
+            /** @description The same stretch 7 local days earlier, ending at the same time of day. Null while the first WhatsApp chat is later than that stretch's start. */
+            previous: components["schemas"]["OverviewCounts"] | null;
+            /** @description Bookings made in WhatsApp chats that start today, by the business's clock. */
+            today: components["schemas"]["OverviewToday"];
+            /**
+             * Today Date
+             * Format: date
+             * @description Today by the business's clock.
+             */
+            today_date: string;
+            /**
+             * Tomorrow
+             * @description How many such bookings start tomorrow.
+             */
+            tomorrow: number;
+            week: components["schemas"]["OverviewWeek"];
+        };
+        /**
+         * OverviewWeek
+         * @description The last 7 local days, today included.
+         */
+        OverviewWeek: {
+            /**
+             * Bookings
+             * @description Bookings made in the period in WhatsApp chats, by when they were made and not when they start. Simulated ones left out; blocked customers' kept.
+             */
+            bookings: number;
+            /**
+             * Customers
+             * @description Distinct customers who wrote on WhatsApp. Blocked ones left out.
+             */
+            customers: number;
+            /**
+             * Days
+             * @description Always 7, oldest first, today last, zeros included. A customer who wrote on two days is in both, and once in `customers`.
+             */
+            days: components["schemas"]["OverviewDay"][];
+            /**
+             * Handoffs
+             * @description Chats handed to a person, each once. The owner's own take-over and blocked customers' chats left out.
+             */
+            handoffs: number;
+            /**
+             * Unanswered
+             * @description Replies that said she does not know the answer. Blocked customers' left out.
+             */
+            unanswered: number;
+        };
         /**
          * OwnerChangeView
          * @description One save by the owner or an administrator that was not undone. `undoable`: every
@@ -12909,6 +13067,73 @@ export interface operations {
             };
             /** @description state_move_refused, and nothing was written; the detail's type says why: not_started, stale (the chapter is not from_chapter any more) or not_allowed (a jump: the states must be one step apart or a step back, or both chapters asking). */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverviewView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

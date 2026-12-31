@@ -208,6 +208,18 @@ export function lastReplyPanel(businessId: string): { panel: unknown; dropped: s
   return { panel: JSON.parse(row.slice(0, cut)), dropped: row.slice(cut + 1) };
 }
 
+// A business's Google Calendar as a finished connect leaves it, without the stored credentials: enough for what the Brain
+// says is behind booking (T366), not for a booking. Only for a business a test made.
+export function connectCalendar(businessId: string): void {
+  if (!UUID.test(businessId)) throw new Error("not a business id");
+  runAdminSql(
+    `insert into public.integrations (business_id, provider, scopes, capabilities, connected_by)
+     select id, 'google_calendar', array['calendar'], array['check_availability', 'create_booking'], created_by
+     from public.businesses where id = '${businessId}'`,
+    businessDatabase(),
+  );
+}
+
 // Makes a business's Google Calendar need a reconnect, as a check that met `invalid_grant` leaves it (T303): the e2e
 // API's fake Google is in its own process, where a test cannot script it. Only for a business a test made.
 export function calendarNeedsReconnect(businessId: string): void {

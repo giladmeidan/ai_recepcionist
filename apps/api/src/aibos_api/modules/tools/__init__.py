@@ -106,11 +106,15 @@ from aibos_api.modules.tools.inbox_reads import (
     LeadRecord,
     MessageTakenRecord,
     chat_tool_counts_sql,
+    count_whatsapp_bookings_made,
+    count_whatsapp_bookings_starting,
+    count_whatsapp_handoff_chats,
     handed_off_sql,
     read_chat_handoffs,
     read_chat_leads,
     read_chat_messages_taken,
     read_contact_bookings,
+    read_whatsapp_bookings_starting,
 )
 from aibos_api.modules.tools.pinned import booking_permissions, opening_hours_of
 from aibos_api.modules.tools.policy import is_open_now
@@ -205,6 +209,9 @@ __all__ = [
     "chat_tool_counts_sql",
     "chat_tools",
     "confirmed_booking_keys",
+    "count_whatsapp_bookings_made",
+    "count_whatsapp_bookings_starting",
+    "count_whatsapp_handoff_chats",
     "describe_booking_tools",
     "describe_tools",
     "display_phone",
@@ -232,6 +239,7 @@ __all__ = [
     "read_chat_leads",
     "read_chat_messages_taken",
     "read_contact_bookings",
+    "read_whatsapp_bookings_starting",
     "reads_back",
     "reconcile_business",
     "record_code_handoff",

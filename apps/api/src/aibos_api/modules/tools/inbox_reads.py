@@ -12,9 +12,14 @@ has a handoff) and `chat_tool_counts_sql` (the five counts of a chat). Both are 
 built from fixed pieces and an alias the caller names (never a request value); the
 values (`:b`, `:c`) stay bind parameters. A simulated booking is never counted or listed
 (`not simulated`, a second line behind the fact that a simulation's chat is no WhatsApp
-chat)."""
+chat).
+
+The owner's dashboard "סקירה" (T366) reads here too, through `channels`: four read
+functions over WhatsApp chats only, between two instants (`since` included, `until`
+not)."""
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
@@ -28,11 +33,15 @@ __all__ = [
     "LeadRecord",
     "MessageTakenRecord",
     "chat_tool_counts_sql",
+    "count_whatsapp_bookings_made",
+    "count_whatsapp_bookings_starting",
+    "count_whatsapp_handoff_chats",
     "handed_off_sql",
     "read_chat_handoffs",
     "read_chat_leads",
     "read_chat_messages_taken",
     "read_contact_bookings",
+    "read_whatsapp_bookings_starting",
 ]
 
 _IDENT: Final = frozenset("abcdefghijklmnopqrstuvwxyz_.0123456789")
@@ -141,6 +150,101 @@ _BOOKINGS = text(
     "created_at from public.bookings where business_id = :b and contact_id = :contact "
     "and not simulated order by starts_at desc, id limit :n"
 )
+
+# The dashboard's: a booking or a handoff of a WhatsApp chat only.
+_WHATSAPP_BOOKINGS = (
+    "from public.bookings b join public.conversations c "
+    "on c.business_id = b.business_id and c.id = b.conversation_id "
+    "where b.business_id = :b and c.channel = 'whatsapp' and not b.simulated"
+)
+_STARTING = " and b.starts_at >= :since and b.starts_at < :until"
+_BOOKINGS_MADE = text(
+    f"select count(*) {_WHATSAPP_BOOKINGS} "
+    "and b.created_at >= :since and b.created_at < :until"
+)
+_BOOKINGS_STARTING = text(f"select count(*) {_WHATSAPP_BOOKINGS}{_STARTING}")
+_BOOKINGS_LIST = text(
+    "select b.id, b.conversation_id, b.service_name, b.starts_at, b.ends_at, "
+    f"b.customer_name, b.created_at {_WHATSAPP_BOOKINGS}{_STARTING} "
+    "order by b.starts_at, b.id limit :n"
+)
+# The owner's own take-over is not a customer the receptionist handed to a person.
+_HANDOFF_CHATS = text(
+    "select count(distinct h.conversation_id) from public.handoffs h "
+    "join public.conversations c "
+    "on c.business_id = h.business_id and c.id = h.conversation_id "
+    "where h.business_id = :b and c.channel = 'whatsapp' "
+    "and h.reason <> 'owner_took_over' "
+    "and h.created_at >= :since and h.created_at < :until "
+    "and c.contact_id <> all(cast(:excluded as uuid[]))"
+)
+
+
+async def count_whatsapp_handoff_chats(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    since: datetime,
+    until: datetime,
+    excluded_contacts: Sequence[uuid.UUID],
+) -> int:
+    """The WhatsApp chats handed to a person in the period, each once; the chats of
+    `excluded_contacts` are left out."""
+    found = await session.execute(
+        _HANDOFF_CHATS,
+        {
+            "b": business_id,
+            "since": since,
+            "until": until,
+            "excluded": list(excluded_contacts),
+        },
+    )
+    return int(found.scalar_one())
+
+
+async def count_whatsapp_bookings_made(
+    session: AsyncSession, business_id: uuid.UUID, since: datetime, until: datetime
+) -> int:
+    """The bookings MADE in the period in WhatsApp chats, never a simulated one."""
+    found = await session.execute(
+        _BOOKINGS_MADE, {"b": business_id, "since": since, "until": until}
+    )
+    return int(found.scalar_one())
+
+
+async def count_whatsapp_bookings_starting(
+    session: AsyncSession, business_id: uuid.UUID, since: datetime, until: datetime
+) -> int:
+    """The WhatsApp bookings that START in the period, never a simulated one."""
+    found = await session.execute(
+        _BOOKINGS_STARTING, {"b": business_id, "since": since, "until": until}
+    )
+    return int(found.scalar_one())
+
+
+async def read_whatsapp_bookings_starting(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    since: datetime,
+    until: datetime,
+    limit: int,
+) -> list[BookingRecord]:
+    """The WhatsApp bookings that start in the period, earliest first."""
+    rows = await session.execute(
+        _BOOKINGS_LIST,
+        {"b": business_id, "since": since, "until": until, "n": limit},
+    )
+    return [
+        BookingRecord(
+            r.id,
+            r.conversation_id,
+            r.service_name,
+            r.starts_at,
+            r.ends_at,
+            r.customer_name,
+            r.created_at,
+        )
+        for r in rows
+    ]
 
 
 async def read_chat_handoffs(
