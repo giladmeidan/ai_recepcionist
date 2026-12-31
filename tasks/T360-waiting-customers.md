@@ -93,25 +93,25 @@ rest; the web count route; the badge and tab title; the open inbox drawing itsel
 **Decisions and deviations.**
 - "One poller": one implementation, two instances (badge 30 s, inbox 15 s), so on the inbox page their two calls may coincide.
 - Two keys beyond the brief (`details.next.answered`, `answeredViewer`): the old next step told a viewer an answered chat waits for an answer.
-- The "not current" line also shows when the count route fails (no draw then), so a long outage is not silent. Wording: inbox T360-1.
+- The "not current" line also shows when the count route fails (no draw then); after a 401 it asks to sign in again. Wording: inbox T360-1.
 - The banner takes the focus only after the person's own press; before, any change did, which a self-drawn page would set off.
-- A focus keeper for moved rows was written, then removed: with it switched off the browser test still passed (React restores focus).
 - One existing integration test now sends her "while paused" message after the reply (`age=0`); it was dated 30 s before it.
 
-**Run, on the final code unless said.** `make lint`, `typecheck`, `contract-check` exit 0; `make imports` 27 kept, 0 broken.
-`make test`: pytest 7524 passed, 2 skipped; web 5361 passed; ui 279; api-contracts 5.
-Integration, five files (inbox, staff delivery, block routes, greeting, receptionist routes): 139 passed. Isolation `-k inbox`: 14 passed.
-`make e2e`, `E2E_WORKERS=1 --trace off`: `conversations-waiting` 1 passed (before the unused focus keeper was removed; it also
-passed with it switched off); the three older conversation specs 3 passed (final code). Shots in `tasks/evidence/T360/` (5).
-Temporary, not committed: a spec that broke the list read, then the chat read, during real draws: line shown, draft and focus kept, 1 passed.
+**Fix pass (review round).** `BusinessFrame` keeps the last good layout through one failed business read (C1); delivery watching asks the
+count first; unsent text and its key are held per chat in memory, shown if the box goes (U2, C3); the phone menu button carries the
+count (U1); C2, C4, S1 (BroadcastChannel), U3, U4 (the header button wraps), U5 as found. S2, S4: `BEFORE_PILOT.md`. S3: no action.
+`tests/e2e/support/chat_api.py` got a test-only "fail this GET once".
+
+**Run.** First pass: `make lint`, `typecheck`, `contract-check` exit 0; `make imports` 27 kept, 0 broken; `make test` pytest 7524 passed,
+2 skipped, web 5361, ui 279; integration, five files: 139 passed; isolation `-k inbox`: 14 passed.
+After the fixes (web and e2e only): web unit tests 5364 passed; `make typecheck` and `make lint` exit 0.
+`make e2e`, `E2E_WORKERS=1 --trace off`: `conversations-waiting` 2 passed; the three older conversation specs 3 passed. Shots in `tasks/evidence/T360/` (5).
+A temporary spec measured the list and chat header at 375, 1024, 1440 in `he` and `en`: nothing cut, covered or outside; not committed.
 
 **Not done, known limits.**
 - Whole `make integration`, `tenant-isolation` and `e2e` not run here: CI.
-- A draw whose business read fails after a good count (layout error) still replaces the screen; the brief names the list and chat only.
 - A tab hidden for long may be woken by Chrome only once a minute, so the title can lag past 30 s. Not measured.
-- Sign-out stopping the poller is proved by unit tests and the form's mark, not in the browser.
-- Each business page now makes one more inbox read (the badge).
-- Seen, not changed (older): in English at 1440 a waiting row cuts the number to "•••-…" beside the badge (`inbox-en-1440.png`).
+- Each business page makes one more inbox read (the badge).
 
 ---
 

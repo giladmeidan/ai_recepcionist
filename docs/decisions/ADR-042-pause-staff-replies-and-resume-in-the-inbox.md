@@ -55,5 +55,5 @@ definition, for the list and the detail. A contact **waits** while her newest ch
 blocked. The inbox's outcome `staff_answered`, its `waiting` total, the filter `paused` and the order (waiting, answered, the
 rest; the cursor carries the rank) follow it. The pause rule itself and what the turn job does are unchanged. The web asks
 `GET /[locale]/businesses/[id]/conversations/waiting` (a count and nothing else, the user's own session) from one poller
-(`apps/web/src/conversations/poller.ts`), which stops when sign-out is pressed. Polling, not a push channel: one owner, one
+(`apps/web/src/conversations/poller.ts`), which stops, in every tab, when sign-out is pressed. Polling, not a push channel: one owner, one
 screen; revisit with messages outside the app (T407) or if the reads cost too much.

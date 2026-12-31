@@ -376,9 +376,9 @@ cost is the model's, in USD). Test chats from "שיחת ניסיון" and simula
   "ממתינה לך" with an amber edge, then the paused ones the team answered ("עניתם", T360); the filters "הכול", "ממתינות לך" and "שאלה ללא מענה" show their counts; "עוד לקוחות" is a cursor
   link. The search above the filters looks only through the rows of the page shown (the API has no search); it says so to
   a screen reader. "נקבע תור" is cobalt, not green.
-- **Who waits (T360):** how many, on "שיחות" in the sidebar (and the phone menu) and before the tab's title, for owner and
+- **Who waits (T360):** how many, on "שיחות" in the sidebar (on a phone also on the closed "תפריט" button) and before the tab's title, for owner and
   administrator, asked every 30 seconds. The open inbox draws itself every 15 seconds while seen and leaves what is typed,
-  the focus, a dialog and the reading place alone; if it cannot, the last draw stays with one line that it is not current.
+  the focus, a dialog and the reading place alone (unsent text is each chat's own, held in the page only); if it cannot, the last draw stays with one line that it is not current.
 - **פרטי שיחה (T325):** read only from the chat the API returns and the customer's list row: the status first (when paused,
   "נדרשת התערבות" on the amber soft fill, or "עניתם" on a plain box once the team answered, the latest handoff's reason and summary; then "הפעולה הבאה" in words for the
   chat's state and the reader's role), then six folds (native `details`, each with a one-line digest): customer (masked
