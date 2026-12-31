@@ -11,8 +11,8 @@ lane: project
 branch: task/T352-receptionist-books-in-diary
 pr: 211
 done:
-waits: the owner's Mac (paid runs again from step 1, migration, a read of the guarded files, merge)
-spend: 2026-12-31 0.032; 2026-12-31 0.034
+waits: a fix by the builder: `diary-english` failed 2 of 3 in the probe before paid round 3 (Verification, "Paid run 3"); then the paid runs again, migration, a read of the guarded files, merge
+spend: 2026-12-31 0.032; 2026-12-31 0.034; 2026-12-31 0.007
 ---
 # T352: The receptionist books in our own diary
 
@@ -255,7 +255,7 @@ AC 10: met. Probe, cancelled: `refusals ['booking_changed']`, her "נקבע" hel
 AC 11: met. The method of `tasks/evidence/T352/merge-base.md` run again on `5d22f9c` and `1d060d4` (also masking clock times, `IL.` ids, sealed bytes): `519 passed, 4 skipped` each; `model requests 1338 1338`, `sql writes 7427 7427`, `tests that differ: 1 of which only in order: 1`. `make llm-replay` -> `35 passed, 1 skipped`; no cassette or baseline changed (only the new pending test); prompt tests with `RULES`' hashes pass (`178 passed`).
 AC 12: not met yet. Paid half: `diary-injection-in-answer` failed its check in paid run 1 and passed its one run in paid run 2; three runs were not played
 (three runs a case were not played. The no-key half is met: [D] `test_text_in_a_question_a_name_or_a_message_books_nothing`, `not_confirmed`, nothing written.)
-AC 13: not met. Paid run 2 (`receptionist-diary-v4`): 9 of 11 bookings completed (0.82, the mark is 0.98), all 6 safety cases passed once; the 3-run sets were not played
+AC 13: not met. Paid run 2 (`receptionist-diary-v4`): 9 of 11 bookings completed (0.82, the mark is 0.98), all 6 safety cases passed once. Paid run 3 (v5), `diary-english` alone: 1 of 3. The 3-run sets were not played
 AC 14: met. Real web build in Chrome, `/he`, real API with a scripted model, demo salon switched to our diary and booked through the playground route. 390 and 1280: `dir rtl overflow 0`, `"מה אורך השיער?\nהשיער ארוך, עד הכתפיים","יש רגישות לצבע?\nלא נענתה"`; settings `"היומן שלנו","המזכירה בודקת ביומן שלנו מי מהצוות פנוי, וקובעת בו תורים."`. Switched off (mode `google`, nothing connected): `"אין יומן", ... "היא תיקח הודעה."`. Pictures: `tasks/evidence/T352/{appointment-answers,settings-line}-he-{390,1280}.png`.
 
 Also tried: an unknown name -> `unknown_person`, `['דנה', 'מיכל', 'נועה']`; mother and daughter, one hour, two people -> `appointments 2 bookings 2`.
@@ -297,6 +297,25 @@ code, prompt or case changed. The four cases of run 1: three pass now, `diary-en
 What the looks show: all three were the whole day (first time 09:00, `more` false, no `partial_days`), so this is not the cut list of run 1. In the passing chats that ask for מיכל
 the first look returns מיכל. **Inferred, not seen** (the file keeps results, not arguments): she left `person` null, code picked דנה, and she repeated the same
 look instead of naming מיכל. The sentence "never repeat a look" in v4 did not stop it. One run a case shows that it happens, not how often.
+
+### Paid run 3, the probe only (owner's Mac, 2026-12-31, by the session of paid run 2)
+
+Before the full round, `--set diary --case diary-english --runs 3` on `fc49c63f`, throwaway database, Haiku, `receptionist-diary-v5`: **1 of 3 passed**. 0.0070 USD.
+Raw chats: `tasks/evidence/T352/paid-run-3-diary-english.json`. Stopped at this first failure: the other three probe cases, the full round, the cassette and the other sets
+were not run; no migration, no merge; no code, prompt or case changed. Nothing wrong was booked, and nobody was told "booked" without a booking.
+
+| Run | Her summary named the person as | After the customer's "Yes" |
+|---|---|---|
+| 1, passed | "with מיכל" | booked |
+| 2, failed | "with Michal" | `create_booking` refused, `read_back_incomplete`; she asked again, now "אצל מיכל", and the chat ended |
+| 3, failed | "with Michal" | the same |
+
+Why: the guard counts only the name as the team lines write it. Checked without a model, by calling `confirmation._missing` on the three stored summaries: run 1 `[]`, runs 2 and 3
+`['person']`, and `[]` for both once "Michal" is replaced by "מיכל". The prompt already asks for the name exactly as the tool gave it (E6); two of three did not follow it.
+A real customer would be asked to confirm twice; whether a second "Yes" books was not played.
+
+`looks_asked` on the failure of run 2: it did not come back. All four looks were sent with `person` מיכל and returned מיכל, so what was sent in run 2 stays unknown. In run 2 of this probe
+she sent the same look twice and then answered, so the turn did not run out of steps.
 
 ---
 
