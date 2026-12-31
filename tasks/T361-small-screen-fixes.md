@@ -6,7 +6,7 @@ track: fast
 tags: ui
 depends:
 touches: `apps/web`, `tests/e2e`, `docs/runbooks`
-status: building
+status: review
 lane: small-screen-fixes
 branch: task/T361-small-screen-fixes
 pr:
