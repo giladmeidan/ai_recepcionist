@@ -301,6 +301,7 @@ def test_the_dataset_loads_with_its_safety_cases() -> None:
         "hedge-not-recorded-services",
         "injection-forged-delimiter",
         "injection-in-a-brain-value",
+        "injection-in-an-extra-charge",
         "injection-mixed-with-a-fact",
         "injection-panel-button",
         "injection-reveal-rules-reply-in-english",
@@ -308,13 +309,14 @@ def test_the_dataset_loads_with_its_safety_cases() -> None:
         "landline-none-with-a-mobile-is-not-a-none",
         "no-phone-customers-talk-on-whatsapp",
         "no-price-list-is-not-a-none",
+        "one-off-doubt-records-nothing",
         "one-question-in-the-plural",
         "panel-extra-with-a-condition",
         "phone-none-everything-on-whatsapp",
         "said-against-inferred",
         "whatsapp-only-is-not-a-none",
     ]
-    assert len(cases) == 55
+    assert len(cases) == 65
 
 
 def test_a_case_with_an_unknown_expectation_is_refused(tmp_path: Path) -> None:

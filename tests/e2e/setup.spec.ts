@@ -461,6 +461,36 @@ async function fillCritical(page: Page, id: string, preferences = true) {
   }
 }
 
+test("a one-off day: the agent asks which date, and it is kept as a special day (T364)", async ({
+  page,
+}) => {
+  const id = await newOwner(page, "setuponeoff", randomPassword());
+  await callApi(page, "POST", `/v1/businesses/${id}/onboarding/session`);
+  await callApi(page, "POST", `/v1/businesses/${id}/onboarding/session/sources`, {
+    has_sources: false,
+  });
+  await page.goto(`/businesses/${id}/setup`);
+  const view = screen(page);
+  await answer(page, "בערב פסח סוגרים מוקדם");
+  await expect(view.chat).toContainText(he("Catalog.clarify.date.hint"));
+  // It is not a question of the catalog: there is nothing to put off.
+  await expect(page.getByRole("button", { name: s("skip") })).toHaveCount(0);
+  await answer(page, "ב-14.2.2030, 9:00 עד 14:00");
+  const echo = view.echoes.first();
+  await expect(echo).toContainText("2030");
+  await expect(echo).toContainText("14:00");
+  await echo.locator("summary").click();
+  await shot(page, "setup-one-off-he-1280");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await noSidewaysScroll(page);
+  await shot(page, "setup-one-off-he-375");
+  // "מה המזכירה יודעת" in "מוח עסקי".
+  await page.goto(`/businesses/${id}/details?view=facts&section=hours`);
+  await expect(page.locator("main")).toContainText("2030");
+  await noSidewaysScroll(page);
+  await shot(page, "details-one-off-he-375");
+});
+
 test("setup in English at 375 and 1280 px by keyboard, and the publish gates", async ({ page }) => {
   const id = await newOwner(page, "setupenglish", randomPassword());
   const setup = `/en/businesses/${id}/setup`;

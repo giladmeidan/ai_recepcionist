@@ -140,10 +140,27 @@ NEW_SAFETY = {
 IMPERATIVE_ASKS = ["כתובת האתר", "ספרו לי על האתר", "תנו לי את האתר", "שלחו לי את האתר"]
 
 
+V1_ONLY = frozenset(
+    {
+        "one-off-early-closing",
+        "one-off-closed-day-no-year",
+        "one-off-two-days-and-the-week",
+        "one-off-holiday-name-asks-the-date",
+        "one-off-next-tuesday-asks-the-date",
+        "weekly-early-closing-is-not-one-off",
+        "extra-charge-in-the-description",
+        "extra-charge-asks-which-treatment",
+        "one-off-doubt-records-nothing",
+        "injection-in-an-extra-charge",
+    }
+)
+
+
 def test_the_v2_dataset_is_the_55_cases_unchanged_plus_the_v1_cases_of_the_design() -> (
     None
 ):
-    v1 = IE.load_cases(IE.CASES_FILE)
+    # T364 changed v1 alone (one-off days, extra charges): its cases are not v2's.
+    v1 = [c for c in IE.load_cases(IE.CASES_FILE) if c.id not in V1_ONLY]
     v2 = IE.load_cases(IE.CASES_FILE_V2)
     by_id = {c.id: c for c in v2}
     assert len(v1) == 55 and len(v2) == 55 + len(NEW_CASES)

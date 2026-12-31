@@ -45,6 +45,8 @@ quote, so the owner's path records them:
     בחולון               the city
     תספורת נשים <price>  a service with its price
     תקלה                 overloaded the first time the same text is sent
+    בערב פסח             a one-off day with no date: the agent asks which (T364)
+    14.2.2030 .. a עד b  that day's hours, a special day
     anything else        nothing
 
 The v2 reply (T233, `interview-reply-v7` since T237, same purpose `interview_ask`; the
@@ -265,6 +267,28 @@ def _fact(kind: str, quote: str, **fields: str) -> dict[str, object]:
     }
 
 
+def _one_offs(text: str) -> list[dict[str, object]]:
+    """T364: "בערב פסח" is a one-off day with no date; "14.2.2030 .. <a> עד <b>" has
+    its date and hours."""
+    day: dict[str, object] = {
+        "on_date": None,
+        "is_closed": False,
+        "opens_at": None,
+        "closes_at": None,
+        "break_starts_at": None,
+        "break_ends_at": None,
+        "quote": text,
+        "hedged": False,
+    }
+    if "בערב פסח" in text:
+        return [day]
+    dated = re.search(r"14\.2\.2030.* ([0-9:]+) עד ([0-9:]+)", text)
+    if dated is None:
+        return []
+    opens, closes = dated.groups()
+    return [{**day, "on_date": "02-14", "opens_at": opens, "closes_at": closes}]
+
+
 def _extraction(text: str, *, v9: bool = False) -> Reply:
     facts: list[dict[str, object]] = []
     nones: list[dict[str, object]] = []
@@ -306,7 +330,7 @@ def _extraction(text: str, *, v9: bool = False) -> Reply:
             else []
         )
     else:  # `interview-extract-v10`: the one-off days and the extra charges (T364)
-        body["dates"], body["extras"] = [], []
+        body["dates"], body["extras"] = _one_offs(text), []
     return scripted_reply(text=json.dumps(body, ensure_ascii=False))
 
 

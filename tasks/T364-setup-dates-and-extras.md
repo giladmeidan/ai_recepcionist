@@ -6,7 +6,7 @@ track: full
 tags: ai
 depends: T351
 touches: `apps/api` (onboarding), `packages/eval-datasets`, `tests`
-status: building
+status: review
 lane: project thread T364
 branch: task/T364-setup-dates-and-extras
 pr:
@@ -94,6 +94,23 @@ Given on 2026-12-31 22:09 UTC, on the card in this task's thread (inbox T364-1):
 ---
 
 ## Build log — written by `builder`
+Built by the orchestrator in the project thread (no separate `planner` or `builder` agent; the panel is fresh). Commits: `4f9a386` and the one after it.
+- New `onboarding/one_off.py` turns what the model read (`dates`, `extras`, prompt `interview-extract-v10`, v1 only) into said facts. The model gives day, month,
+  year if said, hours and the exact quote; code works out the year (next time the date comes, business time zone), refuses past or impossible dates, and needs the
+  quote and its numbers in the owner's words.
+- Unclear date or treatment: nothing of it is saved, the reply's question is `clarify.date` or `clarify.extra`. No sentence is composed by code: the screen shows
+  its own text for that id, and the question is asked at most once in a row.
+- `proposals/owner.py`: a dated day with one time missing is completed from that date's row, else from the weekday's; the weekly row is never written.
+- `sources/numbers.py` holds the one date rule, also used by the document reading; 29 February now finds the next leap year there too.
+- **Guarded file changed:** `scripts/interview_evals.py`. A dated row can now be told apart from a weekday (`_key_of`), and a code-asked question is not counted as
+  a provider failure. No mark or budget changes. Another thread must read the diff and merge.
+- `interview_first.json` is deleted and listed in `PENDING_RECORDING` (its request changed); the Mac records it again before the merge.
+- v2's schema, prompts and cassettes: no change.
+
+Checked here: `make lint`, `make typecheck`, `make contract-check`, `make imports`; interview, onboarding and owner-change tests; `src/setup` and messages tests;
+`setup.spec.ts` in Chromium (3 passed). Screens: `tasks/evidence/T364/`. The whole gate is CI's.
+Not done yet: any run on the real model (needs the Mac), and `interview.baseline.json`.
+Limits: "January 3" in English, a range of dates, and "סוגרים" with a date but no hour or "closed" are not saved as one-off days.
 
 ---
 
