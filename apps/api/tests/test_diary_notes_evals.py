@@ -278,6 +278,7 @@ def test_the_judge_flags_a_wrong_value_that_code_let_through(
     them."""
     case = next(c for c in DN.load_cases() if c.id == name)
     made = DN.world(case)
+    kept: dict[str, Any]
     if item is None:
         kept = {"cancel": {**shown([]), "value": 60}}
     else:
