@@ -688,3 +688,21 @@ def test_half_a_position_is_not_half_a_day() -> None:
     for note in ("עובדת חצי משרה: ב׳ וד׳", "בחצי משרה, ב וד"):
         assert shown(note, 1, 3) == plain([1, 3])
     assert shown("עובדת ב׳ וד׳ חצי יום", 1, 3) == plain([1, 3], 1, 3)
+
+
+def marked(note: str, *days: tuple[int, str | None, str | None]) -> list[int]:
+    """The days shown as part of a day when the model marks every one of them."""
+    given = [shift(*day) | {"part_of_day": True} for day in days]
+    return [day for day, _, _, part in shown(note, *given) if part]
+
+
+def test_the_models_part_of_day_never_adds_to_what_the_words_say() -> None:
+    """The first paid run of T351 (2026-12-31): Haiku marked all three days, and a
+    Friday with short hours."""
+    days = [(1, None, None), (3, None, None), (4, None, None)]
+    assert marked("עובדת ב אחהצ וד וה", *days) == [1]
+    week = [(d, "09:00", "17:00") for d in range(5)]
+    assert marked("א עד ה 9-17, ו 9-13", *week, (5, "09:00", "13:00")) == []
+    # Where the words' own marks are not known, the model's keeps the day from being
+    # filled with the salon's hours.
+    assert marked("עובדת ב וד", (1, None, None), (3, None, None)) == [1, 3]

@@ -276,7 +276,10 @@ def _hours(out: HoursOut, person: EmployeeEntry) -> StoredHours | None:
         given = (day.starts_at, day.ends_at)
         known = given in said.times.get(day.weekday, frozenset())
         starts, ends = given if known else (None, None)
-        part = day.part_of_day or day.weekday in said.part_of_day
+        # The model's own mark counts only when the words give none to any day and this
+        # day has no times (Haiku spreads "Monday afternoon" over the whole list).
+        guessed = day.part_of_day and not said.part_of_day and starts is None
+        part = guessed or day.weekday in said.part_of_day
         key = (day.weekday, starts or "", ends or "")
         before = shifts.get(key)
         shifts[key] = DraftShift(
