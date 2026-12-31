@@ -5,32 +5,81 @@ group: upgrades
 track: fast
 tags: ui
 depends: T228
-touches: `apps/web`, `tests`
-status: todo
-lane:
-branch:
+touches: `apps/web`, `tests/e2e`, `docs/design`
+status: building
+lane: honest-publish-screens
+branch: task/T363-honest-publish-screens
 pr:
 done:
 waits:
 spend:
 ---
-# T363
+# T363 — "פרסום" and "מוח עסקי" say exactly whether something waits to be published
 
-Number 4 of 12 in the order of T360 to T371 (owner, 2026-12-31). A row for the queue, not yet a brief: whoever takes it writes the brief from
-[TEMPLATE.md](TEMPLATE.md) and reads the code first.
+## Brief — written by the orchestrator
 
-**Goal.** The owner knows at a glance whether their last change has reached customers.
+### Goal
+The owner knows at a glance whether their last change has reached customers. Number 4 of 12 in the order of T360 to T371 (owner, 2026-12-31).
 
-**In scope**
-- The banner on "מוח עסקי" shows only when the draft differs from the live version, and links to "פרסום"
-- With nothing to publish, "פרסום" says so in one neutral line
-- "פרסום" notices by itself that a simulation ended
+**"Nothing waits"** has one definition, in one function with a test: there is a live version, and the publish view (`GET /snapshots/publish`, which
+exists) says `unchanged`, or its `changes.rows` is empty (only ids or sources differ, `snapshots/changes.py`; the screen already says "אין מה לפרסם" then).
 
-**Out of scope**
-- The conditions themselves (T369)
+### In scope
+1. **The banner of the "מוח עסקי" pages** (`DraftBanner`). Never published: today's warning. Changes wait: a warning, "יש שינויים שעוד לא פורסמו.
+   המזכירה עונה עדיין לפי גרסה N." Both have a link to "פרסום" named "מה מחכה לפרסום" (not "לפרסום", the bar's link on the same page). Nothing waits:
+   no banner. The publish view could not be read: the page is drawn all the same, with today's sentence (`draftLive`) as a neutral `info` alert.
+2. **"פרסום" with nothing waiting.** The version card has one neutral line, "אין מה לפרסם. גרסה N כוללת את כל מה ששמרתם במוח העסקי.", in place of
+   "הטיוטה תהיה גרסה N". The conditions, the changes and the approval (title, box, button, "blocked") are not drawn. The history and "שיחת ניסיון" stay,
+   and so does what the last publish said ("גרסה N פורסמה"), which gets the focus when the button leaves. A connection that needs reconnecting
+   (`calendar`, `whatsapp`) is still true for customers now: a warning alert with that gate's own sentence and link, not a failed condition.
+3. **"פרסום" follows a running simulation.** While the simulation condition says `simulation_running`, the page also reads the simulation overview (as
+   "סימולציה" does) and hands the run's id to a small client part, which watches it with `watchRun` and `readRunAction` as they are. When it ends the page
+   is drawn again (`router.refresh()`) and a live region that was already there says so. Until then the badge is a neutral "רצה עכשיו", not the red "לא עבר".
 
-**Files likely touched:** `draft-banner.tsx`, `publish-*.tsx`, `src/simulation/poll.ts`
+### Out of scope
+- What blocks a publish, and the API: `gates.py`, routes, actions unchanged (T369). No new route or server action, no database change, no model call.
+- "הגדרות המזכירה" (its own status line), the dashboard, the sidebar. The 413/429 words of `BEFORE_PILOT.md` (T051): another subject.
 
-**Needs from the owner:** None.
+### Acceptance criteria
+1. Right after a publish no "מוח עסקי" page (first page, a section, an entry) has the banner; after a saved change each has it, with the live version's
+   number and a link to "פרסום"; after undoing or publishing that change it is gone.
+2. Never published: the warning, with the link. Publish view unreadable: the page is whole, the alert is neutral and claims no waiting change.
+3. Nothing waiting, also when the simulation condition is stale: "פרסום" shows the one line, no "לא עבר", no box, no publish button.
+4. Nothing waiting and WhatsApp or Google needs reconnecting: the warning with its link to "חיבורים".
+5. Something waiting: conditions, changes, box and button are exactly as today, and the button is enabled in exactly the same cases.
+6. With a simulation running on the draft, the open "פרסום" shows its end by itself, without a reload, passed or failed; it stops asking then, and when
+   the page is left. A run that stalls counts as ended, in its own words. Reads that keep failing are said quietly (`Simulation.pollFailed`).
+7. After publishing, "גרסה N פורסמה" is seen, announced and focused. After a restore of an older version the changes are back.
+8. Hebrew and English, 390 and 1280 px, no sideways scroll, keyboard.
 
-**Waits for:** T228 (#214): both change `publish-gates.tsx`.
+### Files likely touched
+- `apps/web/src/components/`: `draft-banner`, `details-overview`, `details-section`, `publish-screen`, `publish-gates`, `publish-changes`, `publish-panel`,
+  one new small client component; `apps/web/src/business/` (`load.ts`, the one function); the details and publish pages under `src/app`
+- `apps/web/messages/{he,en}.json`: few keys, grouped, only in `Details` and `Publish` (T362, #211 and #213 also add to these files); remove keys nothing uses
+- `tests/e2e/`: `publish`, `details` specs. `docs/design/README.md` (the banner, "פרסום"), `tasks/BEFORE_PILOT.md` (T307: the banner is built)
+
+### Tests
+- Unit: the function (never, unchanged, empty rows, rows); the banner's four states; the publish page with nothing waiting (stale simulation, a reconnect)
+  and with something; the watch (ends, stalls, fails, unmounts).
+- Browser: criterion 1 in `details.spec.ts`; criteria 3, 6 and 7 in `publish.spec.ts`, with a run set to running and then finished in the database.
+
+### Risks and what to read first
+- `.claude/rules/web.md`, `docs/design-system.md` ("Alert", live regions). The panel's live regions must stay mounted across a publish.
+- Only the pages that draw the banner read the publish view; "הגדרות המזכירה" shares `loadDetails` and must not pay for it.
+
+### Questions for the owner
+None before building. The Hebrew is a draft and goes in the inbox as one `wording` item.
+
+---
+
+## Build log — written by `builder`
+
+---
+
+## Review — one round
+
+### Code — `reviewer`
+
+---
+
+## Outcome — written by the orchestrator
