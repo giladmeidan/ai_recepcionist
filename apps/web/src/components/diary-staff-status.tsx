@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { unstable_rethrow } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import type { DiaryState } from "../business/diary-actions";
@@ -35,6 +35,22 @@ export function useDiaryAction<S extends { status: string } = DiaryState>(
       });
     });
   return [state, run, pending, () => setState(idle)] as const;
+}
+
+// A loading button is off, so it loses the focus. Its press is noted here, and it gets the focus back when the call
+// ends with nothing else having taken it (a lost answer, a refusal).
+export function useFocusBack(pending: boolean) {
+  const pressed = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const button = pressed.current;
+    if (pending || button === null) return;
+    pressed.current = null;
+    const at = document.activeElement;
+    if (button.isConnected && (at === null || at === document.body)) button.focus();
+  }, [pending]);
+  return (button: HTMLElement) => {
+    pressed.current = button;
+  };
 }
 
 // The form of an action that has no `<form>` of its own.

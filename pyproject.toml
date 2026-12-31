@@ -368,13 +368,12 @@ broken_contract_guidance = "Allowed imports: the may-import table, docs/architec
 
 [[tool.importlinter.contracts]]
 id = "module-diary"
-name = "diary may import only identity, audit, brain, integrations (overview §3)"
+name = "diary may import only identity, audit, llm, brain, integrations (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.diary"]
 forbidden_modules = [
   "aibos_api.modules.billing",
   "aibos_api.modules.channels",
-  "aibos_api.modules.llm",
   "aibos_api.modules.proposals",
   "aibos_api.modules.sources",
   "aibos_api.modules.onboarding",

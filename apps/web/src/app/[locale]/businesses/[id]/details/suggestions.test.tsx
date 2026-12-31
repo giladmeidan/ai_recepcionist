@@ -26,6 +26,8 @@ const api = vi.hoisted(() => ({
   readLiveVersion: vi.fn(),
   readProposals: vi.fn(),
 }));
+const snapshotsApi = vi.hoisted(() => ({ readPublishView: vi.fn() }));
+vi.mock("../../../../../api/snapshots", () => snapshotsApi);
 vi.mock("../../../../../api/businesses", () => api);
 vi.mock("../../../../../api/brain", () => api);
 vi.mock("../../../../../api/proposals", () => api);
@@ -70,6 +72,7 @@ const shows = (over: object | null, role = "owner") => {
   api.getBusiness.mockResolvedValue({ status: "ok", business: view({ role }) });
   api.readBrain.mockResolvedValue({ status: "ok", brain: BRAIN });
   api.readLiveVersion.mockResolvedValue({ status: "ok", live: null });
+  snapshotsApi.readPublishView.mockResolvedValue({ status: "error" });
   api.readProposals.mockResolvedValue(
     over === null ? { status: "error" } : { status: "ok", proposals: proposals(over) },
   );

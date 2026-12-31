@@ -89,8 +89,10 @@ Built so far: three frames (their look, after T216: `docs/design-system.md`, sec
     versions ("גרסה חיה 12 · טיוטה 13 בעבודה").
 - **Page header:** title, one-line description in secondary text, actions at the end (primary
   action last).
-- **Draft banner:** on configuration screens, a banner says the owner is editing draft N and the
-  receptionist answers from live version M until publish (ADR-005, snapshots).
+- **Draft banner:** on the "מוח עסקי" pages (T363), a banner says whether something waits to be published. Never
+  published, or changes wait ("המזכירה עונה עדיין לפי גרסה N"): a warning with "מה מחכה לפרסום". Nothing waits: no banner.
+  The publish view could not be read: a neutral sentence that claims no waiting change. "Nothing waits" is one rule
+  (`business/publish-state.ts`): a version is live, and the draft is it or the changes table would have no row.
 - **Onboarding** has no sidebar: centred column, max width 1120 px, step progress at the top.
 - Pages are fluid: designed at 1440 px, they must work at 375 px (the sidebar collapses, cards
   stack, wide tables scroll inside their box).
@@ -112,6 +114,7 @@ Built so far: three frames (their look, after T216: `docs/design-system.md`, sec
 | –   | Staff of the booking diary: people, weekly hours, treatments, time off | no canvas screen (layout: `tasks/evidence/T348/demo-staff.png`) | diary (ADR-046) | T348 at `/businesses/<id>/diary/staff` ("צוות" in the sidebar with our own diary; the switch to it is a card on "חיבורים" in the local setup only); screenshots `tasks/evidence/T348/`, the Hebrew is a draft |
 | –   | The booking diary's day: the grid per person, on a phone a week strip and a list; one appointment, adding by hand, blocking time | no canvas screen (layout: `tasks/evidence/T349/demo-*.png`; no week view, notes or "booked by") | diary (ADR-046) | T349 at `/businesses/<id>/diary?day=YYYY-MM-DD` ("יומן" in the sidebar with our own diary); screenshots `tasks/evidence/T349/diary-*.png`, the Hebrew is a draft |
 | –   | The booking settings: four ready templates, the review before one is applied, every rule in one form with an example chat beside it | no canvas screen (layout: `tasks/evidence/T350/demo-*.png`; no "save" in the header) | diary (ADR-046) | T350 at `/businesses/<id>/diary/settings` ("הגדרת התורים" in the sidebar with our own diary; the receptionist does not use the settings until T352 and T353); screenshots `tasks/evidence/T350/settings-*.png`, the Hebrew is a draft |
+| –   | The draft of our diary: the offer on the setup's last chapter (only when the API says so; no price), the check screen (what waits first, each beside the owner's words with "right" and "fix"; then team, treatments, rules, each saying where it came from), the confirmed view | no canvas screen (layout: `tasks/evidence/T351/demo-*.png`; no price, no "another template", no switch on this screen) | diary (ADR-046) | T351 at `/businesses/<id>/diary/draft` (linked from the diary card on "חיבורים", which also names what is still to check when the switch is refused, and from "צוות" while somebody in the Brain is not in the diary, or while a draft is open); screenshots `tasks/evidence/T351/draft-*.png`, the Hebrew is a draft |
 
 Screens not drawn yet (sign-in, sign-up, password recovery, account, business list, the
 customer chat): build them from `docs/design-system.md` and the patterns below, and say in the task
@@ -202,6 +205,12 @@ what the server holds built: gates, the changes since the live version, the hist
 purpose: an approval flow with a second person, a scheduled publish, a "send for review" state, a diff of the whole
 document (the table shows the fields that differ).
 
+- **Nothing waits to be published (T363):** the live bar says "אין מה לפרסם. גרסה N כוללת את כל מה ששמרתם במוח העסקי." in
+  place of "הטיוטה תהיה גרסה N"; the conditions, the changes and the approval are not drawn; the history, "שיחת ניסיון"
+  and what the last publish said stay, and that message takes the focus of the button that left. A calendar or WhatsApp
+  connection that needs reconnecting is still said, as a warning with its link to "חיבורים".
+- **A simulation that is running (T363):** its condition's badge is a neutral "רצה עכשיו", not "לא עבר"; the screen
+  follows the run and draws itself again when it ends or stalls, and says so.
 - **Top to bottom:** the title and the line "שום שינוי לא מגיע ללקוחות עד שאתם מאשרים במפורש."; the live bar (version, "חיה",
   when, "הטיוטה תהיה גרסה N", or "עוד לא פורסמה גרסה"); "תנאים לפרסום" (one row per gate: its title, "עבר" or "לא עבר",
   and when it fails what is missing, with a link to where it is put right); "מה משתנה מגרסה N" (or "מה יפורסם" for the

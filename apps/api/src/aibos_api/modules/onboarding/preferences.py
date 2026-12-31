@@ -96,6 +96,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
+from aibos_api.core.quotes import escape, normal, owner_words
+from aibos_api.core.quotes import loose as _loose
 from aibos_api.modules.brain.models import EntryKind, PreferencesData
 from aibos_api.modules.brain.service import (
     READERS,
@@ -125,7 +127,7 @@ from aibos_api.modules.llm import (
 )
 from aibos_api.modules.llm.port import Message
 from aibos_api.modules.onboarding.inferred import suggest_inferred
-from aibos_api.modules.onboarding.said import InferredFact, normal
+from aibos_api.modules.onboarding.said import InferredFact
 from aibos_api.modules.proposals.suggest import Declined, declined_fields, open_fields
 
 _log = logging.getLogger("aibos_api.modules.onboarding")
@@ -310,13 +312,6 @@ value."""
 # --- the data part --------------------------------------------------------------------
 
 
-def escape(value: str) -> str:
-    """Text we did not write, made safe to place inside a delimiter. `&` goes first, so
-    a literal "&lt;" the owner typed is not the same bytes as an escaped tag (T211
-    review S4)."""
-    return value.replace("&", "&amp;").replace("<", "&lt;")
-
-
 def _block(tag: str, body: str) -> str:
     return f"<{tag}>\n{body}\n</{tag}>"
 
@@ -492,61 +487,17 @@ FIELD_CUES = {
     ),
 }
 
-_SIMPLE = str.maketrans(
-    {
-        "״": '"',
-        "”": '"',
-        "“": '"',
-        "„": '"',
-        "׳": "'",
-        "’": "'",
-        "‘": "'",
-        "־": "-",
-        "–": "-",
-        "—": "-",
-    }
-)
-_ENTITY = re.compile(r"&(lt|amp);")
 _LATIN = r"A-Za-z\u00C0-\u024F"
 _LATIN_WORD = re.compile(f"[{_LATIN}]+")
 _CONTACT = re.compile(r"@|://|www\.", re.IGNORECASE)
 _DIGITS = re.compile(r"[0-9](?:[0-9 \-./()]*[0-9])?")
 
 
-def _loose(value: str) -> tuple[str, str, list[int]]:
-    """`value` as `said.normal` reads it, and in a looser form for comparing: niqqud
-    and cantillation gone, the Hebrew and typographic quote marks and dashes made plain,
-    lower case. Also, for each character of the loose form, its place in the first."""
-    flat = normal(value)
-    loose: list[str] = []
-    origin: list[int] = []
-    for place, char in enumerate(flat):
-        if unicodedata.category(char) == "Mn":
-            continue
-        for one in char.translate(_SIMPLE).casefold():
-            loose.append(one)
-            origin.append(place)
-    return flat, "".join(loose), origin
-
-
 def _words(quote: str | None, texts: Sequence[str]) -> str | None:
-    """The owner's words, as one message holds them, when the model's quote is found in
-    it: at least `MIN_QUOTE_WORDS` words and `MIN_QUOTE_CHARS` characters, between word
-    boundaries, in the loose form. What is returned is the message's own slice (clipped,
-    still verbatim), so a gershayim the model changed does not change what is shown."""
-    if quote is None:
-        return None
-    given = _ENTITY.sub(lambda m: "<" if m.group(1) == "lt" else "&", quote)
-    needle = re.sub(r"^\W+|\W+$", "", _loose(given)[1])
-    if len(needle) < MIN_QUOTE_CHARS or len(needle.split()) < MIN_QUOTE_WORDS:
-        return None
-    pattern = re.compile(r"(?<!\w)" + re.escape(needle) + r"(?!\w)")
-    for one in texts:
-        flat, loose, origin = _loose(one)
-        found = pattern.search(loose)
-        if found:
-            return flat[origin[found.start()] : origin[found.end() - 1] + 1]
-    return None
+    """The owner's words for a quote of this file's shortest length (`core.quotes`)."""
+    return owner_words(
+        quote, texts, min_words=MIN_QUOTE_WORDS, min_chars=MIN_QUOTE_CHARS
+    )
 
 
 def _runs(value: str) -> set[str]:
@@ -640,7 +591,7 @@ def _text(value: str | None) -> str | None:
 
 
 def _same(left: Any, right: Any) -> bool:
-    """Two values of a field are the same: text as `said.normal` reads it, else =="""
+    """Two values of a field are the same: text as `normal` reads it, else =="""
     if isinstance(left, str) and isinstance(right, str):
         return normal(left) == normal(right)
     return bool(left == right)

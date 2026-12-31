@@ -56,6 +56,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, ClassVar, Literal
 
+from aibos_api.core.quotes import normal
 from aibos_api.modules.brain.catalog import AskedIn, Catalog, Tier
 from aibos_api.modules.brain.models import OWNER_ONLY, Brain, EntryKind
 from aibos_api.modules.brain.nones import NONE_FIELDS, NoneTarget
@@ -213,14 +214,6 @@ _KEYS: dict[EntryKind, tuple[str, ...]] = {
     EntryKind.FAQ: ("question",),
     EntryKind.PREFERENCES: (),
 }
-
-
-def normal(text: str) -> str:
-    """The form a quote and a message are compared in."""
-    kept = "".join(
-        c for c in unicodedata.normalize("NFC", text) if unicodedata.category(c) != "Cf"
-    )
-    return " ".join(kept.split())
 
 
 def _span(quote: str, message: str) -> tuple[int, int] | None:

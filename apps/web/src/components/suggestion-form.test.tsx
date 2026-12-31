@@ -29,7 +29,13 @@ const DOWN = { status: "unavailable" } as const;
 type Typed = Record<string, string>;
 
 const draw = (one: Waiting) =>
-  html("he", <SuggestionView details={{ business: view(), brain: BRAIN, live: null }} one={one} />);
+  html(
+    "he",
+    <SuggestionView
+      details={{ business: view(), brain: BRAIN, live: null, publish: null }}
+      one={one}
+    />,
+  );
 const plain = (text: string) =>
   text
     .replaceAll("&quot;", '"')

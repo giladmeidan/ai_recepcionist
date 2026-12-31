@@ -18,9 +18,19 @@ vi.mock("../../../../../auth/session", async (original) => ({
   ...(await original<typeof import("../../../../../auth/session")>()),
   requireUser: session.requireUser,
 }));
-const api = vi.hoisted(() => ({ getBusiness: vi.fn(), readPublishView: vi.fn() }));
+const api = vi.hoisted(() => ({
+  getBusiness: vi.fn(),
+  readPublishView: vi.fn(),
+  readOverview: vi.fn(),
+}));
 vi.mock("../../../../../api/businesses", () => ({ getBusiness: api.getBusiness }));
 vi.mock("../../../../../api/snapshots", () => ({ readPublishView: api.readPublishView }));
+vi.mock("../../../../../api/simulation", () => ({ readOverview: api.readOverview }));
+vi.mock("../../../../../simulation/actions", () => ({ readRunAction: vi.fn() }));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 const actions = vi.hoisted(() => ({
   publish: { status: "idle" } as unknown,
   rollback: { status: "idle" } as unknown,
@@ -136,6 +146,7 @@ beforeEach(() => {
   actions.rollback = { status: "idle" };
   actions.pending = false;
   session.requireUser.mockResolvedValue({ claims: { sub: "u" }, accessToken: "tok" });
+  api.readOverview.mockResolvedValue({ status: "ok", overview: { latest_on_draft: null } });
   shows();
 });
 
@@ -389,13 +400,93 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     expect(out).toMatch(/<p id="publish-why" class="[^"]*text-muted-foreground/);
   });
 
-  it("nothing changed: it says so, the box is gone and the button cannot be pressed", async () => {
-    shows({ unchanged: true, changes: { rows: [] } });
+  // T363: nothing waits also when the draft differs only in what the table does not show (no row).
+  it.each([
+    ["the live version's own draft", { unchanged: true, changes: { rows: [] } }],
+    ["no row of difference", { unchanged: false, changes: { rows: [] } }],
+  ])("nothing waiting (%s): one line, no conditions, changes, box or button", async (_, over) => {
+    // The simulation gate is stale all the same: it is no news when there is nothing to publish.
+    shows({ ...over, gates: [gate("simulation", { passed: false, items: ["simulation_stale"] })] });
     const out = await draw(locale);
-    expect(out).toContain(esc(m.Publish.changes.none.replace("{version}", "2")));
-    expect(out).toContain(esc(m.Publish.action.nothing));
+    expect(out).toContain(esc(m.Publish.nothingWaiting.replace("{version}", "2")));
+    expect(out).not.toContain(esc(m.Publish.draftNext.replace("{version}", "3")));
+    expect(out).not.toContain("data-gate=");
+    expect(out).not.toContain(esc(m.Publish.gates.failed));
+    expect(out).not.toContain('id="publish-changes"');
+    expect(out).not.toContain(esc(m.Publish.action.title.replace("{version}", "3")));
     expect(out).not.toContain('type="checkbox"');
-    expect(button(out)).toContain("disabled");
+    expect(out).not.toContain('type="submit"');
+    expect(out).not.toContain(esc(m.Publish.action.blocked));
+    expect(out).not.toContain('data-tone="warning"');
+    // The history, the test chat and the two regions of what a publish said stay.
+    expect(out).toContain(esc(m.Publish.history.title));
+    expect(out).toContain(`>${esc(m.Publish.action.try)}</a>`);
+    expect(out).toMatch(/<div role="alert"[^>]*><\/div><p role="status"/);
+    expect(api.readOverview).not.toHaveBeenCalled();
+  });
+
+  it("nothing waiting and a connection to renew: a warning with the gate's sentence and its link", async () => {
+    shows({
+      unchanged: true,
+      changes: { rows: [] },
+      gates: [
+        gate("calendar", { passed: false, items: ["calendar_needs_reconnect"] }),
+        gate("whatsapp", { passed: false, items: ["whatsapp_needs_reconnect"] }),
+      ],
+    });
+    const out = await draw(locale);
+    expect(out.match(/data-tone="warning"/g)).toHaveLength(2);
+    expect(out).toContain(esc(m.Publish.gates.calendar.items.calendar_needs_reconnect));
+    expect(out).toContain(esc(m.Publish.gates.whatsapp.items.whatsapp_needs_reconnect));
+    expect(out.split(at("/integrations"))).toHaveLength(3);
+    expect(out).not.toContain(esc(m.Publish.gates.failed));
+    expect(out).not.toContain("data-gate=");
+  });
+
+  it("after the publish: nothing waits, and what the publish said is there to be focused", async () => {
+    actions.publish = { status: "published", version: 3 };
+    shows({ ...liveIs(3), unchanged: true, changes: { rows: [] } });
+    const out = await draw(locale);
+    const said = esc(m.Publish.result.done.replace("{version}", "3"));
+    expect(out).toMatch(new RegExp(`<p role="status"[^>]*tabindex="-1"[^>]*>.*?${said}</p>`));
+  });
+
+  it("a running simulation: neutral 'running' and not 'failed', and the page reads the run to follow", async () => {
+    shows({ gates: [gate("simulation", { passed: false, items: ["simulation_running"] })] });
+    const out = await draw(locale);
+    expect(out).toContain(esc(m.Publish.gates.running));
+    expect(out).not.toContain(esc(m.Publish.gates.failed));
+    expect(api.readOverview).toHaveBeenCalledTimes(1);
+    // No run came back to follow, so the page does not pretend that it follows one.
+    expect(out).toContain("data-poll-failed");
+  });
+
+  it("a running simulation that is followed: no word that it cannot refresh", async () => {
+    shows({ gates: [gate("simulation", { passed: false, items: ["simulation_running"] })] });
+    api.readOverview.mockResolvedValue({
+      status: "ok",
+      overview: { latest_on_draft: { id: "run-1" } },
+    });
+    expect(await draw(locale)).not.toContain("data-poll-failed");
+  });
+
+  it("a refused publish is not said once what it points at is gone", async () => {
+    // The change was undone meanwhile: nothing waits, and that is what is said.
+    actions.publish = { status: "refused", refusal: { reason: "changed" } };
+    shows({ ...liveIs(3), unchanged: true, changes: { rows: [] } });
+    let out = await draw(locale);
+    expect(out).not.toContain(esc(m.Publish.result.changed));
+    expect(out).toContain(esc(m.Publish.result.unchanged.replace("{version}", "3")));
+    // The conditions pass now: none is marked, so the refusal has nothing to point at.
+    actions.publish = { status: "refused", refusal: { reason: "gates", gates: [] } };
+    shows();
+    out = await draw(locale);
+    expect(out).not.toContain(esc(m.Publish.result.refused));
+  });
+
+  it("no simulation is running: the overview is not read", async () => {
+    await draw(locale);
+    expect(api.readOverview).not.toHaveBeenCalled();
   });
 
   it("a gate that is not passed: what stops it, where to fix it, the box and the button off", async () => {
@@ -612,7 +703,10 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     "after the publish answers %j the %s region says so, and the other is empty",
     async (state, role, text) => {
       actions.publish = state;
-      shows(liveIs(3));
+      // A refusal for the conditions comes with one that did not pass.
+      const refused = "refusal" in state && state.refusal?.reason === "gates";
+      const gates = [gate("handoff", { passed: false, items: ["handoff_off"] })];
+      shows({ ...liveIs(3), ...(refused ? { gates } : {}) });
       const out = await draw(locale);
       const regions = [
         ...out.matchAll(

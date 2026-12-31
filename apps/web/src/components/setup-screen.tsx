@@ -115,6 +115,8 @@ export type SetupScreenProps = {
   timeZone: string;
   // Where the website form starts: the Brain's website when it plainly is an address, else "".
   website: string;
+  // The offer of our diary, drawn on the last chapter for who may decide (T351).
+  diaryOffer?: React.ReactNode;
 };
 
 function form(locale: string, businessId: string, fields: Record<string, string> = {}): FormData {
@@ -821,6 +823,7 @@ export function SetupScreen(props: SetupScreenProps) {
         onContinue={next === null ? null : () => void move(next)}
         busy={moving || running}
         moving={moving}
+        diaryOffer={props.diaryOffer}
       />
       {/* The chat (3 parts) beside the Brain's panel (2 parts) from lg (T221: 1024 px); the panel goes below it on a
           narrower window and on a phone. */}

@@ -3,10 +3,12 @@ import { Card, PageHeader } from "@aibos/ui";
 import type { PublishView } from "../api/snapshots";
 import type { BusinessView } from "../api/businesses";
 import { canPublish } from "../business/labels";
+import { nothingWaits } from "../business/publish-state";
 import { getPathname } from "../i18n/navigation";
 import { PublishChanges } from "./publish-changes";
-import { PublishGates } from "./publish-gates";
+import { PublishGates, ReconnectAlerts } from "./publish-gates";
 import { PublishPanel } from "./publish-panel";
+import { SimulationWatch } from "./simulation-watch";
 import { StatusPill } from "./status-pill";
 import { VersionHistory } from "./version-history";
 
@@ -14,13 +16,26 @@ import { VersionHistory } from "./version-history";
 // publish, what changes from it, the history with its restore and, last, the approval and the button. All of it from
 // one read of the API (`GET /snapshots/publish`): the draft is only a hash, the gates are the server's, and a publish
 // is refused unless it carries that hash. Anyone in the business reads it; only the owner publishes and restores.
-export function PublishScreen({ business, view }: { business: BusinessView; view: PublishView }) {
+// With nothing waiting (T363) there is nothing to approve: one line says so, and the conditions, the changes and the
+// approval are not drawn. `runId` is the simulation the screen follows while one is `running`; null then: it could not be read.
+export function PublishScreen({
+  business,
+  view,
+  running,
+  runId,
+}: {
+  business: BusinessView;
+  view: PublishView;
+  running: boolean;
+  runId: string | null;
+}) {
   const t = useTranslations("Publish");
   const format = useFormatter();
   const locale = useLocale();
   const owner = canPublish(business.role);
   const live = view.live ?? null;
   const ready = view.gates.every((gate) => gate.passed);
+  const nothing = nothingWaits(view);
   return (
     <main className="flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("lead")} />
@@ -47,13 +62,24 @@ export function PublishScreen({ business, view }: { business: BusinessView; view
             })}
           </p>
         )}
-        <p className="text-small text-muted-foreground">
-          {t("draftNext", { version: view.next_version })}
-        </p>
+        {nothing && live !== null ? (
+          <p className="text-sm text-foreground">
+            {t("nothingWaiting", { version: live.version })}
+          </p>
+        ) : (
+          <p className="text-small text-muted-foreground">
+            {t("draftNext", { version: view.next_version })}
+          </p>
+        )}
       </Card>
 
-      <PublishGates gates={view.gates} businessId={business.id} />
-      <PublishChanges changes={view.changes ?? null} liveVersion={live?.version ?? null} />
+      {/* Each part keeps its place when it is left out, so the history and the panel keep their state. */}
+      {nothing && <ReconnectAlerts gates={view.gates} businessId={business.id} />}
+      <SimulationWatch businessId={business.id} running={running} runId={runId} quiet={nothing} />
+      {!nothing && <PublishGates gates={view.gates} businessId={business.id} />}
+      {!nothing && (
+        <PublishChanges changes={view.changes ?? null} liveVersion={live?.version ?? null} />
+      )}
       <VersionHistory
         businessId={business.id}
         history={view.history}
@@ -68,7 +94,7 @@ export function PublishScreen({ business, view }: { business: BusinessView; view
         liveVersion={live?.version ?? null}
         first={live === null}
         ready={ready}
-        unchanged={view.unchanged}
+        nothing={nothing}
         mayPublish={owner}
         playgroundHref={getPathname({ href: `/businesses/${business.id}/playground`, locale })}
       />

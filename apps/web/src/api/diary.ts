@@ -27,6 +27,9 @@ export type DiaryFailure =
   | { status: "mode_refused" }
   | { status: "error" };
 
+// 409 `diary_draft_unchecked` (T351): the ids of the draft's items still to check.
+export type Unchecked = { status: "unchecked"; items: string[] };
+
 const base = (businessId: string) => `/v1/businesses/${businessId}/diary`;
 
 export async function readDiaryMode(
@@ -144,18 +147,29 @@ export const readAppointments = (
     options,
   );
 
-async function write(
+export async function writeDiary(
   method: Exclude<Method, "GET">,
   route: string,
   accessToken: string,
   options: Options,
-  expected: number,
+  expected: number | number[],
   body?: unknown,
-): Promise<{ status: "ok"; body: unknown } | DiaryFailure> {
+): Promise<{ status: "ok"; body: unknown } | DiaryFailure | Unchecked> {
   const result = await send(method, route, accessToken, options, expected, body);
   if (result.status === "error") return { status: result.tooMany ? "too_many" : "error" };
   if (result.status !== "refused") return result;
-  return { status: result.types.includes("diary_mode_refused") ? "mode_refused" : "error" };
+  const [code] = result.types;
+  if (code === "diary_draft_unchecked") {
+    const items = result.details.flatMap(({ loc }) => (typeof loc[2] === "string" ? [loc[2]] : []));
+    return { status: "unchecked", items };
+  }
+  return { status: code === "diary_mode_refused" ? "mode_refused" : "error" };
+}
+
+// Only the switch and the draft's confirm can be refused for unchecked items.
+async function write(...args: Parameters<typeof writeDiary>) {
+  const result = await writeDiary(...args);
+  return result.status === "unchecked" ? ({ status: "error" } as const) : result;
 }
 
 // A new person (`staffId` null) or the whole of one.
@@ -228,10 +242,10 @@ export async function setDiaryMode(
   businessId: string,
   mode: DiaryMode,
   options: Options = {},
-): Promise<{ status: "ok" } | DiaryFailure> {
+): Promise<{ status: "ok" } | DiaryFailure | Unchecked> {
   if (!UUID_PATTERN.test(businessId)) return { status: "error" };
   const route = `${base(businessId)}/mode`;
-  const result = await write("PUT", route, accessToken, options, 200, { mode });
+  const result = await writeDiary("PUT", route, accessToken, options, 200, { mode });
   return result.status === "ok" ? { status: "ok" } : result;
 }
 

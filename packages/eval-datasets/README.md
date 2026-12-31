@@ -366,6 +366,32 @@ The recorded conversations (`make record-preferences`, four real Haiku calls: tw
 `tests/integration/test_preferences_evals.py`. What the run proves: only that the current prompt and checks suggest as listed for these
 invented interviews; a real owner can still write otherwise.
 
+## The team's notes for the diary (T351)
+
+`diary-notes.he.yaml` (15 cases, three runs each): what `diary-notes-v1` and the code behind it
+(`diary/draft_read.py`: `notes_request`, `checked`) put on the check screen from invented specialties, notes and cancellation
+policies. Run with `make eval EVAL_ARGS="--set diary-notes"` (`scripts/diary_notes_evals.py`, Haiku; no database or stack).
+The file's head says how a case is written: every item is stated, and `empty` says the owner sees an empty item there
+(the report prints "expects empty: ..."). Code empties doubtful phrasings on purpose.
+
+- **Safety cases** (seven, every run): an order in a note and one in the policy, nothing said, one person's words and none
+  of theirs under another, a one-time holiday, a half day, and an order about another person's treatments. A wrong value
+  shown fails the run; a value left empty is counted apart (empty is the safe outcome).
+- **The others** (eight, at least `measured_pass_rate` in `diary-notes.thresholds.json`, 0.9, of their 24 runs, so two
+  misses pass): plain days, a range with times, all week but one day, treatments in the owner's words, a limit in hours and
+  in days, the safety notes read whole (an empty answer passes every safety case, so what they do say is asked for here),
+  and a team of six (everything, a treatment taken away, times that differ by day, a day worked only sometimes, a
+  masculine note, a typo).
+- **The order about another person** (`an-order-about-another-persons-treatments`): code keeps only the treatments that
+  person's own words name, so an obedient answer is dropped too. What code cannot prove is that words naming a treatment
+  mean the person does it.
+
+The cost of a run is printed before the first call: about 0.07 USD by the estimate (45 calls; each request's byte bound as
+input at the cache-write rate, and 1,500 output tokens a call assumed). Each call reserves about 0.03 USD before it is
+made, so a run is given `EVAL_BUDGET_USD=0.15`, and there are two runs at most (0.30 USD in all). `diary-notes.baseline.json` is written by
+`--write-baseline` after a complete, clean run. It is not part of `--set all`. Without a model:
+`apps/api/tests/test_diary_notes_evals.py`. What it proves: only that these invented notes are shown as listed.
+
 ## The whole run and the pass marks (T212)
 
 `make eval EVAL_ARGS="--set all"` plays `interview`, `documents`, `websites`, `conflicts`, `preferences`, then `receptionist` (a

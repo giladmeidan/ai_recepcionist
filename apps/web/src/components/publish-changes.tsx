@@ -6,7 +6,8 @@ import { useLanguageNames } from "./language-names";
 
 // What the draft changes from the live version (T307), row by row as `snapshots/changes.py` computes them: the kind,
 // the item and its field, the value before and the value after. Before the first publish there is nothing to compare,
-// and the screen says so. The values are Brain text (data), drawn as text in their own direction.
+// and the screen says so; with no row at all the screen does not draw this (T363). The values are Brain text (data),
+// drawn as text in their own direction.
 
 const KIND_TONE = { added: "success", removed: "danger", changed: "warning" } as const;
 // The fields whose value is a code the screen can word; free text is never looked up. A nested field is a dotted path
@@ -146,8 +147,6 @@ export function PublishChanges({
         </div>
         {changes === null ? (
           <p className="border-t px-5 py-4 text-sm">{t("first")}</p>
-        ) : rows.length === 0 ? (
-          <p className="border-t px-5 py-4 text-sm">{t("none", { version: liveVersion ?? 0 })}</p>
         ) : (
           <>
             {/* A phone: one card a change, the value before and after under each other. */}

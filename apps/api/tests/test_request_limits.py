@@ -526,7 +526,7 @@ def test_rate_route_table_limits_every_write_of_the_brain_and_no_read(
         for method in route.methods or ()
         if (route.path or "").startswith(f"{prefix}/diary/") and method != "GET"
     }
-    assert len(diary_writes) == 10
+    assert len(diary_writes) == 16  # ten of T347, six of the draft (T351)
     assert publishes == {
         ("POST", "/v1/businesses/{business_id}/snapshots"),
         ("POST", "/v1/businesses/{business_id}/snapshots/rollback"),

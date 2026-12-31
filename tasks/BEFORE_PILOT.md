@@ -13,6 +13,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
+- **T351** `ui` · *the first salon that uses our diary*
+
+  From the review of the setup's diary draft. (C4) "Confirm" does not say which version of the draft the owner saw, so with two tabs it can write answers
+  the screen did not show. (C6) A treatment length the owner later removes on purpose is offered again as unsaved. (E11) Above about 40 people the reading
+  of the notes may run out of time or tokens (an estimate, never measured); the draft then opens empty and says so.
+
 - **T349** `ui` · *T353*
 
   Moving an appointment in "יומן" does not offer a time that overlaps its own: `free-times` counts the appointment being moved as busy.
@@ -43,7 +49,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 - **T307** `ui` · *the first task or owner request that needs them*
 
   Left out of "פרסום": comparing any two versions ("השוואה"), member names on the history (today "אתם" or nothing), the draft's
-  status in the sidebar, an unpublished-changes banner on "מוח עסקי", a gate on restoring an old version. Gate inputs are read
+  status in the sidebar, a gate on restoring an old version (the unpublished-changes banner on "מוח עסקי" was built in T363). Gate inputs are read
   across several statements, not one snapshot (T307 S3).
 
 - **T209** `ai` · *the first real salon's sources (pilot); owner, 2026-12-08, T212 Q3: not in Phase 2*

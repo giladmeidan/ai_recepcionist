@@ -1658,6 +1658,7 @@ NOT_PER_TABLE = {
     "test_a_viewer_or_operator_cannot_take_or_settle_a_booking_claim",
     "test_a_viewer_or_operator_of_a_cannot_read_its_calendar_secret_or_write_it",
     "test_b_naming_a_s_diary_ids_is_answered_as_a_random_id",
+    "test_b_naming_a_s_ids_in_a_draft_is_answered_as_a_random_id",
     "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_chat_routes_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_inbox_routes_as_for_a_missing_one",
@@ -1758,6 +1759,9 @@ class RouteCase(NamedTuple):
     inbox: bool = False
     # T347: A and B each have a diary in use (`SEED_DIARY`). `query` is sent as it is.
     diary: bool = False
+    # T351: and an open draft, with a second employee whose id is the business's
+    # (`SEED_DRAFT`), everything checked.
+    draft: bool = False
     query: Mapping[str, str] = MappingProxyType({})
 
 
@@ -1800,6 +1804,37 @@ def diary_case(
     query: Mapping[str, str] = MappingProxyType({}),
 ) -> RouteCase:
     return RouteCase(ok, body, table, tables=DIARY_TABLES, diary=True, query=query)
+
+
+# T351: an employee the diary does not have, whose id is the business's, and an open
+# draft in which the owner has answered everything.
+SEED_DRAFT = (
+    "insert into public.employees (business_id, id, name) values "
+    "('{business}', '{business}', 'other'); "
+    "insert into public.diary_drafts (business_id, state, items) select "
+    "'{business}', 'open', jsonb_build_object('people', jsonb_build_array("
+    "jsonb_build_object('employee_id', '{business}', 'hours', jsonb_build_object("
+    "'source', 'owner', 'to_check', false, 'value', jsonb_build_array("
+    "jsonb_build_object('weekday', 1, 'starts_at', '09:00', 'ends_at', '17:00'))), "
+    "'services', jsonb_build_object('source', 'owner', 'to_check', false, 'value', "
+    "jsonb_agg(id)))), 'cancel', jsonb_build_object('source', 'owner', 'to_check', "
+    "false, 'value', 60), 'lengths', jsonb_agg(jsonb_build_object('service_id', id, "
+    "'source', 'owner', 'to_check', false, 'value', 30))) "
+    "from public.services where business_id = '{business}'"
+)
+
+
+def draft_case(ok: int = 200, body: Any = None, named: bool = False) -> RouteCase:
+    """A route of the draft. `named`: its path names the second employee."""
+    return RouteCase(
+        ok,
+        body,
+        "public.diary_drafts" if named else None,
+        column="business_id",
+        tables=(*DIARY_TABLES, "public.diary_drafts"),
+        diary=True,
+        draft=True,
+    )
 
 
 SIMULATION = ("public.simulation_runs", "public.simulation_results")
@@ -2155,6 +2190,19 @@ ROUTE_CASES: dict[str, RouteCase] = {
     f"POST {DIARY}/appointments/{{appointment_id}}/no-show": diary_case(
         body={"no_show": True}, table="public.diary_appointments"
     ),
+    # T351: the draft of our diary.
+    f"GET {DIARY}/draft": draft_case(),
+    f"POST {DIARY}/draft": draft_case(body={}),
+    f"PUT {DIARY}/draft/items/{{item_id}}": draft_case(
+        body={"hours": [{"weekday": 2, "starts_at": "09:00", "ends_at": "10:00"}]},
+        named=True,
+    ),
+    f"PUT {DIARY}/draft/people/{{employee_id}}": draft_case(
+        body={"included": False}, named=True
+    ),
+    f"POST {DIARY}/draft/decline": draft_case(204),
+    f"POST {DIARY}/draft/discard": draft_case(204),
+    f"POST {DIARY}/draft/confirm": draft_case(),
 }
 
 # Everything else that could carry a tenant's id, and the test that attacks it: a query,
@@ -2219,6 +2267,14 @@ OTHER_CASES: dict[str, str] = {
             f"POST {DIARY}/appointments/{{appointment_id}}/move body:body.staff_id",
         ),
         "test_b_naming_a_s_diary_ids_is_answered_as_a_random_id",
+    ),
+    # T351: the ids the draft's bodies take.
+    **dict.fromkeys(
+        (
+            f"POST {DIARY}/draft body:body.lengths[].service_id",
+            f"PUT {DIARY}/draft/items/{{item_id}} body:body.service_ids",
+        ),
+        "test_b_naming_a_s_ids_in_a_draft_is_answered_as_a_random_id",
     ),
 }
 
@@ -2621,6 +2677,8 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
         seen = dict(case.query)
         for business in (business_a, business_b):
             target.sql(SEED_DIARY.format(business=business))
+            if case.draft:
+                target.sql(SEED_DRAFT.format(business=business))
     if case.said_none:
         target.sql(
             "insert into public.brain_nones (business_id, kind, field, quote) "
@@ -2673,6 +2731,8 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
             staff_id=entry,
             time_off_id=entry,
             appointment_id=entry,
+            employee_id=entry,
+            item_id=f"hours:{entry}",
             key=RESULT_KEY,
         )
         body = case.body
@@ -2837,6 +2897,65 @@ async def test_b_naming_a_s_diary_ids_is_answered_as_a_random_id(
     assert made[0] == 201, made
     assert made[1]["staff_id"] == b["staff"]
     assert everything_of(target, registry_names, business_a) == before[0]
+
+
+async def test_b_naming_a_s_ids_in_a_draft_is_answered_as_a_random_id(
+    target: Target,
+    http: httpx.AsyncClient,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """T351. B, with B's own open draft, names A's treatment in a body: B gets what a
+    random id gets, and nothing of A's or B's is written."""
+    tables_or_skip(target, registry_names, (*DIARY_TABLES, "public.diary_drafts"))
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    business_b = seed_salon(target, user_b.id, "mine")
+    for business in (business_a, business_b):
+        target.sql(SEED_DRAFT.format(business=business))
+    (a_service,) = target.sql(
+        f"select id from public.services where business_id = '{business_a}'"
+    )
+
+    async def call(method: str, path: str, body: Any) -> tuple[int, Any]:
+        answer = await http.request(
+            method,
+            f"/v1/businesses/{business_b}/diary{path}",
+            json=body,
+            headers=bearer(user_b),
+        )
+        found = answer.json()
+        found["error"].pop("request_id")
+        return answer.status_code, found
+
+    def both() -> list[str]:
+        return [
+            *everything_of(target, registry_names, business_a),
+            *everything_of(target, registry_names, business_b),
+        ]
+
+    before = both()
+    services = f"/draft/items/services:{business_b}"
+    for theirs, random in (
+        (a_service, str(uuid.uuid4())),
+        (str(business_a), str(uuid.uuid4())),
+    ):
+        answered = await call("PUT", services, {"service_ids": [theirs]})
+        assert answered[0] == 422
+        assert answered == await call("PUT", services, {"service_ids": [random]})
+    assert both() == before
+    # A new draft of B's, so the lengths are looked at.
+    target.sql(f"delete from public.diary_drafts where business_id = '{business_b}'")
+    before = both()
+
+    def lengths(service: str) -> dict[str, Any]:
+        one = {"service_id": service, "minutes": 30}
+        return {"template": "hair_salon", "lengths": [one]}
+
+    named = await call("POST", "/draft", lengths(a_service))
+    assert named[0] == 422
+    assert named == await call("POST", "/draft", lengths(str(uuid.uuid4())))
+    assert both() == before
 
 
 async def test_b_naming_a_s_ids_in_a_link_or_a_settle_is_answered_as_a_random_id(

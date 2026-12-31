@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
 import { hasLocale } from "next-intl";
 import { getTranslations } from "next-intl/server";
-import { businessParams, loadDetails, loadReview, loadSources } from "../../../../../business/load";
+import {
+  businessParams,
+  loadBrainPage,
+  loadReview,
+  loadSources,
+} from "../../../../../business/load";
 import { rememberedApproval } from "../../../../../business/saved-change";
 import { viewOf, type SearchParams } from "../../../../../business/details-view";
 import { detailsPath } from "../../../../../business/sections";
@@ -29,7 +34,7 @@ export default async function DetailsPage({ params, searchParams }: PageProps) {
   const { view, section } = viewOf(await searchParams);
   // The uploaded documents are read for their tab only (T206).
   const [details, review, sources] = await Promise.all([
-    loadDetails(locale, id),
+    loadBrainPage(locale, id),
     loadReview(locale, id),
     view === "sources" ? loadSources(locale, id) : null,
   ]);
@@ -37,13 +42,14 @@ export default async function DetailsPage({ params, searchParams }: PageProps) {
     const t = await getTranslations({ locale, namespace: "Details" });
     return <DetailsLoadError locale={locale} title={t("title")} path={detailsPath(id)} />;
   }
-  const { business, brain, live } = details;
+  const { business, brain, live, publish } = details;
   const approved = await rememberedApproval();
   return (
     <DetailsOverview
       business={business}
       brain={brain}
       live={live}
+      publish={publish}
       review={review}
       approved={approved}
       view={view}
