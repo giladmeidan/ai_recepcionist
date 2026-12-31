@@ -101,7 +101,7 @@ async function cut(page: Page) {
     await page.setViewportSize({ width, height: 900 });
     found.push(
       ...(await page.locator("main").evaluate((main) =>
-        [...main.querySelectorAll<HTMLElement>("button, a")]
+        Array.from(main.querySelectorAll<HTMLElement>("button, a"))
           .filter((one) => {
             const box = one.getBoundingClientRect();
             return (
