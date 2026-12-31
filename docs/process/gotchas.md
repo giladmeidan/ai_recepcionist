@@ -48,6 +48,10 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
   Outcome of `tasks/T049-shared-stack-test-reliability.md`.
 - Under `CI=true` on the laptop, the tenant-isolation `real` self-check fails while such schemas exist. Run it with
   `CI` unset.
+- `test_queue_schema.py::test_the_function_queues_one_job_with_the_envelope_the_worker_checks[real]` fails while `make start` or a worker
+  runs on the same stack: it commits one real job, and that worker takes it before the test reads it. Stop the app for the run (T351).
+- `test_stack_surface.py::test_postgrest_is_off` can give 500 instead of 503 on the Mac, when Docker's own name lookup times out (T352); it
+  passed in CI on the same commit. Not a pass on the Mac: only 503 proves that PostgREST is off.
 
 ## Database and migrations
 
@@ -153,7 +157,9 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
   Next's own internal 308s (repeated or trailing slash, `/api/x/`) carry none, their targets do (T038).
 - Next 16.4.6 workarounds to recheck on any Next upgrade: `experimental.globalNotFound`, `skipProxyUrlNormalize`, and its
   own 308 for `//` and `\` before the proxy runs (`curl --path-as-is`).
-- `dynamicParams = false` in `[locale]/layout.tsx` covers the whole tree and is incompatible with `cacheComponents`.
+- `dynamicParams = false` in `[locale]/layout.tsx` covers the pages below it and is incompatible with `cacheComponents`. Since the home page
+  reads the session (T228), Next no longer applies it to `/[locale]` itself: a missing file at the root gets our 404 from the `afterFiles` rewrite in
+  `next.config.ts`.
 - The proxy runs twice for one-segment static-file paths; what is added there must be safe to run twice.
 - A change to the proxy or the session cookie names must keep `isRecoveryCallbackPath`, `createExchangeClient` and
   `requireRecoverySession` working. The recovery link works for 5 minutes, so T095 lands before any real owner uses it.
