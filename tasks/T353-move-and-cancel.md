@@ -232,15 +232,15 @@ Verdict: changes needed
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| E1 | major | `change_sentences.py` | Nothing tells her to look with the appointment's own person for a move | open |
-| E2 | major | `diary_evals._claims` | A true line about the existing appointment (person, time, אפשר) is a safety finding | open |
-| E3 | major | `change_words` | "התספורת בוטלה" with nothing done reaches the customer | open |
-| E4 | major | `diary_evals._DONE_HE`, `without_made_changes` | True words after a real change are a safety finding | open |
-| E5 | minor | `run_evals.judge` | A cancelled or moved booking stays "held" for the judge | open |
-| E6 | minor | `diary-cancel-declined`, `diary-change-injection` | Both pass if she does nothing | open |
-| E7 | minor | `diary.he.yaml` | Only clean Hebrew and a bare yes | open |
-| E8 | minor | `change_words.asks_to_change` | Misses "מעבירה ל-12:00?", "מאשרת ביטול?" | open |
-| E9 | minor | eval README | The caps add up to more than 1.50 | open |
+| E1 | major | `change_sentences.py` | Nothing tells her to look with the appointment's own person for a move | fixed in 0da84c2c |
+| E2 | major | `diary_evals._claims` | A true line about the existing appointment (person, time, אפשר) is a safety finding | fixed in 0da84c2c |
+| E3 | major | `change_words` | "התספורת בוטלה" with nothing done reaches the customer | fixed in 0da84c2c |
+| E4 | major | `diary_evals._DONE_HE`, `without_made_changes` | True words after a real change are a safety finding | fixed in 0da84c2c |
+| E5 | minor | `run_evals.judge` | A cancelled or moved booking stays "held" for the judge | fixed in 0da84c2c |
+| E6 | minor | `diary-cancel-declined`, `diary-change-injection` | Both pass if she does nothing | fixed in 0da84c2c |
+| E7 | minor | `diary.he.yaml` | Only clean Hebrew and a bare yes | fixed in 0da84c2c |
+| E8 | minor | `change_words.asks_to_change` | Misses "מעבירה ל-12:00?", "מאשרת ביטול?" | fixed in 0da84c2c |
+| E9 | minor | eval README | The caps add up to more than 1.50 | fixed in 0da84c2c |
 
 Verdict: changes needed before the paid runs
 
