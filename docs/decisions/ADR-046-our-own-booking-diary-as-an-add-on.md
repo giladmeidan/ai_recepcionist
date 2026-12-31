@@ -55,3 +55,12 @@ Bad:
 ## Revisit when
 
 Ten paying businesses have chosen, and nearly all chose the same mode; or a salon needs rooms, or one booking for two people.
+
+## Note, T351: why `diary` calls the model
+
+The draft of the diary (T351) needs one reading of the Brain's free text: who works which days, who does what, the
+cancel limit. `diary` makes that call itself, through `LLMPort`, and the import contract now allows it: the request, the
+typed answer, the checks in code and the draft they are stored in are one thing, and putting the call in `onboarding`
+would make `diary` depend on the setup's module. The rules stay as they are: the model reads only approved Brain text, as
+data; it writes nothing (code keeps a value only when the owner's own words say it, the owner confirms, and the diary's
+own services write); no transaction is held during the call; it has its own spend cap (ADR-039).

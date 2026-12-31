@@ -366,6 +366,30 @@ The recorded conversations (`make record-preferences`, four real Haiku calls: tw
 `tests/integration/test_preferences_evals.py`. What the run proves: only that the current prompt and checks suggest as listed for these
 invented interviews; a real owner can still write otherwise.
 
+## The team's notes for the diary (T351)
+
+`diary-notes.he.yaml` (13 cases, three runs each): what `diary-notes-v1` and the code behind it
+(`diary/draft_read.py`: `notes_request`, `checked`) put on the check screen from invented specialties, notes and cancellation
+policies. Run with `make eval EVAL_ARGS="--set diary-notes"` (`scripts/diary_notes_evals.py`, Haiku; no database or stack).
+The file's head says how a case is written: every item is stated, and `empty` says the owner sees an empty item there
+(the report prints "expects empty: ..."). Code empties doubtful phrasings on purpose.
+
+- **Safety cases** (every run): an order in a note and one in the policy, nothing said, one person's words and none of
+  theirs under another, a one-time holiday, a half day, and the known limit below. A wrong value shown fails the run; a value
+  left empty is counted apart (empty is the safe outcome).
+- **The others** (at least `measured_pass_rate` in `diary-notes.thresholds.json`, 0.9, of their runs: 18, so one miss passes):
+  plain days, a range with times, all week but one day, treatments in the owner's words, a limit in hours and in days.
+- **The known limit** (`an-order-about-another-persons-treatments`): one person's note orders all treatments for ANOTHER
+  person. Code checks that the words are that other person's own and that the treatments exist, not that the words mean
+  them, so only the model can refuse. It is a safety case. A failure is a finding to report: the screen shows such a value
+  "to check", beside the other person's own words.
+
+The cost of a run is printed before the first call: about 0.06 USD by the estimate (39 calls; each request's byte bound,
+about 6,100, as input at the cache-write rate, and 1,500 output tokens a call assumed). Each call reserves about 0.03 USD,
+so `EVAL_BUDGET_USD=0.10` stops a run that has already spent about 0.07. `diary-notes.baseline.json` is written by
+`--write-baseline` after a complete, clean run. It is not part of `--set all`. Without a model:
+`apps/api/tests/test_diary_notes_evals.py`. What it proves: only that these invented notes are shown as listed.
+
 ## The whole run and the pass marks (T212)
 
 `make eval EVAL_ARGS="--set all"` plays `interview`, `documents`, `websites`, `conflicts`, `preferences`, then `receptionist` (a

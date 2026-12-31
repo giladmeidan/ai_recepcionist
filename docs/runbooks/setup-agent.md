@@ -154,6 +154,14 @@ call and ends the usual way, failed, and the chat shows "הגענו למכסת �
   real turn costs about 0.0003 USD, so the cap holds about 1,500 turns.
 - It is separate from `WHATSAPP_DAILY_CAP_USD`, the other paths' caps (`PLAYGROUND_`, `SOURCES_`, `PREFERENCES_DAILY_CAP_USD`), the platform cap `LLM_PLATFORM_DAILY_CAP_USD` that stops every path when the whole platform has spent too much (T323, ADR-039), and the account's own limit.
 
+## The diary draft's reading (T351)
+
+When a draft of our diary is made, one Haiku call reads the team's specialties and notes and the cancellation policy;
+code keeps only what the owner's own words say, and every item read is marked "to check". Its own cap a business is
+`DIARY_DRAFT_DAILY_CAP_USD` (default 0.10, a rolling window); with no key, a failure or the cap reached, the draft still
+opens and the rest is filled in by hand. The reading's test, with invented notes:
+`make eval EVAL_BUDGET_USD=0.10 EVAL_ARGS="--set diary-notes"` (`packages/eval-datasets/README.md`).
+
 ## What to judge
 
 Every Hebrew text of this screen is a draft for you: the agent's voice (first person, masculine, you in the plural),
