@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { hasLocale } from "next-intl";
 import { AppSidebar } from "../../../../components/app-sidebar";
+import { BusinessFrame } from "../../../../components/business-frame";
 import { BusinessLoadError } from "../../../../components/business-load-error";
 import { HeaderFrame } from "../../../../components/header-frame";
 import {
@@ -45,10 +46,17 @@ export default async function BusinessLayout({
 
   const result = await loadBusiness(locale, id);
   if (result.status === "error") {
+    // Shown only when this business's frame has nothing from before (`BusinessFrame`).
     return (
-      <HeaderFrame account="link">
-        <BusinessLoadError id={id} />
-      </HeaderFrame>
+      <BusinessFrame
+        businessId={id}
+        tree={null}
+        failed={
+          <HeaderFrame account="link">
+            <BusinessLoadError id={id} />
+          </HeaderFrame>
+        }
+      />
     );
   }
   // Only for the city under the name, the badges of what waits and our diary's entry, so a Brain, a count or a mode
@@ -62,17 +70,22 @@ export default async function BusinessLayout({
   ]);
   const city = read.status === "ok" ? (read.brain.location?.city ?? null) : null;
   return (
-    <div className="flex flex-1 flex-col md:flex-row">
-      <AppSidebar
-        business={result.business}
-        city={city}
-        waiting={waiting ?? 0}
-        chats={decides ? { waiting: chats } : undefined}
-        diary={mode === "own"}
-      />
-      <div className="mx-auto w-full max-w-300 min-w-0 flex-1 px-4 py-8 sm:px-6 md:px-10 has-[[data-workspace]]:max-w-none md:has-[[data-workspace]]:px-6">
-        {children}
-      </div>
-    </div>
+    <BusinessFrame
+      businessId={id}
+      tree={
+        <div className="flex flex-1 flex-col md:flex-row">
+          <AppSidebar
+            business={result.business}
+            city={city}
+            waiting={waiting ?? 0}
+            chats={decides ? { waiting: chats } : undefined}
+            diary={mode === "own"}
+          />
+          <div className="mx-auto w-full max-w-300 min-w-0 flex-1 px-4 py-8 sm:px-6 md:px-10 has-[[data-workspace]]:max-w-none md:has-[[data-workspace]]:px-6">
+            {children}
+          </div>
+        </div>
+      }
+    />
   );
 }
