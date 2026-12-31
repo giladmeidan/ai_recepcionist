@@ -153,6 +153,12 @@ done and open questions.
 - `make lint`, `typecheck`, `imports`, `contract-check`, `mypy tests/integration tests/tenant-isolation`: exit 0; `llm-replay` 35 passed, 1 skipped; `uv run pytest` 8413 passed, 2 skipped; eval and diary integration files 928 passed, 3 skipped. Scripted model only.
 - Open: the claim words are untried on real replies; no "show it again" guard for a change summary; the send-back does not run on a turn that booked. Not run: whole integration and isolation stages, `make e2e` (CI).
 
+**Fix pass (2026-12-31).** Every row fixed but R7, U1-U5 (web builder) and S7. No paid call; no prompt text changed.
+- A change's yes is an allowlist ("תבטלי" alone counts; "כן אני מבטלת" does not) and needs a summary she was sent. A mark is kept before the write, so a repeated turn only reads.
+- False-claim guard: its excuses are word lists; after an action of the turn the claiming sentence is dropped, not the reply. The diary is asked about appointments not ahead (5 at most a turn).
+- Also: an emoji-only yes to a diary booking crashed (also on `main`); `scripts/whatsapp_evals.py` (Guarded) reports "delivered" for every receptionist. "היום" with no weekday is still not read by the booking-word guard (as on `main`).
+- Merge base rerun: Google/v1 0 differ. `lint`, `typecheck`, `imports`, `contract-check` 0; `make test` 8736 passed, 2 skipped; `make tenant-isolation` 2287 passed; `llm-replay` 35, 1 skipped; integration, 54 chat, tool, diary and job-role files: 1932 passed, 7 skipped.
+
 ---
 
 ## Review — one round
@@ -167,15 +173,15 @@ only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| R1 | blocker | `diary_change_words.py` `reads_yes` | Beside "לבטל את התור?", words that want the appointment ("כן, אני רוצה את התור", "מאשרת את התור") are a yes to cancelling it | open |
-| R2 | major | `turn.py` `extra_text`, `shown_language` | A voice note's fixed line lands after the summary, so code never reads the yes | open |
-| R3 | major | `change_words.py`, `loop.correction` | False alarms on true sentences (a message passed to a named person, a cancellation policy, "updated"), and the turn fails | open |
-| R4 | major | `diary_change.py` `present_appointments` | Moved to later, then cancelled: no gone note once the first time has passed | open |
-| R5 | major | `turn.py` `changes_known` | A diary chat with nothing ahead: true words about an appointment that just passed fail the turn | open |
-| R6 | minor | `_OWN_WORDS` | "כן תבטלי אותו", "כן, תעבירי אותו", "מאשרת את הביטול" are not read as a yes | open |
+| R1 | blocker | `diary_change_words.py` `reads_yes` | Beside "לבטל את התור?", words that want the appointment ("כן, אני רוצה את התור", "מאשרת את התור") are a yes to cancelling it | fixed in 6299fe40 |
+| R2 | major | `turn.py` `extra_text`, `shown_language` | A voice note's fixed line lands after the summary, so code never reads the yes | fixed in c482653d |
+| R3 | major | `change_words.py`, `loop.correction` | False alarms on true sentences (a message passed to a named person, a cancellation policy, "updated"), and the turn fails | fixed in 901c1584 |
+| R4 | major | `diary_change.py` `present_appointments` | Moved to later, then cancelled: no gone note once the first time has passed | fixed in a5da48d9 |
+| R5 | major | `turn.py` `changes_known` | A diary chat with nothing ahead: true words about an appointment that just passed fail the turn | fixed in a5da48d9 |
+| R6 | minor | `_OWN_WORDS` | "כן תבטלי אותו", "כן, תעבירי אותו", "מאשרת את הביטול" are not read as a yes | fixed in 6299fe40 |
 | R7 | minor | `action-words.ts` | `moved`, `cancelled` fall to "other" | open |
-| R8 | minor | `overview.md` §3 | Says no usage turn for a code-answered yes; the SQL list lacks `conversation_events` and `conversations` in `tools` | open |
-| R9 | minor | ADR-046 note | Does not name the members' INSERT by column | open |
+| R8 | minor | `overview.md` §3 | Says no usage turn for a code-answered yes; the SQL list lacks `conversation_events` and `conversations` in `tools` | fixed in 5aace770 |
+| R9 | minor | ADR-046 note | Does not name the members' INSERT by column | fixed in 5aace770 |
 
 Verdict: changes needed
 
@@ -183,12 +189,12 @@ Verdict: changes needed
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| S1 | minor | step 1 migration | Members could INSERT the two new marks by direct SQL | open |
-| S2 | major | `diary_change_words.py` | As R1; accept for a cancellation only a bare yes or tap, thanks, the cancel words and the appointment's own details | open |
-| S3 | major | `diary_change.py`, `channels/turn.py` | The yes counts for a stored summary that was never sent, and for a yes written before it was sent | open |
-| S4 | minor | `channels/turn.py` | "כן" beside a voice note or picture makes the change | open |
-| S5 | minor | `diary_change.py`, `customer.py` | Process stops after the diary's commit, the desk moves back, the redelivered yes moves again | open |
-| S6 | minor | `diary_change_words.py` | "yes change the name" is a yes to a move | open |
+| S1 | minor | step 1 migration | Members could INSERT the two new marks by direct SQL | fixed in f733bc3f |
+| S2 | major | `diary_change_words.py` | As R1; accept for a cancellation only a bare yes or tap, thanks, the cancel words and the appointment's own details | fixed in 6299fe40 |
+| S3 | major | `diary_change.py`, `channels/turn.py` | The yes counts for a stored summary that was never sent, and for a yes written before it was sent | fixed in 6f67ff89 |
+| S4 | minor | `channels/turn.py` | "כן" beside a voice note or picture makes the change | fixed in 6f67ff89 |
+| S5 | minor | `diary_change.py`, `customer.py` | Process stops after the diary's commit, the desk moves back, the redelivered yes moves again | fixed in fc27fba5 |
+| S6 | minor | `diary_change_words.py` | "yes change the name" is a yes to a move | fixed in 6299fe40 |
 | S7 | note | `bookings_insert` policy | A member may insert a `bookings` row by direct SQL, in their own business; so before T353 | open |
 
 Verdict: changes needed
@@ -197,13 +203,13 @@ Verdict: changes needed
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| Q1 | blocker | `test_job_role.py` | Red: the grant comparison does not know the INSERT by column | open |
-| Q2 | blocker | `test_isolation_matrix.py` | Red: the new member-insert test is not on the registry's list | open |
-| Q3 | major | `loop.py` `_with_change` | No test has her claim a change beside `propose_change` | open |
-| Q4 | major | `turn.py` `as_the_diary_has_it` | Untested; "after the desk cancels" is tested only in the booking's own chat | open |
-| Q5 | minor | `appointments.py` | No test that a desk move's times use the appointment's own length | open |
-| Q6 | minor | `diary_change.py` `_keep` | Untested | open |
-| Q7 | minor | `turn.py` gone note | Untested for an appointment heard of in an earlier chat | open |
+| Q1 | blocker | `test_job_role.py` | Red: the grant comparison does not know the INSERT by column | fixed in cd55fd59 |
+| Q2 | blocker | `test_isolation_matrix.py` | Red: the new member-insert test is not on the registry's list | fixed in cd55fd59 |
+| Q3 | major | `loop.py` `_with_change` | No test has her claim a change beside `propose_change` | fixed in 59884808 |
+| Q4 | major | `turn.py` `as_the_diary_has_it` | Untested; "after the desk cancels" is tested only in the booking's own chat | fixed in 59884808 |
+| Q5 | minor | `appointments.py` | No test that a desk move's times use the appointment's own length | fixed in 59884808 |
+| Q6 | minor | `diary_change.py` `_keep` | Untested | fixed in 59884808 |
+| Q7 | minor | `turn.py` gone note | Untested for an appointment heard of in an earlier chat | fixed in 59884808 |
 
 Verdict: changes needed
 

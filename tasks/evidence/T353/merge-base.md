@@ -36,3 +36,22 @@ The 9, all on the diary:
 | `whatsapp_diary` `..._two_chats..._twenty_times_over` | 20 results | which chat wins the race; system blocks, tools and message counts of all 200 requests are equal, none has the list or the tool |
 
 `RULES`, `TurnOutput` and every cassette file are unedited.
+
+## Rerun after the review's fix pass (2026-12-31)
+
+`turn.py` and `loop.py` changed. Same method and files, the tree at `5aace770` against the merge base `ddbbb561`
+(main moved since the first run). The sealed-token mask is `((?:hash|nonce|ciphertext)": ")(?:\\.|[^"\\])*`.
+
+```
+base: 662 passed, 5 skipped    head: 682 passed, 7 skipped
+tests 667 689 (23 new in head; the 1 only in base is a diary cassette test that step 5 parametrized)
+Google, simple (v1), WhatsApp, returning customer, booking tools, simulation, turn: 540 tests
+  model requests: no test differs
+  sql writes: 3 tests differ, all `whatsapp_cassettes`, only by the harness's own "delivered" reports
+  with those reports left out of both trees: 0 differ
+```
+
+The fix pass makes `scripts/whatsapp_evals.py` report a sent message delivered before the next batch for every
+receptionist (before: only the v2 one), so the harness writes more; the product's writes for those turns do not change.
+On the diary, the differences are those of the table above, plus `diary_evals` `..._every_case_gets_its_diary...`, which
+now plays step 5's cases too (45 requests become 77).
