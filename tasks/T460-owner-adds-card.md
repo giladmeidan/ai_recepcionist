@@ -6,12 +6,12 @@ track: full
 tags: security, ui
 depends: T457
 touches: apps/api billing, apps/workers billing, apps/web billing
-status: planned
+status: building
 lane:
 branch: task/T460-owner-adds-card
 pr:
 done:
-waits: T460-1
+waits:
 spend:
 ---
 # T460 — The owner adds or replaces the card
@@ -63,6 +63,19 @@ paying the salon; blocking a salon that does not pay (`enforce`); any schema cha
 Unit: sealing, expiry, wrong user or business, demo switch. Integration: start, finish, replace, cancel, double return, roles. Tenant
 isolation: both routes. Web: every state. One browser test of criteria 1 to 3.
 
+### How (decided by the orchestrator; technical, not questions)
+- **Attempt.** `POST .../billing/card/setup {consent_version}`: role, gateway and key configured (else 503 `unavailable`), known consent
+  version; no transaction open during the port call; the consent audit event; answers the provider's address and the sealed attempt
+  (id, business, user, provider reference, expiry of 30 minutes, purpose `billing.card_setup`). The web keeps it in an httpOnly, SameSite=Lax cookie.
+- **Return.** `POST .../billing/card/finish {attempt}`: opens it for this business and user, still in the role, not expired; queues
+  `billing.save_card` (payload: attempt id and provider reference, no token). The worker calls `complete_card_setup`, then `save_card` with the
+  ATTEMPT ID AS THE METHOD ID: a second return finds the row and does nothing, even after a newer card replaced it.
+- **Status.** The screen asks for the attempt's state: saved (a row with that id), failed (an audit event with that target), or still saving.
+- **Test page.** A web page of ours, 404 unless the API says the demo gateway is on. Its choice goes to a demo-only API route that answers a newly
+  sealed attempt with the reference `demo-setup-<outcome>`; the real path stays as a provider's. The demo's own references are stateless,
+  because the API and the worker are two processes. "Cancel" returns with nothing chosen.
+- **`scripts/start.sh`** gives the API `PAYMENTS_DEMO=1` too. That file is Guarded: a thread that did not build this reads and merges it.
+
 ### Review panel
 `reviewer`; `security-reviewer` (sessions, a return from outside, a stored token); `qa-reviewer` (tagged security); `ux-reviewer` (screens).
 
@@ -70,4 +83,4 @@ isolation: both routes. Web: every state. One browser test of criteria 1 to 3.
 T460-1: may it be built as proposed.
 
 ### Owner approval
-Needed: yes (`security`) · Given on: —
+Needed: yes (`security`) · Given on: 2026-12-31, by Gilad, on the card in this task's thread (T460-1).
