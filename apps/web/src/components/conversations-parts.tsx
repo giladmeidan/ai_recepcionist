@@ -1,4 +1,4 @@
-import { Component, createRef, useId, useState } from "react";
+import { useId, useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import {
   Badge,
@@ -177,29 +177,6 @@ function Row({
   );
 }
 
-// A row that moves in the list is taken out of the page and put back, which drops the focus it holds, and the list is drawn
-// again by itself (T360). A class, because only a class can look before the page changes. Its box takes no room.
-class KeepFocus extends Component<{ children: React.ReactNode }> {
-  private readonly box = createRef<HTMLDivElement>();
-
-  override getSnapshotBeforeUpdate(): HTMLElement | null {
-    const active = document.activeElement;
-    return active instanceof HTMLElement && this.box.current?.contains(active) ? active : null;
-  }
-
-  override componentDidUpdate(_props: unknown, _state: unknown, held: HTMLElement | null) {
-    if (held?.isConnected && document.activeElement !== held) held.focus({ preventScroll: true });
-  }
-
-  override render() {
-    return (
-      <div ref={this.box} className="contents">
-        {this.props.children}
-      </div>
-    );
-  }
-}
-
 const SEARCH_ICON = (
   <StrokeIcon className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground">
     <circle cx="7" cy="7" r="4.75" />
@@ -317,20 +294,18 @@ export function ConversationList({
           />
         ) : (
           <>
-            <KeepFocus>
-              <ul aria-label={t("list.label")} className="flex list-none flex-col gap-0.5 p-0">
-                {rows.map((row) => (
-                  <Row
-                    key={row.contact_id}
-                    businessId={businessId}
-                    row={row}
-                    query={query}
-                    chosen={chosen}
-                    timeZone={timeZone}
-                  />
-                ))}
-              </ul>
-            </KeepFocus>
+            <ul aria-label={t("list.label")} className="flex list-none flex-col gap-0.5 p-0">
+              {rows.map((row) => (
+                <Row
+                  key={row.contact_id}
+                  businessId={businessId}
+                  row={row}
+                  query={query}
+                  chosen={chosen}
+                  timeZone={timeZone}
+                />
+              ))}
+            </ul>
             <p role="status" className="px-3 py-4 text-sm text-muted-foreground empty:hidden">
               {rows.length === 0 ? t("list.searchEmpty") : null}
             </p>
