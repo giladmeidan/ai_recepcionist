@@ -74,6 +74,34 @@ None before building. The Hebrew is a draft and goes in the inbox as one `wordin
 
 ## Build log — written by `builder`
 
+**Built** (criteria 1 to 8): one rule `nothingWaits` (`business/publish-state.ts`); the banner's four states, on the five
+"מוח עסקי" pages only (`loadBrainPage`; "הגדרות המזכירה" keeps `loadDetails`); "פרסום" with nothing waiting, with the two
+reconnect warnings; "רצה עכשיו" and `SimulationWatch` (`watchRun`, `readRunAction` unchanged). No API, route or database change.
+
+**Decisions**
+- The watched run is the overview's `latest_on_draft` in any state, not only `running`: the overview is read after the
+  publish view, and a run that ended between the two would otherwise never be noticed. The first read then ends the watch.
+- Its words reuse `Simulation.finished`, `stalled.title` and `pollFailed`; not said once nothing waits.
+- A viewer with nothing waiting still reads "רק הבעלים ... יכולים לפרסם ולשחזר", which explains the missing restore.
+- Removed `Publish.action.nothing` and `Publish.changes.none` (nothing reaches them now).
+
+**Deviations**
+- Touched `suggestion-view.tsx` and existing page tests (the banner's new read and type).
+- "לפרסום" in `details.spec.ts` is now matched exactly: the banner's link name contains it.
+
+**Commands and results**
+- `make lint`, `make typecheck`, `make imports` (27 kept, 0 broken): pass.
+- `pnpm vitest run` (apps/web): 193 files, 5410 tests passed.
+- `E2E_WORKERS=1 make e2e` with `--trace off`, the specs that visit a Brain or publish page: 54 passed, 1 failed, 1 did
+  not run. The failure is `documents.spec.ts:101` (the file dialog does not open; `docs/runbooks/cloud-sessions.md`);
+  `documents.spec.ts` run again alone: 2 passed.
+- Pytest, integration and tenant isolation not run (no Python change); `make verify` is CI's.
+- Pictures (not committed): `/tmp/T363-shots`, Hebrew at 1280 and 390 px.
+
+**Open**
+- The Hebrew is a draft: the inbox `wording` item is the orchestrator's.
+- If the overview cannot be read while a run is on, the page says "רצה עכשיו" until a reload.
+
 ---
 
 ## Review — one round
