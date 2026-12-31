@@ -76,7 +76,7 @@ from aibos_api.modules.onboarding.context import (
     set_aside_rows,
     waiting_values,
 )
-from aibos_api.modules.onboarding.interview import CHAPTER_DONE, run_turn
+from aibos_api.modules.onboarding.interview import CHAPTER_DONE, FOLLOW_UP, run_turn
 from aibos_api.modules.onboarding.messages import (
     Ending,
     InterviewTurn,
@@ -388,7 +388,9 @@ class After:
 def _key_of(kind: str, entry: Mapping[str, Any]) -> str:
     if kind == "hours":
         return (
-            WEEKDAYS[int(entry["weekday"])] if entry.get("weekday") is not None else ""
+            WEEKDAYS[int(entry["weekday"])]
+            if entry.get("weekday") is not None
+            else str(entry.get("on_date") or "")  # a dated day: "2030-02-14" (T364)
         )
     if kind == "policy":
         return str(entry.get("topic"))
@@ -735,11 +737,15 @@ def code_text_free(reply: str, asked: str | None) -> str:
     return reply.strip()
 
 
+_NOT_PLANS = ("set_aside", "like_days", "dates", "extras")
+
+
 def extraction_of(dumped: Mapping[str, Any]) -> Extraction:
     """What `said.plan` reads of a dumped extraction: its facts and nones. A v9 dump
-    also holds `set_aside` (T234) and `like_days` (T236), which `plan` never reads."""
+    also holds `set_aside` (T234) and `like_days` (T236), and a v1 dump `dates` and
+    `extras` (T364), which `plan` never reads."""
     return Extraction.model_validate(
-        {k: v for k, v in dumped.items() if k not in ("set_aside", "like_days")}
+        {k: v for k, v in dumped.items() if k not in _NOT_PLANS}
     )
 
 
@@ -1327,7 +1333,7 @@ def provider_fell_back_in(result: RunResult) -> bool:
     return any(
         t.fallback is not None
         and t.fallback not in RULE_FALLBACKS
-        and t.fallback != CHAPTER_DONE
+        and t.fallback not in (CHAPTER_DONE, FOLLOW_UP)
         for t in result.turns
     )
 

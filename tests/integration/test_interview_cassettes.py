@@ -100,7 +100,9 @@ TURNS: dict[str, tuple[str, ...]] = {
 # lines): deleted and pending until the orchestrator records it after the fix pass.
 # Recorded again (`make record-interview`) after the T225 fix pass: 8 real Haiku calls,
 # $0.0022, 2026-12-10.
-PENDING_RECORDING: frozenset[str] = frozenset()
+# T364 changed the extraction (`interview-extract-v10`: `dates` and `extras`): deleted
+# and pending until it is recorded on the owner's Mac.
+PENDING_RECORDING: frozenset[str] = frozenset({FIRST})
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 
@@ -336,7 +338,12 @@ def question(asks: str, text: str) -> httpx2.Response:
 def hand_built_answers() -> list[httpx2.Response]:
     """Answers shaped as the model's would be, in the order of the turns. Not
     recordings: the real `check_first` runs on what they produce."""
-    nothing: dict[str, Any] = {"facts": [], "nones": []}
+    nothing: dict[str, Any] = {
+        "facts": [],
+        "nones": [],
+        "dates": [],
+        "extras": [],
+    }
     days = [
         fact("hours", "א׳–ה׳ 9–19", weekday=d, opens_at="09:00", closes_at="19:00")
         for d in ("sunday", "monday", "tuesday", "wednesday", "thursday")

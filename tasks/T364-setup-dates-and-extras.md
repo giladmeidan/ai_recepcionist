@@ -6,12 +6,12 @@ track: full
 tags: ai
 depends: T351
 touches: `apps/api` (onboarding), `packages/eval-datasets`, `tests`
-status: planned
+status: building
 lane: project thread T364
 branch: task/T364-setup-dates-and-extras
 pr:
 done:
-waits: its turn after T371 (two building threads at most)
+waits:
 spend:
 ---
 # T364 — The setup agent saves a one-off early closing as a special day, and an extra charge with its treatment

@@ -305,6 +305,8 @@ def _extraction(text: str, *, v9: bool = False) -> Reply:
             if "לא רוצה לתת אימייל" in text
             else []
         )
+    else:  # `interview-extract-v10`: the one-off days and the extra charges (T364)
+        body["dates"], body["extras"] = [], []
     return scripted_reply(text=json.dumps(body, ensure_ascii=False))
 
 

@@ -33,7 +33,7 @@ OWNERS_MARK = (
 def extraction(
     *facts: dict[str, Any], nones: list[dict[str, Any]] | None = None
 ) -> ScriptItem:
-    body = {"facts": list(facts), "nones": nones or []}
+    body = {"facts": list(facts), "nones": nones or [], "dates": [], "extras": []}
     return scripted_reply(json.dumps(body, ensure_ascii=False))
 
 
