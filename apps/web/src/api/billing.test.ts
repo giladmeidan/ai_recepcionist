@@ -5,7 +5,11 @@ import {
   readBillingCard,
   readBillingPreview,
   readBillingStatements,
+  readCardSetupState,
   saveBillingAccount,
+  startCardSetup,
+  finishCardSetup,
+  chooseTestCard,
 } from "./billing";
 
 const ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
@@ -251,6 +255,8 @@ describe("the closed statements (T455)", () => {
     paid_at: null,
     document_number: null,
     attempts: 0,
+    no_tries_left: false,
+    new_card: false,
   };
   const STATEMENT = {
     id: ID,
@@ -307,23 +313,27 @@ describe("the card on file (T457)", () => {
     added_at: "2027-02-01T00:00:00Z",
   };
 
-  it("reads it, or none", async () => {
-    const fetcher = answering(200, { card: CARD });
+  it("reads it, or none, and whether one can be added here", async () => {
+    const fetcher = answering(200, { card: CARD, adding: "test" });
     expect(await readBillingCard(TOKEN, ID, options(fetcher))).toEqual({
       status: "ok",
       card: CARD,
+      adding: "test",
     });
     expect(fetcher.mock.calls[0]![0]).toBe(`${BASE}/card`);
-    expect(await readBillingCard(TOKEN, ID, options(answering(200, { card: null })))).toEqual({
+    const none = { card: null, adding: "unavailable" };
+    expect(await readBillingCard(TOKEN, ID, options(answering(200, none)))).toEqual({
       status: "ok",
-      card: null,
+      ...none,
     });
   });
 
   it.each([
-    ["no card key", {}],
-    ["a card with no last four", { card: { ...CARD, last_four: undefined } }],
-    ["an expiry that is not a number", { card: { ...CARD, expiry_year: "2030" } }],
+    ["no card key", { adding: "test" }],
+    ["no word on adding", { card: CARD }],
+    ["an adding it does not know", { card: CARD, adding: "maybe" }],
+    ["a card with no last four", { adding: "test", card: { ...CARD, last_four: undefined } }],
+    ["an expiry that is not a number", { adding: "test", card: { ...CARD, expiry_year: "2030" } }],
   ])("is an error for %s", async (_name, body) => {
     expect(await readBillingCard(TOKEN, ID, options(answering(200, body)))).toEqual({
       status: "error",
@@ -335,6 +345,89 @@ describe("the card on file (T457)", () => {
       status: "error",
     });
     expect(await readBillingCard(TOKEN, "../x", options(answering(200)))).toEqual({
+      status: "error",
+    });
+  });
+});
+
+describe("adding a card (T460)", () => {
+  const SEALED = "0a1b.k1.nonce.SECRET-SEALED";
+  const sent = (fetcher: ReturnType<typeof answering>) => ({
+    url: fetcher.mock.calls[0]![0],
+    body: JSON.parse(String(fetcher.mock.calls[0]![1].body)) as unknown,
+  });
+
+  it("start posts the consent's version and gives the provider's address and the attempt", async () => {
+    const fetcher = answering(200, { redirect_url: "/x", attempt: SEALED, test_page: true });
+    expect(await startCardSetup(TOKEN, ID, "2026-12-31", options(fetcher))).toEqual({
+      status: "ok",
+      value: { redirectUrl: "/x", attempt: SEALED, testPage: true },
+    });
+    expect(sent(fetcher)).toEqual({
+      url: `${BASE}/card/setup`,
+      body: { consent_version: "2026-12-31" },
+    });
+  });
+
+  it("finish and the test page's choice send the attempt in the body, never in the address", async () => {
+    const attempt = "7a7a7a7a-7a7a-4a7a-8a7a-7a7a7a7a7a7a";
+    const done = answering(200, { status: "saving", attempt_id: attempt });
+    expect(await finishCardSetup(TOKEN, ID, SEALED, options(done))).toEqual({
+      status: "ok",
+      value: { status: "saving", attemptId: attempt },
+    });
+    expect(sent(done)).toEqual({ url: `${BASE}/card/finish`, body: { attempt: SEALED } });
+    const chosen = answering(200, { status: "chosen", attempt: "next" });
+    expect(await chooseTestCard(TOKEN, ID, SEALED, "decline", options(chosen))).toEqual({
+      status: "ok",
+      value: { status: "chosen", attempt: "next" },
+    });
+    expect(sent(chosen)).toEqual({
+      url: `${BASE}/card/test`,
+      body: { attempt: SEALED, outcome: "decline" },
+    });
+  });
+
+  it.each(["expired", "invalid"])("%s is an answer, not a failure", async (status) => {
+    const body = { status, attempt_id: null };
+    expect(await finishCardSetup(TOKEN, ID, SEALED, options(answering(200, body)))).toEqual({
+      status: "ok",
+      value: { status },
+    });
+  });
+
+  it("a refusal or a wrong shape is never taken for an answer, and nothing logs the attempt", async () => {
+    const answers = [
+      [503, "unavailable"],
+      [403, "forbidden"],
+      [404, "not_found"],
+      [401, "unauthenticated"],
+    ] as const;
+    for (const [code, status] of answers) {
+      expect(await finishCardSetup(TOKEN, ID, SEALED, options(answering(code, {})))).toEqual({
+        status,
+      });
+    }
+    for (const body of [{}, { status: "saving", attempt_id: "x" }, { redirect_url: "/x" }]) {
+      expect(await finishCardSetup(TOKEN, ID, SEALED, options(answering(200, body)))).toEqual({
+        status: "error",
+      });
+      expect(await startCardSetup(TOKEN, ID, "2026-12-31", options(answering(200, body)))).toEqual({
+        status: "error",
+      });
+    }
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("SECRET");
+  });
+
+  it("reads where one attempt stands, and only for two ids", async () => {
+    const attempt = "7a7a7a7a-7a7a-4a7a-8a7a-7a7a7a7a7a7a";
+    const fetcher = answering(200, { state: "failed" });
+    expect(await readCardSetupState(TOKEN, ID, attempt, options(fetcher))).toEqual({
+      status: "ok",
+      state: "failed",
+    });
+    expect(fetcher.mock.calls[0]![0]).toBe(`${BASE}/card/setup/${attempt}`);
+    expect(await readCardSetupState(TOKEN, ID, "../x", options(fetcher))).toEqual({
       status: "error",
     });
   });

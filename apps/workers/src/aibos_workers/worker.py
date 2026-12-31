@@ -60,6 +60,7 @@ from aibos_api.core.logs import configure_logging
 from aibos_api.core.settings import Settings, WorkerDatabaseUrlMissing, load_settings
 from aibos_api.modules.billing.charges import collect_due_businesses
 from aibos_api.modules.billing.demo_payments import DemoPayments
+from aibos_api.modules.billing.jobs import SAVE_CARD
 from aibos_api.modules.billing.statements import due_businesses
 from aibos_api.modules.channels import simulator_messaging
 from aibos_api.modules.tools import calendar_due_businesses
@@ -77,6 +78,7 @@ from aibos_workers.billing import (
     enqueue_due,
     handle_billing_close,
     handle_billing_collect,
+    handle_billing_save_card,
     payments_configured,
 )
 from aibos_workers.calendar_reconcile import (
@@ -125,6 +127,7 @@ HANDLERS: tuple[Binding[Any], ...] = (
     Binding(SIMULATION_SCENARIO, handle_simulation_scenario),
     Binding(BILLING_CLOSE, handle_billing_close),
     Binding(BILLING_COLLECT, handle_billing_collect),
+    Binding(SAVE_CARD, handle_billing_save_card),  # T460: queued by the API
     Binding(CALENDAR_RECONCILE, handle_calendar_reconcile),  # T331
 )
 DEFINITIONS: tuple[JobDefinition[Any], ...] = tuple(b.definition for b in HANDLERS)

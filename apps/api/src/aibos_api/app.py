@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from aibos_api.core import health
 from aibos_api.core.body_limit import BodyLimitMiddleware
 from aibos_api.core.correlation import RequestContextMiddleware
+from aibos_api.core.credentials import CredentialKeyring
 from aibos_api.core.db import (
     check_role_at_startup,
     create_engine,
@@ -35,6 +36,10 @@ from aibos_api.core.settings import (
 from aibos_api.core.storage import StoragePort, SupabaseStorage
 from aibos_api.core.turns import TurnRunner
 from aibos_api.core.webhook_only import WebhookOnly
+from aibos_api.modules.billing.card_setup import CardSetups
+from aibos_api.modules.billing.demo_payments import DemoPayments
+from aibos_api.modules.billing.jobs import CARD_JOBS
+from aibos_api.modules.billing.payment_port import PaymentPort
 from aibos_api.modules.billing.router import router as billing_router
 from aibos_api.modules.brain.router import router as brain_router
 from aibos_api.modules.channels.connect_routes import router as whatsapp_router
@@ -147,6 +152,7 @@ def create_app(
     google_http: httpx.AsyncClient | None = None,
     graph_http: httpx.AsyncClient | None = None,
     webhook_only: bool = False,
+    payments: PaymentPort | None = None,
 ) -> FastAPI:
     # Only the real process, `create_app()` with nothing given, builds the Claude port
     # (one client, bounded by the platform cap read from the database); an app given
@@ -190,7 +196,8 @@ def create_app(
         if jobs is not None
         else (
             ProcrastinateJobQueue(
-                settings, (*SOURCE_JOBS, *CHANNEL_JOBS, *SIMULATION_JOBS)
+                settings,
+                (*SOURCE_JOBS, *CHANNEL_JOBS, *SIMULATION_JOBS, *CARD_JOBS),
             )
             if real_process
             else None
@@ -245,6 +252,17 @@ def create_app(
         )
     app.state.graph_http = graph_http
     app.state.whatsapp = WhatsappConnections.from_settings(settings, graph_http)
+    # T460: adding a card. The only gateway before a real adapter is the local demo's
+    # (`PAYMENTS_DEMO`, refused without an explicit `APP_ENV=local`); with none, no
+    # card can be added here. The worker's `configure_payments` makes the same choice.
+    if payments is None and settings.payments_demo:
+        payments = DemoPayments()
+    app.state.card_setups = CardSetups(
+        payments,
+        CredentialKeyring.from_setting(settings.connection_credentials_key),
+        settings.billing_card_return_url,
+        app.state.clock,
+    )
     # The calendar behind booking (T301), one for each business (review S1): what the
     # caller handed over for every business (a test), else per turn our own diary for a
     # business whose mode is `own` (T352), else the business's Google connection (T303),
