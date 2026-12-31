@@ -132,7 +132,11 @@ Fixed from steps 1-2: the length across a clock change, a range over 14 days, a 
 Decisions: a diary that cannot be read means no booking tool; a mode read selects the mode alone; contracts regenerated (`AvailabilityRead.people`). The step 2 tests changed with the answers' shape (same branch, unreleased).
 Results: integration (receptionist, WhatsApp, booking, simulation, diary, Google, job) 1118 passed, 4 skipped; unit 3016 passed, 3 then fixed (receptionist and worker job 344 passed, 1 skipped); job isolation 905; llm-replay 35, 1 skipped.
 Criterion 11: the requests and SQL writes of 306 tests equal the merge base's (timestamps and random bytes masked); cassettes unedited. lint, typecheck, imports, contract-check exit 0. No paid call, no eval (step 5).
-Open: `GET /brain` of a diary salon needs the `diary` value of `BrainView.calendar` (point 16, built beside this); a cancelled or moved time still cannot be rebooked in the same chat.
+Open: a cancelled or moved time still cannot be rebooked in the same chat.
+
+**Step 4 (web, docs).** The window shows answers or "לא נענתה"; `calendar: diary` badge and line; the two "not yet" lines rewritten; docs; question T352-7.
+Results: web vitest 296 passed, pytest 200 passed; lint, typecheck, imports, contract-check exit 0; screens in `tasks/evidence/T352/` (the diary line was forced there, step 3 now gives it).
+Open: `approvalHint` promises a held time, which comes with T353.
 
 ---
 
