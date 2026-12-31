@@ -3029,7 +3029,8 @@
       "moveNote": "No message is sent, so tell the customer yourself.",
       "noMove": "This appointment cannot be moved, because the treatment has no length or no longer exists. Cancel it and add a new one.",
       "noPeople": "Nobody on the team does this treatment now.",
-      "notMoved": "The appointment was not moved and stays at its old time."
+      "notMoved": "The appointment was not moved and stays at its old time.",
+      "notAnswered": "The receptionist didn't answer this message."
     },
     "new": {
       "title": "New appointment",
