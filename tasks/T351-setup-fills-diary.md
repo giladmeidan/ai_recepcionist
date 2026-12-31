@@ -192,7 +192,7 @@ Verdicts: code, tests, screens and AI behaviour "changes needed"; security "read
 
 **Orchestrator, for criterion 8 (S2, E6):** code also checks treatments against the words. A treatment is kept only when its name shares a word with that person's words, or the words say "all"; a negated word removes it. So an order in another person's note can no longer tick them.
 
-**The staff-screen link (T351-5), one reviewer, 2026-12-31:** no blocker, no major. Two minors, both fixed in the same commit: the staff page's own tests did not cover who reads the draft, or a draft that cannot be read; "you stayed with Google" showed on the draft page with our diary already on.
+**The staff-screen link (T351-5), one reviewer, 2026-12-31:** ready, with two small points, both fixed in the same commit: the staff page's own tests did not cover who reads the draft, or a draft that cannot be read; "you stayed with Google" showed on the draft page with our diary already on.
 
 ## Verification — `verifier`, on 332aadc (cloud machine, scripted model, real screens in Hebrew)
 
