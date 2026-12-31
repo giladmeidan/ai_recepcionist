@@ -33,7 +33,7 @@ Book the cost in the task's `spend`; "cost unknown" means book the whole budget,
 The findings are in the log of the paid step, which is public. Whole transcripts are not kept.
 
 ## The money rule
-At most 1.00 USD a run, and 5.00 USD of budgets in seven days. It books budgets, not real cost: `python3 scripts/evals_guard.py count` shows what is booked.
+At most 1.00 USD a run, and 8.00 USD of budgets in seven days. It books budgets, not real cost: `python3 scripts/evals_guard.py count` shows what is booked.
 
 - "Re-run" counts again. A run the eval command itself refuses (no key, say) still books its budget: the paid step had started.
 - One run at a time: a third start while one waits cancels the waiting one.

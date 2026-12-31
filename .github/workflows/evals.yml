@@ -6,7 +6,7 @@
 # The key is a secret of the environment `evals`, whose one deployment branch rule is `main`: that
 # rule, set on GitHub and not in this file, is what keeps a branch from it. The job `guard` and the
 # same check before the paid step say why in plain words and keep the money rule
-# (scripts/evals_guard.py: 5.00 USD of budgets in seven days, at most 1.00 a run).
+# (scripts/evals_guard.py: 8.00 USD of budgets in seven days, at most 1.00 a run).
 name: Evals
 
 # The count reads the budget from this name (RUN_NAME in the script). The case is not in it: it is
