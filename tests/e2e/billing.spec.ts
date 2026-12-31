@@ -38,7 +38,7 @@ async function bannerTextProblems(page: Page): Promise<string[]> {
       rect.left >= box.left - 0.5 && rect.right <= box.right + 0.5;
     const problems: string[] = [];
     const seen: { text: string; rect: DOMRect }[] = [];
-    for (const column of banner.firstElementChild!.children) {
+    for (const column of Array.from(banner.firstElementChild!.children)) {
       if (!within(column.getBoundingClientRect(), inner(banner)))
         problems.push(`a column is wider than the banner: "${column.textContent}"`);
       const walker = document.createTreeWalker(column, NodeFilter.SHOW_TEXT);
@@ -47,7 +47,7 @@ async function bannerTextProblems(page: Page): Promise<string[]> {
         if (text === "") continue;
         const range = document.createRange();
         range.selectNodeContents(node);
-        for (const rect of range.getClientRects()) {
+        for (const rect of Array.from(range.getClientRects())) {
           if (!within(rect, inner(column))) problems.push(`"${text}" is wider than its column`);
           for (const other of seen) {
             // A few pixels of two lines' boxes may touch; texts lying over each other share more.
@@ -61,9 +61,10 @@ async function bannerTextProblems(page: Page): Promise<string[]> {
         }
       }
     }
-    for (const amount of banner.querySelectorAll("bdi")) {
+    for (const amount of Array.from(banner.querySelectorAll("bdi"))) {
       // One line: a box for each run of the direction, all at the same height.
-      if (new Set([...amount.getClientRects()].map((rect) => Math.round(rect.top))).size > 1)
+      const tops = Array.from(amount.getClientRects(), (rect) => Math.round(rect.top));
+      if (new Set(tops).size > 1)
         problems.push(`the amount "${amount.textContent}" is broken over two lines`);
     }
     return problems;
