@@ -238,16 +238,16 @@ def test_the_script_run_as_a_command_exits_not_0_when_it_refuses() -> None:
 # The seven-day count
 # --------------------------------------------------------------------------------------
 
-FOUR_75 = ("1.00", "1.00", "1.00", "1.00", "0.50", "0.25")
+SEVEN_75 = ("1.00",) * 7 + ("0.50", "0.25")
 
 
 @pytest.mark.parametrize(("budget", "passes"), [("0.25", True), ("0.50", False)])
-def test_seven_days_may_book_5_00_and_no_more(
+def test_seven_days_may_book_8_00_and_no_more(
     budget: str, passes: bool, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    code, out = check(capsys, spent(*FOUR_75), EVAL_BUDGET_USD=budget)
+    code, out = check(capsys, spent(*SEVEN_75), EVAL_BUDGET_USD=budget)
     assert (code == 0) is passes, out
-    assert "4.75" in out and "5.00" in out
+    assert "7.75" in out and "8.00" in out
 
 
 def test_it_asks_for_the_runs_of_38_days_and_the_jobs_of_every_attempt() -> None:
@@ -402,7 +402,7 @@ def test_count_shows_each_attempt_from_any_branch_of_a_laptop(
     out = capsys.readouterr().out
     assert github.asked[0].startswith("repos/{owner}/{repo}/actions/workflows/")
     assert "run 1 attempt 1: 0.25 USD" in out and "run 2 attempt 1: 0.50 USD" in out
-    assert "0.75 USD of 5.00" in out
+    assert "0.75 USD of 8.00" in out
 
 
 # --------------------------------------------------------------------------------------

@@ -94,7 +94,7 @@ def setting(name: str, default: float, low: float, high: float) -> float:
 CHOICE_WAIT_HOURS = setting("FLOW_CHOICE_WAIT_HOURS", 2, MIN_CHOICE_HOURS, 72)
 OVERRULE_DAYS = setting("FLOW_OVERRULE_DAYS", 7, 1, 90)
 QUIET_MINUTES = setting("FLOW_QUIET_MINUTES", 60, 5, 1440)
-WEEKLY_BUDGET_USD = setting("FLOW_WEEKLY_BUDGET_USD", 5, 0, 50)
+WEEKLY_BUDGET_USD = setting("FLOW_WEEKLY_BUDGET_USD", 8, 0, 50)
 MONTHLY_BUDGET_USD = setting("FLOW_MONTHLY_BUDGET_USD", 10, 0, 100)
 POLL_SECONDS = setting("FLOW_POLL_SECONDS", 30, 0.05, 600)
 IN_FLIGHT = ("planned", "building", "review", "verifying")
