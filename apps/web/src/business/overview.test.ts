@@ -30,19 +30,14 @@ describe("whatsappState", () => {
 
 describe("secretaryStatus: live, or the first thing missing, or not checked", () => {
   it.each([
-    [true, "connected", "live"],
-    [true, "simulator", "live"],
-    [true, "needs_reconnect", "whatsappReconnect"],
-    [true, "not_connected", "whatsappNone"],
-    [false, "connected", "notPublished"],
-    [false, "not_connected", "notPublished"],
-    // Not published is missing whatever WhatsApp is, so its failed read is not needed.
-    [false, null, "notPublished"],
-    [true, null, "unknown"],
+    [{ version: 1 }, "connected", "live"],
+    [{ version: 1 }, "simulator", "live"],
+    [{ version: 1 }, "needs_reconnect", "whatsappReconnect"],
+    [{ version: 1 }, "not_connected", "whatsappNone"],
+    [{ version: 1 }, null, "unknown"],
     [null, "connected", "unknown"],
     [null, "not_connected", "unknown"],
-    [null, null, "unknown"],
-  ] as const)("published %s, WhatsApp %s: %s", (published, whatsapp, status) => {
+  ] as const)("published %j, WhatsApp %s: %s", (published, whatsapp, status) => {
     expect(secretaryStatus(published, whatsapp)).toBe(status);
   });
 });

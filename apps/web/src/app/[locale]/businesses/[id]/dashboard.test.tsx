@@ -1,5 +1,4 @@
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
-import { buttonVariants } from "@aibos/ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { redirectTarget } from "../../../../auth/test-support";
 import {
@@ -57,6 +56,10 @@ const onboardingApi = vi.hoisted(() => ({ readSession: vi.fn(), readStatus: vi.f
 vi.mock("../../../../api/onboarding", () => onboardingApi);
 const diaryApi = vi.hoisted(() => ({ readDiaryMode: vi.fn(), readAppointments: vi.fn() }));
 vi.mock("../../../../api/diary", () => diaryApi);
+vi.mock("../../../../business/go-live-actions", () => ({
+  answerBookingAction: vi.fn(),
+  readGoLiveAction: vi.fn(),
+}));
 const pageApi = vi.hoisted(() => ({
   readInbox: vi.fn(),
   readWhatsapp: vi.fn(),
@@ -116,10 +119,21 @@ beforeEach(() => {
   });
   pageApi.readPublishView.mockResolvedValue({
     status: "ok",
-    view: { live: { version: 1 }, unchanged: true, changes: null },
+    view: { live: { version: 1 }, unchanged: true, changes: null, gates: GATES },
   });
   pageApi.readBusinessOverview.mockResolvedValue({ status: "ok", overview: OVERVIEW });
 });
+
+// A new business: no important detail is there yet.
+const GATES = [
+  "document",
+  "critical_facts",
+  "critical_conflicts",
+  "handoff",
+  "calendar",
+  "whatsapp",
+  "simulation",
+].map((id) => ({ id, passed: id !== "critical_facts", items: [], apart: [] }));
 
 const OVERVIEW = {
   today_date: "2026-12-31",
@@ -280,19 +294,18 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     );
   });
 
-  // T203 owner decision 5: until the setup is READY the dashboard links to the setup agent, and at READY to its
-  // publish while nothing was ever published; a reader (who cannot start or answer) gets no button.
+  // T203 owner decision 5: until the setup is READY the dashboard links to the setup agent; a reader (who cannot start or
+  // answer) gets no button. Before the first publish the checklist does (T365).
   const LIVE = { status: "ok", live: { version: 1, created_at: "2026-12-06T10:00:00Z" } };
   it.each([
     ["created", "owner", { status: "ok", live: null }, "setupStart"],
     ["discovery", "owner", LIVE, "setupLink"],
     ["sources", "administrator", LIVE, "setupLink"],
-    ["ready", "owner", { status: "ok", live: null }, "publishLink"],
     ["ready", "owner", LIVE, null],
     ["ready", "owner", { status: "error" }, null],
     ["created", "viewer", { status: "ok", live: null }, null],
     ["discovery", "operator", { status: "ok", live: null }, null],
-    [null, "owner", { status: "ok", live: null }, null],
+    [null, "owner", { status: "ok", live: null }, "setupLink"],
   ] as const)(
     "page: setup %s, %s, live %j: the button says %s",
     async (state, role, live, words) => {
@@ -304,14 +317,45 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
           : { status: "ok", session: { state, started_at: null, has_sources: null, skipped: [] } },
       );
       const out = html(locale, await page(locale, ID));
-      // At READY with nothing published it is the publish screen's (T307).
-      const target = words === "publishLink" ? "publish" : "setup";
-      const link = `href="${prefix}/businesses/${ID}/${target}" class="${esc(buttonVariants())}"`;
-      expect(out.includes(link)).toBe(words !== null);
+      const link = new RegExp(
+        `href="${prefix}/businesses/${ID}/setup" class="[^"]*\\bbg-primary\\b`,
+      );
+      expect(link.test(out)).toBe(words !== null);
       if (words !== null) expect(out).toContain(esc(m.Dashboard[words]));
-      else expect(out).not.toContain(`class="${esc(buttonVariants())}"`);
+      else expect(out).not.toMatch(/<a [^>]*\bbg-primary\b/);
     },
   );
+
+  // T365: the checklist before the first publish, from the page's reads.
+  it("page: never published, the checklist is drawn from the conditions, the connections and the Brain", async () => {
+    const step = (out: string, id: string) =>
+      new RegExp(`<li data-step="${id}" data-state="([a-z]+)"`).exec(out)?.[1];
+    const drawn = async () => {
+      requests.reset();
+      return html(locale, await page(locale, ID));
+    };
+    let out = await drawn();
+    expect(["brain", "booking", "whatsapp", "publish"].map((id) => step(out, id))).toEqual([
+      "open",
+      "open",
+      "done",
+      "open",
+    ]);
+    expect(step(out, "calendar")).toBeUndefined();
+    brainApi.readBrain.mockResolvedValue({
+      status: "ok",
+      brain: { location: null, calendar: "none", configuration: { book: true } },
+    });
+    pageApi.readWhatsapp.mockResolvedValue({ status: "error" });
+    out = await drawn();
+    expect(["booking", "calendar", "whatsapp"].map((id) => step(out, id))).toEqual([
+      "done",
+      "open",
+      "unknown",
+    ]);
+    pageApi.readPublishView.mockResolvedValue({ status: "error" });
+    expect(step(await drawn(), "brain")).toBe("unknown");
+  });
 
   // T366 criterion 6: no read but the business's can fail the page; the card it feeds says it could not check.
   it.each([
@@ -340,6 +384,7 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     ["demo", "demo"],
     ["none", "google_none"],
   ] as const)("page: the calendar is %s", async (calendar, chip) => {
+    brainApi.readLiveVersion.mockResolvedValue(LIVE);
     brainApi.readBrain.mockResolvedValue({ status: "ok", brain: { location: null, calendar } });
     const out = html(locale, await page(locale, ID));
     expect(out).toContain(esc(m.Dashboard.chips[chip]));
@@ -408,13 +453,18 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
   });
 
   it.each(["viewer", "operator"])(
-    "page: a %s's draw reads no suggestions and no publish view",
+    "page: a %s's draw reads no suggestions, and the publish view only before the first publish",
     async (role) => {
+      brainApi.readLiveVersion.mockResolvedValue(LIVE);
       api.getBusiness.mockResolvedValue({ status: "ok", business: view({ role }) });
       await page(locale, ID);
       expect(proposalsApi.countWaiting).not.toHaveBeenCalled();
       expect(pageApi.readPublishView).not.toHaveBeenCalled();
       expect(pageApi.readInbox).toHaveBeenCalledTimes(1);
+      requests.reset();
+      brainApi.readLiveVersion.mockResolvedValue({ status: "ok", live: null });
+      await page(locale, ID);
+      expect(pageApi.readPublishView).toHaveBeenCalledTimes(1);
     },
   );
 

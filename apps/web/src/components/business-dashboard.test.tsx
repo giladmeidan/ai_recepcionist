@@ -1,7 +1,8 @@
 import { buttonVariants } from "@aibos/ui";
 import { createTranslator } from "next-intl";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Overview } from "../api/overview";
+import type { Gate } from "../api/snapshots";
 import type { DashboardData } from "../business/overview-load";
 import { catalogues, esc, html, ID, view } from "../test-support/businesses";
 import type { OnboardingState } from "../setup/view";
@@ -10,6 +11,15 @@ import { setupProgress } from "./overview-setup";
 
 // T218, T366: what "סקירה" draws from what it is given. The page tests (`[id]/dashboard.test.tsx`) cover the reads and
 // which of them fails; the pure rules are `business/overview.test.ts`.
+
+vi.mock("../business/go-live-actions", () => ({
+  answerBookingAction: vi.fn(),
+  readGoLiveAction: vi.fn(),
+}));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 
 describe("setupProgress: the step of the four the session is at, and the one after it", () => {
   it.each([
@@ -55,12 +65,26 @@ const OVERVIEW: Overview = {
   tomorrow: 0,
 };
 
+const GATES: Gate[] = (
+  [
+    "document",
+    "critical_facts",
+    "critical_conflicts",
+    "handoff",
+    "calendar",
+    "whatsapp",
+    "simulation",
+  ] as const
+).map((id) => ({ id, passed: true, items: [], apart: [] }));
+
 const data = (over: Partial<DashboardData> = {}): DashboardData => ({
   now: new Date("2026-12-31T10:00:00Z"),
   published: { version: 12 },
   setup: "ready",
+  gates: GATES,
   whatsapp: "connected",
   calendar: "google",
+  booking: true,
   waiting: { rows: [], total: 0 },
   suggestions: 0,
   unpublished: false,
@@ -114,18 +138,20 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
 
   const fresh = (over: Partial<DashboardData> = {}) => ({ published: false as const, ...over });
 
-  it("a business never published draws the setup and the status, with one next step", () => {
+  it("a business never published draws the go-live checklist, first and with the one next step (T365)", () => {
     const out = draw(fresh({ setup: "discovery" }));
-    expect(out).toContain(esc(d.setupTitle));
-    expect(card(out, d.status.notPublished)).not.toContain("<a ");
-    expect(out).not.toContain(esc(d.waiting.title));
-    expect(out).not.toContain(esc(d.today.title));
+    expect(out.indexOf(esc(m.GoLive.title))).toBeLessThan(out.indexOf("<dl"));
+    expect(out.match(/<section\b/g)).toHaveLength(1);
+    expect(out.match(/<a [^>]*\bbg-primary\b/g)).toHaveLength(1);
+    // Neither card it replaces, nor what has nothing to say yet.
+    for (const text of [d.setupTitle, d.status.unknown, d.waiting.title, d.today.title]) {
+      expect(out).not.toContain(esc(text));
+    }
     expect(out).not.toContain(esc(d.week.title));
   });
 
-  it("a viewer, who gets no setup button, keeps the status's link", () => {
-    const out = draw(fresh({ setup: "discovery" }), { role: "viewer" });
-    expect(card(out, d.status.notPublished)).toContain(at("/publish"));
+  it.each([{}, { published: null }] as const)("%j: no checklist", (over) => {
+    expect(draw(over)).not.toContain(esc(m.GoLive.title));
   });
 
   it.each([
@@ -153,24 +179,8 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
 
   // ---- the setup ------------------------------------------------------------------------------------------------
 
-  it.each([
-    ["created", "setupStart", "setup"],
-    ["discovery", "setupLink", "setup"],
-    ["ready", "publishLink", "publish"],
-  ] as const)("setup %s, never published: first on the page, one button", (setup, words, to) => {
-    const out = draw({ setup, published: false, overview: { ...OVERVIEW, has_chats: false } });
-    const primary = [...out.matchAll(/<a [^>]*>/g)].filter((a) =>
-      a[0].includes(`class="${esc(buttonVariants())}"`),
-    );
-    expect(primary).toHaveLength(1);
-    expect(primary[0]![0]).toContain(at(`/${to}`));
-    expect(card(out, d.status.notPublished)).not.toContain("<a ");
-    expect(out).toContain(`>${esc(d[words])}</a>`);
-    expect(out.indexOf(esc(d[words]))).toBeLessThan(out.indexOf(esc(d.status.notPublished)));
-  });
-
   it("says the step, the next one and the bar in words and for the eye", () => {
-    const out = draw({ setup: "discovery", published: false });
+    const out = draw({ setup: "discovery" });
     const step = filled(m.Setup.announce.step, {
       step: "2",
       total: "4",
@@ -205,13 +215,13 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
   });
 
   it("a viewer sees the progress and no setup button", () => {
-    const out = draw({ setup: "discovery", published: false }, { role: "viewer" });
+    const out = draw({ setup: "discovery" }, { role: "viewer" });
     expect(out).toContain('style="width:50%"');
     expect(out).not.toContain(`class="${esc(buttonVariants())}"`);
   });
 
   it("a setup that could not be read says so, with the way there", () => {
-    const out = draw({ setup: null, published: false });
+    const out = draw({ setup: null, published: null });
     expect(out).toContain(esc(d.setupUnknown));
     expect(out).toContain(at("/setup"));
   });
@@ -221,8 +231,6 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
   it.each([
     [{}, "live", null],
     [{ whatsapp: "simulator" }, "live", null],
-    // The setup card above gives the next step.
-    [{ published: false }, "notPublished", null],
     [{ whatsapp: "not_connected" }, "whatsappNone", "/integrations"],
     [{ whatsapp: "needs_reconnect" }, "whatsappReconnect", "/integrations"],
     [{ whatsapp: null }, "unknown", null],
@@ -243,9 +251,9 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
       "version",
     ],
     [
-      { whatsapp: "not_connected", calendar: "google_none", published: false },
+      { whatsapp: "not_connected", calendar: "google_none" },
       ["not_connected", "google_none"],
-      "noVersion",
+      "version",
     ],
     [
       { whatsapp: null, calendar: null, published: null },

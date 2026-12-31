@@ -204,20 +204,15 @@
     "setupText": "The setup agent carries on from where you stopped.",
     "setupLink": "Continue with the setup agent",
     "setupStart": "Start with the setup agent",
-    "publishTitle": "The Business Brain is ready to publish",
-    "publishText": "Once you publish, the receptionist answers customers from the Business Brain.",
-    "publishLink": "Go to publish",
     "setupNotStarted": "Setup not started yet",
     "setupNext": "Next: {name}",
     "setupUnknown": "We couldn't check where the setup stands.",
     "setupUnknownLink": "Go to the setup agent",
     "status": {
       "live": "The receptionist is live and answering customers",
-      "notPublished": "The receptionist is not answering yet: the Business Brain is not published",
       "whatsappNone": "The receptionist is not answering: WhatsApp is not connected",
       "whatsappReconnect": "The receptionist is not answering: WhatsApp needs reconnecting",
       "unknown": "We couldn't check whether the receptionist is answering customers",
-      "toPublish": "Go to the publish page",
       "toConnections": "Go to connections"
     },
     "chips": {
@@ -232,7 +227,6 @@
       "own": "Our diary",
       "calendarUnknown": "Calendar: couldn't check",
       "version": "Version {version} is live",
-      "noVersion": "No version published yet",
       "versionUnknown": "Version: couldn't check",
       "demo": "Demo calendar"
     },
@@ -298,6 +292,59 @@
       "chart": "Customers who wrote, by day",
       "chartToday": "Today",
       "chartDay": "{day}: {count, plural, =0 {no customers} one {one customer} other {# customers}}"
+    }
+  },
+  "GoLive": {
+    "title": "What is left until the receptionist answers customers",
+    "progress": "{done} of {total} steps done",
+    "checking": "Checking what is left…",
+    "failed": "We couldn't check what is left.",
+    "again": "Check again",
+    "unknown": "We couldn't check.",
+    "readOnly": "Only the owner and administrators can complete the steps.",
+    "state": {
+      "done": "Done",
+      "open": "Not done yet",
+      "running": "Running now",
+      "unknown": "Not known"
+    },
+    "brain": {
+      "title": "Fill in the Business Brain",
+      "start": "The setup agent asks a few questions about the business and fills it in.",
+      "missing": "{count, plural, one {One important detail is missing.} other {# important details are missing.}}",
+      "conflicts": "Some suggestions contradict what is already known.",
+      "toList": "See what is missing"
+    },
+    "handoff": {
+      "title": "Decide when a chat goes to a person"
+    },
+    "booking": {
+      "title": "Choose whether the receptionist books appointments",
+      "ask": "Should the receptionist book appointments? She offers free times and books one only after the customer confirmed.",
+      "yes": "Yes, she should book",
+      "no": "No, only answer and take messages",
+      "undecided": "Not chosen yet.",
+      "on": "The receptionist books appointments.",
+      "off": "The receptionist answers and takes messages, and does not book.",
+      "change": "Change"
+    },
+    "calendar": {
+      "title": "Connect a calendar",
+      "open": "Without a calendar the receptionist cannot book."
+    },
+    "whatsapp": {
+      "title": "Connect WhatsApp",
+      "open": "This is the number customers write to."
+    },
+    "simulation": {
+      "title": "Test the receptionist in a simulation",
+      "watch": "Follow the simulation"
+    },
+    "publish": {
+      "title": "Publish",
+      "ready": "Everything is ready to publish.",
+      "conditions": "The publish page shows what is still missing.",
+      "version": "Version {version} is live."
     }
   },
   "Sidebar": {
@@ -1105,7 +1152,6 @@
       "sources": "You can upload a price list or another document, or give the business's website address. The setup agent will read them and suggest details for review. You can also skip to the next step.",
       "review": "{count, plural, =0 {No suggestions are waiting for approval.} one {One suggestion is waiting for your approval in the Business Brain.} other {# suggestions are waiting for your approval in the Business Brain.}}",
       "reviewLink": "Review the suggestions",
-      "ready": "You can publish: from then on the receptionist answers customers from the Business Brain.",
       "sourcesReadOnly": "The documents and websites read for the business are listed here. Only owners and administrators can upload documents or ask for a website to be read."
     },
     "chatLabel": "Conversation with the setup agent",

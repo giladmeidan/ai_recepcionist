@@ -405,8 +405,9 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
       .getByRole("link", { name: he("Receptionist.setupCard.link"), exact: true }),
   ).toHaveAttribute("href", `/businesses/${id}/receptionist`);
   // The publish step is a link to the screen of its own, which does the gating (T307); there is no button here.
+  // It is the last step of the go-live checklist (T365).
   const toPublish = page
-    .locator("main")
+    .locator('[data-step="publish"]')
     .getByRole("link", { name: he("Publish.link"), exact: true });
   await expect(toPublish).toHaveAttribute("href", `/businesses/${id}/publish`);
   await expect(page.getByRole("button", { name: he("Publish.link") })).toHaveCount(0);

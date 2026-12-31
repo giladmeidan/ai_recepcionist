@@ -3,7 +3,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { Badge, type BadgeTone, Card } from "@aibos/ui";
 import { secretaryStatus } from "../business/overview";
 import type { DashboardData } from "../business/overview-load";
-import { integrationsPath, publishPath } from "../business/sections";
+import { integrationsPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { LINK } from "./overview-parts";
 
@@ -16,23 +16,16 @@ export function OverviewStatus({
   published,
   whatsapp,
   calendar,
-  linked,
 }: {
   businessId: string;
-  // False while the setup card above already gives the next step.
-  linked: boolean;
-} & Pick<DashboardData, "published" | "whatsapp" | "calendar">) {
+  // The live version. Never asked while nothing was published: the go-live checklist is there then.
+  published: { version: number } | null;
+} & Pick<DashboardData, "whatsapp" | "calendar">) {
   const t = useTranslations("Dashboard");
   const locale = useLocale();
   const headingId = useId();
-  const status = secretaryStatus(published === null ? null : published !== false, whatsapp);
-  const fix = !linked
-    ? null
-    : status === "notPublished"
-      ? { path: publishPath(businessId), words: "toPublish" as const }
-      : status === "whatsappNone" || status === "whatsappReconnect"
-        ? { path: integrationsPath(businessId), words: "toConnections" as const }
-        : null;
+  const status = secretaryStatus(published, whatsapp);
+  const toConnections = status === "whatsappNone" || status === "whatsappReconnect";
 
   const unknown = (text: string): Chip => ({ text, tone: "neutral" });
   const good = (text: string): Chip => ({ text, tone: "success", check: true });
@@ -52,9 +45,7 @@ export function OverviewStatus({
           },
     published === null
       ? unknown(t("chips.versionUnknown"))
-      : published === false
-        ? { text: t("chips.noVersion"), tone: "neutral" }
-        : good(t("chips.version", { version: published.version })),
+      : good(t("chips.version", { version: published.version })),
   ];
 
   return (
@@ -64,12 +55,12 @@ export function OverviewStatus({
           <h2 id={headingId} className="text-h3">
             {t(`status.${status}`)}
           </h2>
-          {fix !== null && (
+          {toConnections && (
             <a
-              href={getPathname({ href: fix.path, locale })}
+              href={getPathname({ href: integrationsPath(businessId), locale })}
               className={`mt-1 inline-flex min-h-11 items-center text-sm ${LINK}`}
             >
-              {t(`status.${fix.words}`)}
+              {t("status.toConnections")}
             </a>
           )}
         </div>

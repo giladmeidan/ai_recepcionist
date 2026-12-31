@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Button, buttonVariants, Card, cn } from "@aibos/ui";
 import type { RefusalKind } from "../chat/failure";
-import { publishPath, receptionistPath } from "../business/sections";
+import { receptionistPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import type { UndoProblem } from "../business/undo-action";
 import { settingsAnchor, type OnboardingSession, type OnboardingStatus } from "../setup/view";
 import type { Refused } from "../setup/state";
 import type { Chapter } from "../setup/chapters";
+import { MISSING_ID, SetupGoLive } from "./go-live";
 import { ReadyMissing } from "./setup-parts";
 
 // The setup screen's smaller parts (T224, split from `setup-screen.tsx`): one undo of what an answer recorded, what a
@@ -117,8 +118,8 @@ export function RefusalText({
 }
 
 // What the last two chapters offer (REVIEW, READY); the questions' chapters have their cards in the chat.
-// The sources chapter has its card in the chat itself (T223). READY (spec 3.7): what is still missing with the fix of
-// each, the receptionist's settings card, then publish.
+// The sources chapter has its card in the chat itself (T223). READY (spec 3.7, T365): the go-live checklist, which
+// ends at the publish, then what is still missing with the fix of each, and the receptionist's settings card.
 export function ChapterNote({
   chapter,
   waiting,
@@ -152,7 +153,6 @@ export function ChapterNote({
   const t = useTranslations("Setup.stepText");
   const ready = useTranslations("Setup.readyStep");
   const card = useTranslations("Receptionist.setupCard");
-  const publish = useTranslations("Publish");
   const chapters = useTranslations("Setup.chapters.end");
   const locale = useLocale();
   const settingsHref = (requirement: string | null) => {
@@ -181,7 +181,8 @@ export function ChapterNote({
     case "ready":
       return (
         <div className="flex flex-col gap-4">
-          <Card className="flex flex-col gap-3 text-sm">
+          <SetupGoLive businessId={businessId} writes={writes} publishes={publishes} />
+          <Card id={MISSING_ID} className="flex scroll-mt-4 flex-col gap-3 text-sm">
             <h2 className="text-h3">{ready("missingTitle")}</h2>
             <ReadyMissing
               readiness={readiness}
@@ -199,23 +200,6 @@ export function ChapterNote({
             </a>
           </Card>
           {diaryOffer}
-          <Card className="text-sm">
-            {publishes ? (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="min-w-0 flex-1 basis-80">{t("ready")}</p>
-                <a
-                  href={getPathname({ href: publishPath(businessId), locale })}
-                  className={buttonVariants()}
-                >
-                  {publish("link")}
-                </a>
-              </div>
-            ) : (
-              <p>
-                {t("ready")} {publish("ownerOnly")}
-              </p>
-            )}
-          </Card>
         </div>
       );
     default:
