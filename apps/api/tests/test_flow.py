@@ -784,7 +784,7 @@ def test_flow_shows_each_lane_and_marks_ready_and_quiet(repo: Repo) -> None:
     assert "READY" not in lines["T004"]
     assert "#10" not in result.stdout and "T005" not in lines  # forks
     assert "held by T002" in result.stdout
-    assert "0.60 of 5.00" in result.stdout  # counted once across worktrees
+    assert "0.60 of 8.00" in result.stdout  # counted once across worktrees
     assert "1 decision" in result.stdout
 
 
