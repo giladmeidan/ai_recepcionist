@@ -49,8 +49,8 @@ zone), T362 ("שיחות" on a phone), T363 (what waits to be published), T366 (
 ## Waiting on the owner
 
 `make inbox` is the list. First: who pays 360dialog (T232-1). These stop nothing: the treatment lengths in the templates (T350-1) and the new Hebrew. Not in
-the inbox: the diary's price (₪49 a month is only a suggestion), whether the project stays the coordinator, and pasting its new instructions
-(`docs/process/project-coordinator.md`). The WhatsApp token expires about 2027-02-09 (a no-expiry system-user token is planned, runbook).
+the inbox: the diary's price (₪49 a month is only a suggestion) and whether the project stays the coordinator
+(its new instructions are in, `docs/process/project-coordinator.md`). The WhatsApp token expires about 2027-02-09 (a no-expiry system-user token is planned, runbook).
 
 ## Known issues (not blocking)
 
