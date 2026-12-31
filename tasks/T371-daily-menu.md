@@ -6,7 +6,7 @@ track: full
 tags: ui
 depends: T360, T366
 touches: `apps/web`, `tests`
-status: review
+status: verifying
 lane: project thread
 branch: task/T371-daily-menu
 pr: 230
@@ -42,8 +42,9 @@ The menu's look, merging or removing screens, links inside the pages, moving bet
 
 ### Acceptance criteria
 1. From "סקירה" every other page of the menu opens with no full load: the menu is the same element, the address, the tab's title and the one `aria-current` follow.
-2. While the answer is held back, the pressed row is current, the old page is not visible, skeletons and "טוען…" are; both go when the page comes.
-3. Pressing the current page loads it whole. Ctrl-press opens a tab and changes nothing here. Back and forward work, and the current row follows.
+2. While the answer is held back, the pressed row is current at once; after 150 ms (so a fast page does not flash) the old page is not visible, skeletons and "טוען…" are; both go when the page comes.
+3. Pressing the current page loads it whole. Ctrl-press opens a tab and changes nothing here. Back and forward to another page of the menu show it as it is now, at the
+   reading place it was left, and the current row follows.
 4. Another user's business, an unknown id and a malformed id answer 404 to a full load of a page under `businesses/<id>`; signed out answers 307.
 5. A suggestion added while a page is open shows in the badge after the next move, with no full load; so does our diary's entry when the mode changed.
 6. Access lost while a page is open: the next move ends on the not-found page (removed) or on sign-in (session over), with no business's menu around it.
@@ -90,15 +91,51 @@ Not needed (no `schema`, `security`, `paid` or `owner` tag, scope as in the row)
 
 **Not done.** The other browser tests, integration and isolation: CI. Not tried on a real phone.
 
+**Fix pass (review round), 36c75de.** Back and forward to another page of the menu load it whole (Next's memory is as old as the first read); the reading place is kept in the
+history entry. A move that ends on sign-in or on the 404 empties that memory. `useStillHere`: a late "draft made" or "chat started" does nothing once the person moved
+on. Skeletons after 150 ms, over the old page's place. All three browser tests passed after it, web unit tests in CI.
+Seen, left: a read of the sources sent at the very moment of a move gets a 409 from Next and a line in the server's log; the screen that asked is gone and ignores it.
+
 ---
 
 ## Review — one round
 
 ### Code — `reviewer`
 
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| C1 | major | `business-navigation.tsx` | Back after a move shows the page as it was first read, from Next's memory: no chat started since, no interview answers | Start a trial chat, press "פרסום", Back: no chat | fixed in 36c75de |
+| C2 | major | `diary-draft-offer.tsx:99` | A draft that is ready after a minute pulls the owner off the page they moved to | Press the offer in the setup, move on, wait | fixed in 36c75de |
+| C3 | minor | `playground.tsx:219` | The same for a chat that starts late: the address becomes the playground's | A slow start and a press in the menu | fixed in 36c75de |
+| C4 | minor | `app-sidebar.tsx`, `menu/route.ts` | A role changed while the app is open: an old badge stays | An owner made a viewer moves between pages | fixed in 36c75de |
+| C5 | minor | `app-sidebar.tsx` | "A newer draw wins" has no test | Remove `draw` from the effect | fixed in 36c75de |
+| C6 | nit | about ten pages' comments | They still say the layout has decided 404 and sign-in | Read them | fixed in 36c75de |
+
+Verdict: changes needed (0 blockers, 2 majors). C6 is said once, in the layout. No finding on the pages' own 404 and sign-in, the links, the route, scope.
+
 ### Security — `security-reviewer`
 
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| S1 | minor | `business-navigation.tsx` | After lost access or an ended session Back shows earlier pages from the browser's memory, with no request | Removed member: press a page, then Back | fixed in 36c75de |
+| S2 | nit | `menu/route.ts` | C4, seen from the route; no access is gained | By reading | fixed in 36c75de |
+| S3 | note | `proxy-session.ts` | T086 stays open: a move in flight at sign-out cannot be aborted, as a full load could not | By reading | before pilot |
+| S4 | note | the loaders' comments | C6 | By reading | fixed in 36c75de |
+
+Verdict: only S1 to fix. All 17 pages under `businesses/[id]` decide 404 and sign-in themselves; the route is sound.
+
 ### Screens — `ux-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| U1 | major | setup after Back | C1: the intro card again, as if the interview was lost | "מתחילים", "חיוב", Back | fixed in 36c75de |
+| U2 | minor | Back on a long page | The reading place is lost | Scroll the settings, move, Back | fixed in 36c75de |
+| U3 | minor | a fast page | The skeletons flash for 30 to 60 ms | "שיחת ניסיון", "שיחות" on a local stack | fixed in 36c75de |
+| U4 | nit | `app-sidebar.tsx` | Pressing the page one is leaving loads it whole | Hold an answer, press the first page | fixed in 36c75de |
+| U5 | nit | the loading state | No `main` while loading; a status line that comes with its text is often not read out | By reading | dropped |
+| U6 | note | not covered | A real phone, a real screen reader | | dropped |
+
+Verdict: changes needed (0 blockers, 1 major). U5: the same as the app's other loading states; Next announces the new page's title.
 
 ---
 
