@@ -498,7 +498,9 @@ describe("ForgotPassword.sent (T092 fix pass)", () => {
 // T046's: a change of one is a change of approved copy and needs the owner's yes.
 const APPROVED_T073: Record<string, [he: string, en: string]> = {
   "Sidebar.navLabel": ["ניווט ראשי", "Main navigation"],
-  "Sidebar.groupDaily": ["תפעול יומי", "Daily operations"],
+  // T366 (the owner's drawing) replaced T073's two headings with these.
+  "Sidebar.groupReceptionist": ["המזכירה", "Receptionist"],
+  "Sidebar.groupBusiness": ["העסק", "Business"],
   "Sidebar.overview": ["סקירה", "Overview"],
   "Sidebar.allBusinesses": ["כל העסקים", "All businesses"],
 };

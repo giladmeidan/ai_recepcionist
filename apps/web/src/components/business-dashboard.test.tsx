@@ -143,10 +143,13 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
     ["own", null, true],
     ["own", { items: [], total: 0, tomorrow: 2 }, false],
     ["google", { items: [], total: 1, tomorrow: 0 }, false],
-  ] as const)("never published, diary %s with %j: today's card %s", (calendar, today, drawn) => {
-    const out = draw(fresh({ calendar, today }));
-    expect(out.includes(esc(d.today.title))).toBe(drawn);
-  });
+  ] satisfies [DashboardData["calendar"], DashboardData["today"], boolean][])(
+    "never published, diary %s with %j: today's card %s",
+    (calendar, today, drawn) => {
+      const out = draw(fresh({ calendar, today }));
+      expect(out.includes(esc(d.today.title))).toBe(drawn);
+    },
+  );
 
   // ---- the setup ------------------------------------------------------------------------------------------------
 

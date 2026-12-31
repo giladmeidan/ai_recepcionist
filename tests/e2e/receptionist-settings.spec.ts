@@ -85,7 +85,8 @@ test("receptionist settings: suggest, approve, edit and approve, reject, save wi
   await page.goto(`/businesses/${id}`);
   const sidebar = page.getByRole("navigation", { name: he("Sidebar.navLabel") });
   const names = await sidebar.getByRole("link").allInnerTexts();
-  const places = [he("Sidebar.details"), he("Sidebar.receptionist"), he("Sidebar.playground")];
+  // The receptionist's own group comes before the business's (T366).
+  const places = [he("Sidebar.receptionist"), he("Sidebar.playground"), he("Sidebar.details")];
   expect(names.filter((name) => places.includes(name.trim()))).toEqual(places);
   await sidebar.getByRole("link", { name: he("Sidebar.receptionist") }).click();
   await expect(page).toHaveURL(screen);

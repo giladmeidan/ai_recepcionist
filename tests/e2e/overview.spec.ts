@@ -8,9 +8,10 @@ import { webUrl } from "./support/ports";
 import { completeCriticalFacts, publishDraft, setHandoff } from "./support/publish";
 import { customerWrites } from "./support/whatsapp";
 
-// T366: "סקירה" in a real browser. A new business sees the setup first and no zeros; the status names the first thing
-// missing, with the link to its fix, and says "פעילה" only when nothing is; and with the page open and untouched a
-// customer who asks for a person appears, and goes once she is answered.
+// T366: "סקירה" in a real browser. A new business sees the setup first, one next step and no zeros; the status names the
+// first thing missing, with the link to its fix, and says "פעילה" only when nothing is; with the page open and untouched
+// a customer who asks for a person appears, and goes once she is answered; and on a phone the open menu, with our own
+// diary's pages in it, needs no scrolling.
 
 test.setTimeout(420_000);
 
@@ -40,11 +41,11 @@ test("סקירה: from a new business to a live one, and a customer who waits", 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/businesses/${id}`);
   await expect(main.locator("section").first()).toContainText(d("setupTitle"));
+  // One next step, the setup card's: the status says what is missing and links nowhere, and no card stands empty.
   await expect(status("notPublished")).toBeVisible();
-  await expect(status("notPublished").getByRole("link")).toHaveAttribute(
-    "href",
-    `/businesses/${id}/publish`,
-  );
+  await expect(status("notPublished").getByRole("link")).toHaveCount(0);
+  await expect(main.getByRole("heading", { name: d("waiting.title") })).toHaveCount(0);
+  await expect(main.getByRole("heading", { name: d("today.title") })).toHaveCount(0);
   await expect(main.getByRole("heading", { name: d("week.title") })).toHaveCount(0);
   await expect(main.getByText("0", { exact: true })).toHaveCount(0);
 
@@ -90,8 +91,12 @@ test("סקירה: from a new business to a live one, and a customer who waits", 
   await expect(waiting).toContainText(d("waiting.none"));
 
   // ---- the page, open and untouched: she asks for a person ------------------------------------------------------
-  const google = main.getByRole("link", { name: d("today.openGoogle") });
-  await google.focus();
+  // No calendar is connected: no way to Google's, and the way to connect one. It holds the focus through the redraws.
+  const today = section(page, d("today.title"));
+  await expect(today).toContainText(d("today.noCalendar"));
+  await expect(main.getByRole("link", { name: d("today.openGoogle") })).toHaveCount(0);
+  const connect = today.getByRole("link", { name: d("status.toConnections") });
+  await connect.focus();
   await page.evaluate(() => Object.assign(window, { untouched: true }));
   customerWrites(account, { id: "IL.3660000000001", phone: "972501234111" }, "אני רוצה נציג");
   const row = waiting.getByRole("link").filter({ hasText: "4111" });
@@ -99,7 +104,7 @@ test("סקירה: from a new business to a live one, and a customer who waits", 
   await expect(row).toContainText("אני רוצה נציג");
   const badge = page.locator('nav a[href$="/conversations"] span[dir="ltr"]');
   await expect(badge).toHaveText("1");
-  await expect(google).toBeFocused();
+  await expect(connect).toBeFocused();
   await expect(section(page, d("week.title")).locator('[data-metric="customers"]')).toContainText(
     "1",
   );
@@ -133,5 +138,31 @@ test("סקירה: from a new business to a live one, and a customer who waits", 
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
       await noSidewaysScroll(page, `${prefix || "/he"} at ${width}`);
     }
+  }
+
+  // ---- the menu on a phone, with our own diary's three pages: all of it at once ---------------------------------
+  await callApi(page, "PUT", `${api}/diary/mode`, { mode: "own" });
+  for (const [prefix, menuName, staff] of [
+    ["", he("Sidebar.menu"), he("Sidebar.staff")],
+    ["/en", en("Sidebar.menu"), en("Sidebar.staff")],
+  ]) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${webUrl}${prefix}/businesses/${id}`);
+    const nav = page.locator("nav");
+    const menu = nav.getByRole("button", { name: menuName!, exact: true });
+    await menu.click();
+    await expect(nav.getByRole("link", { name: staff!, exact: true })).toBeVisible();
+    const panel = page.locator(`[id="${await menu.getAttribute("aria-controls")}"]`);
+    const hidden = () => panel.evaluate((el) => el.scrollHeight - el.clientHeight);
+    expect(await hidden(), `${prefix || "/he"}: the menu at 390x844`).toBe(0);
+    await expect(panel.getByRole("button")).toBeInViewport({ ratio: 1 });
+    await noSidewaysScroll(page, `${prefix || "/he"} menu at 390`);
+    // On a short phone it scrolls inside itself, and still closes.
+    await page.setViewportSize({ width: 375, height: 667 });
+    await panel.getByRole("button").scrollIntoViewIfNeeded();
+    await expect(panel.getByRole("button")).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await expect(menu).toBeFocused();
   }
 });

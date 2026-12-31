@@ -1,42 +1,38 @@
-import { ChatIcon, FlaskIcon, StrokeIcon } from "@aibos/ui";
+import { cn, StrokeIcon } from "@aibos/ui";
 import { CalendarIcon } from "./calendar-icon";
-import { TeamIcon } from "./team-icon";
 
-// The pages of one business in the sidebar, in order: a new page is one entry here (and its label in
-// `Sidebar.*`). `path` is what follows `/businesses/<id>`. The icons are the design's, 16 px strokes in the kit's
-// frame; the chat bubble and the flask are the kit's own, because the create-business page draws them too (T221).
+// The pages of one business in the sidebar, in the drawn order (T366, T371's look): a new page is one entry here (and
+// its label in `Sidebar.*`). `path` is what follows `/businesses/<id>`. The daily pages come first, with icons (16 px
+// strokes in the kit's frame) and no heading; the rest are two groups with a heading each and no icons. `diary`: shown
+// only when the business books in our own diary.
 export const SIDEBAR_ITEMS = [
-  { path: "", group: "groupDaily", label: "overview", Icon: GridIcon },
-  // Our own diary, the day (T349), shown only when the business books in it (`diary`).
-  { path: "/diary", group: "groupDaily", label: "diary", Icon: CalendarIcon, diary: true },
-  // The customers who wrote on WhatsApp and what the receptionist did (T309, the design's Calls): a bubble with lines.
-  { path: "/conversations", group: "groupDaily", label: "conversations", Icon: ConversationsIcon },
-  // The setup agent (T203), first of its group as in the design: a chat bubble.
-  { path: "/setup", group: "groupSetup", label: "setup", Icon: ChatIcon },
-  { path: "/details", group: "groupSetup", label: "details", Icon: DatabaseIcon },
-  // Who works (T348), shown only when the business books in our own diary (`diary`).
-  { path: "/diary/staff", group: "groupSetup", label: "staff", Icon: TeamIcon, diary: true },
-  // The booking rules and their templates (T350), with our own diary like "צוות".
-  {
-    path: "/diary/settings",
-    group: "groupSetup",
-    label: "diarySettings",
-    Icon: ClockIcon,
-    diary: true,
-  },
-  // How she speaks (T211): the design's three sliders (Config.dc.html).
-  { path: "/receptionist", group: "groupSetup", label: "receptionist", Icon: SlidersIcon },
-  // The connections (T303), after the receptionist's settings as in the design: a plug.
-  { path: "/integrations", group: "groupSetup", label: "integrations", Icon: PlugIcon },
-  // The design's flask (Simulation.dc.html): a try-out.
-  { path: "/playground", group: "groupSetup", label: "playground", Icon: FlaskIcon },
-  // The scenarios run on the draft before publishing (T306): a checklist. (The design draws the flask here; the
-  // playground has it, so this page has its own mark.)
-  { path: "/simulation", group: "groupSetup", label: "simulation", Icon: ChecklistIcon },
-  // Publishing (T307), last of its group as in the design: what changes, the conditions, the history.
-  { path: "/publish", group: "groupSetup", label: "publish", Icon: PublishIcon },
-  // The subscription and the details of the tax invoice (T452): a card.
-  { path: "/billing", group: "groupSetup", label: "billing", Icon: BillingIcon },
+  { path: "", group: "daily", label: "overview", Icon: GridIcon },
+  // The customers who wrote on WhatsApp and what the receptionist did (T309): a bubble with lines.
+  { path: "/conversations", group: "daily", label: "conversations", Icon: ConversationsIcon },
+  // Our own diary, the day (T349).
+  { path: "/diary", group: "daily", label: "diary", Icon: CalendarIcon, diary: true },
+
+  // How she speaks (T211), the try-out, the scenarios before publishing (T306) and publishing (T307).
+  { path: "/receptionist", group: "receptionist", label: "receptionist" },
+  { path: "/playground", group: "receptionist", label: "playground" },
+  { path: "/simulation", group: "receptionist", label: "simulation" },
+  { path: "/publish", group: "receptionist", label: "publish" },
+
+  { path: "/setup", group: "business", label: "setup" },
+  { path: "/details", group: "business", label: "details" },
+  // Who works (T348).
+  { path: "/diary/staff", group: "business", label: "staff", diary: true },
+  // The booking rules and their templates (T350).
+  { path: "/diary/settings", group: "business", label: "diarySettings", diary: true },
+  { path: "/integrations", group: "business", label: "integrations" },
+  // The subscription and the details of the tax invoice (T452).
+  { path: "/billing", group: "business", label: "billing" },
+] as const;
+
+// The two groups under the daily pages, each with the key of its heading.
+export const SIDEBAR_GROUPS = [
+  { group: "receptionist", heading: "groupReceptionist" },
+  { group: "business", heading: "groupBusiness" },
 ] as const;
 
 // The overview: four tiles.
@@ -60,57 +56,7 @@ function ConversationsIcon({ className }: { className?: string }) {
   );
 }
 
-// The Business Brain: a database.
-function DatabaseIcon({ className }: { className?: string }) {
-  return (
-    <StrokeIcon className={className}>
-      <ellipse cx="8" cy="4" rx="5" ry="2" />
-      <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2" />
-    </StrokeIcon>
-  );
-}
-
-// The receptionist's settings: three lines, each with a knob.
-function SlidersIcon({ className }: { className?: string }) {
-  return (
-    <StrokeIcon className={className}>
-      <path d="M3 4h10M3 8h10M3 12h10" />
-      <circle cx="6" cy="4" r="1.5" />
-      <circle cx="10" cy="8" r="1.5" />
-      <circle cx="5" cy="12" r="1.5" />
-    </StrokeIcon>
-  );
-}
-
-// The connections: a plug, the design's (Integrations.dc.html).
-function PlugIcon({ className }: { className?: string }) {
-  return (
-    <StrokeIcon className={className}>
-      <path d="M6 2v3M10 2v3M4 5h8v3a4 4 0 0 1-8 0zM8 12v2" />
-    </StrokeIcon>
-  );
-}
-
-// The simulation: three lines, each with a check mark.
-function ChecklistIcon({ className }: { className?: string }) {
-  return (
-    <StrokeIcon className={className}>
-      <path d="M2.5 4l1.2 1.2L5.8 3M2.5 8.5l1.2 1.2L5.8 7.5M2.5 13l1.2 1.2L5.8 12M8.5 4.2h5M8.5 8.7h5M8.5 13h5" />
-    </StrokeIcon>
-  );
-}
-
-// Publishing: an arrow up out of a tray.
-function PublishIcon({ className }: { className?: string }) {
-  return (
-    <StrokeIcon className={className}>
-      <path d="M8 10V2M5 5l3-3 3 3M2.5 10v3.5h11V10" />
-    </StrokeIcon>
-  );
-}
-
 export type SidebarItem = (typeof SIDEBAR_ITEMS)[number];
-export const SIDEBAR_GROUPS = [...new Set(SIDEBAR_ITEMS.map((item) => item.group))];
 
 // What follows `/businesses/<id>` in a path with no locale (`usePathname` of `i18n/navigation`), or `""`.
 export function businessSubpath(pathname: string): string {
@@ -126,22 +72,11 @@ export function currentItem(pathname: string): SidebarItem {
   );
 }
 
-// The booking rules: a clock.
-function ClockIcon({ className }: { className?: string }) {
+// Sign-out, at the foot: a door with an arrow out of it, which follows the direction of the page.
+export function SignOutIcon({ className }: { className?: string }) {
   return (
-    <StrokeIcon className={className}>
-      <circle cx="8" cy="8" r="5.5" />
-      <path d="M8 5v3l2 1.5" />
-    </StrokeIcon>
-  );
-}
-
-// Billing: a card with a stripe.
-function BillingIcon({ className }: { className?: string }) {
-  return (
-    <StrokeIcon className={className}>
-      <rect x="2" y="3.5" width="12" height="9" rx="1.5" />
-      <path d="M2 6.5h12M4.5 10h3" />
+    <StrokeIcon className={cn("rtl:-scale-x-100", className)}>
+      <path d="M9.5 2.5h-6v11h6M7 8h7M11.5 5.5L14 8l-2.5 2.5" />
     </StrokeIcon>
   );
 }

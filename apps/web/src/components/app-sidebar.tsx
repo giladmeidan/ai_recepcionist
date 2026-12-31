@@ -9,27 +9,28 @@ import { pollWaiting } from "../conversations/poller";
 import { holdTitlePrefix, titlePrefix } from "../conversations/tab-title";
 import { getPathname, Link, usePathname } from "../i18n/navigation";
 import { LocaleSwitch } from "./locale-switch";
-import { currentItem, SIDEBAR_GROUPS, SIDEBAR_ITEMS } from "./sidebar-items";
+import { currentItem, SIDEBAR_GROUPS, SIDEBAR_ITEMS, SignOutIcon } from "./sidebar-items";
 import { SignOutButton } from "./sign-out-button";
+import { TeamIcon } from "./team-icon";
 
-// The design's sidebar (Overview.dc.html), cut down to what exists: the product, the business, the pages
-// of `sidebar-items.tsx` in their groups, the way back to the list, and, where the design has the
-// receptionist's status, the account, sign-out and the language switch (T075; no design draws them).
-// The whole sidebar is one `<nav>`, the switch included; it has no heading, so the page keeps its one
-// `h1`. From `md` it is 232 px wide (border included) on the start side. Below it, it is above the page:
-// the mark, the business and a menu button, and the rest opens under them (T102 decision 6; the design
-// has no phone screen).
+// The sidebar as drawn for T366 (T371's look): the product; the business in a box with the way back to the list in
+// it; the daily pages of `sidebar-items.tsx` with icons; the two groups, each a list named by its heading; and at the
+// foot, under a hairline, the account, the language and sign-out. The whole sidebar is one `<nav>`, the foot included;
+// the groups' names are not headings, so the page keeps its one `h1`. From `md` it is 232 px wide (border included)
+// on the start side. Below it, it is above the page: the mark and a menu button, then the business with the way to the
+// list at the end of its line, and the pages open under them: the groups in two columns, the foot in one row. The DOM
+// order is the order seen, so Tab follows it.
 //
 // A client component for two reasons: the menu's open state, and the current page, which a layout cannot
 // know on the server. The path is also right after a client-side redirect, when the layout is not drawn
 // again.
 //
 // T216 (the light look): white, a hairline on the end side, as tall as the page from `md`, its content
-// in a window-tall box that is sticky (it scrolls on its own if it is taller; T221). An item is 40 px
-// (44 px on a phone, a thumb's size) with a 16 px icon; the current one is navy on the soft cobalt fill, weight 500, with a 3 px cobalt bar on
-// its start edge (a `before:` box, so the markup is the same). The business has a tile with its first
-// letter (decorative: the name is beside it). On a phone the bar is the logo and the menu button, the
-// business under them, and the menu opens as a white panel over the page, under the bar.
+// in a window-tall box that is sticky (it scrolls on its own if it is taller; T221). A row is 44 px on a phone (a
+// thumb's size); from `md` a daily page's is 38 px and a grouped one's 32 px. The current one is navy on the soft
+// cobalt fill, weight 500, with a 3 px cobalt bar on its start edge (a `before:` box, so the markup is the same). The
+// business has a tile with its first letter (decorative: the name is beside it). On a phone the menu opens as a white
+// panel over the page, under the bar.
 //
 // The open phone menu (T216 review, U1): the page under it is dimmed by the `overlay` scrim, and the nav
 // is in the overlay layer so its bar (white, and positioned after the scrim) and the panel paint above
@@ -38,9 +39,16 @@ import { SignOutButton } from "./sign-out-button";
 // focus is, which also gives the focus back to the button. A focus lost to nothing (a press on the
 // panel's padding, another window) leaves it open. From `md` the scrim is not drawn and the state shows
 // nothing.
+// `min-h`, not `h`: a long name wraps in a phone's two columns.
 const ITEM =
-  "relative flex h-11 items-center gap-2.5 rounded-lg px-3 text-sm transition-[color,background-color] md:h-10";
-const INACTIVE = "text-muted-foreground hover:bg-secondary hover:text-foreground";
+  "relative flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-sm transition-[color,background-color]";
+const INACTIVE = "text-foreground hover:bg-secondary";
+// The foot: quieter than the pages, and smaller on a phone, where the three share one row.
+const FOOT =
+  "relative flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-small font-normal text-muted-foreground transition-[color,background-color] hover:bg-secondary hover:text-foreground md:min-h-9 md:text-sm";
+// The two buttons of the foot are the kit's, which have their own height and a 1 px (transparent) border, so 11 px of
+// padding lines their icons up with the link's.
+const FOOT_BUTTON = "h-auto justify-start px-[11px]";
 const CURRENT =
   "bg-accent font-medium text-primary before:absolute before:inset-y-2 before:start-0 before:w-0.75 before:rounded-e-full before:bg-brand";
 
@@ -137,6 +145,38 @@ export function AppSidebar({
     if (open && next instanceof Node && !event.currentTarget.contains(next)) setOpen(false);
   }
 
+  // One page's row. Plain anchors, so each is a full request and every check runs again: a client-side link between
+  // pages of one business fetches the page but not the layout, so this sidebar would stay as drawn around the page's
+  // new answer or its error state.
+  const row = (item: (typeof SIDEBAR_ITEMS)[number]) => (
+    <li key={item.path} className="flex">
+      <a
+        href={getPathname({ href: `/businesses/${business.id}${item.path}`, locale })}
+        aria-current={item === current ? "page" : undefined}
+        className={cn(
+          ITEM,
+          "w-full",
+          "Icon" in item ? "md:min-h-9.5" : "md:min-h-8",
+          item === current ? CURRENT : INACTIVE,
+        )}
+      >
+        {"Icon" in item && (
+          <item.Icon
+            className={cn("shrink-0", item === current ? "stroke-primary" : "stroke-current")}
+          />
+        )}
+        <span>{t(item.label)}</span>
+        {item.path === "/details" && waiting > 0 && (
+          <CountBadge count={waiting} label={t("waiting", { count: waiting })} />
+        )}
+        {item.path === "/conversations" && waitingChats > 0 && (
+          <CountBadge count={waitingChats} label={t("waitingChats", { count: waitingChats })} />
+        )}
+      </a>
+    </li>
+  );
+  const shown = SIDEBAR_ITEMS.filter((item) => diary || !("diary" in item));
+
   return (
     <nav
       aria-label={t("navLabel")}
@@ -191,22 +231,32 @@ export function AppSidebar({
           {/* The name and the city are user content: text inside `<bdi>`, in a block that keeps the page's
             direction (so a Latin name in the Hebrew page starts at the start edge). They wrap beside the
             page (a 120-character name has no space to break at) and are one line each on a phone, where
-            the page is below them. The design has the city; until there is one, the category stands in. */}
-          <div className="flex items-center gap-3 md:rounded-xl md:border md:bg-background md:p-2.5">
-            <span
-              aria-hidden="true"
-              className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-semibold text-primary-foreground"
-            >
-              {initial(business.name)}
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-medium text-foreground max-md:truncate md:wrap-anywhere">
-                <bdi>{business.name}</bdi>
-              </div>
-              <div className="text-caption text-muted-foreground max-md:truncate md:wrap-anywhere">
-                {city === null ? categories(business.category) : <bdi>{city}</bdi>}
+            the page is below them. The design has the city; until there is one, the category stands in.
+            The way back to the list is with the business it leaves: at the end of its line on a phone,
+            under a hairline in its box from `md`. */}
+          <div className="flex items-center gap-2 md:flex-col md:items-stretch md:gap-1.5 md:rounded-xl md:border md:bg-background md:px-2.5 md:pt-2.5 md:pb-1">
+            <div className="flex min-w-0 items-center gap-3 max-md:flex-1">
+              <span
+                aria-hidden="true"
+                className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-semibold text-primary-foreground"
+              >
+                {initial(business.name)}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium text-foreground max-md:truncate md:wrap-anywhere">
+                  <bdi>{business.name}</bdi>
+                </div>
+                <div className="text-caption text-muted-foreground max-md:truncate md:wrap-anywhere">
+                  {city === null ? categories(business.category) : <bdi>{city}</bdi>}
+                </div>
               </div>
             </div>
+            <Link
+              href="/businesses"
+              className="flex min-h-11 shrink-0 items-center rounded-lg px-3 text-small text-muted-foreground hover:text-foreground md:min-h-8 md:rounded-none md:border-t md:px-0.5"
+            >
+              {t("allBusinesses")}
+            </Link>
           </div>
         </div>
         <div
@@ -221,62 +271,38 @@ export function AppSidebar({
             !open && "max-md:hidden",
           )}
         >
-          {SIDEBAR_GROUPS.map((group) => (
-            <div key={group} className="flex flex-col gap-0.5">
-              <span className="px-3 pb-1.5 text-overline text-muted-foreground uppercase">
-                {t(group)}
+          <ul className="flex flex-col gap-px">
+            {shown.filter((item) => item.group === "daily").map(row)}
+          </ul>
+          {SIDEBAR_GROUPS.map(({ group, heading }) => (
+            <div key={group} className="flex flex-col gap-1">
+              <span
+                id={`${menuId}-${group}`}
+                className="px-3 text-caption font-medium text-muted-foreground"
+              >
+                {t(heading)}
               </span>
-              {/* Plain anchors, so each is a full request and every check runs again: a client-side link
-                between pages of one business fetches the page but not the layout, so this sidebar would
-                stay as drawn around the page's new answer or its error state. */}
-              {SIDEBAR_ITEMS.filter(
-                (item) => item.group === group && (diary || !("diary" in item)),
-              ).map((item) => (
-                <a
-                  key={item.path}
-                  href={getPathname({ href: `/businesses/${business.id}${item.path}`, locale })}
-                  aria-current={item === current ? "page" : undefined}
-                  className={cn(ITEM, item === current ? CURRENT : INACTIVE)}
-                >
-                  <item.Icon
-                    className={cn(
-                      "shrink-0",
-                      item === current ? "stroke-primary" : "stroke-current",
-                    )}
-                  />
-                  <span>{t(item.label)}</span>
-                  {item.path === "/details" && waiting > 0 && (
-                    <CountBadge count={waiting} label={t("waiting", { count: waiting })} />
-                  )}
-                  {item.path === "/conversations" && waitingChats > 0 && (
-                    <CountBadge
-                      count={waitingChats}
-                      label={t("waitingChats", { count: waitingChats })}
-                    />
-                  )}
-                </a>
-              ))}
+              <ul
+                aria-labelledby={`${menuId}-${group}`}
+                className="grid grid-cols-2 gap-x-2 md:flex md:flex-col md:gap-px"
+              >
+                {shown.filter((item) => item.group === group).map(row)}
+              </ul>
             </div>
           ))}
-          {/* Outside the groups: leaving this business is not one of its pages. */}
-          <Link href="/businesses" className={cn(ITEM, INACTIVE)}>
-            <span>{t("allBusinesses")}</span>
-          </Link>
-          {/* The account, sign-out and the language, under a hairline: one row that wraps on a phone, a
-            column at the foot of the sidebar from `md`. */}
-          <div className="mt-auto flex flex-wrap items-center gap-x-1 gap-y-1 border-t pt-3 md:flex-col md:items-stretch md:gap-0.5">
-            <Link href="/account" className={cn(ITEM, INACTIVE)}>
+          {/* The account, the language and sign-out, under a hairline: one row on a phone, without icons; from `md`
+            a line and an icon each, at the foot of the sidebar. */}
+          <div className="mt-auto flex items-center justify-between gap-1 border-t pt-2 md:flex-col md:items-stretch md:gap-0.5 md:pt-3.5">
+            <Link href="/account" className={FOOT}>
+              <TeamIcon className="shrink-0 max-md:hidden" />
               <span>{account("title")}</span>
             </Link>
-            {/* 12 px of padding like the items; 11 px because the button has a 1 px (transparent)
-              border, so its label starts where the items' labels do. `text-start` because a button
-              centres its text by default, which would put the shorter label off the start edge;
-              `font-normal` because the button is weight 500 and the items around it are 400. */}
+            <LocaleSwitch className={cn(FOOT, FOOT_BUTTON, "[&_svg]:max-md:hidden")} />
             <SignOutButton
               locale={locale}
-              className="h-11 w-full justify-start rounded-lg px-[11px] text-start text-sm font-normal md:h-10"
+              className={cn(FOOT, FOOT_BUTTON, "text-start md:w-full")}
+              icon={<SignOutIcon className="shrink-0 max-md:hidden" />}
             />
-            <LocaleSwitch className="h-11 justify-start px-[11px] font-normal md:h-10 md:w-full" />
           </div>
         </div>
       </div>
