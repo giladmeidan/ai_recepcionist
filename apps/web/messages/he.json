@@ -233,7 +233,8 @@
       "calendarUnknown": "היומן: לא הצלחנו לבדוק",
       "version": "גרסה {version} באוויר",
       "noVersion": "עוד לא פורסמה גרסה",
-      "versionUnknown": "גרסה: לא הצלחנו לבדוק"
+      "versionUnknown": "גרסה: לא הצלחנו לבדוק",
+      "demo": "יומן הדגמה"
     },
     "waiting": {
       "title": "מה מחכה לכם",
@@ -245,7 +246,13 @@
       "unpublishedText": "המזכירה עונה עדיין לפי גרסה {version}",
       "chatsUnknown": "לא הצלחנו לבדוק אם יש לקוחות שממתינים.",
       "suggestionsUnknown": "לא הצלחנו לבדוק אם יש הצעות שמחכות לאישור.",
-      "unpublishedUnknown": "לא הצלחנו לבדוק אם יש שינויים שלא פורסמו."
+      "unpublishedUnknown": "לא הצלחנו לבדוק אם יש שינויים שלא פורסמו.",
+      "ago": {
+        "now": "עכשיו",
+        "minutes": "{count, plural, one {לפני דקה} two {לפני שתי דקות} other {לפני # דקות}}",
+        "hours": "{count, plural, one {לפני שעה} two {לפני שעתיים} other {לפני # שעות}}",
+        "days": "{count, plural, one {לפני יום} two {לפני יומיים} other {לפני # ימים}}"
+      }
     },
     "today": {
       "title": "התורים היום",
@@ -287,7 +294,7 @@
           "previous": "{count, plural, =0 {בשבוע שלפני לא נשארה אף שאלה בלי תשובה} one {לעומת שאלה אחת בשבוע שלפני} two {לעומת שתי שאלות בשבוע שלפני} other {לעומת # בשבוע שלפני}}"
         }
       },
-      "seeUnanswered": "לראות מה שאלו",
+      "seeUnanswered": "לשיחות עם שאלות בלי תשובה",
       "chart": "לקוחות שכתבו בכל יום",
       "chartToday": "היום",
       "chartDay": "{day}: {count, plural, =0 {אף לקוח לא כתב} one {לקוח אחד} two {שני לקוחות} other {# לקוחות}}"

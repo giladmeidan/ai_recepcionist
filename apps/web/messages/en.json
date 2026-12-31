@@ -233,7 +233,8 @@
       "calendarUnknown": "Calendar: couldn't check",
       "version": "Version {version} is live",
       "noVersion": "No version published yet",
-      "versionUnknown": "Version: couldn't check"
+      "versionUnknown": "Version: couldn't check",
+      "demo": "Demo calendar"
     },
     "waiting": {
       "title": "Waiting for you",
@@ -245,7 +246,13 @@
       "unpublishedText": "The receptionist still answers from version {version}",
       "chatsUnknown": "We couldn't check whether customers are waiting.",
       "suggestionsUnknown": "We couldn't check whether suggestions wait for approval.",
-      "unpublishedUnknown": "We couldn't check whether there are unpublished changes."
+      "unpublishedUnknown": "We couldn't check whether there are unpublished changes.",
+      "ago": {
+        "now": "just now",
+        "minutes": "{count, plural, one {# minute ago} other {# minutes ago}}",
+        "hours": "{count, plural, one {# hour ago} other {# hours ago}}",
+        "days": "{count, plural, one {# day ago} other {# days ago}}"
+      }
     },
     "today": {
       "title": "Today's appointments",
@@ -287,7 +294,7 @@
           "previous": "{count, plural, =0 {None the week before} other {# the week before}}"
         }
       },
-      "seeUnanswered": "See what was asked",
+      "seeUnanswered": "Chats with unanswered questions",
       "chart": "Customers who wrote, by day",
       "chartToday": "Today",
       "chartDay": "{day}: {count, plural, =0 {no customers} one {one customer} other {# customers}}"

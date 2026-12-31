@@ -1,6 +1,6 @@
 // What "סקירה" works out from what it read (T366). Plain functions: no React, no server code.
+import type { Calendar } from "../api/brain";
 import type { AppointmentView, DiaryMode } from "../api/diary";
-import type { IntegrationsView } from "../api/integrations";
 import type { Overview } from "../api/overview";
 import type { WhatsappView } from "../api/whatsapp";
 import { addDays, localDay } from "./diary-time";
@@ -29,21 +29,40 @@ export function secretaryStatus(published: boolean | null, whatsapp: WhatsappSta
   return whatsapp === "needs_reconnect" ? "whatsappReconnect" : "live";
 }
 
-export type CalendarState = "google" | "google_reconnect" | "google_none" | "own";
+export type CalendarState = "google" | "google_reconnect" | "google_none" | "demo" | "own";
 
-// The calendar she books in. Null: it could not be checked.
+const BEHIND_BOOKING = {
+  google: "google",
+  needs_reconnect: "google_reconnect",
+  demo: "demo",
+  none: "google_none",
+} as const satisfies Record<Calendar, CalendarState>;
+
+// The calendar she books in: our diary, or what the Brain says is behind booking, which knows the local demo calendar
+// and a stored connection this machine cannot use. Null: it could not be checked.
 export function calendarState(
   mode: DiaryMode | null,
-  integrations: Pick<IntegrationsView, "google_calendar"> | null,
+  calendar: Calendar | null,
 ): CalendarState | null {
   if (mode === "own") return "own";
-  if (mode === null || integrations === null) return null;
-  const card = integrations.google_calendar;
-  if (card == null) return "google_none";
-  return card.status === "connected" ? "google" : "google_reconnect";
+  return mode === null || calendar === null ? null : BEHIND_BOOKING[calendar];
 }
 
 // ---- what waits -------------------------------------------------------------------------------------------------
+
+export type Ago = { unit: "now" | "minutes" | "hours" | "days"; count: number };
+
+// How long a customer has waited: whole minutes, then hours, then days, rounded down. A moment ahead of our clock is
+// "now". The words are the catalogue's, so one and two read right.
+export function timeAgo(from: Date, now: Date): Ago {
+  const minutes = Math.floor((now.getTime() - from.getTime()) / 60_000);
+  if (minutes < 1) return { unit: "now", count: 0 };
+  if (minutes < 60) return { unit: "minutes", count: minutes };
+  const hours = Math.floor(minutes / 60);
+  return hours < 24
+    ? { unit: "hours", count: hours }
+    : { unit: "days", count: Math.floor(hours / 24) };
+}
 
 // "Nothing waits" only when every read came and said so: a null is never nothing. Suggestions and unpublished changes
 // count only for who decides on them.

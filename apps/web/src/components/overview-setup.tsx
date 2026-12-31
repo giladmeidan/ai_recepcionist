@@ -24,7 +24,9 @@ export function setupProgress(state: OnboardingState): {
   };
 }
 
-// The setup, first on the page until it is READY and a version was published (T366); then it is gone. Until READY it
+// The setup, on the page until it is READY and a version was published (T366); then it is gone, as it is for a business
+// published with a setup that never started. First on the page until a version was published, then below the status
+// (`BusinessDashboard`). A setup that could not be read says so. Until READY it
 // links to the setup agent (T203, owner decision 5), and at READY to the publish while nothing was ever published; only
 // for someone who may answer (`setupCard`): that link is the page's one primary button.
 export function OverviewSetup({
@@ -41,10 +43,9 @@ export function OverviewSetup({
   const locale = useLocale();
   const headingId = useId();
   const wasPublished = published === null ? null : published !== false;
-  if (setup === "ready" && wasPublished === true) return null;
-  // Not read, and nothing published says the setup is behind: say so, with the way there.
+  if (wasPublished === true && (setup === "ready" || setup === "created")) return null;
+  // Not read: say so, with the way there.
   if (setup === null) {
-    if (wasPublished === true) return null;
     return (
       <Card className="text-sm text-muted-foreground">
         <p>

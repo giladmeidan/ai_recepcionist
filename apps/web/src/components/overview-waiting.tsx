@@ -1,8 +1,8 @@
 import { useId } from "react";
-import { useFormatter, useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Badge, Card } from "@aibos/ui";
 import type { InboxRow } from "../api/conversations";
-import { nothingWaiting } from "../business/overview";
+import { nothingWaiting, timeAgo } from "../business/overview";
 import type { DashboardData } from "../business/overview-load";
 import { detailsPath, publishPath } from "../business/sections";
 import { conversationsPath } from "../conversations/params";
@@ -13,6 +13,10 @@ import { LinkRow } from "./link-row";
 // How many waiting customers are named here; the rest are one link to "שיחות".
 const SHOWN = 3;
 
+// The API cuts a preview here, in code points (`inbox_reads.py`, `PREVIEW_CHARS`), and says nothing of it: a preview
+// this long is marked as cut.
+const PREVIEW_CHARS = 120;
+
 function Words({ title, text }: { title: React.ReactNode; text: React.ReactNode }) {
   return (
     <span className="flex min-w-0 flex-col gap-0.5">
@@ -22,35 +26,42 @@ function Words({ title, text }: { title: React.ReactNode; text: React.ReactNode 
   );
 }
 
-// A waiting customer: the last digits of her number, what she last wrote (her words are text, never anything else) or
-// what kind of message it was, and how long ago.
+// A waiting customer: the last digits of her number and how long ago, and what she last wrote (her words are text,
+// never anything else; two lines at most) or what kind of message it was.
 function Customer({ row, now, href }: { row: InboxRow; now: Date; href: string }) {
   const inbox = useTranslations("Conversations");
-  const format = useFormatter();
+  const t = useTranslations("Dashboard.waiting");
   const last4 = row.phone_last4;
+  const ago = timeAgo(new Date(row.last_message_at), now);
+  const preview = row.last_message_preview;
+  const cut = preview !== null && [...preview].length >= PREVIEW_CHARS;
   return (
     <LinkRow href={href}>
       <span className="flex min-w-0 flex-1 items-center justify-between gap-3">
         <Words
           title={
-            hasNumber(last4) ? (
-              <bdi dir="ltr" className="tabular-nums">{`•••-${last4}`}</bdi>
-            ) : (
-              inbox("list.noNumber")
-            )
-          }
-          text={
             <>
-              {row.last_message_preview ? (
-                <bdi>{`"${row.last_message_preview}"`}</bdi>
+              {hasNumber(last4) ? (
+                <bdi dir="ltr" className="tabular-nums">{`•••-${last4}`}</bdi>
               ) : (
-                inbox(`kind.${kindWord(row.last_message_kind)}`)
+                inbox("list.noNumber")
               )}
-              {" · "}
-              <span className="whitespace-nowrap">
-                {format.relativeTime(new Date(row.last_message_at), now)}
+              <span className="text-small font-normal text-muted-foreground">
+                {" · "}
+                <span className="whitespace-nowrap">
+                  {t(`ago.${ago.unit}`, { count: ago.count })}
+                </span>
               </span>
             </>
+          }
+          text={
+            preview ? (
+              <span className="line-clamp-2">
+                <bdi>{`"${preview}${cut ? "…" : ""}"`}</bdi>
+              </span>
+            ) : (
+              inbox(`kind.${kindWord(row.last_message_kind)}`)
+            )
           }
         />
         <Badge tone="warning" className="shrink-0">

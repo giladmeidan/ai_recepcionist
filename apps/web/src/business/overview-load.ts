@@ -2,9 +2,9 @@ import "server-only";
 import type { BusinessView } from "../api/businesses";
 import type { InboxRow } from "../api/conversations";
 import { readAppointments } from "../api/diary";
-import { readIntegrations } from "../api/integrations";
 import { readBusinessOverview, type Overview } from "../api/overview";
 import { readPublishView } from "../api/snapshots";
+import { readLiveVersion } from "../api/brain";
 import { readWhatsapp } from "../api/whatsapp";
 import type { Session } from "../auth/session";
 import type { AppLocale } from "../i18n/locale";
@@ -12,13 +12,7 @@ import { loadSession } from "../setup/load";
 import type { OnboardingState } from "../setup/view";
 import { addDays, localDay, startOfDay } from "./diary-time";
 import { canEdit } from "./labels";
-import {
-  loadDiaryMode,
-  loadLiveVersion,
-  loadWaitingCount,
-  loadWaitingInbox,
-  optional,
-} from "./load";
+import { loadBrain, loadDiaryMode, loadWaitingCount, loadWaitingInbox, optional } from "./load";
 import {
   calendarState,
   todayList,
@@ -48,7 +42,10 @@ export type DashboardData = {
   overview: Overview | null;
 };
 
-// Longer than the sidebar's counts: these are the page itself. All run together, so it is also the longest wait.
+// How long each of the page's own reads may take: longer than the sidebar's counts, these are the page itself. They run
+// together, except our diary's appointments, which wait for the diary mode first. The Brain is not bounded by this: it
+// is the frame's read too (`loadBrain`, for the city in the sidebar), which the layout waits for as long as the API's
+// client does.
 const TIMEOUT_MS = 5000;
 
 export async function loadDashboard(
@@ -87,18 +84,18 @@ export async function loadDashboard(
         ),
   );
 
-  const [live, session, whatsapp, integrations, inbox, suggestions, publish, overview, diary] =
+  const [published, session, whatsapp, brain, inbox, suggestions, publish, overview, diary] =
     await Promise.all([
-      loadLiveVersion(locale, id),
+      value(
+        (s, options) => readLiveVersion(s.accessToken, id, options),
+        (ok) => ok.live ?? (false as const),
+      ),
       loadSession(locale, id),
       value(
         (s, options) => readWhatsapp(s.accessToken, id, options),
         (ok) => whatsappState(ok.view),
       ),
-      value(
-        (s, options) => readIntegrations(s.accessToken, id, options),
-        (ok) => ok.view,
-      ),
+      loadBrain(locale, id),
       loadWaitingInbox(locale, id),
       decides ? loadWaitingCount(locale, id) : null,
       decides
@@ -117,10 +114,10 @@ export async function loadDashboard(
 
   return {
     now,
-    published: live.status !== "ok" ? null : live.live === null ? false : live.live,
+    published,
     setup: session?.state ?? null,
     whatsapp,
-    calendar: calendarState(booksIn, integrations),
+    calendar: calendarState(booksIn, brain.status === "ok" ? brain.brain.calendar : null),
     waiting: inbox === null ? null : { rows: inbox.rows, total: inbox.totals.waiting },
     suggestions,
     // Before the first publish there is nothing to be behind of; the status says it is not published.

@@ -7,6 +7,7 @@ import {
   MIN_PREVIOUS_FOR_PERCENT,
   percentChange,
   secretaryStatus,
+  timeAgo,
   todayList,
   whatsappState,
 } from "./overview";
@@ -46,16 +47,38 @@ describe("secretaryStatus: live, or the first thing missing, or not checked", ()
   });
 });
 
-describe("calendarState", () => {
+describe("calendarState: the Brain's word for what is behind booking (review C1)", () => {
   it.each([
+    ["own", "none", "own"],
     ["own", null, "own"],
-    ["google", { google_calendar: card("connected") }, "google"],
-    ["google", { google_calendar: card("needs_reconnect") }, "google_reconnect"],
-    ["google", { google_calendar: null }, "google_none"],
+    ["google", "google", "google"],
+    ["google", "needs_reconnect", "google_reconnect"],
+    ["google", "demo", "demo"],
+    ["google", "none", "google_none"],
     ["google", null, null],
-    [null, { google_calendar: card("connected") }, null],
-  ] as const)("mode %s, connections %j: %s", (mode, integrations, state) => {
-    expect(calendarState(mode, integrations)).toBe(state);
+    [null, "google", null],
+  ] as const)("mode %s, calendar %s: %s", (mode, calendar, state) => {
+    expect(calendarState(mode, calendar)).toBe(state);
+  });
+});
+
+describe("timeAgo: whole minutes, hours, then days (review U6)", () => {
+  const now = new Date("2026-12-31T10:00:00Z");
+  const before = (ms: number) => new Date(now.getTime() - ms);
+  const [minute, hour, day] = [60_000, 3_600_000, 86_400_000];
+
+  it.each([
+    [-minute, "now", 0],
+    [0, "now", 0],
+    [minute - 1, "now", 0],
+    [minute, "minutes", 1],
+    [hour - 1, "minutes", 59],
+    [hour, "hours", 1],
+    [day - 1, "hours", 23],
+    [day, "days", 1],
+    [40 * day + hour, "days", 40],
+  ] as const)("%i ms ago: %s %i", (ms, unit, count) => {
+    expect(timeAgo(before(ms), now)).toEqual({ unit, count });
   });
 });
 

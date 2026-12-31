@@ -10,9 +10,12 @@ import { LINK } from "./overview-parts";
 
 const GOOGLE_CALENDAR = "https://calendar.google.com/calendar/";
 
+// The first of the day are listed, so the week's numbers are not screens away; how many more there are is said.
+const SHOWN = 6;
+
 // "התורים היום" (T366): the diary's booked appointments with our diary; with Google only what she booked, said so, with
-// the way to Google, or, with no calendar connected, that she cannot book and the way to the connections. A customer's
-// name is text in `<bdi>`.
+// the way to Google, or, with no calendar connected, that she cannot book and the way to the connections; the local demo
+// calendar has neither. A customer's name is text in `<bdi>`.
 export function OverviewToday({
   businessId,
   timeZone,
@@ -30,7 +33,8 @@ export function OverviewToday({
   const status = useTranslations("Dashboard.status");
   const locale = useLocale();
   const headingId = useId();
-  const more = today === null ? 0 : today.total - today.items.length;
+  const items = today?.items.slice(0, SHOWN) ?? [];
+  const more = today === null ? 0 : today.total - items.length;
   const link = `inline-flex min-h-11 items-center text-sm ${LINK}`;
   const own = calendar === "own";
   const unconnected = calendar === "google_none" || calendar === "google_reconnect";
@@ -48,11 +52,11 @@ export function OverviewToday({
           <p className="border-t px-5 py-3.5 text-sm text-muted-foreground">{t("unknown")}</p>
         ) : (
           <>
-            {today.items.length === 0 ? (
+            {items.length === 0 ? (
               <p className="border-t px-5 py-3.5 text-sm text-foreground">{t("none")}</p>
             ) : (
               <ul>
-                {today.items.map((one) => (
+                {items.map((one) => (
                   <li key={one.id} className="flex gap-4 border-t px-5 py-3.5 text-sm">
                     <span className="shrink-0 font-medium tabular-nums">
                       {one.ends_at === null ? (
@@ -64,7 +68,9 @@ export function OverviewToday({
                         />
                       )}
                     </span>
-                    <span className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
+                    {/* `items-start`: a `<bdi>` takes its direction from its own words, and stretched across the column a
+                      name in the other one would sit at the far edge. */}
+                    <span className="flex min-w-0 flex-col items-start gap-0.5 wrap-anywhere">
                       <bdi className="font-semibold">{one.customer_name}</bdi>
                       <bdi className="text-small text-muted-foreground">{one.service_name}</bdi>
                     </span>
@@ -74,7 +80,7 @@ export function OverviewToday({
             )}
             <div className="border-t px-5 py-3.5 text-small text-muted-foreground">
               {more > 0 && <p>{t("more", { count: more })}</p>}
-              {!own && calendar !== "google_none" && <p>{t("onlyHers")}</p>}
+              {!own && calendar !== "google_none" && calendar !== "demo" && <p>{t("onlyHers")}</p>}
               <p>{t("tomorrow", { count: today.tomorrow })}</p>
               {unconnected && (
                 <p>

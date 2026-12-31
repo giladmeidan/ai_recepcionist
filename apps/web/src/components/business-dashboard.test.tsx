@@ -183,7 +183,8 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
 
   it.each([
     ["ready", { version: 1 }],
-    [null, { version: 1 }],
+    // Published without the setup agent: a setup that never started is not "unfinished" (review U7).
+    ["created", { version: 1 }],
   ] as const)("setup %s and published: no setup card", (setup, published) => {
     const out = draw({ setup, published });
     expect(out).not.toContain(esc(m.Setup.title));
@@ -191,8 +192,16 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
     expect(out).not.toContain(`class="${esc(buttonVariants())}"`);
   });
 
-  it("an unfinished setup stays even after a publish", () => {
-    expect(draw({ setup: "review" })).toContain(esc(d.setupTitle));
+  it("an unfinished setup stays even after a publish, below whether she works (review U7)", () => {
+    const out = draw({ setup: "review" });
+    expect(out.indexOf(esc(d.status.live))).toBeGreaterThan(0);
+    expect(out.indexOf(esc(d.setupTitle))).toBeGreaterThan(out.indexOf(esc(d.status.live)));
+  });
+
+  it("published, and the setup could not be read: the same quiet line, below the status (review C2)", () => {
+    const out = draw({ setup: null });
+    expect(out).toContain(esc(d.setupUnknown));
+    expect(out.indexOf(esc(d.setupUnknown))).toBeGreaterThan(out.indexOf(esc(d.status.live)));
   });
 
   it("a viewer sees the progress and no setup button", () => {
@@ -277,6 +286,36 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
     expect(out).not.toContain("filter=paused");
   });
 
+  it.each([
+    ["a".repeat(119), false],
+    ["a".repeat(120), true],
+    // By code points, as the API cuts: 60 of these are 120 UTF-16 units.
+    ["😀".repeat(60), false],
+  ])("a message of two lines at most, with an ellipsis where the API cut it (%#)", (text, cut) => {
+    const rows = [row({ last_message_preview: text })];
+    const out = card(draw({ waiting: { rows, total: 1 } }), d.waiting.title);
+    const line = /<span class="([^"]*\bline-clamp-2\b[^"]*)">(.*?)<\/span>/.exec(out)!;
+    expect(line[2]).toBe(`<bdi>&quot;${text}${cut ? "…" : ""}&quot;</bdi>`);
+  });
+
+  // U6: in words that read right for one and two.
+  it.each([
+    [20, "עכשיו", "just now"],
+    [60, "לפני דקה", "1 minute ago"],
+    [120, "לפני שתי דקות", "2 minutes ago"],
+    [3600, "לפני שעה", "1 hour ago"],
+    [7200, "לפני שעתיים", "2 hours ago"],
+    [18000, "לפני 5 שעות", "5 hours ago"],
+    [86400, "לפני יום", "1 day ago"],
+    [172800, "לפני יומיים", "2 days ago"],
+    [777600, "לפני 9 ימים", "9 days ago"],
+  ])("a wait of %i seconds", (seconds, he, en) => {
+    const at = new Date(Date.parse("2026-12-31T10:00:00Z") - seconds * 1000).toISOString();
+    const rows = [row({ last_message_at: at })];
+    const out = card(draw({ waiting: { rows, total: 1 } }), d.waiting.title);
+    expect(out).toContain(`>${locale === "he" ? he : en}</span>`);
+  });
+
   it("an owner sees the suggestions that wait and the changes not published", () => {
     // With the version the publish view names, whether or not the page's own read of it came.
     const over = { suggestions: 3, unpublished: { version: 12 }, published: null };
@@ -344,6 +383,28 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
     expect(out).not.toContain("Google");
   });
 
+  it.each(["google", "own"] as const)(
+    "%s: the first 6 of the day, then how many more (review U4)",
+    (calendar) => {
+      const items = Array.from({ length: 20 }, (_, n) => ({ ...booking, id: String(n) }));
+      const out = card(draw({ calendar, today: { items, total: 20, tomorrow: 0 } }), d.today.title);
+      expect(out.match(/<li\b/g)).toHaveLength(6);
+      expect(out).toContain(">20</span>");
+      expect(out).toContain(
+        locale === "he" ? "יש עוד 14 תורים היום." : "14 more appointments today.",
+      );
+      expect(out).toContain(calendar === "own" ? at("/diary") : "calendar.google.com");
+    },
+  );
+
+  it("a name in the other direction stays at the start of its column (review U1)", () => {
+    const items = [{ ...booking, service_name: "Balayage" }];
+    const out = card(draw({ today: { items, total: 1, tomorrow: 0 } }), d.today.title);
+    // The column does not stretch its `<bdi>`s, which take their direction from their own words.
+    const column = /<span class="([^"]*)"><bdi class="font-semibold">/.exec(out)![1]!.split(" ");
+    expect(column).toEqual(expect.arrayContaining(["flex-col", "items-start"]));
+  });
+
   it("an empty day: one line, tomorrow in words, no zero", () => {
     const out = card(draw(), d.today.title);
     expect(out).toContain(esc(d.today.none));
@@ -370,6 +431,17 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
       expect(out).toContain('<bdi dir="ltr">10:00</bdi>');
     },
   );
+
+  it("the demo calendar: a chip of its own, and no word of Google or that she cannot book", () => {
+    const today = { items: [booking], total: 1, tomorrow: 0 };
+    const out = draw({ calendar: "demo", today });
+    expect(out).toContain(esc(d.chips.demo));
+    const list = card(out, d.today.title);
+    expect(list).toContain('<bdi dir="ltr">10:00</bdi>');
+    expect(list).not.toContain("Google");
+    expect(list).not.toContain(esc(d.today.noCalendar));
+    expect(list).not.toContain(at("/integrations"));
+  });
 
   it("a calendar that could not be read: neither the way to Google nor that she cannot book", () => {
     const out = card(draw({ calendar: null }), d.today.title);
@@ -444,6 +516,16 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
     const none = tile(draw({ overview: { ...OVERVIEW, previous: null } }), "customers");
     expect(none).not.toContain("%");
     expect(none).not.toContain(before("customers", 27));
+  });
+
+  it("the tile's link is a target of its own, and says what it opens (review U5, U8)", () => {
+    const link = /<a href="[^"]*filter=unanswered" class="([^"]*)">([^<]*)<\/a>/.exec(
+      tile(draw(), "unanswered"),
+    )!;
+    expect(link[1]!.split(" ")).toEqual(expect.arrayContaining(["inline-flex", "min-h-11"]));
+    expect(link[2]).toBe(
+      locale === "he" ? "לשיחות עם שאלות בלי תשובה" : "Chats with unanswered questions",
+    );
   });
 
   it("links the unanswered questions to the inbox's filter", () => {

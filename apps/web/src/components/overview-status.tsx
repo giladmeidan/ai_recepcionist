@@ -48,7 +48,7 @@ export function OverviewStatus({
         ? good(t(`chips.${calendar}`))
         : {
             text: t(`chips.${calendar}`),
-            tone: calendar === "google_none" ? "neutral" : "warning",
+            tone: calendar === "google_reconnect" ? "warning" : "neutral",
           },
     published === null
       ? unknown(t("chips.versionUnknown"))

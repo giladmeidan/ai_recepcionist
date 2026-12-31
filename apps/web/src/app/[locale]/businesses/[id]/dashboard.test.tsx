@@ -60,13 +60,11 @@ vi.mock("../../../../api/diary", () => diaryApi);
 const pageApi = vi.hoisted(() => ({
   readInbox: vi.fn(),
   readWhatsapp: vi.fn(),
-  readIntegrations: vi.fn(),
   readPublishView: vi.fn(),
   readBusinessOverview: vi.fn(),
 }));
 vi.mock("../../../../api/conversations", () => ({ readInbox: pageApi.readInbox }));
 vi.mock("../../../../api/whatsapp", () => ({ readWhatsapp: pageApi.readWhatsapp }));
-vi.mock("../../../../api/integrations", () => ({ readIntegrations: pageApi.readIntegrations }));
 vi.mock("../../../../api/snapshots", () => ({ readPublishView: pageApi.readPublishView }));
 vi.mock("../../../../api/overview", () => ({
   readBusinessOverview: pageApi.readBusinessOverview,
@@ -87,7 +85,10 @@ beforeEach(() => {
   requests.reset();
   at.path = "/";
   brainApi.readBrain.mockReset();
-  brainApi.readBrain.mockResolvedValue({ status: "ok", brain: { location: null } });
+  brainApi.readBrain.mockResolvedValue({
+    status: "ok",
+    brain: { location: null, calendar: "google" },
+  });
   diaryApi.readDiaryMode.mockReset();
   diaryApi.readDiaryMode.mockResolvedValue({ status: "ok", mode: "google" });
   proposalsApi.countWaiting.mockReset();
@@ -112,10 +113,6 @@ beforeEach(() => {
   pageApi.readWhatsapp.mockResolvedValue({
     status: "ok",
     view: { configured: true, whatsapp: { status: "connected" }, simulator: false },
-  });
-  pageApi.readIntegrations.mockResolvedValue({
-    status: "ok",
-    view: { configured: true, google_calendar: { status: "connected" } },
   });
   pageApi.readPublishView.mockResolvedValue({
     status: "ok",
@@ -320,7 +317,7 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
   it.each([
     ["the live version", brainApi.readLiveVersion, m.Dashboard.chips.versionUnknown],
     ["WhatsApp", pageApi.readWhatsapp, m.Dashboard.chips.whatsappUnknown],
-    ["the connections", pageApi.readIntegrations, m.Dashboard.chips.calendarUnknown],
+    ["the Brain's calendar", brainApi.readBrain, m.Dashboard.chips.calendarUnknown],
     ["the calendar's mode", diaryApi.readDiaryMode, m.Dashboard.today.unknown],
     ["the waiting customers", pageApi.readInbox, m.Dashboard.waiting.chatsUnknown],
     ["the suggestions", proposalsApi.countWaiting, m.Dashboard.waiting.suggestionsUnknown],
@@ -335,15 +332,79 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     expect(out).not.toContain(esc(m.Dashboard.loadError));
   });
 
-  it("page: our diary reads its own appointments of today and tomorrow", async () => {
-    diaryApi.readDiaryMode.mockResolvedValue({ status: "ok", mode: "own" });
-    diaryApi.readAppointments.mockResolvedValue({ status: "error" });
-    expect(html(locale, await page(locale, ID))).toContain(esc(m.Dashboard.today.unknown));
-    const [token, id, from, to] = diaryApi.readAppointments.mock.calls[0]!;
-    expect([token, id]).toEqual(["tok", ID]);
-    // Two local days, whatever the clocks do in them.
-    const hours = (to.getTime() - from.getTime()) / 3_600_000;
-    expect([47, 48, 49]).toContain(hours);
+  // Review C1: what is behind booking is the Brain's word, the one that knows the demo calendar and a connection this
+  // machine cannot use.
+  it.each([
+    ["google", "google"],
+    ["needs_reconnect", "google_reconnect"],
+    ["demo", "demo"],
+    ["none", "google_none"],
+  ] as const)("page: the calendar is %s", async (calendar, chip) => {
+    brainApi.readBrain.mockResolvedValue({ status: "ok", brain: { location: null, calendar } });
+    const out = html(locale, await page(locale, ID));
+    expect(out).toContain(esc(m.Dashboard.chips[chip]));
+  });
+
+  // Review Q3: which days our diary is asked for, by the business's clock (22:30 UTC on the 30th is the 31st there).
+  it("page: our diary reads its appointments of the business's today and tomorrow", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-30T22:30:00Z"));
+      diaryApi.readDiaryMode.mockResolvedValue({ status: "ok", mode: "own" });
+      diaryApi.readAppointments.mockResolvedValue({ status: "error" });
+      expect(html(locale, await page(locale, ID))).toContain(esc(m.Dashboard.today.unknown));
+      const [token, id, from, to] = diaryApi.readAppointments.mock.calls[0]!;
+      expect([token, id]).toEqual(["tok", ID]);
+      expect([from.toISOString(), to.toISOString()]).toEqual([
+        "2026-12-30T22:00:00.000Z",
+        "2027-01-01T22:00:00.000Z",
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Review Q4: from the two reads to the page.
+  it("page: the changes not published and the suggestions that wait come from their reads", async () => {
+    brainApi.readLiveVersion.mockResolvedValue(LIVE);
+    proposalsApi.countWaiting.mockResolvedValue({ status: "ok", waiting: 4 });
+    pageApi.readPublishView.mockResolvedValue({
+      status: "ok",
+      view: { live: { version: 7 }, unchanged: false, changes: { rows: [{}] } },
+    });
+    const out = html(locale, await page(locale, ID));
+    expect(out).toContain(esc(m.Dashboard.waiting.unpublishedText.replace("{version}", "7")));
+    expect(out).toContain(`href="${prefix}/businesses/${ID}/publish"`);
+    expect(out).toContain(locale === "he" ? "4 הצעות מחכות" : "4 suggestions wait");
+    expect(out).toContain(`href="${prefix}/businesses/${ID}/details"`);
+  });
+
+  // Review Q7: how many wait is the inbox's total, not the rows of its first page.
+  it("page: the number who wait is the total, however many rows came", async () => {
+    pageApi.readInbox.mockResolvedValue({
+      status: "ok",
+      page: {
+        rows: [
+          {
+            conversation_id: ID,
+            phone_last4: "4821",
+            last_message_at: "2026-12-31T09:00:00Z",
+            last_message_kind: "text",
+            last_message_preview: "שלום",
+          },
+        ],
+        totals: { waiting: 57 },
+        next_cursor: "next",
+      },
+    });
+    const out = html(locale, await page(locale, ID));
+    expect(out).toContain(esc(m.Dashboard.waiting.all.replace("{count}", "57")));
+  });
+
+  // Review C3: the page's own reads are bounded, the live version's too.
+  it("page: the live version is waited for no longer than the page's other reads", async () => {
+    await page(locale, ID);
+    expect(brainApi.readLiveVersion).toHaveBeenCalledWith("tok", ID, { timeoutMs: 5000 });
   });
 
   it.each(["viewer", "operator"])(

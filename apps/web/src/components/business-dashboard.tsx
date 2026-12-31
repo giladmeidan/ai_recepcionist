@@ -18,7 +18,8 @@ import { OverviewWeek } from "./overview-week";
 // that may be right-to-left, so it has its own left-to-right isolate.
 //
 // Before the first publish there is little to say, and one next step: the setup, is she working, and only what really
-// waits (or could not be read); today only for appointments in our own diary.
+// waits (or could not be read); today only for appointments in our own diary. Once a version was published, whether she
+// works comes first and an unfinished setup below it.
 export function BusinessDashboard({
   business,
   data,
@@ -33,6 +34,8 @@ export function BusinessDashboard({
   const format = useFormatter();
   const decides = canEdit(business.role);
   const fresh = data.published === false;
+  // Null is "not read": neither claimed.
+  const wasPublished = data.published !== null && data.published !== false;
   // The setup card above has a link of its own: to the setup agent or to the publish.
   const setupLeads =
     fresh && (data.setup === null || setupCard(data.setup, false, decides) !== null);
@@ -53,6 +56,20 @@ export function BusinessDashboard({
     { term: t("role"), value: roles(ROLE_LABEL_KEY[business.role]) },
   ];
 
+  const setup = (
+    <OverviewSetup key="setup" business={business} setup={data.setup} published={data.published} />
+  );
+  const status = (
+    <OverviewStatus
+      key="status"
+      businessId={business.id}
+      published={data.published}
+      whatsapp={data.whatsapp}
+      calendar={data.calendar}
+      linked={!setupLeads}
+    />
+  );
+
   return (
     <main>
       <PageHeader
@@ -67,14 +84,7 @@ export function BusinessDashboard({
       />
 
       <div className="mt-6 flex flex-col gap-5">
-        <OverviewSetup business={business} setup={data.setup} published={data.published} />
-        <OverviewStatus
-          businessId={business.id}
-          published={data.published}
-          whatsapp={data.whatsapp}
-          calendar={data.calendar}
-          linked={!setupLeads}
-        />
+        {wasPublished ? [status, setup] : [setup, status]}
         {(showWaiting || showToday) && (
           <div
             className={cn(

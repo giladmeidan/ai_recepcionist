@@ -139,21 +139,18 @@ export function OverviewWeek({
                     )}
                     <p className="text-small text-muted-foreground">
                       {t(`metrics.${metric}.text`)}
-                      {metric === "unanswered" && count > 0 && (
-                        <>
-                          {" "}
-                          <a
-                            href={getPathname({
-                              href: conversationsPath(businessId, { filter: "unanswered" }),
-                              locale,
-                            })}
-                            className={LINK}
-                          >
-                            {t("seeUnanswered")}
-                          </a>
-                        </>
-                      )}
                     </p>
+                    {metric === "unanswered" && count > 0 && (
+                      <a
+                        href={getPathname({
+                          href: conversationsPath(businessId, { filter: "unanswered" }),
+                          locale,
+                        })}
+                        className={`-mb-2 inline-flex min-h-11 items-center text-small ${LINK}`}
+                      >
+                        {t("seeUnanswered")}
+                      </a>
+                    )}
                   </Card>
                 </li>
               );
