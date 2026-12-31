@@ -104,8 +104,28 @@ Needed: yes (`security`) · Given on: 2026-12-31 (T228-1), to merge after #211 a
 
 ## Build log — written by `builder`
 
-What was built · decisions and deviations from the brief · commands run and their result lines · not
-done and open questions.
+**Built (steps 1, 2).** `/` and `/en` check the session in `(shell)/layout.tsx`: signed in is a 307 to the list, everyone
+else gets the welcome page. The screen is "הגדרות המזכירה" in `he.json`, comments and the docs of step 2.
+
+**OPEN, a regression; do not merge without it.** A missing one-segment file (`/robots.txt`, `/favicon.ico`, `/missing.txt`)
+still answers 404 but with Next's bare shell, not ours. Next applies `dynamicParams = false` only to a route it could
+prerender; the build's `prerender-manifest.json` now has `dynamicRoutes {}`. `urls: a missing file at the root ...` is red on
+purpose. No fix fits the brief's files (`proxy.ts` is barred by AC 9), so I stopped. Proposed, not applied: an `afterFiles`
+rewrite in `next.config.ts` of `/:file([^/]*<STATIC_FILE>)` to `/he/no-such-file` (exports `STATIC_FILE` from `proxy-paths.ts`).
+Patch: `/tmp/T228-missing-file-404.patch` (this machine only). Tried, then reverted: `urls.spec.ts` + probes (`/robots.txt`,
+`/favicon.ico`, `/google-g.svg`, `/icon.svg`, `/en/x.json` in English), `34 passed (18.5s)`. With it, correct the README's
+"Not in force since T228" note and check the comment above `dynamicParams` in `[locale]/layout.tsx`.
+
+**Deviations.** `header-frame.test.tsx` (not in Files): the home layout is async and reads the session, so its two cases
+moved to `(shell)/layout.test.tsx` with the same assertions. Added the missing-file test to `urls.spec.ts`.
+
+**Results.** Unit tests red first (redirect; name). `pnpm --dir apps/web test`: `186 passed`, `5330 passed`. `make typecheck`:
+exit 0. eslint and prettier on changed files: exit 0. `E2E_WORKERS=1 make e2e E2E_ARGS='--trace off urls.spec.ts statuses.spec.ts
+receptionist-settings.spec.ts'`: `45 passed`, `1 failed` (the test above); later edits are comments and README only.
+The browser tests were not run against the old code.
+
+**Not done.** Step 3 (after #211, #213). `docs/design/README.md` also splits the old name over two lines (about line 85,
+"הגדרות" / "מזכירה"), which the AC 1 grep does not find. AC 6 in the browser is the verifier's.
 
 ---
 

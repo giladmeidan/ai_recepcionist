@@ -11,7 +11,7 @@ vi.mock("next/navigation", async (original) =>
 const business = view({ name: "Dana & <b>Sons</b>", category: "barbershop" });
 
 // The design's labels that have no screen yet (Overview.dc.html): none may appear, not even disabled. ("סוכן הקמה" has
-// one since T203, "הגדרות מזכירה" since T211, "פרסום" since T307, "חיבורים" since T303, "סימולציה" since T306.)
+// one since T203, "הגדרות המזכירה" since T211, "פרסום" since T307, "חיבורים" since T303, "סימולציה" since T306.)
 const OUT_OF_SCOPE = ["המזכירה פעילה", "Calls"];
 
 describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
@@ -22,6 +22,12 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     return html(locale, <AppSidebar business={business} city={city} />);
   };
   const out = draw();
+
+  // T228: the settings screen has one name, in the sidebar, in its heading and in the browser tab.
+  it("names the settings screen as its heading and its tab title do", () => {
+    expect(m.Sidebar.receptionist).toBe(m.Receptionist.title);
+    expect(m.Receptionist.pageTitle).toBe(`${m.Receptionist.title} – ${m.Header.productName}`);
+  });
 
   it("is one navigation landmark with the catalogue's label, and no heading", () => {
     expect(out.match(/<nav\b/g)).toHaveLength(1);

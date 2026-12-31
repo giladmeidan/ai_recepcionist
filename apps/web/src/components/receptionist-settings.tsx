@@ -13,7 +13,7 @@ import { ReceptionistProfile } from "./receptionist-profile";
 import { SaveGroup } from "./receptionist-save";
 import { ReceptionistSuggestions } from "./receptionist-suggestions";
 
-// "הגדרות מזכירה" (T211): how the receptionist speaks, from the design's Config screen with what is not built left
+// "הגדרות המזכירה" (T211): how the receptionist speaks, from the design's Config screen with what is not built left
 // out. It replaces the style form of the Business Brain's preferences. A save is one change of the Brain with an
 // undo, like every details form, and reaches customers at the next publish: the profile on top says so (T226). `review` is
 // null when what waits could not be read; `defaults` when the two fixed texts could not.
