@@ -1,6 +1,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { buttonVariants, Card, PageHeader } from "@aibos/ui";
 import type { Brain, LiveVersion } from "../api/brain";
+import type { PublishView } from "../api/snapshots";
 import type { BusinessView } from "../api/businesses";
 import {
   entriesOf,
@@ -26,6 +27,9 @@ import { LinkRow } from "./link-row";
 import { SavedNotice } from "./undo";
 
 export type Details = { business: BusinessView; brain: Brain; live: LiveVersion | null };
+// The pages under the first one, which draw the banner (T363): also the publish view, or null when it could not be
+// read. "הגדרות המזכירה" has `Details` alone.
+export type BrainPage = Details & { publish: PublishView | null };
 
 // The frame of every page under the first one: the way back (a cobalt link, like every link in running text), the
 // kit's page header, the draft banner.
@@ -43,7 +47,7 @@ export function Frame({
   from?: Section;
   title: React.ReactNode;
   text?: string;
-  details: Details;
+  details: BrainPage;
   children: React.ReactNode;
 }) {
   const t = useTranslations("Details");
@@ -73,7 +77,7 @@ export function Frame({
           description={canEdit(details.business.role) ? text : t("readOnly")}
         />
       </header>
-      <DraftBanner live={details.live} />
+      <DraftBanner businessId={details.business.id} live={details.live} view={details.publish} />
       {children}
     </main>
   );
@@ -154,7 +158,7 @@ export function SectionView({
   note,
 }: {
   section: Section;
-  details: Details;
+  details: BrainPage;
   note: SavedNote | null;
 }) {
   const t = useTranslations("Details");
@@ -201,7 +205,7 @@ export function EntryView({
 }: {
   form: ListForm;
   entry: { id: string; values: FormValues } | null;
-  details: Details;
+  details: BrainPage;
 }) {
   const t = useTranslations("DetailsForm");
   const { business, brain } = details;

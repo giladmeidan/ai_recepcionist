@@ -25,6 +25,7 @@ import { readInbox } from "../api/conversations";
 import { readIntegrations } from "../api/integrations";
 import { readWhatsapp } from "../api/whatsapp";
 import { countWaiting, readProposals, type Proposals } from "../api/proposals";
+import { readOverview } from "../api/simulation";
 import { readSources, type SourceView } from "../api/sources";
 import { prefillAddress } from "../sources/view";
 import { AuthUnavailableError, redirectToSignIn, requireUser, type Session } from "../auth/session";
@@ -212,6 +213,24 @@ export const loadWebsiteGuess = cache(async (locale: AppLocale, id: string) => {
   return guess ?? "";
 });
 
+// The publish view as the banner of the "מוח עסקי" pages reads it (T363). Null on any failure: the page is drawn all
+// the same, and the banner claims nothing.
+export const loadBannerView = cache((locale: AppLocale, id: string) =>
+  optional(locale, id, async ({ accessToken }) => {
+    const result = await readPublishView(accessToken, id);
+    return result.status === "ok" ? result.view : null;
+  }),
+);
+
+// The latest simulation on the draft, which "פרסום" follows while its condition says one is running (T363). Null is
+// none, or could not be read: the page is then as it was read, until a reload.
+export const loadRunOnDraft = cache((locale: AppLocale, id: string) =>
+  optional(locale, id, async ({ accessToken }) => {
+    const result = await readOverview(accessToken, id);
+    return result.status === "ok" ? (result.overview.latest_on_draft?.id ?? null) : null;
+  }),
+);
+
 // The locale and the checked, lower-case id of a page under `/businesses/<id>`, or its 404.
 export async function businessParams(
   params: Promise<{ locale: string; id: string }>,
@@ -237,4 +256,13 @@ export async function loadDetails(locale: AppLocale, id: string) {
     brain: brain.brain,
     live: live.live,
   };
+}
+
+// The details pages that draw the banner, which also say whether something waits to be published (T363).
+export async function loadBrainPage(locale: AppLocale, id: string) {
+  const [details, publish] = await Promise.all([
+    loadDetails(locale, id),
+    loadBannerView(locale, id),
+  ]);
+  return details.status === "error" ? details : { ...details, publish };
 }
