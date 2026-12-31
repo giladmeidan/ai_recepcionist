@@ -147,6 +147,12 @@ done and open questions.
 (cards too; the example chat drops its booking and cancel lines there). Docs as listed; Hebrew asked in inbox T353-7. ADR notes on decisions 2, 3, 5 and the runbook's section follow the brief: check against step 3.
 - New browser case in `diary.spec.ts` (rows marked by SQL), screenshots `tasks/evidence/T353/`. `make e2e` diary + diary-settings specs `3 passed`; `lint`, `typecheck`, `contract-check` exit 0; web tests `5845 passed` (ui 279). No paid call.
 
+**Step 5, evals (2026-12-31).** 13 cases in `diary` (20 old byte-identical; 33, 21 completing), judged by what the diary holds; a change turn that asks "to cancel?" without `propose_change` is sent back once; `record-diary-change`, cassette pending. No paid call (no key here); paid runs: datasets README.
+- Guarded: `diary_evals` new checks (change findings, `holds`, its own claim words); `booking_evals.completion` counts changes; `run_evals` takes a BACKED "cancelled/moved" out of the false-action check (the one thing let through) and records the prompt versions used.
+- Change prompt re-pinned under `receptionist-diary-change-v1` (new `CALL_PROPOSE_CHANGE`; nothing was recorded under it). Two tests of the set follow the 13 cases (count 20 to 33; a chat that books then goes on uses the change prompt).
+- `make lint`, `typecheck`, `imports`, `contract-check`, `mypy tests/integration tests/tenant-isolation`: exit 0; `llm-replay` 35 passed, 1 skipped; `uv run pytest` 8413 passed, 2 skipped; eval and diary integration files 928 passed, 3 skipped. Scripted model only.
+- Open: the claim words are untried on real replies; no "show it again" guard for a change summary; the send-back does not run on a turn that booked. Not run: whole integration and isolation stages, `make e2e` (CI).
+
 ---
 
 ## Review — one round
