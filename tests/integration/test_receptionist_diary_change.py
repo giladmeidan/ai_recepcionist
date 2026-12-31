@@ -226,6 +226,7 @@ class Chat:
             "previous_reply": self.replies[-1][1] if self.replies else None,
             "unanswered_texts": tuple(self.unanswered),
             "channel": "whatsapp",
+            "reply_seen": True,  # the channel's word: she was sent the last reply
         }
         return ToolContext(**{**values, **more})
 

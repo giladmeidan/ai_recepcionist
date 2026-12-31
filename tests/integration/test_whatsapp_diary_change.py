@@ -12,11 +12,11 @@ them; 10 after a change; 11 two appointments. The rules of 5 and 6 are
 import asyncio
 import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from aibos_api.modules.channels.port import ButtonsMessage
+from aibos_api.modules.channels.port import ButtonsMessage, MessagingCode
 from aibos_api.modules.llm import ProviderTimeout, Reply, ToolCall, ToolResultBlock
 from aibos_api.modules.receptionist import conversations, prompt
 from aibos_api.modules.receptionist import turn as turn_module
@@ -52,6 +52,27 @@ def at(hour: int, day: int = 12) -> str:
     return f"2037-01-{day}T{hour:02}:00:00+02:00"
 
 
+class Changing(Salon):
+    """The salon, whose provider reports what was sent delivered before the customer
+    writes again: code reads a yes to a change only then (T353 review S3)."""
+
+    async def run(self, *, contact: uuid.UUID | None = None, **changes: Any) -> Any:
+        report = await super().run(contact=contact, **changes)
+        self.delivered(90)
+        return report
+
+    def delivered(self, ago: int, status: str = "delivered") -> None:
+        """What went out was delivered `ago` seconds before the test's clock; her
+        messages are sent 60 seconds before it."""
+        self.table(
+            "update public.channel_messages set delivery_status = "
+            f"'{status}', delivery_status_at = "
+            f"'{(self.now - timedelta(seconds=ago)).isoformat()}' where business_id = "
+            f"'{self.business}' and direction = 'outbound' "
+            "and delivery_status = 'sent'"
+        )
+
+
 @pytest.fixture
 def salon(
     throwaway: Any,
@@ -63,7 +84,7 @@ def salon(
     from aibos_workers import whatsapp as worker
 
     throwaway.sql("delete from procrastinate.procrastinate_jobs")
-    made = Salon(throwaway, auth_users, engine, built[1].role, api_engine=api_engine)
+    made = Changing(throwaway, auth_users, engine, built[1].role, api_engine=api_engine)
     made.now = NOW
     yield made
     worker._config.clear()
@@ -411,6 +432,112 @@ async def test_an_unanswered_message_before_the_yes_is_no_yes(salon: Salon) -> N
     assert endings(salon)[-1] == "turn_failed:model_timeout"
     await salon.turn("כן", said("לאיזה יום?"))
     assert (moves(salon), stands(salon)) == (0, ["12 10 נועה booked"])
+
+
+# --- the yes counts only for a summary she was sent (review S3, S4) -------------------
+
+
+async def left_to_her(salon: Changing) -> None:
+    """The customer's "כן" is the model's to read: nothing changed."""
+    asked = len(salon.model.requests)
+    salon.model.queue.append(said("בסדר.", outcome="answered"))
+    await salon.run_through()
+    assert len(salon.model.requests) == asked + 1
+    assert (moves(salon), stands(salon)) == (0, ["12 10 נועה booked"])
+
+
+@pytest.mark.parametrize("code", [MessagingCode.REFUSED, MessagingCode.UNKNOWN])
+async def test_a_summary_whose_send_failed_or_is_unknown_takes_no_yes(
+    salon: Changing, code: MessagingCode
+) -> None:
+    await books(salon)
+    salon.port.fail_next(code)
+    await asked_to_move(salon)
+    salon.inbound("כן")
+    await left_to_her(salon)
+
+
+async def test_a_summary_stored_and_never_sent_takes_no_yes(salon: Changing) -> None:
+    """A crash between the ending and the send: the reply has no sent part."""
+    await books(salon)
+    await asked_to_move(salon)
+    salon.table(
+        "delete from public.channel_messages where direction = 'outbound' and "
+        "turn = (select max(turn) from public.channel_messages where "
+        f"business_id = '{salon.business}' and direction = 'outbound')"
+    )
+    salon.inbound("כן")
+    await left_to_her(salon)
+
+
+@pytest.mark.parametrize("status", ["delivered", "sent"])
+async def test_a_yes_written_before_the_summary_was_sent_is_none(
+    salon: Changing, status: str
+) -> None:
+    await books(salon)
+    await asked_to_move(salon)
+    salon.table(
+        "update public.channel_messages set delivery_status = "
+        f"'{status}', delivery_status_at = "
+        f"'{(salon.now - timedelta(seconds=10)).isoformat()}' "
+        "where direction = 'outbound'"
+    )
+    salon.inbound("כן")  # written 60 seconds ago, 50 before the summary went out
+    await left_to_her(salon)
+
+
+async def test_a_tap_on_the_summary_proves_it_was_received(salon: Changing) -> None:
+    await books(salon)
+    salon.port.fail_next(MessagingCode.UNKNOWN)  # it did reach her
+    await asked_to_move(salon)
+    message = salon.port.sent[-1].message
+    assert isinstance(message, ButtonsMessage)
+    yes = message.buttons[0]
+    salon.inbound(yes.title, kind="button_reply", reply_id=yes.id)
+    await salon.run_through()
+    assert (moves(salon), stands(salon)) == (1, ["12 12 נועה booked"])
+
+
+@pytest.mark.parametrize("kind", ["audio", "image"])
+async def test_a_yes_beside_a_voice_note_or_a_picture_changes_nothing(
+    salon: Changing, kind: str
+) -> None:
+    await books(salon)
+    await asked_to_move(salon)
+    salon.inbound("כן")
+    salon.inbound(None, kind=kind, handled="fixed_reply", sent_ago=55)
+    await left_to_her(salon)
+
+
+async def test_a_voice_note_before_an_unanswered_turn_s_end_still_counts(
+    salon: Changing,
+) -> None:
+    """Heard or not, it stays unread: a later "כן" is no yes either."""
+    await books(salon)
+    await asked_to_move(salon)
+    salon.inbound("כן")
+    salon.inbound(None, kind="audio", handled="fixed_reply", sent_ago=55)
+    salon.model.queue.append(ProviderTimeout("timeout"))
+    await salon.run_through()
+    assert endings(salon)[-1] == "turn_failed:model_timeout"
+    salon.inbound("כן")
+    await left_to_her(salon)
+
+
+async def test_only_a_chat_with_a_change_waiting_stores_what_was_seen(
+    salon: Changing,
+) -> None:
+    await books(salon)
+    stored = (
+        "select count(*) from public.conversation_events where business_id = "
+        f"'{salon.business}' and kind = 'customer_message' and "
+        "(payload ? 'reply_seen' or payload ? 'unread')"
+    )
+    assert salon.number(stored) == 0
+    await asked_to_move(salon)
+    assert salon.number(stored) == 0
+    await salon.turn("כן")
+    assert salon.number(stored) == 1 and moves(salon) == 1
 
 
 # --- criterion 4: changed between the summary and the yes ----------------------------

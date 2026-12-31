@@ -447,7 +447,8 @@ class ToolContext:
     # with no contact.
     earlier_bookings: tuple[EarlierBooking, ...] = ()
     replies: tuple[str, ...] = ()
-    # T344, v2 only (`booking_proposal.require_card_yes`): the chat's newest proposal;
+    # T344, v2 (`booking_proposal.require_card_yes`; `reply_seen` and `unread` also a
+    # change's yes, T353): the chat's newest proposal;
     # the proposal whose card her last reply carries (its event's `seq`); whether the
     # customer had been sent that reply when they wrote; and whether something beside
     # their words (a voice note, a picture) was not read. Each default refuses.

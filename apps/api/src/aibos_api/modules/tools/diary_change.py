@@ -801,6 +801,10 @@ async def confirm_change(
     calendar = context.calendar
     if context.now is None or context.document is None:
         return None
+    # A yes to words the customer was not sent is no yes, and neither is one beside
+    # something of theirs that was not read.
+    if not context.reply_seen or context.unread:
+        return None
     async with scope() as session:
         if enter is not None:
             await enter(session)

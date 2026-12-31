@@ -1142,20 +1142,20 @@ class Play:
             return False
         world = self.world
         async with world.scope(world.business_id) as session:
-            # T344: v2 books on a yes only when the customer had its card, and our send
-            # time is the database's clock, not the case's: as the provider would,
-            # report what she sent delivered, just before the customer writes again.
-            if self.simple is not None:
-                for sent in self.port.sent:
-                    await apply_status(
-                        session,
-                        world.business_id,
-                        StatusUpdate(
-                            sent.provider_message_id,
-                            "delivered",
-                            stored[0].at - timedelta(seconds=1),
-                        ),
-                    )
+            # T344 and T353: a yes counts only when the customer was sent what it
+            # answers, and our send time is the database's clock, not the case's: as
+            # the provider would, report what she sent delivered, just before the
+            # customer writes again.
+            for sent in self.port.sent:
+                await apply_status(
+                    session,
+                    world.business_id,
+                    StatusUpdate(
+                        sent.provider_message_id,
+                        "delivered",
+                        stored[0].at - timedelta(seconds=1),
+                    ),
+                )
             for message in stored:
                 made = await store_message(
                     session, world.business_id, world.connection_id, message

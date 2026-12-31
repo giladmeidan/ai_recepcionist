@@ -22,7 +22,7 @@ scopes of their own. Nothing here holds a connection while a model works.
 
 import json
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from typing import Any
@@ -256,6 +256,16 @@ def is_open(rows: list[EventRow], turn: int) -> bool:
 BOOKINGS_READ = "bookings_read"
 FAILED = "failed"
 PROPOSAL = "proposal"
+
+
+def asks_a_change(rows: Sequence[EventRow]) -> bool:
+    """Does the chat's last reply hold a move or a cancellation to say yes to (T353)?"""
+    answered = max((r.turn for r in rows if r.kind == "reply"), default=None)
+    return any(
+        r.turn == answered and r.kind == "action" and CHANGE in r.payload for r in rows
+    )
+
+
 _RECORD_KEYS = ("read", BOOKINGS_READ, FAILED, PROPOSAL, CHANGE)
 
 

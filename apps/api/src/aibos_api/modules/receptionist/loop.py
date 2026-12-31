@@ -736,6 +736,26 @@ def _card_context(rows: Sequence[EventRow], turn: int) -> dict[str, Any]:
     }
 
 
+def _sent_and_read(rows: Sequence[EventRow], turn: int) -> dict[str, bool]:
+    """For a yes to a change (T353): had the customer been sent her last reply when
+    they wrote (the channel says so, or they tapped on it), and is there nothing since
+    that reply that was not read (a voice note, a picture)?"""
+    replied = last_reply(rows, turn)
+    since = 0 if replied is None else replied.turn
+    message = message_of(list(rows), turn)
+    said = {} if message is None else message.payload
+    taps = said.get("tapped_turns", ())
+    return {
+        "reply_seen": bool(said.get("reply_seen"))
+        or (bool(taps) and set(taps) == {since}),
+        "unread": any(
+            r.payload.get("unread")
+            for r in rows
+            if r.kind == "customer_message" and since < r.turn <= turn
+        ),
+    }
+
+
 def _context(
     turn: BegunTurn,
     rows: Sequence[EventRow],
@@ -918,12 +938,10 @@ async def confirm_pending_change(
     None: the message is the model's. Raises `TurnClosed`."""
     rows = await _open_rows(scope, turn)
     enter, leave = _in_turn(turn, rows)
-    return await confirm_change(
-        scope,
-        _context(turn, rows, permissions, world),
-        enter=enter,
-        leave=leave,
+    context = replace(
+        _context(turn, rows, permissions, world), **_sent_and_read(rows, turn.turn)
     )
+    return await confirm_change(scope, context, enter=enter, leave=leave)
 
 
 async def _run_calendar_call(
