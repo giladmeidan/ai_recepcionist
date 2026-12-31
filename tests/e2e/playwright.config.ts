@@ -40,10 +40,11 @@ const unsetSecrets = [
 // the machine's key from the root .env), the client id and secret are emptied (the fake needs none), and Google returns
 // the browser to this run's own web server, whose callback is the one under test. `integrations.spec.ts` plays
 // Google's page itself by intercepting `https://accounts.google.com/`.
+const credentialsKey = `CONNECTION_CREDENTIALS_KEY=e2e:${randomBytes(32).toString("base64url")}`;
 const googleFake = [
   "APP_ENV=local",
   "GOOGLE_CALENDAR_FAKE=1",
-  `CONNECTION_CREDENTIALS_KEY=e2e:${randomBytes(32).toString("base64url")}`,
+  credentialsKey,
   "GOOGLE_OAUTH_CLIENT_ID=",
   "GOOGLE_OAUTH_CLIENT_SECRET=",
   `GOOGLE_CALENDAR_REDIRECT_URI=http://127.0.0.1:${ports.web}/auth/google-calendar`,
@@ -63,6 +64,10 @@ const whatsappTest = [
 // number, `fake-token-refused`, `fake-token-down`, a number id starting `999` is unknown), so no run reaches Meta and the
 // spec needs no state shared with the API's process. First API only.
 const whatsappGraphFake = "WHATSAPP_GRAPH_FAKE=1";
+
+// T460: the demo payment gateway (local only), for the first API and the worker, as `make start` gives them: "חיוב" can
+// add a card on the marked test page, and the worker saves it and charges it (its billing tick every 2 s).
+const demoPayments = "PAYMENTS_DEMO=1";
 
 // API_BASE_URL is set explicitly: the root .env points at `make start`'s API.
 const startWeb = (port: number) =>
@@ -128,7 +133,7 @@ export default defineConfig({
       // flag is pinned off: a `SETUP_AGENT_V2=1` in the root `.env` or the shell must not turn every v1 spec into a
       // v2 run (the `chromium` project proves the flag-off path). The second receptionist's (`RECEPTIONIST_V2`, T344)
       // is pinned off the same way, here and below: the journeys are v1's.
-      command: `env -u ANTHROPIC_API_KEY ${googleFake} ${whatsappTest} ${whatsappGraphFake} SETUP_AGENT_V2=0 RECEPTIONIST_V2=0 uv run --locked --all-packages uvicorn --app-dir tests/e2e/support --factory chat_api:build_app --host 127.0.0.1 --port ${ports.api} --timeout-graceful-shutdown 2`,
+      command: `env -u ANTHROPIC_API_KEY ${googleFake} ${whatsappTest} ${whatsappGraphFake} ${demoPayments} SETUP_AGENT_V2=0 RECEPTIONIST_V2=0 uv run --locked --all-packages uvicorn --app-dir tests/e2e/support --factory chat_api:build_app --host 127.0.0.1 --port ${ports.api} --timeout-graceful-shutdown 2`,
       url: `${api}/health`,
     },
     {
@@ -143,8 +148,7 @@ export default defineConfig({
       // logs "worker started" when it takes jobs. The same key rule as the API's. `APP_ENV=local` and
       // `WEBSITE_DEMO_SITES=1` give it the invented `.example` sites, read from files with no network (a worker
       // without them reads websites through the guarded fetcher, which a test must never do).
-      command:
-        "env -u ANTHROPIC_API_KEY APP_ENV=local WEBSITE_DEMO_SITES=1 WHATSAPP_QUIET_GAP_SECONDS=0 RECEPTIONIST_V2=0 uv run --locked --all-packages python tests/e2e/support/e2e_worker.py",
+      command: `env -u ANTHROPIC_API_KEY APP_ENV=local ${credentialsKey} ${demoPayments} BILLING_TICK_SECONDS=2 WEBSITE_DEMO_SITES=1 WHATSAPP_QUIET_GAP_SECONDS=0 RECEPTIONIST_V2=0 uv run --locked --all-packages python tests/e2e/support/e2e_worker.py`,
       wait: { stdout: /worker started/ },
     },
     {

@@ -474,13 +474,14 @@ export function StatementsCard({ money, timeZone }: { money: Money; timeZone: st
                 className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0"
                 data-statement={statement.period_number}
               >
-                <div className="flex items-center gap-3">
+                {/* On a narrow card the amount and the download go to a second line. */}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span data-payment={payment.state} className="shrink-0">
                     <Badge tone={PAYMENT_TONES[payment.state]} check={payment.state === "paid"}>
                       {t(`payment.state.${payment.state}`)}
                     </Badge>
                   </span>
-                  <div className="flex min-w-0 flex-1 flex-col">
+                  <div className="flex min-w-32 flex-1 flex-col">
                     <h3 className="text-sm font-medium">
                       {t("statements.forPeriod", { range: periodRange })}
                     </h3>
@@ -493,7 +494,7 @@ export function StatementsCard({ money, timeZone }: { money: Money; timeZone: st
                       })}
                     </p>
                   </div>
-                  <span className="text-sm font-semibold">
+                  <span className="ms-auto text-sm font-semibold">
                     {amount(statement.gross_minor, statement.currency)}
                   </span>
                   <Button

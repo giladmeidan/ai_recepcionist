@@ -106,7 +106,8 @@ export function BillingScreen({
           )}
         </div>
       )}
-      <div className="grid items-stretch gap-5 md:grid-cols-2 xl:grid-cols-3">
+      {/* `grid-cols-1` so a phone's one column is the screen's width, not the widest row's. */}
+      <div className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-2 xl:grid-cols-3">
         {money !== null && <PaymentMethodCard money={money} businessId={business.id} />}
         {money !== null && <StatementsCard money={money} timeZone={business.time_zone} />}
         {view.can_edit_account && account !== null ? (
