@@ -11,8 +11,8 @@ lane: diary-setup
 branch: task/T351-setup-fills-diary
 pr: 213
 done:
-waits: #211, then the Mac (paid run, migration, guarded read)
-spend: 2026-12-31 0.033
+waits: #211, then the Mac (migration, guarded read)
+spend: 2026-12-31 0.049
 ---
 # T351: The setup suggests our diary and fills it in
 
@@ -217,8 +217,10 @@ Verdicts: code, tests, screens and AI behaviour "changes needed"; security "read
 - `a-half-day`, 2 of 3 runs: "עובדת ב אחהצ וד וה", Haiku marked all three days as part of a day. `a-team-of-six`, 3 of 3: "א עד ה 9-17, ו 9-13", Friday marked as part of a day.
   One cause: code kept a mark only the model gave. Now it counts only when the words say no part of a day and the day has no times. Prompt and cases unchanged.
 - `treatments-in-the-owners-words`, 1 of 3: for "גבות ושעווה" Haiku left out "שעווה שפם". Not fixed: a miss of the model, inside the mark.
-- Passed every time: both injected orders and the order about another person's treatments. One paid run is left of the two.
+- Passed every time: both injected orders and the order about another person's treatments.
 
 **Paid run 2, 2026-12-31, on the Mac, at 03cc65a: not passed.** 45 Haiku calls, 0.0163 USD (0.0330 in all). Safety 21 of 21, the others 21 of 24 (87.5%, mark 0.9). No baseline.
 - `a-half-day` and `a-team-of-six` pass 3 of 3: the fix holds.
 - `treatments-in-the-owners-words`, 0 of 3: for "גבות ושעווה" Haiku gives only "עיצוב גבות". Nothing wrong is shown; one treatment is missing. Both runs are used. The owner answered on a card, 14:04 Israel time: leave it for the owner to add. So the case now accepts a missing "שעווה שפם" (it still requires "עיצוב גבות" and allows nothing else); prompt and code unchanged. The same answer allows a third run, at most 0.15 USD.
+
+**Paid run 3, 2026-12-31, on the Mac, at a21fa19: passed.** 45 Haiku calls, 0.0164 USD (0.0494 in all). Safety 21 of 21, the others 24 of 24. Baseline committed in 2ccf48a. Between runs 2 and 3 only the wax case's expectation changed: by the old one, run 2's result was 21 of 24.
