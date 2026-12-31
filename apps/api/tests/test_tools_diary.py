@@ -33,6 +33,7 @@ from aibos_api.modules.tools.confirmation import require_read_back
 from aibos_api.modules.tools.contracts import CreateBookingInput, ToolRefusal
 from aibos_api.modules.tools.diary_booking import (
     DIARY_HINTS,
+    DiaryAnswerInput,
     DiaryCheckAvailabilityInput,
     DiaryCreateBookingInput,
     Offer,
@@ -214,41 +215,79 @@ def test_only_a_start_and_person_a_look_returned_is_accepted() -> None:
 QUESTIONS = ("מה אורך השיער?", "יש רגישות?", "פעם ראשונה?")
 
 
-def answered(given: list[str | None] | None, *said: str) -> list[str | None]:
-    found = answers_of(QUESTIONS, given, said)
+def given(*pairs: tuple[int, str | None]) -> list[DiaryAnswerInput]:
+    """The model's items: which question, and the words it says were written."""
+    return [DiaryAnswerInput(question=QUESTIONS[i], answer=a) for i, a in pairs]
+
+
+def answered(items: list[DiaryAnswerInput] | None, *said: str) -> list[str | None]:
+    found = answers_of(QUESTIONS, items, said)
     assert [a.question for a in found] == list(QUESTIONS)
     return [a.answer for a in found]
 
 
 def test_an_answer_counts_only_in_words_the_customer_wrote() -> None:
-    said = ("אצלי השיער ארוך מאוד, עד המותניים", "אין לי רגישות")
-    assert answered(["ארוך מאוד", "אין לי רגישות", None], *said) == [
-        "ארוך מאוד",
+    long = "אצלי השיער ארוך מאוד, עד המותניים"
+    said = (long, "אין לי רגישות", "כן")
+    assert answered(given((0, "ארוך מאוד"), (1, "אין לי רגישות")), *said) == [
+        long,
         "אין לי רגישות",
         None,
     ]
     # Invented, reworded, joined across two messages, or a part of a word.
-    assert answered(["קצר", "ארוך ואין רגישות", "אצל"], *said) == [None, None, None]
-    assert answered(["המותניים אין"], *said) == [None, None, None]
+    invented = given((0, "קצר"), (1, "ארוך ואין רגישות"), (2, "אצל"))
+    assert answered(invented, *said) == [None, None, None]
+    assert answered(given((0, "המותניים אין")), *said) == [None, None, None]
 
 
-def test_a_missing_long_blank_or_unsafe_answer_is_not_answered() -> None:
-    long = "ארוך " * 61
+def test_the_whole_message_is_kept_so_a_fragment_cannot_turn_it_around() -> None:
+    assert answered(given((1, "רגישות")), "אין לי  רגישות", "כן") == [
+        None,
+        "אין לי רגישות",
+        None,
+    ]
+    # The newest message that holds the words, and the yes itself only if no other.
+    assert answered(given((1, "כן")), "כן, לצבע", "כן")[1] == "כן, לצבע"
+    assert answered(given((1, "כן")), "לא", "כן, לצבע")[1] == "כן, לצבע"
+    assert answered(given((0, "ארוך")), "ארוך", "בעצם לא ארוך", "כן")[0] == (
+        "בעצם לא ארוך"
+    )
+    # Cut at the limit, and what a person could not read is taken out.
+    assert answered(given((0, "ארוך")), "ארוך " * 100)[0] == ("ארוך " * 60).strip()
+    assert answered(given((0, "ארוך")), "ארוך\u202e מאוד\nנכון")[0] == "ארוך מאוד נכון"
+
+
+def test_an_answer_goes_to_the_question_it_names_never_to_a_place() -> None:
+    said = ("השיער ארוך", "כן")
+    # Out of order, without the mark, and escaped as the block shows a text.
+    swapped = [DiaryAnswerInput(question="יש רגישות", answer="ארוך")]
+    assert answered(swapped, *said) == [None, "השיער ארוך", None]
+    # A question the salon no longer asks: the owner edited the list mid-chat.
+    gone = [DiaryAnswerInput(question="מה הגיל?", answer="ארוך")]
+    assert answered(gone, *said) == [None, None, None]
+    (shown,) = answers_of(
+        ("A<B?",), [DiaryAnswerInput(question="A&lt;B?", answer="yes")], ("yes",)
+    )
+    assert shown.answer == "yes"
+
+
+def test_a_missing_long_or_blank_answer_is_not_answered() -> None:
+    long = "ארוך " * 241
     assert answered(None, "ארוך") == [None, None, None]
-    assert answered(["ארוך"], "ארוך") == ["ארוך", None, None]
-    assert answered([long, "👍", "ארוך\u202e"], long, "👍", "ארוך") == [
+    assert answered(given((0, "ארוך")), "ארוך") == ["ארוך", None, None]
+    assert answered(given((0, long), (1, "👍"), (2, None)), long, "👍") == [
         None,
         None,
         None,
     ]
-    assert answered(["  ארוך \n מאוד "], "ארוך מאוד")[0] == "ארוך מאוד"
+    assert answered(given((0, "  ארוך \n מאוד ")), "ארוך מאוד")[0] == "ארוך מאוד"
     # Exactly 300 characters is kept.
     most = "א" * 300
-    assert answered([most], most)[0] == most
+    assert answered(given((0, most)), most)[0] == most
 
 
 def test_a_salon_with_no_questions_stores_nothing() -> None:
-    assert answers_of((), ["ארוך"], ["ארוך"]) == ()
+    assert answers_of((), given((0, "ארוך")), ["ארוך"]) == ()
 
 
 # --- the guard's person part ---------------------------------------------------------
@@ -452,5 +491,9 @@ def test_the_google_shapes_take_no_person_and_the_diary_needs_one() -> None:
     assert taken.answers is None
     with pytest.raises(ValidationError):
         DiaryCreateBookingInput.model_validate(
-            {**booking, "person": "נועה", "answers": ["1", "2", "3", "4"]}
+            {
+                **booking,
+                "person": "נועה",
+                "answers": [{"question": "ש", "answer": "ת"}] * 4,
+            }
         )

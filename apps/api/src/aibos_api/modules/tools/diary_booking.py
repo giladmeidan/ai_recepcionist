@@ -18,8 +18,11 @@ or moved by the desk is `booking_changed`, never "booked". A write with an unkno
 result is read back, never written again.
 
 THE SALON'S QUESTIONS. An answer counts only in words the customer wrote in this chat,
-at most `MAX_ANSWER_CHARS`; anything else is kept as not answered and the booking goes
-on. Answers are customer text: they go to the diary and nowhere else (no log, no audit,
+matched to the question by the question's own text (the list may be edited during a
+chat, so never by order). What is kept is the customer's whole message that holds those
+words, cut at `MAX_ANSWER_CHARS`: a fragment can lose its meaning ("רגישות" out of
+"אין לי רגישות"). Anything else is kept as not answered and the booking goes on.
+Answers are customer text: they go to the diary and nowhere else (no log, no audit,
 no `bookings` or `tool_invocations` column).
 
 No transaction is open here: every port call is the adapter's own short one, bounded by
@@ -34,7 +37,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from aibos_api.modules.integrations.availability import MAX_RANGE_DAYS
 from aibos_api.modules.integrations.calendar_port import (
@@ -73,7 +76,7 @@ from aibos_api.modules.tools.contracts import (
     schema_for_model,
 )
 from aibos_api.modules.tools.leads import CAPTURE_LEAD
-from aibos_api.modules.tools.validation import clean_text
+from aibos_api.modules.tools.validation import is_unsafe_character
 
 __all__ = [
     "DIARY_CALENDAR_TOOLS",
@@ -81,6 +84,7 @@ __all__ = [
     "DIARY_CREATE_BOOKING",
     "DIARY_HINTS",
     "MAX_ANSWER_CHARS",
+    "DiaryAnswerInput",
     "DiaryCheckAvailabilityInput",
     "DiaryConfirmation",
     "DiaryCreateBookingInput",
@@ -139,6 +143,28 @@ class DiaryCheckAvailabilityInput(CheckAvailabilityInput):
     ) = None
 
 
+class DiaryAnswerInput(BaseModel):
+    """One answered question of `create_booking` on a diary. Field descriptions are
+    prompt text."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    question: Annotated[
+        str,
+        Field(description="The salon's question, copied from <booking_questions>."),
+    ]
+    # No bound: a long one is kept as not answered, never a refusal.
+    answer: Annotated[
+        str | None,
+        Field(
+            description=(
+                "The words the customer wrote in this chat that answer it, copied; "
+                "null if they did not answer it."
+            )
+        ),
+    ]
+
+
 class DiaryCreateBookingInput(CreateBookingInput):
     """The input of `create_booking` on a diary. Field descriptions are prompt text."""
 
@@ -153,17 +179,15 @@ class DiaryCreateBookingInput(CreateBookingInput):
             ),
         ),
     ]
-    # No bound on one answer: a long one is kept as not answered, never a refusal.
     answers: (
         Annotated[
-            list[str | None],
+            list[DiaryAnswerInput],
             Field(
                 max_length=_MAX_ANSWERS,
                 description=(
-                    "The customer's answers to the salon's questions, one for each "
-                    "question in the salon's order: the words the customer wrote in "
-                    "this chat, copied, or null for a question they did not answer. "
-                    "null when the salon has no questions."
+                    "The customer's answers to the salon's questions, one item for "
+                    "each question in <booking_questions>; null when the salon has "
+                    "no questions."
                 ),
             ),
         ]
@@ -433,39 +457,49 @@ def asked_time(
 
 def answers_of(
     questions: Sequence[str],
-    given: Sequence[str | None] | None,
+    given: Sequence[DiaryAnswerInput] | None,
     customer_texts: Sequence[str],
 ) -> tuple[PersonAnswer, ...]:
-    """Each question with the customer's words to it. An answer counts only if it is a
-    run of words of one of the customer's own messages, clean and at most
-    `MAX_ANSWER_CHARS`; else the question is not answered."""
-    said = [_words(normalised(text)) for text in customer_texts]
+    """Each live question with the customer's words to it. An item counts for the
+    question whose text it names (by its words; a question nobody asked for is not
+    kept), and only if its answer is a run of words of one of the customer's own
+    messages; what is kept is that whole message (`_own`). Else the question is not
+    answered."""
+    said = [(text, _words(normalised(text))) for text in customer_texts]
+    # The last message is the yes: an earlier one that holds the words is the answer.
+    said = [*reversed(said[:-1]), *said[-1:]]
+    fragments: dict[tuple[str, ...], str] = {}
+    for item in given or ():
+        if item.answer is not None:
+            fragments.setdefault(_question_key(item.question), item.answer)
     out: list[PersonAnswer] = []
-    for at, question in enumerate(questions):
-        answer = None if given is None or at >= len(given) else given[at]
-        out.append(
-            PersonAnswer(question, None if answer is None else _own(answer, said))
-        )
+    for question in questions:
+        fragment = fragments.get(_question_key(question))
+        kept = None if fragment is None else _own(fragment, said)
+        out.append(PersonAnswer(question, kept))
     return tuple(out)
 
 
-def _own(answer: str, said: Sequence[list[str]]) -> str | None:
-    if len(answer) > MAX_ANSWER_CHARS * 4:  # not read at all
+def _question_key(question: str) -> tuple[str, ...]:
+    return tuple(_words(_key(question)))
+
+
+def _own(fragment: str, said: Sequence[tuple[str, list[str]]]) -> str | None:
+    """The newest of the customer's messages that holds the fragment's words, one line,
+    with nothing a person could not read, cut at `MAX_ANSWER_CHARS`."""
+    if len(fragment) > MAX_ANSWER_CHARS * 4:  # not read at all
         return None
-    try:
-        cleaned = clean_text(answer)
-    except ValueError:
-        return None
-    words = _words(normalised(cleaned))
+    words = _words(normalised(fragment))
     size = len(words)
-    if not size or len(cleaned) > MAX_ANSWER_CHARS:
+    if not size:
         return None
-    wrote = any(
-        message[i : i + size] == words
-        for message in said
-        for i in range(len(message) - size + 1)
-    )
-    return cleaned if wrote else None
+    for message, theirs in said:
+        if any(theirs[i : i + size] == words for i in range(len(theirs) - size + 1)):
+            readable = "".join(
+                c for c in " ".join(message.split()) if not is_unsafe_character(c)
+            )
+            return readable[:MAX_ANSWER_CHARS].strip() or None
+    return None
 
 
 # --- what the model and the chat are given --------------------------------------------
@@ -702,7 +736,7 @@ async def diary_confirm(
     end: datetime.datetime,
     customer_name: str,
     phone: str,
-    answers: Sequence[str | None] | None,
+    answers: Sequence[DiaryAnswerInput] | None,
     customer_texts: Sequence[str],
     zone: ZoneInfo,
     seconds: float,

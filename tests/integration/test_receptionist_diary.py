@@ -187,7 +187,7 @@ class World:
         hour: int,
         person: str,
         *,
-        answers: list[str | None] | None = None,
+        answers: list[dict[str, str]] | None = None,
         name: str = NAME,
         reply: str | None = None,
         phone: str | None = None,
@@ -245,6 +245,13 @@ async def world(diary: Diary, job: Any) -> AsyncIterator[World]:  # noqa: F811
 
 def body(outcome: ToolOutcome) -> dict[str, Any]:
     return json.loads(outcome.content)  # type: ignore[no-any-return]
+
+
+def answered(*texts: str) -> list[dict[str, str]]:
+    """The model's `answers`: the salon's questions in their order, each with a text."""
+    return [
+        {"question": q, "answer": a} for q, a in zip(QUESTIONS, texts, strict=False)
+    ]
 
 
 def told(outcome: ToolOutcome) -> list[tuple[str, str]]:
@@ -563,12 +570,12 @@ async def test_the_answers_the_customer_wrote_reach_the_appointment(
         chat,
         10,
         "נועה",
-        answers=["ארוך מאוד", "אין רגישות"],  # the second was never written
+        answers=answered("ארוך מאוד", "אין רגישות"),  # the second was never written
         customer_texts=said,
     )
     assert outcome.outcome == "booked"
     stored = [
-        {"question": QUESTIONS[0], "answer": "ארוך מאוד"},
+        {"question": QUESTIONS[0], "answer": "השיער ארוך מאוד"},  # her whole message
         {"question": QUESTIONS[1], "answer": None},
     ]
     assert world.answers() == stored
@@ -590,7 +597,10 @@ async def test_no_answer_text_leaves_the_appointment_even_when_the_database_fail
 ) -> None:
     caplog.set_level(logging.DEBUG)
     said = (f"התשובה היא {MARK}-answer", "כן")
-    given: dict[str, Any] = {"answers": [f"{MARK}-answer"], "customer_texts": said}
+    given: dict[str, Any] = {
+        "answers": answered(f"{MARK}-answer"),
+        "customer_texts": said,
+    }
     target = world.diary.target
     # A database error that quotes the row it refused.
     target.sql(
@@ -611,7 +621,7 @@ async def test_no_answer_text_leaves_the_appointment_even_when_the_database_fail
     assert_counts(world, 0, 0)
     booked = await world.book(chat, 10, "נועה", turn=3, **given)
     assert booked.outcome == "booked"
-    assert world.answers()[0]["answer"] == f"{MARK}-answer"
+    assert world.answers()[0]["answer"] == said[0]
     written = [failed.content, booked.content, caplog.text, traceback.format_exc()]
     for table in ("audit_events", "tool_invocations", "bookings", "llm_calls"):
         written += target.sql(
