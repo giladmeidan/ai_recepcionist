@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { addMember, closeFirstPeriod, emailOf, startTrial } from "./support/admin-sql";
+import { callApi } from "./support/api";
 import { signUp } from "./support/auth";
 import { newBusiness } from "./support/details";
 import { msg, type Locale } from "./support/messages";
@@ -19,6 +20,59 @@ const page_ = (id: string, locale: Locale = "he") =>
   `${locale === "en" ? "/en" : ""}/businesses/${id}/billing`;
 const field = (page: Page, name: string, locale: Locale = "he") =>
   page.getByLabel(b(`account.fields.${name}`, locale), { exact: true });
+
+// What the banner at the top gets wrong, if anything: each of its texts against its column (a child of the banner's
+// grid, without the column's padding), against every other text, and the columns against the banner, which cuts off
+// what spills out of it. An amount must also stay on one line.
+async function bannerTextProblems(page: Page): Promise<string[]> {
+  return page.locator("[data-subscription]").evaluate((banner) => {
+    const inner = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return {
+        left: box.left + parseFloat(style.paddingLeft),
+        right: box.right - parseFloat(style.paddingRight),
+      };
+    };
+    const within = (rect: DOMRect, box: { left: number; right: number }) =>
+      rect.left >= box.left - 0.5 && rect.right <= box.right + 0.5;
+    const problems: string[] = [];
+    const seen: { text: string; rect: DOMRect }[] = [];
+    for (const column of Array.from(banner.firstElementChild!.children)) {
+      if (!within(column.getBoundingClientRect(), inner(banner)))
+        problems.push(`a column is wider than the banner: "${column.textContent}"`);
+      const walker = document.createTreeWalker(column, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        const text = node.textContent!.trim();
+        if (text === "") continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const rect of Array.from(range.getClientRects())) {
+          if (!within(rect, inner(column))) problems.push(`"${text}" is wider than its column`);
+          for (const other of seen) {
+            // A few pixels of two lines' boxes may touch; texts lying over each other share more.
+            const across =
+              Math.min(rect.right, other.rect.right) - Math.max(rect.left, other.rect.left);
+            const down =
+              Math.min(rect.bottom, other.rect.bottom) - Math.max(rect.top, other.rect.top);
+            if (across > 1 && down > 3) problems.push(`"${text}" lies over "${other.text}"`);
+          }
+          seen.push({ text, rect });
+        }
+      }
+    }
+    for (const amount of Array.from(banner.querySelectorAll("bdi"))) {
+      // One line: a box for each run of the direction, all at the same height. The boxes are the text's (a range),
+      // because the price's own element is a block in its row and has one box however it breaks.
+      const range = document.createRange();
+      range.selectNodeContents(amount);
+      const tops = Array.from(range.getClientRects(), (rect) => Math.round(rect.top));
+      if (new Set(tops).size > 1)
+        problems.push(`the amount "${amount.textContent}" is broken over two lines`);
+    }
+    return problems;
+  });
+}
 
 async function noSidewaysScroll(page: Page) {
   const overflow = await page.evaluate(
@@ -138,6 +192,43 @@ test("חיוב: the trial, a refused tax number, a saved one that survives a rel
   await expect(page.locator("[data-statement='0'] [data-gross='11700']")).toBeVisible();
   await noSidewaysScroll(page);
   await shot(page, "billing-statement-he-1280");
+});
+
+// T361: the figures of the banner have room at a laptop's widths, with the sidebar beside them: a monthly price, and
+// a yearly one in four digits (₪1,990.00), in both languages.
+test("חיוב: the banner's texts fit their columns at 1024, 1280 and 1440", async ({ page }) => {
+  const monthly = await newBusiness(page, "billingfit");
+  startTrial(monthly);
+  const { id: yearly } = await callApi<{ id: string }>(page, "POST", "/v1/businesses", {
+    name: "מספרה שנתית",
+    time_zone: "Asia/Jerusalem",
+    category: "hair_salon",
+  });
+  startTrial(yearly, "yearly");
+
+  const problems: string[] = [];
+  for (const [cycle, id] of [
+    ["monthly", monthly],
+    ["yearly", yearly],
+  ] as const) {
+    for (const locale of ["he", "en"] as const) {
+      await page.goto(page_(id, locale));
+      const banner = page.locator('[data-subscription="trialing"]');
+      // All four columns are there: the plan, the price, the trial's last day and the estimate.
+      await expect(banner).toContainText(b("banner.planName." + cycle, locale));
+      await expect(banner).toContainText(b("banner.estimate", locale));
+      if (cycle === "yearly")
+        await expect(banner.locator("[data-items]")).toContainText("1,990.00");
+      for (const width of [1024, 1280, 1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await noSidewaysScroll(page);
+        if (width === 390) continue;
+        for (const problem of await bannerTextProblems(page))
+          problems.push(`${cycle} ${locale} ${width}: ${problem}`);
+      }
+    }
+  }
+  expect(problems).toEqual([]);
 });
 
 test("חיוב: an operator reads the plan and has no form", async ({ page, browser }) => {

@@ -36,15 +36,20 @@ vi.mock("../business/actions", () => ({ createBusinessAction: vi.fn() }));
 import type { CreateBusinessState } from "../business/actions";
 import { CreateBusinessForm } from "./create-business-form";
 
-const stateWith = (timeZone: string): CreateBusinessState => ({
+const stateWith = (timeZone: string, zoneError = false): CreateBusinessState => ({
   name: "x",
   timeZone,
   category: "",
-  errors: { name: null, timeZone: null, category: null, form: "errorGeneric" },
+  errors: {
+    name: null,
+    timeZone: zoneError ? "errorTimeZone" : null,
+    category: null,
+    form: "errorGeneric",
+  },
 });
 
-function selectKey(timeZone: string) {
-  seen.state = stateWith(timeZone);
+function selectKey(timeZone: string, zoneError = false) {
+  seen.state = stateWith(timeZone, zoneError);
   seen.selectKeys.length = 0;
   renderToStaticMarkup(
     <NextIntlClientProvider locale="en" messages={en} timeZone="Asia/Jerusalem">
@@ -60,7 +65,7 @@ beforeEach(() => {
 });
 
 describe("the time-zone select is keyed by the returned zone", () => {
-  it.each(["Europe/London", "UTC", "Asia/Jerusalem"])("the key is %s", (zone) => {
+  it.each(["Europe/London", "UTC"])("the key is %s", (zone) => {
     expect(selectKey(zone)).toBe(zone);
   });
 
@@ -68,7 +73,8 @@ describe("the time-zone select is keyed by the returned zone", () => {
     expect(selectKey("Europe/London")).not.toBe(selectKey("UTC"));
   });
 
+  // T361: with Israel's zone or none, the list is there only when a time-zone error asks for it.
   it("nothing returned yet: the preselected zone", () => {
-    expect(selectKey("")).toBe("Asia/Jerusalem");
+    expect(selectKey("", true)).toBe("Asia/Jerusalem");
   });
 });

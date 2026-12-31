@@ -147,17 +147,20 @@ function SubscriptionBanner({
           currency: priced[0]!.price!.currency,
         }
       : null;
+  // The four columns go side by side only from 54rem of the banner's own width (a container query: the sidebar
+  // takes from the window's). Narrower, the plan has a row to itself and the figures, divided from it by a line,
+  // go in a row under it (T361).
   const stat =
-    "flex flex-col gap-1 border-t border-primary-foreground/20 pt-5 lg:border-t-0 lg:border-s lg:pt-0 lg:ps-6";
+    "flex flex-col gap-1 border-t border-primary-foreground/20 pt-5 @min-[54rem]:border-t-0 @min-[54rem]:border-s @min-[54rem]:pt-0 @min-[54rem]:ps-6";
   const label = "text-small text-primary-foreground/80";
   return (
     <section
       aria-labelledby="billing-plan"
-      className="relative overflow-hidden rounded-2xl from-primary via-brand-hover to-brand p-6 text-primary-foreground shadow-md ltr:bg-linear-to-r rtl:bg-linear-to-l sm:p-7"
+      className="@container relative overflow-hidden rounded-2xl from-primary via-brand-hover to-brand p-6 text-primary-foreground shadow-md ltr:bg-linear-to-r rtl:bg-linear-to-l sm:p-7"
       data-subscription={subscription?.status ?? "none"}
     >
-      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]">
-        <div className="flex items-start gap-4 sm:col-span-2 lg:col-span-1">
+      <div className="grid gap-6 sm:grid-cols-2 @xl:grid-cols-3 @min-[54rem]:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]">
+        <div className="flex items-start gap-4 sm:col-span-2 @xl:col-span-3 @min-[54rem]:col-span-1">
           <span
             aria-hidden="true"
             className="flex size-14 shrink-0 items-center justify-center rounded-xl border border-primary-foreground/25 bg-primary-foreground/15 [&_svg]:size-7"
@@ -193,10 +196,11 @@ function SubscriptionBanner({
           <>
             <div className={stat}>
               <p className={label}>{t("banner.price")}</p>
-              <p className="text-h1" data-items>
+              {/* The amount never breaks; its unit may go to the line below, inside the column. */}
+              <p className="flex flex-wrap items-baseline gap-x-1.5 text-h1" data-items>
                 {price === null ? "—" : money(price.minor, price.currency)}
                 {price !== null && (
-                  <span className="ms-1.5 text-sm font-normal text-primary-foreground/80">
+                  <span className="text-sm font-normal text-primary-foreground/80">
                     {t(`banner.per.${subscription.cycle}`)}
                   </span>
                 )}
