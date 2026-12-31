@@ -26,7 +26,7 @@ _RULES = (
 )
 APPOINTMENT_COLUMNS = (
     "id, staff_id, service_id, service_name, starts_at, ends_at, customer_name, "
-    "phone, status"
+    "phone, status, answers"
 )
 
 
@@ -69,7 +69,10 @@ async def read_services(
 
 
 def appointment_view(row: Any) -> AppointmentView:
-    return AppointmentView.model_validate(dict(row))
+    # Stored text was cleaned when it was written: read as it is.
+    return AppointmentView.model_validate(
+        {**row, "answers": row["answers"] or []}, context=STORED
+    )
 
 
 async def booked_between(

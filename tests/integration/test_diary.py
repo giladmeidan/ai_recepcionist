@@ -6,11 +6,15 @@ By the brief's criteria: 1 and 2 overlap, by raw SQL, by two sessions at once an
 requests at once; 3 free times over the stored rows (the pure rules are in
 `apps/api/tests/test_diary_free.py`); 4 a refused move; 5 time off; 7 each role on each
 route; 8 the same key; 9 no name or phone in the audit or a log; 10 the mode.
-Criterion 6 is the tenant-isolation suite's, and one HTTP case here."""
+Criterion 6 is the tenant-isolation suite's, and one HTTP case here.
+
+The last part is what a customer's booking asks of the diary (T352): the look and the
+write, run as the worker's job principal and as a member."""
 
 import asyncio
 import json
 import logging
+import traceback
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime
@@ -20,10 +24,27 @@ import httpx
 import pytest
 from aibos_api.app import create_app
 from aibos_api.core.db import create_engine, create_session_factory
+from aibos_api.core.errors import AppError
+from aibos_api.core.jobs.business import JobScope, business_scope
 from aibos_api.core.settings import Settings
+from aibos_api.modules.diary.customer import (
+    DiaryRefused,
+    Look,
+    Refusal,
+    Treatment,
+    appointment_by_key,
+    customer_book,
+    customer_look,
+)
+from aibos_api.modules.diary.models import (
+    AppointmentAnswer,
+    AppointmentStatus,
+    AppointmentView,
+    CustomerBooking,
+)
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from tests.integration.test_businesses import (
     AuthUser,
@@ -32,8 +53,10 @@ from tests.integration.test_businesses import (
     Target,
     bearer,
     seed,
+    worker_engine,
 )
 from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
+from tests.support.throwaway_db import JobPrincipal
 
 pytestmark = pytest.mark.anyio
 
@@ -1045,3 +1068,480 @@ async def test_the_templates_are_listed_to_a_signed_in_user_only(diary: Diary) -
         for name, value in (await diary.ok("GET", "/settings")).items()
         if name != "mode"
     }
+
+
+# --- T352: what a customer's booking asks of the diary -------------------------------
+
+ZONE = "Asia/Jerusalem"
+VERIFIED = "+972541112223"
+MARK = "XMARKER"
+
+
+@pytest.fixture
+async def job(
+    diary: Diary,
+    built: tuple[str, JobPrincipal],  # noqa: F811
+) -> AsyncIterator[JobScope]:
+    """The worker's own door: its login, the job role, one business a transaction."""
+    database, principal = built
+    engine = worker_engine(diary.target.settings, database, principal)
+    try:
+        yield business_scope(engine, job_role=principal.role)
+    finally:
+        await engine.dispose()
+
+
+def pinned(diary: Diary, **over: Any) -> Treatment:
+    """What the chat's published version says of the treatment."""
+    values: dict[str, Any] = {
+        "service_id": diary.cut,
+        "name": "תספורת",
+        "duration_minutes": 60,
+        "time_zone": ZONE,
+    }
+    return Treatment(**{**values, **over})
+
+
+def asked(staff_id: str, starts_at: str, **over: Any) -> CustomerBooking:
+    values: dict[str, Any] = {
+        "request_key": uuid.uuid4(),
+        "staff_id": uuid.UUID(staff_id),
+        "starts_at": datetime.fromisoformat(starts_at),
+        "customer_name": NAME,
+        "phone": VERIFIED,
+    }
+    return CustomerBooking(**{**values, **over})
+
+
+async def look(
+    diary: Diary,
+    job: JobScope,
+    first: int = 11,
+    last: int = 11,
+    *,
+    treatment: Treatment | None = None,
+    verified: str | None = VERIFIED,
+) -> Look:
+    async with job(diary.business) as session:
+        return await customer_look(
+            session,
+            diary.business,
+            treatment or pinned(diary),
+            date(2027, 1, first),
+            date(2027, 1, last),
+            NOW,
+            verified_phone=verified,
+            as_job=True,
+        )
+
+
+def hours_of(found: Look, day: int = 11) -> dict[str, list[str]]:
+    return {
+        str(person.staff_id): [
+            f"{s:%H:%M}" for s in person.starts if s.date() == date(2027, 1, day)
+        ]
+        for person in found.people
+    }
+
+
+async def book(
+    diary: Diary,
+    job: JobScope,
+    booking: CustomerBooking,
+    *,
+    treatment: Treatment | None = None,
+    verified: str | None = VERIFIED,
+) -> tuple[AppointmentView, bool]:
+    async with job(diary.business) as session:
+        return await customer_book(
+            session,
+            diary.business,
+            treatment or pinned(diary),
+            booking,
+            NOW,
+            verified_phone=verified,
+            as_job=True,
+        )
+
+
+async def refusal(awaited: Any) -> Refusal:
+    with pytest.raises(DiaryRefused) as raised:
+        await awaited
+    return raised.value.reason
+
+
+async def by_key(diary: Diary, job: JobScope, key: uuid.UUID) -> AppointmentView | None:
+    async with job(diary.business) as session:
+        return await appointment_by_key(session, diary.business, key, as_job=True)
+
+
+def in_three_days(rules: Json | None = None) -> Json:
+    return {"step_minutes": 60, "gap_minutes": 10, "horizon_days": 3, **(rules or {})}
+
+
+async def test_a_customer_look_gives_each_person_s_times_by_the_rules(
+    diary: Diary, job: JobScope
+) -> None:
+    await diary.own()
+    noa, dana = await diary.person(), await diary.person("דנה")
+    await diary.person("לא עובדת", is_active=False)
+    await diary.person("בלי הטיפול", service_ids=[])
+    await diary.ok("PUT", "/settings", in_three_days({"questions": ["מה אורך השיער?"]}))
+    await diary.book(noa, clock("12:00"))
+    gone = await diary.book(noa, clock("14:00", 12))
+    await diary.ok("POST", f"/appointments/{gone['id']}/cancel")
+    off = {"starts_at": clock("15:00"), "ends_at": clock("16:00")}
+    await diary.ok("POST", "/time-off", off)
+
+    # The published length is 120 minutes; the live Brain's 60 is not used.
+    found = await look(
+        diary, job, 10, 20, treatment=pinned(diary, duration_minutes=120)
+    )
+    # The diary's own order (by name), active people who do it, and no one else.
+    assert [p.name for p in found.people] == ["דנה", "נועה"]
+    assert hours_of(found) == {
+        dana: ["09:00", "10:00", "11:00", "12:00", "13:00"],
+        noa: ["09:00"],
+    }
+    # Today 08:00 and two hours' notice; three days ahead and no further.
+    assert hours_of(found, 10)[dana][0] == "10:00"
+    assert hours_of(found, 13)[dana] != []
+    assert {s.day for p in found.people for s in p.starts} == {10, 11, 12, 13}
+    # Booked appointments per local day: the cancelled one does not count.
+    counts = {str(p.staff_id): dict(p.booked) for p in found.people}
+    assert counts == {noa: {date(2027, 1, 11): 1}, dana: {}}
+    assert found.rules.customer_picks_staff is True
+    assert found.rules.questions == ["מה אורך השיער?"]
+    assert str(found.people[0].starts[0].tzinfo) == ZONE
+
+
+async def test_a_job_books_for_a_customer_and_the_answer_stays_with_it(
+    diary: Diary, job: JobScope
+) -> None:
+    await diary.own()
+    staff = [await diary.person(name) for name in ("נועה", "דנה", "מיכל")]
+    answers = [
+        AppointmentAnswer(question="מה אורך השיער?", answer="ארוך\nמאוד"),
+        AppointmentAnswer(question="יש רגישות?", answer=None),
+    ]
+    made = [
+        await book(diary, job, asked(one, clock("10:00"), answers=answers))
+        for one in staff
+    ]
+    assert [new for _, new in made] == [True, True, True]
+    assert len(diary.rows()) == 3
+    view = made[0][0]
+    assert (view.service_name, view.customer_name) == ("תספורת", NAME)
+    assert (view.status, view.answers) == (AppointmentStatus.BOOKED, answers)
+    assert same(view.ends_at.isoformat(), clock("11:00"))
+    # Over HTTP, for a member: each question with its answer or none.
+    shown = await diary.ok("GET", f"/appointments/{view.id}")
+    assert shown["answers"] == [a.model_dump() for a in answers]
+    listed = await diary.ok(
+        "GET", "/appointments", **span(clock("10:00"), clock("11:00"))
+    )
+    assert all(len(a["answers"]) == 2 for a in listed["appointments"])
+    # One made by hand has none.
+    by_hand = await diary.book(staff[0], clock("12:00"))
+    assert by_hand["answers"] == []
+    assert diary.target.sql(
+        "select answers is null from public.diary_appointments "
+        f"where id = '{by_hand['id']}'"
+    ) == ["t"]
+    # The job is no user: its audit rows have no actor.
+    assert diary.target.sql(
+        "select count(*) from public.audit_events where actor_user_id is null "
+        f"and business_id = '{diary.business}' "
+        "and action = 'diary_appointment.added'"
+    ) == ["3"]
+
+
+async def test_the_customer_write_is_one_appointment_per_key(
+    diary: Diary, job: JobScope
+) -> None:
+    await diary.own()
+    noa, dana = await diary.person(), await diary.person("דנה")
+    booking = asked(noa, clock("10:00"))
+    assert await by_key(diary, job, booking.request_key) is None
+    first, new = await book(diary, job, booking)
+    again, repeated = await book(diary, job, booking)
+    assert (new, repeated, again) == (True, False, first)
+    assert await by_key(diary, job, booking.request_key) == first
+    assert len(diary.rows()) == 1
+    assert [a for a, _ in diary.audits()].count("diary_appointment.added") == 1
+    # What the desk did since is what a repeat and a read say: nothing is made again.
+    move = {"starts_at": clock("14:00"), "staff_id": dana}
+    await diary.ok("POST", f"/appointments/{first.id}/move", move)
+    moved, repeated = await book(diary, job, booking)
+    assert (repeated, str(moved.staff_id), moved.id) == (False, dana, first.id)
+    assert same(moved.starts_at.isoformat(), clock("14:00"))
+    await diary.ok("POST", f"/appointments/{first.id}/cancel")
+    cancelled, repeated = await book(diary, job, booking)
+    assert (repeated, cancelled.status) == (False, AppointmentStatus.CANCELLED)
+    assert len(diary.rows()) == 1
+    # A booking that was made is still told of after the diary is switched off or
+    # the salon starts to approve.
+    await diary.ok("PUT", "/settings", {"approval": "always"})
+    await diary.ok("PUT", "/mode", {"mode": "google"})
+    assert (await book(diary, job, booking))[1] is False
+    found = await by_key(diary, job, booking.request_key)
+    assert found is not None and found.status is AppointmentStatus.CANCELLED
+
+
+async def test_the_customer_write_checks_every_rule_again(
+    diary: Diary, job: JobScope
+) -> None:
+    await diary.own()
+    split = [
+        {"weekday": day, "starts_at": start, "ends_at": end}
+        for day in range(7)
+        for start, end in (("09:00", "13:00"), ("14:00", "17:00"))
+    ]
+    noa = await diary.person(hours=split)
+    away = await diary.person("לא עובדת", is_active=False)
+    other = await diary.person("בלי הטיפול", service_ids=[])
+    await diary.ok("PUT", "/settings", in_three_days())
+    await diary.book(noa, clock("10:00"))
+    off = {"starts_at": clock("15:00"), "ends_at": clock("16:00")}
+    await diary.ok("POST", "/time-off", off)
+    diary.target.sql(
+        "insert into public.business_hours (business_id, on_date, is_closed) "
+        f"values ('{diary.business}', '2027-01-12', true)"
+    )
+    before = diary.rows()
+    cases = {
+        "notice": (noa, clock("09:00", 10), Refusal.NOT_FREE),
+        "horizon": (noa, clock("09:00", 14), Refusal.NOT_FREE),
+        "off the step": (noa, clock("09:30", 13), Refusal.NOT_FREE),
+        "the break": (noa, clock("13:00"), Refusal.NOT_FREE),
+        "time off": (noa, clock("15:00"), Refusal.NOT_FREE),
+        "a closed date": (noa, clock("10:00", 12), Refusal.NOT_FREE),
+        "an inactive person": (away, clock("14:00"), Refusal.NOT_FREE),
+        "not her treatment": (other, clock("14:00"), Refusal.NOT_FREE),
+        "no such person": (str(uuid.uuid4()), clock("14:00"), Refusal.NOT_FREE),
+        "taken": (noa, clock("10:00"), Refusal.TAKEN),
+        "inside the gap": (noa, clock("11:00"), Refusal.TAKEN),
+    }
+    found = {
+        label: await refusal(book(diary, job, asked(who, when)))
+        for label, (who, when, _) in cases.items()
+    }
+    assert found == {label: expected for label, (_, _, expected) in cases.items()}
+    assert diary.rows() == before
+    # A rule that changed between the look and the yes.
+    assert "14:00" in hours_of(await look(diary, job))[noa]
+    later = {"starts_at": clock("14:00"), "ends_at": clock("15:00")}
+    await diary.ok("POST", "/time-off", later)
+    late = book(diary, job, asked(noa, clock("14:00")))
+    assert await refusal(late) is Refusal.NOT_FREE
+    assert diary.rows() == before
+
+
+async def test_neither_looks_nor_books_where_the_whole_booking_is_refused(
+    diary: Diary, job: JobScope
+) -> None:
+    noa = await diary.person()
+
+    async def both(treatment: Treatment | None = None) -> set[Refusal]:
+        return {
+            await refusal(look(diary, job, treatment=treatment)),
+            await refusal(
+                book(diary, job, asked(noa, clock("10:00")), treatment=treatment)
+            ),
+        }
+
+    assert await both() == {Refusal.DIARY_OFF}
+    await diary.own()
+    other_zone = pinned(diary, time_zone="Europe/London")
+    assert await both(other_zone) == {Refusal.TIME_ZONE}
+    no_length = pinned(diary, duration_minutes=None)
+    assert await both(no_length) == {Refusal.NOT_BOOKABLE}
+    deleted = pinned(diary, service_id=uuid.uuid4())
+    assert await both(deleted) == {Refusal.NOT_BOOKABLE}
+    nobody = pinned(diary, service_id=diary.color)
+    assert await both(nobody) == {Refusal.NOT_BOOKABLE}
+    await diary.ok("PUT", "/settings", {"approval": "always"})
+    assert await both() == {Refusal.APPROVAL_NEEDED}
+    assert diary.rows() == []
+
+
+async def test_a_first_visit_needs_approval_until_the_number_has_been_here(
+    diary: Diary, job: JobScope
+) -> None:
+    await diary.own()
+    noa = await diary.person()
+    await diary.ok("PUT", "/settings", {"approval": "first_visit"})
+
+    async def needs(verified: str | None) -> bool:
+        try:
+            await look(diary, job, verified=verified)
+        except DiaryRefused as refused:
+            assert refused.reason is Refusal.APPROVAL_NEEDED
+            write = book(diary, job, asked(noa, clock("16:00")), verified=verified)
+            assert await refusal(write) is Refusal.APPROVAL_NEEDED
+            return True
+        return False
+
+    def past(hour: str, status: str = "booked", phone: str = VERIFIED) -> None:
+        diary.target.sql(
+            raw(
+                diary, noa, clock(f"{hour}:00", 4), clock(f"{hour}:45", 4), status
+            ).replace(STORED, phone)
+        )
+
+    assert await needs(VERIFIED)
+    past("09", "cancelled")
+    past("10", "no_show")
+    past("11", phone="+972500000000")
+    # A booked one that has not ended yet is not a visit.
+    await diary.book(noa, clock("10:00"), phone=VERIFIED)
+    assert await needs(VERIFIED)
+    past("12")
+    assert await needs(None)  # no verified number: the playground
+    assert not await needs(VERIFIED)
+    _, new = await book(diary, job, asked(noa, clock("16:00")))
+    assert new
+
+
+async def test_two_jobs_that_confirm_one_time_together_make_one_appointment(
+    diary: Diary, job: JobScope
+) -> None:
+    await diary.own()
+    noa = await diary.person()
+
+    async def one(hour: str) -> str:
+        try:
+            _, new = await book(diary, job, asked(noa, clock(hour)))
+        except DiaryRefused as refused:
+            return refused.reason.value
+        return "booked" if new else "repeat"
+
+    for hour in ("09:00", "10:00", "11:00", "12:00", "13:00"):
+        answers = await asyncio.gather(one(hour), one(hour))
+        assert sorted(answers) == ["booked", "time_taken"], hour
+    assert len(diary.rows()) == 5
+
+
+async def test_a_member_looks_and_books_only_from_the_desk_s_roles(
+    diary: Diary, job: JobScope
+) -> None:
+    """The playground is a user: its role is checked here and Row-Level Security holds
+    it whatever the code says."""
+    await diary.own()
+    noa = await diary.person()
+    me = UserContext(user_id=diary.users[0].id)
+    day = date(2027, 1, 11)
+
+    async def as_member(user: UserContext, hour: str, as_job: bool = False) -> bool:
+        async with user_session_scope(diary.factory, user) as session:
+            await customer_look(
+                session,
+                diary.business,
+                pinned(diary),
+                day,
+                day,
+                NOW,
+                verified_phone=None,
+                as_job=as_job,
+            )
+            _, new = await customer_book(
+                session,
+                diary.business,
+                pinned(diary),
+                asked(noa, clock(hour)),
+                NOW,
+                verified_phone=None,
+                as_job=as_job,
+            )
+            return new
+
+    for role, hour in (("owner", "09:00"), ("operator", "10:00")):
+        diary.role(role)
+        assert await as_member(me, hour)
+    diary.role("viewer")
+    with pytest.raises(AppError) as refused:
+        await as_member(me, "11:00")
+    assert refused.value.status_code == 403
+    with pytest.raises(AppError) as stranger:
+        await as_member(UserContext(user_id=diary.users[1].id), "11:00")
+    assert stranger.value.status_code == 404
+    with pytest.raises(DBAPIError) as database:
+        await as_member(me, "11:00", as_job=True)
+    assert getattr(database.value.orig, "sqlstate", None) == "42501"
+    # The member's entry is not a way in for the worker.
+    with pytest.raises(DBAPIError):
+        async with job(diary.business) as session:
+            await appointment_by_key(session, diary.business, uuid.uuid4())
+    assert len(diary.rows()) == 2
+
+
+async def test_no_customer_text_in_the_audit_a_log_or_a_database_error(
+    diary: Diary, job: JobScope, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    await diary.own()
+    noa = await diary.person()
+    answer = AppointmentAnswer(question=f"{MARK}-question?", answer=f"{MARK}-answer")
+    booking = asked(noa, clock("10:00"), customer_name=f"{MARK}-name", answers=[answer])
+    await book(diary, job, booking)
+    await book(diary, job, booking)
+    taken = book(diary, job, asked(noa, clock("10:00"), customer_name=f"{MARK}-second"))
+    assert await refusal(taken) is Refusal.TAKEN
+    # A database error: four answers, past the model, meet the column's check.
+    bad = asked(noa, clock("12:00")).model_copy(
+        update={"customer_name": f"{MARK}-name", "answers": [answer] * 4}
+    )
+    with pytest.raises(IntegrityError) as raised:
+        await book(diary, job, bad)
+    assert getattr(raised.value.orig, "sqlstate", None) == "23514"
+    written = (
+        "".join(traceback.format_exception(raised.value))
+        + str(raised.value)
+        + json.dumps(diary.audits())
+        + caplog.text
+    )
+    assert MARK not in written and VERIFIED not in written
+    assert len(diary.rows()) == 1
+
+
+async def test_the_answers_are_bounded_and_no_user_changes_them(diary: Diary) -> None:
+    noa = await diary.person()
+    one = {"question": "q", "answer": "a"}
+
+    def stored(value: Any, hour: int) -> str:
+        sql = raw(diary, noa, clock(f"{hour:02}:00"), clock(f"{hour:02}:30"))
+        return sql.replace("request_key)", "request_key, answers)").replace(
+            "gen_random_uuid())",
+            f"gen_random_uuid(), '{json.dumps(value)}'::jsonb)",
+        )
+
+    good = {
+        "one": stored([one], 9),
+        "three, one unanswered": stored([one, one, {**one, "answer": None}], 10),
+    }
+    values: dict[str, Any] = {
+        "none of them": [],
+        "four": [one] * 4,
+        "not an array": one,
+        "a string": "q",
+        "a JSON null": None,
+        "not objects": ["q"],
+        "an array inside": [[one]],
+        "no question": [{"answer": "a"}],
+        "no answer": [{"question": "q"}],
+        "a number": [{"question": "q", "answer": 5}],
+        "another key": [{**one, "note": "x"}],
+        "too long": [{"question": "q", "answer": "a" * 4000}],
+    }
+    cases = {name: stored(value, 11) for name, value in values.items()}
+    assert diary.target.sqlstates({**good, **cases}) == {
+        **{name: None for name in good},
+        **{name: "23514" for name in cases},
+    }
+    me = UserContext(user_id=diary.users[0].id)
+    with pytest.raises(DBAPIError) as refused:
+        async with user_session_scope(diary.factory, me) as session:
+            await session.execute(
+                text("update public.diary_appointments set answers = null")
+            )
+    assert getattr(refused.value.orig, "sqlstate", None) == "42501"

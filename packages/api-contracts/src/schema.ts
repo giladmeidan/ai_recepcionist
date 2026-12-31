@@ -1985,6 +1985,18 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * AppointmentAnswer
+         * @description One of the salon's own questions (`Rules.questions`) with the customer's words
+         *     to it, or null: not answered. Stored together on the appointment (T352). The sizes
+         *     fit the column's check.
+         */
+        AppointmentAnswer: {
+            /** Answer */
+            answer: string | null;
+            /** Question */
+            question: string;
+        };
         /** AppointmentList */
         AppointmentList: {
             /** Appointments */
@@ -2038,6 +2050,8 @@ export interface components {
         AppointmentStatus: "booked" | "cancelled" | "no_show";
         /** AppointmentView */
         AppointmentView: {
+            /** Answers */
+            answers: components["schemas"]["AppointmentAnswer"][];
             /** Customer Name */
             customer_name: string;
             /**

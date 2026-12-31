@@ -328,6 +328,19 @@ async def require_role(
     return membership
 
 
+async def read_time_zone(session: AsyncSession, business_id: uuid.UUID) -> str:
+    """The business's time zone. IT CHECKS NO ROLE: only Row-Level Security limits it,
+    so the caller has checked the membership (or is a job, which reads its own
+    business's row, T352). 404 for any other id."""
+    name = await session.scalar(
+        text("select time_zone from public.businesses where id = :id"),
+        {"id": business_id},
+    )
+    if name is None:
+        raise _not_found()
+    return str(name)
+
+
 async def get_business(session: AsyncSession, business_id: uuid.UUID) -> BusinessView:
     """One business the caller belongs to; 404 for any other id."""
     await require_role(session, business_id, frozenset(Role))

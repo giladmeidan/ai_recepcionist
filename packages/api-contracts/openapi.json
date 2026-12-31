@@ -174,6 +174,33 @@
         "title": "ActionRecord",
         "type": "object"
       },
+      "AppointmentAnswer": {
+        "additionalProperties": false,
+        "description": "One of the salon's own questions (`Rules.questions`) with the customer's words\nto it, or null: not answered. Stored together on the appointment (T352). The sizes\nfit the column's check.",
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "answer"
+        ],
+        "title": "AppointmentAnswer",
+        "type": "object"
+      },
       "AppointmentList": {
         "additionalProperties": false,
         "properties": {
@@ -266,6 +293,13 @@
       "AppointmentView": {
         "additionalProperties": false,
         "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/AppointmentAnswer"
+            },
+            "title": "Answers",
+            "type": "array"
+          },
           "customer_name": {
             "title": "Customer Name",
             "type": "string"
@@ -316,7 +350,8 @@
           "ends_at",
           "customer_name",
           "phone",
-          "status"
+          "status",
+          "answers"
         ],
         "title": "AppointmentView",
         "type": "object"

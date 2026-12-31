@@ -118,6 +118,14 @@ async def read_staff(
     """Everyone, active first, then by name. A treatment or a linked employee the Brain
     no longer holds is left out, so what is shown can be saved as it is."""
     await require_role(session, business_id, MEMBERS)
+    return await staff_rows(session, business_id, now)
+
+
+async def staff_rows(
+    session: AsyncSession, business_id: uuid.UUID, now: datetime
+) -> list[StaffView]:
+    """`read_staff` with no role check: only Row-Level Security limits it, so the
+    caller has checked the membership (or is a job, T352)."""
     by = {"b": business_id}
     people = await session.execute(
         text(
@@ -283,6 +291,13 @@ async def read_time_off(
 ) -> list[TimeOffView]:
     """What overlaps `[start, end)`, earliest first."""
     await require_role(session, business_id, MEMBERS)
+    return await time_off_rows(session, business_id, start, end)
+
+
+async def time_off_rows(
+    session: AsyncSession, business_id: uuid.UUID, start: datetime, end: datetime
+) -> list[TimeOffView]:
+    """`read_time_off` with no role check, as `staff_rows` is."""
     rows = await session.execute(
         text(
             "select id, staff_id, starts_at, ends_at from public.diary_time_off "
