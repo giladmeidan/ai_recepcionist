@@ -69,6 +69,7 @@ from aibos_api.modules.tools.contracts import (
     CreateBookingInput,
     EarlierOnCard,
     HandoffInput,
+    LookedTime,
     Proposal,
     ProposeBookingInput,
     Proposed,
@@ -80,6 +81,7 @@ from aibos_api.modules.tools.contracts import (
     ToolRefusal,
     ToolResult,
 )
+from aibos_api.modules.tools.diary_booking import looked_times
 from aibos_api.modules.tools.inbox_reads import (
     BookingRecord,
     HandoffRecord,
@@ -146,6 +148,7 @@ __all__ = [
     "Held",
     "KeyState",
     "LeadRecord",
+    "LookedTime",
     "MessageTakenRecord",
     "Proposal",
     "ProposeBookingInput",
@@ -181,6 +184,7 @@ __all__ = [
     "is_open_now",
     "is_unsafe_character",
     "listed_bookings",
+    "looked_times",
     "normalize_phone",
     "numbers_off_card",
     "opening_hours_of",

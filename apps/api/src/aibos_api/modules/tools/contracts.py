@@ -355,13 +355,25 @@ class AvailabilityResult(_Strict):
 
 
 class ToolRefusal(Exception):
-    """A tool's own check said no. `code` is one of `service.HINTS`. `extra` is more for
-    the model's refusal (codes and times, never the input)."""
+    """A tool's own check said no. `code` is one of `service.HINTS` (or, on a diary,
+    of `diary_booking.DIARY_HINTS`). `extra` is more for the model's refusal (codes,
+    times and the salon's own names, never the input)."""
 
     def __init__(self, code: str, extra: Mapping[str, Any] | None = None) -> None:
         super().__init__(code)
         self.code = code
         self.extra = extra
+
+
+@dataclass(frozen=True)
+class LookedTime:
+    """A start and the person it is with, as a `check_availability` of this chat
+    returned it on a calendar that knows people (T352). Code's own record."""
+
+    service_id: uuid.UUID
+    start: datetime.datetime
+    person_id: uuid.UUID
+    person: str
 
 
 @dataclass(frozen=True)
@@ -421,6 +433,10 @@ class ToolContext:
     shown_card: int | None = None
     reply_seen: bool = False
     unread: bool = False
+    # T352, on a calendar that knows people: every start and person a look of this chat
+    # returned, oldest first (`diary_booking.looked_times` of its stored reads).
+    # `create_booking` takes only one of them.
+    looked: tuple[LookedTime, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -465,6 +481,38 @@ class ToolDescription:
     input_schema: dict[str, Any]
 
 
+def schema_for_model(model: type[BaseModel]) -> dict[str, Any]:
+    """The input schema as the model should read it: no class name, no docstring and no
+    titles (Python's words, not its)."""
+    schema = model.model_json_schema()
+    schema.pop("title", None)
+    schema.pop("description", None)
+    for field_schema in schema.get("properties", {}).values():
+        field_schema.pop("title", None)
+    return schema
+
+
+@dataclass(frozen=True)
+class CalendarTool:
+    """A tool that reaches a calendar. Not a `ToolDefinition`: it has no single insert
+    around which `service.execute` could work."""
+
+    name: str
+    version: int
+    description: str  # for the model: part of the prompt
+    input_model: type[BaseModel]
+    permission: str
+    runs_in_simulation: bool
+    # The tool writes to the calendar. In a simulation it runs only on a calendar the
+    # simulation made (`CalendarCapabilities.simulated`, T306 D8, ADR-030 decision 10).
+    writes: bool = False
+
+    def described(self) -> ToolDescription:
+        return ToolDescription(
+            self.name, self.description, schema_for_model(self.input_model)
+        )
+
+
 @dataclass(frozen=True)
 class ToolOutcome:
     """What a call came to. `content` is the text of the tool result for the model.
@@ -489,3 +537,7 @@ class ToolOutcome:
     read: dict[str, Any] | None = None
     booking_key: str | None = None
     proposal: dict[str, Any] | None = None
+    # T352: the other times, each with a person, that a refusal offered, shaped as a
+    # `read`: the caller keeps them as a look of the chat beside what it keeps of the
+    # refusal, so that a yes to one of them can be booked.
+    offered: dict[str, Any] | None = None

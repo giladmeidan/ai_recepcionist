@@ -33,7 +33,7 @@ import uuid
 from collections.abc import Mapping
 from typing import Any, Protocol
 
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,6 +50,7 @@ from aibos_api.modules.tools.contracts import (
     ToolOutcome,
     ToolRefusal,
     ToolResult,
+    schema_for_model,
 )
 from aibos_api.modules.tools.leads import CAPTURE_LEAD
 from aibos_api.modules.tools.pinned import resolve_phone
@@ -383,17 +384,6 @@ RECEPTIONIST_PERMISSIONS = frozenset(
 )
 
 
-def schema_for_model(model: type[BaseModel]) -> dict[str, Any]:
-    """The input schema as the model should read it: no class name, no docstring and no
-    titles (Python's words, not its)."""
-    schema = model.model_json_schema()
-    schema.pop("title", None)
-    schema.pop("description", None)
-    for field in schema.get("properties", {}).values():
-        field.pop("title", None)
-    return schema
-
-
 def describe_tools() -> list[ToolDescription]:
     """What the model is shown, in a fixed order (the order is part of the cached
     prefix)."""
@@ -484,9 +474,12 @@ async def refuse(
     code: str,
     fields: list[str] | None = None,
     extra: Mapping[str, Any] | None = None,
+    hints: Mapping[str, str] | None = None,
 ) -> ToolOutcome:
+    """`hints` are a tool's own words for its codes, read before `HINTS`."""
     await invocation(session, context, definition, error_code=code)
-    body: dict[str, Any] = {"status": "error", "error": code, "hint": HINTS[code]}
+    hint = (hints or {}).get(code) or HINTS[code]
+    body: dict[str, Any] = {"status": "error", "error": code, "hint": hint}
     if fields:
         body["fields"] = fields
     if extra:
