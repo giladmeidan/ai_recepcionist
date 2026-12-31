@@ -342,6 +342,71 @@ async def test_playground_simulation_blocked_and_another_business_count_nothing(
     assert (body["today"]["total"], body["tomorrow"]) == (1, 1)
 
 
+async def test_playground_and_simulation_alone_count_nothing(world: World) -> None:
+    """With nobody blocked, so that only the channel leaves them out: a playground or
+    simulation chat has no contact, and the blocked filter would drop it by itself."""
+    s = world.salon
+    for channel in ("playground", "simulation"):
+        made = s.chat(channel=channel)
+        for when in ("2026-03-25 10:00", "2026-03-18 10:00"):
+            s.reply(made, when)
+            s.handoff(made, when)
+            s.booking(made, created=when, starts="2026-03-30 15:00")
+    s.chat(created="2026-03-01 09:00")  # old enough for a week before
+
+    body = await world.overview()
+
+    assert counts(body["week"]) == (0, 0, 0, 0)
+    assert counts(body["previous"]) == (0, 0, 0, 0)
+    assert (body["today"], body["tomorrow"]) == ({"items": [], "total": 0}, 0)
+
+
+async def test_the_owners_other_business_counts_nothing(
+    world: World, throwaway: Target
+) -> None:
+    """Row-Level Security lets her read both businesses: only the statements' own filter
+    by the business keeps the other one's rows out."""
+    (made,) = seed(throwaway, Seed(world.a.id, "A2"))
+    beside = Salon(throwaway, made, world.a.id, "acc-a2")
+    contact = beside.contact()
+    chat = beside.chat(contact, created="2026-01-01 10:00")
+    for when in ("2026-03-25 10:00", "2026-03-18 10:00"):
+        beside.message(contact, when)
+        beside.reply(chat, when)
+        beside.handoff(chat, when)
+        beside.booking(chat, created=when, starts="2026-03-30 15:00")
+    beside.booking(chat, created="2026-03-25 10:00", starts="2026-03-31 15:00")
+
+    body = await world.overview()
+
+    assert (body["has_chats"], body["previous"]) == (False, None)
+    assert counts(body["week"]) == (0, 0, 0, 0)
+    assert per_day(body) == {str(day): 0 for day in range(24, 31)}
+    assert (body["today"], body["tomorrow"]) == ({"items": [], "total": 0}, 0)
+
+    # Her own first chat is inside this week: the other one's older chat opens no week
+    # before for it.
+    world.salon.chat(created="2026-03-28 10:00")
+    body = await world.overview()
+    assert (body["has_chats"], body["previous"]) == (True, None)
+
+
+async def test_a_blocked_customer_counts_in_neither_week(world: World) -> None:
+    s = world.salon
+    blocked = s.contact()
+    chat = s.chat(blocked, created="2026-03-01 09:00")
+    for when in ("2026-03-25 10:00", "2026-03-18 10:00"):
+        s.message(blocked, when)
+        s.reply(chat, when)
+        s.handoff(chat, when)
+    s.block(blocked, world.a.id)
+
+    body = await world.overview()
+
+    assert counts(body["week"]) == (0, 0, 0, 0)
+    assert counts(body["previous"]) == (0, 0, 0, 0)
+
+
 async def test_no_week_before_until_the_first_whatsapp_chat_is_old_enough(
     world: World,
 ) -> None:
