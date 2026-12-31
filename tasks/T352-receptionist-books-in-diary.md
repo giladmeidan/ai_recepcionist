@@ -199,6 +199,8 @@ New, each told once: she writes a summary or asks to book herself (`reads_back`,
 If the model fails or is slow after the summary is ready, the summary is sent. Her own words are dropped where they claim a booking that was not made.
 `test_tools_diary_summary.py`: every summary code writes, Hebrew and English, awkward names and all pairs of eight common ones, goes through the real guard with a "כן". A customer with the stylist's whole name is written "first (full name)", since the guard refuses the bare form.
 Replay of the 555 stored replies that booked nothing (no model): of 245 followed by a yes, `reads_back` sends 221 to `propose_booking`; the other 24 are offers of a message and summaries it did not read, where the guard still decides on the yes.
+Two reviews of 4098429 (table under Review, "Summary written by code"): the main gap was a reply that waits for the summary without calling for it. She is now told once (`leaves_it_open`); over the 555 stored replies it stops none that `reads_back` does not.
+Results after the fixes: `apps/api/tests` 7576 passed, 2 skipped; the four diary files 124 passed, 2 skipped; booking and routes 89 passed; typecheck, imports, contract-check, llm-replay exit 0. No paid call.
 Known and left: she must choose to call the tool, which only a paid run shows; a time in words ("Tuesday at ten") is not read.
 **Eval review.** E1-E9 fixed (table under Review): 15 diary cases, `receptionist-diary-v3`. No paid call; the diary runs wait for the Mac. `make test` 7675 passed, 2 skipped; lint, typecheck, imports, contract-check exit 0; receptionist integration 947 passed, 6 skipped, 16 failed on one call, fixed, those files then 37 passed; `test_evals.py` 371; llm-replay 35, 1 skipped.
 
@@ -273,6 +275,28 @@ Read at d65c654. Verdict: changes needed.
 | E7 | minor | `diary.he.yaml` | No "מתי פנוי?", no masculine form with a typo, no burst | read the turns | fixed in f70da90 |
 | E8 | nit | `diary_sentences.py` | "Ask the questions" said twice | read the request | fixed in 91fc4ba |
 | E9 | nit | `diary_evals.py` | `question_not_asked` passes on an echoed word; choices compare the clock, not the day | unit tests | fixed in f70da90 |
+
+### Summary written by code — `reviewer` and `eval-engineer`, read at 4098429
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| W1 | blocker | `loop.py` `wrong_with` | She answers as if the summary came by itself, and nothing tells her: no summary, no booking | fixed in 2cf2d5f9 |
+| W2 | blocker | `diary_sentences.py` `CALL_PROPOSE` | "Ask only for that" made her drop who is not on the team | fixed in 2cf2d5f9 |
+| W3 | major | `service.py` `not_a_yes` | The old hint told her to write the read-back herself, and a refused try switched `SHOW_IT_AGAIN` off | fixed in 2cf2d5f9 |
+| W4 | major | `diary_reply.py` | "התור מאושר", "שיניתי" could stand above "shall I book it?" | fixed in 2cf2d5f9 |
+| W5 | major | `diary_summary.py` `_ACCEPTED` | "אצל דנה" in a sentence made code drop the news that דנה is taken | fixed in 2cf2d5f9 |
+| W6 | major | `diary_summary.py` | `already_booked` said from the row alone, also after the desk cancelled | fixed in 2cf2d5f9 |
+| W7 | major | `diary_summary.py`, `loop.py` | A salon question could be lost: after a failed turn, a second call, or a second reply | fixed in 2cf2d5f9 |
+| W8 | major | `diary_summary.py` `is_asked` | One of two similar questions counted as both | fixed in 2cf2d5f9 |
+| W9 | major | `loop.py` `content_of` | A second call in one turn took the first summary away | fixed in 2cf2d5f9 |
+| W10 | major | `diary_reply.py` | A time nobody looked up could stand above the summary beside a "no" | fixed in 2cf2d5f9 |
+| W11 | minor | `diary_reply.py` `with_questions` | An English question was not added to an English reply that asked something | fixed in 2cf2d5f9 |
+| W12 | minor | `loop.py` | The extra round did not know the turn's deadline | fixed in 2cf2d5f9 |
+| W13 | minor | `diary_summary.py` | A looked time already in the past was summed up | fixed in 2cf2d5f9 |
+| W14 | minor | hints | A skipped question read as a no; a placeholder as a name; the probe left out two exposed chats | fixed in 2cf2d5f9 |
+| W15 | nit | `diary_summary.py` `_value` | A customer's name may hold a sentence or a link; only that customer sees it | not fixed |
+
+Neither found a way to book without a yes to a full summary, nor a looser case, mark or judge.
 
 ---
 
