@@ -1626,6 +1626,25 @@ OWN_TABLE_RECORD = (
 # administrator on a WhatsApp chat. Both sides of the comparison leave that one record
 # out; its text is pinned by the self-check (`HANDOFF_INSERT_CHECK`).
 NARROWED_RECORD = r"policy handoffs handoffs_insert "
+# T353 narrowed a member's INSERT of `diary_appointments` from the table to the columns
+# it had before, so that neither of T353's two new ones can be named in it.
+T353_TABLE_INSERT = "acl public.diary_appointments INSERT"
+T353_INSERT_COLUMNS = [
+    "id",
+    "business_id",
+    "staff_id",
+    "service_id",
+    "service_name",
+    "starts_at",
+    "ends_at",
+    "customer_name",
+    "phone",
+    "status",
+    "request_key",
+    "created_at",
+    "updated_at",
+    "answers",
+]
 
 
 def authenticated_records(database: str) -> list[str]:
@@ -1704,7 +1723,7 @@ def test_authenticated_has_the_same_grants_and_policies_as_before_this_task(
     # T206 added two tables of its own (`knowledge_sources`, `documents`), the one
     # change to `authenticated`'s surface since; they are left out of this comparison
     # (their grants are the tenant-isolation suite's), and nothing else may differ but
-    # T353's one column, which a change at the desk clears.
+    # T353's one column, which a change at the desk clears, and its INSERT by column.
     now = [
         record
         for record in authenticated_records(database)
@@ -1712,7 +1731,11 @@ def test_authenticated_has_the_same_grants_and_policies_as_before_this_task(
         and not re.match(NARROWED_RECORD, record)
         and record != "column diary_appointments.customer_change UPDATE"
     ]
-    assert now == before
+    assert T353_TABLE_INSERT in before
+    expected = [r for r in before if r != T353_TABLE_INSERT] + [
+        f"column diary_appointments.{column} INSERT" for column in T353_INSERT_COLUMNS
+    ]
+    assert sorted(now) == sorted(expected)
 
 
 def test_the_window_gate_knows_applied_absent_and_partly_applied(

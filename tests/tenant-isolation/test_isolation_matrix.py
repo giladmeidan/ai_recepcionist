@@ -1686,6 +1686,8 @@ NOT_PER_TABLE = {
     "test_b_pointing_at_an_id_held_in_a_s_business_is_answered_as_a_random_id",
     # T318: Meta's number id is the one thing a business can name that is another's.
     "test_b_connecting_a_number_a_holds_is_refused_and_writes_nothing_of_a_s",
+    # T353: two columns of one table that no member may name in an insert.
+    "test_no_member_marks_an_appointment_as_hers_or_as_a_customer_s_change",
 }
 
 
