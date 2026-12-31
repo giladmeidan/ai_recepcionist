@@ -65,7 +65,7 @@ DE: Any = load_script("diary_evals")
 RECORD_TEST = "test_record_diary_cassette"
 MAX_RECORDED_CALLS = 10
 NAME = "diary_booking"
-PENDING_RECORDING: frozenset[str] = frozenset({NAME})
+PENDING_RECORDING: frozenset[str] = frozenset()
 QUESTION = "מה אורך השיער?"
 TURNS = [
     "אפשר תספורת אישה אצל מיכל ביום שלישי ב-10:00? שמי תמר לוי",
