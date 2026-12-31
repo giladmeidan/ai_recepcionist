@@ -106,6 +106,13 @@ describe.each(["he", "en"] as const)("GoLiveChecklist in %s", (locale) => {
     expect(hrefs(step)).toEqual([at(path)]);
   });
 
+  it("our diary with a Google Calendar to reconnect: the condition's own words, and the way to it", () => {
+    const failing = gates({ calendar: ["calendar_needs_reconnect"] });
+    const out = row(draw({ calendar: "own", gates: failing }), "calendar");
+    expect(out).toContain(esc(m.Publish.gates.calendar.items.calendar_needs_reconnect));
+    expect(hrefs(out)).toEqual([at("/integrations")]);
+  });
+
   it("the simulation says what the server said of it", () => {
     const out = draw({ gates: gates({ simulation: ["simulation_below_mark:3/10"] }) });
     const words = m.Publish.gates.simulation.items.simulation_below_mark;

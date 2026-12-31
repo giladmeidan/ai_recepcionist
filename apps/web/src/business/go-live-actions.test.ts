@@ -104,6 +104,14 @@ describe("answerBookingAction", () => {
     },
   );
 
+  it("signed out on סקירה: back to סקירה", async () => {
+    brain.readBrain.mockResolvedValue({ status: "unauthenticated" });
+    const asked = form({ book: "yes", on: "overview" });
+    expect(await redirectTarget(() => answerBookingAction(asked))).toBe(
+      `/sign-in?next=%2Fbusinesses%2F${ID}`,
+    );
+  });
+
   it("Auth down is not a sign-out", async () => {
     session.requireUser.mockRejectedValue(new AuthUnavailableError("down"));
     expect(await answerBookingAction(form({ book: "yes" }))).toEqual({ status: "unavailable" });

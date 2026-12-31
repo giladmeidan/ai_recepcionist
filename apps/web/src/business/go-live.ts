@@ -28,8 +28,8 @@ export type Step =
   // `gate`: the condition that stops it, the first one when several do.
   | { id: "brain" | "handoff" | "simulation"; state: StepState; gate: Gate | null }
   | { id: "booking"; state: StepState; booking: Booking | null }
-  | { id: "calendar"; state: StepState; calendar: CalendarState | null }
-  | { id: "whatsapp"; state: StepState; whatsapp: WhatsappState | null }
+  | { id: "calendar"; state: StepState; calendar: CalendarState | null; gate: Gate | null }
+  | { id: "whatsapp"; state: StepState; whatsapp: WhatsappState | null; gate: Gate | null }
   // `ready`: every condition passed, so nothing but the publish itself is left.
   | { id: "publish"; state: StepState; ready: boolean };
 
@@ -57,6 +57,11 @@ export function goLiveSteps(data: GoLive): Step[] {
     return { id, state: found.includes(undefined) ? "unknown" : "done", gate: null };
   };
 
+  // A connection whose condition fails is open whatever else is connected: the server holds the publish for it (our diary is
+  // on, and the Google Calendar beside it needs reconnecting).
+  const refused = (id: "calendar" | "whatsapp") =>
+    gates?.find((gate) => gate.id === id && !gate.passed) ?? null;
+
   const steps: Step[] = [conditions("brain", BRAIN_GATES)];
   // Handing over is on from the start, so it is a step only for who switched it off.
   const handoff = conditions("handoff", ["handoff"]);
@@ -70,17 +75,23 @@ export function goLiveSteps(data: GoLive): Step[] {
     });
   }
   if (booking === true) {
+    const gate = refused("calendar");
     steps.push({
       id: "calendar",
-      state: fromState(calendar, (one) => HAS_CALENDAR.includes(one)),
+      state: gate ? "open" : fromState(calendar, (one) => HAS_CALENDAR.includes(one)),
       calendar,
+      gate,
     });
   }
+  const number = refused("whatsapp");
   steps.push(
     {
       id: "whatsapp",
-      state: fromState(whatsapp, (one) => one === "connected" || one === "simulator"),
+      state: number
+        ? "open"
+        : fromState(whatsapp, (one) => one === "connected" || one === "simulator"),
       whatsapp,
+      gate: number,
     },
     conditions("simulation", ["simulation"]),
     {

@@ -126,6 +126,14 @@ describe("goLiveSteps", () => {
     expect(stateOf("whatsapp", { whatsapp })).toBe(state);
   });
 
+  it.each([
+    ["calendar", { calendar: "own" }, ["calendar_needs_reconnect"]],
+    ["whatsapp", { whatsapp: "simulator" }, ["whatsapp_needs_reconnect"]],
+    ["whatsapp", { whatsapp: null }, ["whatsapp_needs_reconnect"]],
+  ] as const)("%s is open while its condition holds the publish, with %j", (id, over, items) => {
+    expect(stateOf(id, { ...over, gates: gates({ [id]: [...items] }) })).toBe("open");
+  });
+
   it("a simulation that runs is running, one that failed is open", () => {
     expect(stateOf("simulation", { gates: gates({ simulation: ["simulation_running"] }) })).toBe(
       "running",

@@ -124,6 +124,11 @@ test("go-live: from a new business to the first publish, on סקירה and in th
     phone_number_id: `${Date.now()}`,
     access_token: "fake-token",
   });
+  // An important one ("חשוב") that the list below still misses.
+  const important = page
+    .locator("#setup-missing li")
+    .filter({ hasText: he("Setup.panel.critical") });
+  await expect(important.first()).toBeVisible();
   const seenAgain = () =>
     page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
   await seenAgain();
@@ -137,6 +142,9 @@ test("go-live: from a new business to the first publish, on סקירה and in th
       "simulation:open",
       "publish:open",
     ]);
+
+  // The list below was read again with it. The words about handing over are the settings' own, and stay.
+  await expect(important).toHaveCount(0);
 
   // ---- both languages, both widths ----------------------------------------------------------------------------------
   for (const width of [375, 1440]) {
@@ -212,10 +220,17 @@ test("go-live: 'no' leaves booking off and no calendar step, and a lost answer c
   await expect(no).toBeFocused();
   await page.unroute(overview);
 
+  // An answer that was saved while its reply was lost: the page shows what is stored, not the question again.
+  await page.route(overview, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
   await no.press("Enter");
   await expect(step(page, "booking")).toContainText(g("booking.off"));
   await expect(step(page, "booking").getByRole("heading")).toBeFocused();
   await expect(step(page, "calendar")).toHaveCount(0);
+  await page.unroute(overview);
   const { configuration } = await callApi<{ configuration: { book: boolean; handoff: boolean } }>(
     page,
     "GET",

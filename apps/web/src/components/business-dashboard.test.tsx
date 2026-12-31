@@ -150,6 +150,7 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
     expect(out).not.toContain(esc(d.week.title));
   });
 
+  // Null: neither read of the page said what is live (`dashboard.test.tsx`).
   it.each([{}, { published: null }] as const)("%j: no checklist", (over) => {
     expect(draw(over)).not.toContain(esc(m.GoLive.title));
   });

@@ -52,6 +52,8 @@ function useShown({ businessId, data, publishes, inSetup }: Props) {
   const locale = useLocale();
   const handoffNames = useItemNames("handoff");
   const documentNames = useItemNames("document");
+  const calendarNames = useItemNames("calendar");
+  const whatsappNames = useItemNames("whatsapp");
   const simulationNames = useItemNames("simulation");
   const to = (label: string, path: string) => ({
     label,
@@ -104,21 +106,23 @@ function useShown({ businessId, data, publishes, inSetup }: Props) {
         return { detail: t("booking.undecided"), link: null };
       }
       case "calendar":
-        if (step.calendar === null) return { detail: null, link: null };
         return {
           detail:
-            step.calendar === "google_none"
-              ? t("calendar.open")
-              : dashboard(`chips.${step.calendar}`),
+            step.gate !== null
+              ? (calendarNames(step.gate.items)[0] ?? null)
+              : step.calendar === null || step.calendar === "google_none"
+                ? t("calendar.open")
+                : dashboard(`chips.${step.calendar}`),
           link: open ? to(gates("calendar.toIntegrations"), integrationsPath(businessId)) : null,
         };
       case "whatsapp":
-        if (step.whatsapp === null) return { detail: null, link: null };
         return {
           detail:
-            step.whatsapp === "not_connected"
-              ? t("whatsapp.open")
-              : dashboard(`chips.${step.whatsapp}`),
+            step.gate !== null
+              ? (whatsappNames(step.gate.items)[0] ?? null)
+              : step.whatsapp === null || step.whatsapp === "not_connected"
+                ? t("whatsapp.open")
+                : dashboard(`chips.${step.whatsapp}`),
           link: open ? to(gates("whatsapp.toIntegrations"), integrationsPath(businessId)) : null,
         };
       case "simulation":
@@ -150,9 +154,11 @@ function useShown({ businessId, data, publishes, inSetup }: Props) {
 // The question whether she books, with an answer a tap away.
 function BookingQuestion({
   businessId,
+  inSetup,
   onAnswered,
 }: {
   businessId: string;
+  inSetup: boolean;
   onAnswered: () => void;
 }) {
   const t = useTranslations("GoLive.booking");
@@ -169,14 +175,20 @@ function BookingQuestion({
     start(async () => {
       setSent(book);
       setProblem(null);
-      const result = await answerBookingAction(form({ book })).catch((error: unknown) => {
+      const result = await answerBookingAction(
+        form({ book, on: inSetup ? "setup" : "overview" }),
+      ).catch((error: unknown) => {
         unstable_rethrow(error);
         return { status: "unavailable" } as const;
       });
       if (result.status === "saved") {
         setSaved(true);
         onAnswered();
-      } else setProblem(result.status);
+      } else {
+        setProblem(result.status);
+        // It may have been saved all the same: what is stored is read, before another answer is given.
+        if (result.status === "unavailable") onAnswered();
+      }
     });
   return (
     <div className="flex flex-col items-start gap-2">
@@ -281,6 +293,7 @@ export function GoLiveChecklist(props: Props) {
                     {asks ? (
                       <BookingQuestion
                         businessId={businessId}
+                        inSetup={props.inSetup ?? false}
                         onAnswered={() => {
                           answered.current = true;
                           onAnswered();
@@ -332,11 +345,20 @@ export function SetupGoLive({
   businessId,
   writes,
   publishes,
-}: Pick<Props, "businessId" | "writes" | "publishes">) {
+  onSeenAgain,
+}: Pick<Props, "businessId" | "writes" | "publishes"> & {
+  // The tab is seen again: what else the chapter draws is read again too, so the two never disagree.
+  onSeenAgain: () => void;
+}) {
   const t = useTranslations("GoLive");
   const form = useActionForm(businessId);
   const [data, setData] = useState<GoLive | null>(null);
   const [failed, setFailed] = useState(false);
+  const again = useRef(onSeenAgain);
+  useEffect(() => {
+    again.current = onSeenAgain;
+  }, [onSeenAgain]);
+  const partly = data !== null && goLiveSteps(data).some((step) => step.state === "unknown");
   // Only the newest read counts.
   const asked = useRef(0);
 
@@ -353,10 +375,13 @@ export function SetupGoLive({
   }
 
   useEffect(() => {
-    const seen = () => {
-      if (document.visibilityState === "visible") void read();
+    const look = (first: boolean) => {
+      if (document.visibilityState !== "visible") return;
+      void read();
+      if (!first) again.current();
     };
-    seen();
+    const seen = () => look(false);
+    look(true);
     document.addEventListener("visibilitychange", seen);
     return () => {
       asked.current += 1;
@@ -369,7 +394,7 @@ export function SetupGoLive({
   return (
     <div className="flex flex-col gap-3">
       <div role="alert" className="empty:-mt-3">
-        {failed && (
+        {(failed || partly) && (
           <Alert
             tone="warning"
             actions={
@@ -378,7 +403,7 @@ export function SetupGoLive({
               </Button>
             }
           >
-            <p>{t("failed")}</p>
+            <p>{t(failed ? "failed" : "partly")}</p>
           </Alert>
         )}
       </div>

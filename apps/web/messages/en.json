@@ -299,6 +299,7 @@
     "progress": "{done} of {total} steps done",
     "checking": "Checking what is left…",
     "failed": "We couldn't check what is left.",
+    "partly": "Some steps couldn't be checked.",
     "again": "Check again",
     "unknown": "We couldn't check.",
     "readOnly": "Only the owner and administrators can complete the steps.",

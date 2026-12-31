@@ -302,7 +302,6 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     ["discovery", "owner", LIVE, "setupLink"],
     ["sources", "administrator", LIVE, "setupLink"],
     ["ready", "owner", LIVE, null],
-    ["ready", "owner", { status: "error" }, null],
     ["created", "viewer", { status: "ok", live: null }, null],
     ["discovery", "operator", { status: "ok", live: null }, null],
     [null, "owner", { status: "ok", live: null }, "setupLink"],
@@ -359,7 +358,6 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
 
   // T366 criterion 6: no read but the business's can fail the page; the card it feeds says it could not check.
   it.each([
-    ["the live version", brainApi.readLiveVersion, m.Dashboard.chips.versionUnknown],
     ["WhatsApp", pageApi.readWhatsapp, m.Dashboard.chips.whatsappUnknown],
     ["the Brain's calendar", brainApi.readBrain, m.Dashboard.chips.calendarUnknown],
     ["the calendar's mode", diaryApi.readDiaryMode, m.Dashboard.today.unknown],
@@ -374,6 +372,26 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     expect(out).toContain(esc(line));
     expect(out).toContain("<h1 ");
     expect(out).not.toContain(esc(m.Dashboard.loadError));
+  });
+
+  // T365: the publish view says what is live too, so one of the two reads is enough; with neither it is not known.
+  it.each(["owner", "viewer"])("page: a %s, the live version unread", async (role) => {
+    api.getBusiness.mockResolvedValue({ status: "ok", business: view({ role }) });
+    brainApi.readLiveVersion.mockResolvedValue({ status: "error" });
+    const drawn = async () => {
+      requests.reset();
+      return html(locale, await page(locale, ID));
+    };
+    expect(await drawn()).toContain(esc(m.Dashboard.chips.version.replace("{version}", "1")));
+    pageApi.readPublishView.mockResolvedValue({
+      status: "ok",
+      view: { live: null, unchanged: false, changes: null, gates: GATES },
+    });
+    expect(await drawn()).toContain(esc(m.GoLive.title));
+    pageApi.readPublishView.mockResolvedValue({ status: "error" });
+    const out = await drawn();
+    expect(out).toContain(esc(m.Dashboard.chips.versionUnknown));
+    expect(out).not.toContain(esc(m.GoLive.title));
   });
 
   // Review C1: what is behind booking is the Brain's word, the one that knows the demo calendar and a connection this

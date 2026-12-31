@@ -3,7 +3,7 @@ import type { BusinessView } from "../api/businesses";
 import type { InboxRow } from "../api/conversations";
 import { readAppointments } from "../api/diary";
 import { readBusinessOverview, type Overview } from "../api/overview";
-import { readPublishView } from "../api/snapshots";
+import { readPublishView, type PublishView } from "../api/snapshots";
 import { readBrain, readLiveVersion } from "../api/brain";
 import { readWhatsapp } from "../api/whatsapp";
 import type { AppLocale } from "../i18n/locale";
@@ -43,6 +43,9 @@ export type DashboardData = GoLive & {
 // client does.
 const TIMEOUT_MS = 5000;
 
+const liveOf = (view: PublishView): Exclude<GoLive["published"], null> =>
+  view.live != null && { version: view.live.version };
+
 export async function loadDashboard(
   locale: AppLocale,
   business: BusinessView,
@@ -78,9 +81,11 @@ export async function loadDashboard(
     (token, options) => readLiveVersion(token, id, options),
     (ok) => ok.live ?? (false as const),
   );
-  // The publish conditions, for everyone until the first publish; after it only what waits to be published is asked, by
+  // The publish conditions, for everyone until the first publish (or while that is not known: the view says it too); after it only what waits to be published is asked, by
   // who decides on it.
-  const readsPublish = decides ? Promise.resolve(true) : live.then((one) => one === false);
+  const readsPublish = decides
+    ? Promise.resolve(true)
+    : live.then((one) => one === null || one === false);
   const publishView = readsPublish.then((asks) =>
     asks
       ? value(
@@ -90,7 +95,7 @@ export async function loadDashboard(
       : null,
   );
 
-  const [published, session, whatsapp, brain, inbox, suggestions, publish, overview, diary] =
+  const [liveVersion, session, whatsapp, brain, inbox, suggestions, publish, overview, diary] =
     await Promise.all([
       live,
       loadSession(locale, id),
@@ -109,6 +114,8 @@ export async function loadDashboard(
       appointments,
     ]);
   const booksIn = await mode;
+  // Two reads say what is live: one that fails does not hide the checklist, nor the version.
+  const published = liveVersion ?? (publish === null ? null : liveOf(publish));
 
   return {
     now,
@@ -162,7 +169,7 @@ export async function loadGoLive(
     ),
   ]);
   return {
-    published: view === null ? null : view.live != null && { version: view.live.version },
+    published: view === null ? null : liveOf(view),
     setup,
     gates: view?.gates ?? null,
     whatsapp,

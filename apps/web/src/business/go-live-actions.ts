@@ -22,10 +22,13 @@ export async function readGoLiveAction(form: FormData): Promise<GoLiveRead> {
 }
 
 // Whether she books: the switch of "הגדרות המזכירה", for a business that never chose anything, so the rest is the defaults
-// it already has. The Brain is read first and what was chosen meanwhile stands: the row is saved whole, and an old
-// page must not undo it. The checklist then shows what is stored.
+// it already has. The Brain is read first and what was already chosen stands: the row is saved whole, and an old page
+// must not undo it (a save in the moment between the two calls still would; the API has no conditional write here). The
+// checklist then shows what is stored. `on` is the page the question was on, for the way back from sign-in.
 export async function answerBookingAction(form: FormData): Promise<BookingAnswer> {
-  const context = await openAction(form, setupPath);
+  const context = await openAction(form, (id) =>
+    form.get("on") === "overview" ? `/businesses/${id}` : setupPath(id),
+  );
   if (context.status !== "ok") return { status: context.status };
   const { accessToken, businessId } = context;
   const answer = form.get("book");

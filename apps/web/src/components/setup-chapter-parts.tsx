@@ -134,6 +134,7 @@ export function ChapterNote({
   busy,
   moving,
   diaryOffer,
+  onSeenAgain,
 }: {
   chapter: Chapter;
   waiting: number | null;
@@ -149,6 +150,8 @@ export function ChapterNote({
   moving: boolean;
   // The offer of our diary (T351), which decides itself whether to show.
   diaryOffer?: React.ReactNode;
+  // On the last chapter: the tab is seen again, so the session and the readiness are read again.
+  onSeenAgain: () => void;
 }) {
   const t = useTranslations("Setup.stepText");
   const ready = useTranslations("Setup.readyStep");
@@ -181,7 +184,12 @@ export function ChapterNote({
     case "ready":
       return (
         <div className="flex flex-col gap-4">
-          <SetupGoLive businessId={businessId} writes={writes} publishes={publishes} />
+          <SetupGoLive
+            businessId={businessId}
+            writes={writes}
+            publishes={publishes}
+            onSeenAgain={onSeenAgain}
+          />
           <Card id={MISSING_ID} className="flex scroll-mt-4 flex-col gap-3 text-sm">
             <h2 className="text-h3">{ready("missingTitle")}</h2>
             <ReadyMissing
