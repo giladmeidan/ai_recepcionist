@@ -98,3 +98,11 @@ The price and the bill (T355); switching a salon that already has bookings (T354
 
 ### Questions for the owner
 None that stop the work. The Hebrew is a draft; the owner corrects it on the working screen. Owner approval: given, 2026-12-31 (T351-1 to T351-3).
+
+## Build log
+
+Step 1 (table and draft, no model): done. `diary_drafts` migration, `diary/draft{,_view,_models}.py`, six routes, the refusal in `set_mode`, contracts.
+The stored document is sparse: an item nothing is stored for is empty and to check, so people, treatments and a policy added later are asked about too.
+Beyond the list: one line in `chat/failure.ts` (the web maps every error code), pins in the schema self-check, `test_audit.py` and `test_request_limits.py`.
+Run: `test_diary_draft.py` unit and integration (23), `test_diary.py` (39), schema self-check (197), isolation `-k diary_drafts` (30), `make lint typecheck imports contract-check` green.
+Not run (last step): the whole `make test`, `integration`, `tenant-isolation`, `e2e`. Steps 2 to 5 are not done.
