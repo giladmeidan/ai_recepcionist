@@ -2,7 +2,8 @@
 // hours", the rules a confirm will write and the names of the open items. Shared by the screen and the server
 // actions, so no server import. The API checks every value again.
 import type { components } from "@aibos/api-contracts";
-import type { DraftView } from "../api/diary-draft";
+import type { StaffView } from "../api/diary";
+import type { DraftStatus, DraftView } from "../api/diary-draft";
 import { draftOf, staffRequest, WEEKDAYS, type DayDraft } from "./diary-form";
 import {
   planOf,
@@ -35,6 +36,29 @@ export function draftRequestOf(
     return minutes === null ? [] : [{ service_id: id, minutes }];
   });
   return { template: template.id, lengths };
+}
+
+// What the staff screen links to (T351): the open draft, a new one while the Brain names somebody the diary does not
+// have, or nothing. "Has" is the API's own test (`in_the_diary`): by the link, or by the name of somebody linked to
+// nobody in the Brain.
+export function staffFill(
+  status: DraftStatus | null,
+  employees: { id: string; name: string }[],
+  staff: Pick<StaffView, "name" | "employee_id">[],
+): "start" | "open" | null {
+  if (status === null || !status.allowed || status.state === "confirmed") return null;
+  if (status.state === "open") return "open";
+  const plain = (name: string) => name.trim().split(/\s+/).join(" ").toLowerCase();
+  const known = new Set(employees.map((one) => one.id));
+  const linked = new Set(staff.map((one) => one.employee_id));
+  const names = new Set(
+    staff
+      .filter((one) => !one.employee_id || !known.has(one.employee_id))
+      .map((one) => plain(one.name)),
+  );
+  return employees.some((one) => !linked.has(one.id) && !names.has(plain(one.name)))
+    ? "start"
+    : null;
 }
 
 // --- hours ---

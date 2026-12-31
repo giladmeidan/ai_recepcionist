@@ -209,6 +209,8 @@ describe.each(["he", "en"] as const)("the draft of our diary in %s", (locale) =>
       expect(out).toContain(esc(m.start.button));
       if (state) expect(out).toContain(esc(m.start[state]));
     }
+    const declined = { offer: false, allowed: true, state: "declined" as const, draft: null };
+    expect(draw({ status: declined, mode: "own" })).not.toContain(esc(m.start.declined));
     const no = draw({ status: { offer: false, allowed: false, state: null, draft: null } });
     expect(no).toContain(esc(m.notHere));
     expect(no).not.toContain("<button");

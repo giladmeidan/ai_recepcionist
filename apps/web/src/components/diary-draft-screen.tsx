@@ -444,8 +444,11 @@ export function DiaryDraftScreen({
   }
 
   if (view === null) {
+    // "You stayed with Google" is no longer so once our diary is on.
     const before =
-      status.state === "declined" || status.state === "discarded" ? status.state : null;
+      status.state === "discarded" || (status.state === "declined" && mode !== "own")
+        ? status.state
+        : null;
     return (
       <main className="flex flex-col gap-4">
         {head(t("titleStart"))}

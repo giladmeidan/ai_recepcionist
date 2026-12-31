@@ -374,3 +374,52 @@ test("a 'no' is remembered, the link still opens a draft, and a deleted one bloc
   await button(mode, he("Diary.mode.toOwn")).press("Enter");
   await expect(mode).toHaveAttribute("data-diary-mode", "own");
 });
+
+test("with our diary already on and nobody in it, the staff screen leads to the draft that fills it in", async ({
+  page,
+}) => {
+  const { id, api, staff } = await salonAtTheEnd(page, "diarydraftown");
+  await callApi(page, "PUT", `${api}/diary/mode`, { mode: "own" });
+  const fill = page.locator("[data-fill]");
+
+  await page.goto(`/en/businesses/${id}/diary/staff`);
+  await expect(fill).toBeVisible();
+  expect(await cut(page)).toEqual([]);
+  await page.goto(`/businesses/${id}/diary/staff`);
+  await expect(fill).toHaveText(he("Diary.fill"));
+  await look(page, "staff-link");
+  await fill.press("Enter");
+  await expect(title(page, "titleStart")).toBeVisible();
+  await button(page, d("start.button")).press("Enter");
+  await expect(cards(page)).toHaveCount(7);
+
+  // Half done: the staff screen leads back to it.
+  await page.goto(`/businesses/${id}/diary/staff`);
+  await expect(fill).toHaveText(he("Diary.mode.toDraft"));
+  await fill.press("Enter");
+
+  const { draft } = await callApi<{ draft: { open_items: { id: string; kind: string }[] } }>(
+    page,
+    "GET",
+    `${api}/diary/draft`,
+  );
+  const { services } = await callApi<{ services: { id: string }[] }>(page, "GET", `${api}/brain`);
+  const values: Record<string, object> = {
+    hours: { hours: [{ weekday: 1, starts_at: "09:00", ends_at: "17:00" }] },
+    services: { service_ids: [services[0]!.id] },
+    cancel: { minutes: 1440 },
+    length: { minutes: 45 },
+  };
+  for (const item of draft.open_items) {
+    await callApi(page, "PUT", `${api}/diary/draft/items/${item.id}`, values[item.kind]);
+  }
+  await page.reload();
+  await button(page, d("confirm")).press("Enter");
+  await expect(page.locator('[data-confirmed="all"]')).toBeFocused();
+  expect((await staff()).sort()).toEqual(["דנה", "נועה", "שירן"].sort());
+  expect(await callApi(page, "GET", `${api}/diary/settings`)).toMatchObject({ mode: "own" });
+
+  await page.goto(`/businesses/${id}/diary/staff`);
+  await expect(page.locator("[aria-pressed]", { hasText: "שירן" })).toBeVisible();
+  await expect(fill).toHaveCount(0);
+});

@@ -2857,6 +2857,7 @@
     "loadError": "We couldn't load the team.",
     "readOnly": "Only the owner and administrators can change the team.",
     "add": "Add to the team",
+    "fill": "Fill in from what we already know",
     "pickerLabel": "Who is on the team",
     "inactive": "Inactive",
     "pickerNoTreatments": "No treatments",

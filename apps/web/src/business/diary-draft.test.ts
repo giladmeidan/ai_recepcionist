@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import file from "../../../../packages/domain-schemas/booking-templates.v1.json";
-import type { DraftView } from "../api/diary-draft";
+import type { DraftStatus, DraftView } from "../api/diary-draft";
 import { WEEKDAYS, type DayDraft } from "./diary-form";
 import {
   cancelHoursText,
@@ -12,6 +12,7 @@ import {
   groupDays,
   openNames,
   shiftsOfDays,
+  staffFill,
   weekOf,
 } from "./diary-draft";
 import { rulesOf, type Rules, type Template } from "./diary-settings";
@@ -196,4 +197,42 @@ it("names the open items", () => {
     { id: "length:s", kind: "length", name: "פן" },
     { id: "hours:gone", kind: "hours", name: null },
   ]);
+});
+
+describe("the staff screen's link to the draft", () => {
+  const status = (over: Partial<DraftStatus>): DraftStatus => ({
+    offer: false,
+    allowed: true,
+    state: null,
+    draft: null,
+    ...over,
+  });
+  const noa = { id: "n", name: "נועה" };
+  const dana = { id: "d", name: "Dana Levi" };
+
+  it("starts a draft while somebody in the Brain is not in the diary", () => {
+    expect(staffFill(status({}), [noa], [])).toBe("start");
+    expect(staffFill(status({ state: "declined" }), [noa], [])).toBe("start");
+    expect(staffFill(status({ state: "discarded" }), [noa], [])).toBe("start");
+    expect(staffFill(status({}), [noa, dana], [{ name: "נועה", employee_id: "n" }])).toBe("start");
+  });
+
+  it("is not there when everybody is, by the link or by the name of somebody linked to nobody", () => {
+    expect(staffFill(status({}), [], [])).toBeNull();
+    expect(staffFill(status({}), [noa], [{ name: "אחרת", employee_id: "n" }])).toBeNull();
+    for (const employee_id of [null, "gone"]) {
+      expect(staffFill(status({}), [dana], [{ name: " dana  levi", employee_id }])).toBeNull();
+    }
+    // The name of somebody linked to another person says nothing.
+    expect(staffFill(status({}), [noa, dana], [{ name: "Dana Levi", employee_id: "n" }])).toBe(
+      "start",
+    );
+  });
+
+  it("leads to an open draft always, and to nothing once confirmed, not allowed or not read", () => {
+    expect(staffFill(status({ state: "open" }), [], [])).toBe("open");
+    expect(staffFill(status({ state: "confirmed" }), [noa], [])).toBeNull();
+    expect(staffFill(status({ allowed: false }), [noa], [])).toBeNull();
+    expect(staffFill(null, [noa], [])).toBeNull();
+  });
 });

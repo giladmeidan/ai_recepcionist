@@ -6,12 +6,12 @@ track: full
 tags: ai, schema, ui
 depends: T350
 touches: apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/onboarding/, apps/api/src/aibos_api/modules/audit/, apps/api/src/aibos_api/core/, supabase/migrations/, apps/web/, packages/api-contracts/, packages/eval-datasets/, scripts/, .github/workflows/evals.yml, pyproject.toml, tests/, docs/
-status: verifying
+status: done
 lane: diary-setup
 branch: task/T351-setup-fills-diary
 pr: 213
-done:
-waits: #211, then the Mac (migration, guarded read)
+done: 2026-12-31
+waits: the Mac (guarded read, migration, merge)
 spend: 2026-12-31 0.049
 ---
 # T351: The setup suggests our diary and fills it in
@@ -24,7 +24,7 @@ spend: 2026-12-31 0.049
 An owner with a team finishes the setup, is offered our diary once, and finds staff, days, treatments and rules already filled in, to check and not to type again.
 
 ### In scope
-1. **The offer**, on the setup's last chapter, made by a fixed rule in code: two or more people in the Brain's team, mode `google`, no earlier "no". It says why (Google means one booking an hour for the whole salon) and that it is a paid extra. "Stay with Google" is one tap, is remembered, and the offer never returns by itself. A link on "חיבורים" opens the draft later.
+1. **The offer**, on the setup's last chapter, made by a fixed rule in code: two or more people in the Brain's team, mode `google`, no earlier "no". It says why (Google means one booking an hour for the whole salon) and that it is a paid extra. "Stay with Google" is one tap, is remembered, and the offer never returns by itself. A link on "חיבורים" opens the draft later. **Added 2026-12-31, 18:39 Israel time (T351-5):** a link on the staff screen, "fill in from what we already know", into the same draft.
 2. **The draft.** Code copies what is known: names, treatments with their lengths, the template that fits the business's category. One model call (Haiku, through `LLMPort`) reads the approved free text of the Brain only: each person's specialties and notes, and the cancellation policy. It returns typed days, hours, treatments and a cancel limit, each with the words it came from. Code checks the words and the values.
 3. **The check screen** (demo screen 3): every item says where it came from (the setup, the template). An item the model read stands beside the owner's words, marked "to check", with "right" and "fix". A person who takes no customers can be left out.
 4. **Confirming** writes staff, hours, treatments and rules through the diary's own services, in one transaction. Until then nothing in the diary changes. The owner can discard the draft.
@@ -49,7 +49,7 @@ The price and the bill (T355); switching a salon that already has bookings (T354
 
 ### What waits for what
 - All of it can be built, reviewed and run in CI before #211 (T352) merges. #211 changes no file of `onboarding/`; both change `diary/staff.py`, `diary/models.py`, the message files, the contracts and the evals script.
-- Only after #211: bringing `main` in, applying the migration on the Mac, merging.
+- **Changed by the owner, 2026-12-31 (T351-5): #213 lands before #211.** Then #211 brings `main` in and gives its unapplied migration a later timestamp.
 - **Guarded:** `pyproject.toml` (the diary module may call the model port) and the isolation tests' `conftest.py`. A session that did not build it reads and merges it.
 - **Paid runs:** at most 0.30 USD, Haiku. On 2026-12-31 the last seven days hold 3.14 of 5.00 USD, and T352 may use up to 1.50.
 
@@ -138,7 +138,7 @@ Verdicts: code, tests, screens and AI behaviour "changes needed"; security "read
 | # | Severity | Finding | Status |
 |---|---|---|---|
 | C1 | major | A read or answered item stays after its note or policy changed in the Brain (`draft_view.py`); confirm can write the old cancel limit. Same as S4 | fixed in 06fc31c |
-| C2 | major | Confirm replaces a template the owner had chosen, with its rules (`draft.py` `merge_rules`, web `draftRules`). Decision 6 allowed it; **criterion 6 wins:** with a template already chosen, the draft's template changes no rule | fixed in 06fc31c (API), 839e81b (screen) |
+| C2 | major | Confirm replaces a template the owner had chosen, with its rules (`draft.py` `merge_rules`, web `draftRules`). Decision 6 allowed it; **criterion 6 wins:** with a template already chosen, the draft's template changes no rule | fixed in 06fc31c |
 | C3 | minor | A treatment deleted during the model call makes the whole press a 422 | fixed in 06fc31c |
 | C4 | minor | Confirm does not say which version of the draft the owner saw (two tabs) | `BEFORE_PILOT.md`, ac58937 |
 | C5 | minor | "Stay with Google" from an old page wipes an open draft with its answers | fixed in 06fc31c |
@@ -192,6 +192,8 @@ Verdicts: code, tests, screens and AI behaviour "changes needed"; security "read
 
 **Orchestrator, for criterion 8 (S2, E6):** code also checks treatments against the words. A treatment is kept only when its name shares a word with that person's words, or the words say "all"; a negated word removes it. So an order in another person's note can no longer tick them.
 
+**The staff-screen link (T351-5), one reviewer, 2026-12-31:** no blocker, no major. Two minors, both fixed in the same commit: the staff page's own tests did not cover who reads the draft, or a draft that cannot be read; "you stayed with Google" showed on the draft page with our diary already on.
+
 ## Verification — `verifier`, on 332aadc (cloud machine, scripted model, real screens in Hebrew)
 
 | AC | Result | Evidence |
@@ -206,8 +208,8 @@ Verdicts: code, tests, screens and AI behaviour "changes needed"; security "read
 | 8 | met for what code checks | Orders in a note and in a policy, with an answer that obeys: item empty. The real model: the paid run |
 | 9 | met | Operator and viewer 403, a stranger 404, on all 7 routes; a marker word from a note: 0 times in audit rows and logs |
 | 10 | met | Keyboard walk, loading, lost answer; 390 and 1280 with no sideways scroll |
-| 11 | pending | Interview prompts unchanged, cassettes 15 passed. Missing: the paid `diary-notes` run and its baseline (Mac) |
-| 12 | pending | The migration only adds. CI: see the pull request |
+| 11 | met | Interview prompts unchanged, cassettes 15 passed. The paid `diary-notes` run 3 passed (below); baseline in 2ccf48a |
+| 12 | met | The migration only adds. CI green on 825307f; the landing head's CI is on the pull request, and `flow.py land` asks for it |
 
 **Found and fixed in 7d3e2dd:** a sentence added to a note did not reopen a checked item; a changed policy kept the old number in the card's question; "חצי משרה" was read as half days.
 **Known, left as it is:** words that name a trade and not a treatment ("ספרית גברים", "מניקוריסטית") give no treatments, so the owner fills them in. English notes are not read.
@@ -224,3 +226,12 @@ Verdicts: code, tests, screens and AI behaviour "changes needed"; security "read
 - `treatments-in-the-owners-words`, 0 of 3: for "גבות ושעווה" Haiku gives only "עיצוב גבות". Nothing wrong is shown; one treatment is missing. Both runs are used. The owner answered on a card, 14:04 Israel time: leave it for the owner to add. So the case now accepts a missing "שעווה שפם" (it still requires "עיצוב גבות" and allows nothing else); prompt and code unchanged. The same answer allows a third run, at most 0.15 USD.
 
 **Paid run 3, 2026-12-31, on the Mac, at a21fa19: passed.** 45 Haiku calls, 0.0164 USD (0.0494 in all). Safety 21 of 21, the others 24 of 24. Baseline committed in 2ccf48a. Between runs 2 and 3 only the wax case's expectation changed: by the old one, run 2's result was 21 of 24.
+
+**The staff-screen link, 2026-12-31:** the browser test `diary-draft.spec.ts` plays it with our diary already on and nobody in it: the link, the draft, the confirm, three people in the diary, the link gone. Screenshots `draft-staff-link-*.png`.
+
+## Outcome
+- Pull request #213. Works now: the setup offers our diary, or the owner opens the draft from "חיבורים" or "צוות"; people, days, treatments, lengths and rules are filled in from what they already told us, and nothing is saved before they check and confirm.
+- Haiku reads the notes: safety 21 of 21, the others 24 of 24 on the third run. Spend 0.049 USD.
+- Limits: somebody already in the diary is not completed; after a confirm there is no second draft.
+- Waiting for the owner, stops nothing: the Hebrew (`T351-4`). Later: C4, C6, E11 in `BEFORE_PILOT.md`; the price (T355).
+- For T352 (#211): bring `main` in, rename its unapplied migration to a later timestamp, resolve `overview.md`, ADR-046 and `test_diary.py`, `make contracts`.

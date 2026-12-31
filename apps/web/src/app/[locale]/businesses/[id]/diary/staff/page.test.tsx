@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   readBrain: vi.fn(),
   readDiaryStaff: vi.fn(),
   readTimeOff: vi.fn(),
+  readDraftStatus: vi.fn(),
 }));
 vi.mock("../../../../../../api/businesses", () => ({ getBusiness: api.getBusiness }));
 vi.mock("../../../../../../api/brain", () => ({ readBrain: api.readBrain }));
@@ -20,8 +21,11 @@ vi.mock("../../../../../../api/diary", () => ({
   readDiaryStaff: api.readDiaryStaff,
   readTimeOff: api.readTimeOff,
 }));
+vi.mock("../../../../../../api/diary-draft", () => ({ readDraftStatus: api.readDraftStatus }));
 vi.mock("../../../../../../components/diary-staff-screen", () => ({
-  DiaryStaffScreen: () => <main>the screen</main>,
+  DiaryStaffScreen: ({ fill }: { fill: string | null }) => (
+    <main>the screen, fill: {`${fill}`}</main>
+  ),
 }));
 vi.mock("next-intl/server", () => ({
   getTranslations: async ({ locale }: { locale: "he" | "en" }) => {
@@ -40,7 +44,14 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2027-01-09T21:30:00Z"), toFake: ["Date"] });
   session.requireUser.mockResolvedValue({ claims: { sub: "u" }, accessToken: "tok" });
   api.getBusiness.mockResolvedValue({ status: "ok", business: view() });
-  api.readBrain.mockResolvedValue({ status: "ok", brain: { services: [] } });
+  api.readBrain.mockResolvedValue({
+    status: "ok",
+    brain: { services: [], employees: [{ id: "n", name: "נועה" }] },
+  });
+  api.readDraftStatus.mockResolvedValue({
+    status: "ok",
+    draft: { offer: false, allowed: true, state: null, draft: null },
+  });
   api.readDiaryStaff.mockResolvedValue({ status: "ok", staff: [] });
   api.readTimeOff.mockResolvedValue({ status: "ok", entries: [] });
 });
@@ -58,6 +69,18 @@ describe.each(["he", "en"] as const)("the staff page in %s", (locale) => {
       new Date("2027-01-08T22:00:00Z"),
       new Date("2028-01-08T22:00:00Z"),
     );
+  });
+
+  it("links to the draft for who manages, and is drawn without it when it cannot be read", async () => {
+    expect(await draw(locale)).toContain("fill: start");
+    api.readDraftStatus.mockResolvedValue({ status: "error" });
+    expect(await draw(locale)).toContain("fill: null");
+  });
+
+  it.each(["operator", "viewer"])("asks for no draft for the role %s", async (role) => {
+    api.getBusiness.mockResolvedValue({ status: "ok", business: view({ role }) });
+    expect(await draw(locale)).toContain("fill: null");
+    expect(api.readDraftStatus).not.toHaveBeenCalled();
   });
 
   it.each(["getBusiness", "readBrain", "readDiaryStaff", "readTimeOff"] as const)(
