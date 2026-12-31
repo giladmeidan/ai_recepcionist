@@ -1635,3 +1635,37 @@ async def test_a_customer_look_and_write_read_no_one_else_s_details(
     for statement in others:
         for column in ("customer_name", "phone", "answers"):
             assert column not in statement.split(" from ")[0]
+
+
+@pytest.mark.parametrize("other", ["customer", "desk"])
+async def test_two_times_that_meet_only_through_the_gap_never_both_book(
+    diary: Diary, job: JobScope, other: str
+) -> None:
+    """The database's constraint does not see the gap: only the write lock keeps a
+    10:00 and an 11:00 of one person, with a 30 minute gap, from both being written."""
+    await diary.own()
+    noa = await diary.person()
+    await diary.ok("PUT", "/settings", {"step_minutes": 30, "gap_minutes": 30})
+
+    async def customer(hour: str) -> bool:
+        try:
+            await book(diary, job, asked(noa, clock(hour)))
+        except DiaryRefused as refused:
+            assert refused.reason is Refusal.TAKEN
+            return False
+        return True
+
+    async def desk(hour: str) -> bool:
+        body = diary.booking(noa, clock(hour))
+        answer = await diary.call("POST", "/appointments", body)
+        assert answer.status_code in (201, 409), answer.text
+        return answer.status_code == 201
+
+    first = customer if other == "customer" else desk
+    for _ in range(20):
+        made = await asyncio.gather(first("10:00"), customer("11:00"))
+        assert sum(made) == 1, diary.rows()
+        diary.target.sql(
+            "delete from public.diary_appointments "
+            f"where business_id = '{diary.business}'"
+        )

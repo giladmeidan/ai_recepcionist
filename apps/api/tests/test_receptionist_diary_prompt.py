@@ -3,6 +3,8 @@ the salon's questions as data in the last message, and a prompt version of its o
 model, no database."""
 
 import hashlib
+import uuid
+from zoneinfo import ZoneInfo
 
 from aibos_api.modules.integrations.calendar_port import PeopleRules
 from aibos_api.modules.receptionist import prompt
@@ -12,6 +14,14 @@ from aibos_api.modules.receptionist.diary_sentences import (
     NO_CHOICE,
     QUESTIONS_HEAD,
 )
+from aibos_api.modules.receptionist.models import (
+    ActionRecord,
+    FailedBooking,
+    StoredReply,
+    TextPart,
+    TurnView,
+)
+from aibos_api.modules.receptionist.turn import known_bookings
 
 # Change a sentence of the diary's, or what every turn shares (`PROMPT_VERSION`), bump
 # `DIARY_PROMPT_VERSION` and put the new name and digest here.
@@ -47,3 +57,44 @@ def test_no_questions_and_a_choice_of_person_add_nothing() -> None:
     assert (
         prompt.diary_block(PeopleRules(customer_picks=False, questions=())) == NO_CHOICE
     )
+
+
+def test_a_change_of_the_desk_takes_back_what_she_said_before() -> None:
+    """A later turn: her "booked" of an earlier one backs no claim any more, and the
+    model is told why."""
+    booked = TurnView(
+        turn=1,
+        customer_text="כן",
+        state="replied",
+        reply=StoredReply(
+            outcome="booked",
+            parts=[TextPart(text="נקבע: שלישי 1.6 בשעה 10:00.")],
+            facts=[],
+        ),
+        actions=[
+            ActionRecord(
+                tool="create_booking",
+                version=2,
+                result="booked",
+                result_id=uuid.UUID(int=1),
+            )
+        ],
+    )
+    changed = TurnView(
+        turn=2,
+        customer_text="כן",
+        state="replied",
+        failed=[
+            FailedBooking(
+                tool="create_booking",
+                version=2,
+                error="booking_changed",
+                booking_key="k",
+            )
+        ],
+    )
+    zone = ZoneInfo("Asia/Jerusalem")
+    assert known_bookings([booked], (), zone).has_booking
+    assert not known_bookings([booked, changed], (), zone).has_booking
+    block = prompt.failed_block(changed.failed)
+    assert "cancelled or changed" in block

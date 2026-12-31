@@ -771,3 +771,74 @@ async def test_a_member_books_as_their_role_allows(
     else:
         assert booked.outcome == "booked"
         assert_counts(world, 1, 1)
+
+
+# --- what the panel found -------------------------------------------------------------
+
+
+async def test_a_yes_that_names_someone_no_look_returned_books_nothing(
+    world: World,
+) -> None:
+    """A person with no hours is offered by no look, and is still somebody else."""
+    await world.diary.person("אשר", hours=[])
+    chat = await chat_that_saw(world)
+    outcome = await world.book(chat, 10, "נועה", customer_texts=("כן, עם אשר",))
+    assert outcome.error_code == "not_a_yes"
+    assert_counts(world, 0, 0)
+
+
+async def test_a_team_that_cannot_be_read_books_nothing(world: World) -> None:
+    chat = await chat_that_saw(world)
+    world.calendar.faults["team"] = ["before"]
+    outcome = await world.book(chat, 10, "נועה")
+    assert outcome.error_code == "calendar_unavailable"
+    assert "book" not in world.calendar.calls
+    assert_counts(world, 0, 0)
+
+
+async def test_an_unknown_try_the_desk_then_cancelled_is_told_as_changed(
+    world: World,
+) -> None:
+    chat = await chat_that_saw(world)
+    world.calendar.faults["book"] = ["after"]
+    world.calendar.faults["read_booking"] = [None, "before"]
+    outcome = await world.book(chat, 10, "נועה")
+    assert outcome.error_code == "booking_unconfirmed"
+    world.diary.target.sql(
+        "update public.diary_appointments set status = 'cancelled' "
+        f"where business_id = '{world.business}'"
+    )
+    again = await world.book(
+        chat, 10, "נועה", turn=3, unconfirmed=frozenset({outcome.booking_key or ""})
+    )
+    # The diary said it: not "unknown" again.
+    assert again.error_code == "booking_changed"
+    assert_counts(world, 1, 0)
+
+
+async def test_a_number_the_customer_typed_is_not_the_verified_one_at_the_write(
+    world: World,
+) -> None:
+    """A first visit needs the salon's approval, and only the channel's own number
+    says who has been here: a typed one proves nothing."""
+    world.diary.target.sql(
+        "insert into public.diary_appointments (business_id, staff_id, service_id, "
+        "service_name, starts_at, ends_at, customer_name, phone, request_key) values "
+        f"('{world.business}', '{world.people['נועה']}', '{HAIRCUT}', 'תספורת', "
+        f"'{clock('09:00', 4)}', '{clock('10:00', 4)}', '{NAME}', '{VERIFIED}', "
+        "gen_random_uuid())"
+    )
+    chat = await chat_that_saw(world)
+    await world.diary.ok("PUT", "/settings", {"approval": "first_visit"})
+    outcome = await world.book(
+        chat,
+        10,
+        "נועה",
+        phone=VERIFIED,
+        contact_phone=None,
+        customer_texts=(f"הטלפון שלי {VERIFIED}", "כן"),
+        reply="לקבוע תספורת אישה ביום שני 11.1 בשעה 10:00 אצל נועה על שם "
+        f"{NAME}, {VERIFIED}?",
+    )
+    assert outcome.error_code == "approval_needed"
+    assert world.count("bookings") == 0

@@ -3,19 +3,27 @@ which person each free start comes with, how a name is matched, what counts as t
 customer's answer, the guard's person part, and what the model is shown. The diary
 itself and the two-phase write are `tests/integration/test_receptionist_diary.py`."""
 
+import contextlib
 import json
+import traceback
 import uuid
 from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
 import pytest
+from aibos_api.modules.diary.calendar_adapter import DiaryCalendar
 from aibos_api.modules.integrations.calendar_port import (
     CalendarCapabilities,
+    CalendarCode,
+    CalendarError,
+    CalendarEvent,
     PeopleLook,
     PersonTimes,
+    TreatmentAsk,
     knows_people,
 )
+from aibos_api.modules.integrations.calendars import CalendarDirectory
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.integrations.zones import business_zone
 from aibos_api.modules.tools import (
@@ -739,3 +747,59 @@ def test_the_google_shapes_take_no_person_and_the_diary_needs_one() -> None:
                 "answers": [{"question": "ש", "answer": "ת"}] * 4,
             }
         )
+
+
+@pytest.mark.anyio
+async def test_a_booking_the_diary_cannot_hold_quotes_nothing_of_the_customer() -> None:
+    """A name over the diary's limit fails its validation, whose error quotes it."""
+
+    def never() -> Any:
+        raise AssertionError("no transaction: the values are checked first")
+
+    calendar = DiaryCalendar(never, uuid.UUID(int=9), as_job=True)
+    with pytest.raises(CalendarError) as raised:
+        await calendar.book(
+            TreatmentAsk(HAIRCUT, "תספורת", 60, "Asia/Jerusalem"),
+            event_id="e" * 8,
+            person_id=NOA,
+            start=TEN,
+            customer_name="XMARKER" * 20,
+            phone="+972501234567",
+            answers=(),
+            now=TEN,
+            verified_phone=None,
+        )
+    assert raised.value.code is CalendarCode.BAD_REQUEST
+    shown = "".join(traceback.format_exception(raised.value))
+    assert "XMARKER" not in shown
+
+
+class OwnMode:
+    """A business whose mode is `own`."""
+
+    async def in_use(self, *_: Any) -> bool:
+        return True
+
+    def calendar(self, *_: Any) -> Any:
+        return PeopleCalendar()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("may", [True, False])
+async def test_a_caller_who_may_not_write_the_diary_gets_no_calendar_at_all(
+    may: bool,
+) -> None:
+    """Never the demo calendar (or Google) instead: she would book outside the
+    diary."""
+
+    async def load() -> list[CalendarEvent]:
+        return []
+
+    directory = CalendarDirectory(lambda _business: FakeCalendar(), diaries=OwnMode())
+    found = await directory.prepare(
+        uuid.UUID(int=9),
+        load,
+        scope=lambda: contextlib.nullcontext(),
+        diary_writer=may,
+    )
+    assert knows_people(found) if may else found is None
