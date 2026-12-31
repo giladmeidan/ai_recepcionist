@@ -69,3 +69,32 @@ Found on the way: `make flow` says READY for a moment after a push, before the n
 | # | Task | Track, kind | Merged by itself | Owner had to act (why) | Green CI to merge | What went wrong |
 |---|---|---|---|---|---|---|
 | 0 | T340 | Fast, Green | Yes (owner's word) | None named | 12 min | Nothing seen |
+| 1 | T345 | Fast, Green; beside T346 | Yes | No | 2 min | T343 merged first, so the CI run on the old base was lost (about 12 min) |
+| 2 | T346 | Fast, Green; beside T345 | Yes | No | Under 1 min | Two of its three finished CI rounds were repeats, because other pull requests merged first (about 32 min of waits, the thread's figure) |
+| 3 | T347 | Full, Guarded, migration | **No:** a session on the owner's Mac merged it | Twice: the yes to start, and pasting the landing text into that session | 29 min | Two red CI rounds; five pushes after the first |
+| 4 | T348 | Fast, Green | Yes | No | 1 min | Two red CI rounds: a T347 test already fixed there, and a busy port that passed on a re-run. 19 min waiting for T347 to merge |
+| 5 | T349 | Fast, Green | Yes | No | 1 min | One red browser test, gone after the review fixes. 23 min waiting for T347 and T348 to merge |
+| 6 | T350 | Fast, Green; after the fifth | Yes | No | 4 min | 21 min waiting for T348 and T349; a browser leg hung for 14 min on GitHub's machine, cancelled and re-run |
+
+### The five tasks (30 to 31 December 2026, UTC)
+
+| Task | Pull request | Started | Merged | Start to merged |
+|---|---|---|---|---|
+| T345 | #203 | 20:06 | 20:46 | 40 min |
+| T346 | #202 | 20:06 | 21:05 | 59 min |
+| T347 | #205 | 20:48 (the yes) | 23:20 | 2 h 32 min |
+| T348 | #207 | 21:35 | 23:36 | 2 h 1 min |
+| T349 | #208 | 22:16 | 23:50 | 1 h 34 min |
+| T350, after the fifth | #209 | 23:01 | 00:15 | 1 h 14 min |
+
+Merge times, CI rounds and "green CI to merge" were read from GitHub. Start times, the causes of the waits and how often the owner had to act come from the
+threads' own reports: GitHub does not show them. No model money was spent, by the same reports.
+
+What the trial asked for:
+
+- **Two tasks at once:** done, T345 beside T346.
+- **A full-track task:** done, T347, but its merge needed the Mac (a migration and guarded files).
+- **A change to the checks: not met.** T347 changed guarded files (`pyproject.toml`'s import contracts, `test_import_boundaries.py`, the isolation tests'
+  `conftest.py`) and was merged on the Mac, but the task planned for this, two stricter checks, has not run.
+
+Whether the project stays the coordinator is the owner's to decide, and is not decided yet.
