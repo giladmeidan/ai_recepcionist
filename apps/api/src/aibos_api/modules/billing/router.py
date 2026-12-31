@@ -71,6 +71,7 @@ from aibos_api.modules.billing.card_setup import (
     CardSetups,
     CardSetupUnavailable,
     attempt_state,
+    mark_returned,
 )
 from aibos_api.modules.billing.catalog import Catalog, load_catalog
 from aibos_api.modules.billing.charges import held_by_amounts, payment_summaries
@@ -226,7 +227,8 @@ class PaymentView(_Model):
     `retrying` (failed; `next_try_at` when set, `reason` the last failure's code),
     `exhausted` (no try left), `refused` (for a person), `held` (an unusual bill,
     for a person to release), `waiting` (not tried yet) and `nothing_to_charge` (no
-    amount)."""
+    amount). `no_tries_left`: `exhausted` for good, a new card is not charged for it.
+    `new_card`: `retrying`, and the card saved since the failure is tried next."""
 
     state: Literal[
         "paid",
@@ -244,6 +246,8 @@ class PaymentView(_Model):
     paid_at: datetime | None
     document_number: str | None
     attempts: int
+    no_tries_left: bool
+    new_card: bool
 
 
 class CardView(_Model):
@@ -718,7 +722,7 @@ class CardSetupFinished(_Model):
 
 
 class CardSetupState(_Model):
-    state: Literal["saved", "failed", "saving"]
+    state: Literal["saved", "superseded", "failed", "saving"]
 
 
 class TestCardRequest(AttemptRequest):
@@ -798,9 +802,9 @@ async def finish_card_setup(
     request: Request,
     session: UserSessionDep,
 ) -> CardSetupFinished:
-    """The browser is back: queue the job that asks the provider for the card. An
-    attempt that is expired, altered, another user's or another business's queues
-    nothing. Owner and administrator only."""
+    """The browser is back: queue the job that asks the provider for the card, once
+    for each attempt. An attempt that is expired, altered, another user's or another
+    business's queues nothing. Owner and administrator only."""
     member = await require_role(session, business_id, ACCOUNT_ROLES)
     try:
         attempt = _card_setups(request).open(
@@ -814,13 +818,18 @@ async def finish_card_setup(
     if queue is None:
         raise _cannot_add()
     try:
-        await enqueue_from_user_transaction(
-            queue,
-            session,
-            SAVE_CARD,
-            business_id=business_id,
-            payload=SaveCardPayload(attempt_id=attempt.id, reference=attempt.reference),
-        )
+        if await mark_returned(session, business_id, attempt.id):
+            await enqueue_from_user_transaction(
+                queue,
+                session,
+                SAVE_CARD,
+                business_id=business_id,
+                payload=SaveCardPayload(
+                    attempt_id=attempt.id,
+                    reference=attempt.reference,
+                    started_at=attempt.started_at,
+                ),
+            )
     except JobQueueUnavailable:
         raise _cannot_add() from None
     return CardSetupFinished(status="saving", attempt_id=attempt.id)
@@ -831,12 +840,18 @@ async def finish_card_setup(
     responses={**BUSINESS_RESPONSES, **ROLE_RESPONSES},
 )
 async def get_card_setup(
-    business_id: uuid.UUID, attempt_id: uuid.UUID, session: UserSessionDep
+    business_id: uuid.UUID,
+    attempt_id: uuid.UUID,
+    request: Request,
+    session: UserSessionDep,
 ) -> CardSetupState:
-    """Where an attempt stands: saved, failed, or still saving (an id nothing knows is
-    `saving` too). Owner and administrator only."""
+    """Where an attempt stands: saved, superseded by a newer card, failed, or still
+    saving (an id nothing knows is `saving` too). Owner and administrator only."""
     await require_role(session, business_id, ACCOUNT_ROLES)
-    return CardSetupState(state=await attempt_state(session, business_id, attempt_id))
+    now = _card_setups(request).now()
+    return CardSetupState(
+        state=await attempt_state(session, business_id, attempt_id, now)
+    )
 
 
 @router.post(

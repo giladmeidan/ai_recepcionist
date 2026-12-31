@@ -4,19 +4,26 @@ page and back.
 THE STEPS. `start` asks `PaymentPort` for the provider's page, records the owner's
 agreement to be charged (an audit event with the wording's version) and answers the
 page's address and a SEALED attempt. The browser goes to the page and comes back.
-`finish` opens the attempt and answers what the job needs; the job
-(`billing.save_card`, `complete_setup`) asks the provider for the result and saves the
-card with `save_card`. THE RETURN ADDRESS PROVES NOTHING: only the provider's answer to
+`finish` opens the attempt, marks it returned (`mark_returned`: ONE job per attempt,
+however often the browser comes back) and queues the job (`billing.save_card`,
+`complete_setup`), which asks the provider for the result and saves the card with
+`save_card`. THE RETURN ADDRESS PROVES NOTHING: only the provider's answer to
 our own lookup makes a card.
 
 THE ATTEMPT is sealed by `core/credentials.py`, bound to the business and the attempt's
-id (which becomes the card's row id), and holds the user, the provider's reference and
-an expiry. No table holds it: the web keeps it in an httpOnly cookie. It is opened only
-for the same business and the same user, before it expires. THE ATTEMPT ID IS THE CARD'S
-ID, so a second return saves nothing, even after a newer card replaced that one.
+id (which becomes the card's row id), and holds the user, the provider's reference, when
+it started (the database's clock) and an expiry. No table holds it: the web keeps it in
+an httpOnly cookie. It is opened only for the same business and the same user, before it
+expires. THE ATTEMPT ID IS THE CARD'S ID, so a second return saves nothing, even after a
+newer card replaced that one.
 
-ITS STATE, as the screen asks for it: `saved` (a row with that id), `failed` (an audit
-event about that id) or `saving`.
+AN ATTEMPT CAN END WITHOUT ITS CARD. A card saved after it started wins: it saves
+nothing (`superseded`). Its job also refuses once `ATTEMPT_MINUTES` and `LATE_MINUTES`
+have passed, so that after that the screen may truthfully say the card was not saved.
+
+ITS STATE, as the screen asks for it: `saved` (its row is the active card),
+`superseded` (a newer card was saved, whether or not its own was before), `failed` (an
+audit event about that id, or too old to save) or `saving`.
 
 NO TRANSACTION IS OPEN DURING A PROVIDER CALL (ADR-030). No token, reference or attempt
 goes to a log line, an audit payload or an exception's text.
@@ -35,6 +42,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Final, Literal, get_args
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.credentials import (
@@ -47,12 +55,18 @@ from aibos_api.core.credentials import (
 from aibos_api.modules.audit.service import (
     AuditAction,
     AuditTarget,
-    has_event,
+    event_time,
     record,
 )
 from aibos_api.modules.billing.demo_payments import DemoPayments, demo_card
 from aibos_api.modules.billing.jobs import REFERENCE_MAX
-from aibos_api.modules.billing.payment_methods import read_card, save_card
+from aibos_api.modules.billing.payment_methods import (
+    CardSuperseded,
+    card_saved_since,
+    read_card,
+    read_card_summary,
+    save_card,
+)
 from aibos_api.modules.billing.payment_port import PaymentError, PaymentPort
 from aibos_api.modules.identity.businesses import Role, require_role
 
@@ -60,6 +74,7 @@ __all__ = [
     "ATTEMPT_MINUTES",
     "ATTEMPT_PURPOSE",
     "CARD_ROLES",
+    "LATE_MINUTES",
     "Attempt",
     "AttemptRefused",
     "CardConsent",
@@ -70,6 +85,7 @@ __all__ = [
     "Started",
     "attempt_state",
     "complete_setup",
+    "mark_returned",
     "open_attempt",
     "seal_attempt",
 ]
@@ -83,11 +99,15 @@ CardConsent = Literal["2026-12-31"]
 CARD_CONSENT_VERSION: Final = get_args(CardConsent)[0]
 
 ATTEMPT_MINUTES: Final = 30
+# A return in the attempt's last moment still has its job's tries, and no more.
+LATE_MINUTES: Final = 10
+# The screen waits a little longer than the job may save, for a save in its last moment.
+_STATE_MARGIN: Final = timedelta(minutes=1)
 ATTEMPT_PURPOSE: Final = "billing.card_setup"
 CARD_ROLES: Final = frozenset({Role.OWNER, Role.ADMINISTRATOR})
 
 Mode = Literal["unavailable", "provider", "test"]
-AttemptState = Literal["saved", "failed", "saving"]
+AttemptState = Literal["saved", "superseded", "failed", "saving"]
 Scope = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 
@@ -118,6 +138,7 @@ class Attempt:
     business_id: uuid.UUID
     user_id: uuid.UUID
     reference: str = field(repr=False)
+    started_at: datetime
     expires_at: datetime
 
 
@@ -140,6 +161,7 @@ def seal_attempt(keyring: CredentialKeyring, attempt: Attempt) -> str:
         {
             "u": str(attempt.user_id),
             "r": attempt.reference,
+            "s": attempt.started_at.isoformat(),
             "x": int(attempt.expires_at.timestamp()),
         }
     )
@@ -174,6 +196,7 @@ def open_attempt(
         data = json.loads(opened.get_secret_value())
         owner = uuid.UUID(data["u"])
         reference = data["r"]
+        started_at = datetime.fromisoformat(data["s"])
         expires_at = datetime.fromtimestamp(data["x"], UTC)
     except (CredentialsError, ValueError, KeyError, TypeError, binascii.Error):
         raise AttemptRefused("invalid") from None
@@ -183,7 +206,7 @@ def open_attempt(
         raise AttemptRefused("expired")
     if not isinstance(reference, str) or not 0 < len(reference) <= REFERENCE_MAX:
         raise AttemptRefused("invalid")
-    return Attempt(attempt_id, business_id, user_id, reference, expires_at)
+    return Attempt(attempt_id, business_id, user_id, reference, started_at, expires_at)
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,6 +271,8 @@ class CardSetups:
                 target_id=attempt_id,
                 payload={"version": consent},
             )
+            # The database's clock, the same as the event's and a saved card's.
+            started_at = (await session.execute(text("select now()"))).scalar_one()
         sealed = seal_attempt(
             self._keyring,
             Attempt(
@@ -255,10 +280,14 @@ class CardSetups:
                 business_id,
                 member.user_id,
                 setup.provider_reference,
+                started_at,
                 self._clock() + timedelta(minutes=ATTEMPT_MINUTES),
             ),
         )
         return Started(setup.redirect_url, sealed, self.mode == "test")
+
+    def now(self) -> datetime:
+        return self._clock()
 
     def open(
         self, value: str, *, business_id: uuid.UUID, user_id: uuid.UUID
@@ -287,28 +316,75 @@ class CardSetups:
                 attempt.business_id,
                 attempt.user_id,
                 demo_card(outcome),
+                attempt.started_at,
                 attempt.expires_at,
             ),
         )
 
 
-async def attempt_state(
+async def mark_returned(
     session: AsyncSession, business_id: uuid.UUID, attempt_id: uuid.UUID
+) -> bool:
+    """True the first time an attempt comes back, and then its job is to be queued, in
+    this transaction. The caller has checked the role."""
+    # One at a time: two returns at once must not both find no event.
+    await session.execute(
+        text(
+            "select pg_advisory_xact_lock(hashtext('billing.card.return'), "
+            "hashtext(:attempt))"
+        ),
+        {"attempt": str(attempt_id)},
+    )
+    returned = AuditAction.BILLING_CARD_RETURNED
+    if await event_time(session, business_id, returned, attempt_id) is not None:
+        return False
+    await record(
+        session,
+        business_id=business_id,
+        action=returned,
+        target_type=AuditTarget.BILLING_PAYMENT_METHOD,
+        target_id=attempt_id,
+        payload={},
+    )
+    return True
+
+
+async def attempt_state(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    attempt_id: uuid.UUID,
+    now: datetime,
 ) -> AttemptState:
     """Where an attempt stands, as the caller's session sees it."""
     if await read_card(session, business_id, attempt_id) is not None:
-        return "saved"
-    if await has_event(
-        session, business_id, AuditAction.BILLING_CARD_SETUP_FAILED, attempt_id
+        active = await read_card_summary(session, business_id)
+        return (
+            "saved" if active is not None and active.id == attempt_id else "superseded"
+        )
+    consented = AuditAction.BILLING_CARD_CONSENTED
+    started_at = await event_time(session, business_id, consented, attempt_id)
+    if started_at is None:
+        return "saving"
+    if await card_saved_since(session, business_id, started_at):
+        return "superseded"
+    failed = AuditAction.BILLING_CARD_SETUP_FAILED
+    if (
+        await event_time(session, business_id, failed, attempt_id) is not None
+        or now >= _save_by(started_at) + _STATE_MARGIN
     ):
         return "failed"
     return "saving"
+
+
+def _save_by(started_at: datetime) -> datetime:
+    return started_at + timedelta(minutes=ATTEMPT_MINUTES + LATE_MINUTES)
 
 
 async def complete_setup(
     business_id: uuid.UUID,
     attempt_id: uuid.UUID,
     reference: str,
+    started_at: datetime,
     *,
     side: Scope,
     port: PaymentPort | None,
@@ -317,9 +393,18 @@ async def complete_setup(
 ) -> str:
     """The job `billing.save_card`: look the setup up at the provider and save its card
     under `attempt_id`. Answers `saved`, `already` (that card is there) or the code the
-    attempt failed with (written as an audit event). Raises `CardSetupUnanswered` when
-    there was no answer and the job has a try left. `side` opens the business's short
-    job-principal transactions; none is open while the provider is asked."""
+    attempt ended with (written as an audit event): `too_late` past `LATE_MINUTES`,
+    `superseded` when a card was saved since `started_at`. Raises `CardSetupUnanswered`
+    when there was no answer and the job has a try left. `side` opens the business's
+    short job-principal transactions; none is open while the provider is asked."""
+
+    async def refusal(session: AsyncSession) -> str | None:
+        now: datetime = (await session.execute(text("select now()"))).scalar_one()
+        if now >= _save_by(started_at):
+            return "too_late"
+        if await card_saved_since(session, business_id, started_at):
+            return "superseded"
+        return None
 
     async def failed(code: str) -> str:
         async with side() as session:
@@ -334,21 +419,33 @@ async def complete_setup(
         return code
 
     async with side() as session:
+        # In this order: a run beside this one that saves between the two is `already`.
+        refused = await refusal(session)
         if await read_card(session, business_id, attempt_id) is not None:
             return "already"
+    if refused is not None:
+        return await failed(refused)
     if port is None:
         return await failed("unavailable")
     try:
         info = await port.complete_card_setup(reference)
         async with side() as session:
-            await save_card(
-                session,
-                business_id,
-                info,
-                port.capabilities.provider,
-                keyring,
-                method_id=attempt_id,
-            )
+            # Asked again here, after the provider: `save_card` looks under its lock.
+            late = await refusal(session) == "too_late"
+            if not late:
+                await save_card(
+                    session,
+                    business_id,
+                    info,
+                    port.capabilities.provider,
+                    keyring,
+                    method_id=attempt_id,
+                    started_at=started_at,
+                )
+        if late:
+            return await failed("too_late")
+    except CardSuperseded:
+        return await failed("superseded")
     except PaymentError as error:
         return await failed(error.code.value)
     except CredentialsNotConfigured:

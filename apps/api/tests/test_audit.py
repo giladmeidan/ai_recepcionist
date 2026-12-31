@@ -345,6 +345,7 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "billing_charge.refused",
         "billing_charge.unresolved",
         "billing_card.consent_given",
+        "billing_card.returned",
         "billing_card.setup_failed",
         "billing_entitlement.would_limit",
         "staff_reply.created",

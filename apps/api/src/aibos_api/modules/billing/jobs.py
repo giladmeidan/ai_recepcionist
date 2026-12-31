@@ -1,11 +1,11 @@
 """The job that saves a card after the owner comes back from the provider's page (T460,
 ADR-041 note). The definition lives here so the API can queue it; the worker binds the
-handler (`aibos_workers.billing`). The payload is identifiers only, never a token: the
-queue's library logs a job's arguments."""
+handler (`aibos_workers.billing`). The payload is identifiers and a time, never a
+token: the queue's library logs a job's arguments."""
 
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from aibos_api.core.jobs.port import JobDefinition
 
@@ -15,13 +15,15 @@ REFERENCE_MAX = 200
 
 
 class SaveCardPayload(BaseModel):
-    """`attempt_id` is the id the card will be saved under; `reference` is what the
-    provider knows the setup by."""
+    """`attempt_id` is the id the card will be saved under, `reference` is what the
+    provider knows the setup by and `started_at` when the owner agreed (the database's
+    clock), from the sealed attempt."""
 
     model_config = ConfigDict(extra="forbid")
 
     attempt_id: UUID
     reference: str = Field(min_length=1, max_length=REFERENCE_MAX)
+    started_at: AwareDatetime
 
 
 # A person is waiting on the screen: short waits, and the third failure ends the

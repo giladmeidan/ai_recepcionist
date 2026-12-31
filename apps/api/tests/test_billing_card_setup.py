@@ -29,7 +29,12 @@ RETURN = "http://127.0.0.1:3000/auth/billing-card"
 
 def attempt() -> Attempt:
     return Attempt(
-        uuid.uuid4(), BUSINESS, USER, "ref-secret-1", NOW + timedelta(minutes=30)
+        uuid.uuid4(),
+        BUSINESS,
+        USER,
+        "ref-secret-1",
+        NOW,
+        NOW + timedelta(minutes=30),
     )
 
 

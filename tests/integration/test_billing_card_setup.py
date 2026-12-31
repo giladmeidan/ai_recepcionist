@@ -11,7 +11,7 @@ import base64
 import json
 import logging
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -23,7 +23,9 @@ from aibos_api.core.credentials import CredentialKeyring
 from aibos_api.core.db import create_session_factory
 from aibos_api.core.jobs.fake import InMemoryJobQueue
 from aibos_api.core.jobs.port import Binding
+from aibos_api.modules.billing.charges import MAX_ATTEMPTS
 from aibos_api.modules.billing.demo_payments import DemoPayments
+from aibos_api.modules.billing.fake_payments import FakePayments
 from aibos_api.modules.billing.jobs import CARD_JOBS, SAVE_CARD
 from aibos_api.modules.billing.payment_port import (
     CardSetup,
@@ -31,6 +33,7 @@ from aibos_api.modules.billing.payment_port import (
     PaymentPort,
 )
 from aibos_workers.billing import configure_payments, handle_billing_save_card
+from fastapi import FastAPI
 from pydantic import SecretStr
 
 from tests.integration.test_billing_charges import MINUTE, T0, Pay, ready
@@ -65,13 +68,16 @@ class Cards:
         port: PaymentPort | None,
         *,
         key: str = KEY,
+        app: FastAPI | None = None,
     ) -> None:
         self.b, self.port, self.clock = b, port, Clock()
         self.queue = InMemoryJobQueue(CARD_JOBS)
         settings = target.settings.model_copy(
             update={"connection_credentials_key": SecretStr(key)}
         )
-        app = create_app(settings, jobs=self.queue, clock=self.clock, payments=port)
+        app = app or create_app(
+            settings, jobs=self.queue, clock=self.clock, payments=port
+        )
         app.state.session_factory = create_session_factory(b.api_engine)
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
@@ -91,18 +97,19 @@ class Cards:
             self.base + tail, headers=bearer(self.b.users[who])
         )
 
-    async def start(self) -> str:
-        made = await self.post("/setup", CONSENT)
+    async def start(self, who: int = 0) -> str:
+        made = await self.post("/setup", CONSENT, who)
         assert made.status_code == 200, made.text
         return str(made.json()["attempt"])
 
-    async def choose(self, attempt: str, outcome: str = "approve") -> str:
-        made = await self.post("/test", {"attempt": attempt, "outcome": outcome})
+    async def choose(self, attempt: str, outcome: str = "approve", who: int = 0) -> str:
+        body = {"attempt": attempt, "outcome": outcome}
+        made = await self.post("/test", body, who)
         assert made.json()["status"] == "chosen", made.text
         return str(made.json()["attempt"])
 
-    async def finish(self, attempt: str) -> str:
-        made = await self.post("/finish", {"attempt": attempt})
+    async def finish(self, attempt: str, who: int = 0) -> str:
+        made = await self.post("/finish", {"attempt": attempt}, who)
         assert made.json()["status"] == "saving", made.text
         return str(made.json()["attempt_id"])
 
@@ -111,14 +118,40 @@ class Cards:
             (Binding(SAVE_CARD, handle_billing_save_card),), self.b.scope
         )
 
-    async def add(self, outcome: str = "approve") -> str:
+    async def run_again(self, job: Any) -> None:
+        """This queued job's payload, run on a queue of its own."""
+        one = InMemoryJobQueue(CARD_JOBS)
+        async with self.b.scope(self.b.business) as session:
+            await one.enqueue(
+                session,
+                SAVE_CARD,
+                business_id=self.b.business,
+                payload=SAVE_CARD.payload_model.model_validate(job.stored["payload"]),
+            )
+        await one.run_pending(
+            (Binding(SAVE_CARD, handle_billing_save_card),), self.b.scope
+        )
+        assert [(j.status.value, j.attempts) for j in one.jobs] == [("succeeded", 1)]
+
+    async def add(self, outcome: str = "approve", who: int = 0) -> str:
         """The whole way, as the owner and the worker do it. The attempt's id."""
-        attempt = await self.finish(await self.choose(await self.start(), outcome))
+        chosen = await self.choose(await self.start(who), outcome, who)
+        attempt = await self.finish(chosen, who)
         await self.work()
         return attempt
 
-    async def state(self, attempt_id: str) -> str:
-        return str((await self.get(f"/setup/{attempt_id}")).json()["state"])
+    async def state(self, attempt_id: str, who: int = 0) -> str:
+        made = await self.get(f"/setup/{attempt_id}", who)
+        return str(made.json()["state"])
+
+    async def payment(self) -> tuple[str, bool, bool]:
+        """What the statements route says of the newest statement's payment."""
+        made = await self.client.get(
+            f"/v1/businesses/{self.b.business}/billing/statements",
+            headers=bearer(self.b.users[0]),
+        )
+        payment = made.json()["statements"][0]["payment"]
+        return payment["state"], payment["no_tries_left"], payment["new_card"]
 
     def rows(self) -> list[str]:
         return self.b.target.sql(
@@ -141,6 +174,18 @@ async def made(billing: Billing, throwaway: Target) -> AsyncIterator[list["Cards
         configure_payments(None, KEYRING)
         for app in apps:
             await app.client.aclose()
+
+
+def logged(caplog: pytest.LogCaptureFixture) -> str:
+    """Everything the records hold, structured fields too, not only their messages."""
+    return caplog.text + "".join(repr(vars(record)) for record in caplog.records)
+
+
+def member(b: Billing, role: str) -> None:
+    b.target.sql(
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{b.business}', '{b.users[1].id}', '{role}')"
+    )
 
 
 def cards(
@@ -184,7 +229,10 @@ async def test_the_owner_adds_a_card_and_the_consent_is_recorded_once(
         12,
         2030,
     )
-    assert app.events() == [("billing_card.consent_given", {"version": "2026-12-31"})]
+    assert app.events() == [
+        ("billing_card.consent_given", {"version": "2026-12-31"}),
+        ("billing_card.returned", {}),
+    ]
     (who,) = billing.target.sql(
         "select actor_user_id || '|' || target_id from public.audit_events "
         f"where business_id = '{billing.business}' "
@@ -195,7 +243,7 @@ async def test_the_owner_adds_a_card_and_the_consent_is_recorded_once(
     everything = (
         json.dumps([j.stored for j in app.queue.jobs])
         + "".join(billing.target.sql("select payload::text from public.audit_events"))
-        + caplog.text
+        + logged(caplog)
     )
     assert "demo-approve" not in everything.replace("demo-setup-approve", "")
 
@@ -218,13 +266,21 @@ async def test_without_the_consent_nothing_starts(
 async def test_a_new_card_replaces_the_old_one_and_only_it_is_charged(
     billing: Billing, throwaway: Target, made: list[Cards]
 ) -> None:
-    app = cards(made, billing, throwaway)
+    port = DemoPayments()
+    app = cards(made, billing, throwaway, port)
+    pay: Pay = await ready(billing, port, card=False)
+    pay.keyring = KEYRING
     first = await app.add("decline")
     second = await app.add("approve")
     assert app.rows() == [
         f"{first}|demo|0002|replaced",
         f"{second}|demo|4242|active",
     ]
+    await pay.collect(T0)
+    assert billing.target.sql(
+        "select payment_method_id || '|' || status from public.billing_charges "
+        f"where business_id = '{billing.business}'"
+    ) == [f"{second}|succeeded"]
 
 
 async def test_after_a_declined_charge_a_new_card_is_charged_at_once(
@@ -238,10 +294,31 @@ async def test_after_a_declined_charge_a_new_card_is_charged_at_once(
     await pay.collect(T0)
     assert pay.rows()[-1][1:3] == ["failed", "declined"]
     assert billing.status() == ["past_due"]
+    assert await app.payment() == ("retrying", False, False)
     await app.add("approve")
-    assert pay.next_collect() != "null"
+    # The failure was the old card's: the screen is told the new one is still to try.
+    assert await app.payment() == ("retrying", False, True)
     await pay.collect(T0 + MINUTE)
     assert pay.rows()[-1][1] == "succeeded" and billing.status() == ["active"]
+    assert await app.payment() == ("paid", False, False)
+
+
+async def test_a_statement_out_of_tries_says_so_and_no_new_card_is_charged_for_it(
+    billing: Billing, throwaway: Target, made: list[Cards]
+) -> None:
+    port = DemoPayments()
+    app = cards(made, billing, throwaway, port)
+    pay: Pay = await ready(billing, port, card=False)
+    pay.keyring = KEYRING
+    for attempt in range(MAX_ATTEMPTS):
+        await app.add("decline")
+        await pay.collect(T0 + attempt * MINUTE)
+    assert len(pay.rows()) == MAX_ATTEMPTS
+    assert await app.payment() == ("exhausted", True, False)
+    await app.add("approve")  # adding stays possible
+    await pay.collect(T0 + 2 * MAX_ATTEMPTS * MINUTE)
+    assert len(pay.rows()) == MAX_ATTEMPTS
+    assert await app.payment() == ("exhausted", True, False)
 
 
 async def test_a_second_return_saves_one_card_even_after_a_newer_one(
@@ -260,7 +337,78 @@ async def test_a_second_return_saves_one_card_even_after_a_newer_one(
         f"{first}|demo|4242|replaced",
         f"{second}|demo|0002|active",
     ]
-    assert await app.state(first) == "saved"
+    # An old address never says a replaced card is the one that is charged.
+    assert await app.state(first) == "superseded"
+    assert await app.state(second) == "saved"
+
+
+async def test_one_attempt_queues_one_job_however_often_it_comes_back(
+    billing: Billing, throwaway: Target, made: list[Cards]
+) -> None:
+    app = cards(made, billing, throwaway)
+    attempt = await app.choose(await app.start())
+    ids = await asyncio.gather(*(app.finish(attempt) for _ in range(5)))
+    ids += [await app.finish(attempt) for _ in range(5)]
+    assert len(set(ids)) == 1 and len(app.queue.jobs) == 1
+
+
+async def test_an_older_attempt_never_replaces_a_newer_card(
+    billing: Billing, throwaway: Target, made: list[Cards]
+) -> None:
+    app = cards(made, billing, throwaway)
+    older = await app.choose(await app.start())
+    newer = await app.add("decline")
+    older_id = await app.finish(older)
+    await app.work()
+    assert app.rows() == [f"{newer}|demo|0002|active"]
+    assert await app.state(older_id) == "superseded"
+    assert app.events()[-1] == ("billing_card.setup_failed", {"code": "superseded"})
+
+
+async def test_an_attempt_overtaken_while_the_provider_answers_saves_nothing(
+    billing: Billing, throwaway: Target, made: list[Cards]
+) -> None:
+    class Overtaken(DemoPayments):
+        between: Callable[[], Awaitable[None]] | None = None
+
+        async def complete_card_setup(self, reference: str) -> PaymentMethodInfo:
+            info = await super().complete_card_setup(reference)
+            if self.between is not None:
+                hook, self.between = self.between, None
+                await hook()
+            return info
+
+    port = Overtaken()
+    app = cards(made, billing, throwaway, port)
+    older = await app.finish(await app.choose(await app.start()))
+    newer: list[str] = []
+
+    async def newer_is_saved() -> None:
+        newer.append(await app.finish(await app.choose(await app.start())))
+        await app.run_again(app.queue.jobs[-1])
+
+    port.between = newer_is_saved
+    await app.work()
+    assert app.rows() == [f"{newer[0]}|demo|4242|active"]
+    assert await app.state(older) == "superseded"
+
+
+async def test_an_attempt_whose_job_is_lost_or_late_ends_as_failed_and_saves_nothing(
+    billing: Billing, throwaway: Target, made: list[Cards]
+) -> None:
+    app = cards(made, billing, throwaway)
+    attempt_id = await app.finish(await app.choose(await app.start()))
+    app.clock.now += timedelta(minutes=40)
+    assert await app.state(attempt_id) == "saving"
+    app.clock.now += timedelta(minutes=2)
+    assert await app.state(attempt_id) == "failed"
+    # The job turns up after all, an hour after the start: it may no longer save.
+    payload = app.queue.jobs[-1].stored["payload"]
+    started = datetime.fromisoformat(payload["started_at"])
+    payload["started_at"] = (started - timedelta(hours=1)).isoformat()
+    await app.work()
+    assert app.rows() == []
+    assert app.events()[-1] == ("billing_card.setup_failed", {"code": "too_late"})
 
 
 async def test_two_runs_at_once_save_one_card_and_neither_fails(
@@ -279,23 +427,9 @@ async def test_two_runs_at_once_save_one_card_and_neither_fails(
     app = cards(made, billing, throwaway, Together())
     attempt = await app.choose(await app.start())
     attempt_id = await app.finish(attempt)
-    await app.finish(attempt)
 
-    async def run(job: Any) -> None:
-        one = InMemoryJobQueue(CARD_JOBS)
-        async with billing.scope(billing.business) as session:
-            await one.enqueue(
-                session,
-                SAVE_CARD,
-                business_id=billing.business,
-                payload=SAVE_CARD.payload_model.model_validate(job.stored["payload"]),
-            )
-        await one.run_pending(
-            (Binding(SAVE_CARD, handle_billing_save_card),), billing.scope
-        )
-        assert [(j.status.value, j.attempts) for j in one.jobs] == [("succeeded", 1)]
-
-    await asyncio.gather(*(run(job) for job in app.queue.jobs))
+    (job,) = app.queue.jobs
+    await asyncio.gather(app.run_again(job), app.run_again(job))
     assert app.rows() == [f"{attempt_id}|demo|4242|active"]
 
 
@@ -340,7 +474,7 @@ async def test_a_lookup_with_no_answer_is_tried_three_times(
     assert len(app.rows()) == (1 if state == "saved" else 0)
     if state == "failed":
         assert app.events()[-1] == ("billing_card.setup_failed", {"code": "no_answer"})
-    assert "secret-token-in-an-error" not in caplog.text
+    assert "secret-token-in-an-error" not in logged(caplog)
 
 
 async def test_a_worker_with_no_gateway_ends_the_attempt_as_failed(
@@ -365,22 +499,85 @@ async def test_the_provider_is_asked_with_no_transaction_open(
             return await super().start_card_setup(business_id, url)
 
         async def complete_card_setup(self, reference: str) -> PaymentMethodInfo:
-            # A row the save would lock is free: nothing of ours holds the business.
-            held.append(
-                0
-                if billing.target.sql(
-                    "select count(*) from pg_locks where locktype = 'advisory' "
-                    "and database = (select oid from pg_database "
-                    "where datname = current_database())"
-                )
-                == ["0"]
-                else 1
-            )
+            held.append(billing.engine.pool.checkedout())  # type: ignore[attr-defined]
             return await super().complete_card_setup(reference)
 
     app = cards(made, billing, throwaway, Watched())
     await app.add()
-    assert held == [0, 0]
+    # The worker holds the job's own transaction, which has written and locked nothing,
+    # and none of the handler's.
+    assert held == [0, 1]
+
+
+async def test_a_provider_that_fails_at_the_start_leaves_nothing(
+    billing: Billing,
+    throwaway: Target,
+    made: list[Cards],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+
+    class Down(DemoPayments):
+        async def start_card_setup(self, business_id: UUID, url: str) -> CardSetup:
+            raise RuntimeError("secret-token-in-an-error")
+
+    app = cards(made, billing, throwaway, Down())
+    answer = await app.post("/setup", CONSENT)
+    assert answer.status_code == 503, answer.text
+    assert answer.json()["error"]["code"] == "unavailable"
+    assert app.events() == [] and app.queue.jobs == []
+    assert "secret-token-in-an-error" not in logged(caplog) + answer.text
+
+
+async def test_with_a_real_gateway_there_is_no_test_page(
+    billing: Billing, throwaway: Target, made: list[Cards]
+) -> None:
+    app = cards(made, billing, throwaway, FakePayments())
+    assert (await app.get()).json()["adding"] == "provider"
+    attempt = await app.start()
+    chosen = await app.post("/test", {"attempt": attempt, "outcome": "approve"})
+    assert chosen.status_code == 404, chosen.text
+
+
+async def test_an_administrator_adds_a_card(
+    billing: Billing, throwaway: Target, made: list[Cards]
+) -> None:
+    app = cards(made, billing, throwaway)
+    member(billing, "administrator")
+    attempt_id = await app.add("approve", who=1)
+    assert app.rows() == [f"{attempt_id}|demo|4242|active"]
+    assert await app.state(attempt_id, who=1) == "saved"
+    assert billing.target.sql(
+        "select distinct actor_user_id from public.audit_events "
+        f"where business_id = '{billing.business}' and action like 'billing_card.%'"
+    ) == [str(billing.users[1].id)]
+
+
+async def test_the_real_api_process_can_queue_the_card_job(
+    billing: Billing,
+    throwaway: Target,
+    made: list[Cards],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = throwaway.settings.model_copy(
+        update={
+            "connection_credentials_key": SecretStr(KEY),
+            "payments_demo": True,
+            "app_env": "local",
+        }
+    )
+    monkeypatch.setattr("aibos_api.app.load_settings", lambda: settings)
+    # Given nothing, so the queue is the one `make start` gets.
+    app = Cards(billing, throwaway, None, app=create_app())
+    made.append(app)
+    throwaway.sql("delete from procrastinate.procrastinate_jobs")
+    try:
+        await app.finish(await app.choose(await app.start()))
+        assert throwaway.sql(
+            "select task_name from procrastinate.procrastinate_jobs"
+        ) == ["billing.save_card"]
+    finally:
+        throwaway.sql("delete from procrastinate.procrastinate_jobs")
 
 
 async def test_an_attempt_that_is_late_altered_or_not_the_callers_saves_nothing(

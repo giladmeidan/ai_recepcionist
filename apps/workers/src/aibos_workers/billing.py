@@ -160,6 +160,7 @@ async def handle_billing_save_card(
         context.business_id,
         payload.attempt_id,
         payload.reference,
+        payload.started_at,
         side=context.side_transaction,
         port=port,
         keyring=keyring,
