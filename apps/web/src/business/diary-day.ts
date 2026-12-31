@@ -228,23 +228,6 @@ export function layoutDay({
 
 export type FreeChoice = { startsAt: string; staffId: string };
 
-// A move keeps the appointment's own length, but the free times are for the treatment's length today (`span`). A start
-// holds an appointment of `length` when the treatment's free times from it on cover it whole, without a hole. One no
-// longer than the treatment fits at every start.
-export function startsThatFit(starts: string[], span: number, length: number): string[] {
-  const ms = (minutes: number) => minutes * MINUTE_MS;
-  const instants = starts.map((start) => Date.parse(start));
-  return starts.filter((_, first) => {
-    const end = instants[first]! + ms(length);
-    let covered = instants[first]! + ms(span);
-    for (const next of instants.slice(first + 1)) {
-      if (covered >= end || next > covered) break;
-      covered = next + ms(span);
-    }
-    return covered >= end;
-  });
-}
-
 // Each free time once, earliest first, with who it is offered with: of those free then, the one with the fewest
 // appointments that day; of two with as many, the first in `order` (the staff's own).
 export function freeChoices(

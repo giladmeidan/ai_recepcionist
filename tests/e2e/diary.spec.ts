@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { addDays, instantAt, localDay } from "../../apps/web/src/business/diary-time";
-import { emailOf, runTag } from "./support/admin-sql";
+import en from "../../apps/web/messages/en.json";
+import { emailOf, runBusinessSql, runTag } from "./support/admin-sql";
 import { callApi } from "./support/api";
 import { signUp } from "./support/auth";
 import { he } from "./support/messages";
@@ -9,7 +10,8 @@ import { shot } from "./support/shots";
 
 // T349, "יומן" in a real browser with the real API: blocking a part of a day with its review, marking a no-show,
 // adding by hand (also on a phone, on a time taken meanwhile, and after a lost answer), moving and cancelling with
-// their questions, and taking the block away. Screenshots go to `E2E_SHOTS`
+// their questions, and taking the block away. And (T353) the mark of a customer's own move or cancel, which a move at
+// the desk takes away. Screenshots go to `E2E_SHOTS`
 // (`E2E_SHOTS=tasks/evidence/T349 make e2e E2E_ARGS='diary.spec.ts'`).
 
 test.setTimeout(180_000);
@@ -423,4 +425,109 @@ test("יומן: block, no-show, add, move and cancel by the business's clock", a
   await expect(page.getByRole("main")).toContainText(d("day.google"));
   await expect(page.getByRole("main").getByRole("button")).toHaveCount(0);
   await expect(entry).toHaveCount(0);
+});
+
+test("יומן: what the customer changed is marked, until the desk moves it", async ({ page }) => {
+  await page.goto("/sign-up");
+  await signUp(page, emailOf("diarymark"));
+  await expect(page).toHaveURL(`${webUrl}/businesses`);
+  const { id } = await callApi<{ id: string }>(page, "POST", "/v1/businesses", {
+    name: `סטודיו שינויים ${runTag()}`,
+    time_zone: ZONE,
+    category: "hair_salon",
+  });
+  const api = `/v1/businesses/${id}`;
+  const path = `/businesses/${id}/diary?day=${later}`;
+  await callApi(page, "PUT", `${api}/diary/mode`, { mode: "own" });
+  const cut = (
+    await callApi<{ id: string }>(page, "POST", `${api}/brain/services`, {
+      name: "תספורת",
+      duration_minutes: 60,
+    })
+  ).id;
+  const person = async (name: string) =>
+    (
+      await callApi<{ id: string }>(page, "POST", `${api}/diary/staff`, {
+        name,
+        service_ids: [cut],
+        hours: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
+          weekday,
+          starts_at: "09:00",
+          ends_at: "17:00",
+        })),
+      })
+    ).id;
+  const [noa, shiran] = [await person("נועה"), await person("שירן")];
+  const book = (staff: string, clock: string, customer: string) =>
+    callApi<Appointment>(page, "POST", `${api}/diary/appointments`, {
+      request_key: crypto.randomUUID(),
+      staff_id: staff,
+      service_id: cut,
+      starts_at: at(later, clock),
+      customer_name: customer,
+      phone: "050-555-0142",
+    });
+  const moved = await book(noa, "10:00", "דנה לוי");
+  const cancelled = await book(shiran, "11:00", "יעל ברק");
+  await book(noa, "14:00", "עומר דיין");
+  // Only the receptionist's own write sets these (her tests are the integration ones); here the rows are edited.
+  const uuid = /^[0-9a-f-]{36}$/;
+  for (const value of [id, moved.id, cancelled.id]) expect(value).toMatch(uuid);
+  runBusinessSql(
+    "update public.diary_appointments set by_receptionist = true, customer_change = 'moved' " +
+      `where business_id = '${id}' and id = '${moved.id}';` +
+      "update public.diary_appointments set by_receptionist = true, status = 'cancelled', " +
+      `customer_change = 'cancelled' where business_id = '${id}' and id = '${cancelled.id}';`,
+  );
+
+  const grid = page.locator("[data-grid]");
+  const dialog = page.getByRole("dialog");
+  const closedList = page.locator("[data-cancelled]");
+  const dana = grid.getByRole("button", { name: /^דנה לוי/ });
+  const open = async () => {
+    await closedList.locator("summary").click();
+    await expect(closedList).toContainText(d("day.cancelledByCustomer"));
+  };
+
+  await page.goto(path);
+  await expect(dana).toHaveAccessibleName(new RegExp(d("day.movedByCustomer")));
+  await open();
+  await look(page, "customer-day");
+  await dana.click();
+  await expect(dialog).toContainText(d("appointment.customerMoved"));
+  await look(page, "customer-moved", false);
+  await button(dialog, d("appointment.close")).click();
+  await closedList.getByRole("button", { name: /יעל ברק/ }).click();
+  await expect(dialog).toContainText(d("appointment.customerCancelled"));
+  await look(page, "customer-cancelled", false);
+  await button(dialog, d("appointment.close")).click();
+
+  await page.goto(`/en${path}`);
+  await closedList.locator("summary").click();
+  await expect(closedList).toContainText(en.Diary.day.cancelledByCustomer);
+  await expect(dana).toHaveAccessibleName(new RegExp(en.Diary.day.movedByCustomer));
+  await shot(page, "diary-customer-day-en-1280");
+  await dana.click();
+  await expect(dialog).toContainText(en.Diary.appointment.customerMoved);
+  await shot(page, "diary-customer-moved-en-1280", false);
+
+  // At the desk: a time that overlaps its own is offered, the one it stands at is not, and the mark goes.
+  await page.goto(path);
+  await dana.click();
+  await button(dialog, d("appointment.move")).click();
+  const times = dialog.locator("[data-times]");
+  const time = (clock: string) => times.getByRole("radio", { name: clock, exact: true });
+  await expect(time("10:30")).toBeVisible();
+  await expect(time("10:00")).toHaveCount(0);
+  await time("10:30").check();
+  await button(dialog, d("appointment.next")).click();
+  await button(dialog, d("appointment.confirm")).click();
+  await expect(dialog).toBeHidden();
+  await page.reload();
+  await expect(grid.getByRole("button", { name: /^דנה לוי, 10:30/ })).toBeVisible();
+  await expect(dana).not.toHaveAccessibleName(new RegExp(d("day.movedByCustomer")));
+  await dana.click();
+  await expect(dialog).not.toContainText(d("appointment.customerMoved"));
+  await button(dialog, d("appointment.close")).click();
+  await look(page, "after-desk-move");
 });

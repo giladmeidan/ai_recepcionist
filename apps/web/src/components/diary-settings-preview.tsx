@@ -19,6 +19,8 @@ export function BookingPreview({ draft, service }: { draft: RulesDraft; service:
   const notice = rules.min_notice_minutes as number | null;
   const horizon = rules.horizon_days as number | null;
   const cancel = rules.cancel_until_minutes as number | null;
+  // Where the salon approves bookings itself, nothing is held or booked: she takes a message (T352).
+  const books = rules.approval === "never";
   // Up, to whole days: a day rounded down offers a time the notice forbids.
   const days = notice === null || notice < 0 ? 0 : Math.ceil(notice / DAY);
   const when =
@@ -54,39 +56,47 @@ export function BookingPreview({ draft, service }: { draft: RulesDraft; service:
       <p className="text-small text-muted-foreground">{t("note")}</p>
       <div className="flex flex-col gap-2 wrap-anywhere">
         {customer("ask", t.rich("ask", { service: () => <bdi>{service ?? t("treatment")}</bdi> }))}
-        {rules.customer_picks_staff && [business("who", t("who")), customer("anyone", t("anyone"))]}
-        {rules.questions!.flatMap((question, i) => [
-          business(`question-${i}`, <bdi>{question}</bdi>),
-          customer(`answer-${i}`, t("answer")),
-        ])}
-        {business("offer", t("offer", { when }))}
-        {customer("yes", t("yes"))}
-        {business(
-          "booked",
-          t(
-            rules.approval === "never"
-              ? "booked"
-              : rules.approval === "always"
-                ? "held"
-                : "heldFirst",
-          ),
+        {books ? (
+          <>
+            {rules.customer_picks_staff && [
+              business("who", t("who")),
+              customer("anyone", t("anyone")),
+            ]}
+            {rules.questions!.flatMap((question, i) => [
+              business(`question-${i}`, <bdi>{question}</bdi>),
+              customer(`answer-${i}`, t("answer")),
+            ])}
+            {business("offer", t("offer", { when }))}
+            {customer("yes", t("yes"))}
+            {business("booked", t("booked"))}
+            {cancel !== null &&
+              cancel >= 0 && [
+                customer("cancel-ask", t("cancelAsk")),
+                business(
+                  "cancel",
+                  cancel === 0 ? t("cancelAnytime") : t("cancelUntil", { span: span(cancel) }),
+                ),
+              ]}
+          </>
+        ) : (
+          <>
+            {business("message", t(rules.approval === "always" ? "messageAlways" : "messageFirst"))}
+            {customer("yes", t("yes"))}
+            {business("noted", t("noted"))}
+          </>
         )}
-        {cancel !== null &&
-          cancel >= 0 && [
-            customer("cancel-ask", t("cancelAsk")),
-            business(
-              "cancel",
-              cancel === 0 ? t("cancelAnytime") : t("cancelUntil", { span: span(cancel) }),
-            ),
-          ]}
       </div>
-      {notice !== null && notice >= 0 && horizon !== null && horizon > 0 && (
-        <p className="text-small text-muted-foreground" data-preview-limits>
-          {notice === 0
-            ? t("limitsNoNotice", { days: time("days", { count: horizon }) })
-            : t("limits", { notice: span(notice), days: time("days", { count: horizon }) })}
-        </p>
-      )}
+      {rules.approval !== "always" &&
+        notice !== null &&
+        notice >= 0 &&
+        horizon !== null &&
+        horizon > 0 && (
+          <p className="text-small text-muted-foreground" data-preview-limits>
+            {notice === 0
+              ? t("limitsNoNotice", { days: time("days", { count: horizon }) })
+              : t("limits", { notice: span(notice), days: time("days", { count: horizon }) })}
+          </p>
+        )}
     </aside>
   );
 }

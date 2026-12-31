@@ -7,7 +7,7 @@ import type { AppointmentView } from "../api/diary";
 import type { GridAppointment, Layout } from "../business/diary-day";
 import { MIN_MINUTES } from "../business/diary-day";
 import { clockOf } from "../business/diary-time";
-import { Times, useWhen } from "./diary-text";
+import { Times, useCustomerMark, useWhen } from "./diary-text";
 
 // The day from `md`: a column per person, the hours down its side. Each column is a list in the order of the day, and
 // each entry says its times in words; the hour lines are decoration. Many people scroll inside the grid's own box.
@@ -30,8 +30,10 @@ function Appointment({
   const [from, to] = [clockOf(one.starts_at, timeZone), clockOf(one.ends_at, timeZone)];
   const height = Math.max(item.height, MIN_MINUTES) * PX;
   const noShow = one.status === "no_show";
+  const mark = useCustomerMark()(one);
   const notes = [
     noShow ? t("noShow") : null,
+    mark,
     item.before ? t("fromBefore") : null,
     item.after ? t("toAfter") : null,
   ].filter((note) => note !== null);
@@ -65,6 +67,7 @@ function Appointment({
       >
         <span className="max-w-full truncate font-semibold">
           {noShow && <span className="text-warning">{t("noShow")} · </span>}
+          {mark !== null && <span className="text-brand">{mark} · </span>}
           <bdi>{one.customer_name}</bdi>
           {height < 40 && (
             <>

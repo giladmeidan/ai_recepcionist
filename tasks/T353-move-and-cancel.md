@@ -9,7 +9,7 @@ touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/s
 status: building
 lane: project
 branch: task/T353-move-and-cancel
-pr:
+pr: 228
 done:
 waits:
 spend:
@@ -142,6 +142,10 @@ done and open questions.
 - `make lint`, `typecheck`, `imports`, `contract-check`, `mypy tests/integration tests/tenant-isolation`: exit 0. `make llm-replay` 35 passed, 1 skipped. apps/api + workers unit `8241 passed, 2 skipped`.
 - Integration: diary+booking `547 passed, 1 skipped`; receptionist `249, 2 skipped`; whatsapp `298, 1 skipped`; job isolation + self-check `919 passed`. Not run: whole stages, `make e2e` (CI).
 - Open for step 5: no "show it again" guard for a change summary; `run_evals.py` records `DIARY_PROMPT_VERSION` for the set, change turns use the other. `security-reviewer`: step 1's grant fix too.
+
+**Step 4, web and documents (2026-12-31).** The customer's mark (day, list, window); the desk's move asks free times with `moving`, so `startsThatFit` and its test are gone; `notYet` gone, approval texts say she takes a message
+(cards too; the example chat drops its booking and cancel lines there). Docs as listed; Hebrew asked in inbox T353-7. ADR notes on decisions 2, 3, 5 and the runbook's section follow the brief: check against step 3.
+- New browser case in `diary.spec.ts` (rows marked by SQL), screenshots `tasks/evidence/T353/`. `make e2e` diary + diary-settings specs `3 passed`; `lint`, `typecheck`, `contract-check` exit 0; web tests `5845 passed` (ui 279). No paid call.
 
 ---
 
