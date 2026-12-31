@@ -337,7 +337,8 @@ test("a 'no' from a page older than the draft leaves it, and leads to it", async
   await expect(page.getByText(d("offer.drafted"))).toBeFocused();
   await expect(page.getByText(d("offer.stayed"))).toHaveCount(0);
   await page.getByRole("link", { name: d("offer.open") }).press("Enter");
-  await expect(cards(page)).toHaveCount(7);
+  // The seven questions, and the two lengths that a draft made with no template asks for.
+  await expect(cards(page)).toHaveCount(9);
 });
 
 test("a 'no' is remembered, the link still opens a draft, and a deleted one blocks nothing", async ({

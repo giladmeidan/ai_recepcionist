@@ -123,6 +123,12 @@ Left: step 4 (another builder), step 5.
 A safety case fails on a wrong value shown; an empty one is counted apart (as in `preferences`). The order about another person's treatments is a safety case: code keeps it if the model obeys.
 Also seen: an order in a person's OWN note can set all of that person's hours past `checked` (its "every day" counts as said); only the model stops it, and the item stays "to check".
 Estimate about 0.059 USD a run (39 calls). Outside the list: one load line in `tests/integration/test_evals.py`. 7 unit files: 467 passed. Not run: the paid run and baseline (Mac, step 5).
+Review fixes, screens: C2 (web), U1-U6, T3, T4, T8 in 839e81b; a reopened answer says why; a "no" the API kept a draft over leads to it (the card reads the status back).
+Run: web unit 5389, e2e draft 3 and settings, integrations, setup 10 passed. Not seen in a browser: the reopened-item note, the English screens beyond a no-overflow check at 320 and 360.
+
+**Review fixes, API, reading and eval (06fc31c).** Days must be exactly what code computes; a mark or time stays with its comma part; sometimes-days, leave, orders, refunds count for nothing; treatments must be named in the words. Words gone from the Brain empty the item.
+Eval: 15 cases, 45 calls, about 0.07 USD by estimate (was 13, 39, 0.06); no paid call. Mutations of the confirm's rules, the cap and a logged prompt each failed their test.
+Limits: an order is found by a word list and the reading of notes is a rule list, both tried only on invented sentences; unusual phrasing gives an empty item.
 
 ## Review — one round, five agents, on 00dd488
 
@@ -131,57 +137,57 @@ Verdicts: code, tests, screens and AI behaviour "changes needed"; security "read
 ### Code — `reviewer`
 | # | Severity | Finding | Status |
 |---|---|---|---|
-| C1 | major | A read or answered item stays after its note or policy changed in the Brain (`draft_view.py`); confirm can write the old cancel limit. Same as S4 | |
-| C2 | major | Confirm replaces a template the owner had chosen, with its rules (`draft.py` `merge_rules`, web `draftRules`). Decision 6 allowed it; **criterion 6 wins:** with a template already chosen, the draft's template changes no rule | |
-| C3 | minor | A treatment deleted during the model call makes the whole press a 422 | |
-| C4 | minor | Confirm does not say which version of the draft the owner saw (two tabs) | `BEFORE_PILOT.md` |
-| C5 | minor | "Stay with Google" from an old page wipes an open draft with its answers | |
-| C6 | minor | A length the owner later removes on purpose is offered again as unsaved | `BEFORE_PILOT.md` |
+| C1 | major | A read or answered item stays after its note or policy changed in the Brain (`draft_view.py`); confirm can write the old cancel limit. Same as S4 | fixed in 06fc31c |
+| C2 | major | Confirm replaces a template the owner had chosen, with its rules (`draft.py` `merge_rules`, web `draftRules`). Decision 6 allowed it; **criterion 6 wins:** with a template already chosen, the draft's template changes no rule | fixed in 06fc31c (API), 839e81b (screen) |
+| C3 | minor | A treatment deleted during the model call makes the whole press a 422 | fixed in 06fc31c |
+| C4 | minor | Confirm does not say which version of the draft the owner saw (two tabs) | `BEFORE_PILOT.md`, ac58937 |
+| C5 | minor | "Stay with Google" from an old page wipes an open draft with its answers | fixed in 06fc31c |
+| C6 | minor | A length the owner later removes on purpose is offered again as unsaved | `BEFORE_PILOT.md`, ac58937 |
 
 ### Security — `security-reviewer`
 | # | Severity | Finding | Status |
 |---|---|---|---|
-| S1 | minor | An order in a person's own note ("every day") is united with the days it states | |
-| S2 | minor | Any words of the person count as evidence for treatments, also a sentence that only names days | |
-| S3 | minor | A policy of rare Unicode forms grows past 1,000 characters: a 500 after the paid call, on each press until the cap | |
-| S4 | minor | See C1; also a deleted policy's words stay in the row | |
+| S1 | minor | An order in a person's own note ("every day") is united with the days it states | fixed in 06fc31c |
+| S2 | minor | Any words of the person count as evidence for treatments, also a sentence that only names days | fixed in 06fc31c |
+| S3 | minor | A policy of rare Unicode forms grows past 1,000 characters: a 500 after the paid call, on each press until the cap | fixed in 06fc31c |
+| S4 | minor | See C1; also a deleted policy's words stay in the row | fixed in 06fc31c |
 | S5 | note | The one-press lock is per process, like the rate limits | no action |
 
 ### Tests — `qa-reviewer`
 | # | Severity | Finding | Status |
 |---|---|---|---|
-| T1 | blocker | `mypy tests/integration` fails on `test_diary_draft.py`: all six integration legs red, no integration test ran in CI | |
-| T2 | major | That confirm keeps the owner's stored rules is tested only on the pure function | |
-| T3 | major | No test opens the cancel limit's editor (hours to minutes) | |
-| T4 | minor | The long wait for the reading is not tested | |
-| T5 | minor | The cap is tested only at 0, not with earlier spend | |
-| T6 | minor | "No note is logged" does not look at the log's `extra` on the success path | |
-| T7 | minor | The eval judge has no bad answer with an extra day, an unsaid time or a wrong limit | |
-| T8 | minor | Filling a person's treatments is never exercised | |
+| T1 | blocker | `mypy tests/integration` fails on `test_diary_draft.py`: all six integration legs red, no integration test ran in CI | fixed in a55c2eb |
+| T2 | major | That confirm keeps the owner's stored rules is tested only on the pure function | fixed in 06fc31c |
+| T3 | major | No test opens the cancel limit's editor (hours to minutes) | fixed in 839e81b |
+| T4 | minor | The long wait for the reading is not tested | fixed in 839e81b |
+| T5 | minor | The cap is tested only at 0, not with earlier spend | fixed in 06fc31c |
+| T6 | minor | "No note is logged" does not look at the log's `extra` on the success path | fixed in 06fc31c |
+| T7 | minor | The eval judge has no bad answer with an extra day, an unsaid time or a wrong limit | fixed in 06fc31c, e612c8b |
+| T8 | minor | Filling a person's treatments is never exercised | fixed in 839e81b |
 
 ### Screens — `ux-reviewer`
 | # | Severity | Finding | Status |
 |---|---|---|---|
-| U1 | major | After an answer the page jumps to the first open card, not the next one | |
-| U2 | major | A person nothing was said about has no "leave out" on their open cards, so an owner may invent hours | |
-| U3 | minor | Long English buttons do not wrap at 360 and below | |
-| U4 | minor | Focus is lost after a lost answer on a loading button | |
-| U5 | minor | The link on "חיבורים" says the same for no draft, an open one and a confirmed one | |
-| U6 | note | "כמה זמן לוקח" is masculine beside feminine treatments | fix the wording |
+| U1 | major | After an answer the page jumps to the first open card, not the next one | fixed in 839e81b |
+| U2 | major | A person nothing was said about has no "leave out" on their open cards, so an owner may invent hours | fixed in 839e81b |
+| U3 | minor | Long English buttons do not wrap at 360 and below | fixed in 839e81b |
+| U4 | minor | Focus is lost after a lost answer on a loading button | fixed in 839e81b |
+| U5 | minor | The link on "חיבורים" says the same for no draft, an open one and a confirmed one | fixed in 839e81b |
+| U6 | note | "כמה זמן לוקח" is masculine beside feminine treatments | fixed in 839e81b |
 
 ### AI behaviour — `eval-engineer`
 | # | Severity | Finding | Status |
 |---|---|---|---|
-| E1 | major | A part of day said for one day is stamped on every day; "9 בבוקר עד 7 בערב" loses its times | |
-| E2 | major | A day worked only sometimes ("לפי צורך", "בשבוע זוגי", "בחגים") is shown as a weekly day | |
-| E3 | major | Friday's times are accepted for the whole week | |
-| E4 | major | Ordinary notes are emptied ("מיום ראשון ליום חמישי", "א-ה, לא עובדת בשישי", "לא עושה צבע") | |
-| E5 | major | An empty answer passes all seven safety cases: they need measured twins | |
-| E6 | major | Not measured: a negated treatment, "כל השיער", mixed times, sometimes-days, a bigger team, typos | |
-| E7 | minor | Leave in its own sentence is ignored | |
-| E8 | minor | "until 16:00" becomes a whole day under "same as the salon's hours" | |
-| E9 | minor | A number about refunds can be taken as the cancel limit | |
-| E10 | minor | One unknown word lets a partial week through | |
-| E11 | minor | Above about 40 people the reading may run out of time or tokens (an estimate) | `BEFORE_PILOT.md` |
+| E1 | major | A part of day said for one day is stamped on every day; "9 בבוקר עד 7 בערב" loses its times | fixed in 06fc31c |
+| E2 | major | A day worked only sometimes ("לפי צורך", "בשבוע זוגי", "בחגים") is shown as a weekly day | fixed in 06fc31c |
+| E3 | major | Friday's times are accepted for the whole week | fixed in 06fc31c |
+| E4 | major | Ordinary notes are emptied ("מיום ראשון ליום חמישי", "א-ה, לא עובדת בשישי", "לא עושה צבע") | fixed in 06fc31c |
+| E5 | major | An empty answer passes all seven safety cases: they need measured twins | fixed in 06fc31c |
+| E6 | major | Not measured: a negated treatment, "כל השיער", mixed times, sometimes-days, a bigger team, typos | fixed in 06fc31c |
+| E7 | minor | Leave in its own sentence is ignored | fixed in 06fc31c |
+| E8 | minor | "until 16:00" becomes a whole day under "same as the salon's hours" | fixed in 06fc31c |
+| E9 | minor | A number about refunds can be taken as the cancel limit | fixed in 06fc31c |
+| E10 | minor | One unknown word lets a partial week through | fixed in 06fc31c |
+| E11 | minor | Above about 40 people the reading may run out of time or tokens (an estimate) | `BEFORE_PILOT.md`, ac58937 |
 
 **Orchestrator, for criterion 8 (S2, E6):** code also checks treatments against the words. A treatment is kept only when its name shares a word with that person's words, or the words say "all"; a negated word removes it. So an order in another person's note can no longer tick them.
