@@ -130,7 +130,9 @@ def test_the_salons_notes_agree_with_the_diary_but_in_one_case(
     women's haircut: there the diary decides."""
 
     def notes(case: Any, name: str) -> str:
-        return next(e.specialties for e in case.salon["employees"] if e.name == name)
+        return str(
+            next(e.specialties for e in case.salon["employees"] if e.name == name)
+        )
 
     own = [c for c in cases if not c.salon]
     assert [c.id for c in own] == ["diary-notes-say-otherwise"]
