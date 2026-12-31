@@ -132,7 +132,7 @@ export const loadDiaryAppointments = cache(
 
 // The reads a page can be drawn without. Whatever goes wrong is null, and never a redirect or a 404 of its
 // own: the reads above have already decided those for the page.
-async function optional<T>(
+export async function optional<T>(
   locale: AppLocale,
   id: string,
   read: (session: Session) => Promise<T | null>,
@@ -156,13 +156,20 @@ export const loadWaitingCount = cache((locale: AppLocale, id: string) =>
   }),
 );
 
-// How many customers wait for a person, for the sidebar's badge as it is first drawn (T360). Null is "not known".
-export const loadWaitingChats = cache((locale: AppLocale, id: string) =>
+// The customers who wait for a person, newest first. Null is "not known". The sidebar's badge and "סקירה"'s card
+// (T366) take it from the same answer, so one draw never says two numbers.
+export const loadWaitingInbox = cache((locale: AppLocale, id: string) =>
   optional(locale, id, async ({ accessToken }) => {
     const query = { filter: "paused", cursor: null } as const;
     const result = await readInbox(accessToken, id, query, { timeoutMs: COUNT_TIMEOUT_MS });
-    return result.status === "ok" ? result.page.totals.waiting : null;
+    return result.status === "ok" ? result.page : null;
   }),
+);
+
+// How many wait, for the sidebar's badge as it is first drawn (T360).
+export const loadWaitingChats = cache(
+  async (locale: AppLocale, id: string) =>
+    (await loadWaitingInbox(locale, id))?.totals.waiting ?? null,
 );
 
 // Google or our diary, for the sidebar and the switch. Null is "could not be read": the sidebar then has no entry for

@@ -34,12 +34,14 @@ vi.mock("react", async (original) => ({
   },
 }));
 const at = vi.hoisted(() => ({ path: "/" }));
-vi.mock("next/navigation", async (original) =>
-  (await import("../../../../test-support/navigation")).withNavigation(
-    await original(),
+vi.mock("next/navigation", async (original) => ({
+  ...(await import("../../../../test-support/navigation")).withNavigation(
+    await original<typeof import("next/navigation")>(),
     () => at.path,
   ),
-);
+  // The page redraws itself (T366), which needs a router outside Next.
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 const session = vi.hoisted(() => ({ requireUser: vi.fn() }));
 vi.mock("../../../../auth/session", async (original) => ({
   ...(await original<typeof import("../../../../auth/session")>()),
@@ -53,8 +55,22 @@ const proposalsApi = vi.hoisted(() => ({ countWaiting: vi.fn(), readProposals: v
 vi.mock("../../../../api/proposals", () => proposalsApi);
 const onboardingApi = vi.hoisted(() => ({ readSession: vi.fn(), readStatus: vi.fn() }));
 vi.mock("../../../../api/onboarding", () => onboardingApi);
-const diaryApi = vi.hoisted(() => ({ readDiaryMode: vi.fn() }));
+const diaryApi = vi.hoisted(() => ({ readDiaryMode: vi.fn(), readAppointments: vi.fn() }));
 vi.mock("../../../../api/diary", () => diaryApi);
+const pageApi = vi.hoisted(() => ({
+  readInbox: vi.fn(),
+  readWhatsapp: vi.fn(),
+  readIntegrations: vi.fn(),
+  readPublishView: vi.fn(),
+  readBusinessOverview: vi.fn(),
+}));
+vi.mock("../../../../api/conversations", () => ({ readInbox: pageApi.readInbox }));
+vi.mock("../../../../api/whatsapp", () => ({ readWhatsapp: pageApi.readWhatsapp }));
+vi.mock("../../../../api/integrations", () => ({ readIntegrations: pageApi.readIntegrations }));
+vi.mock("../../../../api/snapshots", () => ({ readPublishView: pageApi.readPublishView }));
+vi.mock("../../../../api/overview", () => ({
+  readBusinessOverview: pageApi.readBusinessOverview,
+}));
 vi.mock("next-intl/server", () => ({ getTranslations: vi.fn() }));
 
 import { AuthUnavailableError, redirectToSignIn } from "../../../../auth/session";
@@ -86,7 +102,36 @@ beforeEach(() => {
   onboardingApi.readStatus.mockResolvedValue({ status: "error" });
   brainApi.readLiveVersion.mockReset();
   brainApi.readLiveVersion.mockResolvedValue({ status: "ok", live: null });
+  diaryApi.readAppointments.mockReset();
+  diaryApi.readAppointments.mockResolvedValue({ status: "ok", entries: [] });
+  for (const read of Object.values(pageApi)) read.mockReset();
+  pageApi.readInbox.mockResolvedValue({
+    status: "ok",
+    page: { rows: [], totals: { waiting: 0 }, next_cursor: null },
+  });
+  pageApi.readWhatsapp.mockResolvedValue({
+    status: "ok",
+    view: { configured: true, whatsapp: { status: "connected" }, simulator: false },
+  });
+  pageApi.readIntegrations.mockResolvedValue({
+    status: "ok",
+    view: { configured: true, google_calendar: { status: "connected" } },
+  });
+  pageApi.readPublishView.mockResolvedValue({
+    status: "ok",
+    view: { live: { version: 1 }, unchanged: true, changes: null },
+  });
+  pageApi.readBusinessOverview.mockResolvedValue({ status: "ok", overview: OVERVIEW });
 });
+
+const OVERVIEW = {
+  today_date: "2026-12-31",
+  has_chats: false,
+  week: { customers: 0, bookings: 0, handoffs: 0, unanswered: 0, days: [] },
+  previous: null,
+  today: { items: [], total: 0 },
+  tomorrow: 0,
+};
 
 // The malformed ids of A9 (c) and A10: the check runs first, so nothing else is called.
 const MALFORMED = [
@@ -239,7 +284,7 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
   });
 
   // T203 owner decision 5: until the setup is READY the dashboard links to the setup agent, and at READY to its
-  // publish while nothing was ever published; a reader (who cannot start or answer) gets no card.
+  // publish while nothing was ever published; a reader (who cannot start or answer) gets no button.
   const LIVE = { status: "ok", live: { version: 1, created_at: "2026-12-06T10:00:00Z" } };
   it.each([
     ["created", "owner", { status: "ok", live: null }, "setupStart"],
@@ -251,22 +296,66 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     ["created", "viewer", { status: "ok", live: null }, null],
     ["discovery", "operator", { status: "ok", live: null }, null],
     [null, "owner", { status: "ok", live: null }, null],
-  ] as const)("page: setup %s, %s, live %j: the link says %s", async (state, role, live, words) => {
-    api.getBusiness.mockResolvedValue({ status: "ok", business: view({ role }) });
-    brainApi.readLiveVersion.mockResolvedValue(live);
-    onboardingApi.readSession.mockResolvedValue(
-      state === null
-        ? { status: "error" }
-        : { status: "ok", session: { state, started_at: null, has_sources: null, skipped: [] } },
-    );
+  ] as const)(
+    "page: setup %s, %s, live %j: the button says %s",
+    async (state, role, live, words) => {
+      api.getBusiness.mockResolvedValue({ status: "ok", business: view({ role }) });
+      brainApi.readLiveVersion.mockResolvedValue(live);
+      onboardingApi.readSession.mockResolvedValue(
+        state === null
+          ? { status: "error" }
+          : { status: "ok", session: { state, started_at: null, has_sources: null, skipped: [] } },
+      );
+      const out = html(locale, await page(locale, ID));
+      // At READY with nothing published it is the publish screen's (T307).
+      const target = words === "publishLink" ? "publish" : "setup";
+      const link = `href="${prefix}/businesses/${ID}/${target}" class="${esc(buttonVariants())}"`;
+      expect(out.includes(link)).toBe(words !== null);
+      if (words !== null) expect(out).toContain(esc(m.Dashboard[words]));
+      else expect(out).not.toContain(`class="${esc(buttonVariants())}"`);
+    },
+  );
+
+  // T366 criterion 6: no read but the business's can fail the page; the card it feeds says it could not check.
+  it.each([
+    ["the live version", brainApi.readLiveVersion, m.Dashboard.chips.versionUnknown],
+    ["WhatsApp", pageApi.readWhatsapp, m.Dashboard.chips.whatsappUnknown],
+    ["the connections", pageApi.readIntegrations, m.Dashboard.chips.calendarUnknown],
+    ["the calendar's mode", diaryApi.readDiaryMode, m.Dashboard.today.unknown],
+    ["the waiting customers", pageApi.readInbox, m.Dashboard.waiting.chatsUnknown],
+    ["the suggestions", proposalsApi.countWaiting, m.Dashboard.waiting.suggestionsUnknown],
+    ["the publish view", pageApi.readPublishView, m.Dashboard.waiting.unpublishedUnknown],
+    ["the numbers", pageApi.readBusinessOverview, m.Dashboard.week.unknown],
+  ])("page: %s cannot be read: the page stands, and says so", async (_name, read, line) => {
+    brainApi.readLiveVersion.mockResolvedValue(LIVE);
+    read.mockResolvedValue({ status: "error" });
     const out = html(locale, await page(locale, ID));
-    // T218: the setup agent also has a link row for everyone, so the action is the setup link that is a button.
-    // At READY with nothing published it is the publish screen's (T307).
-    const target = words === "publishLink" ? "publish" : "setup";
-    const link = `href="${prefix}/businesses/${ID}/${target}" class="${esc(buttonVariants())}"`;
-    expect(out.includes(link)).toBe(words !== null);
-    if (words !== null) expect(out).toContain(esc(m.Dashboard[words]));
+    expect(out).toContain(esc(line));
+    expect(out).toContain("<h1 ");
+    expect(out).not.toContain(esc(m.Dashboard.loadError));
   });
+
+  it("page: our diary reads its own appointments of today and tomorrow", async () => {
+    diaryApi.readDiaryMode.mockResolvedValue({ status: "ok", mode: "own" });
+    diaryApi.readAppointments.mockResolvedValue({ status: "error" });
+    expect(html(locale, await page(locale, ID))).toContain(esc(m.Dashboard.today.unknown));
+    const [token, id, from, to] = diaryApi.readAppointments.mock.calls[0]!;
+    expect([token, id]).toEqual(["tok", ID]);
+    // Two local days, whatever the clocks do in them.
+    const hours = (to.getTime() - from.getTime()) / 3_600_000;
+    expect([47, 48, 49]).toContain(hours);
+  });
+
+  it.each(["viewer", "operator"])(
+    "page: a %s's draw reads no suggestions and no publish view",
+    async (role) => {
+      api.getBusiness.mockResolvedValue({ status: "ok", business: view({ role }) });
+      await page(locale, ID);
+      expect(proposalsApi.countWaiting).not.toHaveBeenCalled();
+      expect(pageApi.readPublishView).not.toHaveBeenCalled();
+      expect(pageApi.readInbox).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("layout and page together: once each, and the page body holds neither", async () => {
     const out = html(
@@ -303,6 +392,8 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     await page(locale, ID);
     expect(api.getBusiness).toHaveBeenCalledTimes(1);
     expect(brainApi.readBrain).toHaveBeenCalledTimes(1);
+    // The badge and the card of who waits come from one answer (T366).
+    expect(pageApi.readInbox).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -311,7 +402,7 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     ["operator", "roleOperator"],
     ["viewer", "roleViewer"],
   ] as const)(
-    "shows the title with the name in <bdi>, and a card with the time zone, category and the %s role",
+    "shows the title with the name in <bdi>, and the time zone, category and %s role",
     async (role, key) => {
       api.getBusiness.mockResolvedValue({
         status: "ok",
@@ -330,20 +421,9 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
         ),
       );
       expect(out).not.toContain("<b>");
-      expect(out).toMatch(/<div data-slot="card" class="[^"]*rounded-xl[^"]*">/);
       expect(out).toContain('<bdi dir="ltr">Europe/London</bdi>');
-      // UX-2: each label/value pair is a `div` with a small gap inside it; the pairs sit in a larger one.
-      expect(out).toMatch(/<dl class="[^"]*\bgap-4\b[^"]*">/);
-      const pairs = [...out.matchAll(/<div class="([^"]*)"><dt[^>]*>(.*?)<\/dt><dd[^>]*>/g)];
-      expect(pairs.map((pair) => pair[2])).toEqual([
-        m.Dashboard.timeZone,
-        m.Dashboard.category,
-        m.Dashboard.role,
-      ]);
-      for (const pair of pairs) expect(pair[1]!.split(" ")).toContain("gap-1");
-      expect(out).toContain(`>${m.Dashboard.timeZone}</dt>`);
-      expect(out).toContain(`>${m.Dashboard.category}</dt><dd>${m.Categories.beauty_salon}</dd>`);
-      expect(out).toContain(`>${m.Dashboard.role}</dt><dd>${m.Businesses[key]}</dd>`);
+      expect(out).toContain(`<dd>${m.Categories.beauty_salon}</dd>`);
+      expect(out).toContain(`<dd>${m.Businesses[key]}</dd>`);
     },
   );
 

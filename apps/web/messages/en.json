@@ -207,24 +207,87 @@
     "publishTitle": "The Business Brain is ready to publish",
     "publishText": "Once you publish, the receptionist answers customers from the Business Brain.",
     "publishLink": "Go to publish",
-    "published": "Business Brain published",
-    "notPublished": "Business Brain not published yet",
     "setupNotStarted": "Setup not started yet",
-    "setupDone": "Setup complete",
     "setupNext": "Next: {name}",
-    "factsTitle": "Business details",
-    "linksTitle": "Manage the business",
-    "links": {
-      "setup": "A conversation that builds the Business Brain: hours, services, prices and policies.",
-      "details": "Every detail the receptionist answers from, and the suggestions waiting for approval.",
-      "playground": "Ask the receptionist as a customer would, before she answers customers.",
-      "receptionist": "Tone, length of answers, opening line, languages and when to hand over to a person.",
-      "integrations": "Connect Google Calendar, so the receptionist checks free times and books in the real calendar.",
-      "simulation": "Run scenarios against the draft and see what the receptionist did, before publishing.",
-      "publish": "Publishing: what changes, the conditions, the history and the restore.",
-      "billing": "The subscription and the details for a tax invoice."
+    "setupUnknown": "We couldn't check where the setup stands.",
+    "setupUnknownLink": "Go to the setup agent",
+    "status": {
+      "live": "The receptionist is live and answering customers",
+      "notPublished": "The receptionist is not answering yet: the Business Brain is not published",
+      "whatsappNone": "The receptionist is not answering: WhatsApp is not connected",
+      "whatsappReconnect": "The receptionist is not answering: WhatsApp needs reconnecting",
+      "unknown": "We couldn't check whether the receptionist is answering customers",
+      "toPublish": "Go to the publish page",
+      "toConnections": "Go to connections"
     },
-    "brainPercent": "The Business Brain is {percent}% complete"
+    "chips": {
+      "connected": "WhatsApp connected",
+      "simulator": "WhatsApp simulator",
+      "needs_reconnect": "WhatsApp: needs reconnecting",
+      "not_connected": "WhatsApp not connected",
+      "whatsappUnknown": "WhatsApp: couldn't check",
+      "google": "Google Calendar connected",
+      "google_reconnect": "Google Calendar: needs reconnecting",
+      "google_none": "Google Calendar not connected",
+      "own": "Our diary",
+      "calendarUnknown": "Calendar: couldn't check",
+      "version": "Version {version} is live",
+      "noVersion": "No version published yet",
+      "versionUnknown": "Version: couldn't check"
+    },
+    "waiting": {
+      "title": "Waiting for you",
+      "none": "Nothing is waiting for you right now.",
+      "all": "All {count} customers who are waiting",
+      "suggestions": "{count, plural, one {One suggestion waits for your approval} other {# suggestions wait for your approval}}",
+      "suggestionsText": "Details the system found that you have not approved yet",
+      "unpublished": "There are changes not yet published",
+      "unpublishedText": "The receptionist still answers from version {version}",
+      "chatsUnknown": "We couldn't check whether customers are waiting.",
+      "suggestionsUnknown": "We couldn't check whether suggestions wait for approval.",
+      "unpublishedUnknown": "We couldn't check whether there are unpublished changes."
+    },
+    "today": {
+      "title": "Today's appointments",
+      "none": "No appointments today.",
+      "unknown": "We couldn't load today's appointments.",
+      "tomorrow": "{count, plural, =0 {No appointments tomorrow.} one {Tomorrow: one appointment.} other {Tomorrow: # appointments.}}",
+      "more": "{count, plural, one {One more appointment today.} other {# more appointments today.}}",
+      "onlyHers": "Only appointments the receptionist booked. A change made in Google Calendar is not seen here.",
+      "openGoogle": "Open Google Calendar",
+      "openDiary": "Open the diary"
+    },
+    "week": {
+      "title": "The last 7 days",
+      "unknown": "We couldn't load the numbers of the last 7 days.",
+      "noChats": "Nobody has written to you on WhatsApp yet. When they do, the numbers will show here.",
+      "previous": "{count} the week before",
+      "up": "Up {percent}% on the week before",
+      "down": "Down {percent}% on the week before",
+      "same": "No change from the week before",
+      "metrics": {
+        "customers": {
+          "title": "Customers who wrote",
+          "text": "Different people who sent a WhatsApp message"
+        },
+        "bookings": {
+          "title": "Appointments she booked",
+          "text": "Booked in the chat, without you"
+        },
+        "handoffs": {
+          "title": "Chats passed to you",
+          "text": "The customer asked for a person, or she passed it on"
+        },
+        "unanswered": {
+          "title": "Questions left unanswered",
+          "text": "The receptionist did not know the answer."
+        }
+      },
+      "seeUnanswered": "See what was asked",
+      "chart": "Customers who wrote, by day",
+      "chartToday": "Today",
+      "chartDay": "{day}: {count, plural, =0 {no customers} one {one customer} other {# customers}}"
+    }
   },
   "Sidebar": {
     "navLabel": "Main navigation",
