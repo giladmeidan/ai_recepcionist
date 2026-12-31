@@ -221,7 +221,7 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
   it("a paused chat for an owner: the list marks it, the banner says so, the transcript marks the silent records, the box and the two buttons", () => {
     const out = draw(locale, props());
     expect(out).toContain(`>${esc(t.title)}</h1>`);
-    // The list: the chosen row is current, marked as waiting, with the masked number and the cost.
+    // The list: the chosen row is current, marked as waiting, with the masked number.
     expect(out).toMatch(/<a [^>]*aria-current="true"[^>]*data-paused="true"/);
     expect(out).toContain(`href="${prefix(locale)}/businesses/${ID}/conversations?chat=${CHAT}"`);
     expect(out).toContain(`${esc(t.list.waitingBadge)}</span>`);
@@ -229,7 +229,6 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
     expect(out).toContain(
       `<span class="sr-only">${esc(t.detail.title)} </span><bdi dir="ltr" class="tabular-nums">•••-2231</bdi>`,
     );
-    expect(out).toContain(esc(t.cost.replace("{cost}", "0.0123")));
     expect(out).toContain("יש מישהו שיכול לענות לי?");
     // The filters: three tabs with their counts, the one shown current.
     expect(out).toContain(`aria-label="${esc(t.list.filtersLabel)}"`);
@@ -253,7 +252,7 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
     expect(out).toContain("data-conversation-resume");
     expect(out).toContain(esc(t.resume.button));
     expect(out).not.toContain("data-conversation-takeover");
-    // The outcome card: the handoff's reason and its summary, the version and the cost.
+    // The outcome card: the handoff's reason and its summary, and the version.
     expect(out).toContain(esc(t.outcomeCard.reason.customer_requested));
     expect(out).toContain("בקשה לדבר עם אדם");
     expect(out).toContain(esc(t.outcomeCard.versionValue.replace("{version}", "12")));
@@ -713,17 +712,16 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
     expect(panel).toContain(`data-next-step="answerThenResume"`);
     expect(panel).toContain(esc(t.details.next.answerThenResume));
     // The folds, each a native details with a heading in its summary; the handoffs open while she is paused.
-    for (const name of ["customer", "activity", "bookings", "context", "handoffs", "cost"]) {
+    for (const name of ["customer", "activity", "bookings", "context", "handoffs"]) {
       expect(panel).toContain(`data-details-section="${name}"`);
     }
     expect(panel).toMatch(/<details[^>]*data-details-section="handoffs" open=""/);
     expect(panel).not.toMatch(/<details[^>]*data-details-section="bookings" open=""/);
-    // Only what the data holds: the name she gave once, the services named, the row's counts, the version, the cost.
+    // Only what the data holds: the name she gave once, the services named, the row's counts, the version.
     expect(panel.match(/דנה לוי/g)!.length).toBeGreaterThanOrEqual(1);
     expect(panel).toContain("צבע, תספורת");
     expect(panel).toContain(locale === "he" ? "2 שיחות" : "2 chats");
     expect(panel).toContain(esc(t.outcomeCard.versionValue.replace("{version}", "12")));
-    expect(panel).toContain(esc(t.cost.replace("{cost}", "0.0123")));
     // A chat the owner took over is not "handed over by her": T309's words for a paused chat.
     const taken = draw(
       locale,
@@ -830,11 +828,89 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
         expect(known, word).toContain(word.toLowerCase());
       }
     } else {
-      // No Latin word on the Hebrew page at all, apart from the two units a number carries.
-      expect(
-        (words.match(/[A-Za-z]{2,}/g) ?? []).filter((word) => !["USD"].includes(word)),
-      ).toEqual([]);
+      // No Latin word on the Hebrew page at all.
+      expect(words.match(/[A-Za-z]{2,}/g) ?? []).toEqual([]);
     }
+  });
+});
+
+describe.each(LOCALES)("שיחות on a phone in %s (T362)", (locale) => {
+  const t = catalogues[locale].Conversations;
+  const classesOf = (out: string, panel: "list" | "chat") =>
+    new RegExp(`data-panel="${panel}"(?: data-empty="true")? class="([^"]*)"`)
+      .exec(out)![1]!
+      .split(" ");
+  const bar = (out: string) => /<div data-chat-bar="true"[^>]*>([\s\S]*?)<\/div>/.exec(out)?.[1];
+
+  it("shows the list or the chat, never both, and says it in the markup (no script decides)", () => {
+    const none = draw(locale, props({ chosen: null, detail: null }));
+    expect(classesOf(none, "list")).not.toContain("max-lg:hidden");
+    expect(classesOf(none, "chat")).toContain("hidden");
+    expect(bar(none)).toBeUndefined();
+    for (const shown of [
+      props(),
+      props({ chosen: OLD, detail: null, detailProblem: "gone" }),
+      props({ detail: null, detailProblem: "error" }),
+    ]) {
+      const out = draw(locale, shown);
+      // Hidden on a phone and still in the page, so the search and the drafts live on.
+      expect(classesOf(out, "list")).toContain("max-lg:hidden");
+      expect(classesOf(out, "chat")).not.toContain("hidden");
+      // Not a scroll container on a phone, or nothing in it could stick.
+      expect(classesOf(out, "chat")).toEqual(
+        expect.arrayContaining(["overflow-clip", "lg:overflow-hidden"]),
+      );
+      expect(classesOf(out, "chat")).not.toContain("overflow-hidden");
+    }
+  });
+
+  it("the chat starts with a bar back to the same list, naming who the chat is with", () => {
+    const out = draw(locale, props({ query: { filter: "paused", cursor: "abc_-123" } }));
+    const chat = out.slice(out.indexOf('data-panel="chat"'));
+    expect(chat.indexOf("data-chat-bar")).toBeLessThan(chat.indexOf("<header"));
+    expect(
+      /<div data-chat-bar="true" data-stuck="true" class="([^"]*)"/.exec(out)![1]!.split(" "),
+    ).toEqual(expect.arrayContaining(["sticky", "z-sticky", "lg:hidden"]));
+    expect(bar(out)).toContain(
+      `href="${prefix(locale)}/businesses/${ID}/conversations?filter=paused&amp;cursor=abc_-123"`,
+    );
+    expect(bar(out)).toContain(esc(t.detail.back));
+    expect(bar(out)).toMatch(/<a [^>]*class="[^"]*min-h-11/);
+    // The heading says who it is; the bar says it again for the eye only.
+    expect(bar(out)).toMatch(/<span aria-hidden="true"[^>]*><bdi[^>]*>•••-2231<\/bdi><\/span>/);
+  });
+
+  it("a chat that is gone or cannot be read has the way back, and names no one", () => {
+    for (const problem of ["gone", "error"] as const) {
+      const out = draw(locale, props({ chosen: OLD, detail: null, detailProblem: problem }));
+      expect(out).toContain(esc(t.detail[problem]));
+      expect(bar(out)).toContain(`href="${prefix(locale)}/businesses/${ID}/conversations"`);
+      expect(bar(out)).not.toContain('aria-hidden="true" class="px-2');
+    }
+  });
+
+  it("the box stays in reach and is short: the hint for a screen reader, the counter only near the limit", () => {
+    const out = draw(locale, props());
+    const form = /<form [^>]*data-conversation-reply[^>]*>[\s\S]*?<\/form>/.exec(out)![0];
+    expect(/<form [^>]*class="([^"]*)"/.exec(form)![1]!.split(" ")).toEqual(
+      expect.arrayContaining(["max-lg:sticky", "max-lg:bottom-0", "max-lg:z-sticky", "bg-card"]),
+    );
+    expect(form).toMatch(/data-slot="field-hint" class="[^"]*max-lg:sr-only/);
+    expect(form).toMatch(/class="[^"]*max-lg:hidden[^"]*"[^>]*><bdi>/);
+  });
+
+  it("says no model cost, on the rows or in the details (not even in a waiting row's empty line)", () => {
+    const quiet = { ...COUNTS, handoffs: 0 };
+    const out = draw(locale, props({ page: page([row({ counts: quiet })]) }));
+    expect(out).not.toMatch(/דולר|USD|0\.0123/);
+    // A waiting row with nothing to count ends at her message.
+    const link = /<a [^>]*data-paused="true"[^>]*>[\s\S]*?<\/a>/.exec(out)![0];
+    expect(link).toMatch(/יש מישהו שיכול לענות לי\?<\/span><\/a>$/);
+    expect(out).toContain('data-details-section="activity"');
+    expect(out).not.toContain('data-details-section="cost"');
+    // When the chat started is under "activity" now.
+    const activity = out.slice(out.indexOf('data-details-section="activity"'));
+    expect(activity.slice(0, activity.indexOf("</details>"))).toContain(esc(t.details.started));
   });
 });
 
