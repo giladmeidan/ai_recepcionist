@@ -163,13 +163,61 @@ fixed`, `before pilot` or `dropped`).
 <!-- `flow.py land` reads rows under Severity and Status (blocker, major, minor, nit, note) or the line `No findings.`; a blocker or major closes
 only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `AC 3: ...` for every criterion, nothing "not run" or "unverified". -->
 
-### Code — `reviewer`
+### Code — `reviewer` (b42c8bad)
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
-|---|---|---|---|---|---|
-| | | | | | |
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| R1 | blocker | `diary_change_words.py` `reads_yes` | Beside "לבטל את התור?", words that want the appointment ("כן, אני רוצה את התור", "מאשרת את התור") are a yes to cancelling it | open |
+| R2 | major | `turn.py` `extra_text`, `shown_language` | A voice note's fixed line lands after the summary, so code never reads the yes | open |
+| R3 | major | `change_words.py`, `loop.correction` | False alarms on true sentences (a message passed to a named person, a cancellation policy, "updated"), and the turn fails | open |
+| R4 | major | `diary_change.py` `present_appointments` | Moved to later, then cancelled: no gone note once the first time has passed | open |
+| R5 | major | `turn.py` `changes_known` | A diary chat with nothing ahead: true words about an appointment that just passed fail the turn | open |
+| R6 | minor | `_OWN_WORDS` | "כן תבטלי אותו", "כן, תעבירי אותו", "מאשרת את הביטול" are not read as a yes | open |
+| R7 | minor | `action-words.ts` | `moved`, `cancelled` fall to "other" | open |
+| R8 | minor | `overview.md` §3 | Says no usage turn for a code-answered yes; the SQL list lacks `conversation_events` and `conversations` in `tools` | open |
+| R9 | minor | ADR-046 note | Does not name the members' INSERT by column | open |
 
-Verdict:
+Verdict: changes needed
+
+### Security — `security-reviewer` (step 1 at 52949745, then b42c8bad)
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| S1 | minor | step 1 migration | Members could INSERT the two new marks by direct SQL | open |
+| S2 | major | `diary_change_words.py` | As R1; accept for a cancellation only a bare yes or tap, thanks, the cancel words and the appointment's own details | open |
+| S3 | major | `diary_change.py`, `channels/turn.py` | The yes counts for a stored summary that was never sent, and for a yes written before it was sent | open |
+| S4 | minor | `channels/turn.py` | "כן" beside a voice note or picture makes the change | open |
+| S5 | minor | `diary_change.py`, `customer.py` | Process stops after the diary's commit, the desk moves back, the redelivered yes moves again | open |
+| S6 | minor | `diary_change_words.py` | "yes change the name" is a yes to a move | open |
+| S7 | note | `bookings_insert` policy | A member may insert a `bookings` row by direct SQL, in their own business; so before T353 | open |
+
+Verdict: changes needed
+
+### Tests — `qa-reviewer` (b42c8bad)
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| Q1 | blocker | `test_job_role.py` | Red: the grant comparison does not know the INSERT by column | open |
+| Q2 | blocker | `test_isolation_matrix.py` | Red: the new member-insert test is not on the registry's list | open |
+| Q3 | major | `loop.py` `_with_change` | No test has her claim a change beside `propose_change` | open |
+| Q4 | major | `turn.py` `as_the_diary_has_it` | Untested; "after the desk cancels" is tested only in the booking's own chat | open |
+| Q5 | minor | `appointments.py` | No test that a desk move's times use the appointment's own length | open |
+| Q6 | minor | `diary_change.py` `_keep` | Untested | open |
+| Q7 | minor | `turn.py` gone note | Untested for an appointment heard of in an earlier chat | open |
+
+Verdict: changes needed
+
+### Screens — `ux-reviewer` (b42c8bad)
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| U1 | major | `diary-grid.tsx` | The mark pushes the name out of a narrow column | open |
+| U2 | major | `action-words.ts` | "שיחות" does not say that the customer moved or cancelled | open |
+| U3 | minor | `diary-settings-preview.tsx` | First-visit approval hides the cancel example and the limit | open |
+| U4 | minor | `diary-screen.tsx` | A customer's cancellation is only inside the closed list | open |
+| U5 | note | `he.json` | "היא לוקחת הודעה" names no one; in T353-7 | open |
+
+Verdict: changes needed
 
 ---
 
