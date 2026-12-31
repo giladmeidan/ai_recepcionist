@@ -572,9 +572,9 @@ expects something of her (a look, a message, a booking tried), so silence does n
 **Before the migration is applied to the shared stack**, every run goes on a throwaway database that has it
 (`tests/e2e/support/throwaway_run.py`; `make up` first; the key stays in `.env`; the accounts are the stack's, the rows
 are not). T352's paid runs, in order, from the branch's checkout (USD is what to expect; the variable is the run's cap).
-The task may spend 1.50 USD. Paid runs 1 to 9 took 0.726, so 0.774 is left. The caps below add up to 0.975, which is more than
-that, because `make record-diary` has a fixed cap of 0.25 and costs about 0.005. So before EACH step: its cap must fit in what
-is left then (1.50 less the `spend:` line); if it does not, stop and ask the owner. At the costs seen so far every step fits. Read `spend` before starting, and write each run into the `spend:` line of
+T352's own runs are over: ten of them took 1.277 of its 1.50 USD, and `diary.baseline.json` is run 10's. For a later change
+the caps below are a start: a cap keeps a call's worst case back, so `diary-no-choice-of-person` needed 0.04 and the set 0.24;
+0.13 was too little for the whole `whatsapp` set. Read `spend` before starting, and write each run into the `spend:` line of
 `tasks/T352-receptionist-books-in-diary.md` as it ends (`2026-12-31 0.04; 2026-12-31 0.01`, one entry a run).
 Stop at the first step that fails and hand the chats back; the cassette comes after the text has passed.
 

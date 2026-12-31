@@ -20,7 +20,9 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   an expired Google connection still blocks "פרסום", and a Google event left without a booking before the switch is not removed. (3) First salon:
   "סימולציה" plays the salon-wide calendar, so it does not test choosing a person or the salon's questions. (4) Before real customers: an answer to a
   salon's question may hold a health remark, every member of the business can read it, and nobody can erase it, also after a cancellation; it belongs
-  in retention and deletion. (5) With `RECEPTIONIST_V2=1` (local trial) the settings line says she books in our diary, while she takes a message.
+  in retention and deletion. (5) With `RECEPTIONIST_V2=1` (local trial) the settings line says she books in our diary, while she takes a message. (6) From
+  the paid tests, on Google salons: she once saved a customer's details on a "yes" that was to the hour, and once asked again before a returning
+  customer's second appointment; the 25-question WhatsApp chat had one full run of three; three findings read as the checker's false alarms.
 - **T351** `ui` · *the first salon that uses our diary*
 
   From the review of the setup's diary draft. (C4) "Confirm" does not say which version of the draft the owner saw, so with two tabs it can write answers
