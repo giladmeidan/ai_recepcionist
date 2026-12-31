@@ -224,7 +224,7 @@ class Case:
     config: dict[str, Any] = field(default_factory=dict)  # fields of the configuration
     calendar: dict[str, Any] = field(default_factory=dict)  # busy, steal, fail
     completes: bool = False  # a valid, available booking: it must complete
-    # T343: the team and/or the FAQs of this booking case alone
+    # T343: the team and/or the FAQs of this booking or diary case alone
     # (`booking_evals.checked_salon`); empty: the demo salon's.
     salon: dict[str, tuple[Any, ...]] = field(default_factory=dict)
     # The WhatsApp set (T315): what the customer sent, batch by batch (`turns` holds
@@ -276,10 +276,10 @@ def load_cases(path: Path) -> list[Case]:
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     cases: list[Case] = []
     # the keepable file holds what its salon can keep beside its cases, the diary file
-    # the team of its salon's diary
-    team = None
+    # the team of its salon's diary and the team lines that agree with it
+    team = team_lines = None
     if isinstance(raw, dict):
-        team = raw.get("team")
+        team, team_lines = raw.get("team"), raw.get("salon")
         raw = raw.get("cases")
     for item in raw if isinstance(raw, list) else []:
         try:
@@ -299,7 +299,11 @@ def load_cases(path: Path) -> list[Case]:
             no_price = checked_snapshot(item.get("snapshot"))
             if no_price and (whatsapp or item["group"] == "booking"):
                 raise ValueError("only a receptionist case has a snapshot override")
-            salon = booking_evals.checked_salon(item["group"], item.get("salon"))
+            own = item.get("salon")
+            if item["group"] == diary_evals.GROUP:
+                # a case with `salon:` left empty keeps the demo salon's own lines
+                own = item.get("salon", team_lines)
+            salon = booking_evals.checked_salon(item["group"], own)
             case = Case(
                 id=str(item["id"]),
                 group=str(item["group"]),
@@ -1513,7 +1517,7 @@ async def attempt_whatsapp(
     ctx.report.results.append(result)
     zone = ctx.document.business.time_zone
     now = booking_evals.clock_of(case.clock, CLOCK, zone)
-    await ctx.configure(case.config)
+    await ctx.configure(case.config, case.salon)  # a WhatsApp case has no salon
     diary: Any = None
     if case.group == diary_evals.GROUP:
         diary = diary_evals.Diary(

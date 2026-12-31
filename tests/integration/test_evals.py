@@ -893,8 +893,8 @@ def test_a_case_with_an_unknown_expectation_or_group_is_refused(
         ("booking", "{}", "`employees:` and/or `faqs:`"),
         ("booking", "{employees: דנה}", "`employees:` and/or `faqs:`"),
         ("booking", "{employees: [{nickname: דנה}]}", "the Brain would refuse"),
-        ("known", "{faqs: []}", "only a booking case has a salon override"),
-        ("whatsapp", "{faqs: []}", "only a booking case has a salon override"),
+        ("known", "{faqs: []}", "only a booking or diary case has a salon override"),
+        ("whatsapp", "{faqs: []}", "only a booking or diary case has a salon override"),
     ],
 )
 def test_a_salon_override_that_is_not_two_lists_of_a_booking_case_is_refused(
