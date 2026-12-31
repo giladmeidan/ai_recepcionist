@@ -106,7 +106,7 @@ Built so far: three frames (their look, after T216: `docs/design-system.md`, sec
 | 5   | Integrations: calendar, phone line, health checks | [Integrations](screens/Integrations.dc.html) | integrations | T303 builds the Google Calendar card at `/businesses/<id>/integrations` (below, "Integrations as built"); T318 adds the WhatsApp card beside it |
 | 6   | Simulation: scenarios, transcript with tool calls, checks, fix proposal        | [Simulation](screens/Simulation.dc.html)     | simulation                | T105 builds the playground at `/businesses/<id>/playground` (the transcript, its action lines and folded technical details, with chat bubbles from the Setup screen, the receptionist's name above her bubbles and a status pill on an action line; the chat's version always shown, and whether it is the live one; no scenarios, checks or scores), Phase 2 the rest                                                                                                                                                      |
 | 7   | Publish: gate checks, diff between versions, version history, rollback         | [Publish](screens/Publish.dc.html)           | snapshots                 | T307 (built: see "Publish as built"; T101 built the services and the version data it shows; T102 had the plain button)                                                                                                                                                                                                                                                                                                                                                                                                      |
-| 8   | Overview after launch: KPIs, Brain health, recent calls, improvement queue     | [Overview](screens/Overview.dc.html)         | dashboard                 | T046 (dashboard), later phases                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 8   | Overview after launch: KPIs, Brain health, recent calls, improvement queue     | [Overview](screens/Overview.dc.html)         | dashboard                 | T046, T218; T366 builds the dashboard at `/businesses/<id>` (below, "סקירה as built"): no income, Brain health or improvement queue                                                                                                                                                                                                                                                                                                                                                                                         |
 | 9   | Call detail: call list, transcript with actions, outcome, metadata             | [Calls](screens/Calls.dc.html)               | conversations             | T309 builds the part that exists today at `/businesses/<id>/conversations` (below, "שיחות as built"); the rest is left out                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | –   | Staff of the booking diary: people, weekly hours, treatments, time off | no canvas screen (layout: `tasks/evidence/T348/demo-staff.png`) | diary (ADR-046) | T348 at `/businesses/<id>/diary/staff` ("צוות" in the sidebar with our own diary; the switch to it is a card on "חיבורים" in the local setup only); screenshots `tasks/evidence/T348/`, the Hebrew is a draft |
 | –   | The booking diary's day: the grid per person, on a phone a week strip and a list; one appointment, adding by hand, blocking time | no canvas screen (layout: `tasks/evidence/T349/demo-*.png`; no week view, notes or "booked by") | diary (ADR-046) | T349 at `/businesses/<id>/diary?day=YYYY-MM-DD` ("יומן" in the sidebar with our own diary); screenshots `tasks/evidence/T349/diary-*.png`, the Hebrew is a draft |
@@ -309,8 +309,7 @@ with only what the Brain holds built; what is not built is left out, not drawn d
 
 ## Integrations as built (T303)
 
-"חיבורים" (`/businesses/<id>/integrations`, in the sidebar's setup group between "הגדרות המזכירה" and "שיחת ניסיון", and a link
-on the dashboard) is design row 5 with the one card that exists today: Google Calendar. Not built, on purpose (the brief's
+"חיבורים" (`/businesses/<id>/integrations`, in the sidebar's setup group between "הגדרות המזכירה" and "שיחת ניסיון") is design row 5 with the one card that exists today: Google Calendar. Not built, on purpose (the brief's
 "left out", not drawn disabled): the phone-line card's telephony rows (routing, recording notice, caller ID, test call; T318 builds only the WhatsApp card), the health table and "פרטים טכניים", "בשלב הבא" (WhatsApp, CRM,
 Outlook), the header's "חיבור ספק", "תורים חוזרים" and the calendar's name "תורים" (we use the account's `primary` calendar and
 call it "יומן ראשי"); no periodic health check ("רצות כל 5 דקות"): "בדיקת חיבור" is a button.
@@ -432,6 +431,23 @@ it is not the owner's concern here; "סימולציה" and "שיחת ניסיו�
   on the soft cobalt fill, the team's white with a cobalt hairline and its delivery word. The paused banner sits above
   the composer: one box across the chat's width and "שליחה ללקוח" beside it, the hint and the count under it; no
   attachment and no button under it. On a chat she is answering, the composer's place says to press "השתלטות" first.
+
+## סקירה as built (T366)
+
+The business's home, after the drawing the owner approved on 2026-12-31 rather than the canvas. Top to bottom:
+
+- **The title** ("סקירה · name") and today's date by the business's clock.
+- **The setup card**, only until the setup is READY and a version was published.
+- **The status card:** "פעילה" only with a published version and WhatsApp connected (or the local simulator, which the chip
+  names); otherwise the first thing missing with one link, or "could not check". Chips: WhatsApp, the calendar, the version.
+- **Two cards side by side from `lg`:** "מה מחכה לכם" (up to three waiting customers, suggestions, unpublished changes; the last
+  two for an owner or an administrator) and "התורים היום" (our diary's booked appointments; with Google only what she booked,
+  said so, with a link to Google Calendar and no end time).
+- **"7 הימים האחרונים":** four numbers, two to a row on a phone, each with the change in per cent (only when the week before had
+  at least 5), the week before and a plain meaning, then one bar a day. Not drawn before the first publish.
+- **A quiet line:** time zone, category, role. The sidebar holds the links to the pages.
+- Every read but the business's own can fail alone, and its card says so. The page draws itself again every 30 seconds while
+  seen. Screenshots `tasks/evidence/T366/`; the Hebrew is a draft.
 
 ## Recurring patterns
 

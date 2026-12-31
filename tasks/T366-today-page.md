@@ -98,3 +98,11 @@ API half (scope item 6), 2026-12-31. `GET /v1/businesses/{id}/overview`: `channe
 - `test_overview.py` 9 passed (all 404 before the route); `test_isolation_matrix.py` 1290 passed; openapi, errors, limits, user-route and boundary unit tests passed; lint, typecheck, mypy on both test dirs, imports (27 kept), contract-check in sync.
 - Not run here: the whole stages, e2e. No migration, setting or model call.
 
+
+Web half (items 1 to 5, 7, 8), 2026-12-31. Rules `business/overview.ts`; reads `business/overview-load.ts`; cards `components/overview-*`.
+- The badge and the card of who waits share one inbox read. The page redraws every 30 s (the badge's interval) with T360's poller.
+- `publish-state.ts` and its test are T363's, unchanged. `loadReadiness` removed (no user left). Loaders are not in `load.ts`, which T363 edits.
+- Deviations from the drawing: a Google booking shows its start only (the read holds no end); the Google footer also says a change made there is not seen; the change in per cent sits beside each number.
+- A setup that cannot be read, on a business never published, gets one line with the way to the setup agent.
+- Lint, typecheck, imports green; web unit 5534 passed; browser: 13 affected spec files 70 passed, then overview, journey, setup, simulation 6 passed on the last change. Whole `make e2e` not run.
+- Screenshots `tasks/evidence/T366/{live,new}-he-{1440,375}.png` (invented data). The Hebrew is a draft for the owner.
