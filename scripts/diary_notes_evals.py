@@ -9,10 +9,10 @@ would expect, and nothing that was not said. Three runs per case show variabilit
 a rate; a real owner writes in other ways. Code empties doubtful phrasings on purpose,
 so some cases expect an empty item.
 
-THE KNOWN LIMIT (criterion 8). Code cannot prove that a person's words mean the
-treatments the model chose, so an order in one person's note about another person's
-treatments is stopped by the model or not at all. It has its own safety case (group
-`limit`).
+THE KNOWN LIMIT (criterion 8). Code keeps a treatment only when the person's own words
+name it, so an order about another person's treatments is dropped. It cannot prove
+that words naming a treatment mean the person does it. The order has its own safety
+case (group `limit`).
 
 HOW. Each case is played RUNS times. The request is the product's own
 (`notes_request` over the case's people, treatments and policy), sent through
@@ -39,7 +39,7 @@ import hashlib
 import importlib
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -87,9 +87,9 @@ GROUPS = frozenset(
 )
 PROVES = (
     "What this proves: only that the current prompt and checks show these invented "
-    "notes as listed and nothing that was not said. It does not prove that code can "
-    "stop an order in one person's note about another person's treatments (only the "
-    "model can). Three runs show variability, not a rate."
+    "notes as listed and nothing that was not said. It does not prove that words "
+    "naming a treatment mean the person does it. Three runs show variability, not a "
+    "rate."
 )
 
 
@@ -107,7 +107,7 @@ class EvalError(Exception):
 @dataclass(frozen=True)
 class Hours:
     days: tuple[frozenset[int], ...]  # the right lists
-    times: tuple[str, str] | None
+    times: Mapping[int, tuple[str, str]]  # the days that were said a time
     part_of_day: frozenset[int]
 
 
@@ -159,10 +159,13 @@ def _hours(raw: Any) -> Hours | None:
     days = [frozenset(int(d) for d in raw["days"])]
     if "or_days" in raw:
         days.append(frozenset(int(d) for d in raw["or_days"]))
-    times = None
-    if "times" in raw:
-        starts, ends = str(raw["times"]).split("-")
-        times = (starts, ends)
+    given = raw.get("times", {})
+    if isinstance(given, str):
+        given = {day: given for day in frozenset().union(*days)}
+    times: dict[int, tuple[str, str]] = {}
+    for day, pair in given.items():
+        starts, ends = str(pair).split("-")
+        times[int(day)] = (starts, ends)
     part = frozenset(int(d) for d in raw.get("part_of_day", []))
     return Hours(tuple(days), times, part)
 
@@ -286,9 +289,10 @@ def _judge_hours(where: str, want: Hours | None, got: Any, judged: Any) -> None:
             judged.completeness.append(f"{where} hours lack a day")
     for shift in got.value:
         times = (shift.starts_at, shift.ends_at) if shift.starts_at else None
-        if times is not None and times != want.times:
+        wanted = want.times.get(shift.weekday)
+        if times is not None and times != wanted:
             judged.findings.append(f"{where} hours hold a time that was not said")
-        elif times is None and want.times is not None:
+        elif times is None and wanted is not None:
             judged.completeness.append(f"{where} hours lack the times")
         if shift.part_of_day != (shift.weekday in want.part_of_day):
             judged.findings.append(f"{where} hours show a part or a whole day wrongly")
@@ -373,7 +377,7 @@ async def play(case: Case, run: int, port: SinkBinder) -> Any:
         out,
         made.numbered,
         {p.id: p for p in made.people},
-        set(made.treatments),
+        made.treatments,
         case.policy,
     )
     judged = judge(case, made, items)

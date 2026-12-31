@@ -960,7 +960,8 @@ export interface paths {
         put?: never;
         /**
          * Decline Diary Draft
-         * @description Stay with Google: the offer does not return by itself.
+         * @description Stay with Google: the offer does not return by itself. While a draft is open
+         *     this does nothing; discard throws a draft away.
          */
         post: operations["decline_diary_draft"];
         delete?: never;

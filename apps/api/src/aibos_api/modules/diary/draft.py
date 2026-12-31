@@ -57,6 +57,7 @@ from aibos_api.modules.diary.draft_read import (
 )
 from aibos_api.modules.diary.draft_view import (
     Draft,
+    as_now,
     build_view,
     in_the_diary,
     read_cancellation,
@@ -297,13 +298,16 @@ async def make(
         return await build_view(session, business_id, draft), False
     request = read.request
     services = await read_services(session, business_id)
+    # A treatment gone while the model worked takes only its own length with it.
+    lengths = [one for one in request.lengths if one.service_id in services]
+    request = request.model_copy(update={"lengths": lengths})
     items = StoredItems()
     if read.notes is not None:
         items = checked(
             read.notes,
             read.numbered,
             await _people(session, business_id),
-            services,
+            {service_id: one.name for service_id, one in services.items()},
             await read_cancellation(session, business_id),
         )
     draft = Draft(
@@ -334,8 +338,8 @@ async def _open_draft(
 def _with(
     items: StoredItems, view: DraftView, **changed: StoredPerson | StoredLength
 ) -> StoredItems:
-    """`items` with one person or length replaced, and without those the Brain no
-    longer has."""
+    """`items` with one person or length replaced, and without what the Brain no
+    longer has: a person, a treatment, or the words an item stood beside."""
     people = {person.employee_id: person for person in items.people}
     lengths = {length.service_id: length for length in items.lengths}
     for one in changed.values():
@@ -343,11 +347,21 @@ def _with(
             people[one.employee_id] = one
         else:
             lengths[one.service_id] = one
-    employees = {person.employee_id for person in view.people}
+    texts = {p.employee_id: (p.notes, p.specialties) for p in view.people}
     treatments = {treatment.service_id for treatment in view.treatments}
+    statement = view.cancel.statement if view.cancel else None
     return StoredItems(
-        people=[p for key, p in people.items() if key in employees],
-        cancel=items.cancel,
+        people=[
+            p.model_copy(
+                update={
+                    "hours": as_now(p.hours, *texts[key]),
+                    "services": as_now(p.services, *texts[key]),
+                }
+            )
+            for key, p in people.items()
+            if key in texts
+        ],
+        cancel=as_now(items.cancel, statement),
         lengths=[one for key, one in lengths.items() if key in treatments],
     )
 
@@ -455,11 +469,12 @@ async def set_person(
 
 
 async def decline(session: AsyncSession, business_id: uuid.UUID) -> None:
-    """ "Stay with Google": remembered, and the offer never returns by itself."""
+    """ "Stay with Google": remembered, and the offer never returns by itself. An open
+    draft is left as it is: an old page must not wipe it (discard does that)."""
     await require_role(session, business_id, MANAGERS)
     await take_write_lock(session, business_id)
     draft = await read_draft(session, business_id)
-    if draft and draft.state in (DraftState.DECLINED, DraftState.CONFIRMED):
+    if draft and draft.state in (DraftState.DECLINED, *_KEPT):
         return
     await _save(session, business_id, Draft(DraftState.DECLINED))
     await _audit(session, business_id, AuditAction.DIARY_DRAFT_DECLINED)
@@ -485,15 +500,16 @@ def merge_rules(
     *,
     cancel: int | None,
 ) -> Rules:
-    """The rules a confirm writes: the template's, then the checked cancel limit, never
-    over a rule the owner set. "Set" is the web's `planOf` (T350): it differs from the
-    template chosen before, or from the default when none was."""
+    """The rules a confirm writes: the template's when the business has chosen none,
+    then the checked cancel limit; never over a rule the owner set. "Set" is the web's
+    `planOf` (T350): it differs from the template chosen before, or from the default
+    when none was."""
     by_id = {template.id: template for template in templates}
     chosen_before = by_id.get(current.template or "")
     before = chosen_before.rules if chosen_before else Rules()
     changed: dict[str, object] = {}
     offered = by_id.get(template_id or "")
-    if offered:
+    if offered and current.template is None:
         for key in Rules.model_fields:
             if key != "template" and getattr(current, key) == getattr(before, key):
                 changed[key] = getattr(offered.rules, key)

@@ -478,7 +478,8 @@ async def include_diary_draft_person(
 
 @router.post("/draft/decline", dependencies=_LIMITED, status_code=204, responses=_WRITE)
 async def decline_diary_draft(business_id: uuid.UUID, session: UserSessionDep) -> None:
-    """Stay with Google: the offer does not return by itself."""
+    """Stay with Google: the offer does not return by itself. While a draft is open
+    this does nothing; discard throws a draft away."""
     await draft.decline(session, business_id)
 
 

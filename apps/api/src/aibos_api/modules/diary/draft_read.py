@@ -7,18 +7,19 @@ draft is stored, over the texts as they are then. Nothing here writes; no owner 
 logged or put in an error.
 
 WHAT IS KEPT, else the item stays empty:
-- words that are in THAT person's own specialties or notes (or in the policy);
-- days that agree with what `draft_words` computes from those words;
+- words that are in THAT person's own specialties or notes (or in the policy), before
+  any sentence that speaks to the assistant, and short enough to store;
+- days that are exactly what `draft_words` computes from those words;
 - a time or a cancel number that the words say; a time that is not is dropped, and the
   day stays with no time;
-- treatment numbers that exist. That the words mean those treatments cannot be proved:
-  the item is "to check", beside the owner's words.
+- treatments that exist and that the words name (`draft_treatments`). The item is
+  still "to check", beside the owner's words.
 """
 
 import asyncio
 import logging
 import uuid
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -35,8 +36,10 @@ from aibos_api.modules.diary.draft_models import (
     StoredPerson,
     StoredServices,
 )
+from aibos_api.modules.diary.draft_treatments import named
 from aibos_api.modules.diary.draft_words import (
     limit_minutes,
+    own_text,
     said_days,
     sentences,
 )
@@ -246,12 +249,26 @@ class Numbered:
     treatments: tuple[uuid.UUID, ...] = ()
 
 
+# The most characters `draft_models.Words` stores; composing can make words longer.
+_MOST_WORDS = 1000
+
+
+def _shown(words: str | None) -> str | None:
+    return words if words is not None and len(words) <= _MOST_WORDS else None
+
+
+def _own_texts(person: EmployeeEntry) -> tuple[str, str]:
+    return own_text(person.notes or ""), own_text(person.specialties or "")
+
+
 def _hours(out: HoursOut, person: EmployeeEntry) -> StoredHours | None:
-    notes, specialties = person.notes or "", person.specialties or ""
+    notes, specialties = _own_texts(person)
     said = said_days(out.words, notes, specialties) or said_days(
         out.words, specialties, notes
     )
-    if said is None or not said.agrees({day.weekday for day in out.days}):
+    if said is None or not (
+        _shown(said.words) and said.agrees({day.weekday for day in out.days})
+    ):
         return None
     shifts: dict[tuple[int, str, str], DraftShift] = {}
     for day in out.days:
@@ -296,18 +313,23 @@ def _services(
     out: ServicesOut,
     person: EmployeeEntry,
     numbered: Numbered,
-    there: Collection[uuid.UUID],
+    there: Mapping[uuid.UUID, str],
 ) -> StoredServices | None:
-    words = sentences(person.notes or "", out.words) or sentences(
-        person.specialties or "", out.words
-    )
+    notes, specialties = _own_texts(person)
+    words = _shown(sentences(notes, out.words) or sentences(specialties, out.words))
+    if words is None:
+        return None
     chosen = [
         numbered.treatments[n - 1]
         for n in dict.fromkeys(out.treatments)
         if 1 <= n <= len(numbered.treatments)
     ]
-    value = [one for one in chosen if one in there]
-    if words is None or not value:
+    value = [
+        one
+        for one in chosen
+        if one in there and named(there[one], words, (notes, specialties))
+    ]
+    if not value:
         return None
     return StoredServices(
         source=ItemSource.READ, words=words, value=value, to_check=True
@@ -315,7 +337,8 @@ def _services(
 
 
 def _cancel(out: CancelOut, policy: str) -> StoredCancel | None:
-    words = sentences(policy, out.words)
+    policy = own_text(policy)
+    words = _shown(sentences(policy, out.words))
     if words is None:
         return None
     minutes = limit_minutes(out.amount, out.unit, words, policy)
@@ -330,7 +353,7 @@ def checked(
     out: NotesOut,
     numbered: Numbered,
     people: Mapping[uuid.UUID, EmployeeEntry],
-    treatments: Collection[uuid.UUID],
+    treatments: Mapping[uuid.UUID, str],
     policy: str | None,
 ) -> StoredItems:
     """The items to store: `people`, `treatments` and `policy` are the Brain's as they

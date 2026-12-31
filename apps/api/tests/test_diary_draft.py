@@ -64,6 +64,14 @@ def test_a_checked_cancel_limit_never_wins_over_the_owner_s_own(stored: Rules) -
     assert merged.cancel_until_minutes == stored.cancel_until_minutes
 
 
+def test_with_a_template_chosen_another_one_changes_no_rule() -> None:
+    stored = applied("barbershop")
+    assert merge_rules(stored, TEMPLATES, "cosmetics", cancel=None) == stored
+    assert merge_rules(stored, TEMPLATES, "cosmetics", cancel=180) == stored.model_copy(
+        update={"cancel_until_minutes": 180}
+    )
+
+
 def test_with_no_template_only_the_cancel_limit_changes() -> None:
     assert merge_rules(Rules(), TEMPLATES, None, cancel=180) == Rules(
         cancel_until_minutes=180

@@ -16951,7 +16951,7 @@
     },
     "/v1/businesses/{business_id}/diary/draft/decline": {
       "post": {
-        "description": "Stay with Google: the offer does not return by itself.",
+        "description": "Stay with Google: the offer does not return by itself. While a draft is open\nthis does nothing; discard throws a draft away.",
         "operationId": "decline_diary_draft",
         "parameters": [
           {

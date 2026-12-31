@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
+from aibos_api.core.quotes import normal
 from aibos_api.modules.brain.models import (
     EmployeeEntry,
     EntryKind,
@@ -27,7 +28,9 @@ from aibos_api.modules.diary.draft_models import (
     DraftTreatment,
     DraftView,
     ItemKind,
+    ItemSource,
     OpenItem,
+    Stored,
     StoredItems,
     StoredPerson,
 )
@@ -105,6 +108,18 @@ async def in_the_diary(
     return linked | {e.id for e in employees if _name(e.name) in unlinked}
 
 
+def as_now[Item: Stored](item: Item | None, *texts: str | None) -> Item | None:
+    """The item over the texts as they are now. When the words it stood beside are in
+    none of them, a read item is no more, and the owner's answer is to check again."""
+    if item is None or item.words is None:
+        return item
+    if any(item.words in normal(one) for one in texts if one):
+        return item
+    if item.source is ItemSource.OWNER:
+        return item.model_copy(update={"words": None, "to_check": True})
+    return None
+
+
 async def build_view(
     session: AsyncSession, business_id: uuid.UUID, draft: Draft
 ) -> DraftView:
@@ -127,7 +142,8 @@ async def build_view(
         known = employee.id in there
         hours = chosen = None
         if not known:
-            said = kept.hours
+            own = (employee.notes, employee.specialties)
+            said = as_now(kept.hours, *own)
             value = said.value if said else []
             hours = DraftHours(
                 id=f"hours:{employee.id}",
@@ -142,7 +158,7 @@ async def build_view(
             if kept.included:
                 check(hours.id, ItemKind.HOURS, hours.to_check)
         if not known and services:
-            picked = kept.services
+            picked = as_now(kept.services, employee.notes, employee.specialties)
             ids = [one for one in picked.value if one in services] if picked else []
             chosen = DraftServices(
                 id=f"services:{employee.id}",
@@ -168,7 +184,7 @@ async def build_view(
         )
     cancel = None
     if statement is not None:
-        limit = draft.items.cancel
+        limit = as_now(draft.items.cancel, statement)
         cancel = DraftCancel(
             id="cancel",
             source=limit.source if limit else None,

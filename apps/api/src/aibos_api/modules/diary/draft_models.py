@@ -91,25 +91,25 @@ Words = Annotated[StrictStr, Field(max_length=1000)]
 # --- stored ---------------------------------------------------------------------------
 
 
-class _Stored(_Model):
+class Stored(_Model):
     source: ItemSource
     words: Words | None = None
     to_check: StrictBool
 
 
-class StoredHours(_Stored):
+class StoredHours(Stored):
     value: Hours
 
 
-class StoredServices(_Stored):
+class StoredServices(Stored):
     value: Treatments
 
 
-class StoredCancel(_Stored):
+class StoredCancel(Stored):
     value: CancelMinutes | None
 
 
-class StoredLength(_Stored):
+class StoredLength(Stored):
     service_id: uuid.UUID
     value: Minutes | None
 

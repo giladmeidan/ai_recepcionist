@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 import pytest
+from aibos_api.modules.diary.templates import load_templates
 from aibos_api.modules.llm import (
     ModelRefused,
     ProviderTimeout,
@@ -142,6 +143,18 @@ async def test_after_a_no_or_a_discard_the_offer_never_returns(
     assert (await diary.call("POST", f"/draft/{path}")).status_code == 204
     # The link on the connections screen still opens one.
     assert (await make(diary))["state"] == "open"
+
+
+async def test_a_no_from_an_old_page_leaves_an_open_draft_as_it_is(
+    diary: Diary,
+) -> None:
+    team(diary)
+    draft = await answer(
+        diary, (await make(diary))["open_items"][0]["id"], hours=MONDAY
+    )
+    assert (await diary.call("POST", "/draft/decline")).status_code == 204
+    found = await status(diary)
+    assert (found["state"], found["draft"]) == ("open", draft)
 
 
 async def test_there_is_nothing_to_discard_without_a_draft(diary: Diary) -> None:
@@ -357,6 +370,18 @@ async def reading_with(
         await served.aclose()  # type: ignore[attr-defined]
 
 
+def set_entry(diary: Diary, table: str, value: str, where: str) -> None:
+    diary.target.sql(
+        f"update public.{table} set {value} "
+        f"where business_id = '{diary.business}' and {where}"
+    )
+
+
+def logged(caplog: pytest.LogCaptureFixture) -> str:
+    """Every log record with all it carries, not only its message."""
+    return "\n".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records)
+
+
 def calls(diary: Diary) -> list[str]:
     return diary.target.sql(
         "select purpose || ':' || outcome from public.llm_calls "
@@ -408,6 +433,93 @@ async def test_what_the_notes_say_is_read_once_and_is_to_check(
         again = await diary.call("POST", "/draft", {})
         assert (again.status_code, again.json()) == (200, draft)
         assert len(model.requests) == 1
+
+
+async def test_a_read_item_whose_words_left_the_brain_is_empty_and_to_check(
+    throwaway: Target, auth_users: AuthUsers, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    async with reading_with(throwaway, auth_users, read_answer()) as (diary, _):
+        noa, dana = team_with_days(diary)
+        draft = await make(diary)
+        assert person_of(draft, noa)["hours"]["words"] == DAYS_NOTE
+        assert draft["cancel"]["words"] == STATEMENT
+        assert DAYS_NOTE not in logged(caplog) and STATEMENT not in logged(caplog)
+        newer = "ביטול עד שעתיים לפני התור"
+        set_entry(diary, "employees", "notes = 'עובדת ג'", f"id = '{noa}'")
+        set_entry(diary, "policies", f"statement = '{newer}'", "topic = 'cancellation'")
+        found = (await status(diary))["draft"]
+        noas = person_of(found, noa)
+        assert noas["hours"] == {
+            "id": f"hours:{noa}",
+            "source": None,
+            "words": None,
+            "to_check": True,
+            "value": [],
+        }
+        assert noas["services"]["source"] == "read"  # her specialties did not change
+        assert (found["cancel"]["value"], found["cancel"]["words"]) == (None, None)
+        assert found["cancel"]["statement"] == newer
+        open_ids = {item["id"] for item in found["open_items"]}
+        assert {f"hours:{noa}", "cancel"} <= open_ids
+        refused = await diary.call("POST", "/draft/confirm")
+        assert refused.status_code == 409
+        # The next write takes the old words out of the row.
+        await diary.ok("PUT", f"/draft/people/{dana}", {"included": False})
+        (row,) = draft_rows(diary)
+        assert DAYS_NOTE not in row and STATEMENT not in row
+
+
+async def test_an_answer_reopens_when_the_words_beside_it_are_gone(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    async with reading_with(throwaway, auth_users, read_answer()) as (diary, _):
+        noa, dana = team_with_days(diary)
+        await make(diary)
+        await answer(diary, f"hours:{noa}", hours=MONDAY)
+        await answer(diary, f"hours:{dana}", hours=MONDAY)  # never had words
+        await answer(diary, "cancel", minutes=120)
+        set_entry(diary, "employees", "notes = null", f"id = '{noa}'")
+        diary.target.sql(
+            f"delete from public.policies where business_id = '{diary.business}'"
+        )
+        found = (await status(diary))["draft"]
+        hours = person_of(found, noa)["hours"]
+        assert (hours["source"], hours["words"], hours["to_check"]) == (
+            "owner",
+            None,
+            True,
+        )
+        assert hours["value"] == [{**MONDAY[0], "part_of_day": False}]
+        assert person_of(found, dana)["hours"]["to_check"] is False
+        assert found["cancel"] is None
+        # A deleted policy's words leave the row at the next write.
+        await answer(diary, f"hours:{noa}", hours=MONDAY)
+        (row,) = draft_rows(diary)
+        assert STATEMENT not in row and DAYS_NOTE not in row
+        assert person_of((await status(diary))["draft"], noa)["hours"]["to_check"] is (
+            False
+        )
+
+
+async def test_a_treatment_gone_while_the_model_works_drops_only_its_length(
+    throwaway: Target, auth_users: AuthUsers, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with reading_with(throwaway, auth_users, read_answer()) as (diary, model):
+        team_with_days(diary)
+        send = model._script.send
+
+        async def meanwhile(request: Any, name: str) -> Any:
+            diary.target.sql(f"delete from public.services where id = '{diary.color}'")
+            return await send(request, name)
+
+        monkeypatch.setattr(model._script, "send", meanwhile)
+        length = {"service_id": str(diary.color), "minutes": 90}
+        made = await diary.call(
+            "POST", "/draft", {"template": "hair_salon", "lengths": [length]}
+        )
+        assert made.status_code == 201, made.text
+        assert made.json()["lengths"] == []
 
 
 async def test_words_gone_by_the_time_it_is_stored_fill_nothing(
@@ -505,6 +617,26 @@ async def test_with_no_reading_the_draft_holds_what_code_knows(
         said += json.dumps(diary.audits(), ensure_ascii=False)
         for secret in (NOTE, STATEMENT, "נועה"):
             assert secret not in said
+
+
+@pytest.mark.parametrize(("spent", "called"), [("0.11", 0), ("0.09", 1)])
+async def test_the_cap_counts_what_was_spent_before(
+    throwaway: Target, auth_users: AuthUsers, spent: str, called: int
+) -> None:
+    async with reading_with(
+        throwaway, auth_users, read_answer(), diary_draft_daily_cap_usd=0.1
+    ) as (diary, model):
+        team_with_days(diary)
+        diary.target.sql(
+            "insert into public.llm_calls (business_id, provider, requested_model, "
+            "prompt_version, purpose, input_tokens, output_tokens, "
+            "cache_read_tokens, cache_creation_tokens, cost_usd, latency_ms, "
+            f"outcome) values ('{diary.business}', 'anthropic', 'claude-haiku-5-5', "
+            f"'diary-notes-v1', 'diary_notes_read', 1, 1, 0, 0, {spent}, 1, 'ok')"
+        )
+        draft = await make(diary)
+        assert len(model.requests) == called
+        assert draft["reading"] == ("done" if called else "spend_limit")
 
 
 async def test_with_nothing_to_read_and_for_a_refused_request_no_model_is_asked(
@@ -695,6 +827,33 @@ async def test_confirming_writes_the_team_and_the_rules_once(diary: Diary) -> No
     assert (await diary.ok("PUT", "/mode", {"mode": "own"}))["mode"] == "own"
 
 
+async def test_a_confirm_keeps_the_rules_the_owner_set(diary: Diary) -> None:
+    team(diary)
+    await diary.ok("PUT", "/settings", {"gap_minutes": 25, "cancel_until_minutes": 60})
+    await answer_all(diary, await make(diary, template="hair_salon"))
+    done = await diary.ok("POST", "/draft/confirm")
+    assert done["rules_changed"] == ["questions", "template"]
+    settings = await diary.ok("GET", "/settings")
+    assert (settings["gap_minutes"], settings["cancel_until_minutes"]) == (25, 60)
+
+
+async def test_with_a_template_chosen_the_draft_s_template_changes_no_rule(
+    diary: Diary,
+) -> None:
+    team(diary)
+    add_policy(diary)
+    chosen = next(t for t in load_templates().templates if t.id == "barbershop")
+    rules = chosen.rules.model_dump(mode="json")
+    await diary.ok("PUT", "/settings", {**rules, "template": "barbershop"})
+    before = await diary.ok("GET", "/settings")
+    await answer_all(diary, await make(diary, template="hair_salon"))
+    done = await diary.ok("POST", "/draft/confirm")
+    # Only the checked cancel limit, which the owner had not changed, is written.
+    assert done["rules_changed"] == ["cancel_until_minutes"]
+    after = await diary.ok("GET", "/settings")
+    assert after == {**before, "cancel_until_minutes": 180}
+
+
 async def test_two_confirms_at_once_add_each_person_once(diary: Diary) -> None:
     team(diary)
     await answer_all(diary, await make(diary))
@@ -801,15 +960,15 @@ async def test_fifty_people_are_confirmed_in_one_request(diary: Diary) -> None:
     assert len(done["added"]) == 50
 
 
-async def test_every_quote_is_cleared_by_a_no_a_discard_and_a_confirm(
+async def test_every_quote_is_cleared_by_a_discard_and_a_confirm(
     diary: Diary,
 ) -> None:
     noa, _ = team(diary)
     add_policy(diary)
 
-    def read_item(value: Any) -> Json:
-        """An item as the reading will store it (a later step)."""
-        return {"source": "read", "words": NOTE, "to_check": False, "value": value}
+    def read_item(value: Any, words: str = NOTE) -> Json:
+        """An item as the reading stores it."""
+        return {"source": "read", "words": words, "to_check": False, "value": value}
 
     days = [{"weekday": 1, "starts_at": "09:00", "ends_at": "17:00"}]
     items = {
@@ -820,7 +979,7 @@ async def test_every_quote_is_cleared_by_a_no_a_discard_and_a_confirm(
                 "services": read_item([str(diary.cut)]),
             }
         ],
-        "cancel": read_item(180),
+        "cancel": read_item(180, STATEMENT),
         "lengths": [{"service_id": str(diary.color), **read_item(30)}],
     }
 
@@ -831,15 +990,16 @@ async def test_every_quote_is_cleared_by_a_no_a_discard_and_a_confirm(
         )
         assert NOTE in draft_rows(diary)[0]
 
-    for path in ("discard", "decline"):
-        await make(diary)
-        quote()
+    await make(diary)
+    quote()
+    for path in ("discard", "decline"):  # "Stay with Google" after it adds nothing
         await diary.call("POST", f"/draft/{path}")
         assert NOTE not in draft_rows(diary)[0], path
+        assert STATEMENT not in draft_rows(diary)[0], path
     await make(diary)
     quote()
     draft = (await status(diary))["draft"]
-    assert (draft["cancel"]["source"], draft["cancel"]["words"]) == ("read", NOTE)
+    assert (draft["cancel"]["source"], draft["cancel"]["words"]) == ("read", STATEMENT)
     for item in draft["open_items"]:
         kind = item["kind"]
         value: Json = {"service_ids": [str(diary.cut)]}
@@ -913,6 +1073,6 @@ async def test_each_step_is_audited_with_codes_only_and_no_note_is_logged(
         "diary_draft.confirmed",
         {"added": 2, "already_there": 0, "rules": 1},
     )
-    said = json.dumps(events, ensure_ascii=False) + caplog.text + refused.text
+    said = json.dumps(events, ensure_ascii=False) + logged(caplog) + refused.text
     for secret in (NOTE, STATEMENT, "נועה"):
         assert secret not in said
