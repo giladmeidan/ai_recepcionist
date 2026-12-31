@@ -6,14 +6,135 @@ track: full
 tags: ui, security
 depends:
 touches: `apps/web`, `tests`
-status: todo
-lane:
-branch:
+status: planned
+lane: T228 thread
+branch: task/T228-sidebar-settings-name
 pr:
 done:
-waits: not started, the owner said not now (2026-12-11)
+waits: built now, merged after #211 and #213 (owner, 2026-12-31, T228-1)
 spend:
 ---
-# T228
+# T228: one name for the settings screen, and `/` takes a signed-in owner to their businesses
 
-No brief yet: the row moved here from the board (T332). The title above is what the owner can do when it is done.
+## Brief — written by `planner`
+
+### Goal
+The settings screen is called "הגדרות המזכירה" in the sidebar, in every link and in the browser tab, as in its own heading. A signed-in
+owner who opens `/` or `/en` lands on "העסקים שלי" instead of the welcome page. A convenience the owner asked for (`tasks/DECIDED.md`,
+2026-12-11; T228-1, 2026-12-31); no phase exit criterion depends on it.
+
+### In scope
+- **A. The name.** The six strings in `apps/web/messages/he.json` (lines about 240, 521, 593, 1287, 1745, 1923) take the ה: "הגדרות המזכירה",
+  "להגדרות המזכירה", "בהגדרות המזכירה: ״{describe}״", "הגדרות המזכירה – AI Business OS". Line 1746 (the h1) and `en.json` are already right.
+  Code comments and living docs that quote the old name follow (Files).
+- **B. The redirect.** `/` and `/en` check the session on the server: signed in is a redirect to `/businesses` in the same language; not signed
+  in (no cookie, broken, expired, refused) is the welcome page as today; a session that cannot be checked (Auth down) is also the welcome page.
+- **This reverses a recorded choice, on purpose.** T075 D3 / T073 Q7 kept `/` and `/en` prerendered so that no session is read there, and
+  `tests/e2e/urls.spec.ts` (lines 73-101) pins it. They are now rendered per request. No ADR records the old choice, so none needs a note.
+  `HeaderFrame` and `AuthFrame` still read no cookie; only the reason in their comments changes.
+
+### Out of scope
+- Sign-in, sign-up, sign-out, permissions, the API, the database, the proxy's behaviour. `/sign-in` keeps showing its form to a signed-in person.
+- Account entries on the welcome page or the 404; opening the one business directly; any look or text of the welcome page.
+- The T212 entry of `BEFORE_PILOT.md` ("next task that touches הגדרות מזכירה"): it is about screens this task only renames. It stays there.
+- The old name in frozen records: `tasks/`, `docs/design/screens/`, the finished plans (`docs/plan/phase-2-plan.md`, `phase-3-plan.md`,
+  `setup-ux-plan.md`). Also `HANDOFF.md` (the coordinator's) and `packages/eval-datasets/*.yaml`: the baselines hash those files whole.
+
+### Steps
+1. The redirect with its tests, and the comments and README lines that say the home page is static. Checks green.
+2. The name: `he.json`, code comments, the docs that no open pull request touches. Checks green; open the pull request.
+3. **Last, only after #211 and #213 are merged and `main` is brought in:** the old name in `docs/design/README.md`,
+   `docs/runbooks/setup-agent.md`, `docs/runbooks/book-in-playground.md`. Do not touch these three before. Grep again: both pull requests may bring
+   new uses of the old name (#211 adds some in its docs).
+
+### Acceptance criteria
+1. `grep -rn "הגדרות מזכירה" apps docs --include=*.json --include=*.ts --include=*.tsx --include=*.md` finds only the three finished plans
+   and `docs/design/screens/canvas.json`.
+2. In Hebrew the sidebar item, the tab title and the h1 of `/businesses/<id>/receptionist` say the same name; the links from "פרסום" and the setup say
+   it too. English is unchanged.
+3. Signed in, `GET /` is a 307 to `/businesses` and `GET /en` a 307 to `/en/businesses`, with `maxRedirects: 0`: not a 200 that redirects later.
+4. Signed out, `/` and `/en` answer 200 with the welcome page (heading, "sign in", "sign up"), `cache-control` has `no-store`, no `x-nextjs-prerender`.
+5. A garbage session cookie, and an expired session whose refresh token Auth refuses, each end at the welcome page: 200 at the first answer.
+6. Auth down: when the session cannot be checked, `/` and `/en` answer 200 with the welcome page, no error page, and wait no longer than the existing deadline.
+7. No loop for a session the web accepts and the API refuses: `/` goes to `/businesses`, that goes to `/sign-in?next=%2Fbusinesses`, and `/sign-in` answers 200
+   with its form even with a session cookie the web accepts.
+8. After sign-out, `/` in the same browser shows the welcome page.
+9. `proxy.ts` differs from `main` in comments at most; nothing changed under `supabase/`, `apps/api/`, `.github/`, `scripts/`, `docs/process/`.
+
+### Files likely touched
+- `apps/web/src/app/[locale]/(shell)/layout.tsx` and a new `layout.test.tsx` beside it; `apps/web/messages/he.json`.
+- `tests/e2e/urls.spec.ts`, `tests/e2e/statuses.spec.ts`.
+- "The home page is static", to correct: comments in `apps/web/src/components/{header-frame,auth-frame,locale-switch}.tsx` and
+  `apps/web/src/account-entries.test.ts`; `apps/web/README.md` lines 367, 382, 639. `header-frame.tsx` also says a signed-in person on `/` sees no entries: now only a 404.
+- Old name in comments: `apps/web/src/components/{publish-changes,publish-gates,receptionist-settings}.tsx`, `app-sidebar.test.tsx`, `tests/e2e/receptionist-settings.spec.ts`.
+- Old name in docs: `docs/product/product_plan.md`, `docs/plan/mvp_dev_plan.md`, `docs/architecture/modular-business-os.md`, `docs/runbooks/demo-phase-{2,3}.md`; step 3's three.
+  `demo-phase-3.md` step 1 opens `/` to sign up: add "sign out first if you are signed in".
+
+### Tests
+- **Web unit** (`(shell)/layout.test.tsx`, he and en; the mocks of `businesses/(list)/page.test.tsx` are the model): a session redirects to the right language's list; null
+  renders the page in its frame; `AuthUnavailableError` renders the page; any other error is thrown on, not swallowed; an unknown locale is a 404 with no session check.
+- **Browser, `urls.spec.ts`:** the two "is a prerendered page" tests become AC 4. The `/sign-in` test after them existed to prove those could fail; fold it in.
+- **Browser, `statuses.spec.ts`:** one signed-up owner: AC 3, the `/sign-in` part of AC 7, then AC 5 and AC 8. Make the bad cookies from the real one (`support/api.ts` shows its
+  format; keep its name and chunks), so the test fails if the name is wrong. Never print a cookie value.
+- `(list)/page.test.tsx` already pins "API refuses, go to sign-in" (the rest of AC 7); keep it. AC 6 in the browser is the verifier's: the web app with `SUPABASE_URL` on a closed port and an expired cookie.
+- **Run on this cloud machine:** `pnpm --dir apps/web test`, `make typecheck`, lint of the changed files, and `E2E_WORKERS=1 make e2e E2E_ARGS='--trace off urls.spec.ts statuses.spec.ts
+  receptionist-settings.spec.ts'`. No other whole stage; CI is the gate.
+
+### Review panel
+- `reviewer`: always. `security-reviewer`: tagged `security`, a public page now reads the session (caching, fail-open only to a public page).
+- `qa-reviewer`: tagged `security`; a pinned test is replaced, so its replacement must be able to fail. `ux-reviewer`: full track and `ui`; the Hebrew name on each screen, he and en.
+
+### Risks, invariants and what to read first
+- **Where the check sits.** `(shell)/loading.tsx` starts the response before the page runs, so a redirect thrown in `page.tsx` arrives after a 200. In the layout it is a real 307:
+  `businesses/(list)/layout.tsx` does this. `currentSession()` (`auth/session.ts`) is the verified check that returns null; `requireUser` would send visitors to sign-in. Rejected: the
+  proxy, whose written rule is that it never redirects on the session's account; and the unverified cookie.
+- **The catch.** Only `AuthUnavailableError` means "show the welcome page". Next's redirect and its "this page is dynamic" signal are thrown errors too: a wide catch hides them.
+- **Caching.** The answer now depends on the visitor: neither the 307 nor the 200 may be stored by a shared cache.
+- **Not a gate.** This check protects nothing; `/businesses` still checks for itself. The 404 and error pages do not depend on `/` being static: they only link to it.
+- Read: `apps/web/README.md` (the frames, the account entries, the proxy), `docs/process/gotchas.md` (loading boundaries), `docs/design/README.md` (T217 sign-in frame; no canvas for the home page, and its look
+  does not change), `docs/runbooks/cloud-sessions.md`, `docs/references/web-i18n-rtl.md`.
+
+### Questions for the owner
+None.
+
+### Owner approval
+Needed: yes (`security`) · Given on: 2026-12-31 (T228-1), to merge after #211 and #213.
+
+---
+
+## Build log — written by `builder`
+
+What was built · decisions and deviations from the brief · commands run and their result lines · not
+done and open questions.
+
+---
+
+## Review — one round
+
+One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
+fixed`, `before pilot` or `dropped`).
+
+<!-- `flow.py land` reads rows under Severity and Status (blocker, major, minor, nit, note) or the line `No findings.`; a blocker or major closes
+only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `AC 3: ...` for every criterion, nothing "not run" or "unverified". -->
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier` (full track only)
+
+Per acceptance criterion: the command or steps, and the output lines that prove it.
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request:
+- Added to `BEFORE_PILOT.md`:
+- Docs, rules or skills changed because of what we learned:
