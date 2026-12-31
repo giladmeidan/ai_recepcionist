@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { BADGE_REFRESH_MS } from "../conversations/constants";
+import { OVERVIEW_REFRESH_MS } from "../conversations/constants";
 import { pollWaiting } from "../conversations/poller";
 import { LINK } from "./overview-parts";
 
@@ -27,7 +27,7 @@ export function OverviewRefresh({
     () =>
       pollWaiting({
         url: waitingUrl,
-        intervalMs: BADGE_REFRESH_MS,
+        intervalMs: OVERVIEW_REFRESH_MS,
         whileHidden: false,
         onWaiting: () => {
           setProblem(null);

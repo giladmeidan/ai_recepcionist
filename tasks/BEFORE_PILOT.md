@@ -650,6 +650,10 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 - **T366** `ui` · *before the pilot, or when "סקירה" is slow*
 
   `GET /overview` reads a business's messages, chat events, handoffs and bookings by time with no index that fits (`received_at`, `created_at`).
+  Security review, S1: every visible "סקירה" tab draws itself again every 45 s, about 12 API reads a draw, against a pool of 15 connections that all
+  businesses share. Two of the reads grow with history: with 250,000 messages `/overview` took 418 to 678 ms and 4 draws at once answered 503. The cure:
+  the two partial indexes (inbound `channel_messages` by `received_at`, reply `conversation_events` by `created_at`) and T360's count-only read below,
+  which the waiting card can use too.
 
 ## Polish and tooling, when someone is in the area anyway
 
