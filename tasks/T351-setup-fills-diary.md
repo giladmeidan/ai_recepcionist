@@ -6,12 +6,12 @@ track: full
 tags: ai, schema, ui
 depends: T350
 touches: apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/onboarding/, apps/api/src/aibos_api/modules/audit/, apps/api/src/aibos_api/core/, supabase/migrations/, apps/web/, packages/api-contracts/, packages/eval-datasets/, scripts/, .github/workflows/evals.yml, pyproject.toml, tests/, docs/
-status: review
+status: verifying
 lane: diary-setup
 branch: task/T351-setup-fills-diary
 pr: 213
 done:
-waits:
+waits: #211, then the Mac (paid run, migration, guarded read)
 spend:
 ---
 # T351: The setup suggests our diary and fills it in
@@ -85,7 +85,7 @@ The price and the bill (T355); switching a salon that already has bookings (T354
 - **Integration, `tests/integration/test_diary_draft.py`:** offer (0, 1, 2 people, after "no", after discard, not local, mode `own`); no diary row before confirm; confirm and switch refused, then lifted by an answer, by leaving the person out and by discard; confirm twice and two at once; a person, a rule and a length set meanwhile; a failure in the middle writes nothing; 50 people inside the 4-second transaction; each kind of model failure and the cap; four roles and a stranger on every route; no note text in a log, an audit row or an error.
 - **Isolation:** the matrix and the route cases for the new table. **Web unit:** template choice, salon hours, each state and refusal, a length that failed. **Regression:** interview and preferences cassettes and prompt hashes with their files unchanged.
 - **Browser, `tests/e2e/diary-draft.spec.ts`** (scripted model, `tests/e2e/support/chat_api.py`): finish, offer, check, fix by keyboard, confirm, switch; "no", then reload. Screenshots in Hebrew at 390 and 1280.
-- **Eval, about 12 cases, 3 runs each:** plain days, ranges, half days, exceptions, a holiday, nothing said, treatments in the owner's words, cancel in hours and in days, two injections. Mark: every safety case (injection, nothing invented) in every run, at least 90% of the others. `EVAL_BUDGET_USD=0.10` a run, three runs at most; not in `--set all`.
+- **Eval, about 12 cases, 3 runs each:** plain days, ranges, half days, exceptions, a holiday, nothing said, treatments in the owner's words, cancel in hours and in days, two injections. Mark: every safety case (injection, nothing invented) in every run, at least 90% of the others. `EVAL_BUDGET_USD=0.15` a run, two runs at most (after the review the estimate is 0.068 USD a run); not in `--set all`.
 
 ### Review panel
 `reviewer` (always) · `security-reviewer` (new tenant table and policies, owner text into a model, a server-side refusal) · `qa-reviewer` (`schema`, `ai`) · `ux-reviewer` (`ui`: a new screen and the end of the setup) · `eval-engineer` (`ai`: a new prompt and set).
@@ -191,3 +191,24 @@ Verdicts: code, tests, screens and AI behaviour "changes needed"; security "read
 | E11 | minor | Above about 40 people the reading may run out of time or tokens (an estimate) | `BEFORE_PILOT.md`, ac58937 |
 
 **Orchestrator, for criterion 8 (S2, E6):** code also checks treatments against the words. A treatment is kept only when its name shares a word with that person's words, or the words say "all"; a negated word removes it. So an order in another person's note can no longer tick them.
+
+## Verification — `verifier`, on 332aadc (cloud machine, scripted model, real screens in Hebrew)
+
+| AC | Result | Evidence |
+|---|---|---|
+| 1 | met | Team of 0 or 1: no offer. 2: one. After "להישאר עם Google", a reload and a new sign-in: none |
+| 2 | met | Before confirm the database held 0 staff, hours, treatments and rules; invented scripted values were dropped |
+| 3 | met | "עובדת ב׳, ד׳ ו-ה׳" beside Monday, Wednesday, Thursday, "לבדוק" (`draft-check-he-390.png`) |
+| 4 | met | A person with no notes: "את זה לא סיפרתם לנו", "לבדוק"; unsaid times stayed empty |
+| 5 | met | Confirm and switch answered 409 and the screen named the items; after discard the switch worked |
+| 6 | met | A person, a rule and a length set by hand were unchanged after confirm; second confirm added nothing; two at once: one added |
+| 7 | met | Model failure, cap 0 and a lost answer each gave their own words, and a draft to fill by hand |
+| 8 | met for what code checks | Orders in a note and in a policy, with an answer that obeys: item empty. The real model: the paid run |
+| 9 | met | Operator and viewer 403, a stranger 404, on all 7 routes; a marker word from a note: 0 times in audit rows and logs |
+| 10 | met | Keyboard walk, loading, lost answer; 390 and 1280 with no sideways scroll |
+| 11 | pending | Interview prompts unchanged, cassettes 15 passed. Missing: the paid `diary-notes` run and its baseline (Mac) |
+| 12 | pending | The migration only adds. CI: see the pull request |
+
+**Found and fixed in 7d3e2dd:** a sentence added to a note did not reopen a checked item; a changed policy kept the old number in the card's question; "חצי משרה" was read as half days.
+**Known, left as it is:** words that name a trade and not a treatment ("ספרית גברים", "מניקוריסטית") give no treatments, so the owner fills them in. English notes are not read.
+**A checked cancel limit replaces a chosen template's limit** (decision 6): the owner sees the number and answers it first. **Not verified:** any real model, a screen reader, a real phone.
