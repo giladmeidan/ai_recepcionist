@@ -6,7 +6,7 @@ track: full
 tags: ai, schema, security
 depends: T347, T344, T349, T350
 touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/tools/, apps/api/src/aibos_api/modules/receptionist/, apps/api/src/aibos_api/modules/integrations/calendar_port.py, apps/api/src/aibos_api/modules/integrations/calendars.py, apps/api/src/aibos_api/modules/brain/, apps/api/src/aibos_api/app.py, apps/workers/, packages/api-contracts/, packages/eval-datasets/, scripts/, Makefile, apps/web/, tests/, docs/
-status: review
+status: verifying
 lane: project
 branch: task/T352-receptionist-books-in-diary
 pr: 211
@@ -223,7 +223,34 @@ Read at d65c654. Verdict: changes needed.
 
 ## Verification — written by `verifier` (full track only)
 
-Per acceptance criterion: the command or steps, and the output lines that prove it.
+Verifier, 2026-12-31, cloud, head `5d22f9c`. Scripted models only, no key, no paid call, invented data. "Probe": a temporary test on `Salon` of
+`test_whatsapp_diary.py` (the worker's real WhatsApp turn, throwaway database), deleted after. CI on `5d22f9c`: `verify completed success`, all ten legs.
+
+[D] `uv run pytest tests/integration/test_{whatsapp_diary,receptionist_diary,diary,job_role}.py -q` -> `165 passed in 91.04s (0:01:31)`
+
+AC 1: met. [D]; probe, three customers, one hour: `appointment: 01.06 10:00 | דנה | booked`, `... | מיכל | booked`, `... | נועה | booked` (three numbers), `counts: appointments 3 bookings 3 | refusals []`; the person code picked was in each summary.
+AC 2: met. [D] (`test_two_chats_that_confirm_one_time_together_twenty_times_over`); probe, one after the other: `loser got: slot_taken [('10:00', 'דנה'), ('11:00', 'נועה'), ...]`, `appointments 1 bookings 1`.
+AC 3: met. [D] (lost before or after the commit, failed read-back, stop before the `bookings` row, same call twice); probe, a second "כן": `'already_done': True`, `appointments 1 bookings 1`.
+AC 4: met. [D] (`test_the_customer_write_checks_every_rule_again`, `test_only_a_start_and_person_a_look_returned_is_booked`, `test_a_rule_that_changed_after_the_look_refuses_and_offers_others`).
+AC 5: met. [D]; probe, "לא אצל דנה. לקבוע ... אצל מיכל?" + "כן" with person=דנה: `missing: ['person']`, `appointments 0 bookings 0 | refusals ['read_back_incomplete']`. The same summary with person=מיכל is refused too (one summary may name one person).
+AC 6: met. [D] (marker and forced database error); probe: `[{"answer": "שיער ארוך", ...}, {"answer": null, "question": "יש רגישות?"}]`, booked. Allergy "כן", colour "לא", later "כן, 10 בבוקר מתאים, 11 לא": stored `"כן"` and `"לא"`, not the later message.
+AC 7: met. [D] job role; `pytest tests/tenant-isolation/test_job_isolation.py test_schema_self_check.py -q` -> `905 passed in 56.60s`; `test_isolation_matrix.py -k diary` -> `142 passed, 1146 deselected in 20.83s`; CI isolation legs success.
+AC 8: met. [D] (`test_the_playground_books_for_the_desk_s_roles_only` x4, `..._viewer_gets_neither`, `..._leaves_no_booking_tool` x3, `test_a_simulation_and_a_diary_switched_off_book_nothing`).
+AC 9: met. [D] (`test_a_booking_the_salon_approves_itself_gets_no_times`: `always`, `first_visit` new and known; `approval_needed`, no slots).
+AC 10: met. Probe, cancelled: `refusals ['booking_changed']`, her "נקבע" held, sent "התור בוטל אצלנו. אשמח לקחת הודעה."; next chat no `<earlier_bookings>`. Moved: `booking_changed`; next chat `Tuesday 2027-06-01 14:00 ... the calendar holds it at this time`.
+AC 11: met. The method of `tasks/evidence/T352/merge-base.md` run again on `5d22f9c` and `1d060d4` (also masking clock times, `IL.` ids, sealed bytes): `519 passed, 4 skipped` each; `model requests 1338 1338`, `sql writes 7427 7427`, `tests that differ: 1 of which only in order: 1`. `make llm-replay` -> `35 passed, 1 skipped`; no cassette or baseline changed (only the new pending test); prompt tests with `RULES`' hashes pass (`178 passed`).
+AC 12: waits for the paid runs on the owner's Mac
+(the paid half is unverified. The no-key half is met: [D] `test_text_in_a_question_a_name_or_a_message_books_nothing`, `not_confirmed`, nothing written.)
+AC 13: waits for the paid runs on the owner's Mac
+(unverified until then.)
+AC 14: met. Real web build in Chrome, `/he`, real API with a scripted model, demo salon switched to our diary and booked through the playground route. 390 and 1280: `dir rtl overflow 0`, `"מה אורך השיער?\nהשיער ארוך, עד הכתפיים","יש רגישות לצבע?\nלא נענתה"`; settings `"היומן שלנו","המזכירה בודקת ביומן שלנו מי מהצוות פנוי, וקובעת בו תורים."`. Switched off (mode `google`, nothing connected): `"אין יומן", ... "היא תיקח הודעה."`. Pictures: `tasks/evidence/T352/{appointment-answers,settings-line}-he-{390,1280}.png`.
+
+Also tried: an unknown name -> `unknown_person`, `['דנה', 'מיכל', 'נועה']`; mother and daughter, one hour, two people -> `appointments 2 bookings 2`.
+
+Found, for the builder:
+1. `make record-diary` cannot start: its test file alone fails at collection. `pytest tests/integration/test_whatsapp_diary_cassettes.py --collect-only -q` -> `scripts/diary_evals.py:43 ... ModuleNotFoundError: No module named 'booking_evals'`. CI passes because other files are collected first. This blocks paid run 2.
+2. The build log and Q9 say two items are before pilot (an answer cannot be erased; the desk cancels and the same chat asks without a repeat); `tasks/BEFORE_PILOT.md` is unchanged from `main`.
+3. Minor: with `RECEPTIONIST_V2=1` (local trial) `brain.calendar` is still `diary`, so the settings line says she books in the diary while she takes a message.
 
 ---
 
