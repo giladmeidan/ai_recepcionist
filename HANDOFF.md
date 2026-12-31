@@ -18,7 +18,7 @@ the Brain ("מוח עסקי"), filled from suggestions, documents and websites, 
 "צוות", "יומן", "הגדרת התורים"; the setup fills it from what the owner already said (T351); she books in it with a named person (T352). The switch is on
 "חיבורים", on a local setup only (`APP_ENV=local make start`). A customer cannot move or cancel yet (T353) and gets no message when the salon changes something.
 **Screens of 2026-12-31** (T360 to T371, asked for by the owner; none tried on a real phone). Merged: T360 (who is waiting), T361 (billing, welcome, time
-zone), T362 ("שיחות" on a phone), T363 (what waits to be published), T366 ("סקירה" as a dashboard, and T371's new menu); also T228 (one name for the settings screen, `/` leads to the businesses).
+zone), T362 ("שיחות" on a phone), T363 (what waits to be published), T366 ("סקירה" as a dashboard, and T371's new menu), T365 (one go-live checklist there and in the setup); also T228 (one name for the settings screen, `/` leads to the businesses).
 **Billing: T451–T458 merged** (guide `docs/runbooks/billing.md`); no real gateway, no real money, nothing is ever blocked (`BILLING_ENFORCEMENT=shadow` only).
 
 ## What a new session would get wrong
@@ -29,7 +29,7 @@ zone), T362 ("שיחות" on a phone), T363 (what waits to be published), T366 (
   become the job or queue role. The local database has it, so in every checkout bring `main` in and run `make up` once before using the stack.
 - **Phase B, the cloud (T336–T339):** a cloud machine builds a task, CI is the gate (`docs/runbooks/cloud-sessions.md`). Name its branch `task/T###-slug`:
   `flow.py land` reads no other (#187 became #192). Evals on GitHub (`docs/runbooks/evals-on-github.md`) test `main` only.
-- **The coordinator is the owner's Claude Project since 2026-12-30**, its five trial tasks are done, eight more since (`docs/plan/coordinator-trial.md`). A session in the app is a lane or does a Mac job.
+- **The coordinator is the owner's Claude Project since 2026-12-30**, its five trial tasks are done, eleven more since (`docs/plan/coordinator-trial.md`). A session in the app is a lane or does a Mac job.
 - **The receptionist is `receptionist-v11`** (T343), and `receptionist-diary-v11` in a salon on our diary, where code writes the summary the customer says yes
   to. Told to book only what the salon can keep, she still makes mistakes at times. T344's simpler one is merged, off, and does not book in the diary.
 - **T352 missed two paid marks, accepted by the owner:** `booking` 117 of 120, `whatsapp` 104 of 108 (`diary` 60 of 60). What is left: `tasks/BEFORE_PILOT.md`, T352.
@@ -40,8 +40,7 @@ zone), T362 ("שיחות" on a phone), T363 (what waits to be published), T366 (
 ## Next
 
 1. **T353, being built** (approved by the owner 2026-12-31): a customer moves or cancels an appointment in our diary. Its paid runs, migration and
-   merge need the Mac. T354 (switching on and off, copy to Google) and T355 (the price) are **not approved**; T356 waits for the pilot.
-   **T365, being built:** the go-live checklist. Then T364 and T367 to T370 (the owner's yes first), and T371's rest (pages change without a full reload).
+   merge need the Mac. T354 (switching on and off, copy to Google), T355 (the price): **not approved**; T356 waits for the pilot. Then T364, T367 to T370 (the owner's yes first), and T371's rest (pages change without a full reload).
 2. `plan-phase` 4 (Pilot). Every row there is paid or needs an owner account: plan first, build nothing without the owner's yes.
    Before the first real salon: the phone run and T331's cleanup against the real Google (`tasks/BEFORE_PILOT.md`, T313), T322 (WhatsApp cost),
    then T232 (a salon's own number, 360dialog: the owner's yes).
@@ -49,8 +48,9 @@ zone), T362 ("שיחות" on a phone), T363 (what waits to be published), T366 (
 
 ## Waiting on the owner
 
-`make inbox` is the list. First on it: who pays 360dialog (T232-1). These stop nothing: the treatment lengths in the templates (T350-1) and the new
-Hebrew (the `wording` items). Not in the inbox: the diary's price (₪49 a month is only a suggestion), and whether the project stays the coordinator. The WhatsApp token expires about 2027-02-09 (a no-expiry system-user token is planned, runbook).
+`make inbox` is the list. First: who pays 360dialog (T232-1). These stop nothing: the treatment lengths in the templates (T350-1) and the new Hebrew. Not in
+the inbox: the diary's price (₪49 a month is only a suggestion) and whether the project stays the coordinator
+(its new instructions are in, `docs/process/project-coordinator.md`). The WhatsApp token expires about 2027-02-09 (a no-expiry system-user token is planned, runbook).
 
 ## Known issues (not blocking)
 

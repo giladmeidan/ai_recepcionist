@@ -83,6 +83,8 @@ Found on the way: `make flow` says READY for a moment after a push, before the n
 | 12 | T363 | Fast, Green | Yes | No | Under 1 min | Nothing red. It was green at 17:17 and waited until 18:02 for T351 |
 | 13 | T352 | Full, Guarded, migration, paid runs | **No:** a session on the owner's Mac merged it, on the owner's yes | At least nine typed answers: scope, paid runs, a corrected checker, a change of design, two missed marks, the merge | 37 min: migration and suites on the Mac | Ten paid runs (1.277 USD). Nine failed on how she worded the booking summary, until code wrote it. Two sets still missed their marks; the owner accepted both (T352-8, T352-9) |
 | 14 | T366, with the menu of T371 | Full, Amber (`security`) | Yes | Once: the page and its new read | Under 1 min | One red CI leg, passed on a re-run; its thread says a busy port |
+| 15 | T365 | Fast, Green; beside T353 | Yes | No | Under 1 min | Nothing red. Two CI runs cancelled by its own later pushes |
+| 16 | T372 | Fast, Guarded (a change to the checks) | **No, by the rule:** a thread that did not build it read and merged it | Once: the yes to the cap, which came before the task | 1 min | It was first a pull request with no task (#223); `flow.py land` refused that, so the same change went through CI again |
 
 ### The five tasks (30 to 31 December 2026, UTC)
 
@@ -121,9 +123,11 @@ In the order they merged. Read as above: GitHub for the merge times and CI, the 
 | T363 | #219 | 16:26 | 18:16 | 1 h 50 min |
 | T352 | #211 | 02:09 (the yes: 20:56 the day before) | 19:05 | 16 h 56 min |
 | T366 | #220 | 16:57 | 19:28 | 2 h 31 min |
+| T365 | #224 | 19:28 | 20:04 | 36 min |
+| T372 | #225, first #223 | 19:33 | 20:21 | 48 min |
 
-- **Screens and reads went through alone:** six of the eight merged themselves within a minute of green CI, and three of those needed the owner for nothing
+- **Screens and reads went through alone:** seven of the ten merged themselves within a minute of green CI, and five of those needed the owner for nothing
   but the one yes to the whole list of tasks (T360 to T371).
 - **A migration or a paid run needs the Mac and the owner:** T351 and T352 took most of the day, and other finished work waited for them.
-- **A change to the checks, read and merged by a thread that did not build it, has still not been tried.** T351 and T352 changed guarded files too; the
-  Mac read those.
+- **A change to the checks, read and merged by a thread that did not build it, now works in the project:** T372 (scripts and their tests) and two changes to the
+  rules, #222 and #226. The reader stopped twice, rightly: at #223, which had no task, and at #226, whose text passed the coordinator's reading off as the owner's.
