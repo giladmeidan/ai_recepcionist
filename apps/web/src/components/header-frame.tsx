@@ -13,14 +13,14 @@ import { SignOutButton } from "./sign-out-button";
 // `account` (T075 D2/D3) is the caller saying "this page has passed `requireUser`": `"link"` adds the
 // link to the account and the sign-out button before the language switch, `"current"` is the same on
 // `/account` itself (the link is `aria-current="page"`). Without it the header is T073's, exactly.
-// The frame never looks for a session: that would put a cookie read in every page's frame and make
-// the home page dynamic. So a signed-in person on `/` or a 404 sees no entries (accepted), and a
+// The frame never looks for a session: that would put a cookie read in every page's frame. So a
+// signed-in person on a 404 sees no entries (accepted), and a
 // page that returns an error state inside its layout's frame needs no prop of its own, but a layout
 // or page that builds its own frame for an error state must pass it, or the owner cannot leave
 // (`account-entries.test.ts` lists who passes it; each file's test checks every branch).
 //
 // `useTranslations`, not `getTranslations`, so a client component (`error.tsx`) can use it too. It
-// reads no cookie and no header: the home page must stay static.
+// reads no cookie and no header: who the person is is the page's or its layout's question.
 export function HeaderFrame({
   account,
   children,

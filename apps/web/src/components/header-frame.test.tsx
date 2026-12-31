@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from "vitest";
 import en from "../../messages/en.json";
 import he from "../../messages/he.json";
 import ForgotPasswordLayout from "../app/[locale]/forgot-password/layout";
-import HomeLayout from "../app/[locale]/(shell)/layout";
 import SignInLayout from "../app/[locale]/sign-in/layout";
 import SignUpLayout from "../app/[locale]/sign-up/layout";
 import { expectHeaderFrame, html } from "../test-support/businesses";
@@ -50,9 +49,9 @@ describe.each(["he", "en"] as const)("HeaderFrame in %s", (locale) => {
 });
 
 // The layouts that do nothing but add the header. `frames.test.ts` sees that they name it; this sees
-// that they draw it, once, around the page.
+// that they draw it, once, around the page. The home layout also reads the session (T228), so these
+// two checks of it are in its own test, `(shell)/layout.test.tsx`.
 describe.each([
-  ["home", HomeLayout],
   ["sign-in", SignInLayout],
   ["sign-up", SignUpLayout],
   ["forgot-password", ForgotPasswordLayout],
@@ -175,7 +174,6 @@ describe.each(["he", "en"] as const)("HeaderFrame with the account entries in %s
 // the browser holds. `HeaderFrame` reads no cookie, so it cannot know.
 describe.each(["he", "en"] as const)("the pages with no session check, in %s", (locale) => {
   it.each([
-    ["home", HomeLayout],
     ["sign-in", SignInLayout],
     ["sign-up", SignUpLayout],
     ["forgot-password", ForgotPasswordLayout],

@@ -8,7 +8,7 @@ export const LOCALE_HEADER = "x-next-intl-locale";
 // Paths that end in one of these file extensions are files in `public/` (or typos of them). Other
 // dotted paths such as /users/jane.doe are not. Add an extension here when a new kind of file goes
 // into `public/`. The match is case-sensitive.
-const STATIC_FILE =
+export const STATIC_FILE =
   /\.(?:ico|png|jpe?g|gif|svg|webp|avif|txt|xml|json|webmanifest|css|js|map|woff2?|ttf|otf)$/;
 
 export function isStaticFilePath(pathname: string): boolean {

@@ -364,7 +364,7 @@ itself and `[locale]`:
 - `HeaderFrame` (`header-frame.tsx`): the header with the product and the language switch, and the
   centred column. Put it in a `layout.tsx` beside the page that does nothing else (`sign-in/layout.tsx`),
   or around every state the page returns where `route-boundaries.test.ts` allows no layout
-  (`businesses/new/`, `reset-password/`). It must not read a cookie or a header: the home page is static.
+  (`businesses/new/`, `reset-password/`). It must not read a cookie or a header: who the person is is the page's or its layout's question.
 - `AppSidebar` (`app-sidebar.tsx`): for a page of one business. `businesses/[id]/layout.tsx` draws it from
   the business it has loaded, so a page under `[id]/` adds nothing. The layout's error state has no
   business, so it uses `HeaderFrame`. Its items are the one list in
@@ -379,13 +379,13 @@ itself and `[locale]`:
 the header holds, in this order, the link "החשבון שלי" to `/account`, the sign-out button and the language
 switch; with `"current"` (on `/account` itself) the link also has `aria-current="page"`. Without it the
 header is what T073 drew. The caller decides, the frame never looks: it reads no cookie and calls no
-`getClaims()`, which would make the home page dynamic. So only a layout or page that has passed
+`getClaims()`. So only a layout or page that has passed
 `requireUser` passes it: `(list)/layout.tsx`, `account/layout.tsx`, `businesses/new/page.tsx` and the
 error branch of `businesses/[id]/layout.tsx` (the dashboard itself has the sidebar, which has both).
 **Pass it on every branch that builds its own frame**, error states included, or the owner on that
 screen cannot leave: `src/account-entries.test.ts` lists who passes it, and each file's own test checks
 each branch. Home, sign-in, sign-up, forgot and reset password, the not-found and error pages and the
-global pages have no entries, whatever the browser holds (a signed-in person on `/` sees none). The two
+global pages have no entries, whatever the browser holds (a signed-in person on a 404 sees none). The two
 buttons are the kit's quiet (`ghost`) button, 44 px; the language switch stays `secondary`. The three
 are one group in the markup: at 390 px it does not fit beside the product name, so the header's row wraps
 and the whole group goes to a second row, in the same order (no `order-*`, so Tab follows what is seen).
@@ -394,6 +394,13 @@ headers and the two global pages are unchanged. In the sidebar the account link 
 העסקים", sign-out is the quiet button lined up with the items, and in the phone's open menu the link, the
 button and the switch share one wrapping row.
 No design draws these entries; they are built from the tokens.
+
+**`/` and `/en` are for a visitor (T228).** `(shell)/layout.tsx` asks `currentSession()` and sends a
+signed-in person to `/businesses` in the same language, with a real 307: the check is above
+`(shell)/loading.tsx`, which would otherwise have answered 200 first. Signed out, a session Auth refuses, or
+one that cannot be checked (`AuthUnavailableError`, and only that) shows the welcome page. Both pages are
+rendered per request and never stored by a shared cache (they were prerendered before T228). It is not a
+gate: `/businesses` checks the session for itself.
 
 `[locale]/not-found.tsx` and `error.tsx` render directly inside the root layout and wrap themselves.
 `global-not-found.tsx` and `global-error.tsx` build their own document with `AppShell`.
@@ -628,6 +635,10 @@ No design draws these entries; they are built from the tokens.
   applies to the whole `[locale]` route tree (`next/dist/build/static-paths/app.js:708-711`): a future
   child page with its own `generateStaticParams` will 404 every param it did not generate, and its own
   `dynamicParams = true` cannot undo it.
+  **It no longer covers `/[locale]` itself (T228):** Next applies it only to a route it could prerender, and
+  the home page now reads the session. A missing one-segment file (`/robots.txt`, `/favicon.ico`) would get
+  Next's bare 404, so an `afterFiles` rewrite in `next.config.ts` sends it where no route matches, which is
+  `global-not-found`. Files in `public/` are served before it. `urls.spec.ts` checks it.
 - For such a one-segment static-file path (`/robots.txt`) Next runs the proxy twice per request, under
   `next start` as well as `next dev`. Anything added to the proxy must be safe to run twice and
   must go after the early returns (the session refresh does; a test runs the proxy twice on one
@@ -640,9 +651,9 @@ No design draws these entries; they are built from the tokens.
   harmless.
 - The language switch keeps the query string (`?x=1`), not the `#hash`, and on the create page it also
   keeps the form's values (see "Create a business"). It reads `useSearchParams`,
-  which in a prerendered page (`/he`, `/en`) needs a `<Suspense>` boundary or `next build` fails. The
-  fallback is the same link without the query, so under `next start` the server HTML has `href="/"`
-  and the browser adds the query after hydration; in `next dev` the server HTML already has it.
+  which in a prerendered page needs a `<Suspense>` boundary or `next build` fails. The fallback is the
+  same link without the query; a page rendered per request (`/` and `/en` since T228) has the query in
+  its server HTML.
 - A URL no route matches (`/anything`, `/en/anything`) gets `global-not-found`: status 404, `lang`,
   `dir`, title and text in the server HTML. This needs `experimental.globalNotFound` in
   `next.config.ts`.
