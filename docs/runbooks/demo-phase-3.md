@@ -93,7 +93,7 @@ press "שליחת קוד" and read the six digits in the local mail catcher at `
 
 **Do.** The same as `demo-phase-2.md` steps 1 to 4, in short:
 1. "יצירת עסק חדש": "שם העסק" `מספרת דנה חדשה` (rehearsal) or `מספרת דנה` (live; a name another of your businesses does not have is easier
-   to tell apart), "אזור זמן" Asia/Jerusalem, "תחום העסק", then "יצירת העסק".
+   to tell apart), "אזור זמן" left at "שעון ישראל", "תחום העסק", then "יצירת העסק".
 2. "הקמת העסק" (the side menu's "סוכן הקמה"): "מתחילים". On "מקורות": in "כתובת האתר" type `dana-salon.example` and press "קריאת האתר";
    press "העלאת מסמך" and choose `packages/eval-datasets/samples/dana-price-list.txt`; then "ממשיכים".
 3. Answer the agent's questions (one line each; for example the cancellation policy and the payment methods), then "ממשיכים" until the
@@ -208,7 +208,8 @@ Meta's delivery and ordering, Hebrew on a real phone, a real calendar. **Not:** 
 If she did not hand the chat over (it is the model's call), say it again plainly, or press "השתלטות", which pauses her on any chat.
 
 **Proves.** She goes quiet when a person is asked for, nothing is lost, the owner's reply is sent once and only inside the 24-hour window,
-and she returns. **Not:** a notification to you (you see it only by opening "שיחות"), who the handoff goes to, a second member answering.
+and she returns. A number on "שיחות" and in the tab's title says a customer waits, and after your reply the chat says "עניתם"
+(T360). **Not:** a message outside the app, who the handoff goes to, a second member answering.
 
 ## Timing sheet
 

@@ -23,6 +23,7 @@ import {
   deliveryTone,
   deliveryWord,
   hasNumber,
+  isWaiting,
   kindWord,
   timeline,
   whatSaid,
@@ -38,6 +39,7 @@ import { ActionLine, Bubble, Said } from "./playground-parts";
 
 export const OUTCOME_TONE: Record<InboxRow["outcome"], BadgeTone> = {
   paused: "warning",
+  staff_answered: "neutral",
   handed_off: "warning",
   booked: "brand",
   message_taken: "brand",
@@ -127,6 +129,7 @@ function Row({
   const cost = useCost();
   const counts = COUNT_WORDS.filter(([key]) => row.counts[key] > 0);
   const current = row.conversation_id === chosen;
+  const waiting = isWaiting(row);
   return (
     <li>
       <Link
@@ -137,18 +140,18 @@ function Row({
         data-blocked={row.blocked ? "true" : undefined}
         className={cn(
           "flex min-h-11 flex-col gap-1 rounded-lg border-s-2 border-transparent px-3 py-2.5 text-sm text-foreground transition-[background-color] duration-fast hover:bg-secondary",
-          row.paused && !row.blocked && "border-warning",
+          waiting && !row.blocked && "border-warning",
           current && "bg-accent hover:bg-accent",
         )}
       >
-        <span className="flex items-center gap-2">
-          <span className="min-w-0 truncate font-semibold">
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="shrink-0 font-semibold">
             <Contact last4={row.phone_last4} />
           </span>
           {row.blocked ? (
             <Badge tone="danger">{t("block.badge")}</Badge>
           ) : (
-            row.paused && <Badge tone="warning">{t("list.waitingBadge")}</Badge>
+            waiting && <Badge tone="warning">{t("list.waitingBadge")}</Badge>
           )}
           <span className="ms-auto shrink-0 text-small text-muted-foreground">
             <bdi>{when(row.last_message_at, timeZone)}</bdi>
@@ -158,7 +161,7 @@ function Row({
           {row.last_message_preview ?? t(`kind.${kindWord(row.last_message_kind)}`)}
         </span>
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted-foreground">
-          {!row.paused && (
+          {!waiting && (
             <Badge tone={OUTCOME_TONE[row.outcome]}>{t(`outcome.${row.outcome}`)}</Badge>
           )}
           {row.counts.chats > 1 && <span>{t("counts.chats", { count: row.counts.chats })}</span>}

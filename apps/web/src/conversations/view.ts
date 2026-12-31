@@ -238,10 +238,17 @@ export function latestHandoff<T extends { created_at: string }>(handoffs: readon
   return latest;
 }
 
+// Whether a paused chat still waits for a person (T360): once the team has answered her the API says `staff_answered`, and
+// the chat stays paused.
+export const isWaiting = (chat: Pick<InboxDetail, "paused" | "outcome">): boolean =>
+  chat.paused && chat.outcome !== "staff_answered";
+
 // What the person can do next with the chat, as a key of `Conversations.details.next`: the one control in the chat's
 // header says the same; a viewer is told only what is going on.
 export type NextStep =
   | "answerThenResume"
+  | "answered"
+  | "answeredViewer"
   | "windowClosedResume"
   | "waitingForTeam"
   | "canTakeOver"
@@ -250,12 +257,13 @@ export type NextStep =
   | "over";
 
 export function nextStep(
-  detail: Pick<InboxDetail, "paused" | "window_open" | "live" | "resumed">,
+  detail: Pick<InboxDetail, "paused" | "window_open" | "live" | "resumed" | "outcome">,
   manage: boolean,
 ): NextStep {
   if (detail.paused) {
-    if (!manage) return "waitingForTeam";
-    return detail.window_open ? "answerThenResume" : "windowClosedResume";
+    if (!manage) return isWaiting(detail) ? "waitingForTeam" : "answeredViewer";
+    if (!detail.window_open) return "windowClosedResume";
+    return isWaiting(detail) ? "answerThenResume" : "answered";
   }
   if (detail.resumed) return "resumed";
   if (!detail.live) return "over";

@@ -9,3 +9,12 @@ export function keyForPress(current: string | null, make: () => string): string 
 export function keyAfter(state: { status: string }, current: string | null): string | null {
   return state.status === "sent" ? null : current;
 }
+
+// What the box holds of one chat until it is stored: the words and the key of the reply they are.
+export type Draft = { text: string; key: string | null };
+export const NO_DRAFT: Draft = { text: "", key: null };
+
+// After an answer to "send": stored, the box is empty and the next reply is another one; anything else keeps both.
+export function afterSend(state: { status: string }, draft: Draft): Draft {
+  return state.status === "sent" ? NO_DRAFT : { text: draft.text, key: keyAfter(state, draft.key) };
+}

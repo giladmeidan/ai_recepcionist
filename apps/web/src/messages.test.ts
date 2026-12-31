@@ -273,6 +273,12 @@ const T051_APPROVED: Record<string, [he: string, en: string]> = {
   ],
 };
 
+// T361's two lines, the brief's wording; the Hebrew waits for the owner's approval (inbox, `wording`).
+const T361_DRAFTS: Record<string, [he: string, en: string]> = {
+  "CreateBusiness.timeZoneIsrael": ["שעון ישראל", "Israel time"],
+  "CreateBusiness.timeZoneOther": ["אזור זמן אחר", "Another time zone"],
+};
+
 const APPROVED_T072: Record<string, [he: string, en: string]> = {
   "Businesses.createCta": ["יצירת עסק חדש", "Create a business"],
   "CreateBusiness.pageTitle": ["עסק חדש – AI Business OS", "New business – AI Business OS"],
@@ -336,6 +342,14 @@ describe("approved T072 copy", () => {
     },
   );
 
+  it.each(Object.entries(T361_DRAFTS))(
+    "%s is the T361 text in he and en",
+    (key, [heText, enText]) => {
+      expect(flatten(he as Catalogue).get(key)).toBe(heText);
+      expect(flatten(en as Catalogue).get(key)).toBe(enText);
+    },
+  );
+
   it("has no CreateBusiness key beyond the approved ones", () => {
     for (const catalogue of [he, en]) {
       const keys = [...flatten(catalogue as Catalogue).keys()].filter((k) =>
@@ -346,6 +360,7 @@ describe("approved T072 copy", () => {
           ...T072_KEYS.filter((k) => k.startsWith("CreateBusiness.")),
           ...T218_KEYS,
           ...Object.keys(T051_APPROVED),
+          ...Object.keys(T361_DRAFTS),
         ].sort(),
       );
     }

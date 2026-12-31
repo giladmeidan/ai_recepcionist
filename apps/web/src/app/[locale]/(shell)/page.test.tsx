@@ -6,6 +6,17 @@ import he from "../../../../messages/he.json";
 import HomePage from "./page";
 
 const catalogues = { he, en } as const;
+// T361: what the product is and for whom.
+const WELCOME = {
+  he: [
+    "מזכירה דיגיטלית לעסק שלכם",
+    "למספרות, למכוני יופי ולעסקים שעובדים עם תורים. היא עונה ללקוחות בוואטסאפ, קובעת תורים ומעבירה אליכם רק את מה שצריך.",
+  ],
+  en: [
+    "A digital receptionist for your business",
+    "For hair and beauty salons and other businesses that work by appointment. She answers customers on WhatsApp, books appointments and passes on to you only what needs you.",
+  ],
+} as const;
 
 describe.each([
   ["he", "/sign-in", "/sign-up"],
@@ -17,6 +28,12 @@ describe.each([
       <HomePage />
     </NextIntlClientProvider>,
   );
+
+  it("says what the product is and for whom", () => {
+    const [title, line] = WELCOME[locale];
+    expect(html).toContain(`>${title}</h1>`);
+    expect(html).toContain(`>${line}</p>`);
+  });
 
   // T217: the panel's heading, the mark above a centred page title.
   it("has the page's one h1 at the page-title step, under the brand mark", () => {

@@ -237,19 +237,19 @@ export function whatsappNeedsReconnect(businessId: string): void {
 // owner. The trial ends at the business's own midnight, as `start_trial` writes it: the period close and the preview
 // refuse a trial that ends at any other hour (T455), so the screen would show its "could not be calculated" card.
 // Only for a business a test made.
-export function startTrial(businessId: string): void {
+export function startTrial(businessId: string, cycle: "monthly" | "yearly" = "monthly"): void {
   if (!UUID.test(businessId)) throw new Error("not a business id");
   runAdminSql(
     `with s as (
        insert into public.billing_subscriptions
          (business_id, status, cycle, anchor_date, catalog_version, trial_ends_at)
-       values ('${businessId}', 'trialing', 'monthly', current_date - 3, 1,
+       values ('${businessId}', 'trialing', '${cycle}', current_date - 3, 1,
                (current_date + 11)::timestamp at time zone
                  (select time_zone from public.businesses where id = '${businessId}'))
        returning id)
      insert into public.billing_subscription_items
        (business_id, subscription_id, price_id, quantity, active_from)
-     select '${businessId}', id, 'plan.placeholder.monthly.ils.v1', 1, current_date - 3 from s`,
+     select '${businessId}', id, 'plan.placeholder.${cycle}.ils.v1', 1, current_date - 3 from s`,
     businessDatabase(),
   );
 }

@@ -317,3 +317,43 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     for (const label of OUT_OF_SCOPE) expect(out).not.toContain(label);
   });
 });
+
+describe.each(["he", "en"] as const)("the badge of who waits, in %s (T360)", (locale) => {
+  const m = catalogues[locale];
+  const draw = (chats?: { waiting: number | null }) => {
+    at.path = `/businesses/${ID}`;
+    return html(locale, <AppSidebar business={business} city={null} chats={chats} />);
+  };
+  const conversations = (out: string) =>
+    new RegExp(`<a [^>]*href="[^"]*/conversations"[\\s\\S]*?</a>`).exec(out)![0];
+
+  it("is on the conversations entry, with words for a screen reader and 99+ for many", () => {
+    const one = conversations(draw({ waiting: 1 }));
+    expect(one).toContain('<span aria-hidden="true" dir="ltr">1</span>');
+    expect(one).toContain(
+      `<span class="sr-only">${esc(m.Sidebar.waitingChats.match(/one \{([^}]*)\}/)![1]!.replace("#", "1"))}</span>`,
+    );
+    expect(conversations(draw({ waiting: 120 }))).toContain(
+      '<span aria-hidden="true" dir="ltr">99+</span>',
+    );
+  });
+
+  // A phone shows the menu closed and no tab title.
+  it("is on the closed menu button too, with the same words", () => {
+    const button = (out: string) =>
+      /<button[^>]*aria-expanded="false"[\s\S]*?<\/button>/.exec(out)![0];
+    const three = button(draw({ waiting: 3 }));
+    expect(three).toContain('<span aria-hidden="true" dir="ltr">3</span>');
+    expect(three).toContain(
+      `<span class="sr-only">${esc(m.Sidebar.waitingChats.match(/other \{([^}]*)\}/)![1]!.replace("#", "3"))}</span>`,
+    );
+    expect(button(draw({ waiting: 0 }))).not.toContain("sr-only");
+    expect(button(draw())).not.toContain("sr-only");
+  });
+
+  it("is not drawn for none, for a number that is not known, or for who gets no badge", () => {
+    for (const chats of [{ waiting: 0 }, { waiting: null }, undefined]) {
+      expect(conversations(draw(chats))).not.toContain("sr-only");
+    }
+  });
+});
