@@ -28,8 +28,7 @@ _RULES = (
 _BOOKED_BETWEEN = (
     "business_id = :b and status = 'booked' "
     "and starts_at < :end and ends_at > :start "
-    "and (cast(:staff as uuid) is null or staff_id = :staff) "
-    "and (cast(:without as uuid) is null or id <> :without)"
+    "and (cast(:staff as uuid) is null or staff_id = :staff)"
 )
 APPOINTMENT_COLUMNS = (
     "id, staff_id, service_id, service_name, starts_at, ends_at, customer_name, "
@@ -113,7 +112,6 @@ async def booked_between(
             "start": start,
             "end": end,
             "staff": staff_id,
-            "without": None,
         },
     )
     return [appointment_view(row) for row in result.mappings().all()]
@@ -133,7 +131,9 @@ async def busy_between(
     result = await session.execute(
         text(
             "select staff_id, starts_at, ends_at from public.diary_appointments "
-            f"where {_BOOKED_BETWEEN} order by starts_at, id"
+            f"where {_BOOKED_BETWEEN} "
+            "and (cast(:without as uuid) is null or id <> :without) "
+            "order by starts_at, id"
         ),
         {
             "b": business_id,

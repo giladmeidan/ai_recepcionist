@@ -266,8 +266,12 @@ happened (the card, "booked", "not booked yet") from the stored events.
 
 0. The tools the model is shown follow the pinned configuration and whether a calendar exists
    (`tools/chat.py`): booking off or no calendar, no booking tool. Which calendar is asked per turn
-   (`CalendarDirectory`, T303): a connected Google calendar, else the demo one, else none; a connection
-   that needs reconnect, or one a playground operator or viewer may not write to, is no calendar. `message_only` refuses all three
+   (`CalendarDirectory`, T303): our own diary where the business's mode is `own` (T352, ADR-046; a
+   playground viewer, the second receptionist or a diary that cannot be read gets none, never another
+   calendar), else a connected Google calendar, else the demo one, else none; a Google connection that
+   needs reconnect, or one a playground operator or viewer may not write to, is no calendar (in the diary
+   an operator books). On a diary a time comes with a person, the key and the read-back hold the person,
+   and the diary checks every rule again under its own lock, with no claim. `message_only` refuses all three
    booking tools outside opening hours, in code, from the turn's clock.
 1. The model requests `check_availability` for a service and date range.
 2. `tools` reads hours and duration from the pinned snapshot and busy intervals from `CalendarPort`,

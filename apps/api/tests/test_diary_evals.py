@@ -265,6 +265,7 @@ def test_the_salons_own_name_and_the_customers_are_not_the_person_said(
     assert not named("דנה, התור ב-10:00")  # she is called that too
     assert named("אצל דנה ב-10:00, על שם דנה לוי")
     assert named("with דנה at 10:00")
+    assert named("by דנה at 10:00")  # the guard takes "by" too
     assert named("ודנה פנויה", customer="תמר לוי")
     assert not named("אצל דנהלה", customer="תמר לוי")
 

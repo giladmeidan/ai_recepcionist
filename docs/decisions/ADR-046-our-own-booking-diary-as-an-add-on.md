@@ -69,9 +69,17 @@ Ten paying businesses have chosen, and nearly all chose the same mode; or a salo
   request key is made by code from the booking's event id, so a repeat reads the diary and never writes twice; there is
   no `booking_claims` row (the diary refuses overlaps itself).
 - **Answers.** `diary_appointments.answers` holds each of the salon's questions (read live) with the customer's words
-  to it, 1 to 3. An answer counts only if the customer wrote those words in this chat, at most 300 characters; else it
-  is kept as not answered and the booking goes on. The words go to that column and to no log, audit event, `bookings`
+  to it, 1 to 3. An answer is the customer's whole message that answered that question: the first one after a reply of
+  hers that held the question's words, or a plain correction of it ("בעצם ..."); where she asked in other words, only
+  when one message alone holds the model's words. The yes to the summary answers nothing. A message over 300
+  characters, and anything unclear, is kept as not answered and the booking goes on. The words go to that column and to no log, audit event, `bookings`
   or `tool_invocations` row. The diary's appointment window shows them.
+- **Who the yes books.** Before the write the guard reads every active person who does the treatment. The reply
+  before the yes must name the booked one after "אצל", "עם", "with", "by" or a label, by the full name, and no other
+  of them so; a yes that names another is no yes. Two active people of the very same name cannot be told apart and
+  count as one.
+- **What a look holds** is bounded, since the chat stores it in one event: days until 12 times, at most 40 of one
+  day, spread over it. A cut day is listed in `partial_days`, and `from_time` looks at it from a named time.
 - **One person per start.** The customer is told names, never staff ids. Without a name, or where customers do not
   pick, each free start comes with one person picked by code: free then, with the fewest booked appointments that
   local day, a tie in the diary's own order.

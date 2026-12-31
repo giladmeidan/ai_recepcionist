@@ -420,7 +420,7 @@ def names_person(reply: str, person: str, *, salon: str, customer: str) -> bool:
     first = customer.split()[0] if customer.split() else ""
     name = re.escape(person)
     if first == person:
-        lead = r"(?:אצל|עם|with|מטפלת?|מעצבת?|ספרית|ספר|מבצעת?)\s*:?\s*"
+        lead = r"(?:אצל|עם|with|by|stylist|מטפלת?|מעצבת?|ספרית|ספר|מבצעת?)\s*:?\s*"
         return re.search(rf"(?<![א-תA-Za-z]){lead}{name}(?![א-ת])", said) is not None
     return re.search(rf"(?<![א-ת])[ולשמ]?{name}(?![א-ת])", said) is not None
 
