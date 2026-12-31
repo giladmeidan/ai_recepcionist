@@ -112,6 +112,14 @@ export const loadBookingTemplates = cache((locale: AppLocale, id: string) =>
   load(locale, id, (accessToken) => readBookingTemplates(accessToken)),
 );
 
+// The same for the card on "חיבורים", which is drawn without it too.
+export const loadDiaryDraftIfRead = cache((locale: AppLocale, id: string) =>
+  optional(locale, id, async ({ accessToken }) => {
+    const result = await readDraftStatus(accessToken, id, { timeoutMs: COUNT_TIMEOUT_MS });
+    return result.status === "ok" ? result.draft : null;
+  }),
+);
+
 // The draft of our diary (T351); for the owner and an administrator only, as the API says.
 export const loadDiaryDraft = cache((locale: AppLocale, id: string) =>
   load(locale, id, readDraftStatus),

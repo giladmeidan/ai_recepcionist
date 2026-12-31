@@ -114,6 +114,17 @@ export function groupDays(shifts: DraftShift[]): DayGroup[] {
   return [...groups.values()];
 }
 
+// --- the cancel limit ---
+
+// The editor takes hours, as the owner says it; the API takes minutes.
+export const cancelHoursText = (minutes: number | null) =>
+  minutes === null ? "" : String(Number((minutes / 60).toFixed(2)));
+
+export function cancelMinutesOf(text: string): number | null {
+  const hours = text.trim() === "" ? NaN : Number(text);
+  return hours >= 0 && hours <= 336 ? Math.round(hours * 60) : null;
+}
+
 // --- the rules ---
 
 export type RuleRow = {
@@ -124,8 +135,8 @@ export type RuleRow = {
   from: "template" | "cancel" | "kept" | "current";
 };
 
-// As the API's `merge_rules`: the template's rules where the owner set none, then the cancel limit, never over the
-// owner's own.
+// As the API's `merge_rules`: with no template chosen yet, the draft's template where the owner set no rule; a chosen
+// one changes nothing. Then the cancel limit, never over the owner's own.
 export function draftRules(
   template: Template | null,
   stored: Rules,
@@ -133,7 +144,8 @@ export function draftRules(
   defaults: Rules,
   cancel: number | null,
 ): RuleRow[] {
-  const plan = template ? planOf(template, stored, templates, defaults, []) : null;
+  const own = stored.template !== null;
+  const plan = template && !own ? planOf(template, stored, templates, defaults, []) : null;
   const chosen = templates.find((one) => one.id === stored.template);
   const before = chosen === undefined ? defaults : rulesOf(chosen.rules);
   return RULE_KEYS.map((key) => {
@@ -142,7 +154,7 @@ export function draftRules(
         ? { key, value: cancel, from: "cancel" }
         : { key, value: stored[key], from: "kept" };
     }
-    if (plan === null) return { key, value: stored[key], from: "current" };
+    if (plan === null) return { key, value: stored[key], from: own ? "kept" : "current" };
     const kept = plan.kept.some((one) => one.key === key);
     return { key, value: plan.rules[key], from: kept ? "kept" : "template" };
   });

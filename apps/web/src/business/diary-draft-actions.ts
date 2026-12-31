@@ -36,6 +36,8 @@ export type DraftActionState =
   | { status: "offer"; offer: boolean }
   | { status: "made" }
   | { status: "declined" }
+  // The "no" changed nothing: there is a draft already.
+  | { status: "drafted" }
   | { status: "discarded" }
   | { status: "answered" }
   | { status: "person" }
@@ -124,7 +126,11 @@ export async function declineDraftAction(
   const result = await declineDraft(context.accessToken, context.businessId);
   if (result.status === "unchecked") return { status: "error" };
   if (result.status !== "ok") return failed(context, result);
-  return { status: "declined" };
+  // The API keeps an open or a confirmed draft, so what was saved is read back.
+  const read = await readDraftStatus(context.accessToken, context.businessId);
+  if (read.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
+  if (read.status !== "ok") return { status: "unavailable" };
+  return { status: read.draft.state === "declined" ? "declined" : "drafted" };
 }
 
 export async function discardDraftAction(

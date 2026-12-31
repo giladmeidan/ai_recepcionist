@@ -30,6 +30,7 @@ vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 import {
   answerDraftAction,
   confirmDraftAction,
+  declineDraftAction,
   makeDraftAction,
   setDraftPersonAction,
 } from "./diary-draft-actions";
@@ -154,4 +155,20 @@ describe("the draft's actions", () => {
       await expect(confirmDraftAction(START, form())).resolves.toEqual({ status });
     },
   );
+
+  it("says the 'no' was saved only when it was: an open draft stays, and is pointed at", async () => {
+    api.declineDraft.mockResolvedValue({ status: "ok", value: true });
+    const after = (state: string) => ({
+      status: "ok",
+      draft: { offer: false, allowed: true, state, draft: null },
+    });
+    api.readDraftStatus.mockResolvedValueOnce(after("declined"));
+    await expect(declineDraftAction(START, form())).resolves.toEqual({ status: "declined" });
+    for (const state of ["open", "confirmed"]) {
+      api.readDraftStatus.mockResolvedValueOnce(after(state));
+      await expect(declineDraftAction(START, form())).resolves.toEqual({ status: "drafted" });
+    }
+    api.readDraftStatus.mockResolvedValueOnce({ status: "unavailable" });
+    await expect(declineDraftAction(START, form())).resolves.toEqual({ status: "unavailable" });
+  });
 });

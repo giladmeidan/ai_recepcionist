@@ -2966,7 +2966,10 @@
       "draft": "Fill the diary from what you told us",
       "unchecked": "You cannot switch to our diary yet. Still to check in the draft:",
       "uncheckedNone": "You cannot switch to our diary yet: the draft has things to check.",
-      "toDraft": "Check the draft"
+      "toDraft": "Check the draft",
+      "draftWaits": "{count, plural, one {A draft waits: one thing to check} other {A draft waits: # things to check}}",
+      "draftReady": "A draft waits for your confirmation",
+      "draftDone": "The confirmed draft"
     },
     "day": {
       "pageTitle": "Diary – AI Business OS",
@@ -3319,7 +3322,8 @@
         "show": "Prepare and check",
         "stay": "Stay with Google",
         "stayed": "Staying with Google. If you want it later, it waits on the Connections page.",
-        "open": "Go to the draft"
+        "open": "Go to the draft",
+        "drafted": "There is already a draft, on the draft page."
       },
       "start": {
         "text": "We fill in the team, days, treatments and rules from what you already told the setup. You check, and only then is it saved.",
@@ -3360,7 +3364,8 @@
         "said": "You said: “<words></words>”",
         "policy": "The cancellation policy says: “<words></words>”",
         "unread": "We did not fill this in. What you said: “<words></words>”",
-        "nobody": "You did not tell us this."
+        "nobody": "You did not tell us this.",
+        "changed": "What is written changed since you checked. Check it again."
       },
       "actions": {
         "right": "Right",

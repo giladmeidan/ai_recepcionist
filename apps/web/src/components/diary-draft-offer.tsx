@@ -11,8 +11,8 @@ import {
 } from "../business/diary-draft-actions";
 import { diaryDraftPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
-import { MakeDraft } from "./diary-draft-make";
-import { DiaryStatus, useActionForm, useDiaryAction } from "./diary-staff-status";
+import { MakeDraft, WRAPS } from "./diary-draft-make";
+import { DiaryStatus, useActionForm, useDiaryAction, useFocusBack } from "./diary-staff-status";
 
 // The offer of our diary on the setup's last chapter (T351). The API alone says whether to make it; it is asked when
 // the card is drawn, and a read that fails shows nothing (the link on "חיבורים" stays). "Stay with Google" is one tap.
@@ -45,11 +45,12 @@ export function OfferCard({ businessId }: { businessId: string }) {
   const form = useActionForm(businessId);
   const [state, decline, declining] = useDiaryAction<DraftActionState>(declineDraftAction);
   const stayed = useRef<HTMLParagraphElement>(null);
+  const press = useFocusBack(declining);
   const href = getPathname({ href: diaryDraftPath(businessId), locale });
 
   // The buttons are gone: the focus goes to what was decided.
   useEffect(() => {
-    if (state.status === "declined") stayed.current?.focus();
+    if (state.status === "declined" || state.status === "drafted") stayed.current?.focus();
   }, [state]);
 
   if (state.status === "declined") {
@@ -58,6 +59,20 @@ export function OfferCard({ businessId }: { businessId: string }) {
         <p ref={stayed} tabIndex={-1} role="status">
           {t("stayed")}
         </p>
+      </Card>
+    );
+  }
+
+  // A draft was made meanwhile: the "no" saved nothing, so the card leads to it.
+  if (state.status === "drafted") {
+    return (
+      <Card className="flex flex-col items-start gap-1 text-sm" data-offer="drafted">
+        <p ref={stayed} tabIndex={-1} role="status">
+          {t("drafted")}
+        </p>
+        <a href={href} className="inline-flex min-h-11 items-center font-medium underline">
+          {t("open")}
+        </a>
       </Card>
     );
   }
@@ -86,9 +101,13 @@ export function OfferCard({ businessId }: { businessId: string }) {
           <Button
             type="button"
             variant="ghost"
+            className={WRAPS}
             loading={declining}
             disabled={making}
-            onClick={() => decline(form())}
+            onClick={(event) => {
+              press(event.currentTarget);
+              decline(form());
+            }}
           >
             {t("stay")}
           </Button>

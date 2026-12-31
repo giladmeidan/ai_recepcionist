@@ -79,6 +79,46 @@ async function salonAtTheEnd(page: Page, user: string) {
   return { id, api, staff };
 }
 
+// The server action a press sends is held until `answer` is called, and then gets no answer.
+async function loseThePress(page: Page, path: string) {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(`**${path}`, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    await held;
+    await route.abort();
+  });
+  return async () => {
+    answer();
+    await page.unrouteAll({ behavior: "wait" });
+  };
+}
+
+// The buttons and links of the page that run past the screen or cut their words, on the narrowest phones in English.
+async function cut(page: Page) {
+  const found: string[] = [];
+  for (const width of [320, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    found.push(
+      ...(await page.locator("main").evaluate((main) =>
+        [...main.querySelectorAll<HTMLElement>("button, a")]
+          .filter((one) => {
+            const box = one.getBoundingClientRect();
+            return (
+              box.width > 0 &&
+              (box.right > window.innerWidth + 1 ||
+                box.left < -1 ||
+                one.scrollWidth > one.clientWidth + 1)
+            );
+          })
+          .map((one) => `${window.innerWidth}: ${one.textContent}`),
+      )),
+    );
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  return found;
+}
+
 async function look(page: Page, name: string) {
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
@@ -101,6 +141,17 @@ test("the setup offers our diary, the draft is checked by keyboard, and confirme
   await expect(offer).toContainText(d("offer.badge"));
   await expect(offer).not.toContainText("₪");
   await look(page, "offer");
+
+  // The reading can take a minute: the card says so and nothing can be pressed. An answer that never comes is said,
+  // and the focus is back on the button, which is safe to press again.
+  const answer = await loseThePress(page, `/businesses/${id}/setup`);
+  await button(offer, d("offer.show")).press("Enter");
+  await expect(offer.getByRole("status").filter({ hasText: d("start.waiting") })).toBeVisible();
+  await expect(button(offer, d("offer.show"))).toBeDisabled();
+  await expect(button(offer, d("offer.stay"))).toBeDisabled();
+  await answer();
+  await expect(offer.getByRole("alert").filter({ hasText: d("start.lost") })).toBeVisible();
+  await expect(button(offer, d("offer.show"))).toBeFocused();
   await button(offer, d("offer.show")).press("Enter");
 
   await expect(page).toHaveURL(new RegExp(`/businesses/${id}/diary/draft$`));
@@ -112,6 +163,13 @@ test("the setup offers our diary, the draft is checked by keyboard, and confirme
   await expect(page.locator("main")).toContainText(d("words.nobody"));
   expect(await staff()).toEqual([]);
   await look(page, "check");
+
+  // In English, on the narrowest phones, every button keeps its words.
+  await page.goto(`/en/businesses/${id}/diary/draft`);
+  await page.getByRole("button", { name: "Complete: days and hours of נועה" }).press("Enter");
+  await expect(page.locator("[data-editor]")).toBeVisible();
+  expect(await cut(page)).toEqual([]);
+  await page.goto(`/businesses/${id}/diary/draft`);
 
   // Confirming is refused while items wait, and they are named.
   await button(page, d("confirm")).press("Enter");
@@ -129,14 +187,33 @@ test("the setup offers our diary, the draft is checked by keyboard, and confirme
   await expect(waiting).toBeFocused();
   await expect(waiting).toContainText(d("label.services", { name: "שירן" }));
   await expect(mode).toHaveAttribute("data-diary-mode", "google");
+  // The link says how much waits.
+  await expect(mode.getByRole("link", { name: /טיוטה מחכה: 7 / })).toBeVisible();
   await look(page, "switch-refused");
   await waiting.getByRole("link", { name: he("Diary.mode.toDraft") }).press("Enter");
   await expect(cards(page)).toHaveCount(7);
 
-  // "Right" by keyboard: the card goes and the focus moves to the next one.
-  await button(page, named("right", "services", "נועה")).press("Enter");
+  // "Right" by keyboard. With no answer the focus stays on the button; then the card goes, and the focus moves to the
+  // card now in its place, not back to the first.
+  const card = (kind: string, name: string) =>
+    cards(page).filter({ has: page.getByRole("button", { name: named("fix", kind, name) }) });
+  const heading = (key: string, name = "") =>
+    page.getByRole("heading", { level: 3, name: d(`question.${key}`, { name }), exact: true });
+  const services = button(page, named("right", "services", "נועה"));
+  const unanswered = await loseThePress(page, `/businesses/${id}/diary/draft`);
+  await services.press("Enter");
+  await expect(services).toBeDisabled();
+  await unanswered();
+  await expect(card("services", "נועה")).toContainText(he("Diary.results.unavailable"));
+  await expect(services).toBeFocused();
+  await services.press("Enter");
   await expect(cards(page)).toHaveCount(6);
-  await expect(cards(page).locator("h3").first()).toBeFocused();
+  await expect(heading("hours", "שירן")).toBeFocused();
+
+  // The last card answered: the focus moves to the one before it.
+  await button(page, named("right", "cancel")).press("Enter");
+  await expect(cards(page)).toHaveCount(5);
+  await expect(heading("services", "שירן")).toBeFocused();
 
   // Days with no times: the salon's hours fill them in the browser, and nothing is saved before "save".
   await button(page, named("complete", "hours", "נועה")).press("Enter");
@@ -147,22 +224,57 @@ test("the setup offers our diary, the draft is checked by keyboard, and confirme
   await expect(monday.getByLabel(he("Diary.form.from"), { exact: true })).toHaveValue("09:00");
   await look(page, "hours");
   await button(editor, d("actions.save")).press("Enter");
-  await expect(cards(page)).toHaveCount(5);
+  await expect(cards(page)).toHaveCount(4);
+  await expect(heading("hours", "שירן")).toBeFocused();
+
+  // Treatments nobody told of are ticked by hand, and saved as the owner's.
+  await button(page, named("fill", "services", "דנה")).press("Enter");
+  await editor.getByRole("checkbox", { name: "פן" }).press("Space");
+  await button(editor, d("actions.save")).press("Enter");
+  await expect(cards(page)).toHaveCount(3);
+  await expect(heading("hours", "שירן")).toBeFocused();
+  const { draft } = await callApi<{
+    draft: {
+      people: { name: string; services: { source: string; value: string[] } | null }[];
+      treatments: { service_id: string; name: string }[];
+    };
+  }>(page, "GET", `${api}/diary/draft`);
+  expect(draft.people.find((one) => one.name === "דנה")?.services).toMatchObject({
+    source: "owner",
+    value: [draft.treatments.find((one) => one.name === "פן")?.service_id],
+  });
+
+  // Leaving a person out from one of their cards takes all their questions.
+  const outDana = d("team.outNamed", { name: "דנה" });
+  const team = page.locator('[data-draft="team"]');
+  await button(cards(page).first(), outDana).press("Enter");
+  await expect(cards(page)).toHaveCount(2);
+  await expect(heading("hours", "שירן")).toBeFocused();
+
+  // In the team the button keeps the focus: it puts them back, and leaves them out again.
+  const back = button(team, d("team.backNamed", { name: "דנה" }));
+  await back.press("Enter");
+  await expect(cards(page)).toHaveCount(3);
+  await expect(button(team, outDana)).toBeFocused();
+  await button(team, outDana).press("Enter");
+  await expect(cards(page)).toHaveCount(2);
+  await expect(back).toBeFocused();
 
   await button(page, named("right", "hours", "שירן")).press("Enter");
-  await expect(cards(page)).toHaveCount(4);
-  await button(page, named("right", "services", "שירן")).press("Enter");
-  await expect(cards(page)).toHaveCount(3);
-
-  // Leaving a person out takes their questions with them; the button keeps the focus and offers to put them back.
-  await button(page, d("team.outNamed", { name: "דנה" })).press("Enter");
   await expect(cards(page)).toHaveCount(1);
-  await expect(button(page, d("team.backNamed", { name: "דנה" }))).toBeFocused();
-
-  await button(page, named("right", "cancel")).press("Enter");
+  await button(page, named("right", "services", "שירן")).press("Enter");
   await expect(cards(page)).toHaveCount(0);
   await expect(page.locator("[data-all-checked]")).toBeFocused();
-  await expect(page.locator('[data-rule="cancel_until_minutes"]')).toContainText("48");
+
+  // The cancel limit is edited in hours and kept in minutes.
+  const limit = button(page, named("fix", "cancel"));
+  await limit.press("Enter");
+  const hours = page.getByLabel(d("editor.cancel"), { exact: true });
+  await expect(hours).toHaveValue("48");
+  await hours.fill("36");
+  await button(editor, d("actions.save")).press("Enter");
+  await expect(limit).toBeFocused();
+  await expect(page.locator('[data-rule="cancel_until_minutes"]')).toContainText("36");
 
   // A template's length is fixed where it stands, and the focus comes back to its button.
   const fix = button(page, named("fix", "length", "צבע שורש"));
@@ -198,12 +310,34 @@ test("the setup offers our diary, the draft is checked by keyboard, and confirme
   expect(await callApi(page, "GET", `${api}/diary/settings`)).toMatchObject({
     mode: "google",
     template: "hair_salon",
-    cancel_until_minutes: 2880,
+    cancel_until_minutes: 2160,
   });
 
+  await page.goto(`/en/businesses/${id}/diary/draft`);
+  await expect(page.locator('[data-draft="done"]')).toBeVisible();
+  expect(await cut(page)).toEqual([]);
+  await page.goto(`/en/businesses/${id}/integrations`);
+  await expect(page.locator("[data-diary-mode]")).toBeVisible();
+  expect(await cut(page)).toEqual([]);
+
+  await page.goto(`/businesses/${id}/diary/draft`);
   await page.getByRole("link", { name: d("done.switch") }).press("Enter");
+  await expect(mode.getByRole("link", { name: he("Diary.mode.draftDone") })).toBeVisible();
   await button(mode, he("Diary.mode.toOwn")).press("Enter");
   await expect(mode).toHaveAttribute("data-diary-mode", "own");
+});
+
+test("a 'no' from a page older than the draft leaves it, and leads to it", async ({ page }) => {
+  const { id, api } = await salonAtTheEnd(page, "diarydraftold");
+  await page.goto(`/businesses/${id}/setup`);
+  const stay = button(page, d("offer.stay"));
+  await expect(stay).toBeVisible();
+  await callApi(page, "POST", `${api}/diary/draft`, { template: null, lengths: [] });
+  await stay.press("Enter");
+  await expect(page.getByText(d("offer.drafted"))).toBeFocused();
+  await expect(page.getByText(d("offer.stayed"))).toHaveCount(0);
+  await page.getByRole("link", { name: d("offer.open") }).press("Enter");
+  await expect(cards(page)).toHaveCount(7);
 });
 
 test("a 'no' is remembered, the link still opens a draft, and a deleted one blocks nothing", async ({

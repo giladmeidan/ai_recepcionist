@@ -6,7 +6,8 @@ import file from "../../../../packages/domain-schemas/booking-templates.v1.json"
 import type { DraftStatus, DraftView } from "../api/diary-draft";
 import { rulesOf, type Rules, type Template } from "../business/diary-settings";
 import { catalogues, esc, html, ID } from "../test-support/businesses";
-import { entriesOf } from "./diary-draft-item";
+import { entriesOf, NumberEditor, ServicesEditor } from "./diary-draft-item";
+import { DiaryModeCard } from "./diary-mode-card";
 import { OfferCard } from "./diary-draft-offer";
 import { DraftResult } from "./diary-draft-result";
 import { DiaryDraftScreen } from "./diary-draft-screen";
@@ -20,6 +21,7 @@ vi.mock("../business/diary-draft-actions", () => ({
   readDraftOfferAction: vi.fn(),
   setDraftPersonAction: vi.fn(),
 }));
+vi.mock("../business/diary-actions", () => ({ setDiaryModeAction: vi.fn() }));
 vi.mock("next/navigation", async (original) => ({
   ...(await original<typeof import("next/navigation")>()),
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
@@ -245,6 +247,93 @@ describe.each(["he", "en"] as const)("the draft of our diary in %s", (locale) =>
     for (const text of ["נועה", "שירן", "פן", "תספורת אישה"]) expect(out).toContain(text);
     expect(out).toContain(esc(catalogues[locale].Diary.setup.rules.gap_minutes));
     expect(out).toContain(esc(catalogues[locale].Diary.setup.applied.why.unavailable));
+  });
+
+  it("shows a chosen template's rules as the owner's, and keeps the template's label on a length", () => {
+    const rules = { ...rulesOf(templates[1]!.rules), template: templates[1]!.id };
+    const out = draw({ rules });
+    expect(out).not.toContain(esc(m.template.split("{name}")[0]!));
+    const card = out.slice(out.indexOf('data-draft="rules"'));
+    expect(card).toContain(esc(m.badge.kept));
+    expect(card).not.toContain(esc(m.badge.template));
+    expect(out).toContain(esc(m.badge.template));
+  });
+
+  it("opens the cancel limit in hours, and a person's treatments as unticked boxes", () => {
+    const editor = { pending: false, refused: false, onSend: vi.fn(), onCancel: vi.fn() };
+    const cancel = entriesOf({ ...VIEW, cancel: { ...VIEW.cancel!, value: 90 } }).find(
+      (one) => one.kind === "cancel",
+    )!;
+    const hours = html(locale, <NumberEditor {...editor} entry={cancel} />);
+    expect(hours).toContain(esc(m.editor.cancel));
+    expect(hours).toContain('value="1.5"');
+
+    const services = entriesOf(VIEW).find((one) => one.kind === "services")!;
+    const boxes = html(
+      locale,
+      <ServicesEditor {...editor} entry={services} treatments={VIEW.treatments} />,
+    );
+    expect(boxes.match(/type="checkbox"/g)).toHaveLength(2);
+    expect(boxes).not.toContain('checked=""');
+    for (const { name } of VIEW.treatments) expect(boxes).toContain(name);
+  });
+
+  it("lets a person be left out from each of their open cards", () => {
+    const out = draw();
+    const check = out.slice(out.indexOf('data-draft="check"'), out.indexOf('data-draft="team"'));
+    const leave = filled(m.team.outNamed, { name: "נועה" });
+    expect(check.split(`aria-label="${leave}"`)).toHaveLength(3);
+  });
+
+  it("lets every button wrap its words", () => {
+    const confirmed = { ...VIEW, state: "confirmed" as const, open_items: [] };
+    const pages = [
+      draw(),
+      draw({ status: { offer: false, allowed: true, state: null, draft: null } }),
+      draw({ status: { ...OPEN, state: "confirmed", draft: confirmed } }),
+      html(locale, <OfferCard businessId={ID} />),
+      html(locale, <DiaryModeCard businessId={ID} mode="google" draft={null} />),
+    ];
+    // The delete question is the kit's dialog, with one-word buttons.
+    const buttons = pages.flatMap(
+      (page) =>
+        page
+          .replace(/<dialog.*?<\/dialog>/s, "")
+          .match(/<button[^>]*>|<a [^>]*rounded-lg[^>]*>/g) ?? [],
+    );
+    expect(buttons.length).toBeGreaterThan(8);
+    expect(buttons.filter((tag) => !tag.includes("whitespace-normal"))).toEqual([]);
+  });
+
+  it("says on connections whether there is no draft, one waiting, or a confirmed one", () => {
+    const mode = catalogues[locale].Diary.mode;
+    const link = (status: DraftStatus | null) =>
+      html(locale, <DiaryModeCard businessId={ID} mode="google" draft={status} />);
+    const none = { offer: false, allowed: true, state: null, draft: null } as DraftStatus;
+    expect(link(null)).toContain(esc(mode.draft));
+    expect(link(none)).toContain(esc(mode.draft));
+    const waiting = link(OPEN);
+    expect(waiting).toContain("3");
+    expect(waiting).not.toContain(esc(mode.draft));
+    expect(link({ ...OPEN, draft: { ...VIEW, open_items: [] } })).toContain(esc(mode.draftReady));
+    const done = { ...VIEW, state: "confirmed" as const, open_items: [] };
+    expect(link({ ...OPEN, state: "confirmed", draft: done })).toContain(esc(mode.draftDone));
+  });
+
+  it("says why a checked item came back: what it stood beside has changed", () => {
+    const [person, there] = VIEW.people;
+    const hours = { ...person!.hours!, source: "owner" as const, words: null, to_check: true };
+    const notes = "מעכשיו רק ביום א׳.";
+    const out = draw({
+      status: {
+        ...OPEN,
+        draft: { ...VIEW, people: [{ ...person!, notes, hours }, there!] },
+      },
+    });
+    const card = out.slice(out.indexOf(`data-open-item="hours:${PERSON}"`));
+    const own = card.slice(0, card.indexOf("</li>"));
+    expect(own).toContain(esc(m.words.changed));
+    expect(own).toContain(`<bdi>${notes}</bdi>`);
   });
 
   it("offers our diary with no price, as a paid extra, with one tap to stay", () => {

@@ -33,11 +33,11 @@ import {
   useItemText,
   type Entry,
 } from "./diary-draft-item";
-import { MakeDraft } from "./diary-draft-make";
+import { MakeDraft, WRAPS } from "./diary-draft-make";
 import { DraftResult } from "./diary-draft-result";
 import { useTemplateText } from "./diary-settings-cards";
 import { useRuleText, useSpan } from "./diary-settings-text";
-import { DiaryStatus, useActionForm, useDiaryAction } from "./diary-staff-status";
+import { DiaryStatus, useActionForm, useDiaryAction, useFocusBack } from "./diary-staff-status";
 
 // The check screen of the draft of our diary (T351, "כבר מילאנו בשבילכם"): what waits for the owner first, then the
 // team, the treatments and the rules, each saying where it came from. Nothing reaches the diary before the confirm,
@@ -67,12 +67,51 @@ function SourceBadge({ source, open }: { source: Source | null; open: boolean })
   return source === "template" ? <Badge tone="neutral">{t("template")}</Badge> : null;
 }
 
+// Leaving a person of the Brain out of the draft, or taking them back: in the team, and on each of their open cards.
+// When the button stays where it is, a failure or the answer leaves it the focus.
+function PersonButton({
+  businessId,
+  person,
+  onDone,
+}: {
+  businessId: string;
+  person: DraftView["people"][number];
+  onDone?: () => void;
+}) {
+  const t = useTranslations("Diary.draft.team");
+  const form = useActionForm(businessId);
+  const [state, run, pending] = useDiaryAction<DraftActionState>(setDraftPersonAction, (next) => {
+    if (next.status === "person") onDone?.();
+  });
+  const press = useFocusBack(pending);
+  return (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        className={cn("self-start", WRAPS)}
+        loading={pending}
+        aria-label={t(person.included ? "outNamed" : "backNamed", { name: person.name })}
+        onClick={(event) => {
+          press(event.currentTarget);
+          run(form({ employee_id: person.employee_id, included: String(!person.included) }));
+        }}
+      >
+        {t(person.included ? "out" : "back")}
+      </Button>
+      <DiaryStatus state={state} />
+    </>
+  );
+}
+
 type Shared = {
   businessId: string;
   view: DraftView;
   week: Week;
   openIds: Set<string>;
   onAnswered: (id: string, wasOpen: boolean) => void;
+  // A person was left out from one of their open cards.
+  onLeft: (employeeId: string) => void;
 };
 
 function OpenCard({
@@ -81,8 +120,13 @@ function OpenCard({
   view,
   week,
   onAnswered,
+  onLeft,
 }: Omit<Shared, "openIds"> & { entry: Entry }) {
   const text = useItemText(view.treatments);
+  const person =
+    entry.kind === "hours" || entry.kind === "services"
+      ? view.people.find((one) => entry.id.endsWith(one.employee_id))
+      : undefined;
   return (
     <li
       className="flex min-w-0 flex-col gap-2 rounded-xl border border-warning/30 bg-card p-4 has-[[data-editor]]:col-span-full"
@@ -100,6 +144,15 @@ function OpenCard({
         treatments={view.treatments}
         week={week}
         onAnswered={onAnswered}
+        extra={
+          person && (
+            <PersonButton
+              businessId={businessId}
+              person={person}
+              onDone={() => onLeft(person.employee_id)}
+            />
+          )
+        }
       />
     </li>
   );
@@ -140,8 +193,7 @@ function Line({
   );
 }
 
-// A person of the Brain: what the diary has, what was filled, and leaving out who takes no customers. The button stays
-// where it is when it is pressed, so it keeps the focus.
+// A person of the Brain: what the diary has, what was filled, and leaving out who takes no customers.
 function TeamMember({
   person,
   entries,
@@ -150,16 +202,6 @@ function TeamMember({
   const t = useTranslations("Diary.draft.team");
   const badge = useTranslations("Diary.draft.badge");
   const { businessId, view } = shared;
-  const form = useActionForm(businessId);
-  const button = useRef<HTMLButtonElement>(null);
-  const pressed = useRef(false);
-  const [state, run, pending] = useDiaryAction<DraftActionState>(setDraftPersonAction);
-  // A button that is off loses the focus: it is given back.
-  useEffect(() => {
-    if (pending || !pressed.current) return;
-    pressed.current = false;
-    button.current?.focus();
-  }, [pending]);
   const about = (["specialties", "notes"] as const).flatMap((key) =>
     person[key] ? [[key, person[key]] as const] : [],
   );
@@ -210,21 +252,7 @@ function TeamMember({
           {person.included && view.treatments.length === 0 && (
             <p className="text-muted-foreground">{t("noTreatments")}</p>
           )}
-          <Button
-            ref={button}
-            type="button"
-            variant="ghost"
-            className="self-start"
-            loading={pending}
-            aria-label={t(person.included ? "outNamed" : "backNamed", { name: person.name })}
-            onClick={() => {
-              pressed.current = true;
-              run(form({ employee_id: person.employee_id, included: String(!person.included) }));
-            }}
-          >
-            {t(person.included ? "out" : "back")}
-          </Button>
-          <DiaryStatus state={state} />
+          <PersonButton businessId={businessId} person={person} />
         </>
       )}
     </li>
@@ -353,14 +381,17 @@ export function DiaryDraftScreen({
           confirmation.items.filter((id) => openIds.has(id)),
         )
       : [];
+  const press = useFocusBack(confirming);
   const warning = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (confirmation.status === "unchecked") warning.current?.focus();
   }, [confirmation]);
 
-  // After an answer the card is gone: the focus goes to the next one, or to "all checked"; after a "fix" of a checked
-  // item, back to its button.
-  const [answered, setAnswered] = useState<{ id: string; wasOpen: boolean } | null>(null);
+  // After an answer the card is gone: the focus goes to the card now in its place (the one before, if it was last), or
+  // to "all checked"; after a "fix" of a checked item, back to its button.
+  const [answered, setAnswered] = useState<{ id: string; wasOpen: boolean; at: number } | null>(
+    null,
+  );
   const handled = useRef<object | null>(null);
   useEffect(() => {
     if (answered === null || handled.current === answered) return;
@@ -368,8 +399,9 @@ export function DiaryDraftScreen({
     if (answered.wasOpen && view?.open_items.some((one) => one.id === answered.id)) return;
     handled.current = answered;
     const find = (selector: string) => main.current?.querySelector<HTMLElement>(selector);
+    const cards = main.current?.querySelectorAll<HTMLElement>("[data-open-item] h3") ?? [];
     const target = answered.wasOpen
-      ? (find("[data-open-item] h3") ?? find("[data-all-checked]"))
+      ? (cards[Math.min(answered.at, cards.length - 1)] ?? find("[data-all-checked]"))
       : find(`[data-item="${answered.id}"] button`);
     target?.focus();
   }, [answered, view]);
@@ -394,7 +426,7 @@ export function DiaryDraftScreen({
   const link = (href: string, label: string, primary = false) => (
     <a
       href={getPathname({ href, locale })}
-      className={cn(buttonVariants({ variant: primary ? "default" : "secondary" }))}
+      className={cn(buttonVariants({ variant: primary ? "default" : "secondary" }), WRAPS)}
     >
       {label}
     </a>
@@ -435,19 +467,29 @@ export function DiaryDraftScreen({
   }
 
   const entries = entriesOf(view);
-  const template = templates.find((one) => one.id === view.template) ?? null;
+  // The draft's template is named only where it gives the rules: a template the owner chose stays (its lengths keep
+  // their own label).
+  const template =
+    rules.template === null ? (templates.find((one) => one.id === view.template) ?? null) : null;
   const lengthNames = view.lengths.flatMap((one) => {
     const name = view.treatments.find((it) => it.service_id === one.service_id)?.name;
     return one.value === null || name === undefined ? [] : [{ id: one.service_id, name }];
   });
   const send = () =>
     confirm(form(Object.fromEntries(lengthNames.map(({ id, name }) => [`name-${id}`, name]))));
+  const waiting = entries.filter((entry) => openIds.has(entry.id));
   const shared: Shared = {
     businessId,
     view,
     week,
     openIds,
-    onAnswered: (id, wasOpen) => setAnswered({ id, wasOpen }),
+    // Where the card stood when it was answered; a person left out takes all their cards, so from their first.
+    onAnswered: (id, wasOpen) =>
+      setAnswered({ id, wasOpen, at: waiting.findIndex((one) => one.id === id) }),
+    onLeft: (employeeId) => {
+      const at = waiting.findIndex((one) => one.id.endsWith(employeeId));
+      if (at >= 0) setAnswered({ id: waiting[at]!.id, wasOpen: true, at });
+    },
   };
 
   if (confirmed) {
@@ -466,7 +508,16 @@ export function DiaryDraftScreen({
               <p>
                 {t("done.pending")} <bdi>{lengthNames.map((one) => one.name).join(", ")}</bdi>
               </p>
-              <Button type="button" variant="secondary" loading={confirming} onClick={send}>
+              <Button
+                type="button"
+                variant="secondary"
+                className={WRAPS}
+                loading={confirming}
+                onClick={(event) => {
+                  press(event.currentTarget);
+                  send();
+                }}
+              >
                 {t("done.saveLengths")}
               </Button>
             </div>
@@ -483,7 +534,6 @@ export function DiaryDraftScreen({
     );
   }
 
-  const waiting = entries.filter((entry) => openIds.has(entry.id));
   const cancel = entries.find((entry) => entry.kind === "cancel");
   const people = entries.filter((entry) => entry.kind === "hours" || entry.kind === "services");
   const rows = draftRules(
@@ -505,12 +555,21 @@ export function DiaryDraftScreen({
           <Button
             type="button"
             variant="secondary"
+            className={WRAPS}
             disabled={confirming}
             onClick={() => setAsking(true)}
           >
             {t("discard")}
           </Button>
-          <Button type="button" loading={confirming} onClick={send}>
+          <Button
+            type="button"
+            className={WRAPS}
+            loading={confirming}
+            onClick={(event) => {
+              press(event.currentTarget);
+              send();
+            }}
+          >
             {t("confirm")}
           </Button>
         </div>,

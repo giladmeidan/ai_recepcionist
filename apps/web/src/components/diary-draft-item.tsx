@@ -6,6 +6,8 @@ import { Button, Checkbox, FieldError, Input, Label } from "@aibos/ui";
 import type { DraftView } from "../api/diary-draft";
 import { answerDraftAction, type DraftActionState } from "../business/diary-draft-actions";
 import {
+  cancelHoursText,
+  cancelMinutesOf,
   daysOfShifts,
   fillSalonHours,
   groupDays,
@@ -16,7 +18,8 @@ import { checkDraft, WEEKDAYS, type DayDraft, type Problems } from "../business/
 import { lengthOf } from "../business/diary-settings";
 import { useDayName } from "./day-name";
 import { useSpan } from "./diary-settings-text";
-import { DiaryStatus, useActionForm, useDiaryAction } from "./diary-staff-status";
+import { WRAPS } from "./diary-draft-make";
+import { DiaryStatus, useActionForm, useDiaryAction, useFocusBack } from "./diary-staff-status";
 import { Times } from "./diary-text";
 import { WeekFields } from "./diary-week-fields";
 
@@ -183,6 +186,18 @@ export function ItemWords({ entry }: { entry: Entry }) {
     </p>
   );
   const { item } = entry;
+  // The owner's answer waits again: what it stood beside changed. What is written now is shown.
+  if (item.source === "owner" && item.to_check) {
+    return (
+      <>
+        <p className="text-small text-muted-foreground">{t("changed")}</p>
+        {entry.kind === "cancel" && quote("policy", entry.item.statement)}
+        {(entry.kind === "hours" || entry.kind === "services") &&
+          entry.about &&
+          quote("said", entry.about)}
+      </>
+    );
+  }
   if (item.words) return quote(entry.kind === "cancel" ? "policy" : "said", item.words);
   if (entry.kind === "cancel" && item.source === null) return quote("policy", entry.item.statement);
   if (item.source !== null) return null;
@@ -222,6 +237,7 @@ function EditorForm({
   const t = useTranslations("Diary.draft");
   const form = useRef<HTMLFormElement>(null);
   const id = useId();
+  const press = useFocusBack(pending);
   useEffect(() => {
     form.current?.querySelector<HTMLElement>('[aria-invalid="true"], input')?.focus();
   }, [attempt]);
@@ -242,10 +258,22 @@ function EditorForm({
         {problem ?? (refused ? t("editor.refused") : null)}
       </FieldError>
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="secondary" loading={pending}>
+        <Button
+          type="submit"
+          variant="secondary"
+          className={WRAPS}
+          loading={pending}
+          onClick={(event) => press(event.currentTarget)}
+        >
           {t("actions.save")}
         </Button>
-        <Button type="button" variant="ghost" disabled={pending} onClick={onCancel}>
+        <Button
+          type="button"
+          variant="ghost"
+          className={WRAPS}
+          disabled={pending}
+          onClick={onCancel}
+        >
           {t("actions.cancel")}
         </Button>
       </div>
@@ -283,7 +311,7 @@ function HoursEditor({
         <Button
           type="button"
           variant="secondary"
-          className="self-start"
+          className={`self-start ${WRAPS}`}
           onClick={() => {
             const filled = fillSalonHours(days, partDays, week);
             setDays(filled.days);
@@ -317,7 +345,7 @@ function HoursEditor({
   );
 }
 
-function ServicesEditor({
+export function ServicesEditor({
   entry,
   treatments,
   ...editor
@@ -368,26 +396,19 @@ function ServicesEditor({
 }
 
 // The cancel limit, in hours as the owner says it, or a length in minutes.
-function NumberEditor({
+export function NumberEditor({
   entry,
   ...editor
 }: EditorProps & { entry: Extract<Entry, { kind: "cancel" | "length" }> }) {
   const t = useTranslations("Diary.draft.editor");
   const id = useId();
   const cancel = entry.kind === "cancel";
-  const [text, setText] = useState(() => {
-    const value = entry.item.value;
-    if (value === null) return "";
-    return String(cancel ? Number((value / 60).toFixed(2)) : value);
-  });
+  const [text, setText] = useState(() =>
+    cancel ? cancelHoursText(entry.item.value) : String(entry.item.value ?? ""),
+  );
   const [bad, setBad] = useState(false);
   const [attempt, setAttempt] = useState(0);
-
-  function minutes(): number | null {
-    if (!cancel) return lengthOf(text);
-    const hours = text.trim() === "" ? NaN : Number(text);
-    return hours >= 0 && hours <= 336 ? Math.round(hours * 60) : null;
-  }
+  const press = useFocusBack(editor.pending);
 
   return (
     <EditorForm
@@ -395,7 +416,7 @@ function NumberEditor({
       problem={null}
       attempt={attempt}
       onSubmit={() => {
-        const value = minutes();
+        const value = cancel ? cancelMinutesOf(text) : lengthOf(text);
         setBad(value === null);
         if (value === null) setAttempt((count) => count + 1);
         else editor.onSend({ minutes: value });
@@ -422,8 +443,12 @@ function NumberEditor({
           <Button
             type="button"
             variant="secondary"
+            className={WRAPS}
             disabled={editor.pending}
-            onClick={() => editor.onSend({ minutes: null })}
+            onClick={(event) => {
+              press(event.currentTarget);
+              editor.onSend({ minutes: null });
+            }}
           >
             {t("noLength")}
           </Button>
@@ -442,6 +467,7 @@ export function ItemControls({
   treatments,
   week,
   onAnswered,
+  extra,
 }: {
   businessId: string;
   entry: Entry;
@@ -450,6 +476,8 @@ export function ItemControls({
   treatments: DraftView["treatments"];
   week: Week;
   onAnswered: (id: string, wasOpen: boolean) => void;
+  // What else stands in the row of buttons.
+  extra?: React.ReactNode;
 }) {
   const t = useTranslations("Diary.draft.actions");
   const words = useTranslations("Diary.draft");
@@ -469,6 +497,7 @@ export function ItemControls({
   useEffect(() => {
     if (left > 0) fix.current?.focus();
   }, [left]);
+  const press = useFocusBack(pending);
 
   const send = (answer: object) => run(form({ item: entry.id, answer: JSON.stringify(answer) }));
   const label = text.label(entry);
@@ -501,9 +530,13 @@ export function ItemControls({
             <Button
               type="button"
               variant="secondary"
+              className={WRAPS}
               loading={pending}
               aria-label={t("named", { action: t("right"), label })}
-              onClick={() => send(answerOf(entry))}
+              onClick={(event) => {
+                press(event.currentTarget);
+                send(answerOf(entry));
+              }}
             >
               {t("right")}
             </Button>
@@ -512,6 +545,7 @@ export function ItemControls({
             ref={fix}
             type="button"
             variant={open ? "secondary" : "ghost"}
+            className={WRAPS}
             disabled={pending}
             aria-label={t("named", { action: t(action), label })}
             onClick={() => {
@@ -521,6 +555,7 @@ export function ItemControls({
           >
             {t(action)}
           </Button>
+          {extra}
         </div>
       )}
       {!editing && state.status === "invalid" && (

@@ -3,6 +3,8 @@ import file from "../../../../packages/domain-schemas/booking-templates.v1.json"
 import type { DraftView } from "../api/diary-draft";
 import { WEEKDAYS, type DayDraft } from "./diary-form";
 import {
+  cancelHoursText,
+  cancelMinutesOf,
   daysOfShifts,
   draftRequestOf,
   draftRules,
@@ -151,11 +153,35 @@ describe("the rules a confirm will write, as the API merges them", () => {
     expect(rows.cancel_until_minutes).toMatchObject({ value: 60, from: "kept" });
   });
 
+  it("changes no rule of a template the owner chose: only the cancel limit may", () => {
+    const chosen = { ...rules, template: hair.id };
+    const rows = draftRules(templates[1]!, chosen, templates, DEFAULTS, 2880);
+    expect(rows.filter((row) => row.key !== "cancel_until_minutes")).toEqual(
+      rows
+        .filter((row) => row.key !== "cancel_until_minutes")
+        .map(({ key }) => ({ key, value: chosen[key], from: "kept" })),
+    );
+    expect(of(chosen, templates[1]!, 2880).cancel_until_minutes).toMatchObject({
+      value: 2880,
+      from: "cancel",
+    });
+  });
+
   it("changes only the cancel limit with no template", () => {
     const rows = of(DEFAULTS, null, 0);
     expect(rows.cancel_until_minutes).toMatchObject({ value: 0, from: "cancel" });
     expect(rows.gap_minutes).toMatchObject({ value: 0, from: "current" });
   });
+});
+
+it("shows the cancel limit in hours and keeps it in minutes", () => {
+  expect([cancelHoursText(1440), cancelHoursText(90), cancelHoursText(null)]).toEqual([
+    "24",
+    "1.5",
+    "",
+  ]);
+  expect(["36", " 1.5 ", "0", "336"].map(cancelMinutesOf)).toEqual([2160, 90, 0, 20160]);
+  expect(["", "  ", "x", "-1", "337"].map(cancelMinutesOf)).toEqual([null, null, null, null, null]);
 });
 
 it("names the open items", () => {

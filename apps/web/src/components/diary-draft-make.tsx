@@ -3,7 +3,10 @@
 import { useTranslations } from "next-intl";
 import { Button } from "@aibos/ui";
 import { makeDraftAction, type DraftActionState } from "../business/diary-draft-actions";
-import { DiaryStatus, useActionForm, useDiaryAction } from "./diary-staff-status";
+import { DiaryStatus, useActionForm, useDiaryAction, useFocusBack } from "./diary-staff-status";
+
+// A button of the draft's screens wraps its words on a narrow screen: the kit's does not.
+export const WRAPS = "h-auto min-h-11 max-w-full shrink py-2 whitespace-normal";
 
 // The press that makes the draft (T351), on the offer and on the draft's page. The API reads the owner's notes with
 // a model, which can take a minute: the button is off meanwhile. A lost answer is safe to press again, since an open
@@ -31,10 +34,21 @@ export function MakeDraft({
     if (next.status === "made") onMade?.();
   });
 
+  const press = useFocusBack(pending);
+
   return (
     <div className="flex flex-col items-start gap-3">
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant={variant} loading={pending} onClick={() => run(form())}>
+        <Button
+          type="button"
+          variant={variant}
+          className={WRAPS}
+          loading={pending}
+          onClick={(event) => {
+            press(event.currentTarget);
+            run(form());
+          }}
+        >
           {label}
         </Button>
         {other?.(pending)}
