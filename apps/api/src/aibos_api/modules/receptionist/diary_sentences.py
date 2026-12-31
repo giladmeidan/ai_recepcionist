@@ -7,7 +7,7 @@ sentences are pinned to `PROMPT_VERSION`, and no other turn sends these.
 diary version name."""
 
 # Stored on the calls of a turn that books in the salon's own diary.
-DIARY_PROMPT_VERSION = "receptionist-diary-v9"
+DIARY_PROMPT_VERSION = "receptionist-diary-v10"
 
 # The booking switch of `<receptionist_permissions>`, in place of `BOOKING_ON`. It says
 # only what differs from rule 6. What the salon asks, and whether customers choose who,
@@ -77,6 +77,42 @@ SUMMARY_PARTS = {
     "name": "the name it is booked under",
     "phone": "the phone number",
 }
+
+# Her summary is whole, but the guard would not read its question as one to book: "the
+# number the message was written from" holds the word of "shall I leave a message?" (the
+# eighth paid run). `{words}` is `BECAUSE_OF` or empty.
+QUESTION_NOT_CLEAR = (
+    "Our system check. Your reply reads a booking back, but its question is not "
+    "read as asking only whether to book, so the customer's yes to it could not be "
+    "booked.{words} If you mean to ask whether to book, send it again, in the same "
+    "language, with every detail, and end with a short question in a sentence of "
+    "its own that asks nothing else: לקבוע את התור? (in English: Shall I book it?). "
+    "{phone} If a question of the salon's was not asked yet, ask only that. If you "
+    "are offering to send the salon a message or a request, or mean to ask "
+    "something else, send the same reply again. Reply again with the same JSON "
+    "format."
+)
+
+BECAUSE_OF = " These words make it read otherwise, so say it without them: {words}."
+# How to write the customer's number there: the channel's own, or the one they typed.
+THIS_NUMBER = (
+    "For the customer's number write: למספר הוואטסאפ הזה (in English: for this "
+    "WhatsApp number)."
+)
+TYPED_NUMBER = "Keep the phone number exactly as the customer typed it."
+
+# Her summary also names another member of the team as doing it, so the guard cannot
+# tell who the yes is for.
+ONLY_WHO_DOES_IT = (
+    "Our system check. Your reply asks whether to book a time and names more than "
+    "one member of the team as the one it is with, so the customer's yes to it "
+    "could not be booked. If the customer is to choose between them, ask only that. "
+    "Otherwise send it again, in the same language, with every detail, and write "
+    "אצל (in English, with) only before the one who does it. If the customer asked "
+    "for somebody else, still say that this person is not free, in a sentence of "
+    "its own that has no אצל or with before the name (דנה תפוסה בשעה הזו). Reply "
+    "again with the same JSON format."
+)
 
 # She offers a time, often the customer's own wish, that no look of the chat
 # returned (the sixth paid run).

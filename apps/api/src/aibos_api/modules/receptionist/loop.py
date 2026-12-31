@@ -132,15 +132,20 @@ from aibos_api.modules.receptionist.conversations import (
     write_event,
 )
 from aibos_api.modules.receptionist.diary_sentences import (
+    BECAUSE_OF,
     BOOK_IT_NOW,
     DIARY_PROMPT_VERSION,
     NAME_THE_PERSON,
     NO_MORE_LOOKS,
     NOT_LOOKED_FOR,
     NOTHING_SAVED,
+    ONLY_WHO_DOES_IT,
+    QUESTION_NOT_CLEAR,
     REPEATED_LOOK,
     SUMMARY_LEFT_OUT,
     SUMMARY_PARTS,
+    THIS_NUMBER,
+    TYPED_NUMBER,
 )
 from aibos_api.modules.receptionist.earlier import Earlier, checked_against_calendar
 from aibos_api.modules.receptionist.events import TurnSink
@@ -178,8 +183,8 @@ from aibos_api.modules.tools import (
     execute_calendar_tool,
     execute_simple_tool,
     knows_people,
-    left_out,
     looked_times,
+    summary_fault,
     unlooked_time,
     unnamed_time,
     upcoming_bookings,
@@ -914,6 +919,10 @@ def _assistant(response: LLMResponse, *, with_tools: bool) -> Message:
     return Message(role="assistant", content=tuple(blocks))
 
 
+# The refusals of the booking guard (`tools.confirmation`).
+READ_BACK = frozenset({"not_confirmed", "not_a_yes", "read_back_incomplete"})
+
+
 @dataclass
 class DiaryLooks:
     """What code knows of a turn on our own diary (T352): what its looks returned, so
@@ -932,11 +941,13 @@ class DiaryLooks:
     rounds: int = 0  # how many replies were sent back
     held: Answer | None = None  # the last of them
     acted: bool = False  # after that she used a tool that does something
+    to_read_back: bool = False  # a booking of this turn was refused for its read-back
     approval: bool = False  # a tool of this turn said the salon approves it itself
     began: float = field(default_factory=time.monotonic)
 
     def content_of(self, outcome: ToolOutcome) -> str:
         self.approval = self.approval or outcome.error_code == "approval_needed"
+        self.to_read_back = self.to_read_back or outcome.error_code in READ_BACK
         self.looked += looked_times(r for r in (outcome.read, outcome.offered) if r)
         if outcome.read is None or outcome.is_error:
             return outcome.content
@@ -949,8 +960,9 @@ class DiaryLooks:
     ) -> str | None:
         """What to tell her of a well-formed reply before it is sent: it says something
         was saved and nothing was; it asks again about the booking the customer said
-        yes to; its read-back names nobody as the salon writes it, or leaves another
-        part out; it offers a time no look returned. Each is told once.
+        yes to; its read-back names nobody as the salon writes it, or has something
+        else the guard would refuse the yes for (`summary_fault`); it offers a time no
+        look returned. Each is told once.
         None when it is fine; when this turn did something (she may be offering another
         booking after it: that reply must reach the customer); and when too little of
         the turn's time is left."""
@@ -988,7 +1000,7 @@ class DiaryLooks:
             found["name"] = NAME_THE_PERSON.format(name=as_data(unnamed.person))
         if "agreed" not in found:
             choices = answer.output.choices
-            parts = left_out(
+            fault = summary_fault(
                 text,
                 choices,
                 looked,
@@ -997,10 +1009,24 @@ class DiaryLooks:
                 business_name=document.business.name,
                 customer_texts=self.customer_texts,
                 phone_known=self.phone_known,
+                team=[e.name for e in document.employees],
             )
-            if parts:
-                said = " and ".join(SUMMARY_PARTS[part] for part in parts)
+            if fault.parts:
+                said = " and ".join(SUMMARY_PARTS[part] for part in fault.parts)
                 found["parts"] = SUMMARY_LEFT_OUT.format(parts=said)
+            # Not after a booking that failed, unless it only had to be read back: her
+            # reply may be about that one. Nor once she was told to book it.
+            failed = "create_booking" in tried and not self.to_read_back
+            if fault.unclear and not failed and not told_to_book:
+                words = ", ".join(map(as_data, fault.words))
+                found["question"] = QUESTION_NOT_CLEAR.format(
+                    words=BECAUSE_OF.format(words=words) if words else "",
+                    phone=THIS_NUMBER if self.phone_known else TYPED_NUMBER,
+                )
+            if fault.person is not None and "name" not in found:
+                found["name"] = NAME_THE_PERSON.format(name=as_data(fault.person))
+            if fault.others and not told_to_book:
+                found["others"] = ONLY_WHO_DOES_IT
             if not self.approval:
                 unlooked = unlooked_time(
                     text,

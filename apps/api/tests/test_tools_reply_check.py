@@ -7,7 +7,7 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import pytest
-from aibos_api.modules.tools import left_out, unlooked_time
+from aibos_api.modules.tools import summary_fault, unlooked_time
 from aibos_api.modules.tools.contracts import LookedTime
 
 ZONE = ZoneInfo("Asia/Jerusalem")
@@ -71,7 +71,7 @@ ENGLISH = "A women's haircut on Tuesday 8.12 at 10:00 with מיכל{}. Shall I b
 def test_what_a_question_to_book_leaves_out(
     reply: str, customer: str, missing: list[str]
 ) -> None:
-    found = left_out(
+    found = summary_fault(
         reply,
         [],
         [at(10), at(11)],
@@ -81,7 +81,7 @@ def test_what_a_question_to_book_leaves_out(
         customer_texts=[customer],
         phone_known=True,
     )
-    assert found == missing
+    assert list(found.parts) == missing
 
 
 @pytest.mark.parametrize(
@@ -95,7 +95,7 @@ def test_what_a_question_to_book_leaves_out(
 def test_the_phone_counts_where_the_channel_does_not_give_it(
     customer: str, reply: str, missing: list[str]
 ) -> None:
-    found = left_out(
+    found = summary_fault(
         reply,
         [],
         [at(10)],
@@ -105,7 +105,7 @@ def test_the_phone_counts_where_the_channel_does_not_give_it(
         customer_texts=[customer],
         phone_known=False,
     )
-    assert found == missing
+    assert list(found.parts) == missing
 
 
 @pytest.mark.parametrize(

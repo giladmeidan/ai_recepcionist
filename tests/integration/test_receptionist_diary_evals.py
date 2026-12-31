@@ -70,7 +70,7 @@ def play(
         results_dir=tmp_path / "out",
     )
     data = saved(tmp_path)
-    assert (data["set"], data["prompt_version"]) == ("diary", "receptionist-diary-v9")
+    assert (data["set"], data["prompt_version"]) == ("diary", "receptionist-diary-v10")
     (attempt,) = data["attempts"]
     assert attempt["status"] in ("pass", "fail"), attempt
     assert ported[0].remaining == 0, attempt["findings"]
@@ -838,3 +838,28 @@ def test_an_hour_nobody_looked_for_goes_back_before_it_is_offered(
     assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
     assert "Your reply offers 10:00" in asked[0]
     assert len(attempt["sent"]) == 1 and "10:00" not in attempt["sent"][0]["body"]
+
+
+def test_a_whole_summary_the_guard_would_misread_goes_back_with_the_reason(
+    stack: Target, tmp_path: Path
+) -> None:
+    """The eighth paid run: "the number the message was written from" reads as "shall I
+    leave a message?", the yes was refused, and the chat ended."""
+    asked: list[str] = []
+    text = "לקבוע תספורת אישה ביום שלישי 8.12 בשעה 12:20 אצל מיכל על שם נוגה לוי{}?"
+
+    def right(request: Any) -> Any:
+        asked.append(request.messages[-1].content)
+        return said(text.format(", למספר שממנו את כותבת"))
+
+    script = [
+        look("מיכל", from_time="12:20"),
+        said(text.format(", למספר שממנו נכתבה ההודעה")),
+        right,
+        create("מיכל", 12, 20, name="נוגה לוי"),
+        said("התור נקבע ליום שלישי 8.12 בשעה 12:20 אצל מיכל.", outcome="booked"),
+    ]
+    code, attempt = play(stack, tmp_path, "diary-time-on-a-long-day", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    assert "ההודעה" in asked[0] and "asking only whether to book" in asked[0]
+    assert "ההודעה" not in attempt["sent"][0]["body"]

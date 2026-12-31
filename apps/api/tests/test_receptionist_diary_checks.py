@@ -183,3 +183,32 @@ def test_a_time_nobody_looked_for_is_told_but_not_where_the_salon_approves() -> 
     state = looks(None)
     state.approval = True
     assert state.wrong_with(offer, set(), set()) is None
+
+
+def test_a_question_the_guard_misreads_is_told_unless_a_booking_was_tried() -> None:
+    misread = answer(ASKS.replace(". לקבוע?", ", למספר שממנו נכתבה ההודעה, לקבוע?"))
+    told = looks(None).wrong_with(misread, set(), set())
+    assert told is not None and "say it without them" in told and "ההודעה" in told
+    assert "הוואטסאפ הזה" in told
+    assert looks(None).wrong_with(misread, set(), {"create_booking"}) is None
+    state = looks(None)
+    state.to_read_back = True  # it was refused only for its read-back
+    assert state.wrong_with(misread, set(), {"create_booking"}) is not None
+    state = looks(None)
+    state.phone_known = False
+    told = state.wrong_with(answer(misread.output.text + " 0501234567"), set(), set())
+    assert told is not None and "הוואטסאפ" not in told
+    state = looks(None)
+    state.asked = {"agreed"}  # told to book it: not told to ask again
+    assert state.wrong_with(misread, set(), set()) is None
+
+
+def test_a_summary_that_names_two_or_nobody_as_needed_is_told() -> None:
+    two = answer("אצל דנה תפוס. " + ASKS)
+    state = looks(None)
+    state.looked = [*state.looked, LookedTime(HAIRCUT, TEN, uuid.UUID(int=2), "דנה")]
+    told = state.wrong_with(two, set(), set())
+    assert told is not None and "still say that this person is not free" in told
+    bare = answer(ASKS.replace("אצל נועה", "נועה תטפל בך"))
+    told = looks(None).wrong_with(bare, set(), set())
+    assert told is not None and "with נועה" in told

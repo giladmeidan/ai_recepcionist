@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from aibos_api.modules.integrations.calendar_port import PeopleRules
 from aibos_api.modules.receptionist import prompt
 from aibos_api.modules.receptionist.diary_sentences import (
+    BECAUSE_OF,
     BOOK_IT_NOW,
     BOOKING_ON_DIARY,
     DIARY_PROMPT_VERSION,
@@ -17,10 +18,14 @@ from aibos_api.modules.receptionist.diary_sentences import (
     NO_MORE_LOOKS,
     NOT_LOOKED_FOR,
     NOTHING_SAVED,
+    ONLY_WHO_DOES_IT,
+    QUESTION_NOT_CLEAR,
     QUESTIONS_HEAD,
     REPEATED_LOOK,
     SUMMARY_LEFT_OUT,
     SUMMARY_PARTS,
+    THIS_NUMBER,
+    TYPED_NUMBER,
 )
 from aibos_api.modules.receptionist.models import (
     ActionRecord,
@@ -42,8 +47,8 @@ from aibos_api.modules.tools.diary_booking import (
 # Change a sentence of the diary's, or what every turn shares (`PROMPT_VERSION`), bump
 # `DIARY_PROMPT_VERSION` and put the new name and digest here.
 DIARY_SENTENCES_OF = {
-    "receptionist-diary-v9": (
-        "627f8c8aba69204184e9545f6e4bf059120c685a6d8e37a53451e70a76a70fbc"
+    "receptionist-diary-v10": (
+        "7a855d9da39ece0baca90ee89c828ff4853b8a17980e39475ccecc8160333eb4"
     )
 }
 
@@ -58,6 +63,11 @@ def test_a_changed_diary_sentence_needs_a_new_version_name() -> None:
         BOOK_IT_NOW,
         SUMMARY_LEFT_OUT,
         *SUMMARY_PARTS.values(),
+        QUESTION_NOT_CLEAR,
+        BECAUSE_OF,
+        THIS_NUMBER,
+        TYPED_NUMBER,
+        ONLY_WHO_DOES_IT,
         NOT_LOOKED_FOR,
         NOTHING_SAVED,
         NO_MORE_LOOKS,

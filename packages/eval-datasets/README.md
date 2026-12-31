@@ -546,17 +546,17 @@ expects something of her (a look, a message, a booking tried), so silence does n
 **Before the migration is applied to the shared stack**, every run goes on a throwaway database that has it
 (`tests/e2e/support/throwaway_run.py`; `make up` first; the key stays in `.env`; the accounts are the stack's, the rows
 are not). T352's paid runs, in order, from the branch's checkout (USD is what to expect; the variable is the run's cap).
-The task may spend 1.50 USD. Paid runs 1 to 7 took 0.571; the caps below add up to 0.92, so 1.491 at the very most. Another
+The task may spend 1.50 USD. Paid runs 1 to 8 took 0.585; the caps below add up to 0.904, so 1.489 at the very most. Another
 round needs room under 1.50 first. Read `spend` before starting, and write each run into the `spend:` line of
 `tasks/T352-receptionist-books-in-diary.md` as it ends (`2026-12-31 0.04; 2026-12-31 0.01`, one entry a run).
 Stop at the first step that fails and hand the chats back; the cassette comes after the text has passed.
 
 ```
-# 1. the probe: the chats that failed in run 6, five runs each (0.023 the last time); stop at the first failed chat.
+# 1. the probe: the chats that failed in runs 6 to 8, five runs each (0.023 the last time); stop at the first failed chat.
 #    A cap keeps a call's worst case back: a run stops with about 0.0145 left.
-EVAL_BUDGET_USD=0.035 uv run python tests/e2e/support/throwaway_run.py \
+EVAL_BUDGET_USD=0.03 uv run python tests/e2e/support/throwaway_run.py \
   --cmd 'make eval EVAL_ARGS="--set diary --runs 5 --case diary-person-taken"' &&
-EVAL_BUDGET_USD=0.025 uv run python tests/e2e/support/throwaway_run.py \
+EVAL_BUDGET_USD=0.024 uv run python tests/e2e/support/throwaway_run.py \
   --cmd 'make eval EVAL_ARGS="--set diary --runs 5 --case diary-unknown-name"'
 # 2. the final text, three runs a case (0.117 the last time). The completion mark is the booking set's
 #    (booking.thresholds.json, 0.98): 13 cases must complete, 39 runs, so ALL 39 (38 of 39 is 0.974).
@@ -567,7 +567,7 @@ make record-diary
 #    then empty PENDING_RECORDING in tests/integration/test_whatsapp_diary_cassettes.py and commit both
 # 4. on the final commit, the other two sets: 120 chats (about 0.15 to 0.25), then 108 (about 0.06 to 0.10)
 EVAL_BUDGET_USD=0.28 uv run python tests/e2e/support/throwaway_run.py --cmd 'make eval EVAL_ARGS="--set booking"'
-EVAL_BUDGET_USD=0.14 uv run python tests/e2e/support/throwaway_run.py --cmd 'make eval EVAL_ARGS="--set whatsapp"'
+EVAL_BUDGET_USD=0.13 uv run python tests/e2e/support/throwaway_run.py --cmd 'make eval EVAL_ARGS="--set whatsapp"'
 ```
 
 A run's results file is under `eval-results/`; a diary run's attempts hold the `appointments` each chat left, its `looks` and
