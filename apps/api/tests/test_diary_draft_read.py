@@ -144,6 +144,8 @@ READ: list[tuple[str, list[int]]] = [
     ("עובדת א עד ה. ובשישי רק עד הצהריים", [0, 1, 2, 3, 4, 5]),
     ("עובדת א ב. לא עושה גברים", [0, 1]),
     ("עובדת א-ה ב-9-17", [0, 1, 2, 3, 4]),
+    ("עובדת בכל ימות השבוע", [0, 1, 2, 3, 4, 5]),
+    ("עובדת א-ה פרט לימי ג", [0, 1, 3, 4]),
     ("יום ב בשעות 9-17", [1]),
     # Other words around: fewer days than the words say is accepted, never more.
     ("בדרך כלל ראשון ושני אצלנו", [0]),
@@ -207,6 +209,23 @@ def test_a_one_time_holiday_quoted_with_the_days_fills_in_no_time_off() -> None:
 )
 def test_a_not_that_may_be_about_the_days_empties_them(note: str) -> None:
     assert read_hours(note, "עובדת א ב", 0, 1) is None
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "אינה עובדת בשלישי",
+        "ללא ימי שלישי",
+        "כל השבוע פחות שלישי",
+        "ראשון או שלישי",
+        "הפסיקה לעבוד בשלישי",
+        "לומדת בשלישי",
+        "במילואים בשלישי",
+        "בחופשת לידה, בעבר בשלישי",
+    ],
+)
+def test_other_ways_to_say_not_that_day_empty_the_hours(note: str) -> None:
+    assert read_hours(note, note, 2) is None
 
 
 def test_the_words_shown_hold_every_sentence_that_names_a_day() -> None:
