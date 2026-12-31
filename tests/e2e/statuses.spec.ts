@@ -78,9 +78,10 @@ async function getWith(
   }
 }
 
-// The real session as it would be an hour after it ran out, with a refresh token Auth does not know: the
-// same cookie names and the same number of chunks (`support/api.ts` shows the format). Never printed.
-function expired(real: Cookie[]): Cookie[] {
+// The real session as it would be an hour after it ran out: the same cookie names and the same number of
+// chunks (`support/api.ts` shows the format). By default its refresh token is one Auth does not know;
+// "kept" leaves the real one. Never printed.
+function expired(real: Cookie[], refresh: "unknown" | "kept" = "unknown"): Cookie[] {
   const value = real.map((cookie) => cookie.value).join("");
   const session = JSON.parse(
     Buffer.from(value.slice("base64-".length), "base64url").toString("utf8"),
@@ -88,7 +89,7 @@ function expired(real: Cookie[]): Cookie[] {
   const ended = {
     ...session,
     expires_at: Math.floor(Date.now() / 1000) - 3600,
-    refresh_token: randomUUID(),
+    ...(refresh === "unknown" && { refresh_token: randomUUID() }),
   };
   const next = `base64-${Buffer.from(JSON.stringify(ended)).toString("base64url")}`;
   const size = Math.ceil(next.length / real.length);
@@ -148,6 +149,18 @@ test("statuses: `/` sends a signed-in owner to their businesses, and a bad, ende
       }
     }
   }
+
+  // An owner who comes back later: the access token has run out and the refresh token is good. The redirect
+  // carries the new session. Last but the sign-out, because it uses the refresh token up.
+  const back = await getWith(playwright, "/", expired(real, "kept"));
+  expect(back.status).toBe(307);
+  expect(back.location).toBe("/businesses");
+  expect(
+    back.cookiesSet.some(
+      (set) => set.startsWith(`${real[0]!.name}=base64-`) && !/max-age=0/i.test(set),
+    ),
+    "the redirect carries the new session",
+  ).toBe(true);
 
   // After sign-out, the same browser is a visitor.
   await page.goto("/businesses");

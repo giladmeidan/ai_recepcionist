@@ -93,8 +93,8 @@ for (const [path, message] of [
   });
 }
 
-// A one-segment file path matches the `[locale]` segment of the home page. `dynamicParams = false` keeps it
-// the 404, which has to stay true now that the home page is rendered per request (T228).
+// A one-segment file path matches the `[locale]` segment of the home page. `dynamicParams = false` kept it the
+// 404 while that page was prerendered; since T228 the `afterFiles` rewrite in `next.config.ts` does.
 test("urls: a missing file at the root is the Hebrew 404, not the home page", async ({ page }) => {
   const response = await page.goto(`${webUrl}/missing.txt`);
   expect(response?.status()).toBe(404);

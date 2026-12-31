@@ -539,3 +539,11 @@ describe("emailed-code messages (T214)", () => {
     expect(String(keys.get("SignInCode.resendIn"))).toContain("{seconds");
   });
 });
+
+// T228: the settings screen has one name in Hebrew, in the sidebar, the tab and every link to it.
+describe("the settings screen's Hebrew name", () => {
+  it("is never the old one, without the article", () => {
+    const old = [...flatten(he)].filter(([, value]) => String(value).includes("הגדרות מזכירה"));
+    expect(old.map(([key]) => key)).toEqual([]);
+  });
+});
