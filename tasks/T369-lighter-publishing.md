@@ -11,12 +11,12 @@ lane: T369 thread
 branch: task/T369-lighter-publishing
 pr:
 done:
-waits: the owner (T369-1), then T368
+waits: T368
 spend:
 ---
 # T369: a small change goes live after a short test
 
-## Brief — written by the orchestrator, on the recommended option (B); rewritten if the owner chooses another
+## Brief — written by the orchestrator, on option B, which the owner chose
 
 ### Goal
 The owner changes one price or one day's hours, runs a short test of what changed and the risky cases, sees what was and was not tested, and publishes.
@@ -72,7 +72,7 @@ The owner changes one price or one day's hours, runs a short test of what change
 - Read: ADR-036, ADR-005, `docs/runbooks/simulation.md`, `snapshots/changes.py` (a display diff: do not decide "small" from its texts), T368's merged code.
 
 ### Questions for the owner
-T369-1 (which option, and the rules of B). Nothing is built before the answer.
+T369-1, answered: "B".
 
 ### Owner approval
-Needed: yes (`owner`; a check becomes lighter, so typed in this task's own thread) · Given on: —
+Needed: yes (`owner`; a check becomes lighter, so typed in this task's own thread) · Given on: 2026-12-31 22:10 UTC, "B", typed in this task's own thread (T369-1)
