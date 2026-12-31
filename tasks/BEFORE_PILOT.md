@@ -641,6 +641,10 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   The badge also asks in a hidden tab, so polling keeps a session active: if `inactivity_timeout` (`supabase/config.jsonc`, off today) is turned on, an
   unattended open tab would defeat it.
 
+- **T366** `ui` · *before the pilot, or when "סקירה" is slow*
+
+  `GET /overview` reads a business's messages, chat events, handoffs and bookings by time with no index that fits (`received_at`, `created_at`).
+
 ## Polish and tooling, when someone is in the area anyway
 
 - **T326** `ai` · *when a turn often runs past 25 seconds*

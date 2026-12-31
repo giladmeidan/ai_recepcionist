@@ -87,3 +87,14 @@ ADR-042, `inbox_reads.py`, `tools/inbox_reads.py`, `business/load.ts`, `src/conv
 ### Owner approval
 Needed for the new read (a route that reads customers' data). Shown 2026-12-31 as a picture and a card (goal, numbers, the read, who sees it). **Given 2026-12-31**, typed in the
 project chat and attached to the thread: "looks good. show metrcis in percentages of growth . looks good in the eys of the owner".
+
+## Build log
+
+API half (scope item 6), 2026-12-31. `GET /v1/businesses/{id}/overview`: `channels/overview_reads.py`, four reads in `tools/inbox_reads.py`, contracts regenerated.
+- Added `has_chats` (not in the listed shape): without it the screen cannot tell "no chat yet" from a quiet fortnight (item 8).
+- A malformed id is 404 here (criterion 7); other business routes answer 422. The contract still says `format: uuid`.
+- The week ends at the end of today, not at `now` (same rows; a database clock ahead of the API's hides nothing).
+- Outside "Files likely touched": `tools/__init__.py` (exports), one line in `tasks/BEFORE_PILOT.md` (indexes).
+- `test_overview.py` 9 passed (all 404 before the route); `test_isolation_matrix.py` 1290 passed; openapi, errors, limits, user-route and boundary unit tests passed; lint, typecheck, mypy on both test dirs, imports (27 kept), contract-check in sync.
+- Not run here: the whole stages, e2e. No migration, setting or model call.
+
