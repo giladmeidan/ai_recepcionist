@@ -32,6 +32,7 @@ on:
           - booking
           - whatsapp
           - keepable
+          - diary
           - conversation
           - all
       agent:

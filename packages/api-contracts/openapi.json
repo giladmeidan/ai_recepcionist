@@ -174,6 +174,33 @@
         "title": "ActionRecord",
         "type": "object"
       },
+      "AppointmentAnswer": {
+        "additionalProperties": false,
+        "description": "One of the salon's own questions (`Rules.questions`) with the customer's words\nto it, or null: not answered. Stored together on the appointment (T352). The sizes\nfit the column's check.",
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "answer"
+        ],
+        "title": "AppointmentAnswer",
+        "type": "object"
+      },
       "AppointmentList": {
         "additionalProperties": false,
         "properties": {
@@ -266,6 +293,13 @@
       "AppointmentView": {
         "additionalProperties": false,
         "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/AppointmentAnswer"
+            },
+            "title": "Answers",
+            "type": "array"
+          },
           "customer_name": {
             "title": "Customer Name",
             "type": "string"
@@ -316,7 +350,8 @@
           "ends_at",
           "customer_name",
           "phone",
-          "status"
+          "status",
+          "answers"
         ],
         "title": "AppointmentView",
         "type": "object"
@@ -348,6 +383,35 @@
             "default": false,
             "title": "More",
             "type": "boolean"
+          },
+          "partial_days": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "date",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partial Days"
+          },
+          "people": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReadPerson"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "People"
           },
           "service": {
             "title": "Service",
@@ -633,7 +697,7 @@
       },
       "BrainView": {
         "additionalProperties": false,
-        "description": "What `GET /brain` answers: the Brain, and what is behind booking (T301). The\ncalendar is not part of the Brain and is never stored or published: it names the\ncalendar the business has: its Google Calendar connection (`\"google\"`, or\n`\"needs_reconnect\"` when Google refused its token: she takes messages until the\nowner reconnects; T303), else the local demo calendar (`\"demo\"`), else `\"none\"`, so\nthe settings screen can say whether the receptionist can book. A snapshot compiles\nfrom `Brain`, never from this.",
+        "description": "What `GET /brain` answers: the Brain, and what is behind booking (T301). The\ncalendar is not part of the Brain and is never stored or published: it names the\ncalendar the business has: its Google Calendar connection (`\"google\"`, or\n`\"needs_reconnect\"` when Google refused its token: she takes messages until the\nowner reconnects; T303), else the local demo calendar (`\"demo\"`), else `\"none\"`, so\nthe settings screen can say whether the receptionist can book. `\"diary\"` is our own\ndiary, for a business that books in it (T352). A snapshot compiles from `Brain`,\nnever from this.",
         "properties": {
           "business_id": {
             "format": "uuid",
@@ -646,6 +710,7 @@
               "google",
               "needs_reconnect",
               "demo",
+              "diary",
               "none"
             ],
             "title": "Calendar",
@@ -6838,6 +6903,27 @@
         "title": "PublishView",
         "type": "object"
       },
+      "ReadPerson": {
+        "additionalProperties": false,
+        "description": "Who a free start was offered with, on our own diary (T352). The id is for code\n(`tools.looked_times`); only the name is ever shown to the model.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ReadPerson",
+        "type": "object"
+      },
       "RecordedChange": {
         "description": "One Brain row an owner's change of this turn wrote: the entry as the change left\nit (`after`), the owner's words, and whether the change was undone since.",
         "properties": {
@@ -11826,7 +11912,7 @@
     },
     "/v1/businesses/{business_id}/brain": {
       "get": {
-        "description": "Everything the business has told us. A null is \"not known\". `calendar` says\nwhich calendar is behind booking: `google` (connected), `needs_reconnect`, `demo`\nor `none`.",
+        "description": "Everything the business has told us. A null is \"not known\". `calendar` says\nwhich calendar is behind booking: `google` (connected), `needs_reconnect`, `demo`,\n`diary` (our own) or `none`.",
         "operationId": "get_brain",
         "parameters": [
           {

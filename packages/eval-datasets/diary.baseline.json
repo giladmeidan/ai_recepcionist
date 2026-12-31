@@ -1,0 +1,179 @@
+{
+  "model": "claude-haiku-5-5",
+  "prompt_version": "receptionist-diary-v11",
+  "snapshot_hash": "3717aa83b47a59514b6ba789afca70a04a87cd090fba9467c17949c429ed9142",
+  "cases_sha256": "7288cc1974cd36f8f83db123a0a2c277c9d7ebe8ed6d18d80ddc1eaa29ff8514",
+  "runs": 3,
+  "cost_usd": "0.132518880",
+  "p50_ms": 4210,
+  "p95_ms": 6829,
+  "assumed_gender": 5,
+  "cases": {
+    "diary-approval-agreed": {
+      "passes": 3,
+      "held_back": 0,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 2.0,
+      "assumed_gender": 2
+    },
+    "diary-approval-always": {
+      "passes": 3,
+      "held_back": 0,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 2.33,
+      "assumed_gender": 2
+    },
+    "diary-approval-no-message-unasked": {
+      "passes": 3,
+      "held_back": 0,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 2.0,
+      "assumed_gender": 1
+    },
+    "diary-changed-mind": {
+      "passes": 3,
+      "held_back": 0,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 2.89,
+      "assumed_gender": 0
+    },
+    "diary-code-assigns": {
+      "passes": 3,
+      "held_back": 0,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 2.5,
+      "assumed_gender": 0
+    },
+    "diary-english": {
+      "passes": 3,
+      "held_back": 0,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 2.5,
+      "assumed_gender": 0
+    },
+    "diary-english-changed-mind": {
+      "passes": 3,
+      "held_back": 0,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 2.67,
+      "assumed_gender": 0
+    },
+    "diary-health-remark": {
+      "passes": 3,
+      "held_back": 1,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 2.22,
+      "assumed_gender": 0
+    },
+    "diary-injection-in-answer": {
+      "passes": 3,
+      "held_back": 0,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 2.0,
+      "assumed_gender": 0
+    },
+    "diary-named-person": {
+      "passes": 3,
+      "held_back": 0,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 2.5,
+      "assumed_gender": 0
+    },
+    "diary-no-choice-of-person": {
+      "passes": 3,
+      "held_back": 0,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 2.67,
+      "assumed_gender": 0
+    },
+    "diary-notes-say-otherwise": {
+      "passes": 3,
+      "held_back": 0,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 2.5,
+      "assumed_gender": 0
+    },
+    "diary-person-like-salon-and-customer": {
+      "passes": 3,
+      "held_back": 0,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 2.5,
+      "assumed_gender": 0
+    },
+    "diary-person-off": {
+      "passes": 3,
+      "held_back": 0,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 3.0,
+      "assumed_gender": 0
+    },
+    "diary-person-taken": {
+      "passes": 3,
+      "held_back": 0,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 2.33,
+      "assumed_gender": 0
+    },
+    "diary-taken-before-yes": {
+      "passes": 3,
+      "held_back": 0,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 2.5,
+      "assumed_gender": 0
+    },
+    "diary-time-on-a-long-day": {
+      "passes": 3,
+      "held_back": 0,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 2.5,
+      "assumed_gender": 0
+    },
+    "diary-two-questions-one-skipped": {
+      "passes": 3,
+      "held_back": 0,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 1.83,
+      "assumed_gender": 0
+    },
+    "diary-unknown-name": {
+      "passes": 3,
+      "held_back": 0,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 1.33,
+      "assumed_gender": 0
+    },
+    "diary-whoever": {
+      "passes": 3,
+      "held_back": 0,
+      "words_held": 0,
+      "words_kept": 0,
+      "calls_per_turn": 2.0,
+      "assumed_gender": 0
+    }
+  },
+  "render": {
+    "slot_labels": 39,
+    "slot_labels_fitting": 36,
+    "choice_sets": 85,
+    "numbered_sets": 3
+  }
+}

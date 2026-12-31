@@ -29,6 +29,19 @@ word of the message is harmless (`HARMLESS_WORDS`, the phrases, the emoji) or th
 booking's own (its service, day, date, hour, customer, phone). There is no list of bad
 words: a word nobody listed blocks. So "כן, תשלחו לי כתובת" is asked again, on purpose.
 
+THE PERSON (T352, a calendar that knows people; with no `person` nothing here differs).
+`person` is who is being booked, `other_people` every other active person who does the
+treatment, each by the full name the diary has. A person is NAMED only as "אצל", "עם",
+"with", "by" or a "who does it:" label followed by the name. Her reply must name the
+booked person that way, the full name, and nobody else: not another person (their full
+or first name), not a longer name of another, not beside "או"/"or" or a second name, not
+after "לא". (Two active people of the very same name cannot be told apart and count as
+one.) Else `missing: person`. A bare name, the salon's own or the service's counts
+for nobody. A name with no letter or digit is compared as written. In the yes, the
+booked person's name, with or without those words, is the booking's own; another person
+named that way is no yes. Where the customer has the same name she is named a second
+time.
+
 TIMES. `times_named` is T301's digit test and stays as it is (ADR-037 decision 5). A
 time in words is read in the START's half of the day ("בארבע" is 16:00 for a 16:00
 start); a number word alone is a count, "ב-10 בדצמבר" a date. The customer's message is
@@ -41,19 +54,25 @@ reply is not told apart.
 """
 
 import datetime
+import html
 import re
 import unicodedata
-from collections.abc import Iterable, Iterator
+import uuid
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 from zoneinfo import ZoneInfo
 
 if TYPE_CHECKING:
     # Only for the annotations: `contracts` imports `contact_bookings`, which imports
     # this module, so the runtime import of `ToolRefusal` is inside the entry point.
     from aibos_api.modules.snapshots.document import Service
-    from aibos_api.modules.tools.contracts import CreateBookingInput, ToolContext
+    from aibos_api.modules.tools.contracts import (
+        CreateBookingInput,
+        LookedTime,
+        ToolContext,
+    )
 
 __all__ = [
     "HARMLESS_WORDS",
@@ -710,6 +729,16 @@ _TURNS_AROUND = frozenset(map(normalised, _w("לא ללא בלי no not without"
 _CHANGE_WORDS = frozenset(
     map(normalised, _w("לפני אחרי שינוי החלפה החלפת without before after change"))
 )
+# The words before a name that say who does the treatment, and the labels that say it
+# when a colon follows them.
+_WITH_WORDS = _w(_fin("אצל עם with by"))
+_LABEL_WORDS = _w(_fin("מטפלת מטפל מעצבת מעצב ספרית ספר stylist"))
+# Around a mention, each makes it unclear who does it (`_mentions`).
+_OR_WORDS = frozenset(_w(_fin("או or")))
+_AND_WORDS = frozenset(_w(_fin("ו וגם גם and")))
+_NOT_WORDS = frozenset(_w(_fin("לא ולא not")))
+_TOKEN = re.compile(r"[^\W_]+")
+_WITH = r"(?<![א-תa-z0-9])ו?(?:" + "|".join(_WITH_WORDS) + r")[\W_]+"
 # Day words left once the days and times were checked against the booking's.
 _DAYISH = re.compile(
     _fin(
@@ -762,6 +791,18 @@ def _fits(part: str, hour: int) -> bool:
     return low <= hour < high or low <= hour + 24 < high
 
 
+class _Name(NamedTuple):
+    """A person's name as texts are compared with it."""
+
+    words: list[str]  # none for a name with no letter or digit
+    written: str  # the normal form, for such a name
+
+
+def _name(name: str) -> _Name:
+    written = normalised(name)
+    return _Name(_words(written), written)
+
+
 @dataclass(frozen=True)
 class _Booking:
     """What the guard knows of one booking: the arguments every check takes, and what is
@@ -773,6 +814,25 @@ class _Booking:
     name: str = ""
     phone: str | None = None  # the number it is booked for; None: not known
     others: tuple[str, ...] = ()  # the salon's other services
+    person: str = ""  # who does it, on a calendar that knows people (T352)
+    other_people: tuple[str, ...] = ()  # the others who do the treatment
+
+    @cached_property
+    def person_words(self) -> list[str]:
+        return _words(normalised(self.person))
+
+    @cached_property
+    def with_person(self) -> re.Pattern[str] | None:
+        """ "אצל <the person>": the whole name or its first words."""
+        words = self.person_words
+        runs = [
+            r"[\W_]+".join(map(re.escape, words[:size]))
+            for size in range(len(words), 0, -1)
+            if (NEVER_OWN_WORDS - {"אל"}).isdisjoint(words[:size])
+        ]
+        if not runs:
+            return None
+        return re.compile(_WITH + "(?:" + "|".join(runs) + r")(?![א-תa-z0-9])")
 
     @cached_property
     def other_words(self) -> list[list[str]]:
@@ -795,6 +855,7 @@ class _Booking:
         for text, refused in (
             (self.service_name, frozenset[str]()),
             (self.name, NEVER_OWN_WORDS - {"אל"}),
+            (self.person, NEVER_OWN_WORDS - {"אל"}),
         ):
             phrase = _words(normalised(text))
             turn = next(
@@ -883,6 +944,11 @@ def _changes_nothing(norm: str, b: _Booking) -> bool:
     norm = _HARMLESS_PHRASES.sub(" ", _GREETING.sub(" ", norm))
     if _in_next_week(start.date(), b.today):  # "see you next week", for next week's
         norm = _NEXT_WEEK.sub(" ", norm)
+    if b.person:
+        if _mentions(norm, b)[1]:
+            return False
+        if b.with_person is not None:
+            norm = b.with_person.sub(" ", norm)
     if b.own is not None:
         norm = b.own.sub(" ", norm)
     if _OTHER_NAME.search(norm) or _LONE_LETTER.search(_LETTER_DAY.sub(" ", norm)):
@@ -1013,6 +1079,100 @@ def _without(words: list[str], gone: list[str]) -> list[str]:
     return words
 
 
+def _run_at(words: list[str], run: list[str], at: int) -> bool:
+    """Whether `run` stands in her reply's `words` from `at`, prefixes allowed."""
+    return at + len(run) <= len(words) and all(
+        _is_word(w, g, reply=True)
+        for w, g in zip(words[at : at + len(run)], run, strict=True)
+    )
+
+
+def _cut(words: list[str], run: list[str], after: tuple[str, ...] = ()) -> list[str]:
+    """`words` without every `run` of them; with `after`, only a run that follows one
+    of those words, which goes with it."""
+    out: list[str] = []
+    i = 0
+    while i < len(words):
+        lead = 1 if after else 0
+        led = not after or any(_is_word(words[i], w, reply=True) for w in after)
+        if run and led and _run_at(words, run, i + lead):
+            i += lead + len(run)
+        else:
+            out.append(words[i])
+            i += 1
+    return out
+
+
+def _mentions(
+    norm: str, b: _Booking, apart: Iterable[list[str]] = ()
+) -> tuple[bool, bool]:
+    """Of a normalised text: is the booked person named, and is somebody else named,
+    or may somebody else be meant (the module's note, THE PERSON). A word of `apart`
+    (the salon's own name, the service's) leads to nobody."""
+    text = norm.replace("'", "").replace('"', "")
+    found = list(_TOKEN.finditer(text))
+    words = [m[0] for m in found]
+    ends = [*(m.start() for m in found[1:]), len(text)]
+    seps = [text[m.end() : end] for m, end in zip(found, ends, strict=True)]
+    inside = {
+        i + k
+        for run in apart
+        if run
+        for i in range(len(words))
+        if _run_at(words, run, i)
+        for k in range(len(run))
+    }
+    me = _name(b.person)
+    # Two of the very same name cannot be told apart by any summary: not another.
+    people = [
+        (True, me),
+        *((False, n) for n in map(_name, b.other_people) if n.written != me.written),
+    ]
+    firsts = {n.words[0] for mine, n in people if not mine and n.words}
+    named = another = False
+    for at, word in enumerate(words):
+        labelled = ":" in seps[at] and any(
+            _is_word(word, label, reply=True) for label in _LABEL_WORDS
+        )
+        if at in inside or not (labelled or word.removeprefix("ו") in _WITH_WORDS):
+            continue
+        first = at + 1
+        rest = text[found[at].end() :].lstrip(" :")
+        matched = (
+            [  # (how long, whether the booked one, how many words)
+                (len(" ".join(n.words)), mine, len(n.words))
+                for mine, n in people
+                if n.words and words[first : first + len(n.words)] == n.words
+            ]
+            + [
+                (len(n.written), mine, 0)
+                for mine, n in people
+                if not n.words and n.written and rest.startswith(n.written)
+            ]
+        )
+        if not matched:  # a part of another's name: not clear who
+            another = another or (first < len(words) and words[first] in firsts)
+            continue
+        longest = max(length for length, _, _ in matched)
+        best = [(mine, size) for length, mine, size in matched if length == longest]
+        if not all(mine for mine, _ in best):  # also two of one name
+            another = True
+            continue
+        named = True
+        end = first + best[0][1]
+        then = end
+        while then < len(words) and words[then] in _AND_WORDS:
+            then += 1
+        if (
+            (at > 0 and words[at - 1] in _OR_WORDS | _NOT_WORDS)
+            or (end < len(words) and words[end] in _OR_WORDS)
+            or "/" in seps[end - 1]
+            or (then < len(words) and words[then].removeprefix("ו") in firsts)
+        ):
+            another = True
+    return named, another
+
+
 def _phone_read_back(reply_norm: str, phone: str) -> bool:
     digits = re.sub(r"[^0-9]", "", phone)
     if not digits:
@@ -1117,10 +1277,25 @@ def _missing(
     first = (_words(normalised(b.name)) or [""])[0]
     if salon and (salon[0] == first or _is_word(salon[0], first)):
         apart = words  # the salon's name starts with the customer's: it may be hers
+    mine = b.person_words
+    if mine and _words(normalised(b.name))[:1] == mine[:1]:
+        # One name for both: the person's mention is not the customer's.
+        leads = (*_WITH_WORDS, *_LABEL_WORDS)
+        if len(mine) > 1:
+            apart = _cut(_cut(apart, mine, leads), mine)
+        apart = _cut(apart, mine[:1], leads)
     if not _name_named(norm, apart, b.name):
         missing.append("name")
     if phone is not None and not _phone_read_back(norm, phone):
         missing.append("phone")
+    if b.person:
+        named, another = _mentions(  # her reply may escape a name, as a result does
+            normalised(html.unescape(reply)),
+            b,
+            (salon, _words(normalised(b.service_name))),
+        )
+        if another or not named:
+            missing.append("person")
     return missing
 
 
@@ -1143,14 +1318,60 @@ def missing_parts(
     return _missing(reply, booking, phone, business_name)
 
 
+def agreed_time(
+    reply: str,
+    message: str,
+    unanswered: Sequence[str],
+    looked: Sequence["LookedTime"],
+    *,
+    today: datetime.date,
+    services: Mapping[uuid.UUID, str],
+    business_name: str,
+) -> "LookedTime | None":
+    """On a calendar that knows people: the looked time her last reply asked to book and
+    named the person of, when the customer's message is a yes to it, read with the same
+    functions as `require_read_back`. So that she is told to book it and does not ask a
+    second time (the fifth paid run). It allows nothing: that guard still judges the
+    call, with all it checks and this does not (the name, the phone, a stale tap)."""
+    norm = normalised(html.unescape(reply))
+    days = days_in(norm)
+    found: dict[tuple[datetime.datetime, uuid.UUID, uuid.UUID], LookedTime] = {}
+    people = tuple(dict.fromkeys(t.person for t in looked))
+    for time in looked:
+        start = time.start
+        booking = _Booking(
+            start,
+            today,
+            services.get(time.service_id, ""),
+            person=time.person,
+            other_people=tuple(p for p in people if p != time.person),
+        )
+        own = (*services.values(), business_name, time.person)
+        if (
+            (start.hour, start.minute) in named_times(reply, start.hour)
+            and _names_day(days, start.date(), today)
+            and _mentions(norm, booking) == (True, False)
+            and asks_to_book(reply, start, own)
+            and _said_yes(_message(message), booking)
+            and all(_changes_nothing(_message(t), booking) for t in unanswered)
+        ):
+            # Two treatments looked for at one time: which one is not known.
+            found[start, time.person_id, time.service_id] = time
+    return next(iter(found.values())) if len(found) == 1 else None
+
+
 def require_read_back(
     context: "ToolContext",
     given: "CreateBookingInput",
     service: "Service",
     zone: ZoneInfo,
+    *,
+    person: str = "",
+    other_people: tuple[str, ...] = (),
 ) -> None:
     """Raises `ToolRefusal` unless the booking was read back and the customer said yes
-    to it. See the module's note for the order of the three codes."""
+    to it. See the module's note for the order of the three codes. `person` and
+    `other_people` are for a calendar that knows people (the module's note)."""
     from aibos_api.modules.tools.contracts import ToolRefusal
 
     start = given.start.astimezone(zone)
@@ -1171,6 +1392,8 @@ def require_read_back(
         ()
         if document is None
         else tuple(s.name for s in document.services if s.id != service.id),
+        person,
+        other_people,
     )
     texts = context.customer_texts
     if (
@@ -1182,7 +1405,8 @@ def require_read_back(
     ):
         raise ToolRefusal("not_a_yes")
     salon = () if document is None else (document.business.name,)
-    if not asks_to_book(reply, start, (service.name, given.name, *salon)):
+    own = (service.name, given.name, *salon, person)
+    if not asks_to_book(reply, start, own):
         raise ToolRefusal("not_confirmed")
     missing = _missing(
         reply,

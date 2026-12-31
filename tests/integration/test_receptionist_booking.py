@@ -488,6 +488,22 @@ async def test_the_team_is_in_the_looks_own_result_and_in_no_record_of_it(
     assert "נועה" not in checks
 
 
+async def test_the_same_look_twice_in_a_turn_is_answered_whole_twice(
+    world: World,
+) -> None:
+    """T352 leaves a repeated look out on our own diary only: any other calendar's turn
+    is what it was."""
+    conversation = await world.start()
+    world.model.queue += [
+        asking(look()),
+        asking(look(id="toolu_2")),
+        scripted_reply(answer("יש שלישי 1.6 ב-10:00", outcome="clarify", facts=())),
+    ]
+    await world.say(conversation, "אפשר תספורת אישה ביום שלישי?")
+    first, second = last_result(world, 1), last_result(world, 2)
+    assert first["slots"] and second == first
+
+
 async def test_a_look_that_failed_or_was_refused_keeps_nothing(world: World) -> None:
     conversation = await world.start()
     world.calendar.fail("free_busy", CalendarCode.UNAVAILABLE, times=5)

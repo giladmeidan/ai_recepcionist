@@ -59,7 +59,15 @@ AUDIT. `booking.created` carries the tool, its version and the service id. Never
 a phone or a time. The success of `check_availability` is a read: it writes no row, no
 invocation and no audit event. What it found goes to the caller's `leave` as
 `outcome.read`, to be kept with the chat (the receptionist stores it as an event, so a
-later turn knows what was offered and from where)."""
+later turn knows what was offered and from where).
+
+A CALENDAR THAT KNOWS PEOPLE (T352, our own diary; `diary_booking.py`). The same two
+tools and the same path, with: the diary's inputs, results and hints; no `too_far`
+here (the horizon is the business's, the diary says it); `create_booking` only for a
+start and person a look of this chat returned, the person in the key and in the
+read-back; a repeat of a booking reads the diary before it answers (`booking_changed`
+where the desk cancelled or moved it); the diary checks every rule under its own lock
+instead of the live free/busy read; no claim (it refuses an overlap itself)."""
 
 import asyncio
 import datetime
@@ -95,21 +103,45 @@ from aibos_api.modules.integrations.calendar_port import (
     CalendarError,
     CalendarEvent,
     CalendarPort,
+    TeamMember,
+    TreatmentAsk,
     event_id_from_key,
+    knows_people,
 )
 from aibos_api.modules.snapshots.document import Service, SnapshotDocument
+from aibos_api.modules.tools.common import MAX_ALTERNATIVES, MAX_SLOTS, bounded
+from aibos_api.modules.tools.common import as_data as _as_data
+from aibos_api.modules.tools.common import local_iso as _iso
+from aibos_api.modules.tools.common import weekdays_of as _weekdays
+from aibos_api.modules.tools.common import whole_days as _whole_days
 from aibos_api.modules.tools.confirmation import require_read_back
 from aibos_api.modules.tools.contact_bookings import EarlierBooking, unnamed
 from aibos_api.modules.tools.contracts import (
     PERMISSION_BOOK,
     AvailabilityResult,
     BookedResult,
+    CalendarTool,
     CheckAvailabilityInput,
     CreateBookingInput,
     ToolContext,
     ToolDescription,
     ToolOutcome,
     ToolRefusal,
+    schema_for_model,
+)
+from aibos_api.modules.tools.diary_booking import (
+    DIARY_CALENDAR_TOOLS,
+    DiaryCreateBookingInput,
+    DiaryPlan,
+    Offer,
+    asked_time,
+    booked_content,
+    diary_confirm,
+    diary_hints,
+    diary_look,
+    diary_standing,
+    taken_extra,
+    taken_read,
 )
 from aibos_api.modules.tools.leads import CAPTURE_LEAD
 from aibos_api.modules.tools.pinned import (
@@ -122,7 +154,6 @@ from aibos_api.modules.tools.policy import outside_hours_refusal, zone_of
 from aibos_api.modules.tools.service import (
     invocation,
     refuse,
-    schema_for_model,
     succeeded_count,
 )
 from aibos_api.modules.tools.texts import EVENT_PHONE_LINE_HE
@@ -168,12 +199,6 @@ def _not_named_by_her(context: ToolContext, zone: ZoneInfo) -> list[EarlierBooki
 
 READ_BACK = Agreement(require_read_back, _not_named_by_her)
 
-# Starts a reply to `check_availability` holds before it stops at the end of a day,
-# earliest first: a day is never cut inside, so a customer's named time on a day that
-# was looked at is always in the reply (one open day is at most about 22 starts).
-MAX_SLOTS = 12
-# Other times a `slot_taken` refusal offers.
-MAX_ALTERNATIVES = 4
 # Days ahead of today (the salon's own) a customer can book (the brief's Q3).
 HORIZON_DAYS = 14
 # New bookings one chat can make, and one turn (review S2): a customer books a few
@@ -200,27 +225,6 @@ _EXCLUSION_VIOLATION = "23P01"
 # One calendar call. Beyond it the call counts as a timeout: its result is unknown.
 CALENDAR_CALL_SECONDS = 10.0
 _SUMMARY_SEPARATOR = " · "
-
-
-@dataclass(frozen=True)
-class CalendarTool:
-    """A tool that reaches a calendar. Not a `ToolDefinition`: it has no single insert
-    around which `service.execute` could work."""
-
-    name: str
-    version: int
-    description: str  # for the model: part of the prompt
-    input_model: type[BaseModel]
-    permission: str
-    runs_in_simulation: bool
-    # The tool writes to the calendar. In a simulation it runs only on a calendar the
-    # simulation made (`CalendarCapabilities.simulated`, T306 D8, ADR-030 decision 10).
-    writes: bool = False
-
-    def described(self) -> ToolDescription:
-        return ToolDescription(
-            self.name, self.description, schema_for_model(self.input_model)
-        )
 
 
 CHECK_AVAILABILITY = CalendarTool(
@@ -308,6 +312,8 @@ class _Plan:
     start: datetime.datetime | None = None
     end: datetime.datetime | None = None
     held: ToolRefusal | None = None  # the read-back guard's refusal, see `_plan`
+    # Set on a calendar that knows people (T352).
+    diary: DiaryPlan | None = None
 
 
 def _plan(
@@ -315,6 +321,7 @@ def _plan(
     tool: CalendarTool,
     given: CheckAvailabilityInput | CreateBookingInput,
     agreement: Agreement = READ_BACK,
+    team: tuple[TeamMember, ...] | None = None,
 ) -> _Plan:
     """The checks code makes from the pinned document and the clock. Raises
     `ToolRefusal`, except for the agreement's `held` refusal, which is returned on the
@@ -337,6 +344,17 @@ def _plan(
         raise ToolRefusal("unknown_service")
     if service.duration_minutes is None or service.duration_minutes <= 0:
         raise ToolRefusal("service_not_bookable")
+    diary: DiaryPlan | None = None
+    if knows_people(calendar):
+        if agreement is not READ_BACK:  # the second receptionist does not know people
+            raise ToolRefusal("not_available")
+        ask = TreatmentAsk(
+            service.id,
+            service.name,
+            service.duration_minutes,
+            document.business.time_zone,
+        )
+        diary = DiaryPlan(calendar, ask, now, context.contact_phone)
     plan = _Plan(
         tool=tool,
         given=given,
@@ -348,21 +366,33 @@ def _plan(
         service=service,
         duration=service.duration_minutes,
         today=now.astimezone(zone).date(),
+        diary=diary,
     )
     if isinstance(given, CheckAvailabilityInput):
         last = given.to_date or given.from_date
+        if diary is not None:  # the range is cut and the horizon is the diary's
+            if last < given.from_date:
+                raise ToolRefusal("invalid_range")
+            return plan
         if last < given.from_date or (last - given.from_date).days + 1 > MAX_RANGE_DAYS:
             raise ToolRefusal("invalid_range")
         if given.from_date > plan.today + datetime.timedelta(days=HORIZON_DAYS):
             raise ToolRefusal("too_far")
         return plan
     local_day = given.start.astimezone(zone).date()
-    if local_day > plan.today + datetime.timedelta(days=HORIZON_DAYS):
+    horizon = plan.today + datetime.timedelta(days=HORIZON_DAYS)
+    if diary is None and local_day > horizon:
         raise ToolRefusal("too_far")
     phone = resolve_phone(given.phone, context)
     start = given.start.astimezone(datetime.UTC)
     # By code, from what makes the booking this one: never from the model's words.
     wanted = f"{context.conversation_id}|{service.id}|{start.isoformat()}"
+    if diary is not None:
+        assert isinstance(given, DiaryCreateBookingInput)
+        looked = asked_time(context.looked, service.id, start, given.person)
+        diary = replace(diary, person=looked)
+        # Two people at one hour are two bookings (a mother and her daughter).
+        wanted += f"|{looked.person_id}"
     key = CREATE_BOOKING_KEY_PREFIX + hashlib.sha256(wanted.encode("utf-8")).hexdigest()
     # Code decides that the customer agreed to this booking (ADR-030 decision 15): her
     # previous reply read all of it back and the customer's message is a yes. Its
@@ -371,7 +401,26 @@ def _plan(
     # S2) and refuses with it before any limit, claim or calendar call.
     held: ToolRefusal | None = None
     try:
-        agreement.held(context, given, service, zone)
+        if diary is None:
+            agreement.held(context, given, service, zone)
+        else:
+            assert diary.person is not None
+            if team is None:  # who else it could name is not known
+                raise ToolRefusal("calendar_unavailable")
+            booked = diary.person.person_id
+            doing = [m for m in team if service.id in m.service_ids]
+            require_read_back(
+                context,
+                given,
+                service,
+                zone,
+                # The diary's name for them now; one who left is refused there.
+                person=next(
+                    (m.name for m in doing if m.person_id == booked),
+                    diary.person.person,
+                ),
+                other_people=tuple(m.name for m in doing if m.person_id != booked),
+            )
     except ToolRefusal as refusal:
         held = refusal
     # T324 (ADR-037 decision 5): a booking of this customer's from another chat that no
@@ -381,6 +430,7 @@ def _plan(
         raise ToolRefusal(agreement.unnamed_code, extra=_existing_extra(left, zone))
     return replace(
         plan,
+        diary=diary,
         held=held,
         key=key,
         event_id=event_id_from_key(key),
@@ -421,21 +471,19 @@ def _invalid_fields(model: type[BaseModel], error: ValidationError) -> list[str]
 @dataclass(frozen=True)
 class _Verdict:
     """What the calendar said. `event` is the confirmed event; else `code` is the
-    refusal, with `slots` (ISO starts) for `slot_taken`."""
+    refusal, with `slots` (ISO starts) for `slot_taken`, or on a diary `others` (the
+    starts with their people)."""
 
     event: CalendarEvent | None = None
     code: str | None = None
     slots: tuple[str, ...] = ()
+    others: tuple[Offer, ...] = ()
 
 
 async def _call[T](awaited: Awaitable[T]) -> T:
     """One calendar call, bounded: a call that does not answer in time is a timeout,
     whose result is unknown (`CalendarError`)."""
-    try:
-        async with asyncio.timeout(CALENDAR_CALL_SECONDS):
-            return await awaited
-    except TimeoutError:
-        raise CalendarError(CalendarCode.TIMEOUT) from None
+    return await bounded(awaited, CALENDAR_CALL_SECONDS)
 
 
 def _window(
@@ -454,20 +502,6 @@ def _window(
 
 def _intervals(busy: list[Any]) -> list[Interval]:
     return [Interval(item.start, item.end) for item in busy]
-
-
-def _iso(moment: datetime.datetime, zone: ZoneInfo) -> str:
-    return moment.astimezone(zone).isoformat()
-
-
-def _weekdays(slots: list[str]) -> dict[str, str]:
-    """The English weekday of each date among ISO starts (given in the salon's own
-    zone, so the date is the salon's): the model reads it and never counts days."""
-    out: dict[str, str] = {}
-    for iso in slots:
-        day = datetime.datetime.fromisoformat(iso).date()
-        out[day.isoformat()] = day.strftime("%A")
-    return out
 
 
 async def _free_starts(
@@ -620,11 +654,16 @@ async def _confirm(plan: _Plan, name: str) -> _Verdict:
 # --- the transactions ------------------------------------------------------------
 
 
-def _verdict_extra(verdict: _Verdict) -> dict[str, Any] | None:
+def _verdict_extra(
+    verdict: _Verdict, zone: ZoneInfo | None = None
+) -> dict[str, Any] | None:
     """What a refusal of the calendar's tells the model: for a taken slot, the other
-    times."""
+    times (on a diary, with their people: `zone` is then needed)."""
     if verdict.code != "slot_taken":
         return None
+    if verdict.others:
+        assert zone is not None
+        return taken_extra(verdict.others, zone)
     slots = list(verdict.slots)
     return {"slots": slots, "weekdays": _weekdays(slots)}
 
@@ -639,15 +678,21 @@ def _booked_row(
     repeat: bool,
     tool_name: str,
     version: int,
+    person: str | None = None,
 ) -> ToolOutcome:
+    result = BookedResult(
+        already_done=repeat,
+        service_id=service_id,
+        start=_iso(start, zone),
+        end=_iso(end, zone),
+    )
     return ToolOutcome(
         status="succeeded",
-        content=BookedResult(
-            already_done=repeat,
-            service_id=service_id,
-            start=_iso(start, zone),
-            end=_iso(end, zone),
-        ).model_dump_json(),
+        content=(
+            result.model_dump_json()
+            if person is None
+            else booked_content(result, person)
+        ),
         is_error=False,
         tool=tool_name,
         version=version,
@@ -689,7 +734,15 @@ async def _existing_booking(
         repeat=True,
         tool_name=plan.tool.name,
         version=plan.tool.version,
+        person=_person_of(plan),
     )
+
+
+def _person_of(plan: _Plan) -> str | None:
+    """Who does the booking of this plan, on a calendar that knows people."""
+    if plan.diary is None or plan.diary.person is None:
+        return None
+    return plan.diary.person.person
 
 
 async def _write_booking(
@@ -778,25 +831,8 @@ async def _write_booking(
         repeat=False,
         tool_name=plan.tool.name,
         version=plan.tool.version,
+        person=_person_of(plan),
     )
-
-
-def _whole_days(
-    found: list[datetime.datetime], zone: ZoneInfo
-) -> list[datetime.datetime]:
-    """The earliest starts, `MAX_SLOTS` of them, and the rest of the day the last one is
-    on: the first real run on receptionist-v6 showed that a cut inside a day (12 starts
-    reach 14:30) makes a customer who asks for 16:00 hear that it is not free."""
-    if len(found) <= MAX_SLOTS:
-        return found
-    last_day = found[MAX_SLOTS - 1].astimezone(zone).date()
-    return [s for s in found if s.astimezone(zone).date() <= last_day]
-
-
-def _as_data(value: str) -> str:
-    """The owner's text on one line, escaped as the snapshot's data part is (the
-    receptionist's `_flat`, which `tools` may not import; a test holds them equal)."""
-    return " ".join(value.split()).replace("&", "&amp;").replace("<", "&lt;")
 
 
 def _team(document: SnapshotDocument) -> list[str] | None:
@@ -898,23 +934,38 @@ async def execute_calendar_tool(
     agreement: Agreement = READ_BACK,
 ) -> ToolOutcome:
     """Run one call of `check_availability` or `create_booking`: the three steps of the
-    module docstring. `name` must be one of `CALENDAR_TOOLS`. `enter(session)` runs at
+    module docstring. `name` must be one of `CALENDAR_TOOLS` (the diary's shapes are
+    taken where the context's calendar knows people). `enter(session)` runs at
     the start of each transaction (it may raise to stop the call: nothing is written);
     `leave(session, outcome)` runs at the end of the one that wrote a success.
     `agreement` is how a booking's yes is read; only `confirm_booking` passes one."""
     tool = CALENDAR_TOOLS[name]
+    hints: Mapping[str, str] | None = None
+    if knows_people(context.calendar):
+        tool, hints = DIARY_CALENDAR_TOOLS[name], diary_hints(context)
+    # The booking this call already made on a diary: the diary is read before it is
+    # said again.
+    made: ToolOutcome | None = None
+    # Who the read-back guard could take a name for, read before any transaction.
+    team: tuple[TeamMember, ...] | None = None
+    calendar = context.calendar
+    if tool.writes and knows_people(calendar) and context.now is not None:
+        try:
+            team = await bounded(calendar.team(context.now), CALENDAR_CALL_SECONDS)
+        except CalendarError:
+            team = None
 
     # --- A: what code can refuse, and a call that was already made ---
     async with scope() as session:
         if enter is not None:
             await enter(session)
         if tool.permission not in context.permissions:
-            return await refuse(session, context, tool, "not_permitted")
+            return await refuse(session, context, tool, "not_permitted", hints=hints)
         if context.simulation and (
             not tool.runs_in_simulation
             or (tool.writes and not _is_simulated(context.calendar))
         ):
-            return await refuse(session, context, tool, "not_available")
+            return await refuse(session, context, tool, "not_available", hints=hints)
         try:
             parsed = tool.input_model.model_validate(given)
         except ValidationError as error:
@@ -924,13 +975,19 @@ async def execute_calendar_tool(
                 tool,
                 "invalid_input",
                 _invalid_fields(tool.input_model, error),
+                hints=hints,
             )
         assert isinstance(parsed, CheckAvailabilityInput | CreateBookingInput)
         try:
-            plan = _plan(context, tool, parsed, agreement)
+            plan = _plan(context, tool, parsed, agreement, team)
         except ToolRefusal as refusal:
             return await refuse(
-                session, context, tool, refusal.code, extra=refusal.extra
+                session,
+                context,
+                tool,
+                refusal.code,
+                extra=refusal.extra,
+                hints=hints,
             )
         if isinstance(parsed, CreateBookingInput):
             already = await _existing_booking(session, context, plan)
@@ -941,6 +998,7 @@ async def execute_calendar_tool(
                     tool,
                     plan.held.code,
                     extra=plan.held.extra,
+                    hints=hints,
                 )
             over = already is None and (
                 await succeeded_count(session, context, tool.name, this_turn=True)
@@ -952,33 +1010,46 @@ async def execute_calendar_tool(
                 # A twin of this call may have committed between the two reads: then
                 # this is its repeat, not a new booking over the limit.
                 already = await _existing_booking(session, context, plan)
-            if already is not None:
+            made = already if plan.diary is not None else None
+            if already is not None and made is None:
                 if leave is not None:
                     await leave(session, already)
                 return already
-            if over:
-                return await refuse(session, context, tool, "booking_limit")
+            if already is None and over:
+                return await refuse(
+                    session, context, tool, "booking_limit", hints=hints
+                )
             claim: _Claim | None = None
             if not plan.calendar.capabilities.refuses_overlap:
                 claim = await _take_claim(session, context, plan)
 
     # --- B: the calendar; no transaction, no connection, no lock ---
+    if made is not None:
+        return await _repeat_from_diary(scope, context, plan, made, enter, leave)
     if isinstance(parsed, CreateBookingInput):
         # B and C of a booking are shielded from the turn's deadline (review R2).
         return await _shielded(
-            _confirm_and_write(scope, context, plan, parsed.name, enter, leave, claim)
+            _confirm_and_write(scope, context, plan, parsed, enter, leave, claim)
         )
-    horizon = plan.today + datetime.timedelta(days=HORIZON_DAYS)
-    last = min(parsed.to_date or parsed.from_date, horizon)
+    code, extra = "calendar_unavailable", None
     try:
-        found = await _free_starts(plan, parsed.from_date, last)
-    except CalendarError:
+        if plan.diary is None:
+            horizon = plan.today + datetime.timedelta(days=HORIZON_DAYS)
+            last = min(parsed.to_date or parsed.from_date, horizon)
+            found = await _free_starts(plan, parsed.from_date, last)
+            outcome = _slots_outcome(plan, found, parsed.from_date, last)
+        else:
+            outcome = await diary_look(
+                plan.diary, tool, parsed, plan.zone, CALENDAR_CALL_SECONDS
+            )
+    except (CalendarError, ToolRefusal) as error:
+        if isinstance(error, ToolRefusal):
+            code, extra = error.code, error.extra
         # --- C: the refusal, written ---
         async with scope() as session:
             if enter is not None:
                 await enter(session)
-            return await refuse(session, context, tool, "calendar_unavailable")
-    outcome = _slots_outcome(plan, found, parsed.from_date, last)
+            return await refuse(session, context, tool, code, extra=extra, hints=hints)
     if leave is not None:
         # The read is kept in a short transaction of its own, after the calendar
         # answered (no connection is held while it does). `enter` may refuse: a turn
@@ -990,11 +1061,63 @@ async def execute_calendar_tool(
     return outcome
 
 
+async def _repeat_from_diary(
+    scope: Scope,
+    context: ToolContext,
+    plan: _Plan,
+    made: ToolOutcome,
+    enter: Enter | None,
+    leave: Leave | None,
+) -> ToolOutcome:
+    """A booking that has its row, asked again, on a diary: "booked" only while the
+    diary still has it as it was made (T352 point 13)."""
+    assert plan.diary is not None and plan.start is not None and plan.end is not None
+    code = await diary_standing(
+        plan.diary, plan.event_id, plan.start, plan.end, CALENDAR_CALL_SECONDS
+    )
+    async with scope() as session:
+        if enter is not None:
+            await enter(session)
+        outcome = made
+        if code is not None:
+            outcome = replace(
+                await refuse(
+                    session, context, plan.tool, code, hints=diary_hints(context)
+                ),
+                booking_key=plan.key,  # the chat keeps the failure
+            )
+        if leave is not None:
+            await leave(session, outcome)
+        return outcome
+
+
+async def _confirm_in_diary(
+    plan: _Plan, context: ToolContext, given: CreateBookingInput
+) -> _Verdict:
+    """Step B of `create_booking` on a calendar that knows people."""
+    assert plan.diary is not None and plan.start is not None and plan.end is not None
+    assert isinstance(given, DiaryCreateBookingInput)
+    said = await diary_confirm(
+        plan.diary,
+        event_id=plan.event_id,
+        start=plan.start,
+        end=plan.end,
+        customer_name=given.name,
+        phone=plan.phone,
+        answers=given.answers,
+        customer_texts=context.customer_texts,
+        replies=context.replies_after,
+        zone=plan.zone,
+        seconds=CALENDAR_CALL_SECONDS,
+    )
+    return _Verdict(event=said.event, code=said.code, others=said.others)
+
+
 async def _confirm_and_write(
     scope: Scope,
     context: ToolContext,
     plan: _Plan,
-    name: str,
+    given: CreateBookingInput,
     enter: Enter | None,
     leave: Leave | None,
     claim: "_Claim | None" = None,
@@ -1005,9 +1128,15 @@ async def _confirm_and_write(
     tool = plan.tool
     if claim is not None and claim.id is None:
         verdict = _Verdict(code="slot_taken", slots=await _alternatives(plan))
+    elif plan.diary is not None:
+        verdict = await _confirm_in_diary(plan, context, given)
     else:
-        verdict = await _confirm(plan, name)
-    if verdict.event is None and plan.key in context.unconfirmed:
+        verdict = await _confirm(plan, given.name)
+    if (
+        verdict.event is None
+        and plan.key in context.unconfirmed
+        and verdict.code != "booking_changed"  # the diary said so: that is known
+    ):
         # An earlier try of this booking may have made it: this failure does not tell.
         verdict = _Verdict(code="booking_unconfirmed")
 
@@ -1019,10 +1148,21 @@ async def _confirm_and_write(
             await _settle(session, context, claim, kept=verdict.event is not None)
             if verdict.event is None:
                 assert verdict.code is not None
-                extra = _verdict_extra(verdict)
+                extra = _verdict_extra(verdict, plan.zone)
+                offered = None
+                if plan.diary is not None:
+                    offered = taken_read(plan.diary, tool, verdict.others, plan.zone)
                 refused = replace(
-                    await refuse(session, context, tool, verdict.code, extra=extra),
+                    await refuse(
+                        session,
+                        context,
+                        tool,
+                        verdict.code,
+                        extra=extra,
+                        hints=None if plan.diary is None else diary_hints(context),
+                    ),
                     booking_key=plan.key,
+                    offered=offered,
                 )
                 if leave is not None:
                     await leave(session, refused)

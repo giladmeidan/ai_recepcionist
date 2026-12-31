@@ -285,3 +285,57 @@ async def test_a_last_turn_that_times_out_fails_the_scenario_in_both_modes(
     assert not replied.passed and replied.params["turn"] == last
     assert shown.scenario.state == "failed"
     assert count(salon, "bookings") == 0
+
+
+async def test_a_salon_on_our_own_diary_simulates_in_the_scenarios_calendar(
+    salon: Salon,
+) -> None:
+    """T352: a run of the draft never reads or writes her diary."""
+    salon.target.sql(
+        "insert into public.diary_settings (business_id, mode, questions) values "
+        f"('{salon.business}', 'own', array['יש רגישות?'])"
+    )
+    run, (found, index) = await play_one(salon, "booking_free")
+    salon.model.queue.extend(
+        [
+            scripted_reply(answer("איזה יום ושעה?", outcome="clarify", facts=())),
+            scripted_reply(
+                answer(
+                    f"לאשר {found.subject}, {found.start:%d.%m} בשעה "
+                    f"{found.start:%H:%M}, דנה כהן?",
+                    outcome="clarify",
+                    facts=(),
+                )
+            ),
+            asking(_booking_call(found)),
+            scripted_reply(answer("קבעתי לך.", outcome="booked", facts=())),
+        ]
+    )
+    await run_scenario(
+        salon.deps(), salon.business, ScenarioPayload(run_id=run.id, index=index)
+    )
+    request = salon.model.requests[0]
+    (tool,) = [t for t in request.tools if t.name == "create_booking"]
+    assert "person" not in tool.input_schema["properties"]
+    assert "appointment diary" not in "".join(b.text for b in request.system)
+    assert "<booking_questions>" not in str(request.messages[-1].content)
+    async with scope(salon.sessions, salon.user) as session:
+        shown = await simulation.get_scenario(
+            session, salon.business, run.id, "booking_free"
+        )
+    assert shown.transcript is not None
+    assert shown.transcript.turns[-1].reply is not None
+    for table in (
+        "diary_appointments",
+        "diary_staff",
+        "diary_staff_services",
+        "diary_staff_hours",
+        "diary_time_off",
+    ):
+        assert count(salon, table) == 0, table
+    assert count(salon, "diary_settings") == 1
+    # Its own booking's row is the scenario calendar's, never the diary's.
+    assert salon.rows(
+        "select distinct calendar_provider from public.bookings "
+        f"where business_id = '{salon.business}'"
+    ) == ["simulation"]

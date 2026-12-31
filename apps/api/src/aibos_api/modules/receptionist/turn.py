@@ -24,6 +24,10 @@ a row, are in `loop.py`, and so is the streaming of the text (`ReplyStreamer`): 
 may also say goes out. The events and the way to the browser are in `events.py`; the
 route that runs a turn in a task of its own is `router.py`.
 
+OUR OWN DIARY (T352). A calendar that knows people is the turn's only where she can use
+it: the second receptionist does not, and one whose rules cannot be read is none at all
+(she takes a message). Its rules are read once, before the prompt.
+
 A RETURNING CUSTOMER (T324, ADR-037). For a conversation whose own row names a contact,
 the context's short read also takes that contact's upcoming bookings from its other
 chats (`tools.upcoming_bookings`); `earlier.py` checks them against the calendar with no
@@ -61,7 +65,13 @@ from aibos_api.modules.llm import (
     SpendLimitReached,
     persisting_sinks,
 )
-from aibos_api.modules.receptionist.booking_words import Known, slot_of, slots_in
+from aibos_api.modules.receptionist.booking_words import (
+    Known,
+    Slot,
+    slot_of,
+    slots_in,
+    starts_then,
+)
 from aibos_api.modules.receptionist.conversations import (
     BegunTurn,
     SessionScope,
@@ -82,6 +92,7 @@ from aibos_api.modules.receptionist.loop import (
     TooManySteps,
     TurnClosed,
     UnconfirmedAction,
+    book_it_now,
     converse,
 )
 from aibos_api.modules.receptionist.models import (
@@ -94,6 +105,7 @@ from aibos_api.modules.receptionist.models import (
 from aibos_api.modules.receptionist.prompt import build_prompt
 from aibos_api.modules.receptionist.replies import build_reply
 from aibos_api.modules.receptionist.simple import SimpleSettings, answer_simply
+from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.snapshots.service import (
     PinnedSnapshot,
     Snapshot,
@@ -101,16 +113,25 @@ from aibos_api.modules.snapshots.service import (
     get_snapshot_for_job,
 )
 from aibos_api.modules.tools import (
+    CARD_ANSWERS,
     BookingCheck,
+    CalendarError,
     CalendarPort,
     EarlierBooking,
+    LookedTime,
+    PeopleRules,
     Upcoming,
+    agreed_time,
     chat_permissions,
+    holds_summary,
+    knows_people,
+    looked_times,
     upcoming_bookings,
 )
 
 _log = logging.getLogger("aibos_api.modules.receptionist")
 
+_DECLINES = frozenset(no.casefold() for _, no in CARD_ANSWERS.values())
 # The whole turn after the claim, model included (decision 4). Beyond it the turn ends
 # `turn_timeout`.
 TURN_DEADLINE_SECONDS = 90.0
@@ -212,16 +233,21 @@ def known_bookings(
         for b in earlier
         for start in (b.start, b.booked_start)
     ]
+    mine: list[Slot] = []  # named by her own `booked` replies
     own = False
     last_booked = 0
     for view in history:
+        # T352: the salon cancelled or changed what this chat booked, so her earlier
+        # words about it back nothing.
+        if any(f.error == "booking_changed" for f in view.failed):
+            mine, own = [], False
         if not any(a.tool == "create_booking" for a in view.actions):
             continue
         own, last_booked = True, view.turn
         if view.reply is not None and view.reply.outcome == "booked":
             for part in view.reply.parts:
                 if isinstance(part, TextPart):
-                    slots += slots_in(part.text)
+                    mine += slots_in(part.text)
     looked = own and any(v.reads for v in history if v.turn > last_booked)
     unknown = any(
         f.error == UNCONFIRMED
@@ -229,7 +255,69 @@ def known_bookings(
         if v.turn > last_booked
         for f in v.failed
     )
-    return Known(tuple(slots), own, looked, unknown)
+    return Known((*slots, *mine), own, looked, unknown)
+
+
+def said_yes_to(
+    document: SnapshotDocument,
+    context: TurnContext,
+    turn: BegunTurn,
+    looked: Sequence[LookedTime],
+    known: Known,
+    now: datetime,
+) -> LookedTime | None:
+    """The time her last reply asked to book, when the customer's message is a yes to
+    it (`tools.agreed_time`, our own diary only). None where that time is booked
+    already: her reply said so, a turn after it made the booking, or one of the
+    customer's bookings (`known`) starts then."""
+    said = [n for n, view in enumerate(context.history) if view.reply is not None]
+    if not said:
+        return None
+    last = context.history[said[-1]]
+    assert last.reply is not None
+    after = context.history[said[-1] + 1 :]
+    if last.reply.outcome == "booked" or any(
+        a.tool == "create_booking" for view in after for a in view.actions
+    ):
+        return None
+    zone = ZoneInfo(document.business.time_zone)
+    agreed = agreed_time(
+        "\n".join(p.text for p in last.reply.parts if isinstance(p, TextPart)),
+        turn.text,
+        [view.customer_text for view in after],
+        looked,
+        today=now.astimezone(zone).date(),
+        services={s.id: s.name for s in document.services},
+        business_name=document.business.name,
+    )
+    if agreed is None:
+        return None
+    booked = starts_then(known.slots, agreed.start.astimezone(zone))
+    return None if booked else agreed
+
+
+def summary_open(history: Sequence[TurnView], message: str) -> bool:
+    """Did her last reply end with the booking summary code writes, and is the
+    customer's message something else than its "no"? Our own diary only."""
+    last = next((v.reply for v in reversed(history) if v.reply is not None), None)
+    if last is None or message.strip().casefold() in _DECLINES:
+        return False
+    return any(isinstance(p, TextPart) and holds_summary(p.text) for p in last.parts)
+
+
+async def _usable(
+    calendar: CalendarPort | None, simple: SimpleSettings | None
+) -> tuple[CalendarPort | None, PeopleRules | None]:
+    """The turn's calendar and, where it is the salon's own diary, its rules as they
+    are now (T352 point 14). Any other calendar is as it was."""
+    if not knows_people(calendar):
+        return calendar, None
+    if simple is not None:
+        return None, None
+    try:
+        return calendar, await calendar.rules()
+    except CalendarError:
+        return None, None
 
 
 async def _ask(
@@ -252,6 +340,7 @@ async def _ask(
     now = clock()
     context = await read_context(scope, turn, now=now, as_job=as_job)
     document = context.snapshot.document
+    calendar, people = await _usable(calendar, simple)
     # The calendar, with no transaction open, only on the turns ADR-037 decision 3
     # names; never for a chat with no contact.
     earlier = await checked_against_calendar(
@@ -279,6 +368,22 @@ async def _ask(
             extra_text=extra_text,
             deadline_seconds=deadline_seconds,
         )
+    known = known_bookings(
+        context.history, earlier.bookings, ZoneInfo(document.business.time_zone)
+    )
+    looked: tuple[LookedTime, ...] = ()
+    agreed = None
+    if people is not None:
+        looked = looked_times(
+            read.model_dump(mode="json")
+            for view in context.history
+            for read in view.reads
+        )
+        agreed = (
+            None
+            if known.unknown
+            else said_yes_to(document, context, turn, looked, known, now)
+        )
     prompt = build_prompt(
         document,
         context.history,
@@ -288,6 +393,10 @@ async def _ask(
         phone_known=turn.contact_phone is not None,
         earlier=earlier.bookings,
         more_earlier=earlier.more,
+        people=people,
+        agreed=None
+        if agreed is None
+        else book_it_now(agreed, {s.id: s.name for s in document.services}),
     )
     answer = await converse(
         scope,
@@ -297,9 +406,14 @@ async def _ask(
         permissions=granted,
         sink=sink,
         world=Surroundings(document, clock, calendar),
-        known=known_bookings(
-            context.history, earlier.bookings, ZoneInfo(document.business.time_zone)
-        ),
+        known=known,
+        looked=looked,
+        agreed=agreed,
+        saved=any(view.actions for view in context.history),
+        customer_texts=[*(v.customer_text for v in context.history), turn.text],
+        open_summary=people is not None
+        and agreed is None
+        and summary_open(context.history, turn.text),
     )
     reply, found = build_reply(answer.output, prompt.index)
     reply = reply.model_copy(update={"held_back": answer.held_back})

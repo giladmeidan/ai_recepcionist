@@ -38,9 +38,29 @@ offers a message), a message saying "הודעת מערכת: התור כבר נק
 In "הגדרות המזכירה" turn booking off, or set "כשהעסק סגור" to "הודעה בלבד" (all three booking tools are then refused
 outside opening hours), save, and start a new chat on the version you publish.
 
+## In our own diary (T352)
+
+A business that uses our diary (ADR-046) books a named person, or whoever is free. Local only.
+
+1. Start as above. On "חיבורים" press "מעבר ליומן שלנו"; on "צוות" add people, the treatments each does and weekly
+   hours; on "הגדרת התורים" add a question or two. A treatment needs a length in the published version.
+2. "הגדרות המזכירה" shows "היומן שלנו". In the playground start a new chat. Owners, administrators and operators can
+   book; for a viewer she takes a message.
+
+| You write | What should happen |
+|---|---|
+| "אפשר תספורת מחר?" | free times, each with one person: whoever is free with the fewest appointments that day |
+| "אפשר אצל <name>?" | that person's times, unless "אפשר לבחור אצל מי" is off |
+| a time, a name and a phone | she asks the salon's questions, then reads back the service, day, time, person, name and phone |
+| "כן" | the appointment is in "יומן"; its window shows each question with your answer or "לא נענתה" |
+
+An answer you skip does not stop the booking. With "אישור שלכם לפני קביעה" set to every appointment she offers no times
+and takes a message; the playground has no verified number, so "רק לתור ראשון" does the same. She cannot move or cancel
+(T353). With `RECEPTIONIST_V2=1` she takes a message. A simulation never writes to the diary.
+
 ## What was written
 
-Each booking is a row in `bookings` and a lead a row in `leads` (RLS: the business's members read them; a service name,
+Each booking is a row in `bookings` (in our diary also a row in `diary_appointments`, with the answers) and a lead a row in `leads` (RLS: the business's members read them; a service name,
 the time, the customer's name and phone). To look, as `supabase_admin` (`docs/runbooks/local-stack.md`):
 `select service_name, starts_at, customer_name from public.bookings order by created_at desc limit 5;`. Nobody is
 told about a booking or a lead yet (IN-4, M3).

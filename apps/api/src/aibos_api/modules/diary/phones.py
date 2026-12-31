@@ -1,7 +1,8 @@
 """A phone number as a person types it, as E.164 (T347).
 
 The answers are those of `tools.validation.normalize_phone`, which this module may not
-import (`tools` will import `diary`, T352, and imports are acyclic). A test runs both on
+import (`diary` sits below `tools`: its imports are identity, audit, brain and
+integrations). A test runs both on
 the same numbers, so they cannot drift apart unseen.
 """
 

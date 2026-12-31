@@ -56,6 +56,47 @@ Bad:
 
 Ten paying businesses have chosen, and nearly all chose the same mode; or a salon needs rooms, or one booking for two people.
 
+## Note, 2026-12-31 (T352: the receptionist books in the diary)
+
+- **The seam.** `integrations` may not import `diary` (the diary imports it), so `calendar_port.py` has a second
+  protocol, `PeopleCalendarPort`: a `CalendarPort` whose free times are per person, and whose create also takes the
+  person, the treatment, the customer's name and phone and their answers. `diary/calendar_adapter.py` implements it;
+  whoever makes a turn hands it to `CalendarDirectory`, which asks the business's mode first. `tools` sees only the
+  protocol, so no import contract changed. Rejected: `tools` importing `diary`, a new edge for nothing.
+- **One create path, checked again at the write.** Under the business's write lock the diary checks that the mode is
+  still `own`, the salon's approval, that the person is active and does the treatment, and that the start is one of that
+  person's customer free starts now. The treatment's length and name are the pinned version's. The appointment's
+  request key is made by code from the booking's event id, so a repeat reads the diary and never writes twice; there is
+  no `booking_claims` row (the diary refuses overlaps itself).
+- **Answers.** `diary_appointments.answers` holds each of the salon's questions (read live) with the customer's words
+  to it, 1 to 3. An answer is the customer's whole message that answered that question: the first one after a reply of
+  hers that held the question's words, or a plain correction of it ("בעצם ..."); where she asked in other words, only
+  when one message alone holds the model's words. The yes to the summary answers nothing. A message over 300
+  characters, and anything unclear, is kept as not answered and the booking goes on. The words go to that column and to no log, audit event, `bookings`
+  or `tool_invocations` row. The diary's appointment window shows them.
+- **Who the yes books.** Before the write the guard reads every active person who does the treatment. The reply
+  before the yes must name the booked one after "אצל", "עם", "with", "by" or a label, by the full name, and no other
+  of them so; a yes that names another is no yes. Two active people of the very same name cannot be told apart and
+  count as one.
+- **Code writes the summary** (the owner's yes, 2026-12-31, after nine paid runs in which the model wrote it freely and
+  another wording failed each time). Once the treatment, a looked time with its person and the customer's name are known,
+  the model calls `propose_booking`, which exists only on our diary. It books nothing and stores nothing (a refusal
+  leaves its `tool_invocations` row). Code then ends that turn's reply with the summary and one question
+  (`tools/diary_summary.py`, `receptionist/diary_reply.py`), in Hebrew or English, people and treatments as the salon
+  writes them. Of the model's own words only sentences that ask nothing, claim nothing and offer no time stay above it.
+  The guard above is unchanged and still the only judge of the yes: code asks that same guard beforehand and never shows
+  a summary it would refuse. A salon question not asked yet comes first (`question_not_asked`), and code adds it in the
+  salon's words if the reply leaves it out. There is no card and no `confirm_booking` as in ADR-045: nothing waits in
+  the database, the yes is read from the chat. Rejected: more checks on the model's own summary; a looser guard.
+- **What a look holds** is bounded, since the chat stores it in one event: days until 12 times, at most 40 of one
+  day, spread over it. A cut day is listed in `partial_days`, and `from_time` looks at it from a named
+  time (the answer says so in `looked_from`). A day that fits is always whole, whatever `from_time` says.
+- **One person per start.** The customer is told names, never staff ids. Without a name, or where customers do not
+  pick, each free start comes with one person picked by code: free then, with the fewest booked appointments that
+  local day, a tie in the diary's own order.
+- **The worker.** The job role reads the six diary tables and inserts appointments, named columns only; no update, no
+  delete. Residual (ADR-020 decision 6, ADR-044): tampered code on the worker's login could add appointments.
+
 ## Note, T351: why `diary` calls the model
 
 The draft of the diary (T351) needs one reading of the Brain's free text: who works which days, who does what, the

@@ -12,7 +12,13 @@ the read of a returning customer's bookings and their read-back from the calenda
 module never imports `receptionist`.
 """
 
-from aibos_api.modules.integrations.calendar_port import CalendarEvent, CalendarPort
+from aibos_api.modules.integrations.calendar_port import (
+    CalendarError,
+    CalendarEvent,
+    CalendarPort,
+    PeopleRules,
+    knows_people,
+)
 from aibos_api.modules.integrations.calendars import CalendarDirectory
 from aibos_api.modules.integrations.zones import business_zone
 from aibos_api.modules.tools.booking import (
@@ -47,6 +53,8 @@ from aibos_api.modules.tools.claims_store import (
     SqlClaimStore,
     calendar_due_businesses,
 )
+from aibos_api.modules.tools.common import as_data
+from aibos_api.modules.tools.confirmation import agreed_time, asks_to_book, times_named
 from aibos_api.modules.tools.contact_bookings import (
     MAX_LISTED,
     BookingCheck,
@@ -63,12 +71,14 @@ from aibos_api.modules.tools.contracts import (
     PERMISSION_CAPTURE_LEAD,
     PERMISSION_REQUEST_HANDOFF,
     PERMISSION_TAKE_MESSAGE,
+    BookingSummary,
     CaptureLeadInput,
     CheckAvailabilityInput,
     ConfirmBookingInput,
     CreateBookingInput,
     EarlierOnCard,
     HandoffInput,
+    LookedTime,
     Proposal,
     ProposeBookingInput,
     Proposed,
@@ -79,6 +89,16 @@ from aibos_api.modules.tools.contracts import (
     ToolOutcome,
     ToolRefusal,
     ToolResult,
+)
+from aibos_api.modules.tools.diary_booking import (
+    DIARY_PROPOSE_BOOKING,
+    looked_times,
+)
+from aibos_api.modules.tools.diary_summary import (
+    execute_diary_proposal,
+    holds_summary,
+    is_asked,
+    summary_text,
 )
 from aibos_api.modules.tools.inbox_reads import (
     BookingRecord,
@@ -94,6 +114,12 @@ from aibos_api.modules.tools.inbox_reads import (
 )
 from aibos_api.modules.tools.pinned import booking_permissions, opening_hours_of
 from aibos_api.modules.tools.policy import is_open_now
+from aibos_api.modules.tools.reply_check import (
+    leaves_it_open,
+    offers_a_time,
+    reads_back,
+    unlooked_time,
+)
 from aibos_api.modules.tools.service import (
     EXECUTABLE,
     HINTS,
@@ -116,6 +142,7 @@ from aibos_api.modules.tools.validation import (
 __all__ = [
     "CALENDAR_TOOLS",
     "CARD_ANSWERS",
+    "DIARY_PROPOSE_BOOKING",
     "EXECUTABLE",
     "HINTS",
     "MAX_LISTED",
@@ -129,7 +156,9 @@ __all__ = [
     "SIMPLE_CALENDAR_TOOLS",
     "BookingCheck",
     "BookingRecord",
+    "BookingSummary",
     "CalendarDirectory",
+    "CalendarError",
     "CalendarEvent",
     "CalendarPort",
     "CaptureLeadInput",
@@ -146,7 +175,9 @@ __all__ = [
     "Held",
     "KeyState",
     "LeadRecord",
+    "LookedTime",
     "MessageTakenRecord",
+    "PeopleRules",
     "Proposal",
     "ProposeBookingInput",
     "Proposed",
@@ -161,6 +192,9 @@ __all__ = [
     "ToolRefusal",
     "ToolResult",
     "Upcoming",
+    "agreed_time",
+    "as_data",
+    "asks_to_book",
     "booked_events",
     "booking_permissions",
     "business_zone",
@@ -176,13 +210,20 @@ __all__ = [
     "display_phone",
     "execute",
     "execute_calendar_tool",
+    "execute_diary_proposal",
     "execute_simple_tool",
     "handed_off_sql",
+    "holds_summary",
+    "is_asked",
     "is_open_now",
     "is_unsafe_character",
+    "knows_people",
+    "leaves_it_open",
     "listed_bookings",
+    "looked_times",
     "normalize_phone",
     "numbers_off_card",
+    "offers_a_time",
     "opening_hours_of",
     "phone_in_texts",
     "phone_written",
@@ -191,9 +232,13 @@ __all__ = [
     "read_chat_leads",
     "read_chat_messages_taken",
     "read_contact_bookings",
+    "reads_back",
     "reconcile_business",
     "record_code_handoff",
     "simple_chat_tools",
     "strip_invisible",
+    "summary_text",
+    "times_named",
+    "unlooked_time",
     "upcoming_bookings",
 ]

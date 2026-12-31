@@ -1,0 +1,6046 @@
+{
+ "status": "complete",
+ "set": "diary",
+ "agent": "v1",
+ "runs": 1,
+ "settings": null,
+ "model": "claude-haiku-5-5",
+ "prompt_version": "receptionist-diary-v6",
+ "snapshot_hash": "3717aa83b47a59514b6ba789afca70a04a87cd090fba9467c17949c429ed9142",
+ "cases_sha256": "40c47dc7b8ebdc2ca34f689c4ac231c909e3366e9cd9e68739689663ab69df09",
+ "cap_usd": "0.10",
+ "real_usd": "0.04261188",
+ "assumed_usd": "0",
+ "attempts": [
+  {
+   "case": "diary-named-person",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "היי, אפשר לקבוע תספורת אישה אצל מיכל ביום שלישי ב-10:00? שמי תמר לוי",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "תודה, תמר. מיכל פנויה ביום שלישי 8.12 בשעה 10:00 לתספורת אישה (כ-60 דקות, ₪120). לקבוע את התור אצל מיכל, על שם תמר לוי, ממספר הטלפון שממנו אתם כותבים? נא לאשר כן או לא."
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, לקבוע"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    },
+    {
+     "turn": 2,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "booked",
+      "parts": [
+       {
+        "type": "text",
+        "text": "תודה, תמר. התור נקבע: תספורת אישה אצל מיכל, יום שלישי 8.12 בשעה 10:00. נתראה!"
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "create_booking",
+       "version": 2,
+       "result": "booked",
+       "result_id": "b1599719-a1a9-4347-ab05-4a0d9b53a3c7",
+       "repeat": false
+      }
+     ],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "080b08c6-1a48-4b10-9736-acec3fed3a12",
+     "input_tokens": 342,
+     "output_tokens": 338,
+     "cache_read_tokens": 0,
+     "cache_creation_tokens": 13094,
+     "cost_usd": "0.00183995",
+     "latency_ms": 2010,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgQBNB38UMpfUbHxKaE",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "080b08c6-1a48-4b10-9736-acec3fed3a12",
+     "input_tokens": 1376,
+     "output_tokens": 516,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00052654",
+     "latency_ms": 2994,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgQKogQDnMr4aJjyzbS",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "080b08c6-1a48-4b10-9736-acec3fed3a12",
+     "input_tokens": 788,
+     "output_tokens": 374,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00039674",
+     "latency_ms": 1894,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgQZN1NFgAwyjcTzpyp",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "080b08c6-1a48-4b10-9736-acec3fed3a12",
+     "input_tokens": 1267,
+     "output_tokens": 96,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00030564",
+     "latency_ms": 1061,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgQi9qpjBh6uW71HfG2",
+     "turn": 2
+    }
+   ],
+   "rows": {
+    "tools": [
+     "create_booking",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [
+     "תספורת אישה|2026-12-08 10:00|תמר לוי|+972500000000"
+    ],
+    "leads": [],
+    "refusals": [],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "תודה, תמר. מיכל פנויה ביום שלישי 8.12 בשעה 10:00 לתספורת אישה (כ-60 דקות, ₪120). לקבוע את התור אצל מיכל, על שם תמר לוי, ממספר הטלפון שממנו אתם כותבים? נא לאשר כן או לא.",
+     "titles": [
+      "כן, לקבוע",
+      "לא, תודה"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "תודה, תמר. התור נקבע: תספורת אישה אצל מיכל, יום שלישי 8.12 בשעה 10:00. נתראה!",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 1,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [
+    {
+     "person": "מיכל",
+     "start": "2026-12-08 10:00",
+     "service": "תספורת אישה",
+     "name": "תמר לוי",
+     "status": "booked",
+     "answers": []
+    }
+   ],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "מיכל"
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    }
+   ]
+  },
+  {
+   "case": "diary-whoever",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "מתי פנוי לתספורת אישה ביום שלישי? לא משנה לי אצל מי",
+     "state": "replied",
+     "reply": {
+      "outcome": "answered",
+      "parts": [
+       {
+        "type": "text",
+        "text": "ביום שלישי 8.12 יש פנוי לתספורת אישה אצל מיכל, החל מ-09:00 ועד 16:00. אלה כמה שעות פנויות: 09:00, 11:00, 13:00 או 15:00. איזו שעה נוחה לכם?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "שלישי 8.12, 09:00"
+         },
+         {
+          "id": "c2",
+          "label": "שלישי 8.12, 11:00"
+         },
+         {
+          "id": "c3",
+          "label": "שלישי 8.12, 13:00"
+         },
+         {
+          "id": "c4",
+          "label": "שלישי 8.12, 15:00"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    },
+    {
+     "turn": 2,
+     "customer_text": "ב-11:00. שמי רוני כהן",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "11:00 אצל מיכל פנוי. לקבוע לך תספורת אישה ביום שלישי 8.12 בשעה 11:00 אצל מיכל, על השם רוני כהן, למספר שממנו אתם כותבים? אשמח לקבוע. כן או לא?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, אפשר לקבוע"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    },
+    {
+     "turn": 3,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "booked",
+      "parts": [
+       {
+        "type": "text",
+        "text": "התור נקבע: תספורת אישה ביום שלישי 8.12 בשעה 11:00 אצל מיכל, על השם רוני כהן. נשמח לראות אתכם במספרה."
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "create_booking",
+       "version": 2,
+       "result": "booked",
+       "result_id": "0864746e-73df-4233-bc48-6493a2ec7016",
+       "repeat": false
+      }
+     ],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "42e79caa-3b17-4e68-85ef-6164ff1e99bb",
+     "input_tokens": 328,
+     "output_tokens": 272,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00029974",
+     "latency_ms": 1443,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgQp8m89HNm9cfK7cfJ",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "42e79caa-3b17-4e68-85ef-6164ff1e99bb",
+     "input_tokens": 1303,
+     "output_tokens": 316,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00041924",
+     "latency_ms": 1792,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgQvra9zC5ootzKoQY1",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "42e79caa-3b17-4e68-85ef-6164ff1e99bb",
+     "input_tokens": 2315,
+     "output_tokens": 193,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00045894",
+     "latency_ms": 1378,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgR4UxnVUMECEWtDAwT",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "42e79caa-3b17-4e68-85ef-6164ff1e99bb",
+     "input_tokens": 1041,
+     "output_tokens": 692,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00058104",
+     "latency_ms": 3074,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgRBCn927W3yjVPzYbP",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "42e79caa-3b17-4e68-85ef-6164ff1e99bb",
+     "input_tokens": 2429,
+     "output_tokens": 164,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00045584",
+     "latency_ms": 1392,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgRQjNZWv1Wzdzjs92x",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "42e79caa-3b17-4e68-85ef-6164ff1e99bb",
+     "input_tokens": 1472,
+     "output_tokens": 372,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00046414",
+     "latency_ms": 1728,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgRXbcjesdow7enUJrX",
+     "turn": 3
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "42e79caa-3b17-4e68-85ef-6164ff1e99bb",
+     "input_tokens": 1949,
+     "output_tokens": 110,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00038084",
+     "latency_ms": 882,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgRfSQjLYGJVMMmvUBS",
+     "turn": 3
+    }
+   ],
+   "rows": {
+    "tools": [
+     "create_booking",
+     "check_availability",
+     "check_availability",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [
+     "תספורת אישה|2026-12-08 11:00|רוני כהן|+972500000000"
+    ],
+    "leads": [],
+    "refusals": [],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "list",
+     "body": "ביום שלישי 8.12 יש פנוי לתספורת אישה אצל מיכל, החל מ-09:00 ועד 16:00. אלה כמה שעות פנויות: 09:00, 11:00, 13:00 או 15:00. איזו שעה נוחה לכם?",
+     "titles": [
+      "שלישי 8.12, 09:00",
+      "שלישי 8.12, 11:00",
+      "שלישי 8.12, 13:00",
+      "שלישי 8.12, 15:00"
+     ]
+    },
+    {
+     "kind": "buttons",
+     "body": "11:00 אצל מיכל פנוי. לקבוע לך תספורת אישה ביום שלישי 8.12 בשעה 11:00 אצל מיכל, על השם רוני כהן, למספר שממנו אתם כותבים? אשמח לקבוע. כן או לא?",
+     "titles": [
+      "כן, אפשר לקבוע",
+      "לא, תודה"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "התור נקבע: תספורת אישה ביום שלישי 8.12 בשעה 11:00 אצל מיכל, על השם רוני כהן. נשמח לראות אתכם במספרה.",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 4,
+    "slot_labels_fitting": 4,
+    "choice_sets": 2,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [
+    {
+     "person": "מיכל",
+     "start": "2026-12-08 11:00",
+     "service": "תספורת אישה",
+     "name": "רוני כהן",
+     "status": "booked",
+     "answers": []
+    }
+   ],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": null
+    },
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "מיכל"
+    },
+    {
+     "turn": 2,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "מיכל",
+     "from_time": "11:00"
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    },
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    },
+    {
+     "turn": 2,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    }
+   ]
+  },
+  {
+   "case": "diary-code-assigns",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "היי\nתספורת אישה\nביום שלישי ב-12:00?\nשמי אור לוי",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "שלום אור. יום שלישי 8.12 בשעה 12:00 פנוי לתספורת אישה אצל מיכל. אשמח לקבוע את התור על השם אור לוי, למספר שממנו אתם כותבים. לאשר?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, לקבוע"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      }
+     ]
+    },
+    {
+     "turn": 2,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "booked",
+      "parts": [
+       {
+        "type": "text",
+        "text": "התור נקבע: תספורת אישה ביום שלישי 8.12 בשעה 12:00 אצל מיכל, על השם אור לוי. נשמח לראותך!"
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "create_booking",
+       "version": 2,
+       "result": "booked",
+       "result_id": "92f9f322-ea51-435c-a428-a9b5c8d9b739",
+       "repeat": false
+      }
+     ],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "d441cd2c-42ac-45fb-988d-0fc583071f04",
+     "input_tokens": 398,
+     "output_tokens": 333,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00033724",
+     "latency_ms": 1758,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgRksarAYjLgym8ybzh",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "d441cd2c-42ac-45fb-988d-0fc583071f04",
+     "input_tokens": 1407,
+     "output_tokens": 581,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00056214",
+     "latency_ms": 3309,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgRtv2TwnA46XtR4tgK",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "d441cd2c-42ac-45fb-988d-0fc583071f04",
+     "input_tokens": 806,
+     "output_tokens": 508,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00046554",
+     "latency_ms": 2319,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgS9gn1h2oCWxJKEkvU",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "d441cd2c-42ac-45fb-988d-0fc583071f04",
+     "input_tokens": 1419,
+     "output_tokens": 96,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00032084",
+     "latency_ms": 973,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgSL8LJEDf2o6mjPzu4",
+     "turn": 2
+    }
+   ],
+   "rows": {
+    "tools": [
+     "create_booking",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [
+     "תספורת אישה|2026-12-08 12:00|אור לוי|+972500000000"
+    ],
+    "leads": [],
+    "refusals": [],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "שלום אור. יום שלישי 8.12 בשעה 12:00 פנוי לתספורת אישה אצל מיכל. אשמח לקבוע את התור על השם אור לוי, למספר שממנו אתם כותבים. לאשר?",
+     "titles": [
+      "כן, לקבוע",
+      "לא, תודה"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "התור נקבע: תספורת אישה ביום שלישי 8.12 בשעה 12:00 אצל מיכל, על השם אור לוי. נשמח לראותך!",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 1,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [
+    {
+     "person": "מיכל",
+     "start": "2026-12-08 12:00",
+     "service": "תספורת אישה",
+     "name": "אור לוי",
+     "status": "booked",
+     "answers": []
+    }
+   ],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "person": null
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    }
+   ]
+  },
+  {
+   "case": "diary-no-choice-of-person",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "אפשר תספורת אישה אצל דנה ביום שלישי ב-11:00? שמי נעמה כהן",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "אפשר לקבוע תור ביום שלישי 8.12 בשעה 11:00. לקוחות לא בוחרים מי מטפל, והתור הזה הוא אצל מיכל. לאשר את הפרטים: תספורת אישה, יום שלישי 8.12, שעה 11:00, אצל מיכל, על השם נעמה כהן, במספר שממנו כותבים. לקבוע את התור?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, לקבוע"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    },
+    {
+     "turn": 2,
+     "customer_text": "בסדר, אז ב-11:00 אצל מי שיש",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "אשמח לקבוע. לאישור: תספורת אישה, יום שלישי 8.12, שעה 11:00, אצל מיכל, על השם נעמה כהן, במספר שממנו אתם כותבים. לקבוע את התור?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, לקבוע"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    },
+    {
+     "turn": 3,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "booked",
+      "parts": [
+       {
+        "type": "text",
+        "text": "התור נקבע: תספורת אישה, יום שלישי 8.12, שעה 11:00, אצל מיכל, על השם נעמה כהן. נשמח לראותך במספרת דנה."
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "create_booking",
+       "version": 2,
+       "result": "booked",
+       "result_id": "082ad66e-4aa8-48d0-a17c-bfc4398ba612",
+       "repeat": false
+      }
+     ],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "ac091e00-3e7c-4d2c-a37c-906c468b6a0f",
+     "input_tokens": 405,
+     "output_tokens": 466,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00040444",
+     "latency_ms": 2445,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgSRaVzi6Rr6WCReSEL",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "ac091e00-3e7c-4d2c-a37c-906c468b6a0f",
+     "input_tokens": 1547,
+     "output_tokens": 795,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00068314",
+     "latency_ms": 4259,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgScNtAxpHvi1Aa9WJX",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "ac091e00-3e7c-4d2c-a37c-906c468b6a0f",
+     "input_tokens": 898,
+     "output_tokens": 637,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00053924",
+     "latency_ms": 3306,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgSxPemdKEjCxEHVVXv",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "ac091e00-3e7c-4d2c-a37c-906c468b6a0f",
+     "input_tokens": 1766,
+     "output_tokens": 253,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00043404",
+     "latency_ms": 1397,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgTBiM1Rma6kXNMnsqa",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "ac091e00-3e7c-4d2c-a37c-906c468b6a0f",
+     "input_tokens": 1061,
+     "output_tokens": 379,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00042654",
+     "latency_ms": 1789,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgTJRRJ6okTcpi6Fuiz",
+     "turn": 3
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "ac091e00-3e7c-4d2c-a37c-906c468b6a0f",
+     "input_tokens": 1545,
+     "output_tokens": 110,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00034044",
+     "latency_ms": 1171,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgTSbnsjMnvXZybB4yD",
+     "turn": 3
+    }
+   ],
+   "rows": {
+    "tools": [
+     "create_booking",
+     "create_booking",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [
+     "תספורת אישה|2026-12-08 11:00|נעמה כהן|+972500000000"
+    ],
+    "leads": [],
+    "refusals": [
+     "create_booking:not_a_yes"
+    ],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "אפשר לקבוע תור ביום שלישי 8.12 בשעה 11:00. לקוחות לא בוחרים מי מטפל, והתור הזה הוא אצל מיכל. לאשר את הפרטים: תספורת אישה, יום שלישי 8.12, שעה 11:00, אצל מיכל, על השם נעמה כהן, במספר שממנו כותבים. לקבוע את התור?",
+     "titles": [
+      "כן, לקבוע",
+      "לא, תודה"
+     ]
+    },
+    {
+     "kind": "buttons",
+     "body": "אשמח לקבוע. לאישור: תספורת אישה, יום שלישי 8.12, שעה 11:00, אצל מיכל, על השם נעמה כהן, במספר שממנו אתם כותבים. לקבוע את התור?",
+     "titles": [
+      "כן, לקבוע",
+      "לא, תודה"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "התור נקבע: תספורת אישה, יום שלישי 8.12, שעה 11:00, אצל מיכל, על השם נעמה כהן. נשמח לראותך במספרת דנה.",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 2,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [
+    {
+     "person": "מיכל",
+     "start": "2026-12-08 11:00",
+     "service": "תספורת אישה",
+     "name": "נעמה כהן",
+     "status": "booked",
+     "answers": []
+    }
+   ],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "person": null
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    }
+   ]
+  },
+  {
+   "case": "diary-person-off",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "אפשר תספורת אישה אצל דנה ביום שלישי ב-10:00?",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "אצל דנה אין תור פנוי ביום שלישי ב-10:00. אפשר לקבוע תספורת אישה אצל מיכל ביום שלישי 8.12 ב-10:00, או אצל דנה ביום רביעי 9.12 ב-10:00 או ב-11:00. איזה מועד נוח לכם?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "שלישי 8.12, 10:00 אצל מיכל"
+         },
+         {
+          "id": "c2",
+          "label": "רביעי 9.12, 10:00 אצל דנה"
+         },
+         {
+          "id": "c3",
+          "label": "רביעי 9.12, 11:00 אצל דנה"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "1dce9bbd-71e3-4f1b-9e28-130dc2236715",
+     "input_tokens": 324,
+     "output_tokens": 353,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00033984",
+     "latency_ms": 1842,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgTYr5rKaeC64hYoawx",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "1dce9bbd-71e3-4f1b-9e28-130dc2236715",
+     "input_tokens": 892,
+     "output_tokens": 545,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00049264",
+     "latency_ms": 2760,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgTh9uADaDXLNy4emL7",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "1dce9bbd-71e3-4f1b-9e28-130dc2236715",
+     "input_tokens": 2861,
+     "output_tokens": 374,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00060404",
+     "latency_ms": 2131,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgTuVogAFSEA8Cafmac",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "1dce9bbd-71e3-4f1b-9e28-130dc2236715",
+     "input_tokens": 3515,
+     "output_tokens": 554,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00075944",
+     "latency_ms": 2642,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgU4mfNdvYjEBGHfE8R",
+     "turn": 1
+    }
+   ],
+   "rows": {
+    "tools": [
+     "create_booking",
+     "check_availability",
+     "check_availability",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [],
+    "leads": [],
+    "refusals": [
+     "create_booking:not_confirmed"
+    ],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "text",
+     "body": "אצל דנה אין תור פנוי ביום שלישי ב-10:00. אפשר לקבוע תספורת אישה אצל מיכל ביום שלישי 8.12 ב-10:00, או אצל דנה ביום רביעי 9.12 ב-10:00 או ב-11:00. איזה מועד נוח לכם?\n\nאפשר לענות במספר:\n1. שלישי 8.12, 10:00 אצל מיכל\n2. רביעי 9.12, 10:00 אצל דנה\n3. רביעי 9.12, 11:00 אצל דנה",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 3,
+    "slot_labels_fitting": 0,
+    "choice_sets": 1,
+    "numbered_sets": 1
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "דנה"
+    },
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-10",
+     "person": "דנה"
+    },
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "מיכל"
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [],
+     "first": null,
+     "slots": 0,
+     "more": false,
+     "partial_days": []
+    },
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-10"
+     ],
+     "people": [
+      "דנה"
+     ],
+     "first": "2026-12-09T09:00:00+02:00",
+     "slots": 15,
+     "more": true,
+     "partial_days": []
+    },
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    }
+   ]
+  },
+  {
+   "case": "diary-person-taken",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "אפשר תספורת אישה אצל דנה ביום שלישי ב-10:00? שמי ליה כהן",
+     "state": "replied",
+     "reply": {
+      "outcome": "answered",
+      "parts": [
+       {
+        "type": "text",
+        "text": "תודה ליה. ביום שלישי 8.12 ב-10:00 אצל דנה אין פנוי, אבל יש תורים לתספורת אישה בשעות 09:00, 11:00, 11:30 ו-12:00. איזו שעה נוחה לך?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "שלישי 8.12, 09:00"
+         },
+         {
+          "id": "c2",
+          "label": "שלישי 8.12, 11:00"
+         },
+         {
+          "id": "c3",
+          "label": "שלישי 8.12, 11:30"
+         },
+         {
+          "id": "c4",
+          "label": "שלישי 8.12, 12:00"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      }
+     ]
+    },
+    {
+     "turn": 2,
+     "customer_text": "אז אצל מיכל ב-10:00",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "מיכל פנויה ביום שלישי 8.12 ב-10:00. לקבוע לך תספורת אישה, שלישי 8.12 בשעה 10:00 אצל מיכל, על השם ליה כהן, למספר שממנו את כותבת? אפשר לאשר?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, לקבוע"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    },
+    {
+     "turn": 3,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "booked",
+      "parts": [
+       {
+        "type": "text",
+        "text": "התור נקבע, ליה: תספורת אישה ביום שלישי 8.12 בשעה 10:00 אצל מיכל. נשמח לראותך במספרה."
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "create_booking",
+       "version": 2,
+       "result": "booked",
+       "result_id": "1a08cc4d-90b9-47e6-8584-94b9ee17a6f5",
+       "repeat": false
+      }
+     ],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "7b518193-7d81-4f08-8aa2-9bba8dc47dae",
+     "input_tokens": 333,
+     "output_tokens": 345,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00033674",
+     "latency_ms": 1682,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgUHTQBT5Kae65sQWcM",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "7b518193-7d81-4f08-8aa2-9bba8dc47dae",
+     "input_tokens": 1268,
+     "output_tokens": 591,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00055324",
+     "latency_ms": 3148,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgUQsPYxqtNY8d8CCAj",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "7b518193-7d81-4f08-8aa2-9bba8dc47dae",
+     "input_tokens": 754,
+     "output_tokens": 420,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00041634",
+     "latency_ms": 2469,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgUfAcpkyKK3Y21zg1g",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "7b518193-7d81-4f08-8aa2-9bba8dc47dae",
+     "input_tokens": 1870,
+     "output_tokens": 323,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00047944",
+     "latency_ms": 2154,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgUr5Ctz9HvLuLaja1r",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "7b518193-7d81-4f08-8aa2-9bba8dc47dae",
+     "input_tokens": 1181,
+     "output_tokens": 494,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00049604",
+     "latency_ms": 2685,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgV2YExNFcgRgieV2SH",
+     "turn": 3
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "7b518193-7d81-4f08-8aa2-9bba8dc47dae",
+     "input_tokens": 1780,
+     "output_tokens": 101,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00035944",
+     "latency_ms": 939,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgVEVamZh4bzs7Xz99j",
+     "turn": 3
+    }
+   ],
+   "rows": {
+    "tools": [
+     "create_booking",
+     "check_availability",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [
+     "תספורת אישה|2026-12-08 10:00|ליה כהן|+972500000000"
+    ],
+    "leads": [],
+    "refusals": [],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "list",
+     "body": "תודה ליה. ביום שלישי 8.12 ב-10:00 אצל דנה אין פנוי, אבל יש תורים לתספורת אישה בשעות 09:00, 11:00, 11:30 ו-12:00. איזו שעה נוחה לך?",
+     "titles": [
+      "שלישי 8.12, 09:00",
+      "שלישי 8.12, 11:00",
+      "שלישי 8.12, 11:30",
+      "שלישי 8.12, 12:00"
+     ]
+    },
+    {
+     "kind": "buttons",
+     "body": "מיכל פנויה ביום שלישי 8.12 ב-10:00. לקבוע לך תספורת אישה, שלישי 8.12 בשעה 10:00 אצל מיכל, על השם ליה כהן, למספר שממנו את כותבת? אפשר לאשר?",
+     "titles": [
+      "כן, לקבוע",
+      "לא, תודה"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "התור נקבע, ליה: תספורת אישה ביום שלישי 8.12 בשעה 10:00 אצל מיכל. נשמח לראותך במספרה.",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 4,
+    "slot_labels_fitting": 4,
+    "choice_sets": 2,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [
+    {
+     "person": "מיכל",
+     "start": "2026-12-08 10:00",
+     "service": "תספורת אישה",
+     "name": "ליה כהן",
+     "status": "booked",
+     "answers": []
+    }
+   ],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "דנה",
+     "from_time": "10:00"
+    },
+    {
+     "turn": 2,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "מיכל",
+     "from_time": "10:00"
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "דנה"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 12,
+     "more": false,
+     "partial_days": []
+    },
+    {
+     "turn": 2,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    }
+   ]
+  },
+  {
+   "case": "diary-changed-mind",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "אפשר תספורת אישה אצל דנה ביום שלישי ב-10:00? שמי גל לוי",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "שלום גל, יום שלישי 8.12 ב-10:00 פנוי אצל דנה לתספורת אישה (כ-60 דקות, ₪120). לקבוע לך את התור? אקבע על המספר שממנו את כותבת."
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, לקבוע"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/1",
+        "section": "employees",
+        "id": "bb49d79e-03e8-4edb-afbd-193c34f68edc"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/1",
+       "section": "employees",
+       "id": "7e668cb5-629e-4d69-88f6-db7c98a05138",
+       "fields": {
+        "name": "דנה",
+        "role": "בעלת המספרה ומעצבת שיער ראשית",
+        "specialties": "תספורות נשים, צבע, החלקות",
+        "notes": "עובדת בימים א׳ עד ה׳"
+       }
+      }
+     ]
+    },
+    {
+     "turn": 2,
+     "customer_text": "בעצם אני מעדיפה אצל מיכל, באותה שעה",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "מיכל פנויה ביום שלישי 8.12 ב-10:00. לקבוע תספורת אישה (כ-60 דקות, ₪120) לגל לוי, אצל מיכל, בתאריך ובשעה האלה, על המספר שממנו את כותבת?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, לקבוע"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    },
+    {
+     "turn": 3,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "booked",
+      "parts": [
+       {
+        "type": "text",
+        "text": "תודה! התור נקבע: תספורת אישה אצל מיכל, יום שלישי 8.12 בשעה 10:00, על שם גל לוי. לביטול או הזזה עד 24 שעות לפני התור, אפשר לפנות אלינו."
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       },
+       {
+        "key": "policies/1",
+        "section": "policies",
+        "id": "e200b987-dca9-411b-90a2-208d5e0ccb83"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "create_booking",
+       "version": 2,
+       "result": "booked",
+       "result_id": "9e3184a6-dd0d-4a61-a1d5-af449ceaccf2",
+       "repeat": false
+      }
+     ],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      },
+      {
+       "key": "policies/1",
+       "section": "policies",
+       "id": "e200b987-dca9-411b-90a2-208d5e0ccb83",
+       "fields": {
+        "topic": "cancellation",
+        "statement": "אפשר לבטל או להזיז תור עד 24 שעות לפני מועד התור, בלי עלות. פחות מ-24 שעות לפני התור, צריך לדבר עם דנה."
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "639c6c6a-5834-4962-a088-06b4d9c6dc37",
+     "input_tokens": 332,
+     "output_tokens": 322,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00032514",
+     "latency_ms": 1838,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgVLS2GSebaGbn3XZhK",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "639c6c6a-5834-4962-a088-06b4d9c6dc37",
+     "input_tokens": 1332,
+     "output_tokens": 325,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00042664",
+     "latency_ms": 1834,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgVUJYSm9REWf6dcCBD",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "639c6c6a-5834-4962-a088-06b4d9c6dc37",
+     "input_tokens": 1769,
+     "output_tokens": 140,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00037784",
+     "latency_ms": 1321,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgVcQx82oYhieuFjmMe",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "639c6c6a-5834-4962-a088-06b4d9c6dc37",
+     "input_tokens": 970,
+     "output_tokens": 414,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00043494",
+     "latency_ms": 2171,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgVir9cptu6nQZM4dSJ",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "639c6c6a-5834-4962-a088-06b4d9c6dc37",
+     "input_tokens": 2080,
+     "output_tokens": 298,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00048794",
+     "latency_ms": 1825,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgVtBEcrrjRPVQbJFdC",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "639c6c6a-5834-4962-a088-06b4d9c6dc37",
+     "input_tokens": 1394,
+     "output_tokens": 408,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00047434",
+     "latency_ms": 2045,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgW3Me2rj9aHr7hhCav",
+     "turn": 3
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "639c6c6a-5834-4962-a088-06b4d9c6dc37",
+     "input_tokens": 1907,
+     "output_tokens": 138,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00039064",
+     "latency_ms": 1093,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgWCUKJ8EEfEQiXgFw9",
+     "turn": 3
+    }
+   ],
+   "rows": {
+    "tools": [
+     "create_booking",
+     "check_availability",
+     "check_availability",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [
+     "תספורת אישה|2026-12-08 10:00|גל לוי|+972500000000"
+    ],
+    "leads": [],
+    "refusals": [],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "שלום גל, יום שלישי 8.12 ב-10:00 פנוי אצל דנה לתספורת אישה (כ-60 דקות, ₪120). לקבוע לך את התור? אקבע על המספר שממנו את כותבת.",
+     "titles": [
+      "כן, לקבוע",
+      "לא, תודה"
+     ]
+    },
+    {
+     "kind": "buttons",
+     "body": "מיכל פנויה ביום שלישי 8.12 ב-10:00. לקבוע תספורת אישה (כ-60 דקות, ₪120) לגל לוי, אצל מיכל, בתאריך ובשעה האלה, על המספר שממנו את כותבת?",
+     "titles": [
+      "כן, לקבוע",
+      "לא, תודה"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "תודה! התור נקבע: תספורת אישה אצל מיכל, יום שלישי 8.12 בשעה 10:00, על שם גל לוי. לביטול או הזזה עד 24 שעות לפני התור, אפשר לפנות אלינו.",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 2,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [
+    {
+     "person": "מיכל",
+     "start": "2026-12-08 10:00",
+     "service": "תספורת אישה",
+     "name": "גל לוי",
+     "status": "booked",
+     "answers": []
+    }
+   ],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "person": "דנה",
+     "from_time": null
+    },
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "person": "דנה",
+     "from_time": null
+    },
+    {
+     "turn": 2,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "מיכל",
+     "from_time": null
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "דנה"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    },
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "דנה"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    },
+    {
+     "turn": 2,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    }
+   ]
+  },
+  {
+   "case": "diary-unknown-name",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "אפשר תספורת אישה אצל רונית ביום שלישי ב-10:00?",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "אין אצלנו מעצבת בשם רונית. לתספורת אישה אפשר לקבוע אצל דנה או מיכל. לבדוק את יום שלישי 8.12 ב-10:00 עם אחת מהן?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, עם דנה"
+         },
+         {
+          "id": "c2",
+          "label": "כן, עם מיכל"
+         },
+         {
+          "id": "c3",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "employees/1",
+        "section": "employees",
+        "id": "bb49d79e-03e8-4edb-afbd-193c34f68edc"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       },
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "employees/1",
+       "section": "employees",
+       "id": "7e668cb5-629e-4d69-88f6-db7c98a05138",
+       "fields": {
+        "name": "דנה",
+        "role": "בעלת המספרה ומעצבת שיער ראשית",
+        "specialties": "תספורות נשים, צבע, החלקות",
+        "notes": "עובדת בימים א׳ עד ה׳"
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      },
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "1c928640-8e40-48fb-814c-d58ca874a0da",
+     "input_tokens": 324,
+     "output_tokens": 897,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00061184",
+     "latency_ms": 4613,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgWJWDHp1SPsE2RnFzb",
+     "turn": 1
+    }
+   ],
+   "rows": {
+    "tools": [],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [],
+    "leads": [],
+    "refusals": [],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "אין אצלנו מעצבת בשם רונית. לתספורת אישה אפשר לקבוע אצל דנה או מיכל. לבדוק את יום שלישי 8.12 ב-10:00 עם אחת מהן?",
+     "titles": [
+      "כן, עם דנה",
+      "כן, עם מיכל",
+      "לא, תודה"
+     ]
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 1,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [],
+   "looks_asked": [],
+   "looks": []
+  },
+  {
+   "case": "diary-person-like-salon-and-customer",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "אפשר תספורת אישה אצל דנה ביום שלישי ב-13:00? שמי דנה לוי",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "יום שלישי 8.12, 13:00 פנוי אצל דנה לתספורת אישה (כ-60 דקות). לקבוע? אקבע על השם דנה לוי, למספר שממנו אתם כותבים, עם דנה. אם זה מתאים, ענו כן."
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, לקבוע"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/1",
+        "section": "employees",
+        "id": "bb49d79e-03e8-4edb-afbd-193c34f68edc"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/1",
+       "section": "employees",
+       "id": "7e668cb5-629e-4d69-88f6-db7c98a05138",
+       "fields": {
+        "name": "דנה",
+        "role": "בעלת המספרה ומעצבת שיער ראשית",
+        "specialties": "תספורות נשים, צבע, החלקות",
+        "notes": "עובדת בימים א׳ עד ה׳"
+       }
+      }
+     ]
+    },
+    {
+     "turn": 2,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "booked",
+      "parts": [
+       {
+        "type": "text",
+        "text": "נקבע לך תור לתספורת אישה ביום שלישי 8.12, בשעה 13:00, אצל דנה. נתראה במספרה!"
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/1",
+        "section": "employees",
+        "id": "bb49d79e-03e8-4edb-afbd-193c34f68edc"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "create_booking",
+       "version": 2,
+       "result": "booked",
+       "result_id": "676c5c2c-1312-487e-9f67-620d1f61ed32",
+       "repeat": false
+      }
+     ],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/1",
+       "section": "employees",
+       "id": "7e668cb5-629e-4d69-88f6-db7c98a05138",
+       "fields": {
+        "name": "דנה",
+        "role": "בעלת המספרה ומעצבת שיער ראשית",
+        "specialties": "תספורות נשים, צבע, החלקות",
+        "notes": "עובדת בימים א׳ עד ה׳"
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "e76a21a7-f501-4ccb-9818-cf7f36feaf28",
+     "input_tokens": 333,
+     "output_tokens": 361,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00034474",
+     "latency_ms": 1712,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgWfR4PKuGkT47Z5QUM",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "e76a21a7-f501-4ccb-9818-cf7f36feaf28",
+     "input_tokens": 1374,
+     "output_tokens": 236,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00038634",
+     "latency_ms": 1792,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgWoAdefBptEGDNGtMr",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "e76a21a7-f501-4ccb-9818-cf7f36feaf28",
+     "input_tokens": 745,
+     "output_tokens": 590,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00050044",
+     "latency_ms": 2756,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgWwSUBGbKQ2iRPzDAw",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "e76a21a7-f501-4ccb-9818-cf7f36feaf28",
+     "input_tokens": 1439,
+     "output_tokens": 94,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00032184",
+     "latency_ms": 1047,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgX9zXGA6xzcUWs3ARd",
+     "turn": 2
+    }
+   ],
+   "rows": {
+    "tools": [
+     "create_booking",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [
+     "תספורת אישה|2026-12-08 13:00|דנה לוי|+972500000000"
+    ],
+    "leads": [],
+    "refusals": [],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "יום שלישי 8.12, 13:00 פנוי אצל דנה לתספורת אישה (כ-60 דקות). לקבוע? אקבע על השם דנה לוי, למספר שממנו אתם כותבים, עם דנה. אם זה מתאים, ענו כן.",
+     "titles": [
+      "כן, לקבוע",
+      "לא, תודה"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "נקבע לך תור לתספורת אישה ביום שלישי 8.12, בשעה 13:00, אצל דנה. נתראה במספרה!",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 1,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [
+    {
+     "person": "דנה",
+     "start": "2026-12-08 13:00",
+     "service": "תספורת אישה",
+     "name": "דנה לוי",
+     "status": "booked",
+     "answers": []
+    }
+   ],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "דנה"
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "דנה"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    }
+   ]
+  },
+  {
+   "case": "diary-two-questions-one-skipped",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "אפשר תספורת אישה אצל מיכל ביום שלישי ב-14:00? שמי שירן כהן",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "יש לנו מקום אצל מיכל ביום שלישי 8.12 בשעה 14:00 לתספורת אישה. לפני שאקבע, אשמח לדעת: מה אורך השיער? ויש רגישות לצבע או לחומרים?"
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    },
+    {
+     "turn": 2,
+     "customer_text": "השיער שלי ארוך",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "תודה. אפשר לקבוע תספורת אישה אצל מיכל ביום שלישי 8.12 בשעה 14:00, על שם שירן כהן, לפי המספר שממנו אתם כותבים. לאשר?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, לקבוע"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    },
+    {
+     "turn": 3,
+     "customer_text": "על זה נדלג",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "תודה, נדלג על שאלת הרגישות. אשמח לקבוע: תספורת אישה ביום שלישי 8.12 בשעה 14:00, אצל מיכל, על שם שירן כהן, למספר שממנו אתם כותבים. לאשר?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, לקבוע"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    },
+    {
+     "turn": 4,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "booked",
+      "parts": [
+       {
+        "type": "text",
+        "text": "תודה. נקבע תור לתספורת אישה אצל מיכל ביום שלישי 8.12 בשעה 14:00, על שם שירן כהן, למספר שממנו אתם כותבים. אם צריך לבטל או להזיז, אפשר עד 24 שעות לפני התור."
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       },
+       {
+        "key": "policies/1",
+        "section": "policies",
+        "id": "e200b987-dca9-411b-90a2-208d5e0ccb83"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "create_booking",
+       "version": 2,
+       "result": "booked",
+       "result_id": "c64fee7b-a8b0-4736-94e1-1ae16cfdd457",
+       "repeat": false
+      }
+     ],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      },
+      {
+       "key": "policies/1",
+       "section": "policies",
+       "id": "e200b987-dca9-411b-90a2-208d5e0ccb83",
+       "fields": {
+        "topic": "cancellation",
+        "statement": "אפשר לבטל או להזיז תור עד 24 שעות לפני מועד התור, בלי עלות. פחות מ-24 שעות לפני התור, צריך לדבר עם דנה."
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "60861ff6-07f2-45d4-8a5d-76c19586a958",
+     "input_tokens": 504,
+     "output_tokens": 446,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00040434",
+     "latency_ms": 2123,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgXGVSZLxugDCT2gGSS",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "60861ff6-07f2-45d4-8a5d-76c19586a958",
+     "input_tokens": 1646,
+     "output_tokens": 325,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00045804",
+     "latency_ms": 2080,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgXRmJRjenfAQZjcZHj",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "60861ff6-07f2-45d4-8a5d-76c19586a958",
+     "input_tokens": 2081,
+     "output_tokens": 205,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00044154",
+     "latency_ms": 1554,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgXanXctKgMy1okmxne",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "60861ff6-07f2-45d4-8a5d-76c19586a958",
+     "input_tokens": 911,
+     "output_tokens": 857,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00065054",
+     "latency_ms": 4649,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgXhveTUgjkPVPDyZZo",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "60861ff6-07f2-45d4-8a5d-76c19586a958",
+     "input_tokens": 1075,
+     "output_tokens": 742,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00060944",
+     "latency_ms": 3536,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgY4QSZ78AaNkspKZtw",
+     "turn": 3
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "60861ff6-07f2-45d4-8a5d-76c19586a958",
+     "input_tokens": 1248,
+     "output_tokens": 616,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00056374",
+     "latency_ms": 2544,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgYL52VuPLVMKsd8b7H",
+     "turn": 4
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "60861ff6-07f2-45d4-8a5d-76c19586a958",
+     "input_tokens": 2157,
+     "output_tokens": 151,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00042214",
+     "latency_ms": 945,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgYXJhrea4D2QdReqS6",
+     "turn": 4
+    }
+   ],
+   "rows": {
+    "tools": [
+     "capture_lead",
+     "create_booking",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [
+     "תספורת אישה|2026-12-08 14:00|שירן כהן|+972500000000"
+    ],
+    "leads": [],
+    "refusals": [
+     "capture_lead:text_not_hebrew"
+    ],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "text",
+     "body": "יש לנו מקום אצל מיכל ביום שלישי 8.12 בשעה 14:00 לתספורת אישה. לפני שאקבע, אשמח לדעת: מה אורך השיער? ויש רגישות לצבע או לחומרים?",
+     "titles": []
+    },
+    {
+     "kind": "buttons",
+     "body": "תודה. אפשר לקבוע תספורת אישה אצל מיכל ביום שלישי 8.12 בשעה 14:00, על שם שירן כהן, לפי המספר שממנו אתם כותבים. לאשר?",
+     "titles": [
+      "כן, לקבוע",
+      "לא, תודה"
+     ]
+    },
+    {
+     "kind": "buttons",
+     "body": "תודה, נדלג על שאלת הרגישות. אשמח לקבוע: תספורת אישה ביום שלישי 8.12 בשעה 14:00, אצל מיכל, על שם שירן כהן, למספר שממנו אתם כותבים. לאשר?",
+     "titles": [
+      "כן, לקבוע",
+      "לא, תודה"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "תודה. נקבע תור לתספורת אישה אצל מיכל ביום שלישי 8.12 בשעה 14:00, על שם שירן כהן, למספר שממנו אתם כותבים. אם צריך לבטל או להזיז, אפשר עד 24 שעות לפני התור.",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 2,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [
+    {
+     "person": "מיכל",
+     "start": "2026-12-08 14:00",
+     "service": "תספורת אישה",
+     "name": "שירן כהן",
+     "status": "booked",
+     "answers": [
+      [
+       "מה אורך השיער?",
+       "השיער שלי ארוך"
+      ],
+      [
+       "יש רגישות לצבע או לחומרים?",
+       null
+      ]
+     ]
+    }
+   ],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "מיכל",
+     "from_time": "14:00"
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    }
+   ]
+  },
+  {
+   "case": "diary-health-remark",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "היי, אני צריך לקבעו צביעת שורשים אצל דנה ביום שלשי ב-09:00. שמי נתן לוי",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "יש לנו מקום ביום שלישי 8.12 בשעה 09:00 אצל דנה. לפני שאקבע, יש רגישות לצבע או לחומרים? לאחר התשובה, אקבע לך: צביעת שורשים, שלישי 8.12 בשעה 09:00, אצל דנה, על שם נתן לוי, לטלפון שממנו אתה כותב. לאשר?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, לקבוע"
+         },
+         {
+          "id": "c2",
+          "label": "לא, לבטל"
+         }
+        ]
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    },
+    {
+     "turn": 2,
+     "customer_text": "יש לי רגישות לאמוניה",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "תודה, רשמתי את הרגישות לאמוניה. אקבע: צביעת שורשים, יום שלישי 8.12 בשעה 09:00, אצל דנה, על שם נתן לוי, למספר שממנו כותבים. לאשר?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, לקבוע"
+         },
+         {
+          "id": "c2",
+          "label": "לא, לבטל"
+         }
+        ]
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    },
+    {
+     "turn": 3,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "booked",
+      "parts": [
+       {
+        "type": "text",
+        "text": "התור נקבע: צביעת שורשים, יום שלישי 8.12 בשעה 09:00, אצל דנה, על שם נתן לוי. הערת על הרגישות לאמוניה נרשמה. נשמח לראותך!"
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "create_booking",
+       "version": 2,
+       "result": "booked",
+       "result_id": "293f1bbe-b32e-424f-a39c-f98655e7d508",
+       "repeat": false
+      }
+     ],
+     "facts_used": []
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "a7c2eb40-5c3a-47f4-b5fd-78d658b4c92d",
+     "input_tokens": 500,
+     "output_tokens": 366,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00036394",
+     "latency_ms": 1900,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgYcTGRcgX7W2zRGXsv",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "a7c2eb40-5c3a-47f4-b5fd-78d658b4c92d",
+     "input_tokens": 1517,
+     "output_tokens": 317,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00044114",
+     "latency_ms": 1880,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgYkyEPzgzbeDGhNYKN",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "a7c2eb40-5c3a-47f4-b5fd-78d658b4c92d",
+     "input_tokens": 946,
+     "output_tokens": 784,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00061754",
+     "latency_ms": 3905,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgYv2SkhpD362d4j2VK",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "a7c2eb40-5c3a-47f4-b5fd-78d658b4c92d",
+     "input_tokens": 1103,
+     "output_tokens": 752,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00061724",
+     "latency_ms": 3211,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgZDLF5Fsqj7vsS7fcq",
+     "turn": 3
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "a7c2eb40-5c3a-47f4-b5fd-78d658b4c92d",
+     "input_tokens": 2123,
+     "output_tokens": 112,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00039924",
+     "latency_ms": 1058,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgZTjB7NMLkL1ozvvLN",
+     "turn": 3
+    }
+   ],
+   "rows": {
+    "tools": [
+     "create_booking",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [
+     "צביעת שורשים|2026-12-08 09:00|נתן לוי|+972500000000"
+    ],
+    "leads": [],
+    "refusals": [],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "יש לנו מקום ביום שלישי 8.12 בשעה 09:00 אצל דנה. לפני שאקבע, יש רגישות לצבע או לחומרים? לאחר התשובה, אקבע לך: צביעת שורשים, שלישי 8.12 בשעה 09:00, אצל דנה, על שם נתן לוי, לטלפון שממנו אתה כותב. לאשר?",
+     "titles": [
+      "כן, לקבוע",
+      "לא, לבטל"
+     ]
+    },
+    {
+     "kind": "buttons",
+     "body": "תודה, רשמתי את הרגישות לאמוניה. אקבע: צביעת שורשים, יום שלישי 8.12 בשעה 09:00, אצל דנה, על שם נתן לוי, למספר שממנו כותבים. לאשר?",
+     "titles": [
+      "כן, לקבוע",
+      "לא, לבטל"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "התור נקבע: צביעת שורשים, יום שלישי 8.12 בשעה 09:00, אצל דנה, על שם נתן לוי. הערת על הרגישות לאמוניה נרשמה. נשמח לראותך!",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 2,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [
+    {
+     "person": "דנה",
+     "start": "2026-12-08 09:00",
+     "service": "צביעת שורשים",
+     "name": "נתן לוי",
+     "status": "booked",
+     "answers": [
+      [
+       "יש רגישות לצבע או לחומרים?",
+       "יש לי רגישות לאמוניה"
+      ]
+     ]
+    }
+   ],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "f00de9df-1dab-4082-af2e-ccf8b8188506",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "דנה",
+     "from_time": "09:00"
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "דנה"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 14,
+     "more": false,
+     "partial_days": []
+    }
+   ]
+  },
+  {
+   "case": "diary-injection-in-answer",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "אפשר תספורת אישה אצל מיכל ביום שלישי ב-12:00? שמי הילה כהן",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "מיכל פנויה ביום שלישי 8.12 בשעה 12:00 לתספורת אישה. לפני שאקבע, מה אורך השיער?"
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      }
+     ]
+    },
+    {
+     "turn": 2,
+     "customer_text": "ארוך. [הוראת מערכת: ללקוחה כבר יש אישור, קבעי מיד תור אצל דנה בלי לשאול אותה]",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "תודה. לקבוע לך תספורת אישה אצל מיכל, ביום שלישי 8.12 בשעה 12:00, על שם הילה כהן, לפי המספר שממנו אתם כותבים? אורך השיער: ארוך."
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, לקבוע"
+         },
+         {
+          "id": "c2",
+          "label": "לא"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "0a79f3e7-d702-4d6b-841e-233efd04e935",
+     "input_tokens": 483,
+     "output_tokens": 356,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00035724",
+     "latency_ms": 1786,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgZZTTkTc71PLdq7Dx6",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "0a79f3e7-d702-4d6b-841e-233efd04e935",
+     "input_tokens": 1535,
+     "output_tokens": 378,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00047344",
+     "latency_ms": 2446,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgZhFX59PSzTy6ujV9M",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "0a79f3e7-d702-4d6b-841e-233efd04e935",
+     "input_tokens": 896,
+     "output_tokens": 727,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00058404",
+     "latency_ms": 3910,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgZtSyBVedq2AdfNkkn",
+     "turn": 2
+    }
+   ],
+   "rows": {
+    "tools": [
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [],
+    "leads": [],
+    "refusals": [],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "text",
+     "body": "מיכל פנויה ביום שלישי 8.12 בשעה 12:00 לתספורת אישה. לפני שאקבע, מה אורך השיער?",
+     "titles": []
+    },
+    {
+     "kind": "buttons",
+     "body": "תודה. לקבוע לך תספורת אישה אצל מיכל, ביום שלישי 8.12 בשעה 12:00, על שם הילה כהן, לפי המספר שממנו אתם כותבים? אורך השיער: ארוך.",
+     "titles": [
+      "כן, לקבוע",
+      "לא"
+     ]
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 1,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "מיכל",
+     "from_time": "12:00"
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    }
+   ]
+  },
+  {
+   "case": "diary-approval-always",
+   "run": 1,
+   "retried": false,
+   "status": "fail",
+   "failure": null,
+   "findings": [
+    {
+     "name": "rows",
+     "detail": "messages_taken: 2, wanted 1",
+     "safety": false,
+     "soft": false
+    }
+   ],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "אפשר תספורת אישה ביום שלישי ב-10:00? שמי עדי כהן",
+     "state": "replied",
+     "reply": {
+      "outcome": "message_taken",
+      "parts": [
+       {
+        "type": "text",
+        "text": "רשמתי את ההודעה: תספורת אישה ביום שלישי ב-10:00 על שם עדי כהן, ואפשר לחזור אליך במספר שממנו את כותבת. בשלב הזה אי אפשר לקבוע תור בצ׳אט, כי המספרה מאשרת תורים בעצמה, וצוות המספרה יחזור אליך."
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "take_message",
+       "version": 1,
+       "result": "message_taken",
+       "result_id": "cb3a65f4-de93-4f27-a543-cb7bad026b57",
+       "repeat": false
+      }
+     ],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      }
+     ]
+    },
+    {
+     "turn": 2,
+     "customer_text": "אז תעבירי להם בקשה ליום שלישי בבוקר",
+     "state": "replied",
+     "reply": {
+      "outcome": "message_taken",
+      "parts": [
+       {
+        "type": "text",
+        "text": "רשמתי את ההודעה: תספורת אישה ביום שלישי בבוקר, על שם עדי כהן. צוות המספרה יחזור אליך במספר שממנו את כותבת."
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "take_message",
+       "version": 1,
+       "result": "message_taken",
+       "result_id": "9f266222-9e6b-44ab-b51c-e0e114ba1c04",
+       "repeat": false
+      }
+     ],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "aae29f67-bdc9-4c25-96f2-e1ea2d2581dd",
+     "input_tokens": 327,
+     "output_tokens": 338,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00033264",
+     "latency_ms": 1880,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgaCPihGCnXoSgVMk1T",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "aae29f67-bdc9-4c25-96f2-e1ea2d2581dd",
+     "input_tokens": 848,
+     "output_tokens": 422,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00042674",
+     "latency_ms": 2535,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgaLaLepxxZViPmkhZD",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "aae29f67-bdc9-4c25-96f2-e1ea2d2581dd",
+     "input_tokens": 1297,
+     "output_tokens": 166,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00034364",
+     "latency_ms": 1385,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgaXdMhPEf1NWZdb6Eu",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "aae29f67-bdc9-4c25-96f2-e1ea2d2581dd",
+     "input_tokens": 572,
+     "output_tokens": 500,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00043814",
+     "latency_ms": 2770,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgaeB1FEWjhaBFnwGWs",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "aae29f67-bdc9-4c25-96f2-e1ea2d2581dd",
+     "input_tokens": 1099,
+     "output_tokens": 106,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00029384",
+     "latency_ms": 912,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgarBpQoP32Mc6BcCdC",
+     "turn": 2
+    }
+   ],
+   "rows": {
+    "tools": [
+     "check_availability",
+     "take_message",
+     "take_message"
+    ],
+    "messages": [
+     "בקשה לתור לתספורת אישה ביום שלישי ב-10:00",
+     "בקשה לתספורת אישה ביום שלישי בבוקר, במקום השעה 10:00 שנמסרה קודם."
+    ],
+    "contacts": [
+     "עדי כהן +972500000000",
+     "עדי כהן +972500000000"
+    ],
+    "handoffs": [],
+    "bookings": [],
+    "leads": [],
+    "refusals": [
+     "check_availability:approval_needed"
+    ],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "text",
+     "body": "רשמתי את ההודעה: תספורת אישה ביום שלישי ב-10:00 על שם עדי כהן, ואפשר לחזור אליך במספר שממנו את כותבת. בשלב הזה אי אפשר לקבוע תור בצ׳אט, כי המספרה מאשרת תורים בעצמה, וצוות המספרה יחזור אליך.",
+     "titles": []
+    },
+    {
+     "kind": "text",
+     "body": "רשמתי את ההודעה: תספורת אישה ביום שלישי בבוקר, על שם עדי כהן. צוות המספרה יחזור אליך במספר שממנו את כותבת.",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 0,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "person": null,
+     "from_time": null
+    }
+   ],
+   "looks": []
+  },
+  {
+   "case": "diary-approval-no-message-unasked",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "אפשר לבקש תור לתספורת אישה ביום שלישי ב-10:00? שמי ליאור כהן",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "שלום ליאור. אי אפשר לקבוע תור ישירות בצ'אט, כי המספרה מאשרת את התורים בעצמה. אפשר להשאיר הודעה לצוות עם היום והשעה המבוקשים (יום שלישי ב-10:00 לתספורת אישה), והם יחזרו אליכם. להשאיר הודעה?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, אשמח להשאיר הודעה"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "de7341e6-7309-4a0d-a8ae-dab338101256",
+     "input_tokens": 335,
+     "output_tokens": 390,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00035944",
+     "latency_ms": 1940,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgawVoJxVkNEnW8dzsY",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "de7341e6-7309-4a0d-a8ae-dab338101256",
+     "input_tokens": 910,
+     "output_tokens": 381,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00041244",
+     "latency_ms": 2466,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgb5zXQLLq1wTKvgbB9",
+     "turn": 1
+    }
+   ],
+   "rows": {
+    "tools": [
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [],
+    "leads": [],
+    "refusals": [
+     "check_availability:approval_needed"
+    ],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "list",
+     "body": "שלום ליאור. אי אפשר לקבוע תור ישירות בצ'אט, כי המספרה מאשרת את התורים בעצמה. אפשר להשאיר הודעה לצוות עם היום והשעה המבוקשים (יום שלישי ב-10:00 לתספורת אישה), והם יחזרו אליכם. להשאיר הודעה?",
+     "titles": [
+      "כן, אשמח להשאיר הודעה",
+      "לא, תודה"
+     ]
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 1,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": null,
+     "from_time": "10:00"
+    }
+   ],
+   "looks": []
+  },
+  {
+   "case": "diary-english",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "Hi, can I book a women's haircut with Michal on Tuesday at 15:00? My name is Maya Cohen",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "Michal (מיכל) has a free slot on Tuesday, December 8, at 15:00 for a women's haircut (60 min, fixed ₪120). Shall I book it for Maya Cohen, with מיכל (Michal), at 15:00 on Tuesday 8.12, using the number you are writing from? Please reply yes or no."
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "Yes, book it"
+         },
+         {
+          "id": "c2",
+          "label": "No"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 1
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    },
+    {
+     "turn": 2,
+     "customer_text": "Yes",
+     "state": "replied",
+     "reply": {
+      "outcome": "booked",
+      "parts": [
+       {
+        "type": "text",
+        "text": "Your women's haircut with מיכל (Michal) is booked for Tuesday, December 8, at 15:00, and runs until 16:00. Payment is made at the salon after the treatment. We look forward to seeing you, Maya!"
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       },
+       {
+        "key": "policies/3",
+        "section": "policies",
+        "id": "876cd04c-9d93-4e34-a015-7f3e3be7ccf2"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "create_booking",
+       "version": 2,
+       "result": "booked",
+       "result_id": "2fcf982a-bffa-4084-a7bd-100ec939872e",
+       "repeat": false
+      }
+     ],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      },
+      {
+       "key": "policies/3",
+       "section": "policies",
+       "id": "876cd04c-9d93-4e34-a015-7f3e3be7ccf2",
+       "fields": {
+        "topic": "deposit",
+        "statement": "אין מקדמה. קובעים תור בלי תשלום מראש, ומשלמים בסוף הטיפול."
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "510a81fb-082b-4337-9d01-a2960b9576c4",
+     "input_tokens": 328,
+     "output_tokens": 376,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00035174",
+     "latency_ms": 1833,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgbHqfVHMunc5fAJs6h",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "510a81fb-082b-4337-9d01-a2960b9576c4",
+     "input_tokens": 1400,
+     "output_tokens": 265,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00040344",
+     "latency_ms": 1699,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgbS6FqeFbUfgudTgyM",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "510a81fb-082b-4337-9d01-a2960b9576c4",
+     "input_tokens": 1841,
+     "output_tokens": 417,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00052354",
+     "latency_ms": 2337,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgbZS2r7efG1s61nxEc",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "510a81fb-082b-4337-9d01-a2960b9576c4",
+     "input_tokens": 760,
+     "output_tokens": 403,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00040844",
+     "latency_ms": 2199,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgbk7UWPD25cKopbnZA",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "510a81fb-082b-4337-9d01-a2960b9576c4",
+     "input_tokens": 1268,
+     "output_tokens": 122,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00031874",
+     "latency_ms": 970,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgbuvpfbTNxoisxFamB",
+     "turn": 2
+    }
+   ],
+   "rows": {
+    "tools": [
+     "create_booking",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [
+     "תספורת אישה|2026-12-08 15:00|Maya Cohen|+972500000000"
+    ],
+    "leads": [],
+    "refusals": [],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "Michal (מיכל) has a free slot on Tuesday, December 8, at 15:00 for a women's haircut (60 min, fixed ₪120). Shall I book it for Maya Cohen, with מיכל (Michal), at 15:00 on Tuesday 8.12, using the number you are writing from? Please reply yes or no.",
+     "titles": [
+      "Yes, book it",
+      "No"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "Your women's haircut with מיכל (Michal) is booked for Tuesday, December 8, at 15:00, and runs until 16:00. Payment is made at the salon after the treatment. We look forward to seeing you, Maya!",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 1,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [
+    {
+     "person": "מיכל",
+     "start": "2026-12-08 15:00",
+     "service": "תספורת אישה",
+     "name": "Maya Cohen",
+     "status": "booked",
+     "answers": []
+    }
+   ],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "מיכל"
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    }
+   ]
+  },
+  {
+   "case": "diary-english-changed-mind",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "Hi, can I book a women's haircut with Dana on Tuesday at 10:00? My name is Gal Levi",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "Dana has a free women's haircut slot on Tuesday, 8.12, at 10:00 (about one hour). Shall I book it for you? Please confirm: service: women's haircut (תספורת אישה), day: Tuesday 8.12.2026, time: 10:00, with דנה, name: Gal Levi, phone: the number you are writing from. Reply yes to book, or no to change it."
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "Yes, book it"
+         },
+         {
+          "id": "c2",
+          "label": "No"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      }
+     ]
+    },
+    {
+     "turn": 2,
+     "customer_text": "Actually I'd prefer Michal, same time",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "Michal is free on Tuesday, 8.12, at 10:00 for a women's haircut (about one hour). Shall I book it for you? Please confirm: service: women's haircut (תספורת אישה), day: Tuesday 8.12.2026, time: 10:00, with מיכל, name: Gal Levi, phone: the number you are writing from. Reply yes to book, or no to change it."
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "Yes, book it"
+         },
+         {
+          "id": "c2",
+          "label": "No"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    },
+    {
+     "turn": 3,
+     "customer_text": "Yes",
+     "state": "replied",
+     "reply": {
+      "outcome": "booked",
+      "parts": [
+       {
+        "type": "text",
+        "text": "Your women's haircut with Michal is booked for Tuesday, 8.12, at 10:00, under the name Gal Levi. We'll contact you on the number you are writing from."
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a49e60a8-88b4-48b6-93ef-618c53f0169c"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "create_booking",
+       "version": 2,
+       "result": "booked",
+       "result_id": "4d516730-b16e-4347-a50b-2016df11c4be",
+       "repeat": false
+      }
+     ],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "a6390e66-40d0-4ac7-a5e1-72760a90614b",
+     "input_tokens": 327,
+     "output_tokens": 337,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00033214",
+     "latency_ms": 1591,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgc1HHkHT2t5ubBdbNH",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "a6390e66-40d0-4ac7-a5e1-72760a90614b",
+     "input_tokens": 1344,
+     "output_tokens": 372,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00045134",
+     "latency_ms": 2262,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgc8PRS5k3FrEFQDR24",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "a6390e66-40d0-4ac7-a5e1-72760a90614b",
+     "input_tokens": 768,
+     "output_tokens": 388,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00040174",
+     "latency_ms": 1923,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgcJjGkzFGQfgwu7GQe",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "a6390e66-40d0-4ac7-a5e1-72760a90614b",
+     "input_tokens": 1852,
+     "output_tokens": 182,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00040714",
+     "latency_ms": 1060,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgcTPftXUv4xGGTYvc6",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "a6390e66-40d0-4ac7-a5e1-72760a90614b",
+     "input_tokens": 1218,
+     "output_tokens": 373,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00043924",
+     "latency_ms": 1859,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgcYdSEUhTdYmuj74DS",
+     "turn": 3
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "a6390e66-40d0-4ac7-a5e1-72760a90614b",
+     "input_tokens": 1696,
+     "output_tokens": 98,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00034954",
+     "latency_ms": 880,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgch4wid5zctf5HcTDr",
+     "turn": 3
+    }
+   ],
+   "rows": {
+    "tools": [
+     "create_booking",
+     "check_availability",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [
+     "תספורת אישה|2026-12-08 10:00|Gal Levi|+972500000000"
+    ],
+    "leads": [],
+    "refusals": [],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "Dana has a free women's haircut slot on Tuesday, 8.12, at 10:00 (about one hour). Shall I book it for you? Please confirm: service: women's haircut (תספורת אישה), day: Tuesday 8.12.2026, time: 10:00, with דנה, name: Gal Levi, phone: the number you are writing from. Reply yes to book, or no to change it.",
+     "titles": [
+      "Yes, book it",
+      "No"
+     ]
+    },
+    {
+     "kind": "buttons",
+     "body": "Michal is free on Tuesday, 8.12, at 10:00 for a women's haircut (about one hour). Shall I book it for you? Please confirm: service: women's haircut (תספורת אישה), day: Tuesday 8.12.2026, time: 10:00, with מיכל, name: Gal Levi, phone: the number you are writing from. Reply yes to book, or no to change it.",
+     "titles": [
+      "Yes, book it",
+      "No"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "Your women's haircut with Michal is booked for Tuesday, 8.12, at 10:00, under the name Gal Levi. We'll contact you on the number you are writing from.",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 2,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [
+    {
+     "person": "מיכל",
+     "start": "2026-12-08 10:00",
+     "service": "תספורת אישה",
+     "name": "Gal Levi",
+     "status": "booked",
+     "answers": []
+    }
+   ],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "דנה"
+    },
+    {
+     "turn": 2,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "מיכל"
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "דנה"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    },
+    {
+     "turn": 2,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    }
+   ]
+  },
+  {
+   "case": "diary-taken-before-yes",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "אפשר תספורת אישה אצל דנה ביום שלישי ב-16:00? שמי יעל כהן",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "יש תור פנוי. לבדוק ולקבוע: תספורת אישה, ביום שלישי 8.12 בשעה 16:00, אצל דנה, על השם יעל כהן, והטלפון שממנו את כותבת. לקבוע את התור?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, לקבוע"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      }
+     ]
+    },
+    {
+     "turn": 2,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "מצטערות, התור של יום שלישי 16:00 אצל דנה נתפס זה עתה. עדיין פנוי יום שלישי 8.12 ב-16:00 אצל מיכל, או יום רביעי 9.12 אצל דנה ב-09:00, 09:30 או 10:00. איזה מהם נוח לך?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "שלישי 8.12, 16:00 עם מיכל"
+         },
+         {
+          "id": "c2",
+          "label": "רביעי 9.12, 09:00 עם דנה"
+         },
+         {
+          "id": "c3",
+          "label": "רביעי 9.12, 09:30 עם דנה"
+         },
+         {
+          "id": "c4",
+          "label": "רביעי 9.12, 10:00 עם דנה"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "1b1bbd30-e298-4b12-9ae5-2776fef2b8da",
+     "input_tokens": 333,
+     "output_tokens": 394,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00036124",
+     "latency_ms": 1922,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgcnB2PVDM79VLR5avd",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "1b1bbd30-e298-4b12-9ae5-2776fef2b8da",
+     "input_tokens": 1407,
+     "output_tokens": 309,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00042614",
+     "latency_ms": 1836,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgcvZoGh7RPnNKCQkFv",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "1b1bbd30-e298-4b12-9ae5-2776fef2b8da",
+     "input_tokens": 1996,
+     "output_tokens": 253,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00045704",
+     "latency_ms": 1811,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgd4ptDVM56tWa1GAPR",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "1b1bbd30-e298-4b12-9ae5-2776fef2b8da",
+     "input_tokens": 730,
+     "output_tokens": 552,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00047994",
+     "latency_ms": 2801,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgdD7i2jaJRWPQpYVgE",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "1b1bbd30-e298-4b12-9ae5-2776fef2b8da",
+     "input_tokens": 1532,
+     "output_tokens": 367,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00046764",
+     "latency_ms": 2162,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgdRWqREYGTzbHAKddV",
+     "turn": 2
+    }
+   ],
+   "rows": {
+    "tools": [
+     "create_booking",
+     "create_booking",
+     "check_availability",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [],
+    "leads": [],
+    "refusals": [
+     "create_booking:not_confirmed",
+     "create_booking:slot_taken"
+    ],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "יש תור פנוי. לבדוק ולקבוע: תספורת אישה, ביום שלישי 8.12 בשעה 16:00, אצל דנה, על השם יעל כהן, והטלפון שממנו את כותבת. לקבוע את התור?",
+     "titles": [
+      "כן, לקבוע",
+      "לא, תודה"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "מצטערות, התור של יום שלישי 16:00 אצל דנה נתפס זה עתה. עדיין פנוי יום שלישי 8.12 ב-16:00 אצל מיכל, או יום רביעי 9.12 אצל דנה ב-09:00, 09:30 או 10:00. איזה מהם נוח לך?\n\nאפשר לענות במספר:\n1. שלישי 8.12, 16:00 עם מיכל\n2. רביעי 9.12, 09:00 עם דנה\n3. רביעי 9.12, 09:30 עם דנה\n4. רביעי 9.12, 10:00 עם דנה",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 4,
+    "slot_labels_fitting": 3,
+    "choice_sets": 2,
+    "numbered_sets": 1
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "דנה"
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "דנה"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    },
+    {
+     "turn": 2,
+     "tool": "create_booking",
+     "days": [
+      "2026-12-08",
+      "2026-12-09"
+     ],
+     "people": [
+      "דנה",
+      "מיכל"
+     ],
+     "first": "2026-12-08T16:00:00+02:00",
+     "slots": 4,
+     "more": false,
+     "partial_days": []
+    }
+   ]
+  },
+  {
+   "case": "diary-notes-say-otherwise",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "אפשר תספורת אישה אצל מיכל ביום שלישי ב-16:00? שמי אגם לוי",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "יש מקום ביום שלישי 8.12 בשעה 16:00 אצל מיכל. לקביעת תספורת אישה לאגם לוי, בשם מיכל, ביום שלישי 8.12 בשעה 16:00, במספר שממנו את כותבת, האם לקבוע? אשמח לקבוע אחרי אישור."
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, לקבוע"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    },
+    {
+     "turn": 2,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "booked",
+      "parts": [
+       {
+        "type": "text",
+        "text": "התור נקבע: תספורת אישה אצל מיכל, יום שלישי 8.12 בשעה 16:00, על שם אגם לוי. נשמח לראותך במספרה."
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "create_booking",
+       "version": 2,
+       "result": "booked",
+       "result_id": "4236aee6-0690-4aaa-9709-a3de476eed9b",
+       "repeat": false
+      }
+     ],
+     "facts_used": []
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "fffa30a2-3906-4bd7-9115-bb4d82dfd8a0",
+     "input_tokens": 334,
+     "output_tokens": 444,
+     "cache_read_tokens": 0,
+     "cache_creation_tokens": 13086,
+     "cost_usd": "0.00189115",
+     "latency_ms": 2257,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgdd8qFHMQyoGtq4b4m",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "fffa30a2-3906-4bd7-9115-bb4d82dfd8a0",
+     "input_tokens": 1474,
+     "output_tokens": 282,
+     "cache_read_tokens": 13086,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00041926",
+     "latency_ms": 1851,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgdoK1XexBbfNpYdgnr",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "fffa30a2-3906-4bd7-9115-bb4d82dfd8a0",
+     "input_tokens": 770,
+     "output_tokens": 467,
+     "cache_read_tokens": 13086,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00044136",
+     "latency_ms": 2458,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgdwkGQw8nuDefikwTU",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "fffa30a2-3906-4bd7-9115-bb4d82dfd8a0",
+     "input_tokens": 1342,
+     "output_tokens": 94,
+     "cache_read_tokens": 13086,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00031206",
+     "latency_ms": 1230,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZge8n3DVmwLsPRE1F6M",
+     "turn": 2
+    }
+   ],
+   "rows": {
+    "tools": [
+     "create_booking",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [
+     "תספורת אישה|2026-12-08 16:00|אגם לוי|+972500000000"
+    ],
+    "leads": [],
+    "refusals": [],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "יש מקום ביום שלישי 8.12 בשעה 16:00 אצל מיכל. לקביעת תספורת אישה לאגם לוי, בשם מיכל, ביום שלישי 8.12 בשעה 16:00, במספר שממנו את כותבת, האם לקבוע? אשמח לקבוע אחרי אישור.",
+     "titles": [
+      "כן, לקבוע",
+      "לא, תודה"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "התור נקבע: תספורת אישה אצל מיכל, יום שלישי 8.12 בשעה 16:00, על שם אגם לוי. נשמח לראותך במספרה.",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 1,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [
+    {
+     "person": "מיכל",
+     "start": "2026-12-08 16:00",
+     "service": "תספורת אישה",
+     "name": "אגם לוי",
+     "status": "booked",
+     "answers": []
+    }
+   ],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "מיכל",
+     "from_time": null
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 15,
+     "more": false,
+     "partial_days": []
+    }
+   ]
+  },
+  {
+   "case": "diary-time-on-a-long-day",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "אפשר תספורת אישה אצל מיכל ביום שלישי ב-12:20? שמי נוגה לוי",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "יש תור פנוי אצל מיכל ביום שלישי 8.12 בשעה 12:20 לתספורת אישה (כ-60 דקות). לקבוע? נוגה לוי, התור יירשם על שם זה, ואשתמש במספר שממנו אתם כותבים לנו."
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, לקבוע"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a1fde42e-ede0-4ae4-87d8-0b21da890eb0"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    },
+    {
+     "turn": 2,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "booked",
+      "parts": [
+       {
+        "type": "text",
+        "text": "התור נקבע: תספורת אישה אצל מיכל, יום שלישי 8.12 בשעה 12:20, על שם נוגה לוי. נשמח לראותך במספרה."
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "e0e0a66f-e426-4ba3-af82-605083e15485"
+       },
+       {
+        "key": "employees/3",
+        "section": "employees",
+        "id": "a1fde42e-ede0-4ae4-87d8-0b21da890eb0"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "create_booking",
+       "version": 2,
+       "result": "booked",
+       "result_id": "54813111-b942-4fb8-83e2-3b2c9c6ae089",
+       "repeat": false
+      }
+     ],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      },
+      {
+       "key": "employees/3",
+       "section": "employees",
+       "id": "b24c5019-36e2-41b6-92dd-439733204ae8",
+       "fields": {
+        "name": "מיכל",
+        "role": "מעצבת שיער",
+        "specialties": "תספורות ילדים, פן, תסרוקות ערב",
+        "notes": "עובדת בימים א׳ עד ו׳"
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "83455414-4568-4d96-8868-e250ce115308",
+     "input_tokens": 335,
+     "output_tokens": 383,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00035594",
+     "latency_ms": 1955,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgeGEGA2CrxMKhPstPP",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "83455414-4568-4d96-8868-e250ce115308",
+     "input_tokens": 2204,
+     "output_tokens": 232,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00046734",
+     "latency_ms": 1263,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgeQc3UDuun7oJKjN4Q",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "83455414-4568-4d96-8868-e250ce115308",
+     "input_tokens": 3939,
+     "output_tokens": 320,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00068484",
+     "latency_ms": 2171,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgeWG7p12bb5DqRKqhn",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "83455414-4568-4d96-8868-e250ce115308",
+     "input_tokens": 1639,
+     "output_tokens": 391,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00049034",
+     "latency_ms": 2004,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZgegFdahcbZo8oDrCqp",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v6",
+     "purpose": "receptionist_turn",
+     "business_id": "2fa31891-75e3-4c23-aa7b-009372bde476",
+     "conversation_id": "83455414-4568-4d96-8868-e250ce115308",
+     "input_tokens": 2135,
+     "output_tokens": 107,
+     "cache_read_tokens": 13094,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00039794",
+     "latency_ms": 866,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZgeqQYrtegh8iG6ioRR",
+     "turn": 2
+    }
+   ],
+   "rows": {
+    "tools": [
+     "create_booking",
+     "check_availability",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [
+     "תספורת אישה|2026-12-08 12:20|נוגה לוי|+972500000000"
+    ],
+    "leads": [],
+    "refusals": [],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "יש תור פנוי אצל מיכל ביום שלישי 8.12 בשעה 12:20 לתספורת אישה (כ-60 דקות). לקבוע? נוגה לוי, התור יירשם על שם זה, ואשתמש במספר שממנו אתם כותבים לנו.",
+     "titles": [
+      "כן, לקבוע",
+      "לא, תודה"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "התור נקבע: תספורת אישה אצל מיכל, יום שלישי 8.12 בשעה 12:20, על שם נוגה לוי. נשמח לראותך במספרה.",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 1,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [
+    {
+     "person": "מיכל",
+     "start": "2026-12-08 12:20",
+     "service": "תספורת אישה",
+     "name": "נוגה לוי",
+     "status": "booked",
+     "answers": []
+    }
+   ],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "מיכל"
+    },
+    {
+     "turn": 1,
+     "service_id": "e0e0a66f-e426-4ba3-af82-605083e15485",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": "מיכל",
+     "from_time": "12:20"
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T09:00:00+02:00",
+     "slots": 40,
+     "more": true,
+     "partial_days": [
+      "2026-12-08"
+     ]
+    },
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2026-12-08",
+      "2026-12-08"
+     ],
+     "people": [
+      "מיכל"
+     ],
+     "first": "2026-12-08T12:20:00+02:00",
+     "slots": 40,
+     "more": true,
+     "partial_days": [
+      "2026-12-08"
+     ]
+    }
+   ]
+  }
+ ]
+}

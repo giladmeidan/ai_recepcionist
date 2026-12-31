@@ -33,7 +33,7 @@ import uuid
 from collections.abc import Mapping
 from typing import Any, Protocol
 
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,6 +50,7 @@ from aibos_api.modules.tools.contracts import (
     ToolOutcome,
     ToolRefusal,
     ToolResult,
+    schema_for_model,
 )
 from aibos_api.modules.tools.leads import CAPTURE_LEAD
 from aibos_api.modules.tools.pinned import resolve_phone
@@ -241,6 +242,14 @@ HINTS: Mapping[str, str] = {
         "exactly as written there, or null when there is no team. Choose someone who "
         "does this treatment and works then."
     ),
+    # T352, only on our own diary, where the salon approves bookings itself.
+    "message_not_asked": (
+        "Nothing was saved: in this chat the customer has not clearly asked for a "
+        "message or agreed to one. Do not call take_message or capture_lead again in "
+        "this answer, and do not say that anything was noted, saved or passed on. Say "
+        "that the salon approves bookings itself and ask whether to take a message "
+        "(הודעה) with the day and the person they wish. Take it once they agree."
+    ),
     "lead_limit": (
         "The details of enough interested customers were kept in this chat. Do not "
         "try again: say the salon's team will get back to them."
@@ -383,17 +392,6 @@ RECEPTIONIST_PERMISSIONS = frozenset(
 )
 
 
-def schema_for_model(model: type[BaseModel]) -> dict[str, Any]:
-    """The input schema as the model should read it: no class name, no docstring and no
-    titles (Python's words, not its)."""
-    schema = model.model_json_schema()
-    schema.pop("title", None)
-    schema.pop("description", None)
-    for field in schema.get("properties", {}).values():
-        field.pop("title", None)
-    return schema
-
-
 def describe_tools() -> list[ToolDescription]:
     """What the model is shown, in a fixed order (the order is part of the cached
     prefix)."""
@@ -484,9 +482,12 @@ async def refuse(
     code: str,
     fields: list[str] | None = None,
     extra: Mapping[str, Any] | None = None,
+    hints: Mapping[str, str] | None = None,
 ) -> ToolOutcome:
+    """`hints` are a tool's own words for its codes, read before `HINTS`."""
     await invocation(session, context, definition, error_code=code)
-    body: dict[str, Any] = {"status": "error", "error": code, "hint": HINTS[code]}
+    hint = (hints or {}).get(code) or HINTS[code]
+    body: dict[str, Any] = {"status": "error", "error": code, "hint": hint}
     if fields:
         body["fields"] = fields
     if extra:
@@ -564,6 +565,12 @@ async def execute(
         return await refuse(session, context, definition, "not_permitted")
     if context.simulation and not definition.runs_in_simulation:
         return await refuse(session, context, definition, "not_available")
+    if (
+        context.salon_approves
+        and definition.name in ("take_message", "capture_lead")
+        and not context.message_wished
+    ):
+        return await refuse(session, context, definition, "message_not_asked")
     try:
         parsed = definition.input_model.model_validate(given)
     except ValidationError as error:

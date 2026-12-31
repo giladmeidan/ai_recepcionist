@@ -41,6 +41,16 @@ replaced by `&amp;` and `<` by `&lt;`, so nothing in it can close or open a deli
 (and a customer who types `&lt;` sends different bytes from an escaped `<`). A line
 break inside a value is a space, so a value cannot start a fake `[key]` line either.
 
+`receptionist-diary-v1` (T352) is what a turn whose calendar is the salon's own diary
+sends, and only such a turn: `RULES` are v11's bytes; the booking line of the
+permissions block differs (`diary_sentences.BOOKING_ON_DIARY`); the two booking tools
+have the diary's shapes; a past look shows who each time was offered with; and the
+salon's questions, read live, are in the last message (`diary_block`). Every other turn
+sends v11's request.
+`-v3` (T352 eval review): the booking line asks for the person's name as the tool gave
+it, in every language, and what to do with the salon's questions is said only beside
+them.
+
 The prompt version is bumped, and the evals re-run, whenever any sentence here changes
 once it is released (`.claude/rules/ai.md`). `receptionist-v1` is T105's prompt, the one
 T108's first full eval run judged. `receptionist-v2` (T108 round 1: notes for the team
@@ -104,6 +114,11 @@ from typing import Any
 from aibos_api.modules.llm import Message, SystemBlock, ToolSpec
 from aibos_api.modules.receptionist import texts
 from aibos_api.modules.receptionist.configuration import render_configuration
+from aibos_api.modules.receptionist.diary_sentences import (
+    DIARY_PROMPT_VERSION,
+    NO_CHOICE,
+    QUESTIONS_HEAD,
+)
 from aibos_api.modules.receptionist.language import (
     HEBREW,
     reply_language,
@@ -127,9 +142,11 @@ from aibos_api.modules.snapshots.document import OutsideHours, SnapshotDocument
 from aibos_api.modules.tools import (
     CalendarPort,
     EarlierBooking,
+    PeopleRules,
     business_zone,
     chat_tools,
     is_open_now,
+    knows_people,
 )
 
 PROMPT_VERSION = "receptionist-v11"
@@ -547,20 +564,27 @@ def _offset(moment: datetime) -> str:
 def checks_block(reads: Sequence[AvailabilityRead]) -> str:
     """What `check_availability` returned in a past turn, from its stored `read` events:
     one line per look (the service, the days asked about, the free starts by day, each
-    day with its UTC offset). Only code's own data: the service's name is escaped like
-    any text we did not write. An empty string when the turn looked at nothing."""
+    day with its UTC offset, and on the salon's own diary each start with the name of
+    who it was offered with). Only code's own data: the service's and the people's names
+    are escaped like any text we did not write. An empty string when the turn looked at
+    nothing."""
     lines = []
     for read in reads:
         days: dict[str, list[str]] = {}
-        for slot in read.slots:
+        names = read.people or []
+        for at, slot in enumerate(read.slots):
             moment = datetime.fromisoformat(slot)
             label = f"{WEEKDAYS[moment.weekday()]} {moment:%Y-%m-%d}{_offset(moment)}"
-            days.setdefault(label, []).append(f"{moment:%H:%M}")
+            who = f" with {_quoted(names[at].name)}" if at < len(names) else ""
+            days.setdefault(label, []).append(f"{moment:%H:%M}{who}")
         found = (
             "; ".join(f"{day} {', '.join(times)}" for day, times in days.items())
             or "no free start"
         )
         more = " (more, later days were left out)" if read.more else ""
+        if read.partial_days:  # our own diary: a long day is not listed whole
+            cut = ", ".join(f"{d:%Y-%m-%d}" for d in read.partial_days)
+            more = f" (only some of the free times of {cut}; more were left out)"
         lines.append(
             f"- {_flat(read.tool)} for {_flat(read.service)}, "
             f"{read.first_day:%Y-%m-%d} to {read.last_day:%Y-%m-%d}: {found}{more}"
@@ -577,6 +601,12 @@ def checks_block(reads: Sequence[AvailabilityRead]) -> str:
 FAILED_BOOKINGS = {
     "calendar_unavailable": "it failed, the calendar did not answer",
     "slot_taken": "it failed, the time had just been taken",
+    # T352, the salon's own diary.
+    "approval_needed": "it failed, the salon approves this booking itself",
+    "booking_changed": (
+        "nothing was booked: the salon has since cancelled or changed the appointment "
+        "made earlier, so do not say it stands"
+    ),
     "booking_unconfirmed": (
         "its result is unknown, the calendar did not answer: say neither that the "
         "appointment is booked nor that it is not"
@@ -713,6 +743,20 @@ def earlier_block(
     )
 
 
+def diary_block(people: PeopleRules) -> str:
+    """What this salon's booking rules add to the last message: its questions, and that
+    customers do not choose who. Empty when it has neither."""
+    blocks: list[str] = []
+    if people.questions:
+        lines = "\n".join(f"- {_quoted(q)}" for q in people.questions)
+        blocks.append(
+            f"<booking_questions>\n{QUESTIONS_HEAD}\n{lines}\n</booking_questions>"
+        )
+    if not people.customer_picks:
+        blocks.append(NO_CHOICE)
+    return "\n".join(blocks)
+
+
 def _assistant_json(turn: TurnView) -> str:
     """A past reply as the JSON the model itself returned for it."""
     reply = turn.reply
@@ -773,6 +817,8 @@ class Prompt:
     messages: tuple[Message, ...]
     tools: tuple[ToolSpec, ...]
     index: Mapping[str, Entry]
+    # What the calls of this turn are stored under.
+    version: str = PROMPT_VERSION
 
 
 def build_prompt(
@@ -785,6 +831,8 @@ def build_prompt(
     phone_known: bool = False,
     earlier: Sequence[EarlierBooking] = (),
     more_earlier: bool = False,
+    people: PeopleRules | None = None,
+    agreed: str | None = None,
 ) -> Prompt:
     """The whole request body of one turn. `history` is the turns before this one. A
     turn that failed leaves its customer message and no reply; a running turn (which
@@ -793,10 +841,16 @@ def build_prompt(
     permissions block. `phone_known`: the channel has the customer's verified phone
     (`PHONE_KNOWN` goes in the last message). `earlier`: the contact's upcoming bookings
     from other chats, as code read and checked them (`earlier_block` goes in the last
-    message when there is one; `more_earlier`: more exist than are listed)."""
+    message when there is one; `more_earlier`: more exist than are listed). `people`:
+    the salon's own booking rules, where `calendar` is its diary, and `agreed` what code
+    says of a yes there (T352)."""
+    diary = knows_people(calendar)
+    permissions = render_configuration(
+        document, calendar=calendar is not None, diary=diary
+    )
     system = (
         SystemBlock(text=RULES),
-        SystemBlock(text=render_configuration(document, calendar=calendar is not None)),
+        SystemBlock(text=permissions),
         SystemBlock(text=render_wishes(document)),
         SystemBlock(text=render_data(document), cache=True),
     )
@@ -820,6 +874,11 @@ def build_prompt(
     booked = earlier_block(earlier, document.business.time_zone, more=more_earlier)
     if booked:
         known += f"{booked}\n"
+    asked = "" if people is None else diary_block(people)
+    if asked:
+        known += f"{asked}\n"
+    if agreed is not None:
+        known += f"<booking_check>{agreed}</booking_check>\n"
     messages.append(
         Message(
             role="user",
@@ -835,6 +894,7 @@ def build_prompt(
         messages=tuple(messages),
         tools=tool_specs(document, calendar),
         index=index,
+        version=DIARY_PROMPT_VERSION if diary else PROMPT_VERSION,
     )
 
 

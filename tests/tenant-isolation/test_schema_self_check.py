@@ -887,6 +887,17 @@ JOB_GRANTS_T321: dict[str, tuple[str, ...]] = {
 JOB_GRANTS_T331: dict[str, tuple[str, ...]] = {
     "public.booking_claims": ("DELETE",),
 }
+# T352 (the owner's "yes" of 2026-12-30; ADR-046): the worker reads our diary and adds
+# appointments, through the named columns of `JOB_COLUMN_GRANTS`; no UPDATE, no DELETE.
+# Required only where `job["diary"]`.
+JOB_GRANTS_T352: dict[str, tuple[str, ...]] = {
+    "public.diary_settings": ("SELECT",),
+    "public.diary_staff": ("SELECT",),
+    "public.diary_staff_services": ("SELECT",),
+    "public.diary_staff_hours": ("SELECT",),
+    "public.diary_time_off": ("SELECT",),
+    "public.diary_appointments": ("SELECT",),
+}
 _JOB_GRANT_SETS = (
     JOB_GRANTS_T206,
     JOB_GRANTS_T315,
@@ -899,6 +910,7 @@ _JOB_GRANT_SETS = (
     JOB_GRANTS_T318,
     JOB_GRANTS_T321,
     JOB_GRANTS_T331,
+    JOB_GRANTS_T352,
 )
 JOB_GRANTS: dict[str, tuple[str, ...]] = {
     table: tuple(
@@ -1109,6 +1121,22 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
             "status",
         ),
     },
+    # T352: an appointment a customer booked. The server makes the id, the status
+    # (`booked`) and the two timestamps.
+    "public.diary_appointments": {
+        "INSERT": (
+            "answers",
+            "business_id",
+            "customer_name",
+            "ends_at",
+            "phone",
+            "request_key",
+            "service_id",
+            "service_name",
+            "staff_id",
+            "starts_at",
+        ),
+    },
 }
 # Required only where `job["channels"]` (T315's migration is applied), allowed on
 # every one.
@@ -1151,6 +1179,8 @@ T457_COLUMN_KEYS = frozenset(
         ("public.billing_charges", "UPDATE"),
     }
 )
+# The same for T352's (required only where `job["diary"]`).
+T352_COLUMN_KEYS = frozenset({("public.diary_appointments", "INSERT")})
 # What T455's migration added to a list above: required only where `job["statements"]`,
 # allowed on every database.
 T455_JOB_COLUMNS: dict[tuple[str, str], tuple[str, ...]] = {
@@ -1373,6 +1403,9 @@ select jsonb_build_object(
     'blocks', to_regclass('public.contact_blocks') is not null,
     'claims_sweep', to_regprocedure(
       'private.calendar_claims_due(integer, integer, integer)') is not null,
+    'diary', exists (
+      select from pg_attribute where attrelid = to_regclass('public.diary_appointments')
+        and attname = 'answers' and not attisdropped),
     'websites', exists (
       select from pg_attribute where attrelid = to_regclass('public.knowledge_sources')
         and attname = 'address' and not attisdropped)
@@ -1604,6 +1637,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "channel_token": False,
         "blocks": False,
         "claims_sweep": False,
+        "diary": False,
         "worker": False,
     }
 
@@ -1863,6 +1897,7 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
                 | T452_COLUMN_KEYS
                 | T455_COLUMN_KEYS
                 | T457_COLUMN_KEYS
+                | T352_COLUMN_KEYS
             ):
                 continue
             later = (
@@ -1882,6 +1917,7 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
         ("billing", T452_COLUMN_KEYS),
         ("statements", T455_COLUMN_KEYS),
         ("payments", T457_COLUMN_KEYS),
+        ("diary", T352_COLUMN_KEYS),
     ):
         if not (job["applied"] and job.get(flag)):
             continue
@@ -2047,6 +2083,7 @@ def tenant_findings(
                 )
                 | set(JOB_GRANTS_T321.get(name, ()) if job.get("blocks") else ())
                 | set(JOB_GRANTS_T331.get(name, ()) if job.get("claims_sweep") else ())
+                | set(JOB_GRANTS_T352.get(name, ()) if job.get("diary") else ())
             )
             if privilege not in held
         ]
