@@ -49,7 +49,7 @@ owner who opens `/` or `/en` lands on "העסקים שלי" instead of the welco
 
 ### Acceptance criteria
 1. `grep -rn "הגדרות מזכירה" apps docs --include=*.json --include=*.ts --include=*.tsx --include=*.md` finds only the three finished plans,
-   `docs/design/screens/canvas.json` and `docs/product/product_plan.md`.
+   `docs/design/screens/canvas.json`, `docs/product/product_plan.md`, and `apps/web/src/messages.test.ts`, which forbids it.
 2. In Hebrew the sidebar item, the tab title and the h1 of `/businesses/<id>/receptionist` say the same name; the links from "פרסום" and the setup say
    it too. English is unchanged.
 3. Signed in, `GET /` is a 307 to `/businesses` and `GET /en` a 307 to `/en/businesses`, with `maxRedirects: 0`: not a 200 that redirects later.
@@ -169,6 +169,96 @@ Verdict: ready. Seen in Hebrew at 390 and 1280 and in English: sidebar, heading,
 ## Verification — written by `verifier` (full track only)
 
 Per acceptance criterion: the command or steps, and the output lines that prove it.
+
+Setup: HEAD 55c0717, local stack, `make build` (exit 0, `ƒ /[locale]`), then `next start` on 3111 (API on 8111, no model key), 3112
+(`SUPABASE_URL=http://127.0.0.1:9`) and 3113 (`API_BASE_URL` a stub that answers 401). Real Chrome through a Playwright script; a new
+local account and business made by signing up. No model call. Screenshots: `tasks/evidence/T228/` (six).
+
+AC 1: not met, open until step 3. `grep -rn "הגדרות מזכירה" apps docs --include=*.json --include=*.ts --include=*.tsx --include=*.md`, file:line outside the allowed files:
+```
+apps/web/src/messages.test.ts:546
+docs/design/README.md:192
+docs/design/README.md:260
+docs/design/README.md:312
+docs/runbooks/setup-agent.md:47
+docs/runbooks/setup-agent.md:75
+docs/runbooks/book-in-playground.md:38
+```
+`messages.test.ts:546` is the test that looks for the old name. It is not one of step 3's three docs, so after step 3 the grep will still find it
+unless that line is changed or AC 1 allows it. The name split over two lines in `docs/design/README.md` (build log) is not found by this grep.
+
+AC 2: met. `/businesses/<id>/receptionist`, sidebar, tab title, h1; then the links on פרסום (handoff switched off through the API) and the setup's last step, one of each followed:
+```
+AC2 he sidebar="הגדרות המזכירה" title="הגדרות המזכירה – AI Business OS" h1="הגדרות המזכירה" dir=rtl
+AC2 en sidebar="Receptionist settings" title="Receptionist settings – AI Business OS" h1="Receptionist settings" dir=ltr
+AC2 he publish links: ["להגדרות המזכירה"] -> ["/businesses/<id>/receptionist#receptionist-permissions"]
+AC2 he setup links: ["בהגדרות המזכירה: ״תארו את המזכירה שאתם רוצים״","בהגדרות המזכירה: ״תארו את המזכירה שאתם רוצים״","בהגדרות המזכירה: ״תארו את המזכירה שאתם רוצים״","הגדרות המזכירה"]
+AC2 en setup links: ["In Receptionist settings: “Describe the receptionist you want”","In Receptionist settings: “Describe the receptionist you want”","In Receptionist settings: “Describe the receptionist you want”","Receptionist settings"]
+AC2 he setup link opens h1="הגדרות המזכירה"
+```
+(The hrefs that followed `->` on the setup lines are left off.) At 390px, he and en: no sideways scroll. The sixth string, the section
+name in the list of unpublished changes, was not seen on screen (it needs a published version); the unit test of `messages.test.ts` covers it in CI.
+
+AC 3: met. Request with `maxRedirects: 0`, then the browser:
+```
+AC3 GET / -> 307 location=/businesses cache-control=private, no-cache, no-store, max-age=0, must-revalidate
+AC3 GET /en -> 307 location=/en/businesses cache-control=private, no-cache, no-store, max-age=0, must-revalidate
+AC3 browser /: 307 / -> 200 /businesses; h1=העסקים שלי
+AC3 browser /en: 307 /en -> 200 /en/businesses; h1=My businesses
+```
+
+AC 4: met. A browser with no cookie:
+```
+AC4 /: 200 / h1="ברוכים הבאים" signIn=1 signUp=1 cache="private, no-cache, no-store, max-age=0, must-revalidate" prerender=absent 180ms
+AC4 /en: 200 /en h1="Welcome" signIn=1 signUp=1 cache="private, no-cache, no-store, max-age=0, must-revalidate" prerender=absent 155ms
+```
+
+AC 5: met. The real cookie name with a garbage value; then the real session with `expires_at` in the past and a refresh token Auth refuses:
+```
+AC5 garbage /: 200 / h1="ברוכים הבאים" signIn=1 signUp=1 cache="private, no-cache, no-store, max-age=0, must-revalidate" prerender=absent 197ms
+AC5 garbage /en: 200 /en h1="Welcome" signIn=1 signUp=1 cache="private, no-cache, no-store, max-age=0, must-revalidate" prerender=absent 145ms
+AC5 expired+refused /: 200 / h1="ברוכים הבאים" signIn=1 signUp=1 cache="private, no-cache, no-store, must-revalidate, max-age=0" prerender=absent 214ms
+AC5 expired+refused /en: 200 /en h1="Welcome" signIn=1 signUp=1 cache="private, no-cache, no-store, must-revalidate, max-age=0" prerender=absent 163ms
+```
+
+AC 6: met. Port 3112, Auth on a closed port. The expired cookie waits about one 4000 ms deadline (`AUTH_DEADLINE_MS`), once, not twice:
+```
+AC6 expired /: 200 / h1="ברוכים הבאים" signIn=1 signUp=1 cache="private, no-cache, no-store, max-age=0, must-revalidate" prerender=absent 4206ms
+AC6 expired /en: 200 /en h1="Welcome" signIn=1 signUp=1 cache="private, no-cache, no-store, max-age=0, must-revalidate" prerender=absent 4174ms
+AC6 live cookie /: 200 / h1="ברוכים הבאים" signIn=1 signUp=1 cache="private, no-cache, no-store, max-age=0, must-revalidate" prerender=absent 171ms
+AC6 no cookie /: 200 / h1="ברוכים הבאים" signIn=1 signUp=1 cache="private, no-cache, no-store, max-age=0, must-revalidate" prerender=absent 175ms
+```
+
+AC 7: met, end to end. Port 3113, a session the web accepts and an API that answers 401:
+```
+AC7 /: 307 / -> 200 /businesses -> 200 /sign-in?next=%2Fbusinesses | ends /sign-in?next=%2Fbusinesses form=1 h1="התחברות לחשבון"
+AC7 /en: 307 /en -> 200 /en/businesses -> 200 /en/sign-in?next=%2Fbusinesses | ends /en/sign-in?next=%2Fbusinesses form=1 h1="Sign in to your account"
+```
+
+AC 8: met. "התנתקות" in the sidebar, then the same browser:
+```
+AC8 after sign-out at /sign-in session cookies left: 0
+AC8 /: 200 / h1="ברוכים הבאים" signIn=1 signUp=1 cache="private, no-cache, no-store, max-age=0, must-revalidate" prerender=absent 157ms
+AC8 /en: 200 /en h1="Welcome" signIn=1 signUp=1 cache="private, no-cache, no-store, max-age=0, must-revalidate" prerender=absent 199ms
+```
+
+AC 9: met. `git diff origin/main...HEAD --stat -- apps/web/src/proxy.ts supabase apps/api .github scripts docs/process` printed nothing.
+
+Beyond the brief:
+```
+X1 signed in /he -> /businesses
+X1 signed in /en/ -> /en/businesses
+X1 signed in /?utm_source=whatsapp -> /businesses
+X1 click home link on the 404 -> /businesses
+X1 then Back -> /nope-page
+X2 sign in again while API refuses: documents=0 ends /sign-in?next=%2Fbusinesses form=1
+X3 second tab, opens / after sign-out: / ברוכים הבאים
+```
+X2: with the API still refusing, signing in again stays on the sign-in form. No loop, and no message says why.
+
+Definition of done, not met at this check: AC 1 (step 3); CI on 55c0717 still running (4 of the gate legs green, the rest and `e2e` in
+progress, so `verify` and `make e2e` are unverified); docs made untrue and left as they are (`docs/process/gotchas.md:156`, `testing.md:457`,
+review rows 2 and 3); `done`, spend and the Outcome section not filled. Not applicable: `schema`, `ai`, new screen states.
 
 ---
 
