@@ -2681,11 +2681,11 @@
       "failedTurns": "{count, plural, one {1 problem} other {# problems}}",
       "refusedTools": "{count, plural, one {1 action not done} other {# actions not done}}"
     },
-    "cost": "{cost} USD",
     "detail": {
       "label": "The chosen conversation",
       "title": "Conversation with",
       "started": "Started {time}",
+      "back": "Back to the list",
       "transcript": "The conversation",
       "noTurns": "There are no messages in this conversation yet.",
       "gone": "This conversation wasn't found. You can choose another from the list.",
@@ -2779,8 +2779,7 @@
       "otherChats": "The customer's other conversations",
       "current": "Open now",
       "version": "Version",
-      "versionValue": "Version {version}",
-      "cost": "Model cost of the conversation"
+      "versionValue": "Version {version}"
     },
     "chatHeader": {
       "lastActivity": "Last activity {time}"
@@ -2819,7 +2818,6 @@
       "services": "Services mentioned",
       "noServices": "No particular service came up",
       "handoffs": "Handoff history",
-      "cost": "Cost",
       "started": "Conversation started"
     },
     "block": {

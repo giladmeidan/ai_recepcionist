@@ -370,33 +370,39 @@ connection never shows here.
 
 "שיחות" (`/businesses/<id>/conversations`, in the sidebar's "תפעול יומי" group after "סקירה") is design row 9 (Calls) for
 WhatsApp only, and the owner's place to answer a customer after a handoff (ADR-042). Not built, on purpose: call recordings,
-the transcript export, "הוספה לסימולציות", "סימון כבעייתית", "פתיחה ביומן", voice, durations and the cost in shekels (the
-cost is the model's, in USD). Test chats from "שיחת ניסיון" and simulations are never listed.
+the transcript export, "הוספה לסימולציות", "סימון כבעייתית", "פתיחה ביומן", voice, durations and the model's cost (T362:
+it is not the owner's concern here; "סימולציה" and "שיחת ניסיון" show theirs). Test chats from "שיחת ניסיון" and simulations are never listed.
 
 - **Layout (T325, the owner's plan and picture of 2026-12-17):** a workspace of three white panels from 1360 px, in reading
   order the customers (320 px at most; its title "שיחות" is the page's heading, there is no page header), "פרטי שיחה" (the
   same) and the chat, which takes the rest and is the widest; each panel scrolls on its own and the row fills the window's
   height. From 1024 to 1359 px the list and the chat; the details open in a dialog from the chat's header ("פרטי שיחה").
-  On a phone the list, then the chat (no sideways scroll at 375 px), the details in the same dialog. The list is one row
+  On a phone (below 1024 px) see the next line; the details are in the same dialog. The list is one row
   per customer, not per chat: the masked number (`•••-1234`) or "ללא מספר", the time and a preview of her last message,
   the outcome in words, the counts (chats, bookings, messages taken, leads, handoffs, questions without an answer,
-  failures) and the model's cost; the chosen row on the soft cobalt fill. Those who wait for a person come first, marked
+  failures); the chosen row on the soft cobalt fill. Those who wait for a person come first, marked
   "ממתינה לך" with an amber edge, then the paused ones the team answered ("עניתם", T360); the filters "הכול", "ממתינות לך" and "שאלה ללא מענה" show their counts; "עוד לקוחות" is a cursor
   link. The search above the filters looks only through the rows of the page shown (the API has no search); it says so to
   a screen reader. "נקבע תור" is cobalt, not green.
+- **On a phone (T362):** one thing at a time: the list, or, once the address names a chat, only the chat (one that is gone
+  or could not be read too), under a slim sticky bar with "חזרה לרשימה" and the customer's masked number. The page scrolls,
+  not a box in it; the reply box sticks to the foot of the window and is short (the hint is for a screen reader, the
+  counter shows from 80% of the limit). A chat opens at its newest line, and T360's following rule is the window's. Going
+  back, by the link or the browser's Back, puts the list where it was with the focus on that customer's row. No sideways
+  scroll at 375 px.
 - **Who waits (T360):** how many, on "שיחות" in the sidebar (on a phone also on the closed "תפריט" button) and before the tab's title, for owner and
   administrator, asked every 30 seconds. The open inbox draws itself every 15 seconds while seen and leaves what is typed,
   the focus, a dialog and the reading place alone (unsent text is each chat's own, held in the page only); if it cannot, the last draw stays with one line that it is not current.
 - **פרטי שיחה (T325):** read only from the chat the API returns and the customer's list row: the status first (when paused,
   "נדרשת התערבות" on the amber soft fill, or "עניתם" on a plain box once the team answered, the latest handoff's reason and summary; then "הפעולה הבאה" in words for the
-  chat's state and the reader's role), then six folds (native `details`, each with a one-line digest): customer (masked
+  chat's state and the reader's role), then five folds (native `details`, each with a one-line digest): customer (masked
   number, the names she gave in a booking, message or lead, her other chats), activity (counts, last activity, messages
   taken, leads), appointments, business context (services named in bookings and leads, the pinned version), handoff
-  history (open while paused), cost. Not built: a name or photo the data lacks, unread state, the Brain's hours or prices.
+  history (open while paused). Not built: a name or photo the data lacks, unread state, the Brain's hours or prices.
 - **The chat:** one timeline of the customer's texts, her replies and actions, the owner's replies (each with its delivery
   word: "ממתינה לשליחה / בשליחה / נשלחה / נמסרה / נקראה / לא נשלחה", and "לא נשלחה: חלון ה-24 שעות נסגר" when the window
   closed at the send), the silent turns while she was paused, and a voice note or a picture as a marker. What T309's outcome
-  card held (the handoff, messages taken, leads, bookings, the pinned version, the cost, her other chats) is now in "פרטי
+  card held (the handoff, messages taken, leads, bookings, the pinned version, her other chats) is now in "פרטי
   שיחה" (T325, below).
 - **A paused chat** shows the banner "המזכירה מושהית בשיחה הזאת", the reply box (4,096 characters, "אפשר לכתוב ללקוח עד ...")
   and "החזרת השיחה למזכירה". When the 24-hour window has closed, a notice takes the box's place; the owner can still give the
