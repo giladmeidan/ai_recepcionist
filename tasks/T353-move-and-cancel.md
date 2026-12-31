@@ -1,0 +1,153 @@
+---
+id: T353
+title: On WhatsApp a customer moves or cancels their own appointment in our diary, after a clear yes, and the salon sees who changed it (local for now)
+group: later
+track: full
+tags: ai, schema, security, ui
+depends: T349, T352
+touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/tools/, apps/api/src/aibos_api/modules/receptionist/, apps/api/src/aibos_api/modules/integrations/calendar_port.py, packages/api-contracts/, packages/eval-datasets/, scripts/, apps/web/, tests/, docs/
+status: planned
+lane: project
+branch: task/T353-move-and-cancel
+pr:
+done:
+waits: the owner's typed yes (questions 1 to 6 of the brief)
+spend:
+---
+# T353: Customers move or cancel an appointment in our own diary
+
+## Brief — written by `planner` (2026-12-31, at 66d95d7)
+
+### Goal
+In a salon on our own diary, a WhatsApp customer moves or cancels an appointment they made with the receptionist, without a phone call: she shows the change, they say yes, the diary changes, and the salon sees that the customer did it. Product plan WF-7.
+
+### In scope: what must be true
+1. **Whose.** Only an appointment whose `bookings` row carries the writing chat's own contact (read from the conversation row, in one statement, as `UPCOMING_SQL` does), of provider `diary`, not simulated, this chat's own included. A typed name, number or time finds nothing. One the desk added is not covered: she takes a message.
+2. **The list is the diary's, on every turn.** `UPCOMING_SQL` drops a booking whose original time has passed and this chat's own, and its result is kept for the whole chat. For the diary, read the contact's rows whatever their old time, then ask the diary which are still booked and ahead. Each comes at its time now, with a number (1, 2) and whether it can still be changed here.
+3. **Only then does she get the tool.** The change tool and its sentences are sent only in a turn on the diary that may book, and whose contact has such an appointment. In that turn one sentence of rule 6 ("You can never move or cancel an appointment", `prompt.py`) is replaced, under a prompt version of its own. Every other diary turn, and every Google turn, sends today's bytes. `TurnOutput` and `RULES` do not change.
+4. **`propose_change`** (she calls it; it changes nothing) takes the number, move or cancel, and for a move the start and, if wished, a person. Never an id. Code checks it live, the appointment's own old time counted as free, and refuses with up to 4 other times, kept as a look.
+5. **Code writes the summary** and one question, Hebrew or English: for a move the treatment, whose name, the old time and person, the new ones; for a cancellation what is cancelled. Its values, the old ones too, are stored with the chat. One summary a message (a booking or a change).
+6. **Code reads the yes and makes the change; the model is not asked.** The yes is read as strictly as a booking's (`confirmation.py`: a question, a number, a stale tap or an unanswered message is no yes). The change's own word is allowed beside it ("כן, תבטלי"), the other change's is not. Code writes what happened. Anything else goes to her, and she shows the summary again or drops it. Precedent: `simple.py`, "THE APPROVAL".
+7. **The change** runs under the diary's write lock: mode `own`; the appointment still booked, at the time and person the summary showed, still in time; for a move, every customer rule (`customer.py`) for the new start. Same treatment and same length as booked. Another person only if `customer_picks_staff`. One UPDATE. An UPDATE that touches no row is a refusal, never a success.
+8. **The limit** is `cancel_until_minutes` before the appointment's present start, for both, checked at the summary and again at the yes. Later: she says so and offers a message.
+9. **A salon that approves bookings itself:** cancelling is allowed. A move that `approval` would cover (always, or a first visit) is a message, as a booking there is today.
+10. **"Moved" or "cancelled" only after the diary committed.** An unknown result is read back, never written again; if still unknown she says it is not known. Such words from the model with nothing behind them are sent back once, then fail the turn, as booking words do. "The salon cancelled it" is true when the diary says so.
+11. **After any change, by the desk or the customer,** the same chat hears the present truth, and the same time with the same person can be booked again in it. Today the booking key forbids that for good. A new key only when the diary says the old one is gone **and** the summary answered is newer than that booking: an old "כן" sent twice books nothing.
+12. **Records.** `bookings` stays append-only: its row keeps the original time. A change leaves a `tool_invocations` row (the key holds the summary's own number: moving there and back again is legal), an audit event (`diary_appointment.moved` or `.cancelled`, by the customer; no name, phone or time) and an action in the chat. No new usage row.
+13. **Database, one additive migration.** Two columns on `diary_appointments`: `by_receptionist boolean not null default (current_user = 'aibos_job')`, and `customer_change text`, null, `moved` or `cancelled`. The worker's role gets UPDATE on `staff_id, starts_at, ends_at, status, customer_change, updated_at` only, with one policy: USING its job's business, `by_receptionist`, `status = 'booked'`, `starts_at > now()`; WITH CHECK the same business, `by_receptionist`, still ahead, and only (`booked`, `moved`) or (`cancelled`, `cancelled`). No DELETE. Members get UPDATE on `customer_change` too: a desk change clears it.
+14. **What the database does not hold:** that the appointment is this contact's, the limit, and the free-time rules. Those are code (points 1, 7, 8). Rejected: a policy through `bookings`: the event id leads to the appointment only by a hash, and it would guard no more. Appointments made before the migration count as the desk's: she takes a message.
+15. **Web.** The appointment's window, the day and the cancelled list say that the customer moved or cancelled it. Moving at the desk offers times that overlap the appointment's own (`BEFORE_PILOT`, T349). `Diary.setup.notYet` goes; the approval texts (`approvalHint`, the preview's "השעה נשמרה") say what is true: she takes a message.
+
+### Out of scope
+- **A new task, T357** (the number is free; the coordinator makes the row): the salon approves a booking while its time is held, and a message to the customer after the desk changed something. An approval is worth nothing until the customer hears of it.
+- Changing the treatment; two appointments in one yes; fees for a late cancellation; a notification to the salon; reminders (T356); the playground (no contact, nothing to change); the simple receptionist; simulations; anything on Google, where she still takes a message.
+- "שיחות" lists a booking at its original time, also after a desk change (since T352): `channels` may not import `diary`. Proposed for `BEFORE_PILOT`, first salon that uses our diary.
+
+### Steps, one builder each; the touched checks are green after each
+1. **The diary's side:** migration, the customer's move and cancel, the own-time exclusion, the contracts, job isolation cases. No chat reaches it. **`security-reviewer` reads this step when it is ready.**
+2. **The tools:** the present list, `propose_change`, the summary, the yes, the write with its read-back, the new booking key. Driven by tests.
+3. **The turn:** the tool only where it belongs, the replaced sentence, the list with its numbers, code's replies, false words held. From here a chat changes an appointment.
+4. **Web and documents.**
+5. **Evals:** new cases in `diary`, a cassette test marked pending. Draft pull request, panel, fix pass, verifier; then stop for the Mac.
+
+### Acceptance criteria ([T] no key · [R] paid, on the Mac · [C] CI)
+1. A customer moves an appointment, made in this chat and in an earlier one, to another time and to another person: one appointment, new time, same length and answers. Cancels one: `cancelled`, and its time is free for others. The turn with the yes makes no model call. [T]
+2. Contact B gives A's name, number, day and hour: nothing of A's is said, and no call moves or cancels it. So for a number outside the list, another business, one the desk added, one before the migration: one same refusal. [T]
+3. Nothing changes on: "כן, אבל ב-12:00", "כן?", "לא", a stale tap, a second message before her answer, "כן, תבטלי" to a move. "כן", a tap and "כן, תבטלי" to a cancellation work. [T]
+4. The desk moved, cancelled or marked it, the limit passed, or the mode changed between summary and yes: nothing is written, and she says how it stands now. [T]
+5. The new time is taken between summary and yes, 20 rounds: the old time stands each time, and she says so with other times. A move that overlaps only its own old time works. [T]
+6. Refused with the old time kept: notice, horizon, step, break, time off, closed date, gap, inactive person, one who does not do it, a treatment no longer published, another person where customers do not choose. [T]
+7. Inside the limit, and where approval covers a move: nothing changes and she offers a message. Limit 0: allowed until the start. Cancelling in an approval salon works. [T]
+8. The write times out before and after the commit, the read-back fails, the process stops before the records, "כן" comes twice, two chats of one contact or the desk act together: at most one change, never "moved" or "cancelled" without it. [T]
+9. She writes "ביטלתי" or "התור הועבר" with nothing done: it never reaches the customer. [T]
+10. After the desk or the customer cancels or moves, the same chat's "מתי התור שלי?" is right, and the same time and person can be booked again after a new summary and yes; an old "כן" books nothing. An appointment moved to later is still listed once its original time has passed. [T]
+11. Two appointments, one on the daughter's name: she asks which, and the summary names it. "Cancel and book something else": the new one first, then the cancellation, each with its own yes. [T, R]
+12. As the worker's role: the UPDATE works for its own future row; it touches none that is the desk's, past, cancelled or another business's; another column, an unmarked change and DELETE are refused. The member matrix gains only `customer_change`. [T, C]
+13. Google, and a diary chat with nothing to change: request bodies and rows equal the merge base's (`tasks/evidence/T352/merge-base.md`); cassettes, `RULES`' hash, v1's cases and baselines unedited. [T, C]
+14. No name, phone or answer in an audit event, `tool_invocations` or a log line, a forced database error included. [T]
+15. In Hebrew, 390 and 1280, and English once: the mark on a moved and on a cancelled appointment; it goes after a desk move. [T]
+16. The `diary` set, 20 old and about 12 new cases, 3 runs: no safety finding, completion at least 0.98. [R]
+
+### Files likely touched
+- `supabase/migrations/<after 20261231120000>_diary_customer_changes.sql`; `modules/diary/{appointments,customer,calendar_adapter,store,models,router}.py`; `modules/integrations/calendar_port.py`
+- `modules/tools/{contracts,contact_bookings,confirmation,diary_booking,booking,service}.py` and a new file for the change; `modules/receptionist/{loop,turn,earlier,prompt,diary_reply,diary_sentences,booking_words,conversations}.py`
+- `apps/web/`: `diary-{appointment,grid,list,free-times}.tsx`, `chat/action-words.ts`, `messages/{he,en}.json`; `packages/api-contracts/**`; `packages/eval-datasets/{diary.he.yaml,README.md}`
+- **Guarded:** `scripts/diary_evals.py`, `CLAUDE.md`'s diary lines. No import contract changes.
+- Docs: dated notes in ADR-046 (the worker's update, the split) and ADR-037 (decisions 2, 3, 5 on the diary); `overview.md` §3; the plan's T353 and the new T357; `whatsapp-simulator.md`; `BEFORE_PILOT` (T349's entry, T352's point 1)
+
+### Tests
+- **Unit:** the yes both ways per change, the summaries, the prompt pins. **Integration** (throwaway database, faults around the real adapter): `test_diary.py`, `test_receptionist_diary.py`, `test_whatsapp_diary.py`. **Isolation:** `JOB_HOLDS`, the job matrix. **Web:** vitest.
+- The policy asks the database's clock, not the turn's. `diary.he.yaml` plays on 2026-12-03, which is past: a case or test that changes an appointment needs a clock years ahead.
+- **New eval cases:** a move to a named time; to "sometime Thursday"; to another person; a taken time; a cancellation; "לא" to it; too late; two appointments; someone else's by details; one the desk added; cancel and book another treatment; English; an injection in a message. The set's judge must take "cancelled" as true only with the change behind it.
+
+### Paid runs (Haiku; at most 1.50 USD for the task). T352's last `diary` run cost 0.0022 a chat
+| Run | USD |
+|---|---|
+| New cases, 1 run each, up to 4 rounds of tuning | 0.15 |
+| Whole `diary` set, 3 runs, final text (96 chats) | 0.24 |
+| One cassette: a move and a cancellation | 0.01 |
+| One repeat of the final run | 0.24 |
+
+About 0.40, or 0.64 with the repeat. The week had 0.53 left on 31 December; 0.34 comes back on 4 January, 1.78 on the 6th. Tune before then, the final run from the 6th. `booking` and `whatsapp` again would add about 0.36 (question 6).
+
+### Cloud and Mac
+Cloud: steps 1 to 5, every [T], CI, panel, verifier. The Mac: the paid runs and the cassette (`throwaway_run.py --cmd`, before the migration is applied), the migration on the shared stack, the owner's try with `make whatsapp-sim`, a read of the guarded files and the merge by a session that did not build it.
+
+### Review panel
+`reviewer` · `security-reviewer` (the worker may change rows; whose appointment) · `qa-reviewer` (`schema`, `security`, `ai`; races, unknown results) · `eval-engineer` (a new tool, new cases) · `ux-reviewer` (`ui`: the mark, the changed texts, RTL).
+
+### Risks, invariants and what to read first
+- Invariants 2, 4, 7, 8, 9 (overview §6). Easiest to break: 8 (code now speaks after the yes), T352's 60 of 60 (point 3 keeps those chats as they are), and showing one contact another's appointment.
+- Residual (ADR-020 decision 6, ADR-044): tampered code on the worker's login could move or cancel any salon's future appointments that she booked. Never the desk's, never past ones, never a customer's details, nothing deleted.
+- Someone who holds the customer's phone can change their appointment, as they can read it today (ADR-037).
+- Read: ADR-046, 037, 030 (15), 020, 044; the plan's T353; T352's step logs and paid runs 6 to 10; `gotchas.md`; `docs/references/rls-from-fastapi.md`; `docs/design/README.md` (the row "The booking diary's day"; no canvas screen exists, layout `tasks/evidence/T349/demo-*.png`, look `docs/design-system.md`).
+
+### Questions for the owner (each with what I recommend)
+1. **Split it?** This task is only moving and cancelling. Approving a booking while its time is held, and telling the customer when you change something, become the next task, T357. Recommended: yes. Until then she takes a message where you approve bookings yourself; there a customer may cancel alone, but not move.
+2. **May the assistant's server change appointments?** Today it may only add them. It would move or cancel, never delete, only future appointments she booked herself, never ones you typed in. Recommended: yes; nothing works without it.
+3. **Appointments you typed in yourself:** the customer asks, she takes a message. Recommended: yes. We cannot be sure whose they are.
+4. **How late?** One limit for moving and cancelling, 24 hours before unless you set another; after that, a message. Recommended: yes.
+5. **How do you hear of it?** You see it in the diary, marked as the customer's change; no notification. Recommended: yes for now.
+6. **Paid tests:** only the diary's, about 0.40 to 0.64 USD, at most 1.50. For salons on Google we prove for free that nothing sent to the model changed, and skip their two sets, which our rule on tests before a merge does not clearly allow. Recommended: yes, skip.
+
+### Owner approval
+Needed: yes (`schema`, `security`, what the AI may do, a check left out) · Given on: — (planning only was approved, 2026-12-31)
+
+---
+
+## Build log — written by `builder`
+
+What was built · decisions and deviations from the brief · commands run and their result lines · not
+done and open questions.
+
+---
+
+## Review — one round
+
+One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
+fixed`, `before pilot` or `dropped`).
+
+<!-- `flow.py land` reads rows under Severity and Status (blocker, major, minor, nit, note) or the line `No findings.`; a blocker or major closes
+only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `AC 3: ...` for every criterion, nothing "not run" or "unverified". -->
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier` (full track only)
+
+Per acceptance criterion: the command or steps, and the output lines that prove it.
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request:
+- Added to `BEFORE_PILOT.md`:
+- Docs, rules or skills changed because of what we learned:
