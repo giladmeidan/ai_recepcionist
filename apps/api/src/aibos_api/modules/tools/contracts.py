@@ -598,3 +598,6 @@ class ToolOutcome:
     # T353: what `propose_change` accepted (a `Change`), for the caller to keep with the
     # chat as it keeps a proposal. Code's own, not shown to the model.
     change: dict[str, Any] | None = None
+    # T353: the summary's number whose write is about to start, for the caller to keep
+    # BEFORE the diary is asked: a later turn that finds it only reads.
+    attempt: int | None = None

@@ -16,9 +16,12 @@ caller's `leave` writes `outcome.change` under that key. A yes counts only for t
 summary her last reply ends with, and the succeeded invocation's key holds that
 number, so moving there and back is two changes and one yes twice is one.
 
-THE WRITE. No transaction is open during a port call. The diary checks every rule again
-under its lock and returns success for a change already made, so stopping an old yes is
-this layer's job (above). An unknown result is read back and never written again.
+THE WRITE. It is marked in the chat before the diary is asked (`ATTEMPT`), so a turn
+that takes the same yes again after a stop only reads: it never writes twice, also where
+the desk has put the appointment back. No transaction is open during a port call. The
+diary checks every rule again under its lock and returns success for a change already
+made, so stopping an old yes is this layer's job (above). An unknown result is read back
+and never written again.
 "Moved" or "cancelled" is said only where the diary shows it. Records: the invocation,
 the `action` event (the caller's `leave`) and the diary's own audit event; no usage row.
 
@@ -90,6 +93,7 @@ from aibos_api.modules.tools.policy import outside_hours_refusal, zone_of
 from aibos_api.modules.tools.service import invocation, refuse
 
 __all__ = [
+    "ATTEMPT",
     "CHANGE",
     "CHANGE_HINTS",
     "DIARY_PROPOSE_CHANGE",
@@ -108,6 +112,8 @@ _log = logging.getLogger(__name__)
 
 # The key of the chat event that keeps a summary's values: `{CHANGE: outcome.change}`.
 CHANGE: Final = "change"
+# The key of the chat event written before a summary's write: its number.
+ATTEMPT: Final = "change_attempt"
 _KEY_PREFIX: Final = "change_booking:"
 _UNKNOWN: Final = "change_unconfirmed"
 
@@ -633,6 +639,29 @@ async def _made_before(session: AsyncSession, context: ToolContext, key: str) ->
     return found.first() is not None
 
 
+async def _tried_before(
+    session: AsyncSession, context: ToolContext, number: int
+) -> bool:
+    """Did an earlier turn start this summary's write? (Two calls of one turn are one
+    attempt: the diary takes a change already made as made.)"""
+    found = await session.execute(
+        text(
+            "select 1 from public.conversation_events where business_id = :business "
+            "and conversation_id = :conversation and kind = 'action' "
+            "and payload ->> 'change_attempt' = :number and turn < :turn limit 1"
+        ),
+        {**_scoped(context), "number": str(number), "turn": context.turn},
+    )
+    return found.first() is not None
+
+
+# Of a code only the yes can come to, which no model is told of: apart from the hints
+# above, which are prompt text.
+_YES_HINTS: Final = {
+    "change_not_made": "Nothing was changed. The diary does not show that change.",
+}
+
+
 @dataclass(frozen=True)
 class ChangeAnswer:
     """What a yes came to, and code's whole reply about it, in the language the summary
@@ -670,10 +699,14 @@ async def _read(calendar: PeopleCalendarPort, event_id: str) -> PersonBooking | 
     return await bounded(calendar.read_booking(event_id), CALENDAR_CALL_SECONDS)
 
 
-async def _read_back(calendar: PeopleCalendarPort, change: Change) -> str | None:
+async def _read_back(
+    calendar: PeopleCalendarPort, change: Change, unchanged: str = _UNKNOWN
+) -> str | None:
     """The answer to a write whose result is not known: read, never write again. Done
-    only where the diary shows the customer's own change; unchanged is still not
-    known."""
+    only where the diary shows the customer's own change. `unchanged` is the code where
+    the appointment stands as the summary showed it: just after a write that is still
+    not known; for an attempt of an earlier turn, which is over, it was not made (or
+    was put back)."""
     try:
         found = await _read(calendar, change.event_id)
     except CalendarError:
@@ -683,12 +716,12 @@ async def _read_back(calendar: PeopleCalendarPort, change: Change) -> str | None
     mark = "moved" if change.action == "move" else "cancelled"
     if _at_target(found, change) and found.customer_change == mark:
         return None
-    unchanged = (
+    as_shown = (
         found.booked
         and found.person_id == change.person_id
         and found.start.timestamp() == change.start.timestamp()
     )
-    return _UNKNOWN if unchanged else "appointment_changed"
+    return unchanged if as_shown else "appointment_changed"
 
 
 async def _write(
@@ -860,7 +893,13 @@ async def confirm_change(
             )
             offered = taken_read(plan, DIARY_PROPOSE_CHANGE, verdict.others, zone)
         outcome = replace(
-            await refuse(session, context, tool, verdict.code, hints=_hints(context)),
+            await refuse(
+                session,
+                context,
+                tool,
+                verdict.code,
+                hints={**_hints(context), **_YES_HINTS},
+            ),
             offered=offered,
         )
         if leave is not None:
@@ -879,13 +918,24 @@ async def confirm_change(
         if booking_id is None:
             return await refused(session, _Verdict("not_changeable"))
         done = await _made_before(session, context, key)
-        if not done:
+        tried = not done and await _tried_before(session, context, number)
+        if not done and not tried:
             try:
                 _may_change(context)
             except ToolRefusal as refusal:
                 return await refused(session, _Verdict(refusal.code))
             if team is None:
                 return await refused(session, _Verdict("calendar_unavailable"))
+            if leave is not None:
+                marker = ToolOutcome(
+                    status="succeeded",
+                    content="",
+                    is_error=False,
+                    tool=tool.name,
+                    version=tool.version,
+                    attempt=number,
+                )
+                await leave(session, marker)
 
     # --- B: the diary; no transaction, no connection, no lock ---
     async def make() -> _Verdict:
@@ -899,6 +949,8 @@ async def confirm_change(
             if found is not None and _at_target(found, change):
                 return _Verdict()
             verdict = _Verdict("appointment_changed")
+        elif tried:  # an earlier turn started the write: read what came of it
+            verdict = _Verdict(await _read_back(calendar, change, "change_not_made"))
         else:
             assert context.document is not None
             service = pinned_service(context.document, change.service_id)

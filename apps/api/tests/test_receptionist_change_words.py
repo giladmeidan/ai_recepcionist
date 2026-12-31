@@ -229,6 +229,7 @@ def test_what_code_writes_claims_only_what_it_made(language: str) -> None:
         "appointment_changed",
         "calendar_unavailable",
         "change_unconfirmed",
+        "change_not_made",
         "not_changeable",
     ):
         assert change_claims(refusal_text(code, language)) == [], code

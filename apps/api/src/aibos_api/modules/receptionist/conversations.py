@@ -60,7 +60,7 @@ from aibos_api.modules.snapshots.service import (
     get_snapshot_for_job,
     list_snapshots,
 )
-from aibos_api.modules.tools import CHANGE
+from aibos_api.modules.tools import ATTEMPT, CHANGE
 
 READERS = frozenset(Role)
 # A chat is busy while its last turn has no ending and is younger than this; an older
@@ -266,7 +266,7 @@ def asks_a_change(rows: Sequence[EventRow]) -> bool:
     )
 
 
-_RECORD_KEYS = ("read", BOOKINGS_READ, FAILED, PROPOSAL, CHANGE)
+_RECORD_KEYS = ("read", BOOKINGS_READ, FAILED, PROPOSAL, CHANGE, ATTEMPT)
 
 
 def _is_record(payload: Mapping[str, Any]) -> bool:

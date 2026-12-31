@@ -98,6 +98,7 @@ from aibos_api.modules.tools.diary_booking import (
     looked_times,
 )
 from aibos_api.modules.tools.diary_change import (
+    ATTEMPT,
     CHANGE,
     DIARY_PROPOSE_CHANGE,
     ChangeAnswer,
@@ -160,6 +161,7 @@ from aibos_api.modules.tools.validation import (
 )
 
 __all__ = [
+    "ATTEMPT",
     "CALENDAR_TOOLS",
     "CARD_ANSWERS",
     "CHANGE",

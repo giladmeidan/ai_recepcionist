@@ -80,6 +80,7 @@ _TEXTS: Final = {
             "לא הצלחתי לבצע את השינוי, ולא בוצע שינוי. אפשר להשאיר הודעה לצוות."
         ),
         "unknown": ("לא ידוע כרגע אם השינוי בוצע. אפשר להשאיר הודעה כדי שהצוות יבדוק."),
+        "not_made": "לפי היומן, השינוי לא בוצע. אפשר לבקש אותו שוב.",
         "standing": "כרגע התור: {slot}, אצל {person}.",
         "gone": "כרגע התור אינו מופיע ביומן כתור פעיל.",
     },
@@ -124,6 +125,7 @@ _TEXTS: Final = {
             "It is not known yet whether the change was made. I can take a message so "
             "that the team checks."
         ),
+        "not_made": ("The diary does not show that change. You can ask for it again."),
         "standing": "As it stands now: {slot}, with {person}.",
         "gone": "The diary no longer shows it as an active appointment.",
     },
@@ -134,6 +136,7 @@ _REFUSALS: Final = {
     "too_late": "too_late",
     "appointment_changed": "appointment_changed",
     "calendar_unavailable": "failed",
+    "change_not_made": "not_made",
     "change_unconfirmed": "unknown",
 }
 

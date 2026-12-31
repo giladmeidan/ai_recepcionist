@@ -187,6 +187,7 @@ from aibos_api.modules.receptionist.replies import shown_text
 from aibos_api.modules.receptionist.whatsapp_texts import language_of
 from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.tools import (
+    ATTEMPT,
     CALENDAR_TOOLS,
     CHANGE,
     DIARY_PROPOSE_BOOKING,
@@ -738,7 +739,7 @@ def _card_context(rows: Sequence[EventRow], turn: int) -> dict[str, Any]:
     }
 
 
-def _sent_and_read(rows: Sequence[EventRow], turn: int) -> dict[str, bool]:
+def _sent_and_read(rows: Sequence[EventRow], turn: int) -> tuple[bool, bool]:
     """For a yes to a change (T353): had the customer been sent her last reply when
     they wrote (the channel says so, or they tapped on it), and is there nothing since
     that reply that was not read (a voice note, a picture)?"""
@@ -747,15 +748,13 @@ def _sent_and_read(rows: Sequence[EventRow], turn: int) -> dict[str, bool]:
     message = message_of(list(rows), turn)
     said = {} if message is None else message.payload
     taps = said.get("tapped_turns", ())
-    return {
-        "reply_seen": bool(said.get("reply_seen"))
-        or (bool(taps) and set(taps) == {since}),
-        "unread": any(
-            r.payload.get("unread")
-            for r in rows
-            if r.kind == "customer_message" and since < r.turn <= turn
-        ),
-    }
+    seen = bool(said.get("reply_seen")) or (bool(taps) and set(taps) == {since})
+    unread = any(
+        r.payload.get("unread")
+        for r in rows
+        if r.kind == "customer_message" and since < r.turn <= turn
+    )
+    return seen, unread
 
 
 def _context(
@@ -836,6 +835,8 @@ def _record(outcome: ToolOutcome) -> dict[str, Any] | None:
         return {PROPOSAL: outcome.proposal}
     if outcome.change is not None:
         return {CHANGE: outcome.change}
+    if outcome.attempt is not None:
+        return {ATTEMPT: outcome.attempt}
     kept: dict[str, Any] = {}
     if outcome.booking_key is not None and outcome.error_code in FAILED_BOOKINGS:
         failed = FailedBooking(
@@ -940,8 +941,9 @@ async def confirm_pending_change(
     None: the message is the model's. Raises `TurnClosed`."""
     rows = await _open_rows(scope, turn)
     enter, leave = _in_turn(turn, rows)
+    seen, unread = _sent_and_read(rows, turn.turn)
     context = replace(
-        _context(turn, rows, permissions, world), **_sent_and_read(rows, turn.turn)
+        _context(turn, rows, permissions, world), reply_seen=seen, unread=unread
     )
     return await confirm_change(scope, context, enter=enter, leave=leave)
 

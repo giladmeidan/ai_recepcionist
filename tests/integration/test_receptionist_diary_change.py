@@ -31,6 +31,7 @@ from aibos_api.modules.receptionist.conversations import (
     write_event,
 )
 from aibos_api.modules.tools import (
+    ATTEMPT,
     CHANGE,
     PERMISSION_BOOK,
     Change,
@@ -240,6 +241,8 @@ class Chat:
             await self._write(session, "action", {CHANGE: outcome.change})
         if outcome.action is not None:
             await self._write(session, "action", outcome.action)
+        if outcome.attempt is not None:
+            await self._write(session, "action", {ATTEMPT: outcome.attempt})
         for read in (outcome.read, outcome.offered):
             if read is not None:
                 self.reads.append(read)
@@ -952,6 +955,61 @@ async def test_a_stop_before_the_records_heals_on_the_next_yes(
     assert salon.count("audit_events", "action like 'diary_appointment.%ed'") == (
         salon.count("audit_events", "action = 'diary_appointment.added'") + 1
     )
+
+
+@pytest.mark.parametrize("change", ["move", "cancel"])
+async def test_a_redelivered_yes_never_writes_again_after_the_desk_undid_it(
+    salon: Salon, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    """Review S5: the process stops after the diary committed and before any record;
+    the desk puts the appointment back; the same "כן" is handled again."""
+    chat = await proposed(salon, change)
+
+    async def dies(*_: Any) -> ToolOutcome:
+        raise RuntimeError("the process stopped")
+
+    await chat.says("כן")
+    with monkeypatch.context() as broken:
+        broken.setattr(change_module, "_record", dies)
+        with pytest.raises(RuntimeError):
+            await chat.confirm()
+    assert (salon.stored(), salon.written()) == (after(change), 0)
+    salon.diary.target.sql(
+        "update public.diary_appointments set status = 'booked', customer_change = "
+        f"null, starts_at = '{ahead('10:00')}', ends_at = '{ahead('11:00')}' "
+        f"where business_id = '{salon.business}'"
+    )
+    answer = await chat.yes()
+    assert done(answer) == (None, "change_not_made")
+    assert answer is not None and "10:00" in answer.text.splitlines()[-1]
+    assert salon.calendar.calls.count(change) == 1  # read, never written again
+    assert (salon.stored(), salon.written()) == (["12 10 נועה booked -"], 0)
+    assert await chat.yes() is None
+
+
+@pytest.mark.parametrize("change", ["move", "cancel"])
+async def test_a_stop_between_the_marker_and_the_write_is_said_and_proposed_again(
+    salon: Salon, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    chat = await proposed(salon, change)
+
+    async def dies(*_: Any) -> Any:
+        raise RuntimeError("the process stopped")
+
+    await chat.says("כן")
+    with monkeypatch.context() as broken:
+        broken.setattr(change_module, "_write", dies)
+        with pytest.raises(RuntimeError):
+            await chat.confirm()
+    answer = await chat.yes()
+    assert done(answer) == (None, "change_not_made")
+    assert salon.calendar.calls.count(change) == 0
+    assert (salon.stored(), salon.written()) == (["12 10 נועה booked -"], 0)
+    # A new summary is a new attempt.
+    to = "12:00" if change == "move" else None
+    assert (await chat.propose(change, to=to)).change is not None
+    assert done(await chat.yes())[1] is None
+    assert (salon.stored(), salon.written()) == (after(change), 1)
 
 
 @pytest.mark.parametrize("change", ["move", "cancel"])
