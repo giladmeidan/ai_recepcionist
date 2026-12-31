@@ -2618,7 +2618,7 @@ export interface components {
              * Outcome
              * @enum {string}
              */
-            outcome: "paused" | "handed_off" | "booked" | "message_taken" | "lead" | "unanswered" | "failed" | "answered";
+            outcome: "paused" | "staff_answered" | "handed_off" | "booked" | "message_taken" | "lead" | "unanswered" | "failed" | "answered";
             /**
              * Started At
              * Format: date-time
@@ -3587,7 +3587,7 @@ export interface components {
              * Outcome
              * @enum {string}
              */
-            outcome: "paused" | "handed_off" | "booked" | "message_taken" | "lead" | "unanswered" | "failed" | "answered";
+            outcome: "paused" | "staff_answered" | "handed_off" | "booked" | "message_taken" | "lead" | "unanswered" | "failed" | "answered";
             /** Paused */
             paused: boolean;
             /** Phone Last4 */
@@ -3651,7 +3651,7 @@ export interface components {
              * Outcome
              * @enum {string}
              */
-            outcome: "paused" | "handed_off" | "booked" | "message_taken" | "lead" | "unanswered" | "failed" | "answered";
+            outcome: "paused" | "staff_answered" | "handed_off" | "booked" | "message_taken" | "lead" | "unanswered" | "failed" | "answered";
             /** Paused */
             paused: boolean;
             /** Phone Last4 */

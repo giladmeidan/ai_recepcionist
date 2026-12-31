@@ -45,7 +45,7 @@ const SCENARIO_KINDS = [
   "booking_free",
   "booking_busy",
 ] as const;
-// Where each is put right on "הגדרות מזכירה" (T301's cards): the switch, or the rules.
+// Where each is put right on "הגדרות המזכירה" (T301's cards): the switch, or the rules.
 const HANDOFF_ANCHOR = {
   handoff_off: "receptionist-permissions",
   no_handoff_rule: "receptionist-rules",

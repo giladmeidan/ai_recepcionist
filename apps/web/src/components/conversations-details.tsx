@@ -7,6 +7,7 @@ import type { InboxDetail, InboxFilter, InboxRow } from "../api/conversations";
 import { conversationsPath } from "../conversations/params";
 import {
   countsOf,
+  isWaiting,
   lastActivity,
   latestHandoff,
   kindWord,
@@ -217,7 +218,7 @@ export function ConversationDetails({
             </Badge>
             <p className="text-small text-foreground">{blockText("active")}</p>
           </div>
-        ) : detail.paused ? (
+        ) : isWaiting(detail) ? (
           <div
             data-details-intervention
             className="flex flex-col gap-1.5 rounded-lg border border-warning/30 bg-warning-soft px-3.5 py-3"
@@ -229,6 +230,17 @@ export function ConversationDetails({
                 ? banner("pausedText")
                 : t("interventionText")}
             </p>
+          </div>
+        ) : detail.paused ? (
+          // Answered, and still paused until she is given back (T360).
+          <div
+            data-details-answered
+            className="flex flex-col gap-1.5 rounded-lg border bg-card px-3.5 py-3"
+          >
+            <Badge tone={OUTCOME_TONE[detail.outcome]} className="self-start">
+              {all(`outcome.${detail.outcome}`)}
+            </Badge>
+            <p className="text-small text-foreground">{banner("pausedTitle")}</p>
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">

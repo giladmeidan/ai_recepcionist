@@ -640,6 +640,13 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   script only). The check runs after the reply, so a limit it finds is seen one turn late. The tool allows one booking in a
   reply (`MAX_BOOKINGS_PER_TURN`); the check judges several correctly, but that case is only tested with the cap lifted.
 
+- **T360** `security` · *before the pilot, or when an inactivity timeout is turned on*
+
+  Security review, S2 and S4. The waiting count of the badge is read with the whole inbox statement, on every business page and every 30 s (the open inbox draws it
+  every 15 s): 759 ms with 2,500 contacts, against 15 to 30 ms with one. Give the route and the badge a count-only read (waiting contacts, no page, no cost sums).
+  The badge also asks in a hidden tab, so polling keeps a session active: if `inactivity_timeout` (`supabase/config.jsonc`, off today) is turned on, an
+  unattended open tab would defeat it.
+
 ## Polish and tooling, when someone is in the area anyway
 
 - **T326** `ai` · *when a turn often runs past 25 seconds*

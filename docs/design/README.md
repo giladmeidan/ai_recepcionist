@@ -83,7 +83,7 @@ Built so far: three frames (their look, after T216: `docs/design-system.md`, sec
   - Sidebar top: product mark and name, then the business name and city.
   - Group "תפעול יומי": סקירה, שיחות.
   - Group "הקמה והגדרות": סוכן הקמה, מוח עסקי (with a count badge of pending items), הגדרות
-    מזכירה, חיבורים, סימולציה, פרסום.
+    המזכירה, חיבורים, סימולציה, פרסום.
   - Sidebar bottom: receptionist status ("המזכירה פעילה") with the live and draft snapshot
     versions ("גרסה חיה 12 · טיוטה 13 בעבודה").
 - **Page header:** title, one-line description in secondary text, actions at the end (primary
@@ -190,7 +190,7 @@ same component (`apps/web/src/components/chat-parts.tsx`). Differences, each dec
   file is in the list) and "אין לי, נמשיך". Both write `has_sources` and open the interview in one action; there is no
   message box and no "לא עכשיו" on this step. A reader sees the intro and the list, no form, upload or buttons.
 - **The ready step (T223):** "מה עוד חסר" (the critical first), each item with its fix: "להשלמה עם סוכן ההקמה" for what the agent asks,
-  "מוח עסקי" for what waits there, "הגדרות מזכירה" (at the field's card) for tone, greeting and handoff; then the settings card
+  "מוח עסקי" for what waits there, "הגדרות המזכירה" (at the field's card) for tone, greeting and handoff; then the settings card
   and the publish button. No design draws the list; the owner reviews the look.
 - **The publish warning is gone (T307).** The publish button no longer opens a box; the publish is its own screen,
   "פרסום", described next.
@@ -258,7 +258,7 @@ draft for the owner.
 
 ## The receptionist settings screen as built (T211)
 
-"הגדרות מזכירה" (`/businesses/<id>/receptionist`, sidebar between "מוח עסקי" and "שיחת ניסיון") is the design's Config screen
+"הגדרות המזכירה" (`/businesses/<id>/receptionist`, sidebar between "מוח עסקי" and "שיחת ניסיון") is the design's Config screen
 with only what the Brain holds built; what is not built is left out, not drawn disabled. It replaces T102's style form:
 `/details/preferences` redirects here and every link to the preferences section points here.
 
@@ -310,7 +310,7 @@ with only what the Brain holds built; what is not built is left out, not drawn d
 
 ## Integrations as built (T303)
 
-"חיבורים" (`/businesses/<id>/integrations`, in the sidebar's setup group between "הגדרות מזכירה" and "שיחת ניסיון", and a link
+"חיבורים" (`/businesses/<id>/integrations`, in the sidebar's setup group between "הגדרות המזכירה" and "שיחת ניסיון", and a link
 on the dashboard) is design row 5 with the one card that exists today: Google Calendar. Not built, on purpose (the brief's
 "left out", not drawn disabled): the phone-line card's telephony rows (routing, recording notice, caller ID, test call; T318 builds only the WhatsApp card), the health table and "פרטים טכניים", "בשלב הבא" (WhatsApp, CRM,
 Outlook), the header's "חיבור ספק", "תורים חוזרים" and the calendar's name "תורים" (we use the account's `primary` calendar and
@@ -373,12 +373,15 @@ cost is the model's, in USD). Test chats from "שיחת ניסיון" and simula
   On a phone the list, then the chat (no sideways scroll at 375 px), the details in the same dialog. The list is one row
   per customer, not per chat: the masked number (`•••-1234`) or "ללא מספר", the time and a preview of her last message,
   the outcome in words, the counts (chats, bookings, messages taken, leads, handoffs, questions without an answer,
-  failures) and the model's cost; the chosen row on the soft cobalt fill. Paused customers come first, marked "ממתינה לך"
-  with an amber edge; the filters "הכול", "ממתינות לך" and "שאלה ללא מענה" show their counts; "עוד לקוחות" is a cursor
+  failures) and the model's cost; the chosen row on the soft cobalt fill. Those who wait for a person come first, marked
+  "ממתינה לך" with an amber edge, then the paused ones the team answered ("עניתם", T360); the filters "הכול", "ממתינות לך" and "שאלה ללא מענה" show their counts; "עוד לקוחות" is a cursor
   link. The search above the filters looks only through the rows of the page shown (the API has no search); it says so to
   a screen reader. "נקבע תור" is cobalt, not green.
+- **Who waits (T360):** how many, on "שיחות" in the sidebar (on a phone also on the closed "תפריט" button) and before the tab's title, for owner and
+  administrator, asked every 30 seconds. The open inbox draws itself every 15 seconds while seen and leaves what is typed,
+  the focus, a dialog and the reading place alone (unsent text is each chat's own, held in the page only); if it cannot, the last draw stays with one line that it is not current.
 - **פרטי שיחה (T325):** read only from the chat the API returns and the customer's list row: the status first (when paused,
-  "נדרשת התערבות" on the amber soft fill, the latest handoff's reason and summary; then "הפעולה הבאה" in words for the
+  "נדרשת התערבות" on the amber soft fill, or "עניתם" on a plain box once the team answered, the latest handoff's reason and summary; then "הפעולה הבאה" in words for the
   chat's state and the reader's role), then six folds (native `details`, each with a one-line digest): customer (masked
   number, the names she gave in a booking, message or lead, her other chats), activity (counts, last activity, messages
   taken, leads), appointments, business context (services named in bookings and leads, the pinned version), handoff

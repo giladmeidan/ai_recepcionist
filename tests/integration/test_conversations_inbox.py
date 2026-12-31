@@ -1163,7 +1163,7 @@ async def test_the_detail_holds_everything_the_owner_reads(api: Api) -> None:
     s.cost(chat_id, "0.125")
     await api.reply(chat_id)
     world = api.world
-    world.inbound("עוד הודעה בזמן ההשהיה")
+    world.inbound("עוד הודעה בזמן ההשהיה", age=0.0)  # after the reply: she waits
     await world.run(quiet_gap_seconds=0.0)
 
     seen = (await api.call("GET", f"/conversations/{chat_id}/inbox")).json()
@@ -1251,3 +1251,116 @@ async def test_no_text_phone_or_provider_id_reaches_a_log_or_an_audit_payload(
         for secret in private:
             assert secret not in payload
         assert re.fullmatch(r"[\x20-\x7e]+", payload)  # ASCII codes and ids only
+
+
+# --- T360: who is waiting -------------------------------------------------------------
+
+
+async def standing(api: Api, chat_id: str) -> tuple[Json, Json, int, list[str]]:
+    """What the screen is told of the one customer: her row, her chat, how many wait
+    and who the filter "ממתינות לך" lists."""
+    page = await rows_of(api)
+    (row,) = [r for r in page["rows"] if r["conversation_id"] == chat_id]
+    detail = (await api.call("GET", f"/conversations/{chat_id}/inbox")).json()
+    waiting = await rows_of(api, "?filter=paused")
+    listed = [r["conversation_id"] for r in waiting["rows"]]
+    return row, detail, page["totals"]["waiting"], listed
+
+
+async def test_a_reply_answers_her_until_she_writes_again_or_it_fails(api: Api) -> None:
+    chat_id = await paused_chat(api)
+    row, detail, waiting, listed = await standing(api, chat_id)
+    assert (row["outcome"], detail["outcome"]) == ("paused", "paused")
+    assert (waiting, listed) == (1, [chat_id])
+
+    # Queued, not sent yet: she is answered. The chat stays paused.
+    assert (await api.reply(chat_id)).status_code == 201
+    row, detail, waiting, listed = await standing(api, chat_id)
+    assert (row["outcome"], row["paused"]) == ("staff_answered", True)
+    assert (detail["outcome"], detail["paused"]) == ("staff_answered", True)
+    assert [c["outcome"] for c in detail["other_chats"]] == ["staff_answered"]
+    assert (waiting, listed) == (0, [])
+
+    # She writes again: she waits again.
+    await api.world.run(quiet_gap_seconds=0.0)
+    api.world.inbound("ועוד משהו", age=0.0)
+    row, detail, waiting, listed = await standing(api, chat_id)
+    assert (row["outcome"], detail["outcome"]) == ("paused", "paused")
+    assert (waiting, listed) == (1, [chat_id])
+
+    # A second reply answers her, unless its delivery failed.
+    second = (await api.reply(chat_id, text="עניתי", key="k2")).json()
+    await api.world.run(quiet_gap_seconds=0.0)
+    assert (await standing(api, chat_id))[2] == 0
+    api.world.table(
+        "update public.channel_messages set delivery_status = 'failed' where "
+        f"staff_reply_id = '{second['id']}'"
+    )
+    row, detail, waiting, listed = await standing(api, chat_id)
+    assert (row["outcome"], detail["outcome"]) == ("paused", "paused")
+    assert (waiting, listed) == (1, [chat_id])
+
+
+async def test_a_blocked_customer_is_never_counted_as_waiting(api: Api) -> None:
+    chat_id = await paused_chat(api)
+    blocked = await api.call("POST", f"/conversations/{chat_id}/block", {})
+    assert blocked.status_code == 200, blocked.text
+    page = await rows_of(api)
+    assert (page["totals"]["waiting"], page["totals"]["blocked"]) == (0, 1)
+    assert (await rows_of(api, "?filter=paused"))["rows"] == []
+
+
+async def test_another_businesss_reply_answers_nobody_here(api: Api) -> None:
+    chat_id = await paused_chat(api)
+    # Business B holds a chat with the very same id as A's, and answered it.
+    snap_b = make_snapshot(api.target, api.other, api.b.id)
+    api.world.table(
+        "insert into public.conversations (business_id, id, snapshot_id, channel) "
+        f"values ('{api.other}', '{chat_id}', '{snap_b}', 'playground')"
+    )
+    api.world.table(
+        "insert into public.staff_replies (business_id, conversation_id, author_id, "
+        f"body, client_key) values ('{api.other}', '{chat_id}', '{api.b.id}', 'x', 'k')"
+    )
+    row, _, waiting, listed = await standing(api, chat_id)
+    assert (row["outcome"], waiting, listed) == ("paused", 1, [chat_id])
+
+
+async def test_pages_of_one_cross_the_three_ranks_with_no_repeat_and_no_gap(
+    api: Api,
+) -> None:
+    api.app.state.settings = api.app.state.settings.model_copy(
+        update={"inbox_page_size": 1}
+    )
+    s = Seeder(api)
+    # Minutes since her message: the newest are the ones that need nothing, so only the
+    # rank puts those who wait first.
+    spec = [("other", 0), ("answered", 2), ("waiting", 4)]
+    spec += [("other", 1), ("answered", 3), ("waiting", 5)]
+    for i, (kind, minutes) in enumerate(spec):
+        contact = s.contact(f"+9725000{i:04d}")
+        chat = s.chat(contact)
+        s.message_in(contact, f"הודעה {i}", minutes=minutes)
+        if kind == "other":
+            s.turn(chat, 1, "answered")
+            continue
+        s.turn(chat, 1, "handed_off")
+        s.handoff(chat)
+        if kind == "answered":
+            s.sql(
+                "insert into public.staff_replies (business_id, conversation_id, "
+                f"author_id, body, client_key) values ('{api.business}', '{chat}', "
+                f"'{api.a.id}', 'עניתי', 'k')"
+            )
+
+    seen: list[str] = []
+    cursor: str | None = None
+    for _ in range(len(spec)):
+        page = await rows_of(api, "" if cursor is None else f"?cursor={cursor}")
+        seen += [r["phone_last4"] for r in page["rows"]]
+        cursor = page["next_cursor"]
+
+    assert cursor is None
+    assert seen == ["0002", "0005", "0001", "0004", "0000", "0003"]
+    waiting = await rows_of(api, "?filter=paused")
+    assert waiting["totals"]["waiting"] == 2

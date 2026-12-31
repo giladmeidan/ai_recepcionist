@@ -80,7 +80,7 @@ see the sign-up screen, sign out, and sign in as the demo account for the rest. 
 
 ### Step 1 - Sign up (exit criterion: sign-up to published with no help)
 
-**Do.** Open `http://127.0.0.1:3000`. On the home page press "הרשמה" (on the sign-in page: "אין לכם עדיין חשבון?" and its link "הרשמה"). On "יצירת חשבון" fill the
+**Do.** Open `http://127.0.0.1:3000` (sign out first if you are signed in: a signed-in owner lands on "העסקים שלי"). On the home page press "הרשמה" (on the sign-in page: "אין לכם עדיין חשבון?" and its link "הרשמה"). On "יצירת חשבון" fill the
 "אימייל" and the "סיסמה" (at least the number of characters the hint says) and press "יצירת חשבון". Or press "המשך עם Google" (needs `google-sign-in.md` set up; it is the owner's own Google
 test client, not the calendar's).
 
@@ -110,9 +110,9 @@ wait (about 19). The agent may also ask for your website although it just read i
 **Proves.** An owner can go from an empty business to an approved Brain on invented data. **Not:** a real salon's site, a scanned list,
 several branches. Setup v1 only.
 
-### Step 3 - "הגדרות מזכירה": booking on, how she speaks
+### Step 3 - "הגדרות המזכירה": booking on, how she speaks
 
-**Do.** Open "הגדרות מזכירה". Press "הצעה מתוך הראיון", wait a few seconds, read the five fields (tone, length, greeting, topics to avoid,
+**Do.** Open "הגדרות המזכירה". Press "הצעה מתוך הראיון", wait a few seconds, read the five fields (tone, length, greeting, topics to avoid,
 when to hand over; each has its own "אישור", "עריכה" or "דחייה") and press **"אישור הכול"** (or "שמירת ההחלטות" after changing one).
 Under "מה המזכירה רשאית לעשות" switch **"לקבוע תורים"** on (and leave "להעביר שיחה לאדם" on, with the default rules, "מתי להעביר לאדם").
 Press "שמירה".
@@ -208,7 +208,8 @@ Meta's delivery and ordering, Hebrew on a real phone, a real calendar. **Not:** 
 If she did not hand the chat over (it is the model's call), say it again plainly, or press "השתלטות", which pauses her on any chat.
 
 **Proves.** She goes quiet when a person is asked for, nothing is lost, the owner's reply is sent once and only inside the 24-hour window,
-and she returns. **Not:** a notification to you (you see it only by opening "שיחות"), who the handoff goes to, a second member answering.
+and she returns. A number on "שיחות" and in the tab's title says a customer waits, and after your reply the chat says "עניתם"
+(T360). **Not:** a message outside the app, who the handoff goes to, a second member answering.
 
 ## Timing sheet
 
@@ -219,7 +220,7 @@ faster than a person, so only its waits say something about yours.
 |---|---|---|---|---|
 | 1 | Sign up | 2 | none | 0.5 |
 | 2 | Create and set up the business | 12 | under 15 s of reading for both; a few seconds per answer | 4.8 |
-| 3 | "הגדרות מזכירה" | 3 | a few seconds | 1.1 |
+| 3 | "הגדרות המזכירה" | 3 | a few seconds | 1.1 |
 | 4 | "חיבורים" (live: Google and the number) | 1 rehearsal, 5 live | | 0.1 (rehearsal, nothing to connect) |
 | 5 | Simulation, then publish | 6 | about a minute per run, two runs | 3.1 |
 | 6 | The booking and the refused slot | 5 | 5 to 10 s per answer | 2.8 |

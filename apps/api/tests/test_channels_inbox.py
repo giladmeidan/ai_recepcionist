@@ -28,8 +28,13 @@ NONE = {
 }
 
 
-def outcome(counts: dict[str, int] | None = None, *, paused: bool = False) -> str:
-    return outcome_of(paused=paused, **{**NONE, **(counts or {})})
+def outcome(
+    counts: dict[str, int] | None = None,
+    *,
+    paused: bool = False,
+    answered: bool = False,
+) -> str:
+    return outcome_of(paused=paused, answered=answered, **{**NONE, **(counts or {})})
 
 
 # --- the outcome: the first that holds, in the brief's order ------------------------
@@ -60,15 +65,20 @@ def test_a_paused_chat_is_paused_even_with_no_other_row() -> None:
     assert outcome(paused=True) == "paused"
 
 
+def test_a_paused_chat_the_team_answered_says_so_and_only_a_paused_one() -> None:
+    assert outcome({"bookings": 1}, paused=True, answered=True) == "staff_answered"
+    assert outcome({"bookings": 1}, answered=True) == "booked"
+
+
 # --- the cursor ---------------------------------------------------------------------
 
 
 def test_a_cursor_round_trips_with_the_microseconds() -> None:
     when = datetime(2026, 12, 17, 9, 30, 15, 123456, tzinfo=UTC)
     contact = uuid.uuid4()
-    for paused in (True, False):
-        found = decode_cursor(encode_cursor(paused, when, contact))
-        assert (found.paused, found.at, found.contact_id) == (paused, when, contact)
+    for rank in (0, 1, 2):
+        found = decode_cursor(encode_cursor(rank, when, contact))
+        assert (found.rank, found.at, found.contact_id) == (rank, when, contact)
 
 
 @pytest.mark.parametrize(

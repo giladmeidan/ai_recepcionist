@@ -22,6 +22,7 @@ import {
   readBillingPreview,
   readBillingStatements,
 } from "../api/billing";
+import { readInbox } from "../api/conversations";
 import { readIntegrations } from "../api/integrations";
 import { readWhatsapp } from "../api/whatsapp";
 import { countWaiting, readProposals, type Proposals } from "../api/proposals";
@@ -166,6 +167,15 @@ export const loadWaitingCount = cache((locale: AppLocale, id: string) =>
   optional(locale, id, async ({ accessToken }) => {
     const result = await countWaiting(accessToken, id, { timeoutMs: COUNT_TIMEOUT_MS });
     return result.status === "ok" ? result.waiting : null;
+  }),
+);
+
+// How many customers wait for a person, for the sidebar's badge as it is first drawn (T360). Null is "not known".
+export const loadWaitingChats = cache((locale: AppLocale, id: string) =>
+  optional(locale, id, async ({ accessToken }) => {
+    const query = { filter: "paused", cursor: null } as const;
+    const result = await readInbox(accessToken, id, query, { timeoutMs: COUNT_TIMEOUT_MS });
+    return result.status === "ok" ? result.page.totals.waiting : null;
   }),
 );
 

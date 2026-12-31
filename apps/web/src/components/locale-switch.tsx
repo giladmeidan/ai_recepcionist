@@ -44,9 +44,10 @@ function SwitchLinkWithQuery({ className }: { className?: string }) {
   return <SwitchLink search={useSearchParams().toString()} className={className} />;
 }
 
-// `useSearchParams` in a prerendered page (`/he`, `/en`) needs a Suspense boundary, or `next build`
-// fails. The fallback is the same link without the query: the prerendered HTML has it, and the
-// browser adds the query after hydration. The markup is identical, so nothing shifts.
+// `useSearchParams` in a prerendered page needs a Suspense boundary, or `next build` fails. No page that
+// draws the switch is known to be prerendered today (`/` and `/en` were until T228); in one, the fallback,
+// the same link without the query, is in the HTML and the browser adds the query after hydration. The markup
+// is identical, so nothing shifts.
 export function LocaleSwitch({ className }: { className?: string }) {
   return (
     <Suspense fallback={<SwitchLink search="" className={className} />}>

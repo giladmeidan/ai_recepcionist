@@ -44,7 +44,7 @@ well under a cent per answer (two calls, or one on the v2 path when nothing need
   are where you left them.
 - **In בדיקה** a count of the suggestions that wait in "מוח עסקי", with a link. **In מקורות** the upload of documents and the list of what was
   read (see [upload-documents](upload-documents.md)), and the address of the website to read (see [read-website](read-website.md)).
-  **In פרסום** "מה עוד חסר", each item with where to fix it ("להשלמה עם סוכן ההקמה", "מוח עסקי", or "הגדרות מזכירה"), the card that
+  **In פרסום** "מה עוד חסר", each item with where to fix it ("להשלמה עם סוכן ההקמה", "מוח עסקי", or "הגדרות המזכירה"), the card that
   links to the receptionist's settings, and the publish button. בדיקה and פרסום ask nothing:
   the agent only says what each is for, and there is no message box.
 - **Publishing (T307):** the button no longer publishes from here. The ready step and "מוח עסקי" link to "פרסום", which lists the
@@ -72,7 +72,7 @@ throwaway database (`tests/e2e/support/throwaway_run.py`).
 
 ## The receptionist's settings (T211)
 
-In the setup's last step, "פרסום" (before T223: a step "העדפות"), there is a card that links to "הגדרות מזכירה" (`/businesses/<id>/receptionist`, also in the sidebar), where
+In the setup's last step, "פרסום" (before T223: a step "העדפות"), there is a card that links to "הגדרות המזכירה" (`/businesses/<id>/receptionist`, also in the sidebar), where
 you set how the receptionist speaks: tone, reply length, greeting, languages (Hebrew, English), topics she does not talk about and when she
 passes a customer to a person. Each save can be undone, and reaches customers at the next publish.
 
