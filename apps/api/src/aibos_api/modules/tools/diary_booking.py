@@ -81,6 +81,7 @@ from aibos_api.modules.tools.contracts import (
     CreateBookingInput,
     LookedTime,
     Text,
+    ToolContext,
     ToolDescription,
     ToolOutcome,
     ToolRefusal,
@@ -309,6 +310,15 @@ _READ_BACK = (
 )
 
 # The diary's own words for its codes; a code that is not here keeps `service.HINTS`'s.
+# `approval_needed` for a chat that has not spoken of a message: with the words that say
+# when to take one, she took one that nobody had asked for (the fourth paid run).
+OFFER_A_MESSAGE = (
+    "Nothing can be booked here: the salon approves this booking itself. Do not try "
+    "again and offer no times. Do not call take_message or capture_lead in this "
+    "answer: say so plainly and ask whether to take a message (הודעה) for the salon "
+    "with the day and the person they wish. Nothing is noted or passed on yet, so do "
+    "not say it is."
+)
 DIARY_HINTS: Mapping[str, str] = {
     "invalid_range": "The last day must not be before the first.",
     "too_far": (
@@ -362,6 +372,14 @@ DIARY_HINTS: Mapping[str, str] = {
         "create_booking only after their next message says yes."
     ),
 }
+
+
+def diary_hints(context: ToolContext) -> Mapping[str, str]:
+    """The diary's hints for this chat: code, not the model, reads whether anyone spoke
+    of a message."""
+    if context.message_wished:
+        return DIARY_HINTS
+    return {**DIARY_HINTS, "approval_needed": OFFER_A_MESSAGE}
 
 
 def describe_diary_booking_tools() -> list[ToolDescription]:

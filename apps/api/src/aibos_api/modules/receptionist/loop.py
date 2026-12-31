@@ -532,6 +532,8 @@ class Surroundings:
     document: SnapshotDocument
     clock: Callable[[], datetime]
     calendar: CalendarPort | None = None
+    # T352: a tool of this turn said the salon approves the booking itself.
+    salon_approves: bool = False
 
 
 def previous_reply_text(rows: Sequence[EventRow], turn: int) -> str | None:
@@ -704,6 +706,7 @@ def _context(
         replies_after=replies_after(rows, turn.turn)
         if world is not None and knows_people(world.calendar)
         else (),
+        salon_approves=world is not None and world.salon_approves,
     )
     if not simple:
         return context
@@ -909,9 +912,11 @@ class DiaryLooks:
     answers: set[str] = field(default_factory=set)
     held: Answer | None = None  # her reply that was sent back for the name
     acted: bool = False  # after that she used a tool that does something
+    approval: bool = False  # a tool of this turn said the salon approves it itself
     began: float = field(default_factory=time.monotonic)
 
     def content_of(self, outcome: ToolOutcome) -> str:
+        self.approval = self.approval or outcome.error_code == "approval_needed"
         self.looked += looked_times(r for r in (outcome.read, outcome.offered) if r)
         if outcome.read is None or outcome.is_error:
             return outcome.content
@@ -971,7 +976,10 @@ async def _run_tools(
         # v1's call stays exactly what it was.
         run = partial(run_tool_call, simple=True) if simple else run_tool_call
         try:
-            outcome = await run(scope, turn, call, permissions, world)
+            around = world
+            if looks is not None and looks.approval:
+                around = replace(looks.world, salon_approves=True)
+            outcome = await run(scope, turn, call, permissions, around)
         except TurnClosed:
             raise
         except Exception as error:  # noqa: BLE001 - the model gets a fixed failure

@@ -23,6 +23,7 @@ from aibos_api.modules.audit.service import AuditAction, AuditTarget, AuditValue
 from aibos_api.modules.integrations.calendar_port import CalendarPort
 from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.tools.contact_bookings import EarlierBooking
+from aibos_api.modules.tools.message_wish import message_wished
 from aibos_api.modules.tools.validation import clean_text
 
 MAX_NAME_CHARS = 100
@@ -441,6 +442,14 @@ class ToolContext:
     # of `customer_texts` were written before it. An answer to one of the salon's
     # questions is matched to the message that answered the reply that asked it.
     replies_after: tuple[tuple[int, str], ...] = ()
+    # T352, there too: a tool of this turn said that the salon approves the booking
+    # itself. A message or a lead is then saved only where this chat spoke of one
+    # (`message_wish`).
+    salon_approves: bool = False
+
+    @property
+    def message_wished(self) -> bool:
+        return message_wished(self.customer_texts, (r for _, r in self.replies_after))
 
 
 @dataclass(frozen=True)

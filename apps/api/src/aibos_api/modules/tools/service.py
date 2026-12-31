@@ -242,6 +242,14 @@ HINTS: Mapping[str, str] = {
         "exactly as written there, or null when there is no team. Choose someone who "
         "does this treatment and works then."
     ),
+    # T352, only on our own diary, where the salon approves bookings itself.
+    "message_not_asked": (
+        "Nothing was saved: in this chat the customer has not clearly asked for a "
+        "message or agreed to one. Do not call take_message or capture_lead again in "
+        "this answer, and do not say that anything was noted, saved or passed on. Say "
+        "that the salon approves bookings itself and ask whether to take a message "
+        "(הודעה) with the day and the person they wish. Take it once they agree."
+    ),
     "lead_limit": (
         "The details of enough interested customers were kept in this chat. Do not "
         "try again: say the salon's team will get back to them."
@@ -557,6 +565,12 @@ async def execute(
         return await refuse(session, context, definition, "not_permitted")
     if context.simulation and not definition.runs_in_simulation:
         return await refuse(session, context, definition, "not_available")
+    if (
+        context.salon_approves
+        and definition.name in ("take_message", "capture_lead")
+        and not context.message_wished
+    ):
+        return await refuse(session, context, definition, "message_not_asked")
     try:
         parsed = definition.input_model.model_validate(given)
     except ValidationError as error:

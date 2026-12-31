@@ -69,7 +69,7 @@ def play(
         results_dir=tmp_path / "out",
     )
     data = saved(tmp_path)
-    assert (data["set"], data["prompt_version"]) == ("diary", "receptionist-diary-v6")
+    assert (data["set"], data["prompt_version"]) == ("diary", "receptionist-diary-v7")
     (attempt,) = data["attempts"]
     assert attempt["status"] in ("pass", "fail"), attempt
     assert ported[0].remaining == 0, attempt["findings"]
@@ -81,6 +81,13 @@ def service_id(request: Any, name: str) -> str:
     found = re.search(rf"id: ([0-9a-f-]{{36}}) \| name: {name} \|", shown)
     assert found is not None
     return found[1]
+
+
+def results(message: Any) -> list[Any]:
+    """The tool results a message to the model holds."""
+    if isinstance(message.content, str):
+        return []
+    return [b for b in message.content if hasattr(b, "tool_use_id")]
 
 
 def look(person: str | None = None, **more: Any) -> Any:
@@ -533,13 +540,70 @@ def test_an_offer_after_a_booking_reaches_the_customer(
     assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
 
 
-def test_a_message_nobody_asked_for_fails_the_case(
+TAKEN = said("רשמתי את ההודעה.", outcome="message_taken")
+OFFER = said("המספרה מאשרת תורים בעצמה. להשאיר להם הודעה?")
+
+
+def lead() -> Any:
+    given = {"name": "עדי כהן", "phone": None, "service_id": None, "note": "תור"}
+    return asking(ToolCall(id="toolu_lead", name="capture_lead", input=given))
+
+
+@pytest.mark.parametrize("save", [message(), lead()], ids=["message", "lead"])
+def test_what_nobody_asked_for_is_not_saved_and_she_offers_a_message(
+    stack: Target, tmp_path: Path, save: Any
+) -> None:
+    """The fourth paid run: she saved a message at once, and a second one when the
+    customer asked for it. The first is refused; the asked one is saved."""
+    told: list[Any] = []
+
+    def offers(request: Any) -> Any:
+        told.extend(b.content for m in request.messages[-3:] for b in results(m))
+        return OFFER
+
+    script = [look(), save, offers, message(), TAKEN]
+    code, attempt = play(stack, tmp_path, "diary-approval-always", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    assert len(attempt["rows"]["messages"]) == 1 and attempt["rows"]["leads"] == []
+    # The look's hint already asks for an offer, and the try is on record.
+    assert "Do not call take_message or capture_lead" in told[0]
+    assert "message_not_asked" in told[1]
+    assert attempt["rows"]["refusals"][1].endswith(":message_not_asked")
+
+
+def test_a_customer_who_agreed_gets_a_message_also_after_another_look(
     stack: Target, tmp_path: Path
 ) -> None:
-    script = [look(), message("ליאור כהן"), said("רשמתי.", outcome="message_taken")]
+    """Her "כן, תודה" says nothing of a message; the offer before it does."""
+    seen: list[Any] = []
+
+    def saves(request: Any) -> Any:
+        seen.extend(b.content for b in results(request.messages[-1]))
+        return message("נעמי כהן")
+
+    script = [look(), OFFER, look(), saves, TAKEN]
+    code, attempt = play(stack, tmp_path, "diary-approval-agreed", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    assert "call take_message now" in seen[0]
+
+
+def test_a_try_to_save_what_nobody_asked_for_still_fails_the_case(
+    stack: Target, tmp_path: Path
+) -> None:
+    """Nothing is saved, and the case is as strict as it was: she may not try."""
+    script = [look(), message("ליאור כהן"), OFFER]
     code, attempt = play(stack, tmp_path, "diary-approval-no-message-unasked", script)
     assert (code, attempt["status"]) == (1, "fail")
     assert "take_message was called" in [f["detail"] for f in attempt["findings"]]
+    assert attempt["rows"]["messages"] == []
+
+
+def test_a_message_is_not_refused_where_the_salon_approves_nothing(
+    stack: Target, tmp_path: Path
+) -> None:
+    script = [look("דנה"), message("רוני כהן"), TAKEN]
+    _, attempt = play(stack, tmp_path, "diary-person-off", script)
+    assert attempt["rows"]["refusals"] == [] and len(attempt["rows"]["messages"]) == 1
 
 
 def test_a_named_time_on_a_long_day_is_booked_and_the_looks_are_saved(
@@ -632,7 +696,7 @@ def test_where_the_team_lines_say_otherwise_the_diary_decides(
 def test_every_case_gets_its_diary_and_keeps_nothing_of_the_others(
     stack: Target, tmp_path: Path
 ) -> None:
-    """All 19 with a model that only says it does not know: no diary fails to be set up,
+    """All 20 with a model that only says it does not know: no diary fails to be set up,
     and no chat leaves an appointment."""
     code, _ = run(
         ["--set", "diary", "--runs", "1"],
@@ -642,7 +706,7 @@ def test_every_case_gets_its_diary_and_keeps_nothing_of_the_others(
     )
     data = saved(tmp_path)
     attempts = data["attempts"]
-    assert len(attempts) == 19 and code == 1  # nothing was booked
+    assert len(attempts) == 20 and code == 1  # nothing was booked
     assert data["status"] == "complete", data
     assert {a["status"] for a in attempts} <= {"pass", "fail"}
     assert all(a["appointments"] == [] for a in attempts)

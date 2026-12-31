@@ -131,13 +131,13 @@ from aibos_api.modules.tools.contracts import (
 )
 from aibos_api.modules.tools.diary_booking import (
     DIARY_CALENDAR_TOOLS,
-    DIARY_HINTS,
     DiaryCreateBookingInput,
     DiaryPlan,
     Offer,
     asked_time,
     booked_content,
     diary_confirm,
+    diary_hints,
     diary_look,
     diary_standing,
     taken_extra,
@@ -942,7 +942,7 @@ async def execute_calendar_tool(
     tool = CALENDAR_TOOLS[name]
     hints: Mapping[str, str] | None = None
     if knows_people(context.calendar):
-        tool, hints = DIARY_CALENDAR_TOOLS[name], DIARY_HINTS
+        tool, hints = DIARY_CALENDAR_TOOLS[name], diary_hints(context)
     # The booking this call already made on a diary: the diary is read before it is
     # said again.
     made: ToolOutcome | None = None
@@ -1081,7 +1081,9 @@ async def _repeat_from_diary(
         outcome = made
         if code is not None:
             outcome = replace(
-                await refuse(session, context, plan.tool, code, hints=DIARY_HINTS),
+                await refuse(
+                    session, context, plan.tool, code, hints=diary_hints(context)
+                ),
                 booking_key=plan.key,  # the chat keeps the failure
             )
         if leave is not None:
@@ -1157,7 +1159,7 @@ async def _confirm_and_write(
                         tool,
                         verdict.code,
                         extra=extra,
-                        hints=None if plan.diary is None else DIARY_HINTS,
+                        hints=None if plan.diary is None else diary_hints(context),
                     ),
                     booking_key=plan.key,
                     offered=offered,

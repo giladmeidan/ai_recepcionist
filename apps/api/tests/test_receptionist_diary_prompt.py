@@ -24,18 +24,20 @@ from aibos_api.modules.receptionist.models import (
     TurnView,
 )
 from aibos_api.modules.receptionist.turn import known_bookings
+from aibos_api.modules.tools import HINTS
 from aibos_api.modules.tools.diary_booking import (
     _NEXT,
     _RIGHT_PERSON,
     DIARY_HINTS,
+    OFFER_A_MESSAGE,
     describe_diary_booking_tools,
 )
 
 # Change a sentence of the diary's, or what every turn shares (`PROMPT_VERSION`), bump
 # `DIARY_PROMPT_VERSION` and put the new name and digest here.
 DIARY_SENTENCES_OF = {
-    "receptionist-diary-v6": (
-        "65bc618aa35600b501a399268a34e97bdf36ebd4e0ec4cd4e602c2a2f7371849"
+    "receptionist-diary-v7": (
+        "317b4b5885fd5f2c1b7c0d71a062cbe19aeb9cd89fa0543822892d110e1e4f9b"
     )
 }
 
@@ -47,6 +49,8 @@ def test_a_changed_diary_sentence_needs_a_new_version_name() -> None:
     parts += [
         REPEATED_LOOK,
         NAME_THE_PERSON,
+        OFFER_A_MESSAGE,
+        HINTS["message_not_asked"],
         _RIGHT_PERSON,
         _NEXT,
         *(f"{code} {hint}" for code, hint in sorted(DIARY_HINTS.items())),

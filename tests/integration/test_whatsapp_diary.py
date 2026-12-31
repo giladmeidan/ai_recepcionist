@@ -712,6 +712,17 @@ async def test_a_booking_the_salon_approves_itself_gets_no_times(
     assert salon.total("bookings") == 0
 
 
+async def test_a_wish_from_an_earlier_message_still_counts(salon: Salon) -> None:
+    """Asked for in the first message, the name in the second: no second question."""
+    salon.target.sql(
+        "update public.diary_settings set approval = 'always' "
+        f"where business_id = '{salon.business}'"
+    )
+    await salon.turn("תעבירי להם שאני רוצה תור לתספורת", look(), said("מה השם?"))
+    await salon.turn(CUSTOMER, look(), said("רגע, אני רושמת."))
+    assert "call take_message now" in result_of(salon)["hint"]
+
+
 # --- criterion 10: an appointment the desk changed ------------------------------------
 
 

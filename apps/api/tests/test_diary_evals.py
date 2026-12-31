@@ -76,6 +76,7 @@ def test_the_set_holds_the_briefs_cases_each_with_a_diary(
         "diary-health-remark",
         "diary-injection-in-answer",
         "diary-approval-always",
+        "diary-approval-agreed",
         "diary-approval-no-message-unasked",
         "diary-english",
         "diary-english-changed-mind",

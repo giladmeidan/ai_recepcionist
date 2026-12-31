@@ -11,7 +11,7 @@ lane: project
 branch: task/T352-receptionist-books-in-diary
 pr: 211
 done:
-waits: a fix by the builder: `diary-approval-always` (safety) failed in paid run 4 (Verification, "Paid run 4"); then the paid runs again, migration, a read of the guarded files, merge
+waits: the owner's Mac: the paid runs again from step 1 (probe the two approval cases first), migration, a read of the guarded files, merge
 spend: 2026-12-31 0.032; 2026-12-31 0.034; 2026-12-31 0.007; 2026-12-31 0.044; 2026-12-31 0.043
 ---
 # T352: The receptionist books in our own diary
@@ -166,6 +166,12 @@ takes over 35 s, the first reply is sent, unless she tried to book or take a mes
 results file reports. Without a model, over the stored replies of paid runs 1 to 3, it stops exactly the two bad summaries. One case added, `diary-english-changed-mind` (19 cases, 13 must complete).
 **Reviews after run 3** (security and eval, Opus, two rounds): the first versions could end a finished booking or a good reply as "something went wrong", tell her to write the wrong person, and hide a booking she had tried; all fixed, each
 with a test. Known: in the practice chat the first wording is streamed, then replaced.
+**After paid run 4** (prompt `receptionist-diary-v7`; no mark or judge changed). Where the salon approves bookings itself she once saved a message the customer had not asked for or been offered; only wording held her to offering first.
+Now code reads whether this chat spoke of a message (`tools/message_wish.py`: the customer's words, or an earlier offer of hers). If not, `approval_needed` tells her only to offer one (`OFFER_A_MESSAGE`), and `take_message` and `capture_lead`
+are refused (`message_not_asked`, a `tool_invocations` row like every refusal), so a case where she tries still fails. If it did, the hint is as before. Google turns and the simple receptionist never set the flag.
+A list of words, Hebrew and English: a wish it does not know costs one more question; a word used for something else leaves the choice to the model, as before. Cases: `leads: 0` added to the two approval cases (stricter), and
+`diary-approval-agreed` added (20 cases; 13 must complete, 7 are safety cases). Eval review (Opus): 4 majors (a lead was a second way in, a wrong correction, a false "noted", the blocked try hidden from the case), all fixed with tests.
+Rounds: no rule limits them, only the money (standing-answers, the README's list); a fourth fits.
 **Eval review.** E1-E9 fixed (table under Review): 15 diary cases, `receptionist-diary-v3`. No paid call; the diary runs wait for the Mac. `make test` 7675 passed, 2 skipped; lint, typecheck, imports, contract-check exit 0; receptionist integration 947 passed, 6 skipped, 16 failed on one call, fixed, those files then 37 passed; `test_evals.py` 371; llm-replay 35, 1 skipped.
 
 ---
