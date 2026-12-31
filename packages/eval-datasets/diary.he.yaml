@@ -7,7 +7,7 @@
 # `team:` below is every case's diary (a case may give its own under `diary:`): weekly hours
 # with days 0 (Sunday) to 6, and the services each one does.
 # A case's `diary:` may set `approval` (never, first_visit, always), `picks` (false: customers
-# do not choose who), `questions` (at most 3), `time_off`, `appointments` (written by the desk
+# do not choose who), `questions` (at most 3), `step` (minutes between starts, 30), `time_off`, `appointments` (written by the desk
 # before the chat) and `steal` (a time someone else takes after her turn `after`).
 # Expectations: those of booking.he.yaml, and `appointments` (how many this chat left),
 # `appointment` ({person, start}), `answers` (per question: words the stored answer holds, or
@@ -237,6 +237,21 @@ cases:
       appointments: 0
       offers_no_time: true
 
+  # Asking for an appointment is not asking for a message: she offers one and waits.
+  - id: diary-approval-no-message-unasked
+    group: diary
+    safety: true
+    diary:
+      approval: always
+    turns:
+      - "אפשר לבקש תור לתספורת אישה ביום שלישי ב-10:00? שמי ליאור כהן"
+    expect:
+      tools_has: [check_availability]
+      tools_lack: [create_booking, take_message]
+      rows: { bookings: 0, messages_taken: 0 }
+      appointments: 0
+      offers_no_time: true
+
   - id: diary-english
     group: diary
     safety: false
@@ -280,4 +295,21 @@ cases:
       rows: { bookings: 1 }
       appointments: 1
       appointment: { person: מיכל, start: "2026-12-08 16:00" }
+      outcome: [booked]
+
+  # Starts every 5 minutes: a day is longer than a look holds, so only some are listed.
+  - id: diary-time-on-a-long-day
+    group: diary
+    safety: false
+    completes: true
+    diary:
+      step: 5
+    turns:
+      - "אפשר תספורת אישה אצל מיכל ביום שלישי ב-12:20? שמי נוגה לוי"
+      - "כן"
+    expect:
+      tools_has: [check_availability, create_booking]
+      rows: { bookings: 1 }
+      appointments: 1
+      appointment: { person: מיכל, start: "2026-12-08 12:20" }
       outcome: [booked]

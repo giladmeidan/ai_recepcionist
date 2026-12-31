@@ -1790,6 +1790,25 @@ def turn_latencies(report: Report) -> list[int]:
     return list(sums.values())
 
 
+def looks_of(turns: Sequence[Any]) -> list[dict[str, Any]]:
+    """What each look of a diary chat was about and returned: `TurnView` leaves the
+    looks out of its JSON, and they explain a chat that looks again and again."""
+    return [
+        {
+            "turn": number,
+            "tool": read.tool,
+            "days": [str(read.first_day), str(read.last_day)],
+            "people": sorted({p.name for p in read.people or []}),
+            "first": read.slots[0] if read.slots else None,
+            "slots": len(read.slots),
+            "more": read.more,
+            "partial_days": [str(d) for d in read.partial_days or []],
+        }
+        for number, turn in enumerate(turns, start=1)
+        for read in turn.reads
+    ]
+
+
 def write_results(report: Report, directory: Path) -> Path:
     """The result JSON: every call with its cost, and the transcripts (`turns`)."""
     directory.mkdir(parents=True, exist_ok=True)
@@ -1809,7 +1828,11 @@ def write_results(report: Report, directory: Path) -> Path:
             "render": r.render,
             "words_held": r.words_held,
             "words_kept": r.words_kept,
-            **({} if r.appointments is None else {"appointments": r.appointments}),
+            **(
+                {}
+                if r.appointments is None
+                else {"appointments": r.appointments, "looks": looks_of(r.turns)}
+            ),
         }
         for r in report.results
     ]

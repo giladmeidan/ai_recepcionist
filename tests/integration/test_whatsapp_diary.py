@@ -792,6 +792,35 @@ async def test_an_answer_is_taken_from_the_message_that_answered_its_question(
     ]
 
 
+async def test_a_named_time_on_a_normal_day_returns_the_whole_day_and_no_more(
+    salon: Salon,
+) -> None:
+    """The first paid run: she named the time in her look, was told that something was
+    left out, and looked again until the turn failed."""
+    named = {
+        "service_id": str(HAIRCUT),
+        "from_date": "2027-06-01",
+        "to_date": None,
+        "person": "נועה",
+    }
+    contents = []
+    texts = {None: ASKS, "15:00": "אפשר ב-15:00?", "23:00": "ומה עם 23:00?"}
+    for clock, text in texts.items():
+        call = ToolCall(
+            id="toolu_look",
+            name="check_availability",
+            input={**named, "from_time": clock},
+        )
+        await salon.turn(text, asking(call), said("יש כמה שעות. מתי נוח לך?"))
+        contents.append(result_of(salon))
+    whole, *others = contents
+    assert whole["asked_for"] == "נועה"
+    assert whole["slots"] and whole["more"] is False
+    assert not {"partial_days", "looked_from"} & set(whole)
+    assert others == [whole, whole]
+    assert "Do not call create_booking now" in whole["next"]
+
+
 async def test_a_long_day_is_cut_and_a_named_time_on_it_can_still_be_booked(
     salon: Salon,
 ) -> None:
@@ -844,6 +873,7 @@ async def test_a_long_day_is_cut_and_a_named_time_on_it_can_still_be_booked(
     await salon.turn("אפשר ב-16:05?", looking(from_time="16:05"), said("בודקת."))
     again = result_of(salon)
     assert again["slots"][0]["start"][11:16] == "16:05"
+    assert again["looked_from"] == "2027-06-01 16:05" and "looked_from" not in found
     person = again["slots"][0]["person"]
     start = at(TUESDAY, 16).replace(minute=5).isoformat()
     await salon.turn(

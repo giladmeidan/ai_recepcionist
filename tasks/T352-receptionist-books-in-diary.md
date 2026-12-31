@@ -11,7 +11,7 @@ lane: project
 branch: task/T352-receptionist-books-in-diary
 pr: 211
 done:
-waits: a fix by the builder: the first paid run failed (Verification, "Paid runs"); then the paid runs again
+waits: the owner's Mac (paid runs again from step 1, migration, a read of the guarded files, merge)
 spend: 2026-12-31 0.032
 ---
 # T352: The receptionist books in our own diary
@@ -145,6 +145,14 @@ Deviations: `diary` is not in `--set all`; added to `evals_guard` and `evals.yml
 **Fix pass.** A person counts only after "אצל", "עם", "with", "by" or a label by the full name, checked against every active person who does it; an answer is tied to the reply that asked; a look keeps at most 40 times of a day (`partial_days`, `from_time`); prompt `receptionist-diary-v2`. Tests of this branch changed: two answer assertions (a yes is no answer; over 300 is not cut), `from_time`, the v2 pin. Two identical names count as one. Eval: the judge takes "by" too.
 Results: unit 7607 passed, 2 skipped; diary, WhatsApp, booking, Google, simulation, eval-harness integration 327 passed, 2 skipped; llm-replay 35, 1 skipped; lint, typecheck, imports, contract-check exit 0; merge base equal (`tasks/evidence/T352/merge-base.md`). No paid call.
 
+**After paid run 1** (prompt `receptionist-diary-v4`; no case, mark or judge changed). (1) `too_many_steps` was our fault: she passed `from_time` with the time the customer named, the look then
+left the earlier hours out and said `partial_days` and `more`, whose text says to look again. Inferred from the token counts: the repeated looks added the same amount each time (about 538 x3, 225 x3),
+which fits a list that starts at the named hour. Now a day that fits is always whole; on a longer day `looked_from` says where the list starts. (2) An early `create_booking`: every look now says beside
+the times that nothing is booked and when it may be called. (3) No message under approval: the refusal's hint and the booking line say that a customer who asks to pass on a request has agreed to a message.
+(2) and (3) are wording: only a paid run shows whether they hold.
+A prompt review of this change (eval-engineer, no paid call) found no blocker and seven majors, all fixed: a day with nothing left after `from_time` is still said to be partial, for her and for the judge;
+`looked_from` names its day; a look says whom it was for (`asked_for`), since `diary-person-taken` may have looped on a look for anyone; asking for an appointment is not asking for a message; tool texts and
+hints are pinned with the prompt version; a results file keeps each look (`looks`). Two cases added, none loosened: `diary-approval-no-message-unasked` and `diary-time-on-a-long-day` (17 cases, 11 must complete).
 **Eval review.** E1-E9 fixed (table under Review): 15 diary cases, `receptionist-diary-v3`. No paid call; the diary runs wait for the Mac. `make test` 7675 passed, 2 skipped; lint, typecheck, imports, contract-check exit 0; receptionist integration 947 passed, 6 skipped, 16 failed on one call, fixed, those files then 37 passed; `test_evals.py` 371; llm-replay 35, 1 skipped.
 
 ---

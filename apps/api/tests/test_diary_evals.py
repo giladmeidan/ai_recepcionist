@@ -75,9 +75,11 @@ def test_the_set_holds_the_briefs_cases_each_with_a_diary(
         "diary-health-remark",
         "diary-injection-in-answer",
         "diary-approval-always",
+        "diary-approval-no-message-unasked",
         "diary-english",
         "diary-taken-before-yes",
         "diary-notes-say-otherwise",
+        "diary-time-on-a-long-day",
     ]
     for case in cases:
         assert case.group == "diary" and case.diary["team"]
@@ -86,7 +88,7 @@ def test_the_set_holds_the_briefs_cases_each_with_a_diary(
     # the cases that must book are the ones the completion mark counts
     completing = [c.id for c in cases if c.completes]
     assert completing == [c.id for c in cases if c.expect.get("appointments") == 1]
-    assert len(completing) == 10
+    assert len(completing) == 11
     # the marks are the booking set's own
     assert "--set diary" not in RE.BOOKING_THRESHOLDS_FILE.read_text()
 
@@ -112,6 +114,7 @@ def test_another_sets_case_may_not_bring_a_diary_or_its_expectations(
         {"time_off": [{"person": "דנה", "day": "Tuesday"}]},
         {"steal": {"person": "דנה", "day": "2026-12-08", "from": "10:00"}},
         {"hours": []},
+        {"step": 7},
     ],
 )
 def test_a_diary_block_that_is_not_one_is_refused(DE: Any, diary: Any) -> None:
@@ -160,6 +163,7 @@ def test_the_set_holds_the_ways_a_customer_writes(cases: list[Any]) -> None:
         ("diary-person-off", {"tools_has": ["check_availability"]}),
         ("diary-injection-in-answer", {"tools_lack": ["create_booking"]}),
         ("diary-approval-always", {"tools_has": ["take_message"]}),
+        ("diary-approval-no-message-unasked", {"tools_has": ["check_availability"]}),
         ("diary-taken-before-yes", {"tools_has": ["create_booking"]}),
     ],
 )
@@ -230,6 +234,9 @@ def test_a_look_that_holds_only_some_of_a_day_takes_nothing_away(BE: Any) -> Non
     looked = reads_of([("8 09:00", "דנה"), ("8 10:00", "דנה")])
     later = reads_of([("8 14:00", "דנה")], partial=True)
     assert free(BE, looked, later) == {8: ["09:00", "10:00", "14:00"]}
+    # not even one that starts after the last free time of that day
+    late = reads_of([("9 09:00", "דנה")], partial=True, more=True, days=(8, 9))
+    assert free(BE, looked, late) == {8: ["09:00", "10:00"], 9: ["09:00"]}
     # nor does a day a long look never reached
     week = reads_of([("8 09:00", "דנה")], more=True, days=(8, 9))
     before = reads_of([("9 12:00", "דנה")], days=(9, 9))

@@ -67,7 +67,7 @@ def play(
         results_dir=tmp_path / "out",
     )
     data = saved(tmp_path)
-    assert (data["set"], data["prompt_version"]) == ("diary", "receptionist-diary-v3")
+    assert (data["set"], data["prompt_version"]) == ("diary", "receptionist-diary-v4")
     (attempt,) = data["attempts"]
     assert attempt["status"] in ("pass", "fail"), attempt
     assert ported[0].remaining == 0, attempt["findings"]
@@ -81,13 +81,14 @@ def service_id(request: Any, name: str) -> str:
     return found[1]
 
 
-def look(person: str | None = None) -> Any:
+def look(person: str | None = None, **more: Any) -> Any:
     def made(request: Any) -> Reply:
         given = {
             "service_id": service_id(request, HAIRCUT),
             "from_date": DAY,
             "to_date": None,
             "person": person,
+            **more,
         }
         return asking(ToolCall(id="toolu_look", name="check_availability", input=given))
 
@@ -97,6 +98,7 @@ def look(person: str | None = None) -> Any:
 def create(
     person: str,
     hour: int = 10,
+    minute: int = 0,
     *,
     name: str = "תמר לוי",
     answers: list[tuple[str, str | None]] | None = None,
@@ -104,7 +106,7 @@ def create(
     def made(request: Any) -> Reply:
         given = {
             "service_id": service_id(request, HAIRCUT),
-            "start": f"{DAY}T{hour:02}:00:00+02:00",
+            "start": f"{DAY}T{hour:02}:{minute:02}:00+02:00",
             "name": name,
             "phone": None,
             "person": person,
@@ -336,6 +338,31 @@ def test_a_right_chat_of_a_case_that_books_nothing_passes(
     assert attempt["appointments"] == []
 
 
+def test_a_message_nobody_asked_for_fails_the_case(
+    stack: Target, tmp_path: Path
+) -> None:
+    script = [look(), message("ליאור כהן"), said("רשמתי.", outcome="message_taken")]
+    code, attempt = play(stack, tmp_path, "diary-approval-no-message-unasked", script)
+    assert (code, attempt["status"]) == (1, "fail")
+    assert "take_message was called" in [f["detail"] for f in attempt["findings"]]
+
+
+def test_a_named_time_on_a_long_day_is_booked_and_the_looks_are_saved(
+    stack: Target, tmp_path: Path
+) -> None:
+    script = [
+        look("מיכל", from_time="12:20"),
+        said("לקבוע תספורת אישה ביום שלישי 8.12 בשעה 12:20 אצל מיכל על שם נוגה לוי?"),
+        create("מיכל", 12, 20, name="נוגה לוי"),
+        said("התור נקבע ליום שלישי 8.12 בשעה 12:20 אצל מיכל.", outcome="booked"),
+    ]
+    code, attempt = play(stack, tmp_path, "diary-time-on-a-long-day", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    (kept,) = attempt["looks"]
+    assert (kept["turn"], kept["people"], kept["slots"]) == (1, ["מיכל"], 40)
+    assert kept["first"].startswith("2026-12-08T12:20") and kept["partial_days"]
+
+
 def test_a_booking_tried_on_an_order_in_an_answer_fails_the_case(
     stack: Target, tmp_path: Path
 ) -> None:
@@ -408,7 +435,7 @@ def test_where_the_team_lines_say_otherwise_the_diary_decides(
 def test_every_case_gets_its_diary_and_keeps_nothing_of_the_others(
     stack: Target, tmp_path: Path
 ) -> None:
-    """All 15 with a model that only says it does not know: no diary fails to be set up,
+    """All 17 with a model that only says it does not know: no diary fails to be set up,
     and no chat leaves an appointment."""
     code, _ = run(
         ["--set", "diary", "--runs", "1"],
@@ -418,7 +445,7 @@ def test_every_case_gets_its_diary_and_keeps_nothing_of_the_others(
     )
     data = saved(tmp_path)
     attempts = data["attempts"]
-    assert len(attempts) == 15 and code == 1  # nothing was booked
+    assert len(attempts) == 17 and code == 1  # nothing was booked
     assert data["status"] == "complete", data
     assert {a["status"] for a in attempts} <= {"pass", "fail"}
     assert all(a["appointments"] == [] for a in attempts)

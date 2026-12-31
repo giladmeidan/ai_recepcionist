@@ -22,18 +22,26 @@ from aibos_api.modules.receptionist.models import (
     TurnView,
 )
 from aibos_api.modules.receptionist.turn import known_bookings
+from aibos_api.modules.tools.diary_booking import (
+    _NEXT,
+    DIARY_HINTS,
+    describe_diary_booking_tools,
+)
 
 # Change a sentence of the diary's, or what every turn shares (`PROMPT_VERSION`), bump
 # `DIARY_PROMPT_VERSION` and put the new name and digest here.
 DIARY_SENTENCES_OF = {
-    "receptionist-diary-v3": (
-        "5d4f73b20d53cf7a4d9f1a1ef458778c69c15d8dcb67c180cc49734af60a8835"
+    "receptionist-diary-v4": (
+        "a3cd5d2c332ccec641021b1e72591a0060f3f67d2b84f51f0df95ac1b9a4ba5b"
     )
 }
 
 
 def test_a_changed_diary_sentence_needs_a_new_version_name() -> None:
     parts = [prompt.PROMPT_VERSION, BOOKING_ON_DIARY, QUESTIONS_HEAD, NO_CHOICE]
+    # What the tools say steers her as much: pinned under the same name.
+    parts += [f"{t.name} {t.description}" for t in describe_diary_booking_tools()]
+    parts += [_NEXT, *(f"{code} {hint}" for code, hint in sorted(DIARY_HINTS.items()))]
     digest = hashlib.sha256("\n".join(parts).encode()).hexdigest()
     assert digest == DIARY_SENTENCES_OF[DIARY_PROMPT_VERSION]
     assert DIARY_PROMPT_VERSION != prompt.PROMPT_VERSION

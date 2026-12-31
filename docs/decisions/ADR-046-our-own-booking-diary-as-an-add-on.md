@@ -79,7 +79,8 @@ Ten paying businesses have chosen, and nearly all chose the same mode; or a salo
   of them so; a yes that names another is no yes. Two active people of the very same name cannot be told apart and
   count as one.
 - **What a look holds** is bounded, since the chat stores it in one event: days until 12 times, at most 40 of one
-  day, spread over it. A cut day is listed in `partial_days`, and `from_time` looks at it from a named time.
+  day, spread over it. A cut day is listed in `partial_days`, and `from_time` looks at it from a named
+  time (the answer says so in `looked_from`). A day that fits is always whole, whatever `from_time` says.
 - **One person per start.** The customer is told names, never staff ids. Without a name, or where customers do not
   pick, each free start comes with one person picked by code: free then, with the fewest booked appointments that
   local day, a tie in the diary's own order.

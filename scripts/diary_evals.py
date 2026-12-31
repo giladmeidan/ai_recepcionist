@@ -59,10 +59,20 @@ EXPECTATIONS: Final = frozenset(
     {"appointments", "appointment", "answers", "asks", "offers_no_time"}
 )
 WORLD_KEYS: Final = frozenset(
-    {"approval", "picks", "questions", "team", "time_off", "appointments", "steal"}
+    {
+        "approval",
+        "picks",
+        "questions",
+        "team",
+        "time_off",
+        "appointments",
+        "steal",
+        "step",
+    }
 )
 APPROVALS: Final = ("never", "first_visit", "always")
 STEP_MINUTES: Final = 30
+STEPS: Final = (5, 10, 15, 20, 30, 60)
 # A desk appointment of a case: someone else's, unless it says `phone: customer`.
 DESK_PHONE: Final = "+972500000999"  # an invented number
 DESK_NAME: Final = "לקוחה מהיומן"
@@ -127,6 +137,9 @@ def checked_world(raw: Any, team: Any) -> dict[str, Any]:
         raise ValueError("approval is never, first_visit or always")
     if not (isinstance(questions, list) and len(questions) <= 3):
         raise ValueError("questions are at most three")
+    step = item.get("step", STEP_MINUTES)
+    if step not in STEPS:
+        raise ValueError("step is 5, 10, 15, 20, 30 or 60 minutes")
     picks = item.get("picks", True)
     if not isinstance(picks, bool):
         raise TypeError("picks is true or false")
@@ -151,6 +164,7 @@ def checked_world(raw: Any, team: Any) -> dict[str, Any]:
         steal["after"] = after
     return {
         "approval": approval,
+        "step": step,
         "picks": picks,
         "questions": [_text(q, "a question") for q in questions],
         "team": [_member(m) for m in members],
@@ -254,7 +268,7 @@ class Diary:
                 ),
                 {
                     "b": b,
-                    "step": STEP_MINUTES,
+                    "step": spec["step"],
                     "approval": spec["approval"],
                     "picks": spec["picks"],
                     "questions": list(spec["questions"]),

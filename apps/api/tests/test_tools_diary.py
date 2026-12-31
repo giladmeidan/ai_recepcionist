@@ -213,10 +213,16 @@ def test_from_a_named_time_the_day_starts_there_and_holds_it() -> None:
         kept[0].start + timedelta(minutes=5 * i) for i in range(40)
     ]
     assert partial == [TUESDAY]  # the earlier times of the day are not in it
-    # Nothing left that day: the next day, whole or cut, from its morning.
+    # A day that fits is whole and never partial, whatever time was named: part of it
+    # made her look again until the turn failed (the first paid run).
+    short = day_of(0, ["נועה"], step=15, hours=(9, 17))
+    for clock in (time(9), time(16), time(16, 5), time(23)):
+        assert _shown(short, ZONE, TUESDAY, clock) == (short, [])
+    # Nothing left that day: it is still said to be partial (its earlier times are
+    # free), then the next day from its morning.
     late, rest = _shown(found, ZONE, TUESDAY, time(23, 0))
     assert late[0].start == at(TUESDAY, 8) + timedelta(days=1)
-    assert rest == [TUESDAY + timedelta(days=1)]
+    assert rest == [TUESDAY, TUESDAY + timedelta(days=1)]
 
 
 def test_the_most_a_look_can_keep_fits_the_chat_s_event() -> None:

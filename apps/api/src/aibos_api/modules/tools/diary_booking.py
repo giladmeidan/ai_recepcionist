@@ -131,6 +131,12 @@ _PERSON_CHARS = 120  # as the diary holds a name
 # longest names (a test computes it).
 MAX_DAY_SLOTS = 40
 _NOT_CHECKED = "Not checked: a closing written only in a note or a FAQ."
+# Beside the times, where the paid run showed she went on to book too early.
+_NEXT = (
+    "This look booked nothing. Do not call create_booking now, unless your previous "
+    "message "
+    "read back this exact booking and the customer's newest message says yes to it."
+)
 _CHANGED = "booking_changed"
 
 # --- the inputs -----------------------------------------------------------------------
@@ -233,15 +239,23 @@ DIARY_CHECK_AVAILABILITY = CalendarTool(
         "Find the free times of the salon's appointment diary for one service. Pass "
         "the id of the service and the first day, and the last day if the customer is "
         "flexible. Pass person only if the customer asked for a particular member of "
-        "the team. It returns free times, earliest first, each with the one who would "
-        "do it (person), and only those may be offered to the customer: offer a few "
+        "the team, and then pass that name: with person null each time comes with only "
+        "one of those who are free, which does not show that anyone else is taken "
+        "(`asked_for` says whom the look was for). It returns free times, earliest "
+        "first, each with the one who would do it (person), and only those may "
+        "be offered to the customer: offer a few "
         "of them as choices and never name a time, or a person for a time, that it "
-        "did not return together. A time the customer names is free only if it is in "
-        "the list, except on a day in partial_days: there only some of the free times "
+        "did not return together. A time the customer names is free only if it is "
+        "in the list, except on a day in partial_days: there only some of the "
+        "free times "
         "are listed, so never say another one is taken, call it again for that day "
-        "with from_time set to the time they named. If `more` is true, something was "
+        "with from_time set to the time they named. `looked_from` is the day and "
+        "time the list starts from: whether that time is free is now answered, do not "
+        "look again for it. Another time of that day that is not listed needs its own "
+        "look, and if nothing is listed from there on, only earlier times of that day "
+        "are left: look without from_time. If `more` is true, something was "
         "left out: such a day, or later days (look again from the day after the last "
-        "one). If it returns none, "
+        "one, only if the customer needs them). If it returns none, "
         "say so and offer other days or to take a message. It knows the team's "
         "working hours, time off and appointments, not a closing written only in a "
         "note or a FAQ (rule 11)."
@@ -305,8 +319,12 @@ DIARY_HINTS: Mapping[str, str] = {
     ),
     "approval_needed": (
         "Nothing can be booked here: the salon approves this booking itself. Do not "
-        "try again and offer no times: say so plainly and offer to take a message "
-        "with the day and the person the customer wishes."
+        "try again and offer no times. If the customer's newest message asks you to "
+        'pass something on to the salon ("תעבירי להם") or agrees to a message, call '
+        "take_message now with what they wished (once you have their name and phone): "
+        "do not ask again whether to take it, nor whom they prefer. Asking for an "
+        "appointment is not that. Otherwise say so plainly and "
+        "offer to take a message with the day and the person they wish."
     ),
     "booking_changed": (
         "This appointment was made earlier, and the salon has since cancelled or "
@@ -642,8 +660,10 @@ def _shown(
     from_time: datetime.time | None,
 ) -> tuple[list[Offer], list[datetime.date]]:
     """What of `found` a look holds (the module's note) and the days it holds only
-    some of. With `from_time`, the first day starts there and is cut from its end, so
-    that the time asked about is in it."""
+    some of. A day that fits is always whole, whatever `from_time` says: part of it
+    would look like something was left out, and she would look again. On a longer first
+    day `from_time` starts the list, cut from its end, so that the time asked about is
+    in it."""
     days: dict[datetime.date, list[Offer]] = {}
     for offer in found:
         days.setdefault(offer.start.astimezone(zone).date(), []).append(offer)
@@ -653,16 +673,21 @@ def _shown(
         if len(kept) >= MAX_SLOTS:
             break
         wanted = of_day
-        later = from_time is not None and day == first
-        if from_time is not None and day == first:
-            at = from_time.replace(tzinfo=None)
-            wanted = [o for o in of_day if o.start.astimezone(zone).time() >= at]
-        if len(wanted) > MAX_DAY_SLOTS:
-            wanted = wanted[:MAX_DAY_SLOTS] if later else _spread(wanted, MAX_DAY_SLOTS)
-        if wanted and len(wanted) < len(of_day):
+        if len(of_day) > MAX_DAY_SLOTS:
+            if from_time is not None and day == first:
+                at = from_time.replace(tzinfo=None)
+                wanted = [o for o in of_day if o.start.astimezone(zone).time() >= at]
+                wanted = wanted[:MAX_DAY_SLOTS]
+            else:
+                wanted = _spread(of_day, MAX_DAY_SLOTS)
+        if len(wanted) < len(of_day):
             partial.append(day)
         kept += wanted
     return kept, partial
+
+
+def _count(items: Sequence[Offer], day: datetime.date, zone: ZoneInfo) -> int:
+    return sum(o.start.astimezone(zone).date() == day for o in items)
 
 
 def _refusal(code: PeopleCode) -> str:
@@ -715,15 +740,25 @@ async def diary_look(
     kept, partial = _shown(found, zone, first, given.from_time)
     more = cut or len(found) > len(kept)
     slots = _slots(kept, zone)
+    asked_for = "anyone"
+    if given.person is not None and look.customer_picks:
+        asked_for = as_data(given.person)
+    # The day was listed from the time she gave: said, so that she does not repeat it.
+    begun = given.from_time
+    if _count(kept, first, zone) == _count(found, first, zone):
+        begun = None  # whole
     content = {
         "status": "ok",
         "service_id": str(plan.ask.service_id),
         "time_zone": plan.ask.time_zone,
+        "asked_for": asked_for,
         "slots": slots,
         "weekdays": weekdays_of([slot["start"] for slot in slots]),
         "more": more,
         **({"partial_days": [d.isoformat() for d in partial]} if partial else {}),
+        **({"looked_from": f"{first} {begun:%H:%M}"} if begun else {}),
         "not_checked": _NOT_CHECKED,
+        "next": _NEXT,
     }
     return ToolOutcome(
         status="succeeded",
