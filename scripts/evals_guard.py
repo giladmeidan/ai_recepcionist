@@ -12,7 +12,7 @@ public, so a refused value is never printed.
 environment `evals` does that. `check` says why in plain words and keeps the money rule.
 
 THE MONEY RULE. The budgets of every attempt whose paid step started in the last seven
-days, plus this run's, may be 5.00 USD at most. It books budgets, not real cost, and
+days, plus this run's, may be 8.00 USD at most. It books budgets, not real cost, and
 counts whatever it cannot read on the side of more. Runs deleted on GitHub are not seen.
 
 Standard library only; GitHub is read with `gh api`.
@@ -58,7 +58,7 @@ SETS_WITH_V2 = ("interview", "conversation")
 BUDGETS = ("0.25", "0.50", "1.00")
 CASE_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,79}")
 
-WEEK_CAP = Decimal("5.00")
+WEEK_CAP = Decimal("8.00")
 WEEK = timedelta(days=7)
 # A run keeps its `created_at` and can be re-run for 30 days; 30 + 7, and one to spare.
 LOOK_BACK = timedelta(days=38)
