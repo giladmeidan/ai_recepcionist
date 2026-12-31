@@ -24,7 +24,7 @@ Evals call the real model and cost money. Tests in `make verify` do not; never c
    versus baseline, held-back claims, assumed gender, cost, p50 and p95 latency, and three
    transcripts worth the owner's eye. The run's own report prints all of it.
 
-**On GitHub** (T339, `docs/runbooks/evals-on-github.md`): started by hand, Haiku only, at most 1.00 a run and 5.00 in seven days.
+**On GitHub** (T339, `docs/runbooks/evals-on-github.md`): started by hand, Haiku only, at most 1.00 a run and 8.00 in seven days.
 **It tests what is on `main`**: a branch's prompt or tool change still needs `make eval` where a key is, before its merge. Book the
 notice's cost in the task's `spend`.
 
