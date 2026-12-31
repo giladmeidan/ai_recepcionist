@@ -1999,6 +1999,8 @@ ROUTE_CASES: dict[str, RouteCase] = {
     ),
     # T309 (ADR-042): "שיחות". `{conversation_id}` names a WhatsApp chat of A's; the
     # attack is `test_b_gets_the_same_404_on_the_inbox_routes_as_for_a_missing_one`.
+    # T366: the dashboard's numbers. A plain read with no id of its own.
+    f"GET {BUSINESS}/overview": RouteCase(),
     f"GET {BUSINESS}/conversations": RouteCase(200, inbox=True),
     f"GET {BUSINESS}/conversations/{{conversation_id}}/inbox": RouteCase(
         200, None, "public.conversations", inbox=True
