@@ -69,8 +69,8 @@ describe("GET menu", () => {
   it("asks no count for a viewer", async () => {
     answers[API] = business("viewer");
     expect(await answered(await ask(), 200)).toEqual({
-      suggestions: null,
-      chats: null,
+      suggestions: 0,
+      chats: 0,
       diary: true,
     });
     expect(api).toHaveBeenCalledTimes(2);

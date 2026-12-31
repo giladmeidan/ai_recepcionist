@@ -12,9 +12,9 @@ import type { MenuNumbers } from "../../../../../conversations/menu-numbers";
 import { routing } from "../../../../../i18n/routing";
 
 // What the sidebar shows beside its pages (T371), asked after a move between them, when the layout does not run: the two
-// counts, for who can decide, and whether our own diary is on. The user's own session reads it, so the API and Row-Level
+// counts, 0 for who gets no badge, and whether our own diary is on. The user's own session reads it, so the API and Row-Level
 // Security decide who may. It never redirects (a script asks), and nothing else is sent on or logged. One that cannot be
-// read is null.
+// read is null, and the sidebar keeps the last one.
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ locale: string; id: string }> },
@@ -46,8 +46,8 @@ export async function GET(
     readDiaryMode(accessToken, id, options),
   ]);
   const numbers: MenuNumbers = {
-    suggestions: suggestions?.status === "ok" ? suggestions.waiting : null,
-    chats: chats?.status === "ok" ? chats.page.totals.waiting : null,
+    suggestions: !decides ? 0 : suggestions?.status === "ok" ? suggestions.waiting : null,
+    chats: !decides ? 0 : chats?.status === "ok" ? chats.page.totals.waiting : null,
     diary: diary.status === "ok" ? diary.mode === "own" : null,
   };
   return Response.json(numbers, { headers: { "cache-control": "no-store" } });

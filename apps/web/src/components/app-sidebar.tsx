@@ -188,7 +188,8 @@ export function AppSidebar({
   function move(event: { preventDefault: () => void }, path: string) {
     if (go === null) return;
     event.preventDefault();
-    if (path === pathname) return window.location.assign(getPathname({ href: path, locale }));
+    if (pending === null && path === pathname)
+      return window.location.assign(getPathname({ href: path, locale }));
     if (open) {
       // The pressed link is hidden with the menu.
       setOpen(false);

@@ -3,7 +3,7 @@
 import { CALL_TIMEOUT_MS, onSignOut } from "./poller";
 
 export type MenuNumbers = {
-  // Suggestions that wait for a decision, and customers who wait for a person. Null is "not known", or not for this person.
+  // Suggestions that wait for a decision, and customers who wait for a person. Null is "not known"; 0 is also for who gets no badge.
   suggestions: number | null;
   chats: number | null;
   // Whether the business books in our own diary. Null is "not known".

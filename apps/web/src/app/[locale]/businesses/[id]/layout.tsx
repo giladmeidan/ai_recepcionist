@@ -35,7 +35,7 @@ import { routing } from "../../../../i18n/routing";
 // ("שיחות", `data-workspace`) takes the whole width with a narrower margin, so the open chat spreads as far as it can (T327).
 //
 // A move between the pages of one business (T371, `business-navigation.tsx`) does not run this layout again: each page
-// decides 404 and sign-in for itself, and the sidebar asks `menu/route.ts` for its numbers.
+// must decide 404 and sign-in for itself, whatever its own comment says of this layout, and the sidebar asks `menu/route.ts` for its numbers.
 export default async function BusinessLayout({
   children,
   params,
@@ -77,7 +77,7 @@ export default async function BusinessLayout({
     <BusinessFrame
       businessId={id}
       tree={
-        <BusinessNavigation>
+        <BusinessNavigation businessId={id}>
           <div className="flex flex-1 flex-col md:flex-row">
             <AppSidebar
               business={result.business}

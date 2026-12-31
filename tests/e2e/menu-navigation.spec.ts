@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { addMember, emailOf, runBusinessSql } from "./support/admin-sql";
 import { signUp } from "./support/auth";
+import { publishSalon } from "./support/chat";
 import { newBusiness } from "./support/details";
 import { en, he } from "./support/messages";
 import { webUrl } from "./support/ports";
@@ -67,15 +68,18 @@ test("the menu: every page opens in the browser, the frame stays and the loading
     expect(await kept(page), `${key} opens with no full load`).toBe(true);
   }
 
-  // Back and forward: the current row follows.
+  // Back and forward ask the server again; the current row follows.
   await page.goBack();
   await expect(page).toHaveURL(`${webUrl}${root}/billing`);
   await expect(current(page)).toHaveText(he("Sidebar.billing"));
+  await page.waitForFunction(() => !("moved" in window));
   await page.goForward();
   await expect(current(page)).toHaveText(he("Sidebar.overview"));
-  expect(await kept(page)).toBe(true);
+  await expect(page).toHaveTitle(he("Dashboard.pageTitle"));
 
   // The answer held back: the pressed row, the skeletons and their words at once, the old page out of sight.
+  await page.goto(root);
+  await mark(page);
   const release = await holdBack(page, `${root}/publish`);
   const old = page.getByRole("heading", { level: 1 });
   await expect(old).toBeVisible();
@@ -84,10 +88,24 @@ test("the menu: every page opens in the browser, the frame stays and the loading
   await expect(loading(page).getByRole("status")).toHaveText(he("Loading.label"));
   await expect(old).toBeHidden();
   await expect(current(page)).toHaveText(he("Sidebar.publish"));
+  await page.waitForTimeout(300);
   await shot(page, "loading-he-1440", false);
   release();
   await expect(loading(page)).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("Publish.title"));
+
+  // From the middle of a long page: the next one is read from its top, and Back returns to the reading place.
+  await page.goto(`${root}/receptionist`);
+  await page.evaluate(() => window.scrollTo(0, 600));
+  await link(page, "publish").click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("Publish.title"));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("Receptionist.title"));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(600);
+  await link(page, "publish").click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("Publish.title"));
+  await mark(page);
 
   // Ctrl opens a tab, and nothing moves here.
   const [tab] = await Promise.all([
@@ -118,6 +136,7 @@ test("the menu: every page opens in the browser, the frame stays and the loading
   await expect(menu).toHaveAttribute("aria-expanded", "false");
   await expect(menu).toBeFocused();
   await expect(loading(page)).toBeVisible();
+  await page.waitForTimeout(300);
   await shot(page, "loading-en-375", false);
   const overflow = () =>
     page.evaluate(
@@ -166,6 +185,33 @@ test("the menu: its badge and our diary's entry are current after a move, and lo
   await expect(link(page, "staff")).toBeVisible();
   expect(await kept(page)).toBe(true);
 
+  // An answer still on its way loses to a newer draw of the layout: the open inbox draws when its tab is seen again.
+  let answerLate = () => undefined as void;
+  const late = new Promise<void>((resolve) => (answerLate = resolve));
+  let given = false;
+  await page.route(`**${root}/menu`, async (route) => {
+    await late;
+    await route
+      .fulfill({ json: { suggestions: 9, chats: 9, diary: false } })
+      .catch(() => undefined);
+    given = true;
+  });
+  await link(page, "conversations").click();
+  await expect(page).toHaveTitle(he("Conversations.pageTitle"));
+  const drawn = page.waitForResponse(
+    (answer) =>
+      new URL(answer.url()).pathname === `${root}/conversations` &&
+      answer.request().headers()["rsc"] !== undefined,
+  );
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await (await drawn).finished();
+  await page.waitForTimeout(500);
+  answerLate();
+  await expect.poll(() => given).toBe(true);
+  await page.waitForTimeout(500);
+  await expect(badge).toHaveText("1");
+  await expect(link(page, "staff")).toBeVisible();
+
   // Someone else: 404 for the business, for an unknown id and a malformed one, on the first page and on a deeper one.
   const context = await browser.newContext();
   const other = await context.newPage();
@@ -200,17 +246,86 @@ test("the menu: its badge and our diary's entry are current after a move, and lo
     await expect(other).toHaveURL(`${webUrl}${root}${path}`);
     await expect(other.getByRole("heading", { level: 1 })).toHaveText(he("NotFound.title"));
     await expect(nav(other)).toHaveCount(0);
+    // Back asks the server too: the pages seen before are not shown from the browser's memory.
+    await other.waitForLoadState("networkidle");
+    await other.goBack();
+    await expect(other).toHaveURL(`${webUrl}${root}/publish`);
+    await expect(other.getByRole("heading", { level: 1 })).toHaveText(he("NotFound.title"));
     addMember(id, emailOf("menuother"), "viewer");
   }
 
   // The session is over: the next move ends on sign-in; a full load answers 307.
   await other.goto(`${webUrl}${root}`);
-  await context.clearCookies();
   await link(other, "publish").click();
+  await expect(other).toHaveTitle(he("Publish.pageTitle"));
+  await context.clearCookies();
+  await link(other, "billing").click();
   await expect(other).toHaveURL(new RegExp(`^${webUrl}/sign-in`));
+  await other.waitForLoadState("networkidle");
+  await other.goBack();
+  await expect(other).toHaveURL(new RegExp(`^${webUrl}/sign-in`));
+  await expect(nav(other)).toHaveCount(0);
   const signedOut = await other.request.get(`${webUrl}${root}/publish`, { maxRedirects: 0 });
   expect(signedOut.status()).toBe(307);
   const numbers = await other.request.get(`${webUrl}${root}/menu`, { maxRedirects: 0 });
   expect(numbers.status()).toBe(401);
   await context.close();
+});
+
+test("the menu: Back shows a chat and an interview as they are now, and a late answer moves nobody", async ({
+  page,
+}) => {
+  const id = await newBusiness(page, "menuback");
+  const root = `/businesses/${id}`;
+
+  // The setup, started after the page was read.
+  await page.goto(root);
+  await link(page, "setup").click();
+  const start = page.getByRole("button", { name: he("Setup.start.button") });
+  await start.click();
+  const none = page.getByRole("button", { name: he("Setup.sourcesStep.none") });
+  await expect(none).toBeVisible();
+  await link(page, "billing").click();
+  await expect(page).toHaveTitle(he("Billing.pageTitle"));
+  await page.goBack();
+  await expect(none).toBeVisible();
+  await expect(start).toHaveCount(0);
+
+  // A trial chat, started after the page was read.
+  await publishSalon(page, id, 120);
+  await link(page, "playground").click();
+  const begin = page.getByRole("button", {
+    name: he("Playground.newChatOn", { version: "1" }),
+    exact: true,
+  });
+  await begin.click();
+  await expect(page).toHaveURL(/\?chat=/);
+  const address = page.url();
+  const composer = page.locator("main textarea");
+  await expect(composer).toBeVisible();
+  await link(page, "billing").click();
+  await expect(page).toHaveTitle(he("Billing.pageTitle"));
+  await page.goBack();
+  await expect(page).toHaveURL(address);
+  await expect(composer).toBeVisible();
+
+  // Another one, whose answer comes after the person moved on: the address stays theirs.
+  let answer = () => undefined as void;
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(
+    (url) => url.pathname === `${root}/playground`,
+    async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    },
+  );
+  const answered = page.waitForResponse((response) => response.request().method() === "POST");
+  await begin.click();
+  await link(page, "billing").click();
+  await expect(page).toHaveTitle(he("Billing.pageTitle"));
+  answer();
+  await answered;
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(`${webUrl}${root}/billing`);
+  await expect(current(page)).toHaveText(he("Sidebar.billing"));
 });

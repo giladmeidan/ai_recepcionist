@@ -6,10 +6,10 @@ track: full
 tags: ui
 depends: T360, T366
 touches: `apps/web`, `tests`
-status: building
+status: review
 lane: project thread
 branch: task/T371-daily-menu
-pr:
+pr: 230
 done:
 waits:
 spend:

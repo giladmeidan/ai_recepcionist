@@ -389,13 +389,14 @@ describe("while another page is on its way", () => {
     const out = during(`/businesses/${ID}/publish`);
     expect(current(out)).toEqual([`/businesses/${ID}/publish`]);
     expect(out).toContain(`<p role="status" class="sr-only">${catalogues.he.Loading.label}</p>`);
-    expect(out).toMatch(/<div class="(?:[^"]* )?hidden(?: [^"]*)?"><main>old page<\/main><\/div>/);
+    expect(out).toMatch(/<div class="[^"]*\binvisible\b[^"]*"><div data-slot="page-loading"/);
+    expect(out).toContain("<main>old page</main>");
   });
 
   it("shows the page and no loading state when none is", () => {
     const out = during(null);
     expect(current(out)).toEqual([`/businesses/${ID}/details`]);
     expect(out).not.toContain('role="status"');
-    expect(out).not.toMatch(/<div class="(?:[^"]* )?hidden(?: [^"]*)?"><main>/);
+    expect(out).toMatch(/<div class="(?:(?!invisible)[^"])*"><main>old page/);
   });
 });
