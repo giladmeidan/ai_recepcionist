@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { Alert, Button, Dialog, FieldError, FieldHint, Label, Radio, Textarea } from "@aibos/ui";
 import { CHAT_REFUSAL_OF } from "../chat/failure";
 import { newKey } from "../chat/uuid";
-import { keyAfter, keyForPress } from "../conversations/reply-key";
+import { afterSend, keyForPress, type Draft } from "../conversations/reply-key";
 import { orUnavailable } from "../business/or-unavailable";
 import { BLOCK_REASONS, REPLY_MAX_CHARS } from "../conversations/constants";
 import {
@@ -63,33 +63,39 @@ function Hidden({ businessId, conversationId }: { businessId: string; conversati
   );
 }
 
+export type ChangeDraft = (change: (draft: Draft) => Draft) => void;
+
 export function ReplyBox({
   businessId,
   conversationId,
+  draft,
+  onDraft,
   onSend,
 }: {
   businessId: string;
   conversationId: string;
+  // What is written and not stored yet. The screen holds it, one per chat (T360): another chat has its own, and it is
+  // still there when this box is not. The box is keyed by the chat, so its "sent" or error line is this chat's too.
+  draft: Draft;
+  onDraft: ChangeDraft;
   // Pressed "send": the transcript follows the person's own line.
   onSend?: () => void;
 }) {
   const t = useTranslations("Conversations");
-  const [state, formAction] = useActionState(reply, IDLE);
-  const [text, setText] = useState("");
-  // One key per reply the person sends: made at the first press, the same for every retry of it, and dropped once the API
-  // has stored it. Made on the press and not at the first draw, so the server's markup and the browser's are the same.
-  const [key, setKey] = useState<string | null>(null);
-  const [handled, setHandled] = useState<ChatActionState>(state);
-  if (state !== handled) {
-    setHandled(state);
-    setKey(keyAfter(state, key));
-    if (state.status === "sent") setText("");
-  }
+  const [state, formAction] = useActionState(async (previous: ChatActionState, form: FormData) => {
+    const result = await reply(previous, form);
+    // Here and not at a draw of this box: the person may have opened another chat while it was on its way.
+    onDraft((now) => afterSend(result, now));
+    return result;
+  }, IDLE);
+  const { text } = draft;
   const id = useId();
   const problem = problemWords(state, "replyUnavailable");
   const send = (formData: FormData) => {
-    const current = keyForPress(key, newKey);
-    if (current !== key) setKey(current);
+    // One key per reply the person sends: made at the first press, the same for every retry of it, and dropped once the
+    // API has stored it. Made on the press and not at the first draw, so the server's markup and the browser's are the same.
+    const current = keyForPress(draft.key, newKey);
+    onDraft((now) => ({ ...now, key: current }));
     formData.set("client_key", current);
     onSend?.();
     formAction(formData);
@@ -113,7 +119,10 @@ export function ReplyBox({
           value={text}
           maxLength={REPLY_MAX_CHARS}
           placeholder={t("reply.placeholder")}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            const { value } = event.target;
+            onDraft((now) => ({ ...now, text: value }));
+          }}
           aria-describedby={`${id}-hint ${id}-error`}
           aria-invalid={problem === null ? undefined : true}
           className="max-h-48 min-h-11 min-w-0 flex-1 resize-none"
@@ -177,7 +186,7 @@ function HeaderControl({
         label={t(`${kind}.button`)}
         pendingLabel={t(`${kind}.pending`)}
         describedBy={`${name}-hint`}
-        className="min-h-11"
+        className="h-auto min-h-11 shrink py-1.5 whitespace-normal"
       />
       <FieldHint id={`${name}-hint`} className="sr-only">
         {t(`${kind}.hint`)}
@@ -225,6 +234,26 @@ export function TakeOverButton({
       kind="takeOver"
       done="took_over"
     />
+  );
+}
+
+// What was written and not sent, when the box is gone (T360): the chat was given back, the window closed or she was
+// blocked, perhaps by someone else while the person was typing. The words stay, to be copied.
+export function UnsentReply({ text }: { text: string }) {
+  const t = useTranslations("Conversations.reply");
+  return (
+    <div data-unsent className="flex flex-col gap-1.5 border-t bg-card px-4 py-3">
+      <p role="status" className="text-small font-medium text-warning">
+        {t("unsent")}
+      </p>
+      <p
+        dir="auto"
+        tabIndex={0}
+        className="max-h-48 overflow-y-auto rounded-lg border bg-background px-3 py-2 text-sm wrap-anywhere whitespace-pre-wrap select-all"
+      >
+        {text}
+      </p>
+    </div>
   );
 }
 

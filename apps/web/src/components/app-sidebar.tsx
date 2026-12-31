@@ -77,7 +77,7 @@ function useWaitingChats(url: string, chats: { waiting: number | null } | undefi
       intervalMs: BADGE_REFRESH_MS,
       whileHidden: true,
       onWaiting: (waiting) => setHeld((last) => ({ ...last, waiting })),
-    });
+    }).stop;
   }, [watching, url]);
   const count = watching ? (held.waiting ?? 0) : 0;
   useEffect(() => {
@@ -179,6 +179,13 @@ export function AppSidebar({
                 <path d={open ? "M4 4l8 8M12 4l-8 8" : "M2.5 4.5h11M2.5 8h11M2.5 11.5h11"} />
               </svg>
               {t("menu")}
+              {/* The menu holds the badge, and a phone shows no tab title: closed, the button says it (T360). */}
+              {!open && waitingChats > 0 && (
+                <CountBadge
+                  count={waitingChats}
+                  label={t("waitingChats", { count: waitingChats })}
+                />
+              )}
             </Button>
           </div>
           {/* The name and the city are user content: text inside `<bdi>`, in a block that keeps the page's

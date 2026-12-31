@@ -1,7 +1,7 @@
 // The one poller of "how many wait" (T360): the badge's (every 30 s, hidden or not) and the open inbox's (every 15 s, only
 // while seen). Fake timers, a fake page and a fake fetch: no overlap, a stop aborts, 401 ends it, sign-out ends it.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CALL_TIMEOUT_MS, pollWaiting, SIGN_OUT_ATTRIBUTE } from "./poller";
+import { announceSignOut, CALL_TIMEOUT_MS, pollWaiting } from "./poller";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -17,15 +17,36 @@ function fakePage() {
       listeners.delete(type);
     },
     emit: (type: string, event: unknown = {}) => listeners.get(type)?.(event),
+    dispatchEvent: (event: Event) => {
+      listeners.get(event.type)?.(event);
+      return true;
+    },
     listeners,
   };
+}
+// The tabs of one browser: what one channel posts reaches every other open one.
+function browser() {
+  const open = new Set<Channel>();
+  class Channel {
+    onmessage: (() => void) | null = null;
+    constructor() {
+      open.add(this);
+    }
+    postMessage() {
+      for (const other of open) if (other !== this) other.onmessage?.();
+    }
+    close() {
+      open.delete(this);
+    }
+  }
+  return { Channel: Channel as unknown as typeof BroadcastChannel, open };
 }
 const answer = (status: number, body: unknown = {}) =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));
 
 function start(
   reply: (call: number, signal: AbortSignal) => Promise<Response>,
-  { whileHidden = true } = {},
+  { whileHidden = true, Channel = undefined as typeof BroadcastChannel | undefined } = {},
 ) {
   const page = fakePage();
   let calls = 0;
@@ -36,11 +57,11 @@ function start(
   });
   const onWaiting = vi.fn();
   const onFailed = vi.fn();
-  const stop = pollWaiting(
+  const { ask, stop } = pollWaiting(
     { url: "/waiting", intervalMs: 30_000, whileHidden, onWaiting, onFailed },
-    { fetch: fetcher as unknown as typeof fetch, page: page as unknown as Document },
+    { fetch: fetcher as unknown as typeof fetch, page: page as unknown as Document, Channel },
   );
-  return { page, fetcher, onWaiting, onFailed, stop, signals };
+  return { page, fetcher, onWaiting, onFailed, ask, stop, signals };
 }
 // A call that never answers, until it is aborted.
 const hang = (_call: number, signal: AbortSignal) =>
@@ -99,10 +120,22 @@ describe("pollWaiting", () => {
     poll.stop();
   });
 
-  it("ends at a 401", async () => {
+  it("asks when told to, between the intervals, and never beside a call in flight", async () => {
+    const poll = start(hang);
+    void poll.ask();
+    void poll.ask();
+    await tick(0);
+    expect(poll.fetcher).toHaveBeenCalledTimes(1);
+    poll.stop();
+    void poll.ask();
+    expect(poll.fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends at a 401, and says that is why it failed", async () => {
     const poll = start(() => answer(401));
     await tick(90_000);
     expect(poll.fetcher).toHaveBeenCalledTimes(1);
+    expect(poll.onFailed.mock.calls).toEqual([[true]]);
     expect(poll.page.listeners.size).toBe(0);
   });
 
@@ -117,18 +150,23 @@ describe("pollWaiting", () => {
     expect(poll.onWaiting).not.toHaveBeenCalled();
   });
 
-  it("stops at once when sign-out is pressed, and not at another form", async () => {
-    const poll = start(hang);
-    const form = (names: string[]) => ({
-      target: { hasAttribute: (name: string) => names.includes(name) },
-    });
+  it("stops at once when sign-out is pressed, in this tab and in every other", async () => {
+    const tabs = browser();
+    const here = start(hang, { Channel: tabs.Channel });
+    const there = start(hang, { Channel: tabs.Channel });
     await tick(30_000);
-    poll.page.emit("submit", form([]));
-    expect(poll.signals[0]!.aborted).toBe(false);
-    poll.page.emit("submit", form([SIGN_OUT_ATTRIBUTE]));
-    expect(poll.signals[0]!.aborted).toBe(true);
+    announceSignOut(here.page as unknown as Document, tabs.Channel);
+    expect([here.signals[0]!.aborted, there.signals[0]!.aborted]).toEqual([true, true]);
     await tick(90_000);
-    expect(poll.fetcher).toHaveBeenCalledTimes(1);
+    expect([here.fetcher.mock.calls.length, there.fetcher.mock.calls.length]).toEqual([1, 1]);
+    expect(tabs.open.size).toBe(0);
+  });
+
+  it("stops its own tab in a browser with no BroadcastChannel", async () => {
+    const poll = start(hang);
+    await tick(30_000);
+    announceSignOut(poll.page as unknown as Document, undefined);
+    expect(poll.signals[0]!.aborted).toBe(true);
   });
 
   it("asks in a hidden tab when told to", async () => {

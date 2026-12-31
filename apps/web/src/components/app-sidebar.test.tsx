@@ -332,9 +332,17 @@ describe.each(["he", "en"] as const)("the badge of who waits, in %s (T360)", (lo
     );
   });
 
-  // What `poller.ts` looks for: pressing it stops the asking at once.
-  it("has the sign-out form marked as the one that stops the asking", () => {
-    expect(draw({ waiting: 1 })).toMatch(/<form [^>]*data-sign-out="true"/);
+  // A phone shows the menu closed and no tab title.
+  it("is on the closed menu button too, with the same words", () => {
+    const button = (out: string) =>
+      /<button[^>]*aria-expanded="false"[\s\S]*?<\/button>/.exec(out)![0];
+    const three = button(draw({ waiting: 3 }));
+    expect(three).toContain('<span aria-hidden="true" dir="ltr">3</span>');
+    expect(three).toContain(
+      `<span class="sr-only">${esc(m.Sidebar.waitingChats.match(/other \{([^}]*)\}/)![1]!.replace("#", "3"))}</span>`,
+    );
+    expect(button(draw({ waiting: 0 }))).not.toContain("sr-only");
+    expect(button(draw())).not.toContain("sr-only");
   });
 
   it("is not drawn for none, for a number that is not known, or for who gets no badge", () => {

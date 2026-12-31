@@ -192,6 +192,7 @@ const props = (over: Partial<ConversationsScreenProps> = {}): ConversationsScree
   chosen: CHAT,
   detail: detail(),
   detailProblem: null,
+  redraw: vi.fn(),
   ...over,
 });
 
@@ -787,8 +788,17 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
   });
 
   it("says in one line that what it shows is not current, and only then (T360)", () => {
-    expect(draw(locale, props({ stale: true }))).toContain(esc(t.notCurrent));
+    expect(draw(locale, props({ stale: "failed" }))).toContain(esc(t.notCurrent));
     expect(draw(locale, props())).not.toContain(esc(t.notCurrent));
+    // After a 401 nothing will be drawn again: it says to sign in, with a plain link to this same view.
+    const ended = draw(locale, props({ stale: "signedOut" }));
+    expect(ended).toContain(esc(t.signedOut));
+    expect(ended).not.toContain(esc(t.notCurrent));
+    expect(ended).toMatch(
+      new RegExp(
+        `<a href="${prefix(locale)}/businesses/${ID}/conversations\\?chat=${CHAT}"[^>]*>${esc(t.signInAgain)}</a>`,
+      ),
+    );
   });
 
   it("the list has a search over its page, its heading is the page's, and no green anywhere (T325)", () => {

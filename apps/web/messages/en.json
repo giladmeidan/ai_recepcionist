@@ -2622,7 +2622,9 @@
   "Conversations": {
     "pageTitle": "Conversations – AI Business OS",
     "title": "Conversations",
-    "notCurrent": "We couldn't refresh. This is what was loaded last.",
+    "notCurrent": "We couldn't refresh. This is what was loaded last, and we'll keep trying.",
+    "signedOut": "Your sign-in has ended, so this page no longer updates.",
+    "signInAgain": "Sign in again",
     "loadError": "We couldn't load the conversations. You can try again.",
     "viewerOnly": "You can read the conversations. Only owners and administrators can answer customers.",
     "list": {
@@ -2686,7 +2688,7 @@
       "error": "We couldn't load the conversation. You can reload the page and try again.",
       "none": "There is no conversation to open yet.",
       "choose": "Choose a conversation from the list to open it.",
-      "stalled": "The message status no longer updates by itself. Reload the page to check it."
+      "stalled": "We stopped checking this message's status every few seconds. It still updates by itself, more slowly."
     },
     "banner": {
       "pausedTitle": "The receptionist is paused in this conversation",
@@ -2728,7 +2730,8 @@
       "sending": "Sending…",
       "sent": "The message was saved and will be sent in a moment. Its delivery status shows in the conversation.",
       "placeholder": "Type a message…",
-      "takeOverFirst": "The receptionist is answering this conversation. To write to the customer yourself, press \"Take over\"."
+      "takeOverFirst": "The receptionist is answering this conversation. To write to the customer yourself, press \"Take over\".",
+      "unsent": "This message was not sent. You can copy it from here."
     },
     "resume": {
       "button": "Give the conversation back to the receptionist",

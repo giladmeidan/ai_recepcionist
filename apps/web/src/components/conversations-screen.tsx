@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { useFormatter, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import {
   Alert,
   Badge,
@@ -15,14 +14,11 @@ import {
   StrokeIcon,
 } from "@aibos/ui";
 import type { InboxDetail, InboxFilter, InboxPage } from "../api/conversations";
-import {
-  controlsOf,
-  headerControl,
-  isWaiting,
-  lastActivity,
-  timeline,
-} from "../conversations/view";
+import { controlsOf, headerControl, isWaiting, lastActivity } from "../conversations/view";
+import { conversationsPath } from "../conversations/params";
+import { NO_DRAFT, type Draft } from "../conversations/reply-key";
 import { stillOnItsWay, watchDelivery } from "../conversations/watch";
+import { getPathname } from "../i18n/navigation";
 import { revealOnPhone } from "../simulation/reveal";
 import {
   BlockedNotice,
@@ -30,7 +26,9 @@ import {
   ResumeButton,
   TakeOverButton,
   TakeOverFirstNotice,
+  UnsentReply,
   WindowClosedNotice,
+  type ChangeDraft,
 } from "./conversations-controls";
 import { ConversationDetails } from "./conversations-details";
 import { Contact, ConversationList, Transcript, useWhen } from "./conversations-parts";
@@ -53,8 +51,10 @@ export type ConversationsScreenProps = {
   chosen: string | null;
   detail: InboxDetail | null;
   detailProblem: "gone" | "error" | null;
-  // What is shown could not be refreshed (T360, `conversations-live.tsx`).
-  stale?: boolean;
+  // Draw the page again, if the count can be read first (`conversations-live.tsx`).
+  redraw: () => void;
+  // What is shown could not be refreshed, or never will be until the person signs in again (T360).
+  stale?: "failed" | "signedOut" | null;
 };
 
 function Banner({
@@ -157,7 +157,11 @@ function Chat({
   rows,
   filter,
   pressed,
+  draft,
+  onDraft,
 }: {
+  draft: Draft;
+  onDraft: ChangeDraft;
   pressed: React.RefObject<boolean>;
   stalled: boolean;
   businessId: string;
@@ -173,25 +177,26 @@ function Chat({
   const control = headerControl(controls);
   const [details, setDetails] = useState(false);
 
-  // The newest line is at the bottom: the timeline opens there. A line added later is followed only when the person is at
-  // the end, or wrote it (T360: the screen draws itself again, and a person reading further up stays where they are).
+  // The newest line is at the bottom: the timeline opens there. What a later draw brings, a new line or a longer one (her
+  // reply arriving in a turn that was still running), is followed only when the person is at the end, or wrote it (T360: a
+  // person reading further up stays where they are).
   const scroller = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
-  const lines = timeline(detail).length;
   useEffect(() => {
     follow.current = true;
   }, [detail.conversation_id]);
   useEffect(() => {
     const element = scroller.current;
     if (element !== null && follow.current) element.scrollTop = element.scrollHeight;
-  }, [detail.conversation_id, lines]);
+  }, [detail]);
 
   const waiting = isWaiting(detail);
   return (
     <>
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3">
         {AVATAR}
-        <div className="flex min-w-0 flex-1 flex-col">
+        {/* A basis, so that the buttons go under the words before they cover them (T360). */}
+        <div className="flex min-w-0 flex-1 basis-48 flex-col">
           <h2 className="text-h3">
             <span className="sr-only">{t("detail.title")} </span>
             <Contact last4={detail.phone_last4} />
@@ -259,14 +264,19 @@ function Chat({
         manage={manage}
         pressed={pressed}
       />
-      {controls.reply && (
+      {controls.reply ? (
         <ReplyBox
+          key={detail.conversation_id}
           businessId={businessId}
           conversationId={detail.conversation_id}
+          draft={draft}
+          onDraft={onDraft}
           onSend={() => {
             follow.current = true;
           }}
         />
+      ) : (
+        draft.text.trim() !== "" && <UnsentReply text={draft.text} />
       )}
       {controls.windowClosedNotice && <WindowClosedNotice />}
       {manage && (
@@ -309,27 +319,30 @@ const PANEL =
   "flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs lg:min-h-0";
 
 export function ConversationsScreen(props: ConversationsScreenProps) {
-  const { businessId, timeZone, manage, page, query, chosen, detail, detailProblem, stale } = props;
+  const { businessId, timeZone, manage, page, query, chosen, detail, detailProblem } = props;
+  const { redraw, stale } = props;
   const t = useTranslations("Conversations");
-  const router = useRouter();
+  const locale = useLocale();
+  // What is written and not sent, one per chat, in memory only (T360): never stored in the browser.
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const pressed = useRef(false);
   const elsewhere = () => {
     pressed.current = false;
   };
 
   // A reply that is still on its way moves forward in front of the owner: the page is drawn again until it is not.
-  // When the watch gives up with a reply still on its way, the page says so (`stalled`), so nobody waits on a status that
-  // no longer moves by itself; the next draw of the page (any press, a reload) starts it again.
+  // When the watch gives up with a reply still on its way, the page says so (`stalled`): from then on only the slower draw
+  // of the open screen moves it (T360).
   const waiting = detail !== null && stillOnItsWay(detail.staff_replies);
   const [stalled, setStalled] = useState(false);
   useEffect(() => {
     if (!waiting) return;
-    const stop = watchDelivery(() => router.refresh(), { onStop: () => setStalled(true) });
+    const stop = watchDelivery(redraw, { onStop: () => setStalled(true) });
     return () => {
       stop();
       setStalled(false); // another reply on its way later starts the count again
     };
-  }, [waiting, router]);
+  }, [waiting, redraw]);
 
   // Choosing a row on a phone brings its chat into view (the chat is under the whole list there), as the simulation does.
   const panelRef = useRef<HTMLElement>(null);
@@ -350,8 +363,9 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
   // a soft line on the page's own background (on a phone, where the chat is under the list, nothing at all).
   const open = detail !== null;
   return (
+    // As tall as the window from `lg`, so that a line above the workspace takes its room from it and not from the page.
     <main
-      className="flex flex-col gap-3"
+      className="flex flex-col gap-3 lg:h-[calc(100dvh-4rem)] lg:min-h-[36rem]"
       onPointerDownCapture={elsewhere}
       onKeyDownCapture={elsewhere}
       onSubmitCapture={() => {
@@ -359,13 +373,33 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
       }}
     >
       {!manage && <p className="text-sm text-muted-foreground">{t("viewerOnly")}</p>}
-      <p role="status" data-not-current className="text-sm text-warning empty:hidden">
-        {stale ? t("notCurrent") : null}
+      {/* Sticky on a phone, where the chat being written in is far below the top. */}
+      <p
+        role="status"
+        data-not-current
+        className="rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning empty:hidden max-lg:sticky max-lg:top-2 max-lg:z-10"
+      >
+        {stale === "failed" ? t("notCurrent") : null}
+        {stale === "signedOut" ? (
+          <>
+            {t("signedOut")}{" "}
+            {/* A plain anchor: the full load runs every check again, and they send the person to sign in. */}
+            <a
+              href={getPathname({
+                href: conversationsPath(businessId, { ...query, chat: chosen }),
+                locale,
+              })}
+              className="font-medium underline"
+            >
+              {t("signInAgain")}
+            </a>
+          </>
+        ) : null}
       </p>
       <div
         data-workspace
         className={cn(
-          "grid gap-4 lg:h-[calc(100dvh-4rem)] lg:min-h-[36rem] lg:grid-cols-[minmax(16rem,20rem)_minmax(0,1fr)]",
+          "grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(16rem,20rem)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]",
           open && "min-[85rem]:grid-cols-[minmax(16rem,20rem)_minmax(16rem,18rem)_minmax(0,1fr)]",
         )}
       >
@@ -416,6 +450,13 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
               rows={page.rows}
               filter={query.filter}
               pressed={pressed}
+              draft={drafts[detail.conversation_id] ?? NO_DRAFT}
+              onDraft={(change) =>
+                setDrafts((all) => ({
+                  ...all,
+                  [detail.conversation_id]: change(all[detail.conversation_id] ?? NO_DRAFT),
+                }))
+              }
             />
           ) : detailProblem !== null ? (
             <div className="p-4">

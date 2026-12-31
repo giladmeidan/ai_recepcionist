@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { INBOX_REFRESH_MS } from "../conversations/constants";
 import { keepLast } from "../conversations/keep";
-import { pollWaiting } from "../conversations/poller";
+import { pollWaiting, type Poller } from "../conversations/poller";
 import { ConversationsScreen, type ConversationsScreenProps } from "./conversations-screen";
 
 // The open "שיחות" stays current by itself (T360): every 15 seconds while the tab is seen, and at once when it is seen
@@ -21,7 +21,7 @@ export function ConversationsLive({
   // What the address asks for.
   view: string;
   // What this draw read; null when the list could not be read.
-  draw: ConversationsScreenProps | null;
+  draw: Omit<ConversationsScreenProps, "redraw" | "stale"> | null;
   waitingUrl: string;
   // The page's error state, for a first load that failed.
   fallback: React.ReactNode;
@@ -30,25 +30,34 @@ export function ConversationsLive({
   const [held, setHeld] = useState(() => ({ view, draw, shown: keepLast(null, view, draw) }));
   // The route did not answer well, so there was no draw.
   const [missed, setMissed] = useState(false);
+  // A 401: the asking has ended, whatever is drawn after it.
+  const [signedOut, setSignedOut] = useState(false);
   if (held.view !== view || held.draw !== draw) {
     setHeld({ view, draw, shown: keepLast(held.shown, view, draw) });
     setMissed(false);
   }
-  useEffect(
-    () =>
-      pollWaiting({
-        url: waitingUrl,
-        intervalMs: INBOX_REFRESH_MS,
-        whileHidden: false,
-        onWaiting: () => router.refresh(),
-        onFailed: () => setMissed(true),
-      }),
-    [waitingUrl, router],
-  );
+  const poller = useRef<Poller | null>(null);
+  useEffect(() => {
+    const asking = pollWaiting({
+      url: waitingUrl,
+      intervalMs: INBOX_REFRESH_MS,
+      whileHidden: false,
+      onWaiting: () => router.refresh(),
+      onFailed: (ended) => (ended ? setSignedOut(true) : setMissed(true)),
+    });
+    poller.current = asking;
+    return asking.stop;
+  }, [waitingUrl, router]);
+  // The watch of a reply on its way draws through the same question (`watch.ts`).
+  const redraw = useCallback(() => void poller.current?.ask(), []);
   const { shown } = held;
   return shown === null ? (
     fallback
   ) : (
-    <ConversationsScreen {...shown.props} stale={missed || shown.stale} />
+    <ConversationsScreen
+      {...shown.props}
+      redraw={redraw}
+      stale={signedOut ? "signedOut" : missed || shown.stale ? "failed" : null}
+    />
   );
 }
