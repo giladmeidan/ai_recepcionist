@@ -4,6 +4,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Badge, BrandLogo, Button, cn } from "@aibos/ui";
 import type { BusinessView } from "../api/businesses";
+import { BADGE_REFRESH_MS } from "../conversations/constants";
+import { pollWaiting } from "../conversations/poller";
+import { holdTitlePrefix, titlePrefix } from "../conversations/tab-title";
 import { getPathname, Link, usePathname } from "../i18n/navigation";
 import { LocaleSwitch } from "./locale-switch";
 import { currentItem, SIDEBAR_GROUPS, SIDEBAR_ITEMS } from "./sidebar-items";
@@ -46,10 +49,48 @@ function initial(name: string): string {
   return (Array.from(name.trim())[0] ?? "").toUpperCase();
 }
 
+function CountBadge({ count, label }: { count: number; label: string }) {
+  return (
+    <Badge
+      tone="warning"
+      className="ms-auto min-w-5.5 justify-center rounded-full px-1.5 tabular-nums"
+    >
+      <span aria-hidden="true" dir="ltr">
+        {count > 99 ? "99+" : count}
+      </span>
+      <span className="sr-only">{label}</span>
+    </Badge>
+  );
+}
+
+// How many customers wait for a person (T360): the layout's number first, then the route's every 30 seconds, hidden tab
+// or not; a call that fails keeps the last one. The tab's title carries it too, for as long as the sidebar is drawn.
+function useWaitingChats(url: string, chats: { waiting: number | null } | undefined): number {
+  const [held, setHeld] = useState({ chats, waiting: chats?.waiting ?? null });
+  // Each draw of the layout brings a new object, so its number replaces a polled one even when it is the same as before.
+  if (held.chats !== chats) setHeld({ chats, waiting: chats?.waiting ?? held.waiting });
+  const watching = chats !== undefined;
+  useEffect(() => {
+    if (!watching) return;
+    return pollWaiting({
+      url,
+      intervalMs: BADGE_REFRESH_MS,
+      whileHidden: true,
+      onWaiting: (waiting) => setHeld((last) => ({ ...last, waiting })),
+    });
+  }, [watching, url]);
+  const count = watching ? (held.waiting ?? 0) : 0;
+  useEffect(() => {
+    if (count > 0) return holdTitlePrefix(titlePrefix(count));
+  }, [count]);
+  return count;
+}
+
 export function AppSidebar({
   business,
   city,
   waiting = 0,
+  chats,
   diary = false,
 }: {
   business: Pick<BusinessView, "id" | "name" | "category">;
@@ -57,6 +98,9 @@ export function AppSidebar({
   city: string | null;
   // How many suggestions wait for a decision. 0 is also "not known" and "not for this person": no badge.
   waiting?: number;
+  // The customers who wait for a person (T360). Absent: not for this person, so no badge and nothing is asked. A null
+  // number is "not known".
+  chats?: { waiting: number | null };
   // The business books in our own diary (T348): its pages are shown. False is also "could not be read".
   diary?: boolean;
 }) {
@@ -69,6 +113,10 @@ export function AppSidebar({
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const button = useRef<HTMLButtonElement>(null);
+  const waitingChats = useWaitingChats(
+    getPathname({ href: `/businesses/${business.id}/conversations/waiting`, locale }),
+    chats,
+  );
 
   // While open, Escape anywhere closes it and puts the focus back on the button, so it is not left on a
   // link that is now hidden (or on the page under the scrim).
@@ -191,15 +239,13 @@ export function AppSidebar({
                   />
                   <span>{t(item.label)}</span>
                   {item.path === "/details" && waiting > 0 && (
-                    <Badge
-                      tone="warning"
-                      className="ms-auto min-w-5.5 justify-center rounded-full px-1.5 tabular-nums"
-                    >
-                      <span aria-hidden="true" dir="ltr">
-                        {waiting > 99 ? "99+" : waiting}
-                      </span>
-                      <span className="sr-only">{t("waiting", { count: waiting })}</span>
-                    </Badge>
+                    <CountBadge count={waiting} label={t("waiting", { count: waiting })} />
+                  )}
+                  {item.path === "/conversations" && waitingChats > 0 && (
+                    <CountBadge
+                      count={waitingChats}
+                      label={t("waitingChats", { count: waitingChats })}
+                    />
                   )}
                 </a>
               ))}

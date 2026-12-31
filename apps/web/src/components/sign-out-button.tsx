@@ -1,5 +1,6 @@
 import { useTranslations } from "next-intl";
 import { signOutAction } from "../auth/actions";
+import { SIGN_OUT_ATTRIBUTE } from "../conversations/poller";
 import { SubmitButton } from "./submit-button";
 
 // Sign-out is a form posting to a server action: POST only, there is no GET route that signs out.
@@ -10,7 +11,7 @@ import { SubmitButton } from "./submit-button";
 export function SignOutButton({ locale, className }: { locale: string; className?: string }) {
   const t = useTranslations("Account");
   return (
-    <form action={signOutAction}>
+    <form action={signOutAction} {...{ [SIGN_OUT_ATTRIBUTE]: true }}>
       <input type="hidden" name="locale" value={locale} />
       <SubmitButton
         variant="ghost"

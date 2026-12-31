@@ -754,6 +754,43 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
     expect(active).toContain(`data-next-step="canTakeOver"`);
   });
 
+  it("an answered chat that is still paused says so, not that it waits, in the row, the header and the details (T360)", () => {
+    const answered = props({
+      page: page([row({ outcome: "staff_answered" })]),
+      detail: detail({ outcome: "staff_answered" }),
+    });
+    const out = draw(locale, answered);
+    const word = esc(t.outcome.staff_answered);
+    const rowLink = /<a [^>]*data-paused="true"[^>]*>([\s\S]*?)<\/a>/.exec(out)![0];
+    const header = (markup: string) => /<header[^>]*>([\s\S]*?)<\/header>/.exec(markup)![1]!;
+    expect(rowLink).toContain(word);
+    expect(rowLink).not.toContain(esc(t.list.waitingBadge));
+    expect(rowLink).not.toContain("border-warning");
+    expect(header(out)).toContain('data-chat-status="staff_answered"');
+    expect(header(out)).toContain(word);
+    expect(header(out)).not.toContain(esc(t.list.waitingBadge));
+    const panel =
+      /<section aria-labelledby="conversation-details"[\s\S]*?<\/section><section tabindex/.exec(
+        out,
+      )![0];
+    expect(panel).toContain("data-details-answered");
+    expect(panel).toContain(word);
+    expect(panel).not.toContain("data-details-intervention");
+    expect(panel).not.toContain(esc(t.details.interventionTitle));
+    expect(panel).toContain(`data-next-step="answered"`);
+    // She is still paused: the banner says it and the chat can be given back.
+    expect(out).toContain(`data-banner="paused"`);
+    expect(out).toContain("data-conversation-resume");
+    expect(draw(locale, { ...answered, manage: false })).toContain(
+      esc(t.details.next.answeredViewer),
+    );
+  });
+
+  it("says in one line that what it shows is not current, and only then (T360)", () => {
+    expect(draw(locale, props({ stale: true }))).toContain(esc(t.notCurrent));
+    expect(draw(locale, props())).not.toContain(esc(t.notCurrent));
+  });
+
   it("the list has a search over its page, its heading is the page's, and no green anywhere (T325)", () => {
     const out = draw(locale, props());
     expect(out).toContain(`<h1 id="conversations-list" class="text-h2">${esc(t.title)}</h1>`);

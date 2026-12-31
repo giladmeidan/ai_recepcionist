@@ -13,6 +13,7 @@ import {
   namesGiven,
   blockReasonWord,
   blockWho,
+  isWaiting,
   nextStep,
   NON_TEXT_MARKER,
   reasonWord,
@@ -301,7 +302,13 @@ describe("the details panel's readings (T325)", () => {
   });
 
   it("the next step follows the chat's state and who reads it", () => {
-    const chat = { paused: false, window_open: true, live: true, resumed: false };
+    const chat = {
+      paused: false,
+      window_open: true,
+      live: true,
+      resumed: false,
+      outcome: "paused" as const,
+    };
     expect(nextStep({ ...chat, paused: true }, true)).toBe("answerThenResume");
     expect(nextStep({ ...chat, paused: true, window_open: false }, true)).toBe(
       "windowClosedResume",
@@ -312,6 +319,17 @@ describe("the details panel's readings (T325)", () => {
     expect(nextStep({ ...chat, window_open: false }, true)).toBe("receptionistAnswers");
     expect(nextStep({ ...chat, resumed: true }, true)).toBe("resumed");
     expect(nextStep({ ...chat, live: false }, true)).toBe("over");
+  });
+
+  it("an answered chat is no longer said to wait for an answer (T360)", () => {
+    const chat = { paused: true, window_open: true, live: true, resumed: false };
+    const answered = { ...chat, outcome: "staff_answered" as const };
+    expect(nextStep(answered, true)).toBe("answered");
+    expect(nextStep(answered, false)).toBe("answeredViewer");
+    expect(nextStep({ ...answered, window_open: false }, true)).toBe("windowClosedResume");
+    expect(isWaiting(answered)).toBe(false);
+    expect(isWaiting({ paused: true, outcome: "paused" })).toBe(true);
+    expect(isWaiting({ paused: false, outcome: "handed_off" })).toBe(false);
   });
 
   it("the header has one control at most, the same as the controls allow", () => {

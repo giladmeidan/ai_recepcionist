@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { Component, createRef, useId, useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import {
   Badge,
@@ -23,6 +23,7 @@ import {
   deliveryTone,
   deliveryWord,
   hasNumber,
+  isWaiting,
   kindWord,
   timeline,
   whatSaid,
@@ -38,6 +39,7 @@ import { ActionLine, Bubble, Said } from "./playground-parts";
 
 export const OUTCOME_TONE: Record<InboxRow["outcome"], BadgeTone> = {
   paused: "warning",
+  staff_answered: "neutral",
   handed_off: "warning",
   booked: "brand",
   message_taken: "brand",
@@ -127,6 +129,7 @@ function Row({
   const cost = useCost();
   const counts = COUNT_WORDS.filter(([key]) => row.counts[key] > 0);
   const current = row.conversation_id === chosen;
+  const waiting = isWaiting(row);
   return (
     <li>
       <Link
@@ -137,7 +140,7 @@ function Row({
         data-blocked={row.blocked ? "true" : undefined}
         className={cn(
           "flex min-h-11 flex-col gap-1 rounded-lg border-s-2 border-transparent px-3 py-2.5 text-sm text-foreground transition-[background-color] duration-fast hover:bg-secondary",
-          row.paused && !row.blocked && "border-warning",
+          waiting && !row.blocked && "border-warning",
           current && "bg-accent hover:bg-accent",
         )}
       >
@@ -148,7 +151,7 @@ function Row({
           {row.blocked ? (
             <Badge tone="danger">{t("block.badge")}</Badge>
           ) : (
-            row.paused && <Badge tone="warning">{t("list.waitingBadge")}</Badge>
+            waiting && <Badge tone="warning">{t("list.waitingBadge")}</Badge>
           )}
           <span className="ms-auto shrink-0 text-small text-muted-foreground">
             <bdi>{when(row.last_message_at, timeZone)}</bdi>
@@ -158,7 +161,7 @@ function Row({
           {row.last_message_preview ?? t(`kind.${kindWord(row.last_message_kind)}`)}
         </span>
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted-foreground">
-          {!row.paused && (
+          {!waiting && (
             <Badge tone={OUTCOME_TONE[row.outcome]}>{t(`outcome.${row.outcome}`)}</Badge>
           )}
           {row.counts.chats > 1 && <span>{t("counts.chats", { count: row.counts.chats })}</span>}
@@ -172,6 +175,29 @@ function Row({
       </Link>
     </li>
   );
+}
+
+// A row that moves in the list is taken out of the page and put back, which drops the focus it holds, and the list is drawn
+// again by itself (T360). A class, because only a class can look before the page changes. Its box takes no room.
+class KeepFocus extends Component<{ children: React.ReactNode }> {
+  private readonly box = createRef<HTMLDivElement>();
+
+  override getSnapshotBeforeUpdate(): HTMLElement | null {
+    const active = document.activeElement;
+    return active instanceof HTMLElement && this.box.current?.contains(active) ? active : null;
+  }
+
+  override componentDidUpdate(_props: unknown, _state: unknown, held: HTMLElement | null) {
+    if (held?.isConnected && document.activeElement !== held) held.focus({ preventScroll: true });
+  }
+
+  override render() {
+    return (
+      <div ref={this.box} className="contents">
+        {this.props.children}
+      </div>
+    );
+  }
 }
 
 const SEARCH_ICON = (
@@ -291,18 +317,20 @@ export function ConversationList({
           />
         ) : (
           <>
-            <ul aria-label={t("list.label")} className="flex list-none flex-col gap-0.5 p-0">
-              {rows.map((row) => (
-                <Row
-                  key={row.contact_id}
-                  businessId={businessId}
-                  row={row}
-                  query={query}
-                  chosen={chosen}
-                  timeZone={timeZone}
-                />
-              ))}
-            </ul>
+            <KeepFocus>
+              <ul aria-label={t("list.label")} className="flex list-none flex-col gap-0.5 p-0">
+                {rows.map((row) => (
+                  <Row
+                    key={row.contact_id}
+                    businessId={businessId}
+                    row={row}
+                    query={query}
+                    chosen={chosen}
+                    timeZone={timeZone}
+                  />
+                ))}
+              </ul>
+            </KeepFocus>
             <p role="status" className="px-3 py-4 text-sm text-muted-foreground empty:hidden">
               {rows.length === 0 ? t("list.searchEmpty") : null}
             </p>

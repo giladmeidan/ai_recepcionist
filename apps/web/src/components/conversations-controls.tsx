@@ -66,9 +66,12 @@ function Hidden({ businessId, conversationId }: { businessId: string; conversati
 export function ReplyBox({
   businessId,
   conversationId,
+  onSend,
 }: {
   businessId: string;
   conversationId: string;
+  // Pressed "send": the transcript follows the person's own line.
+  onSend?: () => void;
 }) {
   const t = useTranslations("Conversations");
   const [state, formAction] = useActionState(reply, IDLE);
@@ -88,6 +91,7 @@ export function ReplyBox({
     const current = keyForPress(key, newKey);
     if (current !== key) setKey(current);
     formData.set("client_key", current);
+    onSend?.();
     formAction(formData);
   };
   return (
