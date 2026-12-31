@@ -6,11 +6,11 @@ track: fast
 tags: ui
 depends: T228
 touches: `apps/web`, `tests/e2e`, `docs/design`
-status: building
+status: done
 lane: honest-publish-screens
 branch: task/T363-honest-publish-screens
-pr:
-done:
+pr: 219
+done: 2026-12-31
 waits:
 spend:
 ---
@@ -100,7 +100,7 @@ reconnect warnings; "רצה עכשיו" and `SimulationWatch` (`watchRun`, `read
 
 **Open**
 - The Hebrew is a draft: the inbox `wording` item is the orchestrator's.
-- If the overview cannot be read while a run is on, the page says "רצה עכשיו" until a reload.
+- If the overview cannot be read while a run is on, the page says "רצה עכשיו" and that it cannot refresh, until a reload.
 
 ---
 
@@ -108,6 +108,25 @@ reconnect warnings; "רצה עכשיו" and `SimulationWatch` (`watchRun`, `read
 
 ### Code — `reviewer`
 
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | minor | `apps/web/src/business/load.ts:227`, `publish/page.tsx:49` | One failed (or null) overview read while a run is on is final and unsaid: `runId` is null, so no watch starts and `pollFailed`, which needs a `runId`, is never drawn. Criterion 6 wants the end shown by itself and failing reads said quietly. The build log lists it as open. | The publish view answers with `simulation_running`, `GET /simulation` answers 500 once: the page says "רצה עכשיו" for ever, with no word that it does not follow. Say `Simulation.pollFailed` when the gate is running and there is no run id, or draw the page again after a while. | fixed in ce8f982 |
+| 2 | minor | `apps/web/src/components/simulation-watch.tsx:89` | `quiet` only hides `ended`, it does not clear it. The component stays mounted across a publish, so the old words come back in the live region when something waits again. | With version 1 live, stay on "פרסום" while a run ends ("הסימולציה הסתיימה."), publish version 2 (hidden), restore version 1: the region fills again and announces that a simulation finished, next to "restored". Clear `ended` when `quiet` turns true. | fixed in ce8f982 |
+| 3 | minor | `apps/web/src/components/publish-panel.tsx:180` | The refusal in the `role="alert"` region now outlives what it points at, because the approval can be gone and the page redraws itself. In (a) the focus is also lost: the button left and only `said` takes it. | (a) Tick, undo the only change in another tab, press publish: "אין מה לפרסם" beside "עברו על השינויים שוב ואשרו", no changes or box, focus on `body`. (b) Refused because a run is going on: the watch redraws with every condition passed, and the alert still says "התנאים שלא עברו מסומנים למעלה". | fixed in ce8f982 |
+| 4 | minor | `apps/web/src/business/load.ts:218` | The banner's read is optional but holds each "מוח עסקי" page for the default 8 s. The other small optional reads here pass `COUNT_TIMEOUT_MS` (2 s). It compiles the draft and reads gates and history, so it is likely the heaviest read of a section or entry page (not measured). | Make `GET /snapshots/publish` hang: every section and entry page opens after 8 s, only to draw the neutral banner. Pass a `timeoutMs`. | dropped |
+
+Verdict: ready. No blocker or major. By reading the code, not by running it: no API or gate change; with something waiting,
+`publishEnabled` gets the same inputs as before (the only new "off" case is a live version with no rows, as the brief defines);
+the watch stops at the end, at a stall and on unmount, and a new run id clears the old words. No test was run for this review.
+
 ---
 
 ## Outcome — written by the orchestrator
+
+- Pull request: #219. Works now: "מוח עסקי" warns only when something is really unpublished, "פרסום" says in one line that nothing waits, and an
+  open "פרסום" shows by itself that a simulation ended. What blocks a publish is unchanged.
+- The orchestrator fixed findings 1 to 3 itself and looked at the pictures (Hebrew, 1280 and 390 px). Finding 4 is dropped: the suggestions beside it
+  are read with the same time limit, and a shorter one would turn a slow answer into the vaguer banner.
+- Model spend: none. No database or API change.
+- Waiting for the owner, stops nothing: the Hebrew (inbox `T363-1`).
+- `BEFORE_PILOT.md`: T307's entry no longer lists the banner. Docs changed: `docs/design/README.md`.
