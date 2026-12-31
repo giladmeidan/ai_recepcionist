@@ -6,11 +6,11 @@ track: full
 tags: ui
 depends:
 touches: `apps/web`, `apps/api` (channels), `packages/api-contracts`, `tests`
-status: verifying
+status: done
 lane: project thread
 branch: task/T360-waiting-customers
 pr: 217
-done:
+done: 2026-12-31
 waits:
 spend:
 ---
@@ -171,10 +171,64 @@ C3 seen too: with another tab's give-back the box and the typed text go and the 
 
 Per acceptance criterion: the command or steps, and the output lines that prove it.
 
+Verifier, 2026-12-31, cloud machine, code of 163d8b4 (the same code as 9fa498b; only this file differs). Own temporary spec `zz-verify-t360.spec.ts`
+(deleted), real Chromium, signed webhooks, the scripted receptionist and the fake messaging port; no model call:
+`E2E_WORKERS=1 make e2e E2E_ARGS="--trace off zz-verify-t360.spec.ts -g '<V1..V7>'"`. Last runs: V1, V3 to V6 `5 passed (8.8m)`; V7 `1 passed`; V2 passed in the run before.
+The lines below are its `console.log` output. Three earlier attempts failed on mistakes in the temporary spec (a closed fold, a wrong URL, a wrong way to find the API's process).
+
+AC 1: met. The diary page open and untouched, she asks for a person by webhook.
+`AC1 badge 1 after 27.1s from webhook send; title now: (1) יומן – AI Business OS`
+
+AC 2: met. Reply typed and sent on the screen; then, with two waiting, one answered and given back with the button.
+`AC2 after 0.3s row: •••-0001 ... | header: עניתם | details answered: עניתםהמזכירה מושהית בשיחה הזאת | badge count 0 | ... | banner paused 1 | give back button 1`
+`AC2 two waiting, one answered: badge 1 filter 1` / `AC2 gave back: paused banner 0 badge 1`
+
+AC 3: met. She writes again; then a second reply, and Meta's own `failed` status for it posted to the webhook; then blocked on the screen, and she writes once more.
+`AC3 she writes again: row waits after 15.3s` / `AC3 badge 1 after 15.3s title (1) שיחות – AI Business OS filter 1`
+`AC3 db after webhook: failed` / `AC3 failed delivery: row waits, badge 1, filter 1 after 13.5s header: ממתינה לך`
+`AC3 blocked, wrote again, 34s later: badge count 0 ... api totals {"contacts":3,"waiting":0,"unanswered":0,"blocked":1} paused rows 0`
+
+AC 4: met. 40 customers (27 waiting, 8 answered and oldest, 5 other and newest), pages of 25 over the API and on the screen.
+`AC4 all page 1: 25 rows WWWWWWWWWWWWWWWWWWWWWWWWW` / `AC4 all page 2: 15 rows WWAAAAAAAAooooo` / `AC4 all: pages 2 rows 40 unique 40 totals.waiting 27 ranks ordered true`
+`AC4 screen: tab count 27 page1 25 page2 2 distinct 27`
+`uv run --locked pytest tests/integration/test_conversations_inbox.py -q -k '...'` (pages of one row, reply, blocked, other business): `4 passed, 40 deselected`
+
+AC 5: met. A chat open, a half-written reply with the caret at 3, a search, the transcript scrolled up; a new customer writes.
+`AC5 new row after 11.5s rows 2->3; draft= חצי תשובה search= 0 focused= true caret= 3 scrollTop= 50`
+
+AC 6: met. One list read answered 503; then, apart from that, the e2e API process frozen (SIGSTOP) for over 40 s and released.
+`AC6 one list read 503, after 15.1s | line: "לא הצלחנו לעדכן. מוצג מה שנטען בפעם האחרונה, ונמשיך לנסות." | rows 1 | draft "חצי משפט" | badge 1`
+`AC6 next good draw, after 14.9s | line: "" | rows 1 | draft "חצי משפט" | badge 1`
+`AC6 API still frozen 20s later | line: "לא הצלחנו לעדכן. ..." | rows 1 | draft "חצי משפט" | badge 1` / `AC6 API back, line gone after 2.3s | line: "" | rows 1 | draft "חצי משפט" | badge 1`
+
+AC 7: met. GET on the route (Hebrew has no prefix; `/he/...` is answered 307 to the unprefixed address for any path, by the locale middleware).
+`owner he|en -> 200 cache-control= no-store body= {"waiting":1}`
+`no session he|en -> 401 {"error":{"code":"unauthenticated"}}` / `forged cookie -> 401`
+`stranger -> 404` / `unknown uuid -> 404` / `malformed id -> 404 {"error":{"code":"not_found"}}` (`/fr/...` also 404)
+`viewer -> 200 {"waiting":1}` / `viewer home: badges 0 title סקירה – AI Business OS badge asks in 33s 0` / `viewer inbox: drew itself; badges 0` (the operator the same)
+
+AC 8: met. Two tabs, every count call held, sign-out pressed in the first; 45 s watched.
+`AC8 tab1 abort at 54 ms from press` / `AC8 tab2 start at -6 ms from press` / `AC8 tab2 abort at 56 ms from press`
+`AC8 calls started after the press in 45s: 0` / `AC8 auth cookies left: 0`
+
+AC 9: met. Home, diary, list and an open chat (one customer with no number and a very long word) in `he` and `en` at 375 and 1440: all 16 `overflow 0`, `rtl`/`ltr` as expected.
+`AC9 he menu button accessible: - button "תפריט שתי שיחות ממתינות לכם"` / `AC9 en menu button accessible: - button "Menu 2 conversations are waiting for you"` / `open menu badge 2, overflow 0` (both)
+
+Also tried: the block question left open through a draw stayed open with its reason chosen; a reply sent from a second tab showed on the first (`answered and badge 1 after 14.6s`);
+browser Back from the inbox kept one `(2) ` before the title; page 2 of the list stayed page 2 through its own draw.
+Review fixes: one box per chat, at 1440 and 375 (type in the first, open the second, come back after a draw, send from the second):
+`other chat's box: ""` / `back on first after a draw: "רק לראשונה 375"` / `stored: ... רק לשנייה 375 -> 0002`. The closed phone menu button's count is under AC 9.
+Not measured: the badge in a tab hidden for a long time (the browser may slow it), a real phone, real Meta.
+
+Definition of done: CI on pull request 217 (head 9fa498b) is **red**: `verify` failed because `gate (integration-setup)` could not start its database
+(`failed to bind host port for 0.0.0.0:54322 ... address already in use`), no test ran there; the other nine gates passed. Re-run it. The branch is also behind `main`, and 163d8b4 is not pushed.
+
 ---
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #217. No model calls, no migration. All blockers and majors are closed; all nine criteria were tried on the running app.
+- Added to `BEFORE_PILOT.md`: a count-only read for the badge, and what the polling does to an inactivity timeout (S2, S4).
+- Accepted: the web app's poll intervals are constants in `src/conversations/constants.ts`, as its other limits are; there is no per-screen setting to use.
+- Hebrew for the owner to read: `tasks/inbox/T360-1`.
+- Not measured: a tab hidden for a long time, a real phone, the real WhatsApp.
