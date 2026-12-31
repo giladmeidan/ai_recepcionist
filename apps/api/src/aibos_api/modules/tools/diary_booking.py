@@ -8,6 +8,12 @@ WHO IS TOLD WHAT. The model names a person, never an id. With no name (or where
 customers do not pick) each free start comes with ONE person, picked by code: free then,
 with the fewest booked appointments that local day, a tie in the diary's own order.
 
+WHAT A LOOK HOLDS IS BOUNDED (the chat stores it in one event and the model reads it):
+days, earliest first, until `MAX_SLOTS` times, and of one day at most `MAX_DAY_SLOTS`,
+spread from its first to its last. A day that was cut is said to be (`partial_days`),
+and `from_time` looks at it from the time the customer names, so that time can be
+returned and then booked.
+
 WHAT CAN BE BOOKED. Only a start and person a look of this chat returned (the chat's
 stored reads, and the other times of a `slot_taken`), read back with the person's name
 and agreed to. The diary checks every rule again under its lock. The booking key holds
@@ -19,9 +25,14 @@ result is read back, never written again.
 
 THE SALON'S QUESTIONS. An answer counts only in words the customer wrote in this chat,
 matched to the question by the question's own text (the list may be edited during a
-chat, so never by order). What is kept is the customer's whole message that holds those
-words, cut at `MAX_ANSWER_CHARS`: a fragment can lose its meaning ("רגישות" out of
-"אין לי רגישות"). Anything else is kept as not answered and the booking goes on.
+chat, so never by order), and to the message that answered THAT question: the
+customer's first one after a reply of hers that held the question's words, or a later
+correction of it ("בעצם ..."). Where no reply held them (she asked in other words), only
+a single message with the words counts. The current message, the yes to the summary,
+answers nothing. What is kept is the customer's whole message: a fragment can lose its
+meaning ("רגישות" out of "אין לי רגישות"). One over `MAX_ANSWER_CHARS`, and anything
+else, is kept as not answered and the booking goes on: a wrong answer about an allergy
+is worse than none.
 Answers are customer text: they go to the diary and nowhere else (no log, no audit,
 no `bookings` or `tool_invocations` column).
 
@@ -55,13 +66,13 @@ from aibos_api.modules.integrations.calendar_port import (
 )
 from aibos_api.modules.tools.common import (
     MAX_ALTERNATIVES,
+    MAX_SLOTS,
     as_data,
     bounded,
     local_iso,
     weekdays_of,
-    whole_days,
 )
-from aibos_api.modules.tools.confirmation import _words, normalised
+from aibos_api.modules.tools.confirmation import _has_word, _run_at, _words, normalised
 from aibos_api.modules.tools.contracts import (
     PERMISSION_BOOK,
     BookedResult,
@@ -84,6 +95,7 @@ __all__ = [
     "DIARY_CREATE_BOOKING",
     "DIARY_HINTS",
     "MAX_ANSWER_CHARS",
+    "MAX_DAY_SLOTS",
     "DiaryAnswerInput",
     "DiaryCheckAvailabilityInput",
     "DiaryConfirmation",
@@ -107,7 +119,17 @@ __all__ = [
 MAX_ANSWER_CHARS = 300  # the appointment's column holds three of them
 # Why 3: the salon has at most three questions.
 _MAX_ANSWERS = 3
+# A message that starts with one of these takes back what was said before.
+_CORRECTS = frozenset(
+    normalised(w) for w in ("בעצם", "תיקון", "טעיתי", "actually", "correction")
+)
+# A word of a question shorter than this says nothing about what a message is about.
+_TOPIC_WORD = 4
 _PERSON_CHARS = 120  # as the diary holds a name
+# Times of one day a look holds: a normal day at 15-minute steps is whole, and with
+# `MAX_SLOTS` before it the chat's event stays under its size limit even with the
+# longest names (a test computes it).
+MAX_DAY_SLOTS = 40
 _NOT_CHECKED = "Not checked: a closing written only in a note or a FAQ."
 _CHANGED = "booking_changed"
 
@@ -141,6 +163,15 @@ class DiaryCheckAvailabilityInput(CheckAvailabilityInput):
         ]
         | None
     ) = None
+    from_time: Annotated[
+        datetime.time | None,
+        Field(
+            description=(
+                "A time of day as HH:MM to look from on from_date, for a time the "
+                "customer asks about that a partial day did not list; else null."
+            )
+        ),
+    ] = None
 
 
 class DiaryAnswerInput(BaseModel):
@@ -202,12 +233,15 @@ DIARY_CHECK_AVAILABILITY = CalendarTool(
         "Find the free times of the salon's appointment diary for one service. Pass "
         "the id of the service and the first day, and the last day if the customer is "
         "flexible. Pass person only if the customer asked for a particular member of "
-        "the team. It returns free times, earliest first, whole days, each with the "
-        "one who would do it (person), and only those may be offered to the customer: "
-        "offer a few of them as choices and never name a time, or a person for a "
-        "time, that it did not return together. A time the customer names is free "
-        "only if it is in the list for that day. If `more` is true, later days were "
-        "left out: look again from the day after the last one. If it returns none, "
+        "the team. It returns free times, earliest first, each with the one who would "
+        "do it (person), and only those may be offered to the customer: offer a few "
+        "of them as choices and never name a time, or a person for a time, that it "
+        "did not return together. A time the customer names is free only if it is in "
+        "the list, except on a day in partial_days: there only some of the free times "
+        "are listed, so never say another one is taken, call it again for that day "
+        "with from_time set to the time they named. If `more` is true, something was "
+        "left out: such a day, or later days (look again from the day after the last "
+        "one). If it returns none, "
         "say so and offer other days or to take a message. It knows the team's "
         "working hours, time off and appointments, not a closing written only in a "
         "note or a FAQ (rule 11)."
@@ -244,8 +278,10 @@ DIARY_CALENDAR_TOOLS: Mapping[str, CalendarTool] = {
 
 _READ_BACK = (
     "Write one message that reads back the service named exactly as in the salon's "
-    "data, the day, the time as digits (for example 10:00), who will do it (the "
-    "person's name exactly as check_availability gave it), the customer's name "
+    "data, the day, the time as digits (for example 10:00), who will do it (אצל and "
+    "then the person's name exactly as check_availability gave it, in English with "
+    "and the name; name no other member of the team in that message), the customer's "
+    "name "
     "exactly as you pass it to create_booking and their phone if they typed it"
 )
 
@@ -264,8 +300,8 @@ DIARY_HINTS: Mapping[str, str] = {
     ),
     "time_not_offered": (
         "Nothing was booked: that time with that person is not one that "
-        "check_availability returned in this chat. Call check_availability and offer "
-        "only what it returns."
+        "check_availability returned in this chat. Call check_availability (with "
+        "from_time where its day was in partial_days) and offer only what it returns."
     ),
     "approval_needed": (
         "Nothing can be booked here: the salon approves this booking itself. Do not "
@@ -459,15 +495,17 @@ def answers_of(
     questions: Sequence[str],
     given: Sequence[DiaryAnswerInput] | None,
     customer_texts: Sequence[str],
+    replies: Sequence[tuple[int, str]] = (),
 ) -> tuple[PersonAnswer, ...]:
-    """Each live question with the customer's words to it. An item counts for the
-    question whose text it names (by its words; a question nobody asked for is not
-    kept), and only if its answer is a run of words of one of the customer's own
-    messages; what is kept is that whole message (`_own`). Else the question is not
-    answered."""
-    said = [(text, _words(normalised(text))) for text in customer_texts]
-    # The last message is the yes: an earlier one that holds the words is the answer.
-    said = [*reversed(said[:-1]), *said[-1:]]
+    """Each live question with the customer's words to it (the module's note). An item
+    counts for the question whose text it names (by its words; a question nobody asked
+    for is not kept), and only if its answer is a run of words of one of the customer's
+    messages. `customer_texts` ends with the current message; `replies` are hers, as
+    `ToolContext.replies_after` has them."""
+    # The current message is the yes: an answer only where nothing else was written.
+    said = [_words(normalised(t)) for t in customer_texts]
+    said = said[:-1] if len(said) > 1 else said
+    hers = [(at, _words(_key(text))) for at, text in replies]
     fragments: dict[tuple[str, ...], str] = {}
     for item in given or ():
         if item.answer is not None:
@@ -475,7 +513,12 @@ def answers_of(
     out: list[PersonAnswer] = []
     for question in questions:
         fragment = fragments.get(_question_key(question))
-        kept = None if fragment is None else _own(fragment, said)
+        at = None
+        if fragment is not None and len(fragment) <= MAX_ANSWER_CHARS:
+            at = _answering(
+                _question_key(question), _words(normalised(fragment)), said, hers
+            )
+        kept = None if at is None else _readable(customer_texts[at])
         out.append(PersonAnswer(question, kept))
     return tuple(out)
 
@@ -484,22 +527,57 @@ def _question_key(question: str) -> tuple[str, ...]:
     return tuple(_words(_key(question)))
 
 
-def _own(fragment: str, said: Sequence[tuple[str, list[str]]]) -> str | None:
-    """The newest of the customer's messages that holds the fragment's words, one line,
-    with nothing a person could not read, cut at `MAX_ANSWER_CHARS`."""
-    if len(fragment) > MAX_ANSWER_CHARS * 4:  # not read at all
-        return None
-    words = _words(normalised(fragment))
+def _holds(message: list[str], words: list[str]) -> bool:
     size = len(words)
-    if not size:
+    return any(message[i : i + size] == words for i in range(len(message) - size + 1))
+
+
+def _corrects(message: list[str]) -> bool:
+    return not _CORRECTS.isdisjoint(message[:2])
+
+
+def _answering(
+    question: tuple[str, ...],
+    words: list[str],
+    said: Sequence[list[str]],
+    hers: Sequence[tuple[int, list[str]]],
+) -> int | None:
+    """Which message answers the question with these words, or None where that is not
+    clear (the module's note)."""
+    if not words or not question:
         return None
-    for message, theirs in said:
-        if any(theirs[i : i + size] == words for i in range(len(theirs) - size + 1)):
-            readable = "".join(
-                c for c in " ".join(message.split()) if not is_unsafe_character(c)
-            )
-            return readable[:MAX_ANSWER_CHARS].strip() or None
-    return None
+    holders = [i for i, message in enumerate(said) if _holds(message, words)]
+    asked = list(question)
+    tied = [
+        at
+        for at, reply in hers
+        if at < len(said) and any(_run_at(reply, asked, i) for i in range(len(reply)))
+    ]
+    if not tied:
+        if len(holders) == 1:
+            return holders[0]
+        return holders[-1] if holders and _corrects(said[holders[-1]]) else None
+    answered = max((i for i in tied if i in holders), default=None)
+    topic = [w for w in asked if len(w) >= _TOPIC_WORD]
+    # A later correction counts where it is plainly of this answer: of the same words,
+    # or about what the question names.
+    corrections = [
+        i
+        for i in holders
+        if i > (min(tied) if answered is None else answered)
+        and _corrects(said[i])
+        and (answered is not None or any(_has_word(said[i], w) for w in topic))
+    ]
+    return max(corrections, default=answered)
+
+
+def _readable(message: str) -> str | None:
+    """A message on one line, with nothing a person could not read; None where it is
+    longer than the appointment keeps."""
+    line = "".join(
+        c for c in " ".join(message.split()) if not is_unsafe_character(c)
+    ).strip()
+    return line if 0 < len(line) <= MAX_ANSWER_CHARS else None
 
 
 # --- what the model and the chat are given --------------------------------------------
@@ -532,6 +610,7 @@ def _read(
     zone: ZoneInfo,
     *,
     more: bool,
+    partial: Sequence[datetime.date] = (),
 ) -> dict[str, Any]:
     """What the chat keeps of the times offered (`looked_times` reads it back). Staff
     ids stay here and never reach the model."""
@@ -545,7 +624,45 @@ def _read(
         "slots": [local_iso(o.start, zone) for o in found],
         "people": [{"id": str(o.person_id), "name": o.person} for o in found],
         "more": more,
+        **({"partial_days": [d.isoformat() for d in partial]} if partial else {}),
     }
+
+
+def _spread[T](items: Sequence[T], count: int) -> list[T]:
+    """`count` of `items` (which has more) at even steps, the first and last among
+    them: a morning and an evening both show."""
+    last = len(items) - 1
+    return [items[round(i * last / (count - 1))] for i in range(count)]
+
+
+def _shown(
+    found: Sequence[Offer],
+    zone: ZoneInfo,
+    first: datetime.date,
+    from_time: datetime.time | None,
+) -> tuple[list[Offer], list[datetime.date]]:
+    """What of `found` a look holds (the module's note) and the days it holds only
+    some of. With `from_time`, the first day starts there and is cut from its end, so
+    that the time asked about is in it."""
+    days: dict[datetime.date, list[Offer]] = {}
+    for offer in found:
+        days.setdefault(offer.start.astimezone(zone).date(), []).append(offer)
+    kept: list[Offer] = []
+    partial: list[datetime.date] = []
+    for day, of_day in days.items():
+        if len(kept) >= MAX_SLOTS:
+            break
+        wanted = of_day
+        later = from_time is not None and day == first
+        if from_time is not None and day == first:
+            at = from_time.replace(tzinfo=None)
+            wanted = [o for o in of_day if o.start.astimezone(zone).time() >= at]
+        if len(wanted) > MAX_DAY_SLOTS:
+            wanted = wanted[:MAX_DAY_SLOTS] if later else _spread(wanted, MAX_DAY_SLOTS)
+        if wanted and len(wanted) < len(of_day):
+            partial.append(day)
+        kept += wanted
+    return kept, partial
 
 
 def _refusal(code: PeopleCode) -> str:
@@ -595,8 +712,7 @@ async def diary_look(
     cut = last < min(asked, look.last_day)
     last = min(last, look.last_day)
     found = offers(look, given.person, zone)
-    starts = whole_days([o.start for o in found], zone)
-    kept = found[: len(starts)]
+    kept, partial = _shown(found, zone, first, given.from_time)
     more = cut or len(found) > len(kept)
     slots = _slots(kept, zone)
     content = {
@@ -606,6 +722,7 @@ async def diary_look(
         "slots": slots,
         "weekdays": weekdays_of([slot["start"] for slot in slots]),
         "more": more,
+        **({"partial_days": [d.isoformat() for d in partial]} if partial else {}),
         "not_checked": _NOT_CHECKED,
     }
     return ToolOutcome(
@@ -614,7 +731,7 @@ async def diary_look(
         is_error=False,
         tool=tool.name,
         version=tool.version,
-        read=_read(plan, tool, kept, first, last, zone, more=more),
+        read=_read(plan, tool, kept, first, last, zone, more=more, partial=partial),
     )
 
 
@@ -738,6 +855,7 @@ async def diary_confirm(
     phone: str,
     answers: Sequence[DiaryAnswerInput] | None,
     customer_texts: Sequence[str],
+    replies: Sequence[tuple[int, str]],
     zone: ZoneInfo,
     seconds: float,
 ) -> DiaryConfirmation:
@@ -763,7 +881,7 @@ async def diary_confirm(
                 start=start,
                 customer_name=customer_name,
                 phone=phone,
-                answers=answers_of(rules.questions, answers, customer_texts),
+                answers=answers_of(rules.questions, answers, customer_texts, replies),
                 now=plan.now,
                 verified_phone=plan.verified_phone,
             ),

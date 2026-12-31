@@ -16,8 +16,8 @@ from aibos_api.modules.receptionist.diary_sentences import (
 # Change a sentence of the diary's, or what every turn shares (`PROMPT_VERSION`), bump
 # `DIARY_PROMPT_VERSION` and put the new name and digest here.
 DIARY_SENTENCES_OF = {
-    "receptionist-diary-v1": (
-        "7345e9e115fa065668c87dad2be4d21ceb12c3bbb92d8942a61c3d6da25c8688"
+    "receptionist-diary-v2": (
+        "dbd122894680cfae942e9414254d29f482db7b1a296a130b34a8b80e9950f832"
     )
 }
 

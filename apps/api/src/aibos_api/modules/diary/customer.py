@@ -41,6 +41,7 @@ from aibos_api.modules.diary.models import (
     CustomerBooking,
     DiarySettings,
     Mode,
+    StaffView,
 )
 from aibos_api.modules.diary.staff import staff_rows
 from aibos_api.modules.diary.store import (
@@ -68,6 +69,7 @@ __all__ = [
     "customer_book",
     "customer_look",
     "customer_rules",
+    "customer_team",
 ]
 
 
@@ -128,6 +130,19 @@ async def customer_rules(
     if not as_job:
         await require_role(session, business_id, DESK)
     return await read_settings(session, business_id)
+
+
+async def customer_team(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    now: datetime,
+    *,
+    as_job: bool = False,
+) -> list[StaffView]:
+    """Every active person: who else a summary or a yes could be naming."""
+    if not as_job:
+        await require_role(session, business_id, DESK)
+    return [p for p in await staff_rows(session, business_id, now) if p.is_active]
 
 
 async def customer_look(

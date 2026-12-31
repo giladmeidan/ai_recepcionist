@@ -437,6 +437,10 @@ class ToolContext:
     # returned, oldest first (`diary_booking.looked_times` of its stored reads).
     # `create_booking` takes only one of them.
     looked: tuple[LookedTime, ...] = ()
+    # T352, there too: each reply of hers in this chat before this turn, with how many
+    # of `customer_texts` were written before it. An answer to one of the salon's
+    # questions is matched to the message that answered the reply that asked it.
+    replies_after: tuple[tuple[int, str], ...] = ()
 
 
 @dataclass(frozen=True)

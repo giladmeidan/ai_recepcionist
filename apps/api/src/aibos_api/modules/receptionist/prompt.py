@@ -579,6 +579,9 @@ def checks_block(reads: Sequence[AvailabilityRead]) -> str:
             or "no free start"
         )
         more = " (more, later days were left out)" if read.more else ""
+        if read.partial_days:  # our own diary: a long day is not listed whole
+            cut = ", ".join(f"{d:%Y-%m-%d}" for d in read.partial_days)
+            more = f" (only some of the free times of {cut}; more were left out)"
         lines.append(
             f"- {_flat(read.tool)} for {_flat(read.service)}, "
             f"{read.first_day:%Y-%m-%d} to {read.last_day:%Y-%m-%d}: {found}{more}"

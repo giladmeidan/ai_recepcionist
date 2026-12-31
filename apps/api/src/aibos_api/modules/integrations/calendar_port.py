@@ -67,6 +67,7 @@ __all__ = [
     "PersonAnswer",
     "PersonBooking",
     "PersonTimes",
+    "TeamMember",
     "TreatmentAsk",
     "event_id_from_key",
     "knows_people",
@@ -193,6 +194,16 @@ class TreatmentAsk:
 
 
 @dataclass(frozen=True)
+class TeamMember:
+    """One active person of the salon and the treatments they do. For code only: the
+    id never reaches the model."""
+
+    person_id: uuid.UUID
+    name: str
+    service_ids: frozenset[uuid.UUID]
+
+
+@dataclass(frozen=True)
 class PeopleRules:
     """What a chat needs of the business's booking rules, as they are now."""
 
@@ -294,6 +305,11 @@ class PeopleCalendarPort(CalendarPort, Protocol):
 
     async def rules(self) -> PeopleRules:
         """Raises `CalendarError`."""
+        ...
+
+    async def team(self, now: datetime) -> tuple[TeamMember, ...]:
+        """Every active person, as the diary names them now. Raises
+        `CalendarError`."""
         ...
 
     async def look(

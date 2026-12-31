@@ -103,6 +103,7 @@ from aibos_api.modules.integrations.calendar_port import (
     CalendarError,
     CalendarEvent,
     CalendarPort,
+    TeamMember,
     TreatmentAsk,
     event_id_from_key,
     knows_people,
@@ -320,6 +321,7 @@ def _plan(
     tool: CalendarTool,
     given: CheckAvailabilityInput | CreateBookingInput,
     agreement: Agreement = READ_BACK,
+    team: tuple[TeamMember, ...] | None = None,
 ) -> _Plan:
     """The checks code makes from the pinned document and the clock. Raises
     `ToolRefusal`, except for the agreement's `held` refusal, which is returned on the
@@ -403,21 +405,21 @@ def _plan(
             agreement.held(context, given, service, zone)
         else:
             assert diary.person is not None
+            if team is None:  # who else it could name is not known
+                raise ToolRefusal("calendar_unavailable")
+            booked = diary.person.person_id
+            doing = [m for m in team if service.id in m.service_ids]
             require_read_back(
                 context,
                 given,
                 service,
                 zone,
-                person=diary.person.person,
-                other_people=tuple(
-                    sorted(
-                        {
-                            t.person
-                            for t in context.looked
-                            if t.person_id != diary.person.person_id
-                        }
-                    )
+                # The diary's name for them now; one who left is refused there.
+                person=next(
+                    (m.name for m in doing if m.person_id == booked),
+                    diary.person.person,
                 ),
+                other_people=tuple(m.name for m in doing if m.person_id != booked),
             )
     except ToolRefusal as refusal:
         held = refusal
@@ -944,6 +946,14 @@ async def execute_calendar_tool(
     # The booking this call already made on a diary: the diary is read before it is
     # said again.
     made: ToolOutcome | None = None
+    # Who the read-back guard could take a name for, read before any transaction.
+    team: tuple[TeamMember, ...] | None = None
+    calendar = context.calendar
+    if tool.writes and knows_people(calendar) and context.now is not None:
+        try:
+            team = await bounded(calendar.team(context.now), CALENDAR_CALL_SECONDS)
+        except CalendarError:
+            team = None
 
     # --- A: what code can refuse, and a call that was already made ---
     async with scope() as session:
@@ -969,7 +979,7 @@ async def execute_calendar_tool(
             )
         assert isinstance(parsed, CheckAvailabilityInput | CreateBookingInput)
         try:
-            plan = _plan(context, tool, parsed, agreement)
+            plan = _plan(context, tool, parsed, agreement, team)
         except ToolRefusal as refusal:
             return await refuse(
                 session,
@@ -1094,6 +1104,7 @@ async def _confirm_in_diary(
         phone=plan.phone,
         answers=given.answers,
         customer_texts=context.customer_texts,
+        replies=context.replies_after,
         zone=plan.zone,
         seconds=CALENDAR_CALL_SECONDS,
     )

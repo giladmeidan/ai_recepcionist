@@ -32,6 +32,7 @@ from aibos_api.modules.diary.customer import (
     customer_book,
     customer_look,
     customer_rules,
+    customer_team,
 )
 from aibos_api.modules.diary.models import (
     AppointmentAnswer,
@@ -56,6 +57,7 @@ from aibos_api.modules.integrations.calendar_port import (
     PersonAnswer,
     PersonBooking,
     PersonTimes,
+    TeamMember,
     TreatmentAsk,
 )
 
@@ -101,6 +103,17 @@ class DiaryCalendar:
                 session, self._business_id, as_job=self._as_job
             )
             return PeopleRules(rules.customer_picks_staff, tuple(rules.questions))
+
+        return await self._in_transaction(read)
+
+    async def team(self, now: datetime) -> tuple[TeamMember, ...]:
+        async def read(session: AsyncSession) -> tuple[TeamMember, ...]:
+            people = await customer_team(
+                session, self._business_id, now, as_job=self._as_job
+            )
+            return tuple(
+                TeamMember(p.id, p.name, frozenset(p.service_ids)) for p in people
+            )
 
         return await self._in_transaction(read)
 

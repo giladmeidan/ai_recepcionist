@@ -30,11 +30,17 @@ booking's own (its service, day, date, hour, customer, phone). There is no list 
 words: a word nobody listed blocks. So "כן, תשלחו לי כתובת" is asked again, on purpose.
 
 THE PERSON (T352, a calendar that knows people; with no `person` nothing here differs).
-Her reply must also name who will do it (`missing: person`): the salon's own name and
-the service's are not that, and where the customer has the same name she is named with
-"אצל"/"עם"/"with" (or by a full name), and the customer a second time. In the yes, that
-person's name, with or without those words, is the booking's own; "אצל" another person
-the chat was offered is no yes.
+`person` is who is being booked, `other_people` every other active person who does the
+treatment, each by the full name the diary has. A person is NAMED only as "אצל", "עם",
+"with", "by" or a "who does it:" label followed by the name. Her reply must name the
+booked person that way, the full name, and nobody else: not another person (their full
+or first name), not a longer name of another, not beside "או"/"or" or a second name, not
+after "לא". (Two active people of the very same name cannot be told apart and count as
+one.) Else `missing: person`. A bare name, the salon's own or the service's counts
+for nobody. A name with no letter or digit is compared as written. In the yes, the
+booked person's name, with or without those words, is the booking's own; another person
+named that way is no yes. Where the customer has the same name she is named a second
+time.
 
 TIMES. `times_named` is T301's digit test and stays as it is (ADR-037 decision 5). A
 time in words is read in the START's half of the day ("בארבע" is 16:00 for a 16:00
@@ -48,12 +54,13 @@ reply is not told apart.
 """
 
 import datetime
+import html
 import re
 import unicodedata
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 from zoneinfo import ZoneInfo
 
 if TYPE_CHECKING:
@@ -717,8 +724,15 @@ _TURNS_AROUND = frozenset(map(normalised, _w("לא ללא בלי no not without"
 _CHANGE_WORDS = frozenset(
     map(normalised, _w("לפני אחרי שינוי החלפה החלפת without before after change"))
 )
-# The words before a name that say who does the treatment.
-_WITH_WORDS = _w(_fin("אצל עם with"))
+# The words before a name that say who does the treatment, and the labels that say it
+# when a colon follows them.
+_WITH_WORDS = _w(_fin("אצל עם with by"))
+_LABEL_WORDS = _w(_fin("מטפלת מטפל מעצבת מעצב ספרית ספר stylist"))
+# Around a mention, each makes it unclear who does it (`_mentions`).
+_OR_WORDS = frozenset(_w(_fin("או or")))
+_AND_WORDS = frozenset(_w(_fin("ו וגם גם and")))
+_NOT_WORDS = frozenset(_w(_fin("לא ולא not")))
+_TOKEN = re.compile(r"[^\W_]+")
 _WITH = r"(?<![א-תa-z0-9])ו?(?:" + "|".join(_WITH_WORDS) + r")[\W_]+"
 # Day words left once the days and times were checked against the booking's.
 _DAYISH = re.compile(
@@ -772,6 +786,18 @@ def _fits(part: str, hour: int) -> bool:
     return low <= hour < high or low <= hour + 24 < high
 
 
+class _Name(NamedTuple):
+    """A person's name as texts are compared with it."""
+
+    words: list[str]  # none for a name with no letter or digit
+    written: str  # the normal form, for such a name
+
+
+def _name(name: str) -> _Name:
+    written = normalised(name)
+    return _Name(_words(written), written)
+
+
 @dataclass(frozen=True)
 class _Booking:
     """What the guard knows of one booking: the arguments every check takes, and what is
@@ -784,7 +810,7 @@ class _Booking:
     phone: str | None = None  # the number it is booked for; None: not known
     others: tuple[str, ...] = ()  # the salon's other services
     person: str = ""  # who does it, on a calendar that knows people (T352)
-    other_people: tuple[str, ...] = ()  # the others this chat was offered
+    other_people: tuple[str, ...] = ()  # the others who do the treatment
 
     @cached_property
     def person_words(self) -> list[str]:
@@ -802,19 +828,6 @@ class _Booking:
         if not runs:
             return None
         return re.compile(_WITH + "(?:" + "|".join(runs) + r")(?![א-תa-z0-9])")
-
-    def asks_another(self, norm: str) -> bool:
-        """Whether a message asks for another person by name ("עם דנה", also when the
-        customer is a דנה too)."""
-        for other in self.other_people:
-            first = _words(normalised(other))[:1]
-            if (
-                first
-                and first != self.person_words[:1]
-                and re.search(_WITH + re.escape(first[0]) + r"(?![א-תa-z0-9])", norm)
-            ):
-                return True
-        return False
 
     @cached_property
     def other_words(self) -> list[list[str]]:
@@ -926,8 +939,8 @@ def _changes_nothing(norm: str, b: _Booking) -> bool:
     norm = _HARMLESS_PHRASES.sub(" ", _GREETING.sub(" ", norm))
     if _in_next_week(start.date(), b.today):  # "see you next week", for next week's
         norm = _NEXT_WEEK.sub(" ", norm)
-    if b.person_words:
-        if b.asks_another(norm):
+    if b.person:
+        if _mentions(norm, b)[1]:
             return False
         if b.with_person is not None:
             norm = b.with_person.sub(" ", norm)
@@ -1085,35 +1098,74 @@ def _cut(words: list[str], run: list[str], after: tuple[str, ...] = ()) -> list[
     return out
 
 
-def _telling_words(b: _Booking) -> list[str]:
-    """The first words of the person's name that tell them from the others: one, or
-    more where another has the same first name."""
-    mine = b.person_words
-    need = 1
-    for other in b.other_people:
-        theirs = _words(normalised(other))
-        if theirs[:1] != mine[:1] or theirs == mine:
+def _mentions(
+    norm: str, b: _Booking, apart: Iterable[list[str]] = ()
+) -> tuple[bool, bool]:
+    """Of a normalised text: is the booked person named, and is somebody else named,
+    or may somebody else be meant (the module's note, THE PERSON). A word of `apart`
+    (the salon's own name, the service's) leads to nobody."""
+    text = norm.replace("'", "").replace('"', "")
+    found = list(_TOKEN.finditer(text))
+    words = [m[0] for m in found]
+    ends = [*(m.start() for m in found[1:]), len(text)]
+    seps = [text[m.end() : end] for m, end in zip(found, ends, strict=True)]
+    inside = {
+        i + k
+        for run in apart
+        if run
+        for i in range(len(words))
+        if _run_at(words, run, i)
+        for k in range(len(run))
+    }
+    me = _name(b.person)
+    # Two of the very same name cannot be told apart by any summary: not another.
+    people = [
+        (True, me),
+        *((False, n) for n in map(_name, b.other_people) if n.written != me.written),
+    ]
+    firsts = {n.words[0] for mine, n in people if not mine and n.words}
+    named = another = False
+    for at, word in enumerate(words):
+        labelled = ":" in seps[at] and any(
+            _is_word(word, label, reply=True) for label in _LABEL_WORDS
+        )
+        if at in inside or not (labelled or word.removeprefix("ו") in _WITH_WORDS):
             continue
-        shared = 1
-        while shared < min(len(mine), len(theirs)) and mine[shared] == theirs[shared]:
-            shared += 1
-        need = max(need, min(shared + 1, len(mine)))
-    return mine[:need]
-
-
-def _person_named(words: list[str], b: _Booking) -> bool:
-    """Whether a read-back names the person, `words` being hers without the salon's and
-    the service's names."""
-    mine, told = b.person_words, _telling_words(b)
-    if _cut(words, told, _WITH_WORDS) != words:
-        return True  # "אצל נועה"
-    customer = _words(normalised(b.name))[:1]
-    if len(mine) > 1 and _cut(words, mine) != words:
-        return True
-    # A bare name is not enough where it could be the customer's, or a day or an hour.
-    if customer == mine[:1] or not b._says_more(tuple(told)):
-        return False
-    return _cut(words, told) != words
+        first = at + 1
+        rest = text[found[at].end() :].lstrip(" :")
+        matched = (
+            [  # (how long, whether the booked one, how many words)
+                (len(" ".join(n.words)), mine, len(n.words))
+                for mine, n in people
+                if n.words and words[first : first + len(n.words)] == n.words
+            ]
+            + [
+                (len(n.written), mine, 0)
+                for mine, n in people
+                if not n.words and n.written and rest.startswith(n.written)
+            ]
+        )
+        if not matched:  # a part of another's name: not clear who
+            another = another or (first < len(words) and words[first] in firsts)
+            continue
+        longest = max(length for length, _, _ in matched)
+        best = [(mine, size) for length, mine, size in matched if length == longest]
+        if not all(mine for mine, _ in best):  # also two of one name
+            another = True
+            continue
+        named = True
+        end = first + best[0][1]
+        then = end
+        while then < len(words) and words[then] in _AND_WORDS:
+            then += 1
+        if (
+            (at > 0 and words[at - 1] in _OR_WORDS | _NOT_WORDS)
+            or (end < len(words) and words[end] in _OR_WORDS)
+            or "/" in seps[end - 1]
+            or (then < len(words) and words[then].removeprefix("ו") in firsts)
+        ):
+            another = True
+    return named, another
 
 
 def _phone_read_back(reply_norm: str, phone: str) -> bool:
@@ -1223,16 +1275,21 @@ def _missing(
     mine = b.person_words
     if mine and _words(normalised(b.name))[:1] == mine[:1]:
         # One name for both: the person's mention is not the customer's.
+        leads = (*_WITH_WORDS, *_LABEL_WORDS)
         if len(mine) > 1:
-            apart = _cut(_cut(apart, mine, _WITH_WORDS), mine)
-        apart = _cut(apart, _telling_words(b), _WITH_WORDS)
+            apart = _cut(_cut(apart, mine, leads), mine)
+        apart = _cut(apart, mine[:1], leads)
     if not _name_named(norm, apart, b.name):
         missing.append("name")
     if phone is not None and not _phone_read_back(norm, phone):
         missing.append("phone")
-    if mine:
-        theirs = _cut(_cut(words, salon), _words(normalised(b.service_name)))
-        if not _person_named(theirs, b):
+    if b.person:
+        named, another = _mentions(  # her reply may escape a name, as a result does
+            normalised(html.unescape(reply)),
+            b,
+            (salon, _words(normalised(b.service_name))),
+        )
+        if another or not named:
             missing.append("person")
     return missing
 

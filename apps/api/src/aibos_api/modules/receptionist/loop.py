@@ -156,6 +156,7 @@ from aibos_api.modules.tools import (
     execute,
     execute_calendar_tool,
     execute_simple_tool,
+    knows_people,
     looked_times,
     upcoming_bookings,
 )
@@ -683,6 +684,9 @@ def _context(
         channel=turn.channel,
         earlier_bookings=earlier,
         replies=reply_texts(rows, turn.turn) if earlier else (),
+        replies_after=replies_after(rows, turn.turn)
+        if world is not None and knows_people(world.calendar)
+        else (),
     )
     if not simple:
         return context
@@ -691,6 +695,21 @@ def _context(
         unanswered_texts=unanswered_texts(_without_retaken(rows, turn.turn), turn.turn),
         **_card_context(rows, turn.turn),
     )
+
+
+def replies_after(rows: Sequence[EventRow], turn: int) -> tuple[tuple[int, str], ...]:
+    """The text of every reply of hers before turn `turn`, each with the number of the
+    customer's messages written before it (`ToolContext.replies_after`)."""
+    said = 0
+    out: list[tuple[int, str]] = []
+    for row in rows:
+        if row.kind == "customer_message":
+            said += 1
+        elif row.kind == "reply" and row.turn < turn:
+            parts = StoredReply.model_validate(row.payload).parts
+            text = "\n".join(p.text for p in parts if isinstance(p, TextPart))
+            out.append((said, text))
+    return tuple(out)
 
 
 def _record(outcome: ToolOutcome) -> dict[str, Any] | None:

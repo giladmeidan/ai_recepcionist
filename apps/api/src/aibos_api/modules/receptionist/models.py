@@ -277,6 +277,8 @@ class AvailabilityRead(_Frozen):
     more: bool = False
     # One for each slot, in order, where the calendar knows people; else none.
     people: list[ReadPerson] | None = None
+    # There too: the days of which only some of the free starts are in `slots`.
+    partial_days: list[date] | None = None
 
 
 class FailedBooking(_Frozen):

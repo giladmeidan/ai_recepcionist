@@ -6,7 +6,7 @@ itself and the two-phase write are `tests/integration/test_receptionist_diary.py
 import json
 import uuid
 from collections.abc import Sequence
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 import pytest
@@ -29,14 +29,17 @@ from aibos_api.modules.tools import (
     looked_times,
     simple_chat_tools,
 )
+from aibos_api.modules.tools.common import MAX_SLOTS
 from aibos_api.modules.tools.confirmation import require_read_back
 from aibos_api.modules.tools.contracts import CreateBookingInput, ToolRefusal
 from aibos_api.modules.tools.diary_booking import (
     DIARY_HINTS,
+    MAX_DAY_SLOTS,
     DiaryAnswerInput,
     DiaryCheckAvailabilityInput,
     DiaryCreateBookingInput,
     Offer,
+    _shown,
     answers_of,
     asked_time,
     offers,
@@ -165,6 +168,73 @@ def test_other_times_offer_nobody_else_where_customers_do_not_pick() -> None:
     assert pairs(other_times(look, NOA, TEN, ZONE)) == [(11, "נועה")]
 
 
+# --- what one look holds -------------------------------------------------------------
+
+LONG = "נ" * 120  # the longest name the diary takes
+
+
+def day_of(
+    day: int, people: Sequence[str], step: int = 5, hours: tuple[int, int] = (8, 22)
+) -> list[Offer]:
+    first = at(TUESDAY, hours[0]) + timedelta(days=day)
+    count = (hours[1] - hours[0]) * 60 // step
+    return [
+        Offer(first + timedelta(minutes=i * step), NOA, people[i % len(people)])
+        for i in range(count)
+    ]
+
+
+def test_a_long_day_is_spread_from_morning_to_evening_and_said_to_be_partial() -> None:
+    found = day_of(0, ["נועה"]) + day_of(1, ["נועה"])
+    kept, partial = _shown(found, ZONE, TUESDAY, None)
+    assert len(kept) == MAX_DAY_SLOTS and partial == [TUESDAY]
+    hours = [o.start.strftime("%H:%M") for o in kept]
+    assert (hours[0], hours[-1]) == ("08:00", "21:55")
+    assert hours == sorted(hours) and sum(h < "12:00" for h in hours) > 5
+    # A normal day at 15 minutes is whole.
+    short = day_of(0, ["נועה"], step=15, hours=(9, 18))
+    assert _shown(short, ZONE, TUESDAY, None) == (short, [])
+
+
+def test_from_a_named_time_the_day_starts_there_and_holds_it() -> None:
+    found = day_of(0, ["נועה"]) + day_of(1, ["נועה"])
+    named = time(16, 5)
+    kept, partial = _shown(found, ZONE, TUESDAY, named)
+    assert kept[0].start.time() == named
+    assert [o.start for o in kept[:40]] == [
+        kept[0].start + timedelta(minutes=5 * i) for i in range(40)
+    ]
+    assert partial == [TUESDAY]  # the earlier times of the day are not in it
+    # Nothing left that day: the next day, whole or cut, from its morning.
+    late, rest = _shown(found, ZONE, TUESDAY, time(23, 0))
+    assert late[0].start == at(TUESDAY, 8) + timedelta(days=1)
+    assert rest == [TUESDAY + timedelta(days=1)]
+
+
+def test_the_most_a_look_can_keep_fits_the_chat_s_event() -> None:
+    """The column holds 32,768 bytes of the payload's text. The most `_shown` can keep:
+    a day of `MAX_SLOTS - 1` times, then a long one; names of 120 four-byte
+    characters."""
+    name = "𠀀" * 120
+    few = day_of(0, [name], step=60, hours=(9, 9 + MAX_SLOTS - 1))
+    kept, _ = _shown(few + day_of(1, [name]), ZONE, TUESDAY, None)
+    assert len(kept) == MAX_SLOTS - 1 + MAX_DAY_SLOTS
+    read = {
+        "tool": "check_availability",
+        "version": 2,
+        "service_id": str(HAIRCUT),
+        "service": "𠀀" * 200,
+        "first_day": "2027-06-01",
+        "last_day": "2027-06-14",
+        "slots": [o.start.isoformat() for o in kept],
+        "people": [{"id": str(o.person_id), "name": o.person} for o in kept],
+        "more": True,
+        "partial_days": [TUESDAY.isoformat()] * 14,
+    }
+    # `json.dumps` separates as `jsonb::text` does.
+    assert len(json.dumps({"read": read}, ensure_ascii=False).encode()) < 32768
+
+
 # --- what a look left in the chat ----------------------------------------------------
 
 
@@ -246,14 +316,19 @@ def test_the_whole_message_is_kept_so_a_fragment_cannot_turn_it_around() -> None
         "אין לי רגישות",
         None,
     ]
-    # The newest message that holds the words, and the yes itself only if no other.
+    # The one message that holds the words. The current message, the yes to the
+    # summary, answers nothing.
     assert answered(given((1, "כן")), "כן, לצבע", "כן")[1] == "כן, לצבע"
-    assert answered(given((1, "כן")), "לא", "כן, לצבע")[1] == "כן, לצבע"
+    assert answered(given((1, "כן")), "לא", "כן, לצבע")[1] is None
+    assert answered(given((1, "כן")), "לא", "כן ב-10")[1] is None
     assert answered(given((0, "ארוך")), "ארוך", "בעצם לא ארוך", "כן")[0] == (
         "בעצם לא ארוך"
     )
-    # Cut at the limit, and what a person could not read is taken out.
-    assert answered(given((0, "ארוך")), "ארוך " * 100)[0] == ("ארוך " * 60).strip()
+    # Over the limit it is not answered (a cut could drop the end that matters), and
+    # what a person could not read is taken out.
+    assert answered(given((0, "ארוך")), "ארוך " * 100)[0] is None
+    late = "שלום " * 70 + "אני אלרגית לאמוניה"
+    assert answered(given((1, "אלרגית לאמוניה")), late, "כן")[1] is None
     assert answered(given((0, "ארוך")), "ארוך\u202e מאוד\nנכון")[0] == "ארוך מאוד נכון"
 
 
@@ -284,6 +359,77 @@ def test_a_missing_long_or_blank_answer_is_not_answered() -> None:
     # Exactly 300 characters is kept.
     most = "א" * 300
     assert answered(given((0, most)), most)[0] == most
+
+
+def tied(items: list[DiaryAnswerInput], *chat: str) -> list[str | None]:
+    """`answers_of` on a chat written in order: a line that starts with "> " is a
+    reply of hers, any other a message of the customer's."""
+    said: list[str] = []
+    hers: list[tuple[int, str]] = []
+    for line in chat:
+        if line.startswith("> "):
+            hers.append((len(said), line[2:]))
+        else:
+            said.append(line)
+    return [a.answer for a in answers_of(QUESTIONS, items, said, hers)]
+
+
+def test_an_answer_is_the_message_that_answered_that_question() -> None:
+    items = given((1, "כן"), (2, "לא"))
+    assert tied(
+        items,
+        "אפשר תספורת?",
+        "> יש רגישות?",
+        "כן",
+        "> פעם ראשונה?",
+        "לא",
+        "> באיזו שעה?",
+        "כן, 10 בבוקר מתאים, 11 לא",
+        "> לקבוע ב-10:00?",
+        "כן",
+    ) == [None, "כן", "לא"]
+    # Both asked in one reply, one message answers both; a prefix on her words.
+    both = "קצר. כן, אני רגישה לאמוניה"
+    assert tied(
+        given((0, "קצר"), (1, "כן")),
+        "> מה אורך השיער? ויש רגישות?",
+        both,
+        "> באיזו שעה?",
+        "לא משנה לי, כן",
+        "כן",
+    ) == [both, both, None]
+    # Asked, not answered with those words: another message that has them is not it.
+    assert tied(
+        given((1, "כן")),
+        "> יש רגישות?",
+        "לא יודעת",
+        "> באיזו שעה?",
+        "כן, ב-10",
+        "כן",
+    ) == [None, None, None]
+
+
+def test_a_correction_changes_the_answer_it_is_about() -> None:
+    chat = ("> מה אורך השיער?", "ארוך", "> באיזו שעה?")
+    assert tied(given((0, "ארוך")), *chat, "בעצם לא ארוך", "כן")[0] == "בעצם לא ארוך"
+    assert tied(given((0, "קצר")), *chat, "בעצם השיער קצר", "כן")[0] == (
+        "בעצם השיער קצר"
+    )
+    # No "בעצם": not a correction. And a correction of something else.
+    assert tied(given((0, "ארוך")), *chat, "ארוך לי לחכות", "כן")[0] == "ארוך"
+    assert tied(given((0, "קצר")), *chat, "בעצם תור קצר", "כן")[0] is None
+
+
+def test_two_messages_no_question_can_be_tied_to_are_not_answered() -> None:
+    items = given((1, "כן"))
+    assert tied(
+        items, "> משהו על רגישויות?", "כן", "> ובאיזו שעה?", "כן, ב-10", "כן"
+    ) == [
+        None,
+        None,
+        None,
+    ]
+    assert tied(items, "> משהו על רגישויות?", "כן, לצבע", "כן")[1] == "כן, לצבע"
 
 
 def test_a_salon_with_no_questions_stores_nothing() -> None:
@@ -430,6 +576,101 @@ def test_with_no_person_the_guard_is_as_it_was() -> None:
     assert guard(read_back(""), "כן, אצל נועה", who="", others=()) == ("not_a_yes", [])
 
 
+@pytest.mark.parametrize(
+    ("reply", "who", "others"),
+    [
+        # Somebody else does it: the booked name is only somewhere in the text.
+        ("לא אצל דנה. " + read_back(" אצל מיכל"), "דנה", ("מיכל",)),
+        (read_back(" אצל נועה או מיכל"), "נועה", ("מיכל",)),
+        (read_back(" אצל נועה או מיכל"), "נועה", ()),
+        (read_back(" אצל נועה/מיכל"), "נועה", ("מיכל",)),
+        (read_back(" אצל נועה, מיכל"), "נועה", ("מיכל",)),
+        (read_back(" אצל מיכל או אצל נועה"), "נועה", ("מיכל",)),
+        (read_back(" אצל מיכל ולא אצל נועה"), "נועה", ("מיכל",)),
+        (read_back(", לא אצל נועה"), "נועה", ()),
+        ("נועה לא פנויה. " + read_back(" אצל מיכל"), "נועה", ("מיכל",)),
+        ("עברנו מנועה למיכל. " + read_back(" אצל מיכל"), "נועה", ("מיכל",)),
+        (read_back(" אצל מיכל, השותפה של נועה"), "נועה", ("מיכל",)),
+        # A longer name of another, or a part of one.
+        (read_back(" אצל דנה לוי"), "דנה", ("דנה לוי",)),
+        (read_back(", מטפלת: דנה לוי"), "דנה", ("דנה לוי",)),
+        (read_back(" אצל דנה"), "דנה לוי", ("דנה",)),
+        (read_back(" אצל נועה"), "נועה כהן", ()),
+        (read_back(" אצל טליה"), "טל", ("טליה",)),
+        # A bare name, in the salon's words or as a word of the sentence.
+        (read_back(" בסלון דנה"), "דנה", ()),
+        (read_back(" במספרה של דנה"), "דנה", ()),
+        ("נשמח לראותך, יש אור! " + read_back(""), "אור", ()),
+        ("חן חן. " + read_back(""), "חן", ()),
+        (read_back(" אצל מספרת דנה"), "דנה", ()),
+        # A name with no letter or digit is compared as written, never skipped.
+        (read_back(""), "💇", ()),
+        (read_back(" אצל 💅"), "💇", ("💅",)),
+        (read_back(" אצל 💇 או 💅"), "💇", ("💅",)),
+        (read_back(""), "...", ()),
+    ],
+)
+def test_a_summary_that_does_not_say_this_person_does_it_is_refused(
+    reply: str, who: str, others: tuple[str, ...]
+) -> None:
+    assert guard(reply, who=who, others=others) == (
+        "read_back_incomplete",
+        ["person"],
+    )
+
+
+@pytest.mark.parametrize(
+    ("part", "who", "others"),
+    [
+        (" אצל דנה לוי", "דנה לוי", ("דנה",)),
+        (" אצל דנה", "דנה", ("דנה לוי",)),
+        (" אצל: נועה", "נועה", ("מיכל",)),
+        (", המטפלת: נועה", "נועה", ("מיכל",)),
+        (" with נועה", "נועה", ("מיכל",)),
+        (" by נועה", "נועה", ("מיכל",)),
+        (" אצל 💇", "💇", ("מיכל",)),
+        (" אצל דנה במספרת דנה", "דנה", ("מיכל",)),
+    ],
+)
+def test_a_summary_that_names_this_person_the_full_way_books(
+    part: str, who: str, others: tuple[str, ...]
+) -> None:
+    assert guard(read_back(part), who=who, others=others) is None
+
+
+@pytest.mark.parametrize(
+    ("said", "who", "others"),
+    [
+        ("כן, עם אשר", "דנה", ("אשר",)),  # "אשר" alone is a yes word
+        ("כן, עם דנה לוי", "דנה", ("דנה לוי",)),
+        ("כן, אצל דנה", "דנה לוי", ("דנה",)),
+        ("כן, by אשר", "דנה", ("אשר",)),
+    ],
+)
+def test_a_yes_that_names_another_of_the_team_is_no_yes(
+    said: str, who: str, others: tuple[str, ...]
+) -> None:
+    reply = read_back(f" אצל {who}")
+    assert guard(reply, said, who=who, others=others) == ("not_a_yes", [])
+
+
+@pytest.mark.parametrize("salon", ["דנה", "דנה כהן", "מספרת דנה"])
+def test_a_person_named_as_the_salon_can_still_be_booked(
+    salon: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    business = SALON.business.model_copy(update={"name": salon})
+    monkeypatch.setitem(
+        globals(), "SALON", SALON.model_copy(update={"business": business})
+    )
+    who = salon.removeprefix("מספרת ")
+    assert guard(read_back(f" אצל {who}"), who=who, others=("מיכל",)) is None
+    # And the salon's name alone still names nobody.
+    assert guard(read_back(f" במספרת {who}"), who=who, others=("מיכל",)) == (
+        "read_back_incomplete",
+        ["person"],
+    )
+
+
 # --- what the model is shown ---------------------------------------------------------
 
 
@@ -451,6 +692,7 @@ def test_a_people_calendar_shows_the_diary_shapes_under_the_same_names() -> None
         "from_date",
         "to_date",
         "person",
+        "from_time",
     }
     assert "person" not in look.input_schema.get("required", [])
     assert "person" in book.input_schema["required"]
