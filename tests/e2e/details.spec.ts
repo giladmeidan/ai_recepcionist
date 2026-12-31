@@ -31,7 +31,17 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   const status = main.getByRole("status").filter({ hasText: /./ });
   const undo = main.getByRole("button", { name: he("Undo.submit") });
   // Publishing is its own screen (T307): this page only links to it.
-  const toPublish = main.getByRole("link", { name: he("Publish.link") });
+  const toPublish = main.getByRole("link", { name: he("Publish.link"), exact: true });
+  // The banner's own link (T363), there while something waits to be published.
+  const toWaiting = main.getByRole("link", { name: he("Details.draftLink") });
+  const waits = (version: string) => main.getByText(he("Details.draftWaiting", { version }));
+  // No banner: neither of its sentences about a version, nor its link.
+  const noBanner = async (version: string) => {
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(waits(version)).toHaveCount(0);
+    await expect(main.getByText(he("Details.draftLive", { version }))).toHaveCount(0);
+    await expect(toWaiting).toHaveCount(0);
+  };
   const publishUrl = `${webUrl}/businesses/${id}/publish`;
   const tabs = main.getByRole("navigation", { name: he("Details.tabsLabel") });
   const menu = main.getByRole("navigation", { name: he("Details.sectionsLabel") });
@@ -44,6 +54,7 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
     await main.getByRole("link", { name: new RegExp(`: ${title}$`) }).click();
   };
   await expect(main).toContainText(he("Details.draftNever"));
+  await expect(toWaiting).toHaveAttribute("href", `/businesses/${id}/publish`);
   const stats = main.getByRole("list", { name: he("Details.statsLabel") }).getByRole("link");
   await expect(stats).toHaveText([/^0/, /^0/, /^0/]);
 
@@ -200,9 +211,15 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   expect(posts, "posts of the publish form").toBe(1);
   // The page around the form is the new one, without a reload: nothing left to publish.
   await expect(main).toContainText(he("Publish.liveVersion", { version: "1" }));
-  await expect(main).toContainText(he("Publish.action.nothing"));
+  await expect(main).toContainText(he("Publish.nothingWaiting", { version: "1" }));
+  // Nothing waits, so no "מוח עסקי" page has the banner: the first page, a section, an entry.
   await page.goto(details);
-  await expect(main).toContainText(he("Details.draftLive", { version: "1" }));
+  await noBanner("1");
+  await section("services");
+  await noBanner("1");
+  await service.click();
+  await noBanner("1");
+  await page.goto(details);
 
   // A higher price. The list it comes back to offers to undo exactly that save, by keyboard: the notice has the
   // focus, then its button, then what came of it. A page that is left does not offer it again.
@@ -213,6 +230,8 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   await saveButton(page).click();
   await expect(page).toHaveURL(`${details}/services`);
   await expect(service).toContainText("135");
+  await expect(waits("1")).toBeVisible();
+  await expect(toWaiting).toHaveAttribute("href", `/businesses/${id}/publish`);
   await expect(undo).toHaveCount(1);
   await expect(page.locator(":focus")).toContainText(form("saved"));
   await page.keyboard.press("Tab");
@@ -221,6 +240,8 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   await expect(page.locator(":focus")).toHaveText(he("Undo.done"));
   await expect(service).toContainText("120");
   await expect(undo).toHaveCount(0);
+  // The change is undone: the draft is the live version again.
+  await noBanner("1");
 
   // The price is raised again; it makes the next version, and a reload shows the same.
   await service.click();
@@ -247,7 +268,7 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   await expect(result).toHaveText(he("Publish.result.done", { version: "2" }));
   await page.goto(details);
   await expect(main).toContainText(he("Publish.liveVersion", { version: "2" }));
-  await expect(main).toContainText(he("Details.draftLive", { version: "2" }));
+  await noBanner("2");
 
   // Undoing a change that is published says when customers get it, on the tab it was made on, and the live
   // version stays.
@@ -256,6 +277,8 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   await expect(page.locator(":focus")).toHaveText(he("Undo.donePublished"));
   await expect(page).toHaveURL(`${details}?view=changes`);
   await expect(main).toContainText(he("Publish.liveVersion", { version: "2" }));
+  // It is a change the live version does not have.
+  await expect(waits("2")).toBeVisible();
   await page.goto(`${details}?view=facts&section=services`);
   await expect(facts.filter({ hasText: "תספורת" })).toContainText("120");
   for (const width of [375, 1280]) {

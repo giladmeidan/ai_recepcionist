@@ -4,7 +4,7 @@ import type { Waiting } from "../api/proposals";
 import { canEdit } from "../business/labels";
 import { formOfSuggestion, suggestionValues } from "../business/suggestion-forms";
 import { seenOf, type SuggestionSet } from "../business/suggestions";
-import { Frame, type Details } from "./details-section";
+import { Frame, type BrainPage } from "./details-section";
 import {
   OptionValue,
   Sources,
@@ -22,7 +22,7 @@ export function SuggestionView({
   set = null,
   more = false,
 }: {
-  details: Details;
+  details: BrainPage;
   one: Waiting | null;
   // The lines that say different things about the same detail (T209): saving closes them.
   set?: SuggestionSet | null;

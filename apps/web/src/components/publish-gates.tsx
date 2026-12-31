@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { Badge, buttonVariants, Card } from "@aibos/ui";
+import { Alert, Badge, buttonVariants, Card } from "@aibos/ui";
 import type { Gate, GateId } from "../api/snapshots";
 import {
   detailsPath,
@@ -9,6 +9,7 @@ import {
   receptionistPath,
   simulationPath,
 } from "../business/sections";
+import { simulationRunning } from "../business/publish-state";
 import { getPathname } from "../i18n/navigation";
 import { scenarioPath } from "../simulation/choose";
 import { setupPath } from "../setup/paths";
@@ -128,6 +129,8 @@ function GateRow({ gate, businessId }: { gate: Gate; businessId: string }) {
   const names = useItemNames(gate.id)(gate.items);
   const apart = useItemNames(gate.id)(gate.apart ?? []);
   const href = (path: string) => getPathname({ href: path, locale });
+  // A run that has not ended has not failed (T363).
+  const running = simulationRunning(gate);
   const fixes: { label: string; href: string }[] = [];
   if (!gate.passed) {
     switch (gate.id) {
@@ -216,8 +219,8 @@ function GateRow({ gate, businessId }: { gate: Gate; businessId: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="min-w-0 text-sm font-medium text-foreground">{t(`${gate.id}.title`)}</h3>
         {/* The words say it, not the colour alone. */}
-        <Badge tone={gate.passed ? "success" : "danger"} check={gate.passed}>
-          {gate.passed ? t("passed") : t("failed")}
+        <Badge tone={gate.passed ? "success" : running ? "neutral" : "danger"} check={gate.passed}>
+          {gate.passed ? t("passed") : running ? t("running") : t("failed")}
         </Badge>
       </div>
       {/* The simulation's items are whole sentences of their own: she may have been tested and failed. */}
@@ -241,6 +244,47 @@ function GateRow({ gate, businessId }: { gate: Gate; businessId: string }) {
         </div>
       )}
     </li>
+  );
+}
+
+// The two conditions that stay true of the live version, so they are said also when nothing waits to be published
+// (T363): a connection that needs reconnecting, as a warning with the gate's own sentence and link.
+function ReconnectAlert({
+  id,
+  items,
+  businessId,
+}: {
+  id: "calendar" | "whatsapp";
+  items: string[];
+  businessId: string;
+}) {
+  const t = useTranslations("Publish.gates");
+  const locale = useLocale();
+  const names = useItemNames(id)(items);
+  return (
+    <Alert
+      tone="warning"
+      actions={
+        <a
+          href={getPathname({ href: integrationsPath(businessId), locale })}
+          className={buttonVariants({ variant: "secondary" })}
+        >
+          {t(`${id}.toIntegrations`)}
+        </a>
+      }
+    >
+      {names.map((name) => (
+        <p key={name}>{name}</p>
+      ))}
+    </Alert>
+  );
+}
+
+export function ReconnectAlerts({ gates, businessId }: { gates: Gate[]; businessId: string }) {
+  return gates.map((gate) =>
+    !gate.passed && (gate.id === "calendar" || gate.id === "whatsapp") ? (
+      <ReconnectAlert key={gate.id} id={gate.id} items={gate.items} businessId={businessId} />
+    ) : null,
   );
 }
 

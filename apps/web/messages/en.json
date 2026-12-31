@@ -255,6 +255,8 @@
     "readOnly": "You can view the details. Only owners and administrators can edit them.",
     "draftLive": "The receptionist answers from version {version}. What you change here reaches her only after a publish.",
     "draftNever": "The business isn't published yet. The receptionist can answer customers only after the first publish.",
+    "draftWaiting": "There are changes that are not published yet. The receptionist still answers from version {version}.",
+    "draftLink": "See what is waiting",
     "sectionsTitle": "What the receptionist knows",
     "notFilled": "Not filled in",
     "edit": "Edit",
@@ -490,12 +492,14 @@
     "publishedAt": "Published on {date}",
     "never": "No version has been published yet",
     "draftNext": "The draft will be version {version}.",
+    "nothingWaiting": "There is nothing to publish. Version {version} has everything you saved in the Business Brain.",
     "ownerOnly": "Only the owner of the business can publish and restore versions.",
     "gates": {
       "title": "Conditions to publish",
       "summary": "{passed} of {total} passed",
       "passed": "Passed",
       "failed": "Not passed",
+      "running": "Running now",
       "apartTitle": "You said there is none:",
       "unknownItem": "An item this screen does not know",
       "document": {
@@ -573,7 +577,6 @@
       "firstTitle": "What will be published",
       "count": "{count, plural, one {# change} other {# changes}}",
       "first": "This is the first version, so there is nothing to compare. The receptionist will answer from everything in the draft.",
-      "none": "Nothing changed from version {version}, so there is nothing to publish.",
       "kind": "Kind",
       "item": "Item",
       "before": "Before",
@@ -650,7 +653,6 @@
       "submit": "Publish version {version}",
       "pending": "Publishing…",
       "blocked": "This can't be published until every condition passes.",
-      "nothing": "There is nothing to publish.",
       "try": "Try the receptionist"
     },
     "result": {

@@ -49,7 +49,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 - **T307** `ui` · *the first task or owner request that needs them*
 
   Left out of "פרסום": comparing any two versions ("השוואה"), member names on the history (today "אתם" or nothing), the draft's
-  status in the sidebar, an unpublished-changes banner on "מוח עסקי", a gate on restoring an old version. Gate inputs are read
+  status in the sidebar, a gate on restoring an old version (the unpublished-changes banner on "מוח עסקי" was built in T363). Gate inputs are read
   across several statements, not one snapshot (T307 S3).
 
 - **T209** `ai` · *the first real salon's sources (pilot); owner, 2026-12-08, T212 Q3: not in Phase 2*
