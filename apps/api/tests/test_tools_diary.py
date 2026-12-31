@@ -562,6 +562,11 @@ def test_the_person_s_name_in_a_yes_is_the_booking_s_own_word(said: str) -> None
     assert guard(read_back(" אצל נועה"), said) is None
 
 
+@pytest.mark.parametrize("said", ["👍", "👌 👌", "✅!"])
+def test_an_emoji_with_no_word_is_a_yes_and_no_crash(said: str) -> None:
+    assert guard(read_back(" אצל נועה"), said) is None
+
+
 @pytest.mark.parametrize(
     "said",
     [

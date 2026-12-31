@@ -4,25 +4,38 @@ the customer's yes to one (T353).
 THE HEBREW IS A DRAFT for the owner, as the booking summary's is. Nobody is addressed as
 a man or a woman.
 
-THE YES is read as a booking's (`confirmation`): a question, a number, a day or a name
-that is not this change's, or any word nobody listed, is no yes. Only the change's own
-words may stand beside it ("כן, תבטלי"), never the other change's. On top of that, words
-that are harmless beside a booking but say something else here are refused: another one
-("גם", "בנוסף"), and beside a cancellation a booking or a coming ("אגיע", "נתראה",
-"תקבעי"). Every difference from a booking's reading refuses more, except the change's
-own words. An earlier message with no reply must change nothing either."""
+THE YES to a change is stricter than a booking's: an ALLOWLIST. A yes word, thanks and
+politeness, this change's own words ("תבטלי אותו", "מאשרת את הביטול", "move it") and
+the appointment's own details may stand in it, and nothing else; beside a cancellation
+the details only next to a cancel word. So every word of wishing for, approving or
+keeping the appointment ("מאשרת את התור", "התור מתאים לי", "that time works" to a
+cancellation) is no yes. A move also takes "מתאים" or "מעולה", since its summary offers
+the new time. When in doubt it is no yes: the message is the model's, and she shows the
+summary again. An earlier message with no reply must change nothing by the same list."""
 
 import datetime
 import re
+import unicodedata
 from typing import Final
 from zoneinfo import ZoneInfo
 
 from aibos_api.modules.tools.confirmation import (
-    _YES,
+    _ENGLISH_WEEKDAY,
+    _GREETING,
+    _LETTER_DAY,
+    _PARTS,
+    _QUESTION,
+    _RELATIVE,
+    _SAD,
+    _WEEKDAYS,
+    HARMLESS_EMOJI,
+    YES_EMOJI,
     _Booking,
     _changes_nothing,
+    _drop_dates,
+    _fin,
     _message,
-    _stems,
+    _read_times,
     _words,
     normalised,
 )
@@ -198,37 +211,164 @@ def _w(text: str) -> frozenset[str]:
     return frozenset(map(normalised, text.split()))
 
 
-# The words of each change that may stand beside a yes to it.
-_OWN_WORDS: Final = {
-    "cancel": _w("תבטלי תבטל תבטלו לבטל בטלי בטל בטלו ביטול cancel"),
-    "move": _w(
-        "תעבירי תעביר תעבירו להעביר העבירי העביר להזיז תזיזי תזיז תזיזו "
-        "לשנות תשני תשנה move change reschedule"
+def _p(*patterns: str) -> re.Pattern[str]:
+    """Whole phrases of a normalised text, written with ordinary Hebrew letters."""
+    return re.compile(
+        _fin(r"(?<![א-תa-z0-9])ו?(?:" + "|".join(patterns) + r")(?![א-תa-z0-9])")
+    )
+
+
+# A word that is a yes to either change, and those only a move's summary takes (it
+# offers the new time).
+_YES_EITHER: Final = _w(
+    "כן בטח אשר אשרי אשרו מאשר מאשרת מאשרים לאשר אישור סגור סבבה יאללה אוקיי אוקי "
+    "בסדר נכון בהחלט yes yeah yep sure confirm confirmed ok okay correct"
+)
+_YES_WORDS: Final = {
+    "cancel": _YES_EITHER,
+    "move": _YES_EITHER
+    | _w("מעולה יופי מושלם מצוין מצוינת אחלה מתאים מתאימה perfect great"),
+}
+# Allowed beside a yes, never one by itself.
+_POLITE: Final = _w(
+    "תודה תודות רבה המון מאוד מראש בבקשה היי הי שלום ביי להתראות אלופה אלוף מהממת "
+    "מקסימה מותק ברור כמובן לגמרי בטוח בטוחה אני את זה טוב אז נו please thanks thank "
+    "thx you so much very many cheers hi hello hey bye definitely absolutely certainly "
+    "i im am do"
+)
+_POLITE_PHRASES: Final = _p(
+    r"על\s+(?:העזרה|השירות|הסבלנות|היחס|המענה(?:\s+המהיר)?)",
+    r"(?:אין|בלי)\s+בעיה",
+    r"no\s+(?:problem|worries)",
+)
+# Phrases that are a yes as a whole.
+_YES_PHRASES: Final = {
+    "cancel": _p(r"go\s+ahead(?:\s+and)?", r"that'?s\s+(?:right|correct)"),
+    "move": _p(
+        r"go\s+ahead(?:\s+and)?",
+        r"that'?s\s+(?:right|correct)",
+        # "The new time works": never "the appointment works".
+        r"(?:that|this|the\s+new)\s+(?:time|day)\s+(?:works|(?:is|sounds)\s+"
+        r"(?:good|fine|great|perfect|ok|okay))(?:\s+for\s+me)?",
+        r"(?:(?:that|this|it)\s+)?(?:works|sounds\s+(?:good|great|perfect|fine))"
+        r"(?:\s+for\s+me)?",
+        r"(?:זה\s+)?(?:ה?(?:שעה|מועד|זמן)\s+(?:ה?חדשה?\s+)?)?"
+        r"(?:מתאים|מתאימה|נשמע\s+(?:טוב|מצוין|מעולה))(?:\s+לי)?",
     ),
 }
-# Harmless beside a booking, not beside any change: they speak of another appointment.
-_ANOTHER: Final = _w("גם וגם בנוסף נוסף נוספת additional also")
-_NOT_INSTEAD: Final = re.compile(
-    r"(?<![א-ת])" + normalised("במקום") + r"(?![א-ת])|not\s+instead"
+_CANCEL_VERB = r"(?:תבטלי|תבטל|תבטלו|לבטל|בטלי|בטל|בטלו)"
+_MOVE_VERB = (
+    r"(?:תעבירי|תעביר|תעבירו|להעביר|העבירי|העביר|"
+    r"להזיז|תזיזי|תזיז|תזיזו|לשנות|תשני|תשנה)"
 )
-# Beside a cancellation also: a booking, or the customer coming after all.
-_KEEPS: Final = _w(
-    "קבע קבעי קבעו תקבע תקבעי תקבעו לקבוע נקבע אגיע נגיע אבוא נבוא אהיה נהיה "
-    "מחכה מחכים מחכות לראות אתכם נתראה ניפגש book booking there see forward wait"
+_THE_ONE = r"(?:את\s+ה?תור(?:\s+(?:שלי|הזה))?|ה?תור(?:\s+(?:שלי|הזה))?)"
+_OBJECT = rf"(?:\s+(?:אותו|אותה|את\s+זה|{_THE_ONE}))?"
+_BEFORE = (
+    rf"(?:{_THE_ONE}\s+|אותו\s+)?"
+    r"(?:(?:אני\s+)?(?:רוצה|אשמח|צריכה|צריך)\s+|(?:אפשר|ניתן|את\s+יכולה)\s+)?"
+)
+_APPROVE = r"(?:(?:אני\s+)?(?:מאשרת|מאשר|מאשרים|אשר|אשרי|אשרו|לאשר)\s+(?:את\s+)?)"
+_EN_LEAD = (
+    r"(?:(?:i\s+(?:want|would\s+like)\s+to|i'?d\s+like\s+to|you\s+can|confirm)\s+)?"
+)
+_EN_OBJECT = (
+    r"(?:\s+(?:it|this|that|(?:the|my|that|this)\s+(?:appointment|booking|visit)))?"
+)
+# The change's own words, with what may be said around them. The other change's are not
+# here, so they refuse.
+_OWN_PHRASES: Final = {
+    "cancel": _p(
+        rf"{_APPROVE}?ה?ביטול(?:\s+ה?תור(?:\s+(?:שלי|הזה))?)?",
+        rf"{_BEFORE}{_CANCEL_VERB}{_OBJECT}",
+        rf"{_EN_LEAD}cancel{_EN_OBJECT}",
+        r"(?:(?:i\s+)?confirm\s+)?(?:the\s+)?cancell?ation",
+    ),
+    "move": _p(
+        rf"{_APPROVE}ה?(?:העברה|הזזה|שינוי)(?:\s+(?:של\s+)?ה?תור)?",
+        rf"{_BEFORE}{_MOVE_VERB}{_OBJECT}(?:\s+(?:לשם|לשעה\s+(?:הזאת|החדשה)|למועד\s+החדש))?",
+        rf"{_EN_LEAD}(?:move|reschedule|change){_EN_OBJECT}",
+        r"(?:(?:i\s+)?confirm\s+)(?:the\s+)?(?:move|change)",
+    ),
+}
+# "Cancel the cancellation" keeps the appointment.
+_UNDOES: Final = _p(
+    rf"(?:{_CANCEL_VERB}|ביטול)\s+(?:את\s+)?ה?ביטול",
+    r"cancel(?:l?ing)?\s+(?:the\s+|that\s+|my\s+)?cancell?ation",
 )
 
+# Where a day or a time stands once it was checked, and what may lead to it.
+_MARK = "\u00a7"
+_DAY_NAMES = "|".join((*_WEEKDAYS, _fin("שבת")))
+_HEBREW_DAY = re.compile(
+    _fin(r"(?<![א-ת])(?:[ובלמ]{0,2}יום\s+ה?|[ובמל])(?:") + _DAY_NAMES + r")(?![א-ת])"
+)
+_CLOCK = re.compile(
+    _fin(
+        r"(?:(?<![א-ת])ו?[בל]?(?:שעה\s+)?-?|(?<![a-z])at\s+)?"
+        r"(?<![0-9:])[0-9]{1,2}:[0-9]{2}(?![0-9])(?:\s*[ap]\.?m\b\.?)?"
+    )
+)
+_LED_MARK = re.compile(
+    _fin(
+        r"(?:(?<![א-ת])ו?[בלמ]?(?:יום|שעה|תאריך|ב|ל)|(?<![a-z])(?:on|at))"
+        rf"\s*-?\s*(?={_MARK})"
+    )
+)
+_UNDER_NAME = re.compile(
+    _fin(
+        r"(?:(?<![א-ת])(?:ו?על\s+שם|בשם)|(?<![a-z])under(?:\s+the)?\s+name(?:\s+of)?)"
+        rf"\s*(?={_MARK})"
+    )
+)
+# Beside the details only: "של יום שלישי", "on the", "with".
+_JOINS: Final = _w("של על עם אצל on at to with the my for of")
 
-def _says_nothing_else(message: str, booking: _Booking, action: str) -> bool:
-    """Whether a (normalised) message holds nothing but harmless words, this change's
-    details and its own words."""
-    refused = _ANOTHER | (_KEEPS if action == "cancel" else frozenset())
-    if _NOT_INSTEAD.search(message) or any(
-        not refused.isdisjoint(_stems(word)) for word in _words(message)
+
+def _without_details(message: str, booking: _Booking) -> str:
+    """The message without the appointment's own day, time, names and person. That they
+    are its own was checked before (`_changes_nothing`)."""
+    rest = message
+    if booking.with_person is not None:
+        rest = booking.with_person.sub(f" {_MARK} ", rest)
+    if booking.own is not None:
+        rest = booking.own.sub(f" {_MARK} ", rest)
+    rest = _UNDER_NAME.sub(" ", rest)
+    rest = _CLOCK.sub(f" {_MARK} ", _drop_dates(rest))
+    for pattern in (
+        _LETTER_DAY,
+        _HEBREW_DAY,
+        _ENGLISH_WEEKDAY,
+        _RELATIVE,
+        *(part for _, part in _PARTS),
     ):
-        return False
-    own = "|".join(map(re.escape, _OWN_WORDS[action]))
-    rest = re.sub(rf"(?<![א-תa-z0-9])ו?(?:{own})(?![א-תa-z0-9])", " ", message)
-    return _changes_nothing(rest, booking)
+        rest = pattern.sub(f" {_MARK} ", rest)
+    rest = _read_times(rest, booking.start.hour, loose=True)[1]
+    return _LED_MARK.sub(" ", rest).replace(_MARK, " ")
+
+
+def _read(message: str, booking: _Booking, action: str) -> tuple[bool, bool]:
+    """Of a (normalised) message: does it hold nothing but what the change's allowlist
+    takes, and does anything in it say yes."""
+    no = (False, False)
+    if _QUESTION.search(message) or _SAD.search(message) or _UNDOES.search(message):
+        return no
+    rest = _POLITE_PHRASES.sub(" ", _GREETING.sub(" ", message))
+    rest, own = _OWN_PHRASES[action].subn(" ", rest)
+    rest, phrases = _YES_PHRASES[action].subn(" ", rest)
+    words = _POLITE | _YES_WORDS[action]
+    if own or action == "move":
+        if not _changes_nothing(rest, booking, lambda _: True):
+            return no  # another day, time, person or number
+        rest = _without_details(rest, booking)
+        words |= _JOINS
+    said = [w if w in words else w.removeprefix("ו") for w in _words(rest)]
+    symbols = [c for c in rest if unicodedata.category(c).startswith("S")]
+    if any(w and w not in words for w in said) or any(
+        not c.isascii() and c not in HARMLESS_EMOJI for c in symbols
+    ):
+        return no
+    yes = own or phrases or _YES_WORDS[action].intersection(said)
+    return True, bool(yes) or any(c in YES_EMOJI for c in symbols)
 
 
 def reads_yes(
@@ -254,12 +394,14 @@ def reads_yes(
         (change.new_person if moving else None) or change.person,
         others,
     )
-    message = _message(context.customer_texts[-1])
+    nothing_else, yes = _read(
+        _message(context.customer_texts[-1]), booking, change.action
+    )
     return (
-        _YES.search(message) is not None
-        and _says_nothing_else(message, booking, change.action)
+        nothing_else
+        and yes
         and all(
-            _says_nothing_else(_message(text), booking, change.action)
+            _read(_message(text), booking, change.action)[0]
             for text in context.unanswered_texts
         )
     )

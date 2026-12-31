@@ -66,71 +66,105 @@ def yes(action: str, message: str, **more: Any) -> bool:
     return reads_yes(context(message, **more), change(action), ZONE, ("מיכל",))
 
 
-@pytest.mark.parametrize("action", ["move", "cancel"])
-@pytest.mark.parametrize(
-    "message",
-    ["כן", "כן, תודה", "בטח 👍", "מאשרת", "yes please", "כן את התור", "כן, אצל נועה"],
-)
-def test_a_plain_yes(action: str, message: str) -> None:
-    if "אצל" in message and action == "move":
-        message = "כן, אצל דנה"
+# THE YES, both ways (T353's review: R1, R6, S2, S6). An allowlist: a bare yes,
+# thanks, this change's own words, and the appointment's own details (beside a
+# cancellation only next to a cancel word). Any wish for, approval of or keeping of the
+# appointment is no yes. The move is to Tuesday 13.1 at 12:00 with דנה; the
+# appointment is Monday 12.1 at 10:00 with נועה; today is Sunday.
+_CANCEL_YES = """
+כן|כן.|כן 👍|👍|כן תודה|כן, תודה רבה|כן בבקשה|בטח|בטח, תודה|מאשרת|מאשר|אוקיי|אוקי, תודה
+בסדר|בסדר, תודה|כן כן|כןןן תודה|כן 🙏|תבטלי|תבטלי אותו|כן תבטלי אותו|כן, תבטלי
+כן, תבטלי את זה|כן, תבטלי את התור|כן ותבטלי בבקשה|תבטל בבקשה|תבטלו, תודה
+אפשר לבטל|כן אפשר לבטל|כן, לבטל|לבטל בבקשה|כן, ביטול|כן, אני רוצה לבטל
+מאשרת את הביטול|כן, מאשרת את הביטול|אני מאשרת את ביטול התור|כן, את התור תבטלי
+כן, תבטלי את התור ביום שני בשעה 10:00|כן, תבטלי את התור של אורית כהן
+כן, תבטלי אצל נועה|אין בעיה, תבטלי|כן, אני בטוחה|תודה רבה, כן|יאללה תבטלי
+yes|Yes.|yes please|yes, thanks|sure|ok|okay, thank you|confirm|confirmed
+yes cancel it|yes, cancel it please|Yes, cancel the appointment|please cancel it
+cancel it|yes, go ahead and cancel it|go ahead|yes, I'm sure|yes, please do
+I confirm the cancellation|yes, I want to cancel
+yes cancel my appointment on Monday at 10:00
+"""
+_CANCEL_NO = """
+לא|לא, תודה|כן?|אפשר לבטל?|כן, אני רוצה את התור|מאשרת את התור|כן, מאשרת את התור
+התור מתאים לי, תודה|כן, התור בסדר|התור בסדר|כן, תרשמי אותי|כן, את התור|כן, מתאים
+כן, מתאים לי|מושלם|כן, מעולה|כן, אני רוצה|כן, אגיע|כן, נתראה|כן, אני מגיעה
+כן, תשאירי את התור|כן, תשמרי לי|כן, לקבוע|כן, תקבעי|כן, סגרנו את התור|כן, אצל נועה
+כן, ביום שני בשעה 10:00|כן, ביום רביעי|כן, תבטלי את התור של יום רביעי
+כן, תבטלי ותקבעי חדש|כן, תעבירי|כן, אל תבטלי|לא, אל תבטלי|תבטלי את הביטול
+אני רוצה לבטל את הביטול|כן, אני לא רוצה לבטל|כן, אבל לא עכשיו|כן, תבטלי את השני
+כן, תבטלי את שניהם|כן, תבטלי הכל|כן, ואת השני|כן, תשלחו לי כתובת|כן וגם|כן 2
+כן, אצל מיכל|כן, תבטלי אצל דנה|כן 😢|כן ❌|תשאירי, תודה|תודה
+yes the appointment works|yes that time works|the appointment is perfect
+yes, I want the appointment|yes I confirm the appointment|yes, keep it|perfect
+great, thanks|yes great|yes, see you there|yes, I'll be there|yes, move it|yes, book it
+no|no, don't cancel|yes, don't cancel it|cancel the cancellation
+yes, cancel the other one
+yes cancel my appointment on Wednesday|cancel?|yes, but not now|yes, and book another
+yes that works|yes, change the name|thank you
+"""
+_MOVE_YES = """
+כן|כן 👍|👍|כן, תודה|כן בבקשה|בטח|מאשרת|אוקיי|בסדר|סבבה|מעולה|כן, מעולה|מתאים
+כן, מתאים|מתאים לי, תודה|כן, זה מתאים לי|השעה מתאימה|כן, השעה החדשה מתאימה|מושלם
+יופי, תודה|כן, תעבירי|כן, תעבירי אותו|תעבירי בבקשה|כן, להזיז|תזיזי את התור
+כן, תשני|להעביר, תודה|כן, תעבירי את התור לשם|מאשרת את ההעברה|כן, מאשרת את השינוי
+כן, ביום שלישי ב-12:00|כן, בשעה 12:00|כן, ב-12|כן, אצל דנה|כן, ביום שלישי אצל דנה
+כן, 13.1 ב-12:00 מתאים|כן, תעבירי לשלישי ב-12:00 אצל דנה|אין בעיה, תעבירי
+כן, נשמע טוב|כן, תעבירי את התור שלי|אפשר להעביר|כן, ביום ג' ב-12:00
+yes|yes please|yes, thanks|sure|ok|confirm|perfect|great, thank you|yes, move it
+yes move the appointment|please move it|yes, reschedule it|yes, change it|go ahead
+yes that time works|yes, that works for me|sounds good|yes, the new time works
+yes, Tuesday at 12:00|yes, move it to Tuesday at 12:00|yes, at 12|yes, please do
+"""
+_MOVE_NO = """
+לא|לא, תודה|כן?|כן, אבל ב-12:00|כן, ב-13:00|כן, מיום שני|כן, ביום שני|כן, אצל נועה
+כן, אצל מיכל|כן, תבטלי|כן, לבטל|כן, בנוסף|כן, תור נוסף|כן וגם|כן, לא במקום
+כן, אל תעבירי|לא, אל תזיזי|כן, אני רוצה את התור|מאשרת את התור|התור בסדר
+התור מתאים לי|כן, התור הישן מתאים|כן, השעה הקודמת מתאימה|כן, תשאירי|כן, תרשמי אותי
+כן, תקבעי|כן, תשני את השם|כן, תשני את הטלפון|כן, תשני את השעה|כן, תשני שעה
+כן, תעבירי לדנה הודעה|כן, להעביר הודעה לצוות|כן, תעבירי את השני|כן, תעבירי את שניהם
+כן, תעבירי ותקבעי עוד אחד|כן 2|כן, תשלחו לי כתובת|כן 😢|כן, אגיע|תודה
+כן, תעבירי ליום רביעי|כן, על שם טל
+yes change the name|yes, change the phone number|yes change the time|yes, change the day
+yes, cancel it|no, keep it|yes, keep the old time|the old time works
+yes the appointment works
+the appointment is perfect|yes, I want the appointment|yes but at 13:00
+yes, move it to Wednesday
+yes?|don't move it|yes, book another one|yes, move the other one|yes, move both
+yes with Noa|thank you|yes, and change the service|no thanks|yes, see you there
+yes, at 1|yes, move my daughter's too|yes, pass a message|yes, register me
+yes, also Friday
+yes on Monday|yes, later|yes, maybe
+"""
+
+
+def _table(*action_and_block: tuple[str, str]) -> list[tuple[str, str]]:
+    return [
+        (action, message)
+        for action, block in action_and_block
+        for message in block.strip().replace("\n", "|").split("|")
+    ]
+
+
+_YES_TABLE = _table(("cancel", _CANCEL_YES), ("move", _MOVE_YES))
+_NO_TABLE = _table(("cancel", _CANCEL_NO), ("move", _MOVE_NO))
+
+
+def test_the_tables_hold_forty_wordings_each_way_per_change_in_both_languages() -> None:
+    for table in (_YES_TABLE, _NO_TABLE):
+        for action in ("move", "cancel"):
+            mine = [m for a, m in table if a == action]
+            assert len(set(mine)) >= 40
+            assert any(m.isascii() for m in mine)
+            assert any(not m.isascii() for m in mine)
+
+
+@pytest.mark.parametrize(("action", "message"), _YES_TABLE)
+def test_a_yes(action: str, message: str) -> None:
     assert yes(action, message)
 
 
-@pytest.mark.parametrize(
-    ("action", "message"),
-    [
-        ("cancel", "כן, תבטלי"),
-        ("cancel", "כן, תבטלי את התור"),
-        ("cancel", "כן ותבטלי בבקשה"),
-        ("cancel", "Yes, cancel it please"),
-        ("cancel", "כן, ביום שני בשעה 10:00"),
-        ("move", "כן, תעבירי"),
-        ("move", "כן, להזיז"),
-        ("move", "yes, move it"),
-        ("move", "כן, ביום שלישי ב-12:00"),
-    ],
-)
-def test_the_changes_own_word_may_stand_beside_the_yes(
-    action: str, message: str
-) -> None:
-    assert yes(action, message)
-
-
-@pytest.mark.parametrize(
-    ("action", "message"),
-    [
-        # The other change's word.
-        ("move", "כן, תבטלי"),
-        ("move", "yes, cancel it"),
-        ("cancel", "כן, תעבירי"),
-        ("cancel", "yes, move it"),
-        # A question, a no, a change, a number, another day or person.
-        ("move", "כן, אבל ב-12:00"),
-        ("move", "כן, ב-13:00"),
-        ("move", "כן?"),
-        ("move", "לא"),
-        ("cancel", "לא, אל תבטלי"),
-        ("cancel", "כן, אל תבטלי"),
-        ("cancel", "תבטלי"),  # no yes word: asked again
-        ("cancel", "כן, ביום רביעי"),
-        ("cancel", "כן 2"),
-        ("cancel", "כן, אצל מיכל"),
-        ("move", "כן, מיום שני"),
-        # Harmless beside a booking, not beside a change.
-        ("cancel", "כן, תקבעי"),
-        ("cancel", "כן, לקבוע"),
-        ("cancel", "כן, אגיע"),
-        ("cancel", "כן, נתראה"),
-        ("cancel", "yes, see you there"),
-        ("cancel", "כן וגם"),
-        ("move", "כן, בנוסף"),
-        ("move", "כן, תור נוסף"),
-        ("move", "כן, לא במקום"),
-        ("cancel", "כן, ואת השני"),
-        ("cancel", "כן, תשלחו לי כתובת"),
-    ],
-)
+@pytest.mark.parametrize(("action", "message"), _NO_TABLE)
 def test_anything_else_is_no_yes(action: str, message: str) -> None:
     assert not yes(action, message)
 
@@ -139,6 +173,7 @@ def test_a_stale_tap_and_an_unanswered_message_are_no_yes() -> None:
     assert not yes("cancel", "כן", stale_tap=True)
     assert not yes("cancel", "כן", unanswered_texts=("רגע, לא",))
     assert not yes("cancel", "כן", unanswered_texts=("כן, אגיע",))
+    assert not yes("cancel", "כן", unanswered_texts=("התור מתאים לי",))
     assert yes("cancel", "כן", unanswered_texts=("כן", "תודה"))
 
 
