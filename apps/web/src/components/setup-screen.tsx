@@ -824,6 +824,7 @@ export function SetupScreen(props: SetupScreenProps) {
         busy={moving || running}
         moving={moving}
         diaryOffer={props.diaryOffer}
+        onSeenAgain={() => void refresh()}
       />
       {/* The chat (3 parts) beside the Brain's panel (2 parts) from lg (T221: 1024 px); the panel goes below it on a
           narrower window and on a phone. */}

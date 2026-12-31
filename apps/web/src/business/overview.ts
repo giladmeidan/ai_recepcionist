@@ -18,12 +18,15 @@ export function whatsappState({
   return whatsapp == null ? "not_connected" : "needs_reconnect";
 }
 
-export type Status = "live" | "notPublished" | "whatsappNone" | "whatsappReconnect" | "unknown";
+export type Status = "live" | "whatsappNone" | "whatsappReconnect" | "unknown";
 
 // Live, or the first thing missing. A null is a read that failed: when the answer hangs on it, the status says it could
 // not check, never "live" nor "missing".
-export function secretaryStatus(published: boolean | null, whatsapp: WhatsappState | null): Status {
-  if (published === false) return "notPublished";
+// Before the first publish the go-live checklist says what is missing (T365).
+export function secretaryStatus(
+  published: { version: number } | null,
+  whatsapp: WhatsappState | null,
+): Status {
   if (published === null || whatsapp === null) return "unknown";
   if (whatsapp === "not_connected") return "whatsappNone";
   return whatsapp === "needs_reconnect" ? "whatsappReconnect" : "live";

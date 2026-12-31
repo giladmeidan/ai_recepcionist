@@ -360,13 +360,11 @@ describe("still missing", () => {
 
 describe("the dashboard's card", () => {
   it("start, continue until READY; at READY publish while nothing was ever published; a reader none", () => {
-    expect(setupCard("created", null, true)).toBe("start");
-    expect(setupCard("review", true, true)).toBe("continue");
-    expect(setupCard("ready", false, true)).toBe("publish");
-    expect(setupCard("ready", true, true)).toBeNull();
-    expect(setupCard("ready", null, true)).toBeNull();
-    expect(setupCard("created", false, false)).toBeNull();
-    expect(setupCard("discovery", false, false)).toBeNull();
+    expect(setupCard("created", true)).toBe("start");
+    expect(setupCard("review", true)).toBe("continue");
+    expect(setupCard("ready", true)).toBeNull();
+    expect(setupCard("created", false)).toBeNull();
+    expect(setupCard("discovery", false)).toBeNull();
   });
 });
 

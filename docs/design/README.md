@@ -447,12 +447,13 @@ it is not the owner's concern here; "סימולציה" and "שיחת ניסיו�
 The business's home, after the drawing the owner approved on 2026-12-31 rather than the canvas. Top to bottom:
 
 - **The title** ("סקירה · name") and today's date by the business's clock.
-- **The setup card**, only until the setup is READY and a version was published. It is first until a version was published;
-  after that the status card comes first and the setup card below it, and a setup that never started has no card. A setup
-  that could not be read is one quiet line with the way there.
-- **Before the first publish** there is one next step and no empty card: the setup card; the status without a link of its
-  own (a viewer, who gets no setup button, keeps it); "מה מחכה לכם" only if something waits or could not be read; "התורים
-  היום" only with our diary, for appointments today (or a failed read).
+- **Before the first publish** there is one card, the go-live checklist (T365): a title, how many steps are done with a bar,
+  and a row a step (a check or its number, the name, one line, the way there); the first open step has the primary
+  button. "Should she book?" is a question with two buttons in its row. Below it, "מה מחכה לכם" only if something waits or could
+  not be read, and "התורים היום" only with our diary, for appointments today (or a failed read). The setup's last chapter
+  opens with the same card (`components/go-live.tsx`).
+- **The setup card**, after a publish, below the status card, until the setup is READY; a setup that never started has no card.
+  A setup that could not be read is one quiet line with the way there.
 - **The status card:** "פעילה" only with a published version and WhatsApp connected (or the local simulator, which the chip
   names); otherwise the first thing missing with one link, or "could not check". Chips: WhatsApp, the calendar, the version.
 - **Two cards side by side from `lg`:** "מה מחכה לכם" (up to three waiting customers, each with how long ago and two lines of
