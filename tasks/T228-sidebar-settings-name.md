@@ -6,12 +6,12 @@ track: full
 tags: ui, security
 depends:
 touches: `apps/web`, `tests`
-status: verifying
+status: done
 lane: T228 thread
 branch: task/T228-sidebar-settings-name
 pr: 214
-done:
-waits: built now, merged after #211 and #213 (owner, 2026-12-31, T228-1)
+done: 2026-12-31
+waits:
 spend:
 ---
 # T228: one name for the settings screen, and `/` takes a signed-in owner to their businesses
@@ -174,18 +174,8 @@ Setup: HEAD 55c0717, local stack, `make build` (exit 0, `ƒ /[locale]`), then `n
 (`SUPABASE_URL=http://127.0.0.1:9`) and 3113 (`API_BASE_URL` a stub that answers 401). Real Chrome through a Playwright script; a new
 local account and business made by signing up. No model call. Screenshots: `tasks/evidence/T228/` (six).
 
-AC 1: not met, open until step 3. `grep -rn "הגדרות מזכירה" apps docs --include=*.json --include=*.ts --include=*.tsx --include=*.md`, file:line outside the allowed files:
-```
-apps/web/src/messages.test.ts:546
-docs/design/README.md:192
-docs/design/README.md:260
-docs/design/README.md:312
-docs/runbooks/setup-agent.md:47
-docs/runbooks/setup-agent.md:75
-docs/runbooks/book-in-playground.md:38
-```
-`messages.test.ts:546` is the test that looks for the old name. It is not one of step 3's three docs, so after step 3 the grep will still find it
-unless that line is changed or AC 1 allows it. The name split over two lines in `docs/design/README.md` (build log) is not found by this grep.
+AC 1: met, after step 3 (checked by the orchestrator, 2026-12-31). The verifier's grep, run again: only the three finished plans, `canvas.json`,
+`product_plan.md` and `messages.test.ts:561`, the test that forbids the old name. The name split over two lines in `docs/design/README.md` is fixed too.
 
 AC 2: met. `/businesses/<id>/receptionist`, sidebar, tab title, h1; then the links on פרסום (handoff switched off through the API) and the setup's last step, one of each followed:
 ```
@@ -256,14 +246,14 @@ X3 second tab, opens / after sign-out: / ברוכים הבאים
 ```
 X2: with the API still refusing, signing in again stays on the sign-in form. No loop, and no message says why.
 
-Definition of done, not met at this check: AC 1 (step 3); CI on 55c0717 still running (4 of the gate legs green, the rest and `e2e` in
-progress, so `verify` and `make e2e` are unverified); docs made untrue and left as they are (`docs/process/gotchas.md:156`, `testing.md:457`,
-review rows 2 and 3); `done`, spend and the Outcome section not filled. Not applicable: `schema`, `ai`, new screen states.
+After the verifier: CI was green on 55c0717, ac3bc26 and ce4f83c (`verify` and `e2e` included). Left as they are, because they are Guarded:
+`docs/process/gotchas.md:156` and `testing.md:457`.
 
 ---
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #214. Merged before #211 and #213 on the owner's second answer (T228-2), so step 3 was done against today's `main`.
+- Added to `BEFORE_PILOT.md`: nothing.
+- Docs changed: `apps/web/README.md`, `docs/references/web-i18n-rtl.md`, the design README, four runbooks, two plans.
+- For others: #211 adds one old name in `docs/runbooks/book-in-playground.md`; `docs/process/testing.md:457`, `gotchas.md:156` and `HANDOFF.md` need a line each.
