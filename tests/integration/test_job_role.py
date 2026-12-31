@@ -1359,7 +1359,8 @@ def t331_applied(database: str) -> bool:
 
 
 # T352 (the owner's "yes" of 2026-12-30; ADR-046): the worker reads our diary and adds
-# appointments through named columns; it changes and removes none.
+# appointments through named columns. T353: it updates the named columns of one the
+# receptionist booked; it removes none.
 T352_SELECT = (
     "diary_appointments",
     "diary_settings",
@@ -1382,6 +1383,26 @@ T352_COLUMNS: dict[tuple[str, str], list[str]] = {
         "starts_at",
     ],
 }
+
+
+T353_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("diary_appointments", "UPDATE"): [
+        "customer_change",
+        "ends_at",
+        "staff_id",
+        "starts_at",
+        "status",
+        "updated_at",
+    ],
+}
+
+
+def t353_applied(database: str) -> bool:
+    return psql(
+        database,
+        "select count(*) from pg_attribute where attrelid = "
+        "to_regclass('public.diary_appointments') and attname = 'by_receptionist'",
+    ) == ["1"]
 
 
 def t352_applied(database: str) -> bool:
@@ -1451,6 +1472,7 @@ def expected_job_acl(database: str) -> list[str]:
         ["relation public.booking_claims DELETE"] if t331_applied(database) else []
     )
     diary = T352_COLUMNS if t352_applied(database) else {}
+    changes = T353_COLUMNS if t353_applied(database) else {}
     diary_relations = (
         [f"relation public.{table} SELECT" for table in T352_SELECT] if diary else []
     )
@@ -1489,6 +1511,7 @@ def expected_job_acl(database: str) -> list[str]:
                 *close.items(),
                 *payments.items(),
                 *diary.items(),
+                *changes.items(),
             ]
             for column in columns
         ]
@@ -1650,6 +1673,7 @@ T206_SUFFIXES = (
     "_contact_blocks.sql",  # T321's: it needs T315's contacts; the job role's read
     "_booking_claims_sweep.sql",  # T331's: DELETE on the claims, and the due lookup
     "_diary_receptionist.sql",  # T352's: the job role's diary reads and its insert
+    "_diary_customer_changes.sql",  # T353's: the job role's diary update
 )
 
 
@@ -1679,12 +1703,14 @@ def test_authenticated_has_the_same_grants_and_policies_as_before_this_task(
     assert before  # the query sees the three tables' policies and grants
     # T206 added two tables of its own (`knowledge_sources`, `documents`), the one
     # change to `authenticated`'s surface since; they are left out of this comparison
-    # (their grants are the tenant-isolation suite's), and nothing else may differ.
+    # (their grants are the tenant-isolation suite's), and nothing else may differ but
+    # T353's one column, which a change at the desk clears.
     now = [
         record
         for record in authenticated_records(database)
         if not re.match(OWN_TABLE_RECORD, record)
         and not re.match(NARROWED_RECORD, record)
+        and record != "column diary_appointments.customer_change UPDATE"
     ]
     assert now == before
 

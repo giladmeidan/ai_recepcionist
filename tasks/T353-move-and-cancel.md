@@ -121,6 +121,13 @@ Needed: yes (`schema`, `security`, what the AI may do, a check left out) · Give
 What was built · decisions and deviations from the brief · commands run and their result lines · not
 done and open questions.
 
+**Step 1, the diary's side (2026-12-31).** Migration `20261231192627`, `customer_move`, `customer_cancel`, `customer_upcoming`, look and desk free-times with `moving`, `PeopleCalendarPort` `upcoming`, `move`, `cancel`. No chat reaches it; no paid call.
+- A change already made (there, with the customer's mark) is returned and writes nothing; stopping an old "כן" is step 2's. Step 2 also maps the three new `PeopleCode`s in `tools/diary_booking._refusal`.
+- Beyond the file list: `customer_change` in two web test fixtures; `test_job_role`'s before-and-after comparison leaves out exactly the members' new `customer_change` grant. The desk's code now needs the migration.
+- `make lint`, `typecheck`, `imports`, `contract-check`, `mypy tests/integration`: exit 0. Diary and job-role integration files: `288 passed, 1 skipped` (opt-in recording).
+- Job isolation, self-check, matrix: `2241 passed`. Unit, diary files and routes: `335 passed`. vitest, two files: `39 passed`. Not run: whole stages, `make e2e` (CI). Migration applied to this machine's stack only.
+- `security-reviewer` has not read this step yet.
+
 ---
 
 ## Review — one round

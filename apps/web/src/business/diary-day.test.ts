@@ -47,6 +47,7 @@ const appointment = (
   phone: "+972500000000",
   status: "booked",
   answers: [],
+  customer_change: null,
   ...over,
 });
 const off = (staff_id: string | null, starts_at: string, ends_at: string): TimeOffView => ({

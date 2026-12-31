@@ -58,6 +58,7 @@ const appointment = (over: Partial<AppointmentView> = {}): AppointmentView => ({
   phone: "+972501234567",
   status: "booked",
   answers: [],
+  customer_change: null,
   ...over,
 });
 const OFF = {

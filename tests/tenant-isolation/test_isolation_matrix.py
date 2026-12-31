@@ -2253,6 +2253,7 @@ OTHER_CASES: dict[str, str] = {
         (
             f"GET {DIARY}/free-times query:service_id",
             f"GET {DIARY}/free-times query:staff_id",
+            f"GET {DIARY}/free-times query:moving",
             f"GET {DIARY}/appointments query:staff_id",
             f"POST {DIARY}/staff body:body.employee_id",
             f"POST {DIARY}/staff body:body.service_ids",
@@ -2793,6 +2794,9 @@ async def test_b_naming_a_s_diary_ids_is_answered_as_a_random_id(
     (visit,) = target.sql(
         f"select id from public.diary_appointments where business_id = '{business_b}'"
     )
+    (their_visit,) = target.sql(
+        f"select id from public.diary_appointments where business_id = '{business_a}'"
+    )
 
     async def call(
         method: str, path: str, body: Any = None, **query: str
@@ -2841,6 +2845,13 @@ async def test_b_naming_a_s_diary_ids_is_answered_as_a_random_id(
     cases: list[tuple[int, str, Callable[[str], Awaitable[tuple[int, Any]]]]] = [
         (404, a["services"], lambda i: free(i, b["staff"])),
         (200, a["staff"], lambda i: free(b["services"], i)),
+        (
+            404,
+            their_visit,
+            lambda i: call(
+                "GET", "/free-times", service_id=b["services"], moving=i, **day
+            ),
+        ),
         (
             200,
             a["staff"],

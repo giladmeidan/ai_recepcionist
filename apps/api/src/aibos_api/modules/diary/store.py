@@ -32,7 +32,7 @@ _BOOKED_BETWEEN = (
 )
 APPOINTMENT_COLUMNS = (
     "id, staff_id, service_id, service_name, starts_at, ends_at, customer_name, "
-    "phone, status, answers"
+    "phone, status, answers, customer_change"
 )
 
 
