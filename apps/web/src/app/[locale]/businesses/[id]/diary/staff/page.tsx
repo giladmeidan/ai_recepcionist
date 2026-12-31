@@ -5,10 +5,12 @@ import {
   businessParams,
   loadBrain,
   loadBusiness,
+  loadDiaryDraftIfRead,
   loadDiaryStaff,
   loadDiaryTimeOff,
 } from "../../../../../../business/load";
 import { addDays, DAYS_AHEAD, localDay, startOfDay } from "../../../../../../business/diary-time";
+import { staffFill } from "../../../../../../business/diary-draft";
 import { canEdit } from "../../../../../../business/labels";
 import { staffPath } from "../../../../../../business/sections";
 import { DetailsLoadError } from "../../../../../../components/details-load-error";
@@ -41,8 +43,9 @@ export default async function StaffPage({ params }: Props) {
   const business = await loadBusiness(locale, id);
   if (business.status === "error") return failed;
   const { time_zone: timeZone, role } = business.business;
+  const manage = canEdit(role);
   const today = localDay(new Date(), timeZone);
-  const [staff, brain, timeOff] = await Promise.all([
+  const [staff, brain, timeOff, draft] = await Promise.all([
     loadDiaryStaff(locale, id),
     loadBrain(locale, id),
     loadDiaryTimeOff(
@@ -51,6 +54,8 @@ export default async function StaffPage({ params }: Props) {
       startOfDay(today, timeZone).toISOString(),
       startOfDay(addDays(today, DAYS_AHEAD + 1), timeZone).toISOString(),
     ),
+    // Only for a link: the screen is drawn without it when it cannot be read.
+    manage ? loadDiaryDraftIfRead(locale, id) : null,
   ]);
   if (staff.status === "error" || brain.status === "error" || timeOff.status === "error") {
     return failed;
@@ -59,7 +64,7 @@ export default async function StaffPage({ params }: Props) {
     <DiaryStaffScreen
       businessId={id}
       timeZone={timeZone}
-      manage={canEdit(role)}
+      manage={manage}
       staff={staff.staff}
       services={brain.brain.services.map((service) => ({
         id: service.id,
@@ -68,6 +73,7 @@ export default async function StaffPage({ params }: Props) {
       }))}
       timeOff={timeOff.entries}
       today={today}
+      fill={staffFill(draft, brain.brain.employees, staff.staff)}
     />
   );
 }

@@ -202,6 +202,7 @@ Replay of the 555 stored replies that booked nothing (no model): of 245 followed
 Two reviews of 4098429 (table under Review, "Summary written by code"): the main gap was a reply that waits for the summary without calling for it. She is now told once (`leaves_it_open`); over the 555 stored replies it stops none that `reads_back` does not.
 Results after the fixes: `apps/api/tests` 7576 passed, 2 skipped; the four diary files 124 passed, 2 skipped; booking and routes 89 passed; typecheck, imports, contract-check, llm-replay exit 0. No paid call.
 Known and left: she must choose to call the tool, which only a paid run shows; a time in words ("Tuesday at ten") is not read.
+**After T351 merged first** (the owner's order): the migration is renamed from 20261231022122 to 20261231120000, its content unchanged (it was never applied on the owner's Mac); main brought in, three text conflicts, contracts regenerated. T351 changes no file of `receptionist`, `tools`, `llm` or `channels`, so the prompt's pin and the paid results stand.
 **Eval review.** E1-E9 fixed (table under Review): 15 diary cases, `receptionist-diary-v3`. No paid call; the diary runs wait for the Mac. `make test` 7675 passed, 2 skipped; lint, typecheck, imports, contract-check exit 0; receptionist integration 947 passed, 6 skipped, 16 failed on one call, fixed, those files then 37 passed; `test_evals.py` 371; llm-replay 35, 1 skipped.
 
 ---

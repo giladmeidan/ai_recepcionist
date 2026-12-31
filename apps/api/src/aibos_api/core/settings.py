@@ -314,6 +314,9 @@ class Settings(BaseSettings):
     playground_daily_cap_usd: float = Field(default=0.5, ge=0, le=100)
     sources_daily_cap_usd: float = Field(default=0.5, ge=0, le=100)
     preferences_daily_cap_usd: float = Field(default=0.1, ge=0, le=100)
+    # T351 (ADR-039): the same, for the reading of the team's notes when the diary's
+    # draft is made. At the cap the draft opens with what code knows.
+    diary_draft_daily_cap_usd: float = Field(default=0.1, ge=0, le=100)
     # T233 (ADR-035 D7): the setup agent's v2 turn (memory, answers, replies that may
     # ask nothing). Off by default; the whole API process, read once when a turn is
     # claimed, so a turn in flight finishes on the path it began. Unset it and restart

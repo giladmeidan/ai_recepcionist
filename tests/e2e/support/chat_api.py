@@ -93,6 +93,16 @@ may answer for a field the Brain holds (`<held>` lists its name):
     תקלה               overloaded the first time the same description is sent (502)
     anything else      nothing, but the greeting is never invented
 
+The draft of our diary (T351, `diary_notes_read`) is scripted from each person's own
+specialties and notes, numbered as the request numbers them:
+
+    ב׳, ד׳ ו-ה׳       Monday, Wednesday and Thursday, with no times
+    א׳ עד ג׳          Sunday to Tuesday, 10:00 to 16:00
+    תספורות           the treatments whose name has "תספורת"
+    צבע               the treatments whose name has "צבע"
+    N שעות            (in the policy) cancelling until N hours before
+    anything else     nothing
+
 The uploaded documents (T206): Storage is `FakeStorage` and the queue is the real one;
 `e2e_worker.py` is the worker with a scripted reading, and (T306) with a scripted
 receptionist for the simulation's scenarios; the API's queue knows
@@ -147,6 +157,17 @@ MESSAGE = re.compile(r'<message n="\d+">(.*?)</message>', re.DOTALL)
 DESCRIPTION = re.compile(r"<owner_description>\n(.*?)\n</owner_description>", re.DOTALL)
 HELD = re.compile(r"<held>\n(.*?)\n</held>", re.DOTALL)
 PAUSE_SECONDS = 4
+# T351: the draft's request, and what its scripted reading listens for.
+TREATMENT = re.compile(r'<treatment n="(\d+)">(.*?)</treatment>')
+PERSON = re.compile(r'<person n="(\d+)">\n(.*?)\n</person>', re.DOTALL)
+PERSON_TEXT = re.compile(r"<(specialties|notes)>(.*?)</\1>", re.DOTALL)
+POLICY = re.compile(r"<cancellation_policy>\n(.*?)\n</cancellation_policy>", re.DOTALL)
+HOURS_BEFORE = re.compile(r"(\d+) שעות")
+DRAFT_DAYS = (
+    ("ב׳, ד׳ ו-ה׳", (1, 3, 4), None, None),
+    ("א׳ עד ג׳", (0, 1, 2), "10:00", "16:00"),
+)
+DRAFT_TREATMENTS = (("תספורות", "תספורת"), ("צבע", "צבע"))
 ASK_WAIT_SECONDS = 3
 WANTED = re.compile(r"<wanted>\n(.*?)\n</wanted>", re.DOTALL)
 # T237: an owner text that leads the scripted reply to a question of another part
@@ -455,6 +476,44 @@ def _panel(
     return {"kind": found.group(1), "extra_options": extras}
 
 
+def _draft_notes(request: LLMRequest) -> Reply:
+    content = next(
+        (m.content for m in request.messages if isinstance(m.content, str)), ""
+    )
+    treatments = [(int(n), name) for n, name in TREATMENT.findall(content)]
+    people: list[dict[str, object]] = []
+    for number, body in PERSON.findall(content):
+        hours: dict[str, object] | None = None
+        services: dict[str, object] | None = None
+        for _tag, text in PERSON_TEXT.findall(body):
+            for said, days, starts, ends in DRAFT_DAYS:
+                if said in text:
+                    shifts = [
+                        {
+                            "weekday": day,
+                            "starts_at": starts,
+                            "ends_at": ends,
+                            "part_of_day": False,
+                        }
+                        for day in days
+                    ]
+                    hours = {"words": text, "days": shifts}
+            for said, part in DRAFT_TREATMENTS:
+                chosen = [n for n, name in treatments if part in name]
+                if said in text and chosen:
+                    services = {"words": text, "treatments": chosen}
+        people.append({"employee": int(number), "hours": hours, "services": services})
+    policy = POLICY.search(content)
+    limit = HOURS_BEFORE.search(policy.group(1)) if policy else None
+    cancel = (
+        {"words": policy.group(1), "amount": int(limit.group(1)), "unit": "hours"}
+        if policy and limit
+        else None
+    )
+    found = {"people": people, "cancel": cancel}
+    return scripted_reply(text=json.dumps(found, ensure_ascii=False))
+
+
 class _Script:
     provider = "scripted"
     capabilities = Capabilities(
@@ -558,6 +617,8 @@ class _Script:
             )
         if request.purpose == "interview_ask":
             return _question(request)
+        if request.purpose == "diary_notes_read":
+            return _draft_notes(request)
         if request.purpose == "preferences_suggest":
             described = _description_of(request)
             self._fail_once(request, described or "")

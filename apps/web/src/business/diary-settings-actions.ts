@@ -1,7 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { readBrain, saveBrain } from "../api/brain";
+import { readBrain } from "../api/brain";
 import {
   readBookingTemplates,
   readDiarySettings,
@@ -10,6 +10,7 @@ import {
 } from "../api/diary";
 import { redirectToSignIn } from "../auth/session";
 import { openAction, type ActionContext } from "./action-context";
+import { saveLengths, type LengthsSaved } from "./diary-lengths";
 import {
   draftFromForm,
   lengthOf,
@@ -25,18 +26,13 @@ import { diarySettingsPath } from "./sections";
 // The actions of "הגדרת התורים" (T350). Each form holds `locale` and `business`; the API decides who may. Nothing
 // here logs: the forms hold the business's own words.
 
-// Why a length was not saved. "gone": the treatment was deleted since the review.
-export type LengthProblem = "too_many" | "forbidden" | "unavailable" | "gone" | "error";
+export type { LengthProblem } from "./diary-lengths";
 
 export type Applied = {
   status: "applied";
   template: string;
   changes: Change[];
-  saved: { name: string; minutes: number }[];
-  failed: { name: string; why: LengthProblem }[];
-  // Treatments that had a length by the time of saving.
-  skipped: string[];
-};
+} & LengthsSaved;
 
 export type SettingsState =
   | { status: "idle" }
@@ -137,45 +133,21 @@ export async function applyTemplateAction(
     }
   }
 
+  const done = await saveLengths(
+    accessToken,
+    businessId,
+    brain.brain.services,
+    lengths.map(([id, minutes]) => ({ id, minutes, name: text(form, `name-${id}`) })),
+  );
+  if (done.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
   const applied: Applied = {
     status: "applied",
     template: template.id,
     changes: plan.changes,
-    saved: [],
-    failed: [],
-    skipped: [],
+    saved: done.saved,
+    failed: done.failed,
+    skipped: done.skipped,
   };
-  for (const [id, minutes] of lengths) {
-    const service = brain.brain.services.find((one) => one.id === id);
-    if (service === undefined) {
-      // Only the review still knows its name.
-      applied.failed.push({ name: text(form, `name-${id}`), why: "gone" });
-      continue;
-    }
-    const { name, description, price_kind, price_amount } = service;
-    if ((service.duration_minutes ?? null) !== null) {
-      applied.skipped.push(name);
-      continue;
-    }
-    const result = await saveBrain(accessToken, businessId, {
-      method: "PUT",
-      list: "services",
-      entryId: id,
-      body: { name, description, price_kind, price_amount, duration_minutes: minutes },
-    });
-    if (result.status === "ok") applied.saved.push({ name, minutes });
-    else if (result.status === "unauthenticated") {
-      return redirectToSignIn(context.locale, context.path);
-    } else {
-      const why =
-        result.status === "forbidden" || result.status === "unavailable"
-          ? result.status
-          : result.status === "error" && result.tooMany
-            ? "too_many"
-            : "error";
-      applied.failed.push({ name, why });
-    }
-  }
   refresh();
   return applied;
 }

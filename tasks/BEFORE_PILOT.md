@@ -21,6 +21,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   "סימולציה" plays the salon-wide calendar, so it does not test choosing a person or the salon's questions. (4) Before real customers: an answer to a
   salon's question may hold a health remark, every member of the business can read it, and nobody can erase it, also after a cancellation; it belongs
   in retention and deletion. (5) With `RECEPTIONIST_V2=1` (local trial) the settings line says she books in our diary, while she takes a message.
+- **T351** `ui` · *the first salon that uses our diary*
+
+  From the review of the setup's diary draft. (C4) "Confirm" does not say which version of the draft the owner saw, so with two tabs it can write answers
+  the screen did not show. (C6) A treatment length the owner later removes on purpose is offered again as unsaved. (E11) Above about 40 people the reading
+  of the notes may run out of time or tokens (an estimate, never measured); the draft then opens empty and says so.
 
 - **T349** `ui` · *T353*
 

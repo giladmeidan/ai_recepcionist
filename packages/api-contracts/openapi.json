@@ -1929,6 +1929,158 @@
         "title": "DoneEvent",
         "type": "object"
       },
+      "DraftCancel": {
+        "additionalProperties": false,
+        "description": "Until how many minutes before the start a customer may cancel; `statement` is\nthe Brain's cancellation policy.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ItemSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "statement": {
+            "title": "Statement",
+            "type": "string"
+          },
+          "to_check": {
+            "title": "To Check",
+            "type": "boolean"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Words"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "words",
+          "to_check",
+          "value",
+          "statement"
+        ],
+        "title": "DraftCancel",
+        "type": "object"
+      },
+      "DraftConfirmed": {
+        "additionalProperties": false,
+        "description": "What the confirm did. `lengths` are the checked lengths the Brain does not hold\nyet: the caller writes them through the Brain's own route.",
+        "properties": {
+          "added": {
+            "items": {
+              "$ref": "#/components/schemas/DraftPersonRef"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "already_there": {
+            "items": {
+              "$ref": "#/components/schemas/DraftPersonRef"
+            },
+            "title": "Already There",
+            "type": "array"
+          },
+          "lengths": {
+            "items": {
+              "$ref": "#/components/schemas/PendingLength"
+            },
+            "title": "Lengths",
+            "type": "array"
+          },
+          "rules_changed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rules Changed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "added",
+          "already_there",
+          "rules_changed",
+          "lengths"
+        ],
+        "title": "DraftConfirmed",
+        "type": "object"
+      },
+      "DraftHours": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ItemSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to_check": {
+            "title": "To Check",
+            "type": "boolean"
+          },
+          "value": {
+            "items": {
+              "$ref": "#/components/schemas/DraftShift"
+            },
+            "title": "Value",
+            "type": "array"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Words"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "words",
+          "to_check",
+          "value"
+        ],
+        "title": "DraftHours",
+        "type": "object"
+      },
       "DraftInfo": {
         "additionalProperties": false,
         "properties": {
@@ -1954,6 +2106,481 @@
           "blockers"
         ],
         "title": "DraftInfo",
+        "type": "object"
+      },
+      "DraftLength": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "service_id": {
+            "format": "uuid",
+            "title": "Service Id",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ItemSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to_check": {
+            "title": "To Check",
+            "type": "boolean"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Words"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "words",
+          "to_check",
+          "service_id",
+          "value"
+        ],
+        "title": "DraftLength",
+        "type": "object"
+      },
+      "DraftPerson": {
+        "additionalProperties": false,
+        "description": "An employee of the Brain. `already_there`: the diary has them, so they have no\nitems. `services` is null too when the Brain has no treatment.",
+        "properties": {
+          "already_there": {
+            "title": "Already There",
+            "type": "boolean"
+          },
+          "employee_id": {
+            "format": "uuid",
+            "title": "Employee Id",
+            "type": "string"
+          },
+          "hours": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftHours"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "included": {
+            "title": "Included",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "services": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftServices"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "specialties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Specialties"
+          }
+        },
+        "required": [
+          "employee_id",
+          "name",
+          "role",
+          "specialties",
+          "notes",
+          "already_there",
+          "included",
+          "hours",
+          "services"
+        ],
+        "title": "DraftPerson",
+        "type": "object"
+      },
+      "DraftPersonRef": {
+        "additionalProperties": false,
+        "properties": {
+          "employee_id": {
+            "format": "uuid",
+            "title": "Employee Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "employee_id",
+          "name"
+        ],
+        "title": "DraftPersonRef",
+        "type": "object"
+      },
+      "DraftPersonRequest": {
+        "additionalProperties": false,
+        "description": "False leaves a person out: they take no customers.",
+        "properties": {
+          "included": {
+            "title": "Included",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "included"
+        ],
+        "title": "DraftPersonRequest",
+        "type": "object"
+      },
+      "DraftReading": {
+        "description": "How the reading of the owner's free text went.",
+        "enum": [
+          "done",
+          "nothing",
+          "failed",
+          "spend_limit"
+        ],
+        "title": "DraftReading",
+        "type": "string"
+      },
+      "DraftRequest": {
+        "additionalProperties": false,
+        "description": "The template of the file that fits the business, and its suggested minutes for\ntreatments that have no length.",
+        "properties": {
+          "lengths": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SuggestedLength"
+            },
+            "maxItems": 200,
+            "title": "Lengths",
+            "type": "array"
+          },
+          "template": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]{0,39}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template"
+          }
+        },
+        "title": "DraftRequest",
+        "type": "object"
+      },
+      "DraftServices": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ItemSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to_check": {
+            "title": "To Check",
+            "type": "boolean"
+          },
+          "value": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Value",
+            "type": "array"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Words"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "words",
+          "to_check",
+          "value"
+        ],
+        "title": "DraftServices",
+        "type": "object"
+      },
+      "DraftShift": {
+        "additionalProperties": false,
+        "description": "A working day as far as it is known: a day nobody gave times for has none.",
+        "properties": {
+          "ends_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
+          },
+          "part_of_day": {
+            "default": false,
+            "title": "Part Of Day",
+            "type": "boolean"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "weekday": {
+            "maximum": 6.0,
+            "minimum": 0.0,
+            "title": "Weekday",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "weekday"
+        ],
+        "title": "DraftShift",
+        "type": "object"
+      },
+      "DraftState": {
+        "enum": [
+          "declined",
+          "open",
+          "confirmed",
+          "discarded"
+        ],
+        "title": "DraftState",
+        "type": "string"
+      },
+      "DraftStatus": {
+        "additionalProperties": false,
+        "description": "`offer`: suggest our diary now. `allowed`: it can be switched on here at all.\n`draft` is given while it is open or confirmed.",
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offer": {
+            "title": "Offer",
+            "type": "boolean"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "offer",
+          "allowed",
+          "state",
+          "draft"
+        ],
+        "title": "DraftStatus",
+        "type": "object"
+      },
+      "DraftTreatment": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "service_id": {
+            "format": "uuid",
+            "title": "Service Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service_id",
+          "name",
+          "duration_minutes"
+        ],
+        "title": "DraftTreatment",
+        "type": "object"
+      },
+      "DraftView": {
+        "additionalProperties": false,
+        "properties": {
+          "cancel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftCancel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lengths": {
+            "items": {
+              "$ref": "#/components/schemas/DraftLength"
+            },
+            "title": "Lengths",
+            "type": "array"
+          },
+          "open_items": {
+            "items": {
+              "$ref": "#/components/schemas/OpenItem"
+            },
+            "title": "Open Items",
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/DraftPerson"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "reading": {
+            "$ref": "#/components/schemas/DraftReading"
+          },
+          "state": {
+            "$ref": "#/components/schemas/DraftState"
+          },
+          "template": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template"
+          },
+          "treatments": {
+            "items": {
+              "$ref": "#/components/schemas/DraftTreatment"
+            },
+            "title": "Treatments",
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "template",
+          "reading",
+          "people",
+          "treatments",
+          "cancel",
+          "lengths",
+          "open_items"
+        ],
+        "title": "DraftView",
         "type": "object"
       },
       "EmployeeAfter": {
@@ -2230,7 +2857,8 @@
           "diary_mode_refused",
           "time_taken",
           "time_not_free",
-          "appointment_state"
+          "appointment_state",
+          "diary_draft_unchecked"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -3989,6 +4617,80 @@
         "title": "InterviewView",
         "type": "object"
       },
+      "ItemAnswer": {
+        "additionalProperties": false,
+        "description": "One whole value, under the name the item's kind takes: `hours`, `service_ids`\nor `minutes` (cancel and length). Only a length may be null.",
+        "properties": {
+          "hours": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Shift"
+                },
+                "maxItems": 14,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours"
+          },
+          "minutes": {
+            "anyOf": [
+              {
+                "maximum": 20160.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes"
+          },
+          "service_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service Ids"
+          }
+        },
+        "title": "ItemAnswer",
+        "type": "object"
+      },
+      "ItemKind": {
+        "enum": [
+          "hours",
+          "services",
+          "cancel",
+          "length"
+        ],
+        "title": "ItemKind",
+        "type": "string"
+      },
+      "ItemSource": {
+        "enum": [
+          "setup",
+          "template",
+          "read",
+          "owner"
+        ],
+        "title": "ItemSource",
+        "type": "string"
+      },
       "ItemView": {
         "additionalProperties": false,
         "properties": {
@@ -4853,6 +5555,24 @@
         "title": "OnboardingStatus",
         "type": "object"
       },
+      "OpenItem": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ItemKind"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "OpenItem",
+        "type": "object"
+      },
       "OpenQuestion": {
         "description": "`requirement`: a catalog id. `text`: the reply's words when\nthe question is the model's; null when the screen shows the catalog's hint.\n`panel`: see the module docstring.",
         "properties": {
@@ -5299,6 +6019,26 @@
           "attempts"
         ],
         "title": "PaymentView",
+        "type": "object"
+      },
+      "PendingLength": {
+        "additionalProperties": false,
+        "properties": {
+          "minutes": {
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "service_id": {
+            "format": "uuid",
+            "title": "Service Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service_id",
+          "minutes"
+        ],
+        "title": "PendingLength",
         "type": "object"
       },
       "PeriodView": {
@@ -8100,6 +8840,28 @@
           "trial_usage"
         ],
         "title": "SubscriptionView",
+        "type": "object"
+      },
+      "SuggestedLength": {
+        "additionalProperties": false,
+        "properties": {
+          "minutes": {
+            "maximum": 1440.0,
+            "minimum": 1.0,
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "service_id": {
+            "format": "uuid",
+            "title": "Service Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service_id",
+          "minutes"
+        ],
+        "title": "SuggestedLength",
         "type": "object"
       },
       "TakeOverView": {
@@ -15921,6 +16683,823 @@
         ]
       }
     },
+    "/v1/businesses/{business_id}/diary/draft": {
+      "get": {
+        "description": "Whether to offer our diary now, and the draft if one is open or confirmed.",
+        "operationId": "get_diary_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Diary Draft",
+        "tags": [
+          "diary"
+        ]
+      },
+      "post": {
+        "description": "A draft from what is known and from one reading of the team's notes and the\ncancellation policy. What was read is to check beside its words; every unknown item\nis empty and to check. Nothing of the diary changes.",
+        "operationId": "make_diary_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftView"
+                }
+              }
+            },
+            "description": "There is an open or a confirmed draft: it, unchanged."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "diary_mode_refused."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Make Diary Draft",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/diary/draft/confirm": {
+      "post": {
+        "description": "Write the team, their treatments and hours and the rules, in one step. The mode\ndoes not change.",
+        "operationId": "confirm_diary_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftConfirmed"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "diary_draft_unchecked (one detail per item to check), diary_mode_refused or entry_limit_reached. Nothing was written."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Confirm Diary Draft",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/diary/draft/decline": {
+      "post": {
+        "description": "Stay with Google: the offer does not return by itself. While a draft is open\nthis does nothing; discard throws a draft away.",
+        "operationId": "decline_diary_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Decline Diary Draft",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/diary/draft/discard": {
+      "post": {
+        "description": "Throw the open draft away. The switch no longer waits for it.",
+        "operationId": "discard_diary_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Discard Diary Draft",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/diary/draft/items/{item_id}": {
+      "put": {
+        "description": "The owner's whole value for one item: it is checked from now on.",
+        "operationId": "answer_diary_draft_item",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "maxLength": 60,
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemAnswer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Answer Diary Draft Item",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/diary/draft/people/{employee_id}": {
+      "put": {
+        "description": "Leave a person out of the draft, or take them back.",
+        "operationId": "include_diary_draft_person",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "employee_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Employee Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftPersonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Include Diary Draft Person",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
     "/v1/businesses/{business_id}/diary/free-times": {
       "get": {
         "description": "The free starts of every active person who does the treatment, for at most 14\nlocal days. Empty for a treatment with no length. Any member.",
@@ -16144,7 +17723,7 @@
                 }
               }
             },
-            "description": "diary_mode_refused: `own` is for the local setup only."
+            "description": "diary_mode_refused: `own` is for the local setup only. diary_draft_unchecked: the draft has items to check, one detail each."
           },
           "422": {
             "content": {

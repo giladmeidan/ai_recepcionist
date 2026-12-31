@@ -45,6 +45,7 @@ SETS = (
     "websites",
     "conflicts",
     "preferences",
+    "diary-notes",
     "booking",
     "whatsapp",
     "keepable",

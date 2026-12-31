@@ -157,6 +157,13 @@ class AuditAction(StrEnum):
     DIARY_APPOINTMENT_CANCELLED = "diary_appointment.cancelled"
     DIARY_APPOINTMENT_NO_SHOW = "diary_appointment.no_show"
     DIARY_APPOINTMENT_NO_SHOW_UNDONE = "diary_appointment.no_show_undone"
+    # T351: the draft the setup offers. The target is the business.
+    DIARY_DRAFT_MADE = "diary_draft.made"
+    DIARY_DRAFT_ANSWERED = "diary_draft.item_answered"
+    DIARY_DRAFT_PERSON_SET = "diary_draft.person_set"
+    DIARY_DRAFT_DECLINED = "diary_draft.declined"
+    DIARY_DRAFT_DISCARDED = "diary_draft.discarded"
+    DIARY_DRAFT_CONFIRMED = "diary_draft.confirmed"
 
 
 class AuditTarget(StrEnum):

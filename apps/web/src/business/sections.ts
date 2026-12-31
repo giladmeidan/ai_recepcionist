@@ -37,6 +37,9 @@ export const diaryPath = (businessId: string, day?: string) =>
 // Who works in our own diary (T348), with no locale.
 export const staffPath = (businessId: string) => `/businesses/${businessId}/diary/staff`;
 
+// The draft of our own diary that the setup offers (T351), with no locale.
+export const diaryDraftPath = (businessId: string) => `/businesses/${businessId}/diary/draft`;
+
 // The booking rules of our own diary and the templates they start from (T350), with no locale.
 export const diarySettingsPath = (businessId: string) => `/businesses/${businessId}/diary/settings`;
 

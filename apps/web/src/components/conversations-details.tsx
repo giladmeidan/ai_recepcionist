@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { Badge, ChatIcon, ChevronDownIcon, cn, StrokeIcon } from "@aibos/ui";
 import type { InboxDetail, InboxFilter, InboxRow } from "../api/conversations";
 import { conversationsPath } from "../conversations/params";
@@ -21,7 +21,7 @@ import {
 import { Link } from "../i18n/navigation";
 import { BlockControl } from "./conversations-controls";
 import { Said } from "./playground-parts";
-import { COUNT_WORDS, Contact, OUTCOME_TONE, useCost, useWhen } from "./conversations-parts";
+import { COUNT_WORDS, Contact, OUTCOME_TONE, useWhen } from "./conversations-parts";
 
 // "פרטי שיחה" (T325): the chat's context beside it, read only from the chat the API already returned (and the customer's
 // row of the list, for her counts): no call of its own, no word the data does not hold. The status sits open at the top;
@@ -53,12 +53,6 @@ const HISTORY = icon(
   <>
     <circle cx="8" cy="8" r="6.25" />
     <path d="M8 4.75V8l2.25 1.5" />
-  </>,
-);
-const COIN = icon(
-  <>
-    <circle cx="8" cy="8" r="6.25" />
-    <path d="M9.9 5.6C9.5 5 8.8 4.75 8 4.75c-1.1 0-1.9.55-1.9 1.5 0 2.1 3.9 1.1 3.9 3.4 0 .95-.85 1.6-2 1.6-.85 0-1.6-.3-2.05-.95M8 3.75v1M8 11.25v1" />
   </>,
 );
 const BAN = icon(
@@ -161,9 +155,7 @@ export function ConversationDetails({
   const all = useTranslations("Conversations");
   const outcome = useTranslations("Conversations.outcomeCard");
   const banner = useTranslations("Conversations.banner");
-  const format = useFormatter();
   const when = useWhen();
-  const cost = useCost();
 
   const handoff = latestHandoff(detail.handoffs);
   const names = namesGiven(detail);
@@ -348,6 +340,9 @@ export function ConversationDetails({
           }
         >
           <dl className="flex flex-col gap-2">
+            <Pair term={t("started")}>
+              <bdi>{when(detail.started_at, timeZone)}</bdi>
+            </Pair>
             <Pair term={t("lastActivity")}>
               <bdi>{when(lastActivity(detail), timeZone)}</bdi>
             </Pair>
@@ -550,25 +545,6 @@ export function ConversationDetails({
             </ul>
           </Fold>
         )}
-
-        <Fold name="cost" title={t("cost")} mark={COIN} digest={<bdi>{cost(detail.cost_usd)}</bdi>}>
-          <dl className="flex flex-col gap-2">
-            <Pair term={outcome("cost")}>
-              <bdi>{cost(detail.cost_usd)}</bdi>
-            </Pair>
-            <Pair term={t("started")}>
-              <bdi>
-                {format.dateTime(new Date(detail.started_at), {
-                  day: "numeric",
-                  month: "short",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  timeZone,
-                })}
-              </bdi>
-            </Pair>
-          </dl>
-        </Fold>
       </div>
     </div>
   );

@@ -12,6 +12,7 @@ from aibos_api.core.settings import Settings
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.brain.models import EmployeeEntry, EntryKind
 from aibos_api.modules.brain.service import read_entries
+from aibos_api.modules.diary.draft_view import require_checked
 from aibos_api.modules.diary.models import (
     DiarySettings,
     Mode,
@@ -71,14 +72,19 @@ async def save_rules(
     return await read_settings(session, business_id)
 
 
+def allowed_here(settings: Settings) -> bool:
+    """Whether our diary can be switched on: only where `APP_ENV=local` was GIVEN (the
+    setting's default does not count), as the add-on cannot be bought yet (T355)."""
+    return "app_env" in settings.model_fields_set and settings.app_env == "local"
+
+
 async def set_mode(
     session: AsyncSession, business_id: uuid.UUID, mode: Mode, *, settings: Settings
 ) -> DiarySettings:
-    """Switch between Google and our diary. `own` only where `APP_ENV=local` was GIVEN
-    (the setting's default does not count): the add-on cannot be bought yet (T355)."""
+    """Switch between Google and our diary. `own` only where `allowed_here`, and not
+    while an open draft has an item to check (T351)."""
     await require_role(session, business_id, MANAGERS)
-    local = "app_env" in settings.model_fields_set and settings.app_env == "local"
-    if mode is Mode.OWN and not local:
+    if mode is Mode.OWN and not allowed_here(settings):
         raise refused(
             ErrorCode.DIARY_MODE_REFUSED, "Our diary cannot be switched on here yet."
         )
@@ -86,6 +92,8 @@ async def set_mode(
     before = await read_settings(session, business_id)
     if before.mode is mode:
         return before
+    if mode is Mode.OWN:
+        await require_checked(session, business_id)
     await session.execute(
         text(
             "insert into public.diary_settings (business_id, mode) values (:b, :mode) "

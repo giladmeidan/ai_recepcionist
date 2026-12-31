@@ -153,6 +153,16 @@ describe.each(["he", "en"] as const)("the staff screen in %s", (locale) => {
     expect(buttons(out)).toEqual([m.add]);
   });
 
+  it.each([[STAFF], [[]]])("links to the draft that fills it in, for who manages", (staff) => {
+    const link = (over: Partial<React.ComponentProps<typeof DiaryStaffScreen>>) =>
+      /<a [^>]*data-fill[^>]*>.*?<\/a>/s.exec(draw({ staff, ...over }))?.[0];
+    expect(link({ fill: "start" })).toContain(esc(m.fill));
+    expect(link({ fill: "start" })).toContain(`/businesses/${ID}/diary/draft"`);
+    expect(link({ fill: "open" })).toContain(esc(m.mode.toDraft));
+    expect(link({})).toBeUndefined();
+    expect(link({ fill: "start", manage: false })).toBeUndefined();
+  });
+
   it.each([
     ["saved", "status"],
     ["removed", "status"],

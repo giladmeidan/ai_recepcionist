@@ -227,6 +227,10 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
     "public.diary_appointments": ColumnGrant(
         None, (), ("ends_at", "staff_id", "starts_at", "status", "updated_at")
     ),
+    # T351: the draft's row never moves to another business.
+    "public.diary_drafts": ColumnGrant(
+        None, (), ("items", "reading", "state", "template", "updated_at")
+    ),
     # T318 (ADR-033): a user updates a connection's `status`, the card's four columns
     # and `updated_at`, never its provider, its account id or its business. Its INSERT
     # stays table-level (T315; the key is `(business_id, id)`, ADR-022).
@@ -353,6 +357,17 @@ DIARY_POLICIES += [
         "public.diary_staff_services",
         "public.diary_staff_hours",
         "public.diary_time_off",
+    )
+]
+# T351: the draft is an owner's or an administrator's alone, to read and to write.
+DIARY_POLICIES += [
+    (
+        "public.diary_drafts",
+        {
+            "select": ("r", ADMIN_MEMBERSHIP, None),
+            "insert": ("a", None, ADMIN_MEMBERSHIP),
+            "update": ("w", ADMIN_MEMBERSHIP, ADMIN_MEMBERSHIP),
+        },
     )
 ]
 
@@ -624,6 +639,7 @@ PINNED_POLICY_SETS: dict[str, frozenset[str]] = {
             ("diary_staff_services", "delete"),
             ("diary_staff_hours", "delete"),
             ("diary_time_off", "delete"),
+            ("diary_drafts", "update"),
         )
     },
     # T457: the same.

@@ -669,6 +669,12 @@ DIARY_APPOINTMENT_INSERT = (
 )
 
 
+# T351: the draft the setup offers, one row a business.
+DIARY_DRAFT_INSERT = (
+    "insert into public.diary_drafts (business_id, state) values (:business, 'open')"
+)
+
+
 def own_diary(sql: str) -> Callable[[uuid.UUID], list[SqlAndParams]]:
     """`own_insert` for a row that hangs off a person: the business, the membership, a
     person whose id is the business's, then `sql`."""
@@ -1763,6 +1769,21 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "request_key) values (:business, :id, :business, :business, 'S', "
             "'2027-02-1{n} 08:00+00', '2027-02-1{n} 09:00+00', 'Noa', "
             "'+972509999999', gen_random_uuid())"
+        ),
+        touch="updated_at",
+        grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
+        key_updatable=False,
+        absent_on=frozenset({"real"}),
+    ),
+    # T351: read and written by an owner or an administrator; no DELETE.
+    IsolationEntry(
+        "public.diary_drafts",
+        "business_id",
+        forging(DIARY_DRAFT_INSERT),
+        owning(DIARY_DRAFT_INSERT),
+        seed_row=seeded(
+            "insert into public.diary_drafts (business_id, state) "
+            "values ('{business}', 'open')"
         ),
         touch="updated_at",
         grants=frozenset({"SELECT", "INSERT", "UPDATE"}),

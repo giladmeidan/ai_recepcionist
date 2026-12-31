@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import {
   Alert,
   Badge,
   Button,
   ChatIcon,
+  ChevronForwardIcon,
   cn,
   Dialog,
   EmptyState,
@@ -18,8 +19,15 @@ import { controlsOf, headerControl, isWaiting, lastActivity } from "../conversat
 import { conversationsPath } from "../conversations/params";
 import { NO_DRAFT, type Draft } from "../conversations/reply-key";
 import { stillOnItsWay, watchDelivery } from "../conversations/watch";
-import { getPathname } from "../i18n/navigation";
-import { revealOnPhone } from "../simulation/reveal";
+import {
+  atEnd,
+  onPhone,
+  openChat,
+  returnToList,
+  showEnd,
+  windowAtEnd,
+} from "../conversations/phone";
+import { getPathname, Link } from "../i18n/navigation";
 import {
   BlockedNotice,
   ReplyBox,
@@ -37,7 +45,8 @@ import { Contact, ConversationList, Transcript, useWhen } from "./conversations-
 // order the customers (one row each, paused ones first), "פרטי שיחה" (the chat's context, `conversations-details.tsx`)
 // and the chat itself, which takes the rest of the width: its header with the ONE control of the chat (give it back or
 // take it over), the timeline, and the box to write in across its whole width. From 1024 px the details leave the row for
-// a dialog opened from the chat's header; on a phone the list, then the chat, as T309 built it. Anyone in the business
+// a dialog opened from the chat's header. Below that (a phone, T362) there is one thing at a time: the list, or the chat
+// under a bar with the way back; the page scrolls, not a box in it (`conversations/phone.ts`). Anyone in the business
 // reads; only an owner or an administrator writes to a customer, gives a chat back or takes one over (`manage`; the API
 // decides again). The page reads everything on the server; an action draws the page again.
 
@@ -179,16 +188,26 @@ function Chat({
 
   // The newest line is at the bottom: the timeline opens there. What a later draw brings, a new line or a longer one (her
   // reply arriving in a turn that was still running), is followed only when the person is at the end, or wrote it (T360: a
-  // person reading further up stays where they are).
+  // person reading further up stays where they are). From `lg` the timeline scrolls in its own box; on a phone the window
+  // does (T362).
   const scroller = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
-  useEffect(() => {
+  useLayoutEffect(() => {
     follow.current = true;
   }, [detail.conversation_id]);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!follow.current) return;
     const element = scroller.current;
-    if (element !== null && follow.current) element.scrollTop = element.scrollHeight;
+    if (element !== null) element.scrollTop = element.scrollHeight;
+    showEnd(window);
   }, [detail]);
+  useEffect(() => {
+    const read = () => {
+      if (onPhone(window)) follow.current = windowAtEnd(window);
+    };
+    window.addEventListener("scroll", read, { passive: true });
+    return () => window.removeEventListener("scroll", read);
+  }, []);
 
   const waiting = isWaiting(detail);
   return (
@@ -244,8 +263,7 @@ function Chat({
       <div
         ref={scroller}
         onScroll={(event) => {
-          const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
-          follow.current = scrollHeight - scrollTop - clientHeight <= AT_END_PX;
+          follow.current = atEnd(event.currentTarget);
         }}
         tabIndex={0}
         role="group"
@@ -312,11 +330,51 @@ function Chat({
   );
 }
 
-// How close to the end of the transcript still counts as reading the end.
-const AT_END_PX = 40;
+// The bar at the top of the chat on a phone: the way back to the list, and at its other end who the chat is with (the
+// heading below says it to a screen reader). Under the line that says the screen is not current, when that one shows.
+function BackBar({
+  businessId,
+  query,
+  last4,
+}: {
+  businessId: string;
+  query: { filter: InboxFilter; cursor: string | null };
+  // Undefined when the chat is gone or could not be read.
+  last4: string | null | undefined;
+}) {
+  const t = useTranslations("Conversations.detail");
+  return (
+    <div
+      data-chat-bar
+      data-stuck
+      className="sticky top-[var(--not-current,0px)] z-sticky flex items-center justify-between gap-3 border-b bg-card px-2 py-1 lg:hidden"
+    >
+      <Link
+        href={conversationsPath(businessId, query)}
+        scroll={false}
+        className="flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-primary hover:bg-secondary"
+      >
+        <ChevronForwardIcon className="rotate-180" />
+        {t("back")}
+      </Link>
+      {last4 !== undefined && (
+        <span aria-hidden="true" className="px-2 text-sm font-semibold">
+          <Contact last4={last4} />
+        </span>
+      )}
+    </div>
+  );
+}
 
+// Below `lg` the panel is not a scroll container, or nothing in it could stick to the window.
 const PANEL =
-  "flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs lg:min-h-0";
+  "flex min-w-0 flex-col overflow-clip rounded-xl border bg-card shadow-xs lg:min-h-0 lg:overflow-hidden";
+
+// On a phone, room for the bar and the box when the focus scrolls the page to a control of the chat, so that neither covers
+// it. A margin on the controls and not a padding on the page, which would move the page when the box itself is focused:
+// what is in the bar and in the box (`data-stuck`) is left out, and so is the dialog, which scrolls in itself.
+const CLEAR_OF_STICKY =
+  "max-lg:[&_:is(a,button,summary,[tabindex]):not([data-stuck]_*,dialog_*,[role=group])]:scroll-mt-[calc(var(--not-current,0px)+4rem)] max-lg:[&_:is(a,button,summary,[tabindex]):not([data-stuck]_*,dialog_*,[role=group])]:scroll-mb-32";
 
 export function ConversationsScreen(props: ConversationsScreenProps) {
   const { businessId, timeZone, manage, page, query, chosen, detail, detailProblem } = props;
@@ -344,24 +402,72 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
     };
   }, [waiting, redraw]);
 
-  // Choosing a row on a phone brings its chat into view (the chat is under the whole list there), as the simulation does.
-  const panelRef = useRef<HTMLElement>(null);
-  const was = useRef(chosen);
-  useEffect(() => {
-    if (was.current === chosen) return;
-    was.current = chosen;
-    if (chosen !== null) {
-      revealOnPhone(
-        panelRef.current,
-        (media) => window.matchMedia(media),
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-      );
-    }
-  }, [chosen]);
-
   // T327: no chat opens by itself. Until one is chosen the details panel is not drawn and the chat's place is no card, only
-  // a soft line on the page's own background (on a phone, where the chat is under the list, nothing at all).
+  // a soft line on the page's own background (on a phone, nothing at all).
   const open = detail !== null;
+  // The chat that has the panel, one that is gone or could not be read included: on a phone, what is on the screen (T362).
+  const shown = open || detailProblem !== null ? chosen : null;
+  const listRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  // Where the list was scrolled to, noted while it is on the screen: once the chat has taken its place the browser has
+  // already moved the window. Kept per filter and page of the list. Noted on a scroll, and when the list is drawn (the
+  // first time, or under another filter or page): a list nobody scrolls has a place too.
+  const listView = `${query.filter} ${query.cursor ?? ""}`;
+  const onScreen = useRef<string | null>(null);
+  const listPlace = useRef<{ view: string; top: number } | null>(null);
+  useLayoutEffect(() => {
+    onScreen.current = shown === null ? listView : null;
+  }, [shown, listView]);
+  const notePlace = useCallback(() => {
+    if (onScreen.current !== null && onPhone(window)) {
+      listPlace.current = { view: onScreen.current, top: window.scrollY };
+    }
+  }, []);
+  useEffect(() => {
+    window.addEventListener("scroll", notePlace, { passive: true });
+    return () => window.removeEventListener("scroll", notePlace);
+  }, [notePlace]);
+  // Passive, so after every layout effect of the commit: on the way back from a chat the place has been read and put back
+  // by then (the effect below), and what is noted is where the window really is.
+  useEffect(() => notePlace(), [shown, listView, notePlace]);
+  // A phone moves between the two: into a chat at its end, back to the list where it was.
+  const last = useRef<{ chat: string | null; contact: string | null } | null>(null);
+  const contact = detail?.contact_id ?? null;
+  useLayoutEffect(() => {
+    const before = last.current;
+    last.current = {
+      chat: shown,
+      contact: contact ?? (before?.chat === shown ? before.contact : null),
+    };
+    if (before?.chat === shown) return;
+    if (shown !== null) {
+      // Opened by its address: only the end is shown, the focus stays where a fresh page has it.
+      if (before === null) showEnd(window);
+      else openChat(window, panelRef.current);
+    } else if (before !== null && before.chat !== null) {
+      const place = listPlace.current;
+      returnToList(window, listRef.current, {
+        top: place?.view === listView ? place.top : null,
+        contactId: before.contact,
+        chatId: before.chat,
+      });
+    }
+  }, [shown, contact, listView]);
+
+  // On a phone the line that says the screen is not current sticks to the top of the window, and so does the chat's bar:
+  // the bar is told how much room the line takes.
+  const lineRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    const line = lineRef.current;
+    if (line === null) return;
+    const observer = new ResizeObserver(() => {
+      // Its own place from the top (`top-2`) and as much again under it.
+      const room = line.offsetHeight === 0 ? 0 : line.offsetHeight + 16;
+      line.parentElement?.style.setProperty("--not-current", `${room}px`);
+    });
+    observer.observe(line);
+    return () => observer.disconnect();
+  }, []);
   return (
     // As tall as the window from `lg`, so that a line above the workspace takes its room from it and not from the page.
     <main
@@ -375,6 +481,7 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
       {!manage && <p className="text-sm text-muted-foreground">{t("viewerOnly")}</p>}
       {/* Sticky on a phone, where the chat being written in is far below the top. */}
       <p
+        ref={lineRef}
         role="status"
         data-not-current
         className="rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning empty:hidden max-lg:sticky max-lg:top-2 max-lg:z-10"
@@ -404,6 +511,8 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
         )}
       >
         <ConversationList
+          ref={listRef}
+          hiddenOnPhone={shown !== null}
           businessId={businessId}
           page={page}
           query={query}
@@ -435,11 +544,19 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
           data-empty={open || detailProblem !== null ? undefined : "true"}
           className={cn(
             "outline-offset-4",
+            CLEAR_OF_STICKY,
             open || detailProblem !== null
               ? PANEL
               : "hidden min-w-0 flex-col items-center justify-center lg:flex",
           )}
         >
+          {(open || detailProblem !== null) && (
+            <BackBar
+              businessId={businessId}
+              query={{ filter: query.filter, cursor: query.cursor }}
+              last4={detail === null ? undefined : detail.phone_last4}
+            />
+          )}
           {open ? (
             <Chat
               stalled={stalled && waiting}
