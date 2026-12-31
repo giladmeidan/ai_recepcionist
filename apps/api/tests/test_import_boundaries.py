@@ -735,6 +735,18 @@ def test_receptionist_importing_channels_breaks_only_its_contract(
     )
 
 
+def test_the_diary_may_call_the_model_but_never_the_setup(tree: Tree) -> None:
+    """T351 (ADR-046): the diary reads the team's notes through `llm`. The words check
+    it shares with `onboarding` lives in `core`; neither module imports the other."""
+    tree.write("modules/diary/probe.py", "import aibos_api.modules.llm\n")
+    tree.write("modules/onboarding/probe.py", "import aibos_api.modules.diary\n")
+    tree.write("modules/diary/probe2.py", "import aibos_api.modules.onboarding\n")
+    result = tree.run()
+    assert_only_broken(result, "module-diary", "module-onboarding")
+    assert "diary.probe2 -> aibos_api.modules.onboarding" in result.output
+    assert "diary.probe -> aibos_api.modules.llm" not in result.output
+
+
 def test_core_importing_a_module_breaks_only_core(tree: Tree) -> None:
     """AC 7."""
     tree.write("core/probe.py", "import aibos_api.modules.identity\n")

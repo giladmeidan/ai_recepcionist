@@ -22,6 +22,7 @@ from aibos_api.app import create_app
 from aibos_api.core.db import create_engine, create_session_factory
 from aibos_api.core.settings import Settings
 from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.modules.llm import SinkBinder
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
@@ -182,9 +183,12 @@ def code(answer: httpx.Response) -> tuple[int, str, list[str]]:
 
 
 async def serve(
-    settings: Settings, target: Target, users: AuthUsers
+    settings: Settings,
+    target: Target,
+    users: AuthUsers,
+    llm: SinkBinder | None = None,
 ) -> AsyncIterator[Diary]:
-    app = create_app(settings, clock=lambda: NOW)
+    app = create_app(settings, clock=lambda: NOW, llm=llm)
     engine = create_engine(settings)
     factory = create_session_factory(engine)
     app.state.session_factory = factory

@@ -5,6 +5,7 @@ import { NOTICE_PARAM, parseNotice } from "../../../../../business/calendar-call
 import {
   businessParams,
   loadBusiness,
+  loadDiaryDraftIfRead,
   loadDiaryMode,
   loadIntegrations,
   loadWhatsapp,
@@ -51,10 +52,14 @@ export default async function IntegrationsPage({ params, searchParams }: PagePro
     );
   }
   // Our own diary can be switched on in the local setup only (T348), by who may change it.
-  const diary =
-    isLocalSetup() && canEdit(business.business.role)
-      ? { mode: await loadDiaryMode(locale, id) }
-      : null;
+  let diary = null;
+  if (isLocalSetup() && canEdit(business.business.role)) {
+    const [mode, draft] = await Promise.all([
+      loadDiaryMode(locale, id),
+      loadDiaryDraftIfRead(locale, id),
+    ]);
+    diary = { mode, draft };
+  }
   const notice = parseNotice((await searchParams)[NOTICE_PARAM]);
   return (
     <IntegrationsScreen

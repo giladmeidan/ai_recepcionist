@@ -2855,6 +2855,7 @@
     "loadError": "We couldn't load the team.",
     "readOnly": "Only the owner and administrators can change the team.",
     "add": "Add to the team",
+    "fill": "Fill in from what we already know",
     "pickerLabel": "Who is on the team",
     "inactive": "Inactive",
     "pickerNoTreatments": "No treatments",
@@ -2970,7 +2971,14 @@
       "switched": {
         "google": "Switched to Google Calendar.",
         "own": "Switched to our diary."
-      }
+      },
+      "draft": "Fill the diary from what you told us",
+      "unchecked": "You cannot switch to our diary yet. Still to check in the draft:",
+      "uncheckedNone": "You cannot switch to our diary yet: the draft has things to check.",
+      "toDraft": "Check the draft",
+      "draftWaits": "{count, plural, one {A draft waits: one thing to check} other {A draft waits: # things to check}}",
+      "draftReady": "A draft waits for your confirmation",
+      "draftDone": "The confirmed draft"
     },
     "day": {
       "pageTitle": "Diary – AI Business OS",
@@ -3301,6 +3309,168 @@
         "cancelAnytime": "You can cancel here until the appointment starts.",
         "limits": "Bookable at least {notice} ahead, and up to {days} from now.",
         "limitsNoNotice": "Bookable up to the last minute, and up to {days} from now."
+      }
+    },
+    "draft": {
+      "pageTitle": "Diary draft – AI Business OS",
+      "title": "We already filled it in for you",
+      "titleStart": "Fill the diary from what you told us",
+      "titleDone": "The draft is confirmed",
+      "lead": "Check what is written. Nothing is saved to the diary before you confirm.",
+      "template": "Template: {name}.",
+      "loadError": "We could not load the draft.",
+      "readOnly": "Only the owner and administrators can make a draft and confirm it.",
+      "notHere": "Our diary cannot be switched on here.",
+      "offer": {
+        "title": "Our booking system",
+        "badge": "Paid extra",
+        "text": "You have a few people in your team. With Google Calendar the receptionist books only one appointment an hour for the whole business. With our booking system it can book each person separately.",
+        "filled": "The team and treatments come from what you told the setup",
+        "check": "What is unclear waits for your check",
+        "nothing": "Nothing is saved to the diary before you confirm",
+        "show": "Prepare and check",
+        "stay": "Stay with Google",
+        "stayed": "Staying with Google. If you want it later, it waits on the Connections page.",
+        "open": "Go to the draft",
+        "drafted": "There is already a draft, on the draft page."
+      },
+      "start": {
+        "text": "We fill in the team, days, treatments and rules from what you already told the setup. You check, and only then is it saved.",
+        "declined": "You chose to stay with Google. You can prepare a draft and check it at any time.",
+        "discarded": "The draft was deleted. Nothing changed in the diary, and you can prepare a new one.",
+        "button": "Prepare a draft",
+        "waiting": "Filling in from what you told us… this can take up to a minute.",
+        "lost": "We got no answer, so we do not know if the draft was made. You can press again; no second draft is made."
+      },
+      "reading": {
+        "failed": "We could not read what you wrote. Fill in by hand what is empty.",
+        "spend_limit": "Today's reading limit is reached, so we did not read what you wrote. Fill it in by hand, or delete the draft and prepare a new one later.",
+        "nothing": "There was nothing to read about the team or cancelling, so fill it in by hand."
+      },
+      "check": {
+        "title": "{count, plural, one {One thing to check} other {# things to check}}",
+        "lead": "Until all are checked you cannot confirm the draft or switch to our diary.",
+        "none": "Everything is checked. You can confirm."
+      },
+      "question": {
+        "hours": "{name}: are these the days and hours?",
+        "times": "{name}: at what times?",
+        "noHours": "{name}: which days and hours?",
+        "services": "{name}: are these the treatments?",
+        "noServices": "{name}: which treatments?",
+        "cancel": "Cancelling until {span} before the appointment?",
+        "cancelAtStart": "Can one cancel up to the start?",
+        "noCancel": "Until how long before the appointment can one cancel?",
+        "length": "How long does {name} take?"
+      },
+      "label": {
+        "hours": "days and hours of {name}",
+        "services": "treatments of {name}",
+        "cancel": "the cancelling time",
+        "length": "length of {name}"
+      },
+      "words": {
+        "said": "You said: “<words></words>”",
+        "policy": "The cancellation policy says: “<words></words>”",
+        "unread": "We did not fill this in. What you said: “<words></words>”",
+        "nobody": "You did not tell us this.",
+        "changed": "What is written changed since you checked. Check it again."
+      },
+      "actions": {
+        "right": "Right",
+        "fix": "Fix",
+        "fill": "Fill in",
+        "complete": "Complete",
+        "named": "{action}: {label}",
+        "save": "Save",
+        "cancel": "Back without saving"
+      },
+      "value": {
+        "noTimes": "no hours",
+        "partDay": "only part of the day",
+        "empty": "Not filled yet",
+        "noLength": "No length, as you chose",
+        "atStart": "Up to the start",
+        "before": "Until {span} before the appointment"
+      },
+      "editor": {
+        "salon": "Same as the business's opening hours",
+        "skipped": "Not filled: {days}. Only part of the day was said, or the business is closed. Fill them here or untick them.",
+        "noDays": "Tick at least one day.",
+        "noServices": "Tick at least one treatment.",
+        "cancel": "Hours before the appointment",
+        "badCancel": "Give a number of hours from 0 to 336.",
+        "minutes": "Length in minutes",
+        "badMinutes": "Give a whole number of minutes, from 1 to 1440.",
+        "noLength": "Leave without a length",
+        "noLengthHint": "A treatment with no length cannot be booked in the diary.",
+        "refused": "What is written here was not accepted. Check and try again."
+      },
+      "badge": {
+        "setup": "From setup",
+        "template": "From template",
+        "toCheck": "To check",
+        "checked": "You checked",
+        "kept": "As you set it",
+        "current": "As now",
+        "already": "Already in the diary"
+      },
+      "team": {
+        "title": "Team",
+        "empty": "The Business Brain has nobody in the team now.",
+        "hours": "Days and hours",
+        "services": "Treatments",
+        "specialties": "Speciality",
+        "notes": "Notes",
+        "noTreatments": "The Business Brain has no treatments.",
+        "already": "Already in the diary, so nothing is changed here.",
+        "outHint": "Anyone who takes no customers can be left out of the draft.",
+        "out": "Leave out",
+        "outNamed": "Leave out: {name}",
+        "back": "Put back",
+        "backNamed": "Put back: {name}",
+        "isOut": "Not in the draft, and will not be added to the diary."
+      },
+      "treatments": {
+        "title": "Treatments",
+        "empty": "The Business Brain has no treatments.",
+        "minutes": "{count} min"
+      },
+      "rules": {
+        "title": "Rules",
+        "lead": "What the diary will have after you confirm.",
+        "ignored": "You checked {span}, but you already set another time in the diary, and it stays."
+      },
+      "confirm": "Confirm and add to the diary",
+      "discard": "Delete the draft",
+      "discardDialog": {
+        "title": "Delete the draft?",
+        "text": "What we filled in and you fixed in the draft is deleted. Nothing changes in the diary.",
+        "confirm": "Delete",
+        "cancel": "Keep it"
+      },
+      "blocked": "You cannot confirm yet. Still to check:",
+      "result": {
+        "title": "Added to the diary.",
+        "nothingNew": "The draft is confirmed. Nothing new was added to the diary now.",
+        "partly": "Added to the diary, but not every length was saved.",
+        "added": "Added to the team",
+        "none": "Nobody was added to the team.",
+        "already": "Already in the diary, not changed",
+        "rules": "Rules changed",
+        "rulesSame": "No rule changed.",
+        "lengths": "Length added",
+        "failed": "The length was not saved for",
+        "skipped": "Not changed, it already has a length"
+      },
+      "done": {
+        "text": "Change the team on the Team page, and the rules on the booking settings page.",
+        "switch": "Switch the diary on, on the Connections page",
+        "on": "Our diary is already on.",
+        "staff": "To the team",
+        "settings": "To the booking settings",
+        "pending": "Some lengths are not saved in the services yet:",
+        "saveLengths": "Save the lengths"
       }
     }
   }
