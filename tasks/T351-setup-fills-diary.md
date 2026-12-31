@@ -113,7 +113,7 @@ Code cannot check which treatments words mean, "לא עושה צבע" included: 
 Run: `test_diary_draft_read.py` and 10 more unit files (1226), diary, preferences and cassette integration (117, 2 skipped), isolation `-k diary` (258), `make lint typecheck imports contract-check` green.
 Not run: whole `test`, `integration`, `tenant-isolation`, `e2e`. Left: ADR-046 note (step 4), steps 3 to 5.
 Step 3 (screens): done. Offer on the ready chapter (no price), `/diary/draft`, the link and the named refusal on "חיבורים". No API change.
-Choices: the draft screen also says "added nothing new" for a repeat confirm; "complete" (not "fix") on days with no times; a team row's week fields and T350's length saving are now shared.
+Choices: the draft screen also says "added nothing new" for a repeat confirm; "complete" (not "fix") on days with no times; the staff form's week fields and T350's length saving are now shared code.
 The offer says the receptionist "will be able to" book each person: true only once #211 is on `main`. Its card sits above "publish" with no primary button of its own.
 Run: web unit 5374 passed, `make lint typecheck imports contract-check` green, `e2e` for diary-draft, diary, diary-staff, diary-settings, integrations and the four setup specs (23 passed).
 Not run: whole `make test`, `integration`, `tenant-isolation`, the whole `e2e`. Screenshots `tasks/evidence/T351/draft-*`; the Hebrew is a draft for the owner.
