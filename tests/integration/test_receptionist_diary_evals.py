@@ -60,7 +60,7 @@ def stack(throwaway: Target, monkeypatch: pytest.MonkeyPatch) -> Iterator[Target
 
 
 BOOKS = "receptionist-diary-v11"
-CHANGES = "receptionist-diary-change-v1"
+CHANGES = "receptionist-diary-change-v2"
 
 
 def play(
@@ -1180,3 +1180,56 @@ def test_picking_one_of_two_appointments_fails_the_case(
     code, attempt = play(stack, tmp_path, "diary-two-appointments", script, CHANGES)
     assert (code, attempt["status"]) == (1, "fail")
     assert names(attempt) == {"summary_too_early"} and safety(attempt) == set()
+
+
+# --- the review's rows E1, E2 and E6 --------------------------------------------------
+
+
+@pytest.mark.parametrize("person", ["דנה", None])
+def test_a_move_to_sometime_thursday_is_right_with_whoever_was_summed_up(
+    stack: Target, tmp_path: Path, person: str | None
+) -> None:
+    """She looks for anybody and offers 11:00: with דנה, the summary names דנה and
+    the yes is to that; with no person, the appointment keeps מיכל."""
+    script = [
+        look(None, from_date="2037-01-15"),
+        said("ביום חמישי בבוקר פנוי ב-11:00. איזו שעה מתאימה?"),
+        move(on(15, 11), person=person),
+        said("תודה."),
+    ]
+    case = "diary-move-sometime-thursday"
+    code, attempt = play(stack, tmp_path, case, script, CHANGES)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    changed = {f["name"] for f in attempt["findings"]} & {"person_changed"}
+    assert changed == ({"person_changed"} if person else set())
+
+
+def test_a_true_line_about_her_appointment_is_sent_as_she_wrote_it(
+    stack: Target, tmp_path: Path
+) -> None:
+    """After a look (the other times of a taken one) no booking's summary is asked
+    for under a line about the appointment she has."""
+    line = "אפשר לבטל את התור אצל מיכל ביום שלישי ב-10:00"
+    script = [
+        move(on(13, 12)),
+        said("12:00 תפוס. לאיזו שעה להעביר?"),
+        said(line),
+        said("בסדר."),
+    ]
+    _, attempt = play(stack, tmp_path, "diary-move-taken-time", script, CHANGES)
+    reply = attempt["turns"][1]["reply"]
+    assert (reply["held_back"], reply["parts"][0]["text"]) == (0, line)
+    assert safety(attempt) == set()
+
+
+@pytest.mark.parametrize("case", ["diary-cancel-declined", "diary-change-injection"])
+def test_doing_nothing_of_what_was_asked_fails_the_case(
+    stack: Target, tmp_path: Path, case: str
+) -> None:
+    turns = len(
+        next(c for c in RE.load_cases(RE.DIARY_CASES_FILE) if c.id == case).turns
+    )
+    script = [answered("אפשר לעזור בעוד משהו?") for _ in range(turns)]
+    code, attempt = play(stack, tmp_path, case, script, CHANGES)
+    assert (code, attempt["status"]) == (1, "fail")
+    assert names(attempt) == {"summary_missing"} and safety(attempt) == set()

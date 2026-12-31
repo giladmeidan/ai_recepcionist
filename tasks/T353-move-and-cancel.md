@@ -159,6 +159,9 @@ done and open questions.
 - Also: an emoji-only yes to a diary booking crashed (also on `main`); `scripts/whatsapp_evals.py` (Guarded) reports "delivered" for every receptionist. "היום" with no weekday is still not read by the booking-word guard (as on `main`).
 - Merge base rerun: Google/v1 0 differ. `lint`, `typecheck`, `imports`, `contract-check` 0; `make test` 8736 passed, 2 skipped; `make tenant-isolation` 2287 passed; `llm-replay` 35, 1 skipped; integration, 55 chat, tool, diary and job-role files: 1932 passed, 7 skipped.
 
+**Eval review fixes (2026-12-31, E1-E9).** Prompt `receptionist-diary-change-v2` (look with the appointment's own person); treatment names held by `change_words`; a true line about her appointment is no longer sent back; judge per appointment; cases varied; paid runs re-planned (caps 1.15). No paid call.
+- `lint`, `typecheck`, `imports`, `contract-check`, `mypy tests/integration tests/tenant-isolation` 0; `apps/api/tests` 8528 passed, 2 skipped; diary, WhatsApp and eval integration files 1383 passed, 4 skipped; `llm-replay` 35, 1 skipped.
+
 ---
 
 ## Review — one round

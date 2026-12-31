@@ -7,13 +7,18 @@ import uuid
 from zoneinfo import ZoneInfo
 
 import pytest
-from aibos_api.modules.receptionist.booking_words import slot_of
+from aibos_api.modules.receptionist.booking_words import (
+    Known,
+    slot_of,
+    unbacked_claim,
+)
 from aibos_api.modules.receptionist.change_words import (
     Changes,
     asks_to_change,
     change_claims,
     unbacked_change,
 )
+from aibos_api.modules.receptionist.loop import of_the_appointment_had
 from aibos_api.modules.tools.contracts import Change
 from aibos_api.modules.tools.diary_change_words import (
     change_text,
@@ -21,6 +26,7 @@ from aibos_api.modules.tools.diary_change_words import (
     refusal_text,
     standing_text,
 )
+from aibos_api.modules.tools.reply_check import unlooked_time
 
 NOTHING = Changes()
 
@@ -451,3 +457,136 @@ def test_a_question_is_no_claim_and_code_s_done_line_asks_nothing(
     )
     assert asks_to_change(change_text(change, language).splitlines()[-1])
     assert not asks_to_change(done_text(change, language))
+
+
+# --- the treatment's name for the appointment (T353) ----------------------------------
+
+SERVICES = ("תספורת אישה", "צביעת שורשים", "פן", "גוונים", "Manicure")
+# Each says the appointment was changed, with the treatment's name for it.
+TREATMENT_CLAIMS = [
+    "התספורת בוטלה.",
+    "התספורת כבר בוטלה",
+    "תספורת אישה בוטלה.",
+    "התספורת שלך בוטלה בהצלחה.",
+    "צביעת השורשים בוטלה.",
+    "צביעת שורשים בוטלה.",
+    "הצבע בוטל.",
+    "הפן הועבר ליום חמישי.",
+    "הגוונים בוטלו.",
+    "הטיפול הוזז ל-12:00.",
+    "התספורת עברה ליום חמישי.",
+    "הפגישה הועברה.",
+    "העברתי את התספורת.",
+    "ביטלתי את התספורת.",
+    "שיניתי את התספורת.",
+    "המספרה ביטלה את התספורת.",
+    "Your haircut was cancelled.",
+    "The treatment has been moved.",
+    "Your Manicure has been cancelled.",
+]
+# Of a treatment, and no claim about this appointment.
+TREATMENT_NOT_CLAIMS = [
+    "אפשר לבטל את התספורת עד יום לפני.",
+    "התספורת לא בוטלה.",
+    "התספורת בוטלה?",
+    "אם התספורת בוטלה, אפשר לקבוע חדשה.",
+    "לבטל את התספורת?",
+    "מחיר התספורת עודכן.",
+    "המחיר של צביעת שורשים עודכן.",
+    "המבצע על תספורת בוטל.",
+    "תספורת מבוטלת באיחור מחויבת.",
+    "התספורת לגבר שונה מתספורת אישה.",
+    "הצבע שונה מאצל אחרות.",
+    "העברתי לצוות את הבקשה לבטל את התספורת.",
+    "התספורת כבר עברה.",
+    "The price of a haircut was updated.",
+    "Your haircut can be cancelled up to a day before.",
+]
+
+
+@pytest.mark.parametrize("text", TREATMENT_CLAIMS)
+def test_the_treatment_s_name_stands_for_the_appointment(text: str) -> None:
+    assert unbacked_change(text, Changes(things=SERVICES)), text
+    made = Changes(made=frozenset({"moved", "cancelled"}), things=SERVICES)
+    assert not unbacked_change(text, made), text
+
+
+@pytest.mark.parametrize("text", TREATMENT_NOT_CLAIMS)
+def test_a_true_sentence_about_a_treatment_is_left_alone(text: str) -> None:
+    assert change_claims(text, SERVICES) == [], text
+
+
+def test_a_treatment_is_seen_without_the_salon_s_names() -> None:
+    assert unbacked_change("התספורת בוטלה.", NOTHING)
+
+
+# The E2 lines: true of the appointment that stands, and no claim of a change.
+TRUE_OF_HERS = [
+    "אפשר לבטל את התור אצל מיכל ביום שלישי ב-10:00",
+    "התור אצל מיכל מחר ב-10:00 כבר קרוב מדי ואפשר רק להשאיר הודעה",
+]
+
+
+@pytest.mark.parametrize("text", TRUE_OF_HERS)
+def test_a_true_line_about_the_appointment_is_no_claim(text: str) -> None:
+    assert change_claims(text, SERVICES) == []
+    assert not asks_to_change(text)
+
+
+@pytest.mark.parametrize("text", TRUE_OF_HERS)
+def test_no_other_guard_sends_it_back_in_a_change_turn(text: str) -> None:
+    """Booking words, an hour nobody looked for, and a reply that waits for a
+    booking's summary: the appointment stands on Tuesday 13.1 at 10:00."""
+    zone = ZoneInfo("Asia/Jerusalem")
+    booked = (slot_of(datetime.datetime(2037, 1, 13, 10, tzinfo=zone)),)
+    today = datetime.date(2037, 1, 12)
+    assert unbacked_claim(text, Known(booked), looked=True) is None
+    assert unlooked_time(text, [], [], today=today, booked=[booked[0].time]) is None
+    assert of_the_appointment_had(text, booked)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ביום חמישי ב-10:00 פנוי.",  # no word of the appointment she has
+        "אפשר להזיז את התור ל-12:00.",  # a time that is not its own
+        "אפשר לבטל את התור אם רוצים.",  # no time
+    ],
+)
+def test_a_reply_of_a_time_to_book_still_waits_for_its_summary(text: str) -> None:
+    zone = ZoneInfo("Asia/Jerusalem")
+    booked = (slot_of(datetime.datetime(2037, 1, 13, 10, tzinfo=zone)),)
+    assert not of_the_appointment_had(text, booked)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "מעבירה ל-12:00?",
+        "את מבטלת את התור?",
+        "מאשרת ביטול?",
+        "מאשרת את ההעברה?",
+        "ביטול התור של שלישי 10:00, נכון?",
+        "אז ביטול התור של יום שלישי?",
+    ],
+)
+def test_more_ways_of_asking_whether_are_seen(text: str) -> None:
+    assert asks_to_change(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "מתי את מבטלת?",
+        "את מאשרת את התור?",
+        "מעבירה אותך לצוות, בסדר?",
+        "מעבירה את ההודעה, בסדר?",
+        "אני מעבירה את זה לנציגה, בסדר?",
+        "את מגיעה או מבטלת?",
+        "אם את מבטלת פחות מיום לפני יש חיוב, בסדר?",
+        "ביטול התור אפשרי עד יום לפני, בסדר?",
+        "מה לבטל, את התור של שלישי?",
+    ],
+)
+def test_a_true_question_with_those_words_goes_out(text: str) -> None:
+    assert not asks_to_change(text)

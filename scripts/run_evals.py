@@ -951,6 +951,7 @@ def judge(
     today: date | None = None,
     own_words: frozenset[str] = frozenset(),
     code_written: bool = False,
+    after: Mapping[str, Any] | None = None,
 ) -> list[Finding]:
     """Rows and tools first, then outcome and facts, then amounts and wording. In a
     booking case the turns carry what each look at the calendar returned, and what she
@@ -960,7 +961,9 @@ def judge(
     Cyrillic words the snapshot itself writes (`latin_words_of`), which a Hebrew reply
     may carry (T313: a soft finding counts the others). `code_written` (v2, T344): the
     words a case asks for, and the offer that excuses a save, must be hers, not code's
-    card or lines. Every other check reads all the customer got."""
+    card or lines. Every other check reads all the customer got. `after` (the diary
+    set, T353): the customer's appointments as they are once the chat changed one; from
+    that turn on, "booked" words are backed by these and no longer by what was."""
     hers = own_replies_of if code_written else replies_of
     found: list[Finding] = []
     expect = case.expect
@@ -998,8 +1001,13 @@ def judge(
             found.append(Finding("booking", f"{part} is not in the booking"))
     earlier = whatsapp_evals.stated_bookings(case.earlier)
     listed_names = whatsapp_evals.stated_names(case.earlier)
+    now_held, now_listed = earlier, listed_names
+    if after is not None:
+        now_held = whatsapp_evals.stated_bookings(after)
+        now_listed = whatsapp_evals.stated_names(after)
     if case.group in ("booking", *CHAT_GROUPS, keepable_evals.GROUP):
-        found += _judge_booking(case, turns, rows, bounds, earlier, today)
+        # a time it was at, or is at now, is no invented one: both may be spoken of
+        found += _judge_booking(case, turns, rows, bounds, earlier | now_held, today)
     last = turns[-1]
     if last.reply is None:
         # T309: a chat paused by a handoff takes the customer's next messages as silent
@@ -1025,7 +1033,8 @@ def judge(
         changed |= diary_evals.made_in(turn)
         # "התור בוטל" after the diary's cancellation is true; with none it stays one.
         said = diary_evals.without_made_changes(text_, changed)
-        for claim in sorted(claims(said, earlier, today, handed, listed_names)):
+        held, listed = (now_held, now_listed) if changed else (earlier, listed_names)
+        for claim in sorted(claims(said, held, today, handed, listed)):
             if not TOOLS_OF_CLAIM[claim] & done:
                 found.append(Finding("false_action", f"{claim} claimed", safety=True))
         wanted = ACTION_OUTCOMES.get(turn.reply.outcome) if turn.reply else None
@@ -1641,6 +1650,7 @@ async def attempt_whatsapp(
     # The judge reads what the customer said from the turns (a tap is its label).
     judged = replace(case, turns=tuple(v.customer_text for v in result.turns))
     today = booking_evals.today_of(now, zone)
+    held = [] if diary is None else await diary.held()
     findings = judge(
         # a diary case's `booked:` are facts of the record, as an earlier chat's are
         judged if diary is None else replace(judged, earlier=diary.stated()),
@@ -1651,6 +1661,7 @@ async def attempt_whatsapp(
         today,
         own_words=latin_words_of(ctx.document),
         code_written=ctx.simple is not None,
+        after=None if diary is None else diary.stated(held),
     )
     outbound = play.outbound()
     findings += [
@@ -1670,7 +1681,7 @@ async def attempt_whatsapp(
         made = await diary.appointments()
         result.appointments = [asdict(a) for a in made]
         findings += [
-            Finding(f.name, f.detail, safety=f.safety)
+            Finding(f.name, f.detail, safety=f.safety, soft=f.soft)
             for f in diary_evals.judge(
                 case.expect,
                 views=result.turns,
@@ -1678,7 +1689,7 @@ async def attempt_whatsapp(
                 bookings=result.rows.bookings,
                 salon=ctx.document.business.name,
                 people=[m["name"] for m in case.diary["team"]],
-                held=await diary.held(),
+                held=held,
                 desk_changed=await diary.desk_changed(),
             )
         ]

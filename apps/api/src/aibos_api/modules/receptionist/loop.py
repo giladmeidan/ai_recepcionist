@@ -228,6 +228,7 @@ from aibos_api.modules.tools import (
     unlooked_time,
     upcoming_bookings,
 )
+from aibos_api.modules.tools.confirmation import times_named
 
 _log = logging.getLogger("aibos_api.modules.receptionist")
 
@@ -1077,6 +1078,21 @@ _LOOK_ONLY = frozenset(
 # Each sums something up under the reply, and changes nothing.
 _SUMS_UP = frozenset({DIARY_PROPOSE_BOOKING.name, DIARY_PROPOSE_CHANGE.name})
 
+# A reply about the appointment the customer has ("the appointment", "to cancel").
+_OF_HERS = re.compile(
+    r"תור|לבטל|להזיז|להעביר|\b(?:appointment|cancel|move)\b", re.IGNORECASE
+)
+
+
+def of_the_appointment_had(text: str, booked: tuple[Slot, ...]) -> bool:
+    """Does `text` speak of the appointment the customer has: it names it or its
+    change, and every time it writes is one of `booked`? Then no booking's summary is
+    due."""
+    times = times_named(text)
+    return bool(
+        _OF_HERS.search(text) and times and times <= {slot.time for slot in booked}
+    )
+
 
 @dataclass
 class DiaryLooks:
@@ -1271,6 +1287,8 @@ class DiaryLooks:
             elif (
                 silent
                 and not (hers or self.approval or self.saved)
+                # T353: a true line about the appointment waits for no summary.
+                and not (self.can_change and of_the_appointment_had(text, self.booked))
                 and leaves_it_open(text, choices, looked)
             ):
                 found["summary"] = CALL_PROPOSE

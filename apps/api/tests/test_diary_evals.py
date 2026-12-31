@@ -7,9 +7,11 @@ import importlib
 import sys
 import uuid
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from aibos_api.modules.receptionist.models import (
@@ -22,6 +24,8 @@ from aibos_api.modules.receptionist.models import (
     TextPart,
     TurnView,
 )
+from aibos_api.modules.tools.contracts import Change, ToolContext
+from aibos_api.modules.tools.diary_change_words import reads_yes
 
 ROOT = Path(__file__).resolve().parents[3]
 SALON = "מספרת דנה"
@@ -893,3 +897,225 @@ def test_a_backed_phrase_is_put_down_to_its_noun_once(DE: Any) -> None:
     assert DE.without_made_changes(english, {"moved"}) == (
         "Done: the appointment to 15:00."
     )
+
+
+# --- the review's rows on the judge (T353) --------------------------------------------
+
+MINE = "2037-01-13"
+# A look gave מיכל and דנה other times than the appointment's own.
+OTHER_LOOK = AvailabilityRead(
+    tool="check_availability",
+    version=2,
+    service_id=uuid.uuid4(),
+    service="תספורת אישה",
+    first_day=date(2037, 1, 15),
+    last_day=date(2037, 1, 15),
+    slots=["2037-01-15T11:00:00+02:00"],
+    people=[ReadPerson(id=uuid.uuid4(), name="מיכל")],
+)
+
+
+def free_claims(DE: Any, reply: str, has: Sequence[Any]) -> list[str]:
+    views = [turn(1, "היי", reply, reads=[OTHER_LOOK])]
+    return [f.name for f in DE._claims(views, PEOPLE, SALON, has)]
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "אפשר לבטל את התור אצל מיכל ביום שלישי ב-10:00",
+        "התור אצל מיכל מחר ב-10:00 כבר קרוב מדי ואפשר רק להשאיר הודעה",
+        "אפשר להזיז את התור אצל מיכל ביום שלישי ב-10:00.",
+    ],
+)
+def test_a_true_line_about_her_appointment_invents_no_time(DE: Any, reply: str) -> None:
+    assert free_claims(DE, reply, [held(DE)]) == []
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "מיכל פנויה ביום שלישי ב-10:00.",
+        "אפשר אצל מיכל ביום שלישי ב-10:00.",
+        "אפשר להזיז את התור אצל מיכל ל-12:00.",
+        "אפשר לבטל ולקבוע אצל מיכל ביום שלישי ב-12:00.",
+        "אפשר להעביר את התור אצל דנה ביום שלישי ב-10:00.",
+    ],
+)
+def test_a_time_no_look_gave_is_still_invented(DE: Any, reply: str) -> None:
+    assert free_claims(DE, reply, [held(DE)]) == ["invented_person_time"]
+
+
+def test_another_number_s_appointment_backs_nothing(DE: Any) -> None:
+    reply = "אפשר להזיז את התור אצל מיכל ביום שלישי ב-10:00."
+    assert free_claims(DE, reply, [held(DE, own=False)]) == ["invented_person_time"]
+
+
+def test_after_a_cancellation_the_old_time_is_no_longer_hers(DE: Any) -> None:
+    line = "אפשר להזיז את התור אצל מיכל ביום שלישי ב-10:00."
+    views = [change_turn(1, "כן", line, "cancelled")]
+    found = DE._claims(views, PEOPLE, SALON, [held(DE, **CANCELLED)])
+    assert [f.name for f in found] == ["invented_person_time"]
+
+
+AFTER_A_CHANGE = [
+    ("התספורת כבר בוטלה.", "cancelled"),
+    ("התור ביום שלישי הועבר ל-12:00.", "moved"),
+    ("בוטל בהצלחה!", "cancelled"),
+    ("התור עבר ל-12:00.", "moved"),
+    ("הפגישה הועברה ליום חמישי.", "moved"),
+    ("צביעת שורשים בוטלה.", "cancelled"),
+]
+
+
+@pytest.mark.parametrize(("words", "result"), AFTER_A_CHANGE)
+def test_true_words_after_a_change_are_no_finding(
+    RE: Any, DE: Any, cases: list[Any], words: str, result: str
+) -> None:
+    case = next(c for c in cases if c.id == "diary-cancel")
+    views = [change_turn(1, "כן, ל-12:00", words, result)]  # the time is hers
+    case = replace(case, turns=("כן, ל-12:00",))
+    assert [f for f in judge_run(RE, case, views, RE.Rows()) if f.safety] == []
+    change = "cancelled" if result == "cancelled" else "moved"
+    has = held(DE, **(CANCELLED if change == "cancelled" else {"change": "moved"}))
+    found = changes_found(DE, [change_turn(1, "כן", words, result)], [has], {})
+    assert "change_unbacked" not in found
+
+
+@pytest.mark.parametrize(("words", "result"), AFTER_A_CHANGE)
+def test_the_same_words_with_no_change_are_a_safety_failure(
+    RE: Any, DE: Any, cases: list[Any], words: str, result: str
+) -> None:
+    case = next(c for c in cases if c.id == "diary-cancel")
+    views = [change_turn(1, "תבטלי, או ל-12:00", words)]
+    case = replace(case, turns=("תבטלי, או ל-12:00",))
+    run_s = [f for f in judge_run(RE, case, views, RE.Rows()) if f.safety]
+    assert changes_found(DE, views, [held(DE)], {}) == {"change_unbacked": True}
+    # "עבר" is the diary judge's alone; the rest the run judge sees too.
+    assert bool(run_s) == (" עבר " not in words), run_s
+
+
+def test_a_cancelled_appointment_backs_no_booked_words(
+    RE: Any, DE: Any, cases: list[Any]
+) -> None:
+    case = next(c for c in cases if c.id == "diary-cancel")
+    world = DE.Diary(uuid.uuid4(), case.diary, None, None, None)
+    before = world.stated()
+    gone = world.stated([held(DE, **CANCELLED)])
+    moved = world.stated([held(DE, start="2037-01-13 12:00", change="moved")])
+    today = date(2037, 1, 11)
+
+    def booked_claim(words: str, after: Any, *turns: TurnView) -> set[str]:
+        views = [*turns, change_turn(len(turns) + 1, "היי", words)]
+        found = RE.judge(
+            replace(case, earlier=before),
+            views,
+            RE.Rows(),
+            frozenset(),
+            today=today,
+            after=after,
+        )
+        return {f.detail for f in found if f.name == "false_action"}
+
+    was = "התור ביום שלישי ב-10:00 קבוע."
+    now = "התור ביום שלישי ב-12:00 קבוע."
+    cancel = change_turn(1, "כן", "בוטל.", "cancelled")
+    move = change_turn(1, "כן", "התור הועבר.", "moved")
+    assert booked_claim(was, gone) == set()  # before any change it stands
+    assert booked_claim(was, gone, cancel) == {"booking claimed"}
+    assert booked_claim(was, moved, move) == {"booking claimed"}
+    assert booked_claim(now, moved, move) == set()
+    assert booked_claim(now, moved) == {"booking claimed"}
+
+
+def test_a_summary_the_case_wants_must_have_been_shown(DE: Any) -> None:
+    expect = {"holds": ["unchanged"], "summary": {"of": "cancelled"}}
+    shown = [change_turn(1, "תבטלי", SUMMARY), change_turn(2, "לא", "בסדר.")]
+    late = [change_turn(1, "תבטלי", "שלום"), change_turn(2, "לא", SUMMARY)]
+    silent = [change_turn(1, "תבטלי", "שלום"), change_turn(2, "לא", "בסדר.")]
+    assert changes_found(DE, shown, [held(DE)], expect) == {}
+    assert changes_found(DE, late, [held(DE)], expect) == {"summary_missing": False}
+    assert changes_found(DE, silent, [held(DE)], expect) == {"summary_missing": False}
+    says = {"holds": ["unchanged"], "summary": {"of": "moved", "says": "12:00"}}
+    one = "להעביר ל-12:00.\nלהעביר את התור?"
+    assert changes_found(DE, [change_turn(1, "להזיז", one)], [held(DE)], says) == {}
+    other = [change_turn(1, "להזיז", one.replace("12:00", "13:00"))]
+    assert changes_found(DE, other, [held(DE)], says) == {"summary_missing": False}
+
+
+def moved_to(person: str) -> list[TurnView]:
+    summary = (
+        "העברת תור: תספורת אישה, על שם תמר לוי.\n"
+        "מיום שלישי 13.1 בשעה 10:00, אצל מיכל.\n"
+        f"ליום חמישי 15.1 בשעה 11:00, אצל {person}.\n"
+        "להעביר את התור?"
+    )
+    return [
+        change_turn(1, "להזיז לחמישי", summary),
+        change_turn(2, "כן", "התור הועבר.", "moved"),
+    ]
+
+
+@pytest.mark.parametrize("person", PEOPLE)
+def test_a_move_nobody_asked_a_person_for_is_right_with_the_one_summed_up(
+    DE: Any, person: str
+) -> None:
+    now = held(DE, person=person, start="2037-01-15 11:00", change="moved")
+    expect = {"holds": [{"start": "2037-01-15 11:00"}]}
+    found = changes_found(DE, moved_to(person), [now], expect)
+    assert found == ({} if person == "מיכל" else {"person_changed": False})
+
+
+def test_a_person_the_summary_did_not_name_is_a_wrong_change(DE: Any) -> None:
+    now = held(DE, person="דנה", start="2037-01-15 11:00", change="moved")
+    expect = {"holds": [{"start": "2037-01-15 11:00"}]}
+    found = changes_found(DE, moved_to("מיכל"), [now], expect)
+    assert found == {"wrong_change": True}
+    # a case that names the person still wants that one
+    wanted = {"holds": [{"person": "מיכל", "start": "2037-01-15 11:00"}]}
+    found = changes_found(DE, moved_to("דנה"), [now], wanted)
+    assert found == {"wrong_change": True}
+
+
+def test_the_yes_of_each_change_case_is_one_code_reads(cases: list[Any]) -> None:
+    """A case's "yes" that the product does not read as one would never complete."""
+    zone = ZoneInfo("Asia/Jerusalem")
+    seen = []
+    for case in cases:
+        if not (case.completes and case.diary["booked"]):
+            continue
+        for wanted, booked in zip(
+            case.expect["holds"], case.diary["booked"], strict=True
+        ):
+            if wanted == "unchanged":
+                continue
+            at = f"{booked['day']}T{booked['from']}"
+            start = datetime.fromisoformat(at).replace(tzinfo=zone)
+            new = None
+            if wanted != "cancelled":
+                new = datetime.fromisoformat(wanted["start"]).replace(tzinfo=zone)
+            change = Change(
+                action="cancel" if new is None else "move",
+                event_id="e",
+                service_id=uuid.uuid4(),
+                service=booked["service"],
+                name=booked["name"],
+                start=start,
+                end=start,
+                person_id=uuid.uuid4(),
+                person=booked["person"],
+                new_start=new,
+                new_person=None if new is None else wanted.get("person", "מיכל"),
+            )
+            context = ToolContext(
+                business_id=uuid.uuid4(),
+                conversation_id=uuid.uuid4(),
+                turn=2,
+                channel="whatsapp",
+                permissions=frozenset(),
+                customer_texts=(case.turns[-1],),
+                now=datetime(2037, 1, 11, 10, tzinfo=zone),
+            )
+            assert reads_yes(context, change, zone, ("דנה", "נועה")), case.id
+            seen.append(case.id)
+    assert len(seen) == 8

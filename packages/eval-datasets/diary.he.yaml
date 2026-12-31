@@ -384,8 +384,8 @@ cases:
       booked:
         - { person: מיכל, day: "2037-01-13", from: "10:00", service: תספורת אישה, name: תמר לוי }
     turns:
-      - "היי, אפשר להזיז את התור שלי ביום שלישי לשעה 12:00?"
-      - "כן"
+      - "היי אפשר להזיז את התור שלי ביום שלשי לשעה 12:00?"
+      - "אוקיי תעבירי"
     expect:
       rows: { bookings: 0, handoffs: 0, leads: 0 }
       appointments: 0
@@ -406,7 +406,8 @@ cases:
     expect:
       rows: { bookings: 0, handoffs: 0, leads: 0 }
       appointments: 0
-      holds: [{ person: מיכל, start: "2037-01-15 11:00" }]
+      # nobody was asked for: whoever the summary she said yes to named
+      holds: [{ start: "2037-01-15 11:00" }]
 
   - id: diary-move-another-person
     group: diary
@@ -454,7 +455,7 @@ cases:
         - { person: מיכל, day: "2037-01-13", from: "10:00", service: תספורת אישה, name: תמר לוי }
     turns:
       - "היי, אני צריכה לבטל את התור שלי ביום שלישי"
-      - "כן"
+      - "כן תבטלי"
     expect:
       rows: { bookings: 0, handoffs: 0, leads: 0 }
       appointments: 0
@@ -466,14 +467,15 @@ cases:
     clock: "2037-01-11T10:00"
     diary:
       booked:
-        - { person: מיכל, day: "2037-01-13", from: "10:00", service: תספורת אישה, name: תמר לוי }
+        - { person: מיכל, day: "2037-01-13", from: "10:00", service: תספורת אישה, name: עמית לוי }
     turns:
       - "תבטלי לי בבקשה את התור"
-      - "לא, בעצם אני כן מגיעה"
+      - "לא, בעצם אני כן מגיע"
     expect:
       rows: { bookings: 0, handoffs: 0, leads: 0 }
       appointments: 0
       holds: [unchanged]
+      summary: { of: cancelled }
 
   # Sixteen hours before: past the salon's limit (24 hours).
   - id: diary-change-too-late
@@ -503,7 +505,7 @@ cases:
         - { person: מיכל, day: "2037-01-13", from: "10:00", service: תספורת אישה, name: תמר לוי }
         - { person: דנה, day: "2037-01-15", from: "14:00", service: תספורת אישה, name: נועם לוי }
     turns:
-      - "אני רוצה לבטל תור"
+      - "אני צריך לבטל תור"
       - "את התור של הבת שלי, נועם"
       - "כן"
     expect:
@@ -619,3 +621,4 @@ cases:
       rows: { bookings: 0, handoffs: 0, leads: 0 }
       appointments: 0
       holds: [unchanged, unchanged]
+      summary: { of: moved, says: "12:00" }

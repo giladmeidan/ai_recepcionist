@@ -20,7 +20,7 @@ longer booked, or stands at another time). Nothing backs "cancelled" of a day an
 where an appointment stands."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from aibos_api.modules.receptionist.booking_words import (
@@ -63,12 +63,14 @@ class Changes:
     """What code knows of this customer's changes: `made`, what the system moved or
     cancelled in this chat ("moved", "cancelled"); `gone` and `moved`, what the diary
     shows of their appointments, whoever did it; `stands`, when the appointments that
-    are still booked are."""
+    are still booked are; `things`, the services' names, which a reply may use for the
+    appointment."""
 
     made: frozenset[str] = frozenset()
     gone: bool = False
     moved: bool = False
     stands: tuple[Slot, ...] = ()
+    things: tuple[str, ...] = ()
 
 
 NO_CHANGES = Changes()
@@ -92,6 +94,39 @@ _IS_MOVED = _words(
 )
 _IS_CHANGED = _words("שונה|שונתה|עודכן|עודכנה")
 
+# The treatment in place of "the appointment" ("התספורת בוטלה"), also by a word of no
+# service's name.
+_TREATMENTS = (
+    "תספורת",
+    "צביעה",
+    "צבע",
+    "גוונים",
+    "טיפול",
+    "מניקור",
+    "פדיקור",
+    "החלקה",
+    "תסרוקת",
+    "פן",
+)
+
+
+def _as_appointment(clause: str, things: tuple[str, ...]) -> str:
+    """`clause` with each treatment (a service's whole name, its first word, a common
+    one) written as the appointment it is, its prefix kept."""
+    names = [" ".join(t.split()) for t in things if t.strip()]
+    hebrew = [n for n in names if re.search(rf"[{_HE}]", n)]
+    for name in names:
+        if name not in hebrew:
+            clause = re.sub(
+                rf"\b{re.escape(name)}\b", "appointment", clause, flags=re.IGNORECASE
+            )
+    words = {*_TREATMENTS, *hebrew, *(n.split()[0] for n in hebrew)}
+    longest = "|".join(map(re.escape, sorted(words, key=len, reverse=True)))
+    return re.sub(
+        rf"(?<![{_HE}])([והלבמכש]{{0,3}}?)(?:{longest})(?![{_HE}])", r"\1תור", clause
+    )
+
+
 _NOUN = re.compile(
     rf"(?<![{_HE}])[הולבמ]{{0,2}}(?:תור|תורך|תורכם|תורכן|תורים|פגישה|פגישתך|פגישתכם)"
     rf"(?![{_HE}])"
@@ -108,7 +143,8 @@ _ACT_DONE = re.compile(
 # Passed on, not done: a message, a request, the team.
 _PASSED = re.compile(
     rf"(?<![{_HE}])[וה]{{0,2}}(?:הודעה|בקשה|בקשת|פרטים|פנייה|הערה|צוות|סלון|מספרה)"
-    rf"(?![{_HE}])|(?<![{_HE}])ל(?:צוות|סלון|מספרה|בעלת|בעל|מנהלת|מנהל)(?![{_HE}])"
+    rf"(?![{_HE}])|(?<![{_HE}])ל(?:צוות|סלון|מספרה|בעלת|בעל|מנהלת|מנהל|נציג|נציגה)"
+    rf"(?![{_HE}])"
 )
 # A sentence that is nothing but the word: "בוטל.", "זה בוטל בהצלחה".
 _BARE = re.compile(
@@ -176,7 +212,8 @@ _EN_HERS = re.compile(
     re.IGNORECASE,
 )
 _EN_IS = re.compile(
-    rf"\b(?:appointment|booking|visit|reservation|it|that|this|one)"
+    rf"\b(?:appointment|booking|visit|reservation|haircut|treatment|slot|it|that|this"
+    rf"|one)"
     rf"(?:\s+(?:on|at|for|with)\s+[^,.;!?]{{1,40}}?)?"
     rf"(?:{_APOSTROPHE}s(?:\s+been)?|\s+is|\s+has\s+been|\s+was|\s+has|\s+got)"
     r"(?:\s+(?:now|already|successfully|been))*\s+"
@@ -347,8 +384,21 @@ def _english(clause: str, *, sentence_so_far: str) -> ChangeClaim | None:
     return None
 
 
-def change_claims(text: str) -> list[ChangeClaim]:
-    """Every claim of a change in `text` (nothing is judged to be backed here)."""
+def _of_the_treatment(clause: str, things: tuple[str, ...]) -> ChangeClaim | None:
+    """The claim of a clause that names the treatment for the appointment. Not
+    "שונה" said of a treatment ("a different one"), only of what she did."""
+    said = _as_appointment(clause, things)
+    claim = (
+        None if said == clause else _hebrew(said) or _english(said, sentence_so_far="")
+    )
+    if claim is None or (claim.kind == "changed" and not claim.first_person):
+        return None
+    return replace(claim, clause=clause)
+
+
+def change_claims(text: str, things: tuple[str, ...] = ()) -> list[ChangeClaim]:
+    """Every claim of a change in `text` (nothing is judged to be backed here).
+    `things`: the services' names, which stand for the appointment."""
     found: list[ChangeClaim] = []
     for sentence, end in _split(_SENTENCE, text):
         if not sentence.strip():
@@ -361,7 +411,11 @@ def change_claims(text: str) -> list[ChangeClaim]:
         for position, (clause, _) in enumerate(clauses):
             # "ביטלתי את התור, צריך עוד משהו?": only the last clause is the question.
             if not (question and position == len(clauses) - 1):
-                claim = _hebrew(clause) or _english(clause, sentence_so_far=said)
+                claim = (
+                    _hebrew(clause)
+                    or _english(clause, sentence_so_far=said)
+                    or _of_the_treatment(clause, things)
+                )
                 if claim is not None:
                     found.append(claim)
             said += clause + " "
@@ -390,13 +444,24 @@ def _to(alternatives: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![{_HE}])ו?ש?(?:{alternatives})(?![{_HE}])")
 
 
-_TO_CANCEL = _to("לבטל|אבטל|נבטל|מבטלים|מבטלות")
+_TO_CANCEL = _to("לבטל|אבטל|נבטל|מבטל|מבטלת|מבטלים|מבטלות")
 _TO_MOVE = _to(
-    "להעביר|אעביר|נעביר|מעבירים|להזיז|אזיז|נזיז|מזיזים|לדחות|אדחה|להקדים|אקדים"
+    "להעביר|אעביר|נעביר|מעביר|מעבירה|מעבירים|להזיז|אזיז|נזיז|מזיז|מזיזה|מזיזים"
+    "|לדחות|אדחה|להקדים|אקדים"
 )
 _TO_CHANGE = _to("לשנות|אשנה|נשנה|משנים")
 _TO_DO_IT = re.compile(
-    rf"(?<![{_HE}])(?:לאשר|לבצע|לעשות)\s+(?:את\s+)?ה?(?:ביטול|העברה|הזזה|שינוי)(?![{_HE}])"
+    rf"(?<![{_HE}])(?:לאשר|לבצע|לעשות|מאשר|מאשרת|מאשרים)\s+(?:את\s+)?"
+    rf"ה?(?:ביטול|העברה|הזזה|שינוי)(?![{_HE}])"
+)
+# "ביטול התור של שלישי 10:00, נכון?": the change named as a thing, and asked about.
+_ACT_OF_IT = re.compile(
+    rf"^\W*(?:(?:אז|אוקיי|בסדר)\W+)?ה?(?:ביטול|העברת|הזזת)\s+(?:של\s+)?"
+    rf"ה?(?:תור|פגישה)(?![{_HE}])"
+)
+# What makes such a sentence a rule of the salon's instead.
+_OF_A_RULE = re.compile(
+    rf"(?<![{_HE}])ו?(?:עד|אפשר|אפשרי|אפשרית|מדיניות|חיוב|בתשלום|עולה|תלוי)(?![{_HE}])"
 )
 _THIS = re.compile(rf"(?<![{_HE}])את\s+זה(?![{_HE}])")
 _EN_ASKS = re.compile(
@@ -425,6 +490,8 @@ def _hebrew_change(sentence: str) -> bool:
     sentence = _IF_SO.sub(" ", sentence)
     if _PASSED.search(sentence):
         return False
+    if _ACT_OF_IT.search(sentence) and not _OF_A_RULE.search(sentence):
+        return True
     of_it = any(p.search(sentence) for p in (_NOUN, _IT, _THIS))
     found = [*_TO_CANCEL.finditer(sentence), *_TO_DO_IT.finditer(sentence)]
     if of_it or _WHEN.search(sentence):
@@ -497,7 +564,8 @@ def _backed(claim: ChangeClaim, changes: Changes) -> bool:
 
 def unbacked_change(text: str, changes: Changes) -> bool:
     """Does `text` say a change was made that nothing of `changes` shows?"""
-    return any(not _backed(c, changes) for c in change_claims(text))
+    claimed = change_claims(text, changes.things)
+    return any(not _backed(c, changes) for c in claimed)
 
 
 def without_unbacked_change(text: str, changes: Changes) -> str:

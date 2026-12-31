@@ -505,6 +505,7 @@ async def _ask(
     changes = Changes()
     if people is not None:
         known, changes = changes_known(known, present, context.history, others, zone)
+        changes = replace(changes, things=tuple(s.name for s in document.services))
     looked: tuple[LookedTime, ...] = ()
     agreed = None
     if people is not None:

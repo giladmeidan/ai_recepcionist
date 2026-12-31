@@ -35,8 +35,8 @@ DIARY = DiaryCalendar(never, uuid.UUID(int=9), as_job=True)
 # Change a sentence of the change's (or of the diary's, which such a turn sends too):
 # bump `DIARY_CHANGE_PROMPT_VERSION` and put the new name and digest here.
 CHANGE_SENTENCES_OF = {
-    "receptionist-diary-change-v1": (
-        "4ec2dce8bcdfe92f32019e679fb96629657369961260deb86f31ca2561c20e38"
+    "receptionist-diary-change-v2": (
+        "76f0928353a1237dfadd8c7395aba6ef451d1b3c0c9d0ee87a5fff40a4e0ffde"
     ),
 }
 

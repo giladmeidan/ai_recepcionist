@@ -7,7 +7,7 @@ told that an appointment of this chat no longer stands. No other turn sends any 
 new name."""
 
 # Stored on the calls of such a turn.
-DIARY_CHANGE_PROMPT_VERSION = "receptionist-diary-change-v1"
+DIARY_CHANGE_PROMPT_VERSION = "receptionist-diary-change-v2"
 
 # The one place of `RULES` that such a turn changes (rule 6), and what stands there.
 RULE_6_BEFORE = (
@@ -35,7 +35,13 @@ CHANGE_ON = (
     "to move or cancel in your own words, and never say that you moved or cancelled "
     "anything: the system says so itself. If they still want it after a summary they "
     "did not answer with a yes, call propose_change again. A move keeps the same "
-    "treatment. For another treatment instead, book the new one first "
+    "treatment and, unless the customer asks for someone else or says that it does "
+    "not matter who, the same person: when you look for a new time for it with "
+    "check_availability, pass as person the name the appointment has in the list, "
+    "and null only if it does not matter to them who. check_availability still "
+    "counts their present appointment as taken, so a time of that day near it may be "
+    "missing there although propose_change accepts it. For another treatment "
+    "instead, book the new one first "
     "(propose_booking, then create_booking after their yes) and then call "
     "propose_change to cancel the old one, each with its own yes. If an appointment "
     "cannot be changed here, or is not listed, say so and offer to take a message."

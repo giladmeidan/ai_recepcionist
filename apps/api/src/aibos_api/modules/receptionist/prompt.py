@@ -51,7 +51,7 @@ sends v11's request.
 it, in every language, and what to do with the salon's questions is said only beside
 them.
 
-`receptionist-diary-change-v1` (T353) is a diary turn about an appointment the customer
+`receptionist-diary-change-v2` (T353) is a diary turn about an appointment the customer
 has (`change_sentences`): while one is ahead and she may book, one place of rule 6 is
 another sentence, the permissions block has a line for `propose_change`, that tool is
 shown, and `<customer_appointments>` (the diary's list, as it stands now) takes the
