@@ -6,10 +6,10 @@ track: full
 tags: security, ui
 depends: T457
 touches: apps/api billing, apps/workers billing, apps/web billing
-status: building
+status: review
 lane:
 branch: task/T460-owner-adds-card
-pr:
+pr: 229
 done:
 waits:
 spend:
@@ -109,3 +109,59 @@ screen reader. Keyboard was driven in the browser on the consent step only.
 
 Open: T460-2 (the new Hebrew). For the security review: a visit to the return address during an open setup finishes it early
 and it fails (nothing saved or charged); noted in BEFORE_PILOT for the real adapter.
+
+---
+
+## Review — one round, on d8511b8
+
+The reviewers edited nothing; the orchestrator wrote their findings here, shortened.
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| C1 | major | `charges.py` `MAX_ATTEMPTS`, `billing-money.tsx` | After ten attempts on a statement no new card is ever charged, while the screen promises it will be | Ten declined cards and collections, then a good card | |
+| C2 | minor | `card_setup.py` `complete_setup` | An older attempt's retry can replace a newer card | A unanswered, B saved, A run again | |
+| C3 | minor | `card-return.ts` | A return while signed out or with the API down is never finished; nothing leads back to it | Sign out on the card page, choose, sign in | |
+| C4 | minor | `card_setup.py` | A lost last job run leaves the attempt "saving" for ever | Kill the worker on the third try | |
+| C5 | minor | consent texts | Nothing ties the wording to its recorded version | Change the sentence, keep the version | |
+| C6 | minor | `overview.md`, `settings.py`, foundation plan | They do not name the new files, job, routes and use | Read them | |
+
+Verdict: changes needed.
+
+### Security — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| S1 | minor | `finish` route | One attempt can queue any number of jobs for 30 minutes | Finish 20 times: 20 jobs | |
+| S2 | minor | `auth/billing-card/test/route.ts` | The demo's form route exists everywhere and reads the body before any check | POST a bad body with no cookie: 500 | |
+| S3 | minor | `BEFORE_PILOT.md` | The remedy written for a real adapter does not stop a relayed provider page | By design | |
+
+Verdict: ready. Both residuals the builder wrote down are right to leave for the real adapter.
+
+### Tests — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| Q1 | major | `app.py` job list | No test sees that the real API process can queue `billing.save_card` | Drop `CARD_JOBS`: green | |
+| Q2 | major | `test_billing_card_setup.py` | The "no token in a log" checks do not see structured fields | Log the token as a field: green | |
+| Q3 | minor | same | No administrator adds a card in a test | Owner only: green | |
+| Q4 | minor | same | The worker half of "no transaction during the call" cannot fail | Call inside a transaction: green | |
+| Q5 | minor | same | A provider error at the start is not tested | Remove the `try` | |
+| Q6 | minor | `card-notice.tsx` | The refresh, its end and the slow text have no unit test | Delete the refresh: green | |
+| Q7 | minor | `/card/test` | 404 with a real gateway is not tested | Change the condition: green | |
+
+Verdict: changes needed.
+
+### Screens — `ux-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| U1 | major | `billing-screen.tsx` banner | It says "replace the card" whatever the failure was: no card, or missing invoice details | A suspended salon with no billing details | |
+| U2 | major | `card-notice.tsx`, `PaymentAlert` | "Card saved" stands over "the charge did not go through, replace the card", and stays after the new card was charged | Replace a declined card, do not reload | |
+| U3 | minor | `card-return.ts` | Back after a save, then a card: "too much time passed" | On the test page | |
+| U4 | minor | `attempt_state` | An old address says a replaced card is the one charged | Open it after a replacement | |
+| U5 | minor | consent text | "We keep only the last four digits and the expiry" leaves out the sealed token | Read it | |
+| U6 | minor | `card-notice.tsx` | Notices that arrive with the page may not be announced | Screen reader (not tried) | |
+
+Verdict: changes needed. `make start` gives the API the test gateway (seen in the running process).
