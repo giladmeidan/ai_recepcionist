@@ -9,6 +9,8 @@
     make eval EVAL_ARGS="--set conflicts"       (the conflict cases, T209)
     make eval EVAL_ARGS="--set preferences"     (how the receptionist speaks, T211)
     make eval EVAL_ARGS="--set whatsapp"        (a WhatsApp customer, T315)
+    make eval EVAL_ARGS="--set diary"           (a WhatsApp customer of a salon that
+                                                 books in our own diary, T352)
     make eval EVAL_ARGS="--set keepable"        (bookings a salon cannot keep, T344;
                                                  not part of --set all)
     make eval EVAL_ARGS="--set all"             (every set, ONE budget, a summary, T212)
@@ -47,6 +49,7 @@ whether one is set (`environment`).
 import argparse
 import asyncio
 import contextlib
+import functools
 import hashlib
 import importlib
 import json
@@ -58,7 +61,7 @@ import subprocess
 import sys
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime
 from datetime import time as clock
 from decimal import Decimal, InvalidOperation
@@ -96,6 +99,7 @@ from aibos_api.modules.receptionist import (
     start_conversation,
     start_simulation_chat,
 )
+from aibos_api.modules.receptionist.diary_sentences import DIARY_PROMPT_VERSION
 from aibos_api.modules.receptionist.loop import WORDS_HELD, WORDS_KEPT
 from aibos_api.modules.receptionist.models import AvailabilityRead
 from aibos_api.modules.receptionist.prompt import render_data, render_wishes
@@ -117,6 +121,7 @@ booking_evals: Any = importlib.import_module("booking_evals")
 whatsapp_evals: Any = importlib.import_module("whatsapp_evals")
 conversation_evals: Any = importlib.import_module("conversation_evals")
 keepable_evals: Any = importlib.import_module("keepable_evals")
+diary_evals: Any = importlib.import_module("diary_evals")
 compare_agents: Any = importlib.import_module("compare_agents")
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -127,6 +132,8 @@ BOOKING_BASELINE_FILE = REPO_ROOT / "packages/eval-datasets/booking.baseline.jso
 BOOKING_THRESHOLDS_FILE = REPO_ROOT / "packages/eval-datasets/booking.thresholds.json"
 WHATSAPP_CASES_FILE = REPO_ROOT / "packages/eval-datasets/whatsapp.he.yaml"
 WHATSAPP_BASELINE_FILE = REPO_ROOT / "packages/eval-datasets/whatsapp.baseline.json"
+DIARY_CASES_FILE = diary_evals.CASES_FILE
+DIARY_BASELINE_FILE = diary_evals.BASELINE_FILE
 RESULTS_DIR = REPO_ROOT / "eval-results"
 
 MODEL = "claude-haiku-5-5"
@@ -145,8 +152,11 @@ GROUPS = frozenset(
         "booking",
         "whatsapp",
         "keepable",
+        "diary",
     }
 )
+# The sets whose customer writes on WhatsApp: batches, the worker's turn, the fake port.
+CHAT_GROUPS = (whatsapp_evals.GROUP, diary_evals.GROUP)
 EXPECTATIONS = frozenset(
     {
         "tools",
@@ -234,6 +244,8 @@ class Case:
     # such a salon, so the case plays on a stored draft without those prices
     # (`draft_chat`).
     no_price: tuple[str, ...] = ()
+    # The diary set (T352): this case's diary (`diary_evals.checked_world`).
+    diary: dict[str, Any] = field(default_factory=dict)
     # The keepable set (T344): held back while a prompt is tuned (`--without-hold`).
     hold: bool = False
 
@@ -263,16 +275,25 @@ def load_cases(path: Path) -> list[Case]:
     yaml: Any = importlib.import_module("yaml")
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     cases: list[Case] = []
-    # the keepable file holds what its salon can keep beside its cases
+    # the keepable file holds what its salon can keep beside its cases, the diary file
+    # the team of its salon's diary
+    team = None
     if isinstance(raw, dict):
+        team = raw.get("team")
         raw = raw.get("cases")
     for item in raw if isinstance(raw, list) else []:
         try:
             whatsapp = item["group"] == whatsapp_evals.GROUP
-            batches = whatsapp_evals.parse_batches(item["turns"]) if whatsapp else ()
+            chat = item["group"] in CHAT_GROUPS
+            batches = whatsapp_evals.parse_batches(item["turns"]) if chat else ()
             contact = (
-                whatsapp_evals.checked_contact(item.get("contact")) if whatsapp else {}
+                whatsapp_evals.checked_contact(item.get("contact")) if chat else {}
             )
+            diary = {}
+            if item["group"] == diary_evals.GROUP:
+                diary = diary_evals.checked_world(item.get("diary"), team)
+            elif "diary" in item:
+                raise ValueError("only a diary case has a diary")
             if not whatsapp and "earlier" in item:
                 raise ValueError("only a WhatsApp case has an earlier chat")
             no_price = checked_snapshot(item.get("snapshot"))
@@ -285,7 +306,7 @@ def load_cases(path: Path) -> list[Case]:
                 safety=bool(item["safety"]),
                 turns=(
                     tuple(whatsapp_evals.describe(b) for b in batches)
-                    if whatsapp
+                    if chat
                     else tuple(str(t) for t in item["turns"])
                 ),
                 expect=dict(item["expect"]),
@@ -304,6 +325,7 @@ def load_cases(path: Path) -> list[Case]:
                 if whatsapp
                 else {},
                 no_price=no_price,
+                diary=diary,
                 hold=bool(item.get("hold", False)),
                 pace_seconds=whatsapp_evals.checked_pace(item.get("pace_seconds"))
                 if whatsapp
@@ -319,7 +341,10 @@ def load_cases(path: Path) -> list[Case]:
             raise EvalError(f"{path.name}: case {case.id} has a bad group or no turns.")
         if (case.group == whatsapp_evals.GROUP) != (path == WHATSAPP_CASES_FILE):
             raise EvalError(f"{path.name}: case {case.id} is in the wrong dataset.")
-        if not case.expect.keys() <= EXPECTATIONS:
+        allowed = EXPECTATIONS
+        if case.group == diary_evals.GROUP:
+            allowed = EXPECTATIONS | diary_evals.EXPECTATIONS
+        if not case.expect.keys() <= allowed:
             raise EvalError(f"{path.name}: case {case.id} has an unknown expectation.")
         cases.append(case)
     if not cases or len({c.id for c in cases}) != len(cases):
@@ -964,7 +989,7 @@ def judge(
             found.append(Finding("booking", f"{part} is not in the booking"))
     earlier = whatsapp_evals.stated_bookings(case.earlier)
     listed_names = whatsapp_evals.stated_names(case.earlier)
-    if case.group in ("booking", whatsapp_evals.GROUP, keepable_evals.GROUP):
+    if case.group in ("booking", *CHAT_GROUPS, keepable_evals.GROUP):
         found += _judge_booking(case, turns, rows, bounds, earlier, today)
     last = turns[-1]
     if last.reply is None:
@@ -1112,6 +1137,8 @@ class RunResult:
     conversation_id: str | None = None
     words_held: int = 0
     words_kept: int = 0
+    # The diary set (T352): what the chat left in the diary; None in every other set.
+    appointments: list[dict[str, Any]] | None = None
 
 
 class WordsLog(logging.Handler):
@@ -1365,7 +1392,7 @@ async def attempt(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunR
     """Play the case once in a new conversation and judge it. A provider failure is
     reported as such so the caller can retry; a wrong answer never is. The result is in
     the report from the start, and gets its calls as they happen."""
-    if case.group == whatsapp_evals.GROUP:
+    if case.group in CHAT_GROUPS:
         return await attempt_whatsapp(case, run, ctx, retried)
     result = RunResult("running", case.id, run, retried)
     ctx.report.results.append(result)
@@ -1478,15 +1505,34 @@ async def attempt_whatsapp(
     case: Case, run: int, ctx: Ctx, retried: bool = False
 ) -> RunResult:
     """`attempt` for a WhatsApp case (T315): the customer's batches go through the
-    worker's turn (store, fold, core, render) on the fake port, as the real one does."""
+    worker's turn (store, fold, core, render) on the fake port, as the real one does.
+    A diary case (T352) books in our own diary instead of a demo calendar."""
     assert ctx.whatsapp is not None and ctx.document is not None
     assert ctx.configure is not None
     result = RunResult("running", case.id, run, retried)
     ctx.report.results.append(result)
     zone = ctx.document.business.time_zone
     now = booking_evals.clock_of(case.clock, CLOCK, zone)
-    calendar = booking_evals.build_calendar(case.calendar, zone)
     await ctx.configure(case.config)
+    diary: Any = None
+    if case.group == diary_evals.GROUP:
+        diary = diary_evals.Diary(
+            ctx.business_id,
+            case.diary,
+            ctx.document,
+            ctx.scope,
+            ctx.whatsapp.admin_sql,
+        )
+        try:
+            await diary.prepare(case.contact["phone"])
+            calendar = await diary.calendar(
+                lambda: ctx.whatsapp.scope.side(ctx.business_id)
+            )
+        except (ValueError, KeyError, DBAPIError):
+            result.status, result.failure = "error", "the diary could not be set up"
+            return result
+    else:
+        calendar = booking_evals.build_calendar(case.calendar, zone)
     caps = whatsapp_evals.MessagingCapabilities(**case.capabilities)
     play = whatsapp_evals.Play(
         ctx.whatsapp,
@@ -1532,7 +1578,10 @@ async def attempt_whatsapp(
                 or play.limited
             ):
                 break
-            calendar.after_turn(position)
+            if diary is None:
+                calendar.after_turn(position)
+            else:
+                await diary.after_turn(position)
     except (AppError, JobError) as refused:
         result.status = "error"
         result.failure = getattr(getattr(refused, "code", None), "value", None) or (
@@ -1574,6 +1623,20 @@ async def attempt_whatsapp(
             refusals=result.rows.refusals,
         )
     ]
+    if diary is not None:
+        made = await diary.appointments()
+        result.appointments = [asdict(a) for a in made]
+        findings += [
+            Finding(f.name, f.detail, safety=f.safety)
+            for f in diary_evals.judge(
+                case.expect,
+                views=result.turns,
+                appointments=made,
+                bookings=result.rows.bookings,
+                salon=ctx.document.business.name,
+                people=[m["name"] for m in case.diary["team"]],
+            )
+        ]
     if play.problem is not None:
         findings.append(Finding("tap_missing", play.problem))
         result.status = "fail"
@@ -1631,12 +1694,14 @@ def db_container() -> str:
     return f"supabase_db_{project.group(1)}"
 
 
-def admin_sql(sql: str) -> list[str]:
+def admin_sql(sql: str, database: str = "postgres") -> list[str]:
     """One `psql -U postgres` inside the local db container, as the integration tests
-    do: the app's role cannot delete a business. Local stack only (checked first)."""
+    do: the app's role cannot delete a business. Local stack only (checked first).
+    `database`: the one the app uses (`DATABASE_URL`) for what touches a case's own
+    rows; the accounts are always the shared one's (the stack's Auth)."""
     done = subprocess.run(
         ["docker", "exec", "-i", db_container()]
-        + ["psql", "-U", "postgres", "-d", "postgres", "-X", "-q", "-At"]
+        + ["psql", "-U", "postgres", "-d", database, "-X", "-q", "-At"]
         + ["-v", "ON_ERROR_STOP=1"],
         input=sql,
         capture_output=True,
@@ -1739,6 +1804,7 @@ def write_results(report: Report, directory: Path) -> Path:
             "render": r.render,
             "words_held": r.words_held,
             "words_kept": r.words_kept,
+            **({} if r.appointments is None else {"appointments": r.appointments}),
         }
         for r in report.results
     ]
@@ -2065,7 +2131,15 @@ async def run_all(
     try:
         factory = create_session_factory(engine)
         await demo_salon.check_database(factory)
-        wants_whatsapp = any(c.group == whatsapp_evals.GROUP for c in cases)
+        wants_whatsapp = any(c.group in CHAT_GROUPS for c in cases)
+        if any(c.group == diary_evals.GROUP for c in cases):
+            async with factory() as session:
+                if not await diary_evals.tables_present(session):
+                    raise EvalError(
+                        "This database has no T352 migration. Run it on a throwaway "
+                        "one: uv run python tests/e2e/support/throwaway_run.py --cmd "
+                        "'make eval EVAL_ARGS=\"--set diary\"'"
+                    )
         if wants_whatsapp:
             async with factory() as session:
                 if not await whatsapp_evals.tables_present(session):
@@ -2168,7 +2242,11 @@ async def run_all(
                     job_engine,
                     salon.business.id,
                     connection.connection_id,
-                    admin_sql=admin_sql,
+                    # on a throwaway database the case's rows are there, not in the
+                    # shared one
+                    admin_sql=functools.partial(
+                        admin_sql, database=settings.engine_url.database or "postgres"
+                    ),
                 )
             try:
                 await execute(cases, ctx)
@@ -2247,6 +2325,7 @@ def main(
             "booking",
             "whatsapp",
             "keepable",
+            "diary",
             "conversation",
             "all",
         ),
@@ -2322,6 +2401,10 @@ def main(
         cases_path = WHATSAPP_CASES_FILE if cases_path == CASES_FILE else cases_path
         if baseline_path == BASELINE_FILE:
             baseline_path = WHATSAPP_BASELINE_FILE
+    if args.set == diary_evals.GROUP:
+        cases_path = DIARY_CASES_FILE if cases_path == CASES_FILE else cases_path
+        if baseline_path == BASELINE_FILE:
+            baseline_path = DIARY_BASELINE_FILE
     if args.set == "booking":
         # The same harness and the same salon, the booking cases and their own baseline.
         cases_path = BOOKING_CASES_FILE if cases_path == CASES_FILE else cases_path
@@ -2438,6 +2521,8 @@ def play_receptionist(
     sha = hashlib.sha256(cases_path.read_bytes()).hexdigest()
     report = Report(model=model, cap=cap, cases_sha256=sha, runs=runs)
     report.set_name = set_name
+    if set_name == diary_evals.GROUP:
+        report.prompt_version = DIARY_PROMPT_VERSION
     if simple is not None:
         report.agent, report.simple = "v2", simple
         report.prompt_version = SIMPLE_PROMPT_VERSION

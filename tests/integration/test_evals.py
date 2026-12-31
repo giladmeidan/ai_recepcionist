@@ -92,6 +92,7 @@ whatsapp_evals: Any = load_script("whatsapp_evals")  # and this one (T315)
 conversation_evals: Any = load_script("conversation_evals")  # and this one (T229)
 keepable_evals: Any = load_script("keepable_evals")  # and this one (T344)
 compare_agents: Any = load_script("compare_agents")  # and this one
+diary_evals: Any = load_script("diary_evals")  # and this one (T352)
 RE: Any = load_script("run_evals")
 
 ENV = {"EVAL_BUDGET_USD": "0.50", "EVAL_MODEL": "claude-haiku-5-5"}
