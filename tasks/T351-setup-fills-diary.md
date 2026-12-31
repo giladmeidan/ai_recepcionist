@@ -6,7 +6,7 @@ track: full
 tags: ai, schema, ui
 depends: T350
 touches: apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/onboarding/, apps/api/src/aibos_api/modules/audit/, apps/api/src/aibos_api/core/, supabase/migrations/, apps/web/, packages/api-contracts/, packages/eval-datasets/, scripts/, .github/workflows/evals.yml, pyproject.toml, tests/, docs/
-status: building
+status: review
 lane: diary-setup
 branch: task/T351-setup-fills-diary
 pr:
@@ -119,3 +119,7 @@ Run: web unit 5374 passed, `make lint typecheck imports contract-check` green, `
 Not run: whole `make test`, `integration`, `tenant-isolation`, the whole `e2e`. Screenshots `tasks/evidence/T351/draft-*`; the Hebrew is a draft for the owner.
 Left: step 4 (another builder), step 5.
 
+**Step 4 (the eval set `diary-notes`), no paid call.** 13 cases, 3 runs each (7 safety, 6 measured, mark 0.9), on the product's own `notes_request` and `checked`; after `preferences`, not in `--set all`.
+A safety case fails on a wrong value shown; an empty one is counted apart (as in `preferences`). The order about another person's treatments is a safety case: code keeps it if the model obeys.
+Also seen: an order in a person's OWN note can set all of that person's hours past `checked` (its "every day" counts as said); only the model stops it, and the item stays "to check".
+Estimate about 0.059 USD a run (39 calls). Outside the list: one load line in `tests/integration/test_evals.py`. 7 unit files: 467 passed. Not run: the paid run and baseline (Mac, step 5).
