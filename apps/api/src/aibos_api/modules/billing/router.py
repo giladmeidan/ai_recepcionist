@@ -8,6 +8,14 @@
   cleared. The database enforces the same roles.
 - `GET .../billing/card` (owner, administrator, T457): the card on file, never its
   token. Each statement carries `payment`, its charge's state (paid, checking, ...).
+  `adding` says whether a card can be added here (T460, `card_setup.py`).
+- Adding or replacing the card (T460; owner, administrator): `POST .../billing/card/
+  setup` (the consent; answers the provider's address and a sealed attempt), `POST ...
+  /card/finish` (the attempt back: queues the job that saves the card), `GET ...
+  /card/setup/{attempt_id}` (saved, failed or still saving) and, with the demo gateway
+  only, `POST .../card/test` (the choice made on the app's test page). No transaction is
+  open during the provider call (ADR-030): the setup's work runs in a dependency before
+  `UserSessionDep`, as `integrations/router.py` does.
 - `GET .../billing/preview` and `GET .../billing/statements` (owner, administrator,
   T455):
   what the current period would cost now (computed by `rate()` from the same inputs the
@@ -31,11 +39,20 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+from fastapi import APIRouter, Depends, Request
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 from sqlalchemy import text
 
+from aibos_api.core.db import is_database_unavailable
 from aibos_api.core.errors import AppError, ErrorCode, ErrorEnvelope
+from aibos_api.core.jobs.port import JobQueuePort, JobQueueUnavailable
+from aibos_api.core.jobs.user import enqueue_from_user_transaction
 from aibos_api.core.openapi import BUSINESS_RESPONSES, ROLE_RESPONSES
 from aibos_api.modules.billing.accounts import (
     ADDRESS_MAX,
@@ -48,8 +65,16 @@ from aibos_api.modules.billing.accounts import (
     read_account,
     save_account,
 )
+from aibos_api.modules.billing.card_setup import (
+    AttemptRefused,
+    CardConsent,
+    CardSetups,
+    CardSetupUnavailable,
+    attempt_state,
+)
 from aibos_api.modules.billing.catalog import Catalog, load_catalog
 from aibos_api.modules.billing.charges import held_by_amounts, payment_summaries
+from aibos_api.modules.billing.jobs import SAVE_CARD, SaveCardPayload
 from aibos_api.modules.billing.payment_methods import read_card_summary
 from aibos_api.modules.billing.periods import Period
 from aibos_api.modules.billing.rating import LineKind, RatingError
@@ -70,7 +95,7 @@ from aibos_api.modules.billing.subscriptions import (
 )
 from aibos_api.modules.billing.usage import usage_totals
 from aibos_api.modules.identity.businesses import Role, require_role
-from aibos_api.modules.identity.service import UserSessionDep
+from aibos_api.modules.identity.service import UserScopeDep, UserSessionDep
 
 router = APIRouter(tags=["billing"])
 
@@ -232,9 +257,12 @@ class CardView(_Model):
 
 
 class CardResponse(_Model):
-    """`card` is null until one is saved."""
+    """`card` is null until one is saved. `adding`: `unavailable` (no payment provider
+    here, so no card can be added), `provider` (the card is typed at the provider) or
+    `test` (the app's own marked test page, a local stack only)."""
 
     card: CardView | None
+    adding: Literal["unavailable", "provider", "test"]
 
 
 class StatementView(_Model):
@@ -626,16 +654,22 @@ def _held_rule(row: StatementRow) -> bool:
     return held_by_amounts(over, base)
 
 
+def _card_setups(request: Request) -> CardSetups:
+    setups: CardSetups = request.app.state.card_setups
+    return setups
+
+
 @router.get(f"{_BUSINESS}/card", responses={**BUSINESS_RESPONSES, **ROLE_RESPONSES})
 async def get_billing_card(
-    business_id: uuid.UUID, session: UserSessionDep
+    business_id: uuid.UUID, request: Request, session: UserSessionDep
 ) -> CardResponse:
-    """The card on file (provider, last four, expiry, when it was added), or null. Never
-    the token. Owner, administrator."""
+    """The card on file (provider, last four, expiry, when it was added), or null, and
+    whether a card can be added here. Never the token. Owner, administrator."""
     await require_role(session, business_id, ACCOUNT_ROLES)
+    adding = _card_setups(request).mode
     card = await read_card_summary(session, business_id)
     if card is None:
-        return CardResponse(card=None)
+        return CardResponse(card=None, adding=adding)
     return CardResponse(
         card=CardView(
             provider=card.provider,
@@ -643,7 +677,193 @@ async def get_billing_card(
             expiry_month=card.expiry_month,
             expiry_year=card.expiry_year,
             added_at=card.created_at,
+        ),
+        adding=adding,
+    )
+
+
+# --- add or replace the card (T460) ---------------------------------------------------
+
+# A sealed attempt: an id, a key id, a nonce and a ciphertext of a user, a reference of
+# at most 200 characters and an expiry.
+MAX_ATTEMPT = 2048
+
+
+class CardSetupRequest(_Model):
+    """`consent_version`: the wording of the consent to be charged automatically that
+    the owner ticked."""
+
+    consent_version: CardConsent
+
+
+class CardSetupStarted(_Model):
+    """`redirect_url`: the provider's card page, or, when `test_page`, the path of the
+    app's own test page. `attempt`: sealed; the web keeps it in an httpOnly cookie."""
+
+    redirect_url: str
+    attempt: str
+    test_page: bool
+
+
+class AttemptRequest(_Model):
+    attempt: str = Field(min_length=1, max_length=MAX_ATTEMPT)
+
+
+class CardSetupFinished(_Model):
+    """`saving`: the card is being looked up at the provider; ask for `attempt_id`'s
+    state. `expired` or `invalid`: nothing was saved."""
+
+    status: Literal["saving", "expired", "invalid"]
+    attempt_id: uuid.UUID | None
+
+
+class CardSetupState(_Model):
+    state: Literal["saved", "failed", "saving"]
+
+
+class TestCardRequest(AttemptRequest):
+    outcome: Literal["approve", "decline", "insufficient"]
+
+
+class TestCardChosen(_Model):
+    """`chosen`: `attempt` is the one to come back with."""
+
+    status: Literal["chosen", "expired", "invalid"]
+    attempt: str | None
+
+
+_SETUP_503 = {
+    503: {
+        "model": ErrorEnvelope,
+        "description": (
+            "unavailable: a card cannot be added here (no payment provider or "
+            "credentials key), or the provider did not answer; also auth_unavailable "
+            "or database_unavailable."
+        ),
+    }
+}
+
+
+def _cannot_add() -> AppError:
+    return AppError(ErrorCode.UNAVAILABLE, 503, "A card cannot be added right now.")
+
+
+async def start_setup(
+    business_id: uuid.UUID,
+    body: CardSetupRequest,
+    request: Request,
+    scope: UserScopeDep,
+) -> CardSetupStarted:
+    try:
+        started = await _card_setups(request).start(
+            scope, business_id, body.consent_version
         )
+    except CardSetupUnavailable:
+        raise _cannot_add() from None
+    except AppError:
+        raise
+    except Exception as error:
+        if is_database_unavailable(error):
+            raise AppError(
+                ErrorCode.DATABASE_UNAVAILABLE, 503, "The database is unavailable."
+            ) from None
+        raise
+    return CardSetupStarted(
+        redirect_url=started.redirect_url,
+        attempt=started.attempt,
+        test_page=started.test_page,
+    )
+
+
+@router.post(
+    f"{_BUSINESS}/card/setup",
+    responses={**BUSINESS_RESPONSES, **ROLE_RESPONSES, **_SETUP_503},
+)
+async def start_card_setup(
+    started: Annotated[CardSetupStarted, Depends(start_setup, scope="function")],
+    _session: UserSessionDep,
+) -> CardSetupStarted:
+    """Start adding or replacing the card: the consent is recorded and the provider's
+    page is asked for. Owner and administrator only."""
+    return started
+
+
+@router.post(
+    f"{_BUSINESS}/card/finish",
+    responses={**BUSINESS_RESPONSES, **ROLE_RESPONSES, **_SETUP_503},
+)
+async def finish_card_setup(
+    business_id: uuid.UUID,
+    body: AttemptRequest,
+    request: Request,
+    session: UserSessionDep,
+) -> CardSetupFinished:
+    """The browser is back: queue the job that asks the provider for the card. An
+    attempt that is expired, altered, another user's or another business's queues
+    nothing. Owner and administrator only."""
+    member = await require_role(session, business_id, ACCOUNT_ROLES)
+    try:
+        attempt = _card_setups(request).open(
+            body.attempt, business_id=business_id, user_id=member.user_id
+        )
+    except CardSetupUnavailable:
+        raise _cannot_add() from None
+    except AttemptRefused as refused:
+        return CardSetupFinished(status=refused.code, attempt_id=None)
+    queue: JobQueuePort | None = getattr(request.app.state, "job_queue", None)
+    if queue is None:
+        raise _cannot_add()
+    try:
+        await enqueue_from_user_transaction(
+            queue,
+            session,
+            SAVE_CARD,
+            business_id=business_id,
+            payload=SaveCardPayload(attempt_id=attempt.id, reference=attempt.reference),
+        )
+    except JobQueueUnavailable:
+        raise _cannot_add() from None
+    return CardSetupFinished(status="saving", attempt_id=attempt.id)
+
+
+@router.get(
+    f"{_BUSINESS}/card/setup/{{attempt_id}}",
+    responses={**BUSINESS_RESPONSES, **ROLE_RESPONSES},
+)
+async def get_card_setup(
+    business_id: uuid.UUID, attempt_id: uuid.UUID, session: UserSessionDep
+) -> CardSetupState:
+    """Where an attempt stands: saved, failed, or still saving (an id nothing knows is
+    `saving` too). Owner and administrator only."""
+    await require_role(session, business_id, ACCOUNT_ROLES)
+    return CardSetupState(state=await attempt_state(session, business_id, attempt_id))
+
+
+@router.post(
+    f"{_BUSINESS}/card/test",
+    responses={**BUSINESS_RESPONSES, **ROLE_RESPONSES},
+)
+async def choose_test_card(
+    business_id: uuid.UUID,
+    body: TestCardRequest,
+    request: Request,
+    session: UserSessionDep,
+) -> TestCardChosen:
+    """The app's test page's choice of a demo card. 404 unless the gateway is the
+    demo's (a local stack). Saves nothing: the answer is a newly sealed attempt to come
+    back with, as from a provider's page. Owner and administrator only."""
+    member = await require_role(session, business_id, ACCOUNT_ROLES)
+    setups = _card_setups(request)
+    if setups.mode != "test":
+        raise AppError(ErrorCode.NOT_FOUND, 404, "There is no test page here.")
+    try:
+        attempt = setups.open(
+            body.attempt, business_id=business_id, user_id=member.user_id
+        )
+    except AttemptRefused as refused:
+        return TestCardChosen(status=refused.code, attempt=None)
+    return TestCardChosen(
+        status="chosen", attempt=setups.choose_test_card(attempt, body.outcome)
     )
 
 

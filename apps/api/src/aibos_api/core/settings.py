@@ -94,6 +94,10 @@ _REDIRECT_URI_INVALID = (
     "GOOGLE_CALENDAR_REDIRECT_URI must be a plain http:// or https:// address such as "
     "http://127.0.0.1:3000/auth/google-calendar: no user name, query or fragment."
 )
+_CARD_RETURN_URL_INVALID = (
+    "BILLING_CARD_RETURN_URL must be a plain http:// or https:// address such as "
+    "http://127.0.0.1:3000/auth/billing-card: no user name, query or fragment."
+)
 _PLATFORM_CAP_REQUIRED = (
     "LLM_PLATFORM_DAILY_CAP_USD is required: it is the most the whole platform may "
     "spend on model calls in the spend window, and without it no model call is "
@@ -124,6 +128,26 @@ _SUPABASE_INVALID = (
 # Where Supabase Auth serves tokens and keys, under the stack's address.
 _AUTH_PATH = "/auth/v1"
 _JWKS_PATH = f"{_AUTH_PATH}/.well-known/jwks.json"
+
+
+def _return_address(value: str, invalid: str) -> str:
+    """An address a provider sends the browser back to: plain http(s), with a host, no
+    user name, query or fragment. Raises `ValueError` with `invalid` (fixed text)."""
+    raw = value.strip()
+    if "?" in raw or "#" in raw:
+        raise ValueError(invalid)
+    try:
+        parts = urlsplit(raw)
+        parts.port  # noqa: B018 - raises ValueError for a port that is not a number
+    except ValueError:
+        raise ValueError(invalid) from None
+    if (
+        parts.scheme not in ("http", "https")
+        or not parts.hostname
+        or "@" in parts.netloc
+    ):
+        raise ValueError(invalid)
+    return raw
 
 
 class Settings(BaseSettings):
@@ -276,6 +300,10 @@ class Settings(BaseSettings):
     # start (as CALENDAR_DEMO). Off (the default), no gateway is configured and nothing
     # is charged.
     payments_demo: bool = False
+    # T460 (ADR-041 note): where the payment provider sends the owner's browser after
+    # the card page: the web app's own route. From configuration only, never from a
+    # request's headers. The demo gateway ignores it (its test page is ours).
+    billing_card_return_url: str = "http://127.0.0.1:3000/auth/billing-card"
     # T458 (ADR-038 note, plan 3.8): what the worker does with the plan's limits on a
     # customer's WhatsApp turn. `off` (the default): nothing. `shadow`: after the reply
     # is delivered, one audit record when the plan would have limited it; the customer
@@ -478,21 +506,12 @@ class Settings(BaseSettings):
     @field_validator("google_calendar_redirect_uri")
     @classmethod
     def _check_redirect_uri(cls, value: str) -> str:
-        raw = value.strip()
-        if "?" in raw or "#" in raw:
-            raise ValueError(_REDIRECT_URI_INVALID)
-        try:
-            parts = urlsplit(raw)
-            parts.port  # noqa: B018 - raises ValueError for a port that is not a number
-        except ValueError:
-            raise ValueError(_REDIRECT_URI_INVALID) from None
-        if (
-            parts.scheme not in ("http", "https")
-            or not parts.hostname
-            or "@" in parts.netloc
-        ):
-            raise ValueError(_REDIRECT_URI_INVALID)
-        return raw
+        return _return_address(value, _REDIRECT_URI_INVALID)
+
+    @field_validator("billing_card_return_url")
+    @classmethod
+    def _check_card_return_url(cls, value: str) -> str:
+        return _return_address(value, _CARD_RETURN_URL_INVALID)
 
     @field_validator("database_url")
     @classmethod

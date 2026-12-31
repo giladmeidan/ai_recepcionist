@@ -1,5 +1,9 @@
 """The jobs `billing.close_period` and `billing.collect` and the ticks that queue them
-(T455, ADR-040; T457, ADR-041).
+(T455, ADR-040; T457, ADR-041), and `billing.save_card` (T460).
+
+`billing.save_card` is queued by the API when an owner comes back from the card page
+(`card_setup.complete_setup`): the provider is asked for the card and it is saved under
+the attempt's id. It uses the same gateway and key as the charges.
 
 `billing.collect` charges the business's closed statements, looks up charges whose
 answer was lost, and moves the subscription's status (`charges.collect`). Its tick is
@@ -38,7 +42,9 @@ from uuid import UUID
 
 from aibos_api.core.credentials import CredentialKeyring
 from aibos_api.core.jobs.port import JobContext, JobDefinition
+from aibos_api.modules.billing.card_setup import complete_setup
 from aibos_api.modules.billing.charges import collect, db_clock
+from aibos_api.modules.billing.jobs import SAVE_CARD, SaveCardPayload
 from aibos_api.modules.billing.payment_port import PaymentPort
 from aibos_api.modules.billing.statements import PeriodSources, close_period_now
 from aibos_api.modules.channels import sent_part_ids
@@ -57,6 +63,7 @@ __all__ = [
     "enqueue_due",
     "handle_billing_close",
     "handle_billing_collect",
+    "handle_billing_save_card",
     "payments_configured",
     "period_sources",
 ]
@@ -139,6 +146,32 @@ async def handle_billing_collect(context: JobContext, payload: CollectPayload) -
                 "looked_up": result.looked_up,
                 "errors": result.errors,
                 "skipped": result.skipped,
+            }
+        },
+    )
+
+
+async def handle_billing_save_card(
+    context: JobContext, payload: SaveCardPayload
+) -> None:
+    # As the collection: only side transactions, so nothing is open during the call.
+    port, keyring = _payments[0] if _payments else (None, CredentialKeyring(()))
+    outcome = await complete_setup(
+        context.business_id,
+        payload.attempt_id,
+        payload.reference,
+        side=context.side_transaction,
+        port=port,
+        keyring=keyring,
+        last_attempt=context.attempt >= SAVE_CARD.max_attempts,
+    )
+    logger.info(
+        "billing card setup ran",
+        extra={
+            "fields": {
+                "business_id": str(context.business_id),
+                "outcome": outcome,
+                "attempt": context.attempt,
             }
         },
     )

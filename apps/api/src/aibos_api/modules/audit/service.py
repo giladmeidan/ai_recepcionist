@@ -112,6 +112,12 @@ class AuditAction(StrEnum):
     BILLING_CHARGE_FAILED = "billing_charge.failed"
     BILLING_CHARGE_REFUSED = "billing_charge.refused"
     BILLING_CHARGE_UNRESOLVED = "billing_charge.unresolved"
+    # T460 (ADR-041 note): an owner or administrator agreed to be charged automatically
+    # and started adding a card (the wording's version only; the actor and the time are
+    # the row's), and an attempt that ended with no card saved (a code; the job has no
+    # actor). Both target the card the attempt would save.
+    BILLING_CARD_CONSENTED = "billing_card.consent_given"
+    BILLING_CARD_SETUP_FAILED = "billing_card.setup_failed"
     # T458 (ADR-038 note, plan 3.8): in shadow, a customer's turn or booking the plan
     # would have limited (a reason, a metric, counts and the chat's id; never a phone,
     # a contact id, a name or text). The job principal writes it, with no actor.
@@ -284,6 +290,32 @@ async def record(
             "payload": body,
         },
     )
+
+
+_SELECT_HAS_EVENT = (
+    "select exists (select 1 from public.audit_events where business_id = :business_id "
+    "and action = :action and target_id = :target_id)"
+)
+
+
+async def has_event(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    action: AuditAction,
+    target_id: uuid.UUID,
+) -> bool:
+    """Whether the business has an event of `action` about `target_id`. Read in the
+    caller's session, so Row-Level Security decides (T460: how the billing screen
+    learns that a card attempt ended with no card)."""
+    found = await session.execute(
+        text(_SELECT_HAS_EVENT),
+        {
+            "business_id": business_id,
+            "action": action.value,
+            "target_id": target_id,
+        },
+    )
+    return bool(found.scalar_one())
 
 
 @dataclass(frozen=True)

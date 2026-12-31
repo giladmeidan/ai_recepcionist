@@ -387,7 +387,7 @@ async def test_billing_card_and_collect_age_a_declining_card_to_suspension_then_
             capsys.readouterr().out,
         )
     )
-    assert code == 0 and "**** 4242" in out and "demo-decline" not in out, out
+    assert code == 0 and "**** 0002" in out and "demo-decline" not in out, out
     assert throwaway.sql(
         "select provider || '|' || status from public.billing_payment_methods"
     ) == ["demo|active"]
