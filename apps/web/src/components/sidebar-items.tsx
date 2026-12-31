@@ -1,15 +1,29 @@
 import { ChatIcon, FlaskIcon, StrokeIcon } from "@aibos/ui";
+import { CalendarIcon } from "./calendar-icon";
+import { TeamIcon } from "./team-icon";
 
 // The pages of one business in the sidebar, in order: a new page is one entry here (and its label in
 // `Sidebar.*`). `path` is what follows `/businesses/<id>`. The icons are the design's, 16 px strokes in the kit's
 // frame; the chat bubble and the flask are the kit's own, because the create-business page draws them too (T221).
 export const SIDEBAR_ITEMS = [
   { path: "", group: "groupDaily", label: "overview", Icon: GridIcon },
+  // Our own diary, the day (T349), shown only when the business books in it (`diary`).
+  { path: "/diary", group: "groupDaily", label: "diary", Icon: CalendarIcon, diary: true },
   // The customers who wrote on WhatsApp and what the receptionist did (T309, the design's Calls): a bubble with lines.
   { path: "/conversations", group: "groupDaily", label: "conversations", Icon: ConversationsIcon },
   // The setup agent (T203), first of its group as in the design: a chat bubble.
   { path: "/setup", group: "groupSetup", label: "setup", Icon: ChatIcon },
   { path: "/details", group: "groupSetup", label: "details", Icon: DatabaseIcon },
+  // Who works (T348), shown only when the business books in our own diary (`diary`).
+  { path: "/diary/staff", group: "groupSetup", label: "staff", Icon: TeamIcon, diary: true },
+  // The booking rules and their templates (T350), with our own diary like "צוות".
+  {
+    path: "/diary/settings",
+    group: "groupSetup",
+    label: "diarySettings",
+    Icon: ClockIcon,
+    diary: true,
+  },
   // How she speaks (T211): the design's three sliders (Config.dc.html).
   { path: "/receptionist", group: "groupSetup", label: "receptionist", Icon: SlidersIcon },
   // The connections (T303), after the receptionist's settings as in the design: a plug.
@@ -109,6 +123,16 @@ export function currentItem(pathname: string): SidebarItem {
   const subpath = `${businessSubpath(pathname)}/`;
   return SIDEBAR_ITEMS.filter((item) => subpath.startsWith(`${item.path}/`)).reduce((best, item) =>
     item.path.length > best.path.length ? item : best,
+  );
+}
+
+// The booking rules: a clock.
+function ClockIcon({ className }: { className?: string }) {
+  return (
+    <StrokeIcon className={className}>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M8 5v3l2 1.5" />
+    </StrokeIcon>
   );
 }
 

@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": "hair_salon",
+      "suits": ["hair_salon"],
+      "rules": {
+        "customer_picks_staff": true,
+        "min_notice_minutes": 120,
+        "horizon_days": 30,
+        "gap_minutes": 0,
+        "step_minutes": 15,
+        "cancel_until_minutes": 1440,
+        "approval": "never",
+        "questions": ["מה אורך השיער?"]
+      },
+      "treatments": [
+        { "words": ["תספורת אישה", "תספורת נשים"], "minutes": 60 },
+        { "words": ["תספורת גבר", "תספורת גברים"], "minutes": 30 },
+        { "words": ["תספורת ילדים", "תספורת ילד", "תספורת ילדה"], "minutes": 30 },
+        { "words": ["פן"], "minutes": 30 },
+        { "words": ["צבע שורש", "צבע שורשים", "צביעת שורש", "צביעת שורשים"], "minutes": 90 },
+        { "words": ["צבע מלא", "צביעה מלאה"], "minutes": 120 },
+        { "words": ["גוונים"], "minutes": 150 },
+        { "words": ["החלקה", "החלקת שיער"], "minutes": 180 }
+      ]
+    },
+    {
+      "id": "barbershop",
+      "suits": ["barbershop"],
+      "rules": {
+        "customer_picks_staff": true,
+        "min_notice_minutes": 60,
+        "horizon_days": 14,
+        "gap_minutes": 0,
+        "step_minutes": 15,
+        "cancel_until_minutes": 120,
+        "approval": "never",
+        "questions": []
+      },
+      "treatments": [
+        { "words": ["תספורת"], "minutes": 30 },
+        { "words": ["זקן"], "minutes": 20 },
+        { "words": ["תספורת וזקן", "תספורת + זקן"], "minutes": 45 },
+        { "words": ["תספורת ילדים", "תספורת ילד"], "minutes": 20 },
+        { "words": ["גילוח"], "minutes": 30 }
+      ]
+    },
+    {
+      "id": "nail_studio",
+      "suits": ["nail_studio"],
+      "rules": {
+        "customer_picks_staff": false,
+        "min_notice_minutes": 120,
+        "horizon_days": 30,
+        "gap_minutes": 10,
+        "step_minutes": 15,
+        "cancel_until_minutes": 1440,
+        "approval": "never",
+        "questions": ["יש לק להסרה?"]
+      },
+      "treatments": [
+        { "words": ["מניקור"], "minutes": 45 },
+        { "words": ["לק ג'ל", "לק גל"], "minutes": 60 },
+        { "words": ["פדיקור"], "minutes": 60 },
+        { "words": ["בנייה", "בניה", "בניית ציפורניים"], "minutes": 120 },
+        { "words": ["מילוי"], "minutes": 90 },
+        { "words": ["הסרת לק"], "minutes": 30 },
+        { "words": ["תיקון ציפורן", "תיקון ציפורניים"], "minutes": 20 }
+      ]
+    },
+    {
+      "id": "cosmetics",
+      "suits": ["beauty_salon"],
+      "rules": {
+        "customer_picks_staff": true,
+        "min_notice_minutes": 1440,
+        "horizon_days": 60,
+        "gap_minutes": 10,
+        "step_minutes": 15,
+        "cancel_until_minutes": 2880,
+        "approval": "first_visit",
+        "questions": ["זו הפעם הראשונה אצלנו?"]
+      },
+      "treatments": [
+        { "words": ["טיפול פנים", "טיפולי פנים"], "minutes": 75 },
+        { "words": ["פילינג"], "minutes": 45 },
+        { "words": ["שעווה", "שעוה"], "minutes": 45 },
+        { "words": ["גבות"], "minutes": 30 },
+        { "words": ["איפור"], "minutes": 60 },
+        { "words": ["ריסים"], "minutes": 90 }
+      ]
+    }
+  ]
+}

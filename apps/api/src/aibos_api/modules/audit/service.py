@@ -144,6 +144,19 @@ class AuditAction(StrEnum):
     # owner's Google Calendar with no `bookings` row behind it (the job has no actor).
     # `reason` and `provider` codes only: never an event id, a key, a time or text.
     CALENDAR_EVENT_REMOVED = "calendar_event.removed"
+    # T347 (ADR-046): our own diary. Ids, codes, counts and flags only: never a name, a
+    # phone, a time or an owner's question.
+    DIARY_RULES_UPDATED = "diary_rules.updated"
+    DIARY_MODE_CHANGED = "diary_mode.changed"
+    DIARY_STAFF_CREATED = "diary_staff.created"
+    DIARY_STAFF_UPDATED = "diary_staff.updated"
+    DIARY_TIME_OFF_ADDED = "diary_time_off.added"
+    DIARY_TIME_OFF_REMOVED = "diary_time_off.removed"
+    DIARY_APPOINTMENT_ADDED = "diary_appointment.added"
+    DIARY_APPOINTMENT_MOVED = "diary_appointment.moved"
+    DIARY_APPOINTMENT_CANCELLED = "diary_appointment.cancelled"
+    DIARY_APPOINTMENT_NO_SHOW = "diary_appointment.no_show"
+    DIARY_APPOINTMENT_NO_SHOW_UNDONE = "diary_appointment.no_show_undone"
 
 
 class AuditTarget(StrEnum):
@@ -166,6 +179,9 @@ class AuditTarget(StrEnum):
     INTEGRATION = "integration"  # a row of `integrations`
     CHANNEL_CONNECTION = "channel_connection"  # a row of `channel_connections` (T318)
     SIMULATION_RUN = "simulation_run"  # a row of `simulation_runs`
+    DIARY_STAFF = "diary_staff"  # a row of `diary_staff`
+    DIARY_TIME_OFF = "diary_time_off"  # a row of `diary_time_off`
+    DIARY_APPOINTMENT = "diary_appointment"  # a row of `diary_appointments`
     BILLING_ACCOUNT = "billing_account"  # a business's row of `billing_accounts`
     BILLING_SUBSCRIPTION = "billing_subscription"  # a row of `billing_subscriptions`
     BILLING_ADJUSTMENT = "billing_adjustment"  # a row of `billing_adjustments`

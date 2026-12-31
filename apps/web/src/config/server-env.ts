@@ -66,3 +66,9 @@ export function getApiBaseUrl(env: Env = process.env): string | null {
   const url = readOrigin("API_BASE_URL", env.API_BASE_URL);
   return url === undefined ? DEFAULT_API_BASE_URL : url;
 }
+
+// The local setup, said so (`APP_ENV=local`): the only place the switch to our own diary is drawn (T348). Unset or
+// anything else is not local. The API makes the same check before it switches.
+export function isLocalSetup(env: Env = process.env): boolean {
+  return env.APP_ENV?.trim() === "local";
+}

@@ -35,6 +35,15 @@ async def brain_write_limit(
     _take(limits.brain_writes, user, "changes to the Brain")
 
 
+async def diary_write_limit(
+    request: Request, user: Annotated[UserContext, Depends(get_current_user)]
+) -> None:
+    """Every change to our own diary (T347): a counter of its own, so a busy desk does
+    not use up the Brain's."""
+    limits: RequestLimits = request.app.state.limits
+    _take(limits.diary_writes, user, "changes to the diary")
+
+
 async def publish_limit(
     request: Request, user: Annotated[UserContext, Depends(get_current_user)]
 ) -> None:

@@ -30,6 +30,16 @@ export const simulationPath = (businessId: string) => `/businesses/${businessId}
 // The business's connections (T303), with no locale: the Google Calendar card.
 export const integrationsPath = (businessId: string) => `/businesses/${businessId}/integrations`;
 
+// Our own diary (T349), with no locale: one day of it, or today.
+export const diaryPath = (businessId: string, day?: string) =>
+  `/businesses/${businessId}/diary${day ? `?day=${day}` : ""}`;
+
+// Who works in our own diary (T348), with no locale.
+export const staffPath = (businessId: string) => `/businesses/${businessId}/diary/staff`;
+
+// The booking rules of our own diary and the templates they start from (T350), with no locale.
+export const diarySettingsPath = (businessId: string) => `/businesses/${businessId}/diary/settings`;
+
 // The business's billing (T452), with no locale: the subscription and the details for a tax invoice.
 export const billingPath = (businessId: string) => `/businesses/${businessId}/billing`;
 

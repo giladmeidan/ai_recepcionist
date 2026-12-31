@@ -201,6 +201,32 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
         ("id", "blocked_at", "blocked_by", "source"),
         ("unblocked_at", "unblocked_by"),
     ),
+    # T347 (ADR-046): INSERT is table-level (the keys start with `business_id`); an
+    # update never moves a row to another business, and an appointment's customer,
+    # treatment and request key never change.
+    "public.diary_settings": ColumnGrant(
+        None,
+        (),
+        (
+            "approval",
+            "cancel_until_minutes",
+            "customer_picks_staff",
+            "gap_minutes",
+            "horizon_days",
+            "min_notice_minutes",
+            "mode",
+            "questions",
+            "step_minutes",
+            "template",
+            "updated_at",
+        ),
+    ),
+    "public.diary_staff": ColumnGrant(
+        None, (), ("employee_id", "is_active", "name", "updated_at")
+    ),
+    "public.diary_appointments": ColumnGrant(
+        None, (), ("ends_at", "staff_id", "starts_at", "status", "updated_at")
+    ),
     # T318 (ADR-033): a user updates a connection's `status`, the card's four columns
     # and `updated_at`, never its provider, its account id or its business. Its INSERT
     # stays table-level (T315; the key is `(business_id, id)`, ADR-022).
@@ -266,6 +292,10 @@ ADMIN_MEMBERSHIP = (
     "= ( SELECT auth.uid() AS uid)) AND (m.role = ANY (ARRAY['owner'::text, "
     "'administrator'::text])))))"
 )
+# T347: an owner, an administrator or an operator (who runs the desk).
+DESK_MEMBERSHIP = ADMIN_MEMBERSHIP.replace(
+    "'administrator'::text]", "'administrator'::text, 'operator'::text]"
+)
 ADMIN_SELF = f"((user_id = ( SELECT auth.uid() AS uid)) AND {ADMIN_MEMBERSHIP})"
 # T303 review N1: a connection an owner or an administrator inserts names them.
 ADMIN_CONNECTED_BY = (
@@ -299,6 +329,33 @@ HANDOFF_INSERT_CHECK = (
     "((c.business_id = handoffs.business_id) AND (c.id = handoffs.conversation_id) AND "
     f"(c.channel = 'whatsapp'::text))))) OR {ADMIN_MEMBERSHIP}))"
 )
+# T347 (ADR-046): every member reads the diary (membership shape). An owner or an
+# administrator writes the rules, the staff and the time off; an operator writes
+# appointments too. No DELETE on settings, staff, appointments; no UPDATE on the rest.
+type Policies = dict[str, tuple[str, str | None, str | None]]
+DIARY_POLICIES: list[tuple[str, Policies]] = [
+    (table, {"insert": ("a", None, writers), "update": ("w", writers, writers)})
+    for table, writers in (
+        ("public.diary_settings", ADMIN_MEMBERSHIP),
+        ("public.diary_staff", ADMIN_MEMBERSHIP),
+        ("public.diary_appointments", DESK_MEMBERSHIP),
+    )
+]
+DIARY_POLICIES += [
+    (
+        table,
+        {
+            "insert": ("a", None, ADMIN_MEMBERSHIP),
+            "delete": ("d", ADMIN_MEMBERSHIP, None),
+        },
+    )
+    for table in (
+        "public.diary_staff_services",
+        "public.diary_staff_hours",
+        "public.diary_time_off",
+    )
+]
+
 # The policies that are not that shape, each as (command, qual, check) exactly. The
 # command is `pg_policy.polcmd`: r select, a insert, w update, d delete, * all, so a
 # policy of the same clauses re-created `for all` is a finding. Only the policies of
@@ -477,6 +534,11 @@ PINNED_POLICIES: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
         )
         for command, pinned in policies.items()
     },
+    **{
+        (table, f"{table.split('.')[1]}_{command}"): pinned
+        for table, diary in DIARY_POLICIES
+        for command, pinned in diary.items()
+    },
 }
 # The user policies (every policy that is not `to` exactly the job role) of the tables
 # that have pinned ones: exactly these names. A further policy, even one of the
@@ -550,6 +612,20 @@ PINNED_POLICY_SETS: dict[str, frozenset[str]] = {
     "public.billing_adjustments": frozenset({"billing_adjustments_select"}),
     "public.billing_statements": frozenset({"billing_statements_select"}),
     "public.billing_statement_lines": frozenset({"billing_statement_lines_select"}),
+    # T347: exactly the select and the two writes each table has.
+    **{
+        f"public.{table}": frozenset(
+            f"{table}_{command}" for command in ("select", "insert", change)
+        )
+        for table, change in (
+            ("diary_settings", "update"),
+            ("diary_staff", "update"),
+            ("diary_appointments", "update"),
+            ("diary_staff_services", "delete"),
+            ("diary_staff_hours", "delete"),
+            ("diary_time_off", "delete"),
+        )
+    },
     # T457: the same.
     "public.billing_payment_methods": frozenset({"billing_payment_methods_select"}),
     "public.billing_charges": frozenset({"billing_charges_select"}),

@@ -1,0 +1,267 @@
+"""What the diary's routes take and return (T347). Sizes and shapes match the checks of
+`supabase/migrations/20261230210000_diary.sql`, so a refusal is a clean 422."""
+
+import uuid
+from datetime import date, datetime
+from enum import StrEnum
+from itertools import pairwise
+from typing import Annotated, Self
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    StrictStr,
+    model_validator,
+)
+
+from aibos_api.modules.brain.models import FIRST_DATE, LAST_DATE, Clock, line
+from aibos_api.modules.diary.phones import normalize_phone
+
+SHIFTS_A_DAY = 2  # one break
+
+
+class Mode(StrEnum):
+    GOOGLE = "google"
+    OWN = "own"
+
+
+class Approval(StrEnum):
+    NEVER = "never"
+    FIRST_VISIT = "first_visit"
+    ALWAYS = "always"
+
+
+class AppointmentStatus(StrEnum):
+    BOOKED = "booked"
+    CANCELLED = "cancelled"
+    NO_SHOW = "no_show"
+
+
+class Reason(StrEnum):
+    """Why a time is not free for this person and treatment, apart from another
+    appointment (which nobody can override)."""
+
+    INACTIVE = "staff_inactive"
+    SERVICE = "service_not_offered"
+    HOURS = "outside_hours"
+    TIME_OFF = "time_off"
+    GAP = "gap"
+
+
+class _Model(BaseModel):
+    # A refused value may be a name or a phone: an error in a log must not carry it.
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+
+def _phone(value: str) -> str:
+    number = normalize_phone(value)
+    if number is None:
+        raise ValueError("must be a phone number")
+    return number
+
+
+def _in_range(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        raise ValueError("must have an offset")
+    # The Brain's own bounds: outside them a conversion to another offset can overflow.
+    if not FIRST_DATE <= value.date() <= LAST_DATE:
+        raise ValueError("must be between 2020 and 2100")
+    return value
+
+
+Instant = Annotated[datetime, AfterValidator(_in_range)]
+Day = Annotated[date, Field(ge=FIRST_DATE, le=LAST_DATE)]
+Phone = Annotated[StrictStr, Field(max_length=40), AfterValidator(_phone)]
+Template = Annotated[StrictStr, Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
+
+
+class Rules(_Model):
+    """The booking rules an owner sets. The defaults are what a business with no row
+    has."""
+
+    template: Template | None = None
+    min_notice_minutes: Annotated[StrictInt, Field(ge=0, le=10080)] = 120
+    horizon_days: Annotated[StrictInt, Field(ge=1, le=180)] = 30
+    gap_minutes: Annotated[StrictInt, Field(ge=0, le=120)] = 0
+    step_minutes: Annotated[
+        StrictInt, Field(json_schema_extra={"enum": [5, 10, 15, 20, 30, 60]})
+    ] = 15
+    cancel_until_minutes: Annotated[StrictInt, Field(ge=0, le=20160)] = 1440
+    customer_picks_staff: StrictBool = True
+    approval: Approval = Approval.NEVER
+    questions: Annotated[
+        list[Annotated[StrictStr, line(200)]], Field(max_length=3)
+    ] = []
+
+    @model_validator(mode="after")
+    def _step(self) -> Self:
+        if self.step_minutes not in (5, 10, 15, 20, 30, 60):
+            raise ValueError("step_minutes must be 5, 10, 15, 20, 30 or 60")
+        return self
+
+
+class DiarySettings(Rules):
+    mode: Mode = Mode.GOOGLE
+
+
+class ModeRequest(_Model):
+    mode: Mode
+
+
+class Shift(_Model):
+    """Working time on a weekday (0 = Sunday), wall-clock in the business's zone."""
+
+    weekday: Annotated[StrictInt, Field(ge=0, le=6)]
+    starts_at: Clock
+    ends_at: Clock
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if not self.starts_at < self.ends_at:
+            raise ValueError("starts_at must be before ends_at")
+        return self
+
+
+class StaffRequest(_Model):
+    """A person as the form saves them, whole: the treatments and the hours replace what
+    was there."""
+
+    name: Annotated[StrictStr, line(120)]
+    is_active: StrictBool = True
+    employee_id: uuid.UUID | None = None
+    # No cap of its own: each is a treatment of the Brain, once.
+    service_ids: list[uuid.UUID] = []
+    hours: Annotated[list[Shift], Field(max_length=7 * SHIFTS_A_DAY)] = []
+
+    @model_validator(mode="after")
+    def _week(self) -> Self:
+        if len(set(self.service_ids)) != len(self.service_ids):
+            raise ValueError("a treatment is listed twice")
+        by_day: dict[int, list[Shift]] = {}
+        for shift in self.hours:
+            by_day.setdefault(shift.weekday, []).append(shift)
+        for shifts in by_day.values():
+            if len(shifts) > SHIFTS_A_DAY:
+                raise ValueError("a day has at most one break")
+            shifts.sort(key=lambda s: s.starts_at)
+            if any(b.starts_at <= a.ends_at for a, b in pairwise(shifts)):
+                raise ValueError("two shifts of one day must have a break between them")
+        return self
+
+
+class StaffView(_Model):
+    id: uuid.UUID
+    name: str
+    is_active: bool
+    employee_id: uuid.UUID | None
+    service_ids: list[uuid.UUID]
+    hours: list[Shift]
+    # Booked appointments that have not ended: what a screen says before making the
+    # person inactive.
+    upcoming_appointments: int
+
+
+class StaffList(_Model):
+    staff: list[StaffView]
+
+
+class TimeRange(_Model):
+    starts_at: Instant
+    ends_at: Instant
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if not self.starts_at < self.ends_at:
+            raise ValueError("starts_at must be before ends_at")
+        if (self.ends_at - self.starts_at).days >= 366:
+            raise ValueError("the time off is too long")
+        return self
+
+
+class TimeOffRequest(TimeRange):
+    """`staff_id` null: everyone."""
+
+    staff_id: uuid.UUID | None = None
+
+
+class TimeOffView(_Model):
+    id: uuid.UUID
+    staff_id: uuid.UUID | None
+    starts_at: datetime
+    ends_at: datetime
+
+
+class TimeOffList(_Model):
+    time_off: list[TimeOffView]
+
+
+class AppointmentView(_Model):
+    id: uuid.UUID
+    staff_id: uuid.UUID
+    service_id: uuid.UUID
+    service_name: str
+    starts_at: datetime
+    ends_at: datetime
+    customer_name: str
+    phone: str
+    status: AppointmentStatus
+
+
+class AppointmentList(_Model):
+    appointments: list[AppointmentView]
+
+
+class TimeOffAdded(_Model):
+    """The time off, and the booked appointments inside it. None of them was moved."""
+
+    time_off: TimeOffView
+    affected: list[AppointmentView]
+
+
+class AppointmentRequest(_Model):
+    """`request_key` is made by the caller once per form: the same key and details again
+    return the appointment it made; other details under it are refused.
+    `duration_minutes` is needed when the treatment has no length. `outside_rules`
+    books a time that is not free by the rules (hours, time off, gap); a time that holds
+    another appointment is refused whatever it says."""
+
+    request_key: uuid.UUID
+    staff_id: uuid.UUID
+    service_id: uuid.UUID
+    starts_at: Instant
+    duration_minutes: Annotated[StrictInt, Field(ge=5, le=1440)] | None = None
+    customer_name: Annotated[StrictStr, line(100)]
+    phone: Phone
+    outside_rules: StrictBool = False
+
+
+class MoveRequest(_Model):
+    """The length does not change. No `staff_id`: the same person."""
+
+    starts_at: Instant
+    staff_id: uuid.UUID | None = None
+    outside_rules: StrictBool = False
+
+
+class NoShowRequest(_Model):
+    """False takes a mark back."""
+
+    no_show: StrictBool
+
+
+class StaffFreeTimes(_Model):
+    staff_id: uuid.UUID
+    starts: list[datetime]
+
+
+class FreeTimes(_Model):
+    """Per active person who does the treatment, the starts that are free, earliest
+    first, in the business's zone."""
+
+    service_id: uuid.UUID
+    duration_minutes: int | None
+    staff: list[StaffFreeTimes]

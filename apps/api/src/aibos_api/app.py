@@ -47,6 +47,8 @@ from aibos_api.modules.channels.whatsapp_connect import (
     WhatsappConnections,
     WhatsappGateReader,
 )
+from aibos_api.modules.diary.router import router as diary_router
+from aibos_api.modules.diary.router import shared_router as diary_shared_router
 from aibos_api.modules.identity.router import router as identity_router
 from aibos_api.modules.identity.service import create_token_verifier
 from aibos_api.modules.integrations.calendar_port import CalendarPort
@@ -278,6 +280,8 @@ def create_app(
     app.include_router(whatsapp_router)
     app.include_router(integrations_router)
     app.include_router(billing_router)
+    app.include_router(diary_router)
+    app.include_router(diary_shared_router)
     install_event_streams(app)
     return app
 

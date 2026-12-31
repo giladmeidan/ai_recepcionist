@@ -33,11 +33,18 @@ import json
 import os
 import re
 import uuid
-from collections.abc import AsyncIterator, Callable, Collection, Iterator
-from datetime import date, time
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Collection,
+    Iterator,
+    Mapping,
+)
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
-from types import UnionType
+from types import MappingProxyType, UnionType
 from typing import (
     Annotated,
     Any,
@@ -1650,6 +1657,7 @@ NOT_PER_TABLE = {
     "test_a_viewer_or_operator_cannot_read_or_write_the_billing_details",
     "test_a_viewer_or_operator_cannot_take_or_settle_a_booking_claim",
     "test_a_viewer_or_operator_of_a_cannot_read_its_calendar_secret_or_write_it",
+    "test_b_naming_a_s_diary_ids_is_answered_as_a_random_id",
     "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_chat_routes_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_inbox_routes_as_for_a_missing_one",
@@ -1748,9 +1756,52 @@ class RouteCase(NamedTuple):
     # T309: "שיחות". A real WhatsApp chat of A's (paused, or live for the take-over), a
     # job queue and the two tables of the inbox: its own test below the walk.
     inbox: bool = False
+    # T347: A and B each have a diary in use (`SEED_DIARY`). `query` is sent as it is.
+    diary: bool = False
+    query: Mapping[str, str] = MappingProxyType({})
 
 
 BUSINESS = "/v1/businesses/{business_id}"
+# T347: our diary, switched on; a person whose id is the business's, a time off, and an
+# appointment that has started, so that A's own no-show is a 200.
+SEED_DIARY = (
+    "insert into public.diary_settings (business_id, mode) values ('{business}', "
+    "'own'); insert into public.diary_staff (id, business_id, name) values "
+    "('{business}', '{business}', 'private'); "
+    "insert into public.diary_time_off (business_id, staff_id, starts_at, ends_at) "
+    "values ('{business}', '{business}', now() + interval '20 days', "
+    "now() + interval '21 days'); "
+    "insert into public.diary_appointments (business_id, staff_id, service_id, "
+    "service_name, starts_at, ends_at, customer_name, phone, request_key) values "
+    "('{business}', '{business}', '{business}', 'private', "
+    "now() - interval '30 minutes', now() + interval '30 minutes', 'private', "
+    "'+972509999999', '{business}')"
+)
+DIARY_TABLES = (
+    "public.diary_settings",
+    "public.diary_staff",
+    "public.diary_staff_services",
+    "public.diary_staff_hours",
+    "public.diary_time_off",
+    "public.diary_appointments",
+)
+DIARY = f"{BUSINESS}/diary"
+SOON = datetime.now(UTC).replace(microsecond=0) + timedelta(days=5)
+DIARY_RANGE = {
+    "from": (SOON - timedelta(days=10)).isoformat(),
+    "to": (SOON + timedelta(days=30)).isoformat(),
+}
+
+
+def diary_case(
+    ok: int = 200,
+    body: Any = None,
+    table: str | None = None,
+    query: Mapping[str, str] = MappingProxyType({}),
+) -> RouteCase:
+    return RouteCase(ok, body, table, tables=DIARY_TABLES, diary=True, query=query)
+
+
 SIMULATION = ("public.simulation_runs", "public.simulation_results")
 # The run and result of `RouteCase.simulation`: a stored draft of A's, a run on it made
 # by a generator that is not this code's (so no document is read), and one result.
@@ -2048,6 +2099,60 @@ ROUTE_CASES: dict[str, RouteCase] = {
     f"GET {BUSINESS}/billing/card": RouteCase(
         200, None, tables=("public.billing_payment_methods",)
     ),
+    # T347: our own diary, in use in A's business and in B's.
+    f"GET {DIARY}/settings": diary_case(),
+    f"PUT {DIARY}/settings": diary_case(body={"gap_minutes": 5}),
+    f"PUT {DIARY}/mode": diary_case(body={"mode": "google"}),
+    f"GET {DIARY}/staff": diary_case(),
+    f"POST {DIARY}/staff": diary_case(201, {"name": "x"}),
+    f"PUT {DIARY}/staff/{{staff_id}}": diary_case(
+        body={"name": "x"}, table="public.diary_staff"
+    ),
+    f"GET {DIARY}/time-off": diary_case(query=DIARY_RANGE),
+    f"POST {DIARY}/time-off": diary_case(
+        201,
+        {
+            "starts_at": SOON.isoformat(),
+            "ends_at": (SOON + timedelta(hours=1)).isoformat(),
+        },
+    ),
+    f"DELETE {DIARY}/time-off/{{time_off_id}}": diary_case(
+        204, table="public.diary_time_off"
+    ),
+    f"GET {DIARY}/free-times": diary_case(
+        query={
+            "first_day": SOON.date().isoformat(),
+            "last_day": SOON.date().isoformat(),
+            "service_id": HELD_ENTRY,
+        }
+    ),
+    f"GET {DIARY}/appointments": diary_case(query=DIARY_RANGE),
+    f"POST {DIARY}/appointments": diary_case(
+        201,
+        {
+            "request_key": SEND_KEY,
+            "staff_id": HELD_ID,
+            "service_id": HELD_ENTRY,
+            "starts_at": SOON.isoformat(),
+            "duration_minutes": 30,
+            "customer_name": "x",
+            "phone": "0501234567",
+            "outside_rules": True,
+        },
+    ),
+    f"GET {DIARY}/appointments/{{appointment_id}}": diary_case(
+        table="public.diary_appointments"
+    ),
+    f"POST {DIARY}/appointments/{{appointment_id}}/move": diary_case(
+        body={"starts_at": SOON.isoformat(), "outside_rules": True},
+        table="public.diary_appointments",
+    ),
+    f"POST {DIARY}/appointments/{{appointment_id}}/cancel": diary_case(
+        table="public.diary_appointments"
+    ),
+    f"POST {DIARY}/appointments/{{appointment_id}}/no-show": diary_case(
+        body={"no_show": True}, table="public.diary_appointments"
+    ),
 }
 
 # Everything else that could carry a tenant's id, and the test that attacks it: a query,
@@ -2094,6 +2199,24 @@ OTHER_CASES: dict[str, str] = {
             for name in ("phone_number_id", "access_token")
         ),
         "test_b_connecting_a_number_a_holds_is_refused_and_writes_nothing_of_a_s",
+    ),
+    # T347: every id the diary's queries and bodies take.
+    **dict.fromkeys(
+        (
+            f"GET {DIARY}/free-times query:service_id",
+            f"GET {DIARY}/free-times query:staff_id",
+            f"GET {DIARY}/appointments query:staff_id",
+            f"POST {DIARY}/staff body:body.employee_id",
+            f"POST {DIARY}/staff body:body.service_ids",
+            f"PUT {DIARY}/staff/{{staff_id}} body:body.employee_id",
+            f"PUT {DIARY}/staff/{{staff_id}} body:body.service_ids",
+            f"POST {DIARY}/time-off body:body.staff_id",
+            f"POST {DIARY}/appointments body:body.request_key",
+            f"POST {DIARY}/appointments body:body.staff_id",
+            f"POST {DIARY}/appointments body:body.service_id",
+            f"POST {DIARY}/appointments/{{appointment_id}}/move body:body.staff_id",
+        ),
+        "test_b_naming_a_s_diary_ids_is_answered_as_a_random_id",
     ),
 }
 
@@ -2492,6 +2615,10 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
         )
     if case.simulation:
         target.sql(SEED_A_RUN.format(business=business_a, owner=user_a.id))
+    if case.diary:
+        seen = dict(case.query)
+        for business in (business_a, business_b):
+            target.sql(SEED_DIARY.format(business=business))
     if case.said_none:
         target.sql(
             "insert into public.brain_nones (business_id, kind, field, quote) "
@@ -2514,6 +2641,7 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
         f"select id from public.services where business_id = '{business_a}'"
     )
     entry_a = uuid.uuid4()
+    seen = {k: a_service if v == HELD_ENTRY else v for k, v in seen.items()}
     if case.table is not None:
         (held,) = target.sql(
             f"select {case.column} from {case.table} "
@@ -2540,9 +2668,21 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
             proposal_id=entry,
             none_id=entry,
             run_id=entry,
+            staff_id=entry,
+            time_off_id=entry,
+            appointment_id=entry,
             key=RESULT_KEY,
         )
         body = case.body
+        if case.diary and isinstance(body, dict):
+            ids = {
+                SEND_KEY: str(uuid.uuid4()),
+                HELD_ID: str(business_a),
+                HELD_ENTRY: a_service,
+            }
+            body = {
+                k: ids.get(v, v) if isinstance(v, str) else v for k, v in body.items()
+            }
         if body == {"proposal_ids": [HELD_ID]}:
             body = {"proposal_ids": [str(entry)]}
         if body == {"entry_id": HELD_ENTRY}:
@@ -2565,6 +2705,136 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     # The control, last because it may change A's rows: the same call works for A.
     own = await call(user_a, business_a, entry_a)
     assert own.status_code == case.ok, own.text
+
+
+async def test_b_naming_a_s_diary_ids_is_answered_as_a_random_id(
+    target: Target,
+    http: httpx.AsyncClient,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """T347. B, on B's own business and with B's own diary in use, names A's person,
+    treatment, employee or request key in a query or a body: B gets what a random id
+    gets, and nothing of A's or B's is written. A's key alone is no secret and no lock:
+    it makes B's own appointment, as a fresh key does."""
+    tables_or_skip(target, registry_names, DIARY_TABLES)
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    business_b = seed_salon(target, user_b.id, "mine")
+    held: dict[uuid.UUID, dict[str, str]] = {}
+    for business in (business_a, business_b):
+        target.sql(SEED_DIARY.format(business=business))
+        held[business] = {"staff": str(business), "key": str(business)}
+        for kind in ("services", "employees"):
+            (held[business][kind],) = target.sql(
+                f"select id from public.{kind} where business_id = '{business}'"
+            )
+    a, b = held[business_a], held[business_b]
+    (visit,) = target.sql(
+        f"select id from public.diary_appointments where business_id = '{business_b}'"
+    )
+
+    async def call(
+        method: str, path: str, body: Any = None, **query: str
+    ) -> tuple[int, Any]:
+        answer = await http.request(
+            method,
+            f"/v1/businesses/{business_b}/diary{path}",
+            json=body,
+            params=query,
+            headers=bearer(user_b),
+        )
+        found = answer.json()
+        if "error" in found:
+            found["error"].pop("request_id")
+        return answer.status_code, found
+
+    def booking(**ids: str) -> dict[str, Any]:
+        return {
+            "request_key": str(uuid.uuid4()),
+            "staff_id": b["staff"],
+            "service_id": b["services"],
+            "starts_at": SOON.isoformat(),
+            "duration_minutes": 30,
+            "customer_name": "x",
+            "phone": "0501234567",
+            "outside_rules": True,
+            **ids,
+        }
+
+    later = {
+        "starts_at": SOON.isoformat(),
+        "ends_at": (SOON + timedelta(hours=1)).isoformat(),
+    }
+    day = {"first_day": SOON.date().isoformat(), "last_day": SOON.date().isoformat()}
+    person = f"/staff/{b['staff']}"
+
+    async def free(service: str, staff: str) -> tuple[int, Any]:
+        return await call(
+            "GET", "/free-times", service_id=service, staff_id=staff, **day
+        )
+
+    async def book(**ids: str) -> tuple[int, Any]:
+        return await call("POST", "/appointments", booking(**ids))
+
+    before = [everything_of(target, registry_names, x) for x in held]
+    cases: list[tuple[int, str, Callable[[str], Awaitable[tuple[int, Any]]]]] = [
+        (404, a["services"], lambda i: free(i, b["staff"])),
+        (200, a["staff"], lambda i: free(b["services"], i)),
+        (
+            200,
+            a["staff"],
+            lambda i: call("GET", "/appointments", staff_id=i, **DIARY_RANGE),
+        ),
+        (
+            422,
+            a["employees"],
+            lambda i: call("POST", "/staff", {"name": "x", "employee_id": i}),
+        ),
+        (
+            422,
+            a["services"],
+            lambda i: call("POST", "/staff", {"name": "x", "service_ids": [i]}),
+        ),
+        (
+            422,
+            a["employees"],
+            lambda i: call("PUT", person, {"name": "x", "employee_id": i}),
+        ),
+        (
+            422,
+            a["services"],
+            lambda i: call("PUT", person, {"name": "x", "service_ids": [i]}),
+        ),
+        (
+            422,
+            a["staff"],
+            lambda i: call("POST", "/time-off", {**later, "staff_id": i}),
+        ),
+        (422, a["staff"], lambda i: book(staff_id=i)),
+        (422, a["services"], lambda i: book(service_id=i)),
+        (
+            422,
+            a["staff"],
+            lambda i: call(
+                "POST",
+                f"/appointments/{visit}/move",
+                {"starts_at": SOON.isoformat(), "staff_id": i, "outside_rules": True},
+            ),
+        ),
+    ]
+    for status, id_of_a, send_id in cases:
+        named = await send_id(id_of_a)
+        assert named == await send_id(str(uuid.uuid4()))
+        assert named[0] == status, named
+        if status == 200:  # an empty list: neither A's rows nor B's
+            assert list(named[1].values())[-1] == [], named
+    assert [everything_of(target, registry_names, x) for x in held] == before
+
+    made = await book(request_key=a["key"])
+    assert made[0] == 201, made
+    assert made[1]["staff_id"] == b["staff"]
+    assert everything_of(target, registry_names, business_a) == before[0]
 
 
 async def test_b_naming_a_s_ids_in_a_link_or_a_settle_is_answered_as_a_random_id(
