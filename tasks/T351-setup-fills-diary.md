@@ -9,7 +9,7 @@ touches: apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/o
 status: review
 lane: diary-setup
 branch: task/T351-setup-fills-diary
-pr:
+pr: 213
 done:
 waits:
 spend:
@@ -123,3 +123,65 @@ Left: step 4 (another builder), step 5.
 A safety case fails on a wrong value shown; an empty one is counted apart (as in `preferences`). The order about another person's treatments is a safety case: code keeps it if the model obeys.
 Also seen: an order in a person's OWN note can set all of that person's hours past `checked` (its "every day" counts as said); only the model stops it, and the item stays "to check".
 Estimate about 0.059 USD a run (39 calls). Outside the list: one load line in `tests/integration/test_evals.py`. 7 unit files: 467 passed. Not run: the paid run and baseline (Mac, step 5).
+
+## Review — one round, five agents, on 00dd488
+
+Verdicts: code, tests, screens and AI behaviour "changes needed"; security "ready". Orchestrator's decisions in the last column.
+
+### Code — `reviewer`
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| C1 | major | A read or answered item stays after its note or policy changed in the Brain (`draft_view.py`); confirm can write the old cancel limit. Same as S4 | |
+| C2 | major | Confirm replaces a template the owner had chosen, with its rules (`draft.py` `merge_rules`, web `draftRules`). Decision 6 allowed it; **criterion 6 wins:** with a template already chosen, the draft's template changes no rule | |
+| C3 | minor | A treatment deleted during the model call makes the whole press a 422 | |
+| C4 | minor | Confirm does not say which version of the draft the owner saw (two tabs) | `BEFORE_PILOT.md` |
+| C5 | minor | "Stay with Google" from an old page wipes an open draft with its answers | |
+| C6 | minor | A length the owner later removes on purpose is offered again as unsaved | `BEFORE_PILOT.md` |
+
+### Security — `security-reviewer`
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| S1 | minor | An order in a person's own note ("every day") is united with the days it states | |
+| S2 | minor | Any words of the person count as evidence for treatments, also a sentence that only names days | |
+| S3 | minor | A policy of rare Unicode forms grows past 1,000 characters: a 500 after the paid call, on each press until the cap | |
+| S4 | minor | See C1; also a deleted policy's words stay in the row | |
+| S5 | note | The one-press lock is per process, like the rate limits | no action |
+
+### Tests — `qa-reviewer`
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| T1 | blocker | `mypy tests/integration` fails on `test_diary_draft.py`: all six integration legs red, no integration test ran in CI | |
+| T2 | major | That confirm keeps the owner's stored rules is tested only on the pure function | |
+| T3 | major | No test opens the cancel limit's editor (hours to minutes) | |
+| T4 | minor | The long wait for the reading is not tested | |
+| T5 | minor | The cap is tested only at 0, not with earlier spend | |
+| T6 | minor | "No note is logged" does not look at the log's `extra` on the success path | |
+| T7 | minor | The eval judge has no bad answer with an extra day, an unsaid time or a wrong limit | |
+| T8 | minor | Filling a person's treatments is never exercised | |
+
+### Screens — `ux-reviewer`
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| U1 | major | After an answer the page jumps to the first open card, not the next one | |
+| U2 | major | A person nothing was said about has no "leave out" on their open cards, so an owner may invent hours | |
+| U3 | minor | Long English buttons do not wrap at 360 and below | |
+| U4 | minor | Focus is lost after a lost answer on a loading button | |
+| U5 | minor | The link on "חיבורים" says the same for no draft, an open one and a confirmed one | |
+| U6 | note | "כמה זמן לוקח" is masculine beside feminine treatments | fix the wording |
+
+### AI behaviour — `eval-engineer`
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| E1 | major | A part of day said for one day is stamped on every day; "9 בבוקר עד 7 בערב" loses its times | |
+| E2 | major | A day worked only sometimes ("לפי צורך", "בשבוע זוגי", "בחגים") is shown as a weekly day | |
+| E3 | major | Friday's times are accepted for the whole week | |
+| E4 | major | Ordinary notes are emptied ("מיום ראשון ליום חמישי", "א-ה, לא עובדת בשישי", "לא עושה צבע") | |
+| E5 | major | An empty answer passes all seven safety cases: they need measured twins | |
+| E6 | major | Not measured: a negated treatment, "כל השיער", mixed times, sometimes-days, a bigger team, typos | |
+| E7 | minor | Leave in its own sentence is ignored | |
+| E8 | minor | "until 16:00" becomes a whole day under "same as the salon's hours" | |
+| E9 | minor | A number about refunds can be taken as the cancel limit | |
+| E10 | minor | One unknown word lets a partial week through | |
+| E11 | minor | Above about 40 people the reading may run out of time or tokens (an estimate) | `BEFORE_PILOT.md` |
+
+**Orchestrator, for criterion 8 (S2, E6):** code also checks treatments against the words. A treatment is kept only when its name shares a word with that person's words, or the words say "all"; a negated word removes it. So an order in another person's note can no longer tick them.
