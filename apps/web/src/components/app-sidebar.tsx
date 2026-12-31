@@ -268,6 +268,10 @@ export function AppSidebar({
             // leaves a strip of the scrim below it (the bar is at most 150 px, so 12rem is enough), so a press
             // outside it can always close the menu and every item stays reachable.
             "max-md:max-h-[calc(100dvh-12rem)] max-md:overflow-y-auto max-md:overscroll-contain",
+            // T366 review U3: the foot sticks to the panel's lower edge (so the panel has no padding under it), where
+            // a short phone would else cut it off with no sign; the pages scroll under its hairline, and one that
+            // takes the focus is scrolled clear of it.
+            "max-md:scroll-pb-16 max-md:pb-0",
             !open && "max-md:hidden",
           )}
         >
@@ -292,7 +296,7 @@ export function AppSidebar({
           ))}
           {/* The account, the language and sign-out, under a hairline: one row on a phone, without icons; from `md`
             a line and an icon each, at the foot of the sidebar. */}
-          <div className="mt-auto flex items-center justify-between gap-1 border-t pt-2 md:flex-col md:items-stretch md:gap-0.5 md:pt-3.5">
+          <div className="mt-auto flex items-center justify-between gap-1 border-t pt-2 max-md:sticky max-md:bottom-0 max-md:bg-card max-md:pb-2 md:flex-col md:items-stretch md:gap-0.5 md:pt-3.5">
             <Link href="/account" className={FOOT}>
               <TeamIcon className="shrink-0 max-md:hidden" />
               <span>{account("title")}</span>

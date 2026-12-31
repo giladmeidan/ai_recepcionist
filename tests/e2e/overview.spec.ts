@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { connectWhatsapp, whatsappNeedsReconnect } from "./support/admin-sql";
+import {
+  calendarNeedsReconnect,
+  connectCalendar,
+  connectWhatsapp,
+  runBusinessSql,
+  whatsappNeedsReconnect,
+} from "./support/admin-sql";
 import { callApi } from "./support/api";
 import { newBusiness } from "./support/details";
 import { en, he } from "./support/messages";
@@ -91,12 +97,55 @@ test("סקירה: from a new business to a live one, and a customer who waits", 
   await expect(waiting).toContainText(d("waiting.none"));
 
   // ---- the page, open and untouched: she asks for a person ------------------------------------------------------
-  // No calendar is connected: no way to Google's, and the way to connect one. It holds the focus through the redraws.
+  // This run's businesses book in a local demo calendar: its own chip, no way to Google's, and no "cannot book".
   const today = section(page, d("today.title"));
-  await expect(today).toContainText(d("today.noCalendar"));
+  await expect(status("live")).toContainText(d("chips.demo"));
+  await expect(today).not.toContainText(d("today.noCalendar"));
   await expect(main.getByRole("link", { name: d("today.openGoogle") })).toHaveCount(0);
-  const connect = today.getByRole("link", { name: d("status.toConnections") });
-  await connect.focus();
+
+  // A Google connection that needs reconnecting: she cannot book, and the way to the connections. Reconnected: the way to
+  // Google's calendar, which holds the focus through the redraws.
+  connectCalendar(id);
+  calendarNeedsReconnect(id);
+  await page.reload();
+  await expect(today).toContainText(d("today.noCalendar"));
+  await expect(today.getByRole("link", { name: d("status.toConnections") })).toHaveAttribute(
+    "href",
+    `/businesses/${id}/integrations`,
+  );
+  runBusinessSql(`update public.integrations set status = 'connected' where business_id = '${id}'`);
+  await page.reload();
+  await expect(status("live")).toContainText(d("chips.google"));
+  const google = main.getByRole("link", { name: d("today.openGoogle") });
+  await google.focus();
+
+  // ---- the page that cannot be kept current says so (review Q6) ---------------------------------------------------
+  // The count's route fails; a tab seen again asks at once, so the test does not wait for the timer.
+  const waitingRoute = `**/businesses/${id}/conversations/waiting`;
+  const seenAgain = () =>
+    page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
+  const line = main.page().locator("[data-not-current]");
+  await page.route(waitingRoute, (route) => route.fulfill({ status: 500 }));
+  await seenAgain();
+  await expect(line).toHaveText(he("Conversations.notCurrent"));
+  await page.unroute(waitingRoute);
+  await seenAgain();
+  await expect(line).toHaveText("");
+  // Signed out elsewhere: the way back in, on another page so the one below stays signed in and asking.
+  const stale = await page.context().newPage();
+  await stale.route(waitingRoute, (route) => route.fulfill({ status: 401 }));
+  await stale.goto(`/businesses/${id}`);
+  const signedOut = stale.locator("[data-not-current]");
+  // Again until the new page listens for it.
+  await expect(async () => {
+    await stale.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
+    await expect(signedOut).toContainText(he("Conversations.signedOut"), { timeout: 1_000 });
+  }).toPass();
+  await expect(
+    signedOut.getByRole("link", { name: he("Conversations.signInAgain") }),
+  ).toHaveAttribute("href", `/businesses/${id}`);
+  await stale.close();
+  await google.focus();
   await page.evaluate(() => Object.assign(window, { untouched: true }));
   customerWrites(account, { id: "IL.3660000000001", phone: "972501234111" }, "אני רוצה נציג");
   const row = waiting.getByRole("link").filter({ hasText: "4111" });
@@ -104,7 +153,7 @@ test("סקירה: from a new business to a live one, and a customer who waits", 
   await expect(row).toContainText("אני רוצה נציג");
   const badge = page.locator('nav a[href$="/conversations"] span[dir="ltr"]');
   await expect(badge).toHaveText("1");
-  await expect(connect).toBeFocused();
+  await expect(google).toBeFocused();
   await expect(section(page, d("week.title")).locator('[data-metric="customers"]')).toContainText(
     "1",
   );
@@ -157,9 +206,9 @@ test("סקירה: from a new business to a live one, and a customer who waits", 
     expect(await hidden(), `${prefix || "/he"}: the menu at 390x844`).toBe(0);
     await expect(panel.getByRole("button")).toBeInViewport({ ratio: 1 });
     await noSidewaysScroll(page, `${prefix || "/he"} menu at 390`);
-    // On a short phone it scrolls inside itself, and still closes.
+    // On a short phone it scrolls inside itself, with its foot in sight from the start, and still closes.
     await page.setViewportSize({ width: 375, height: 667 });
-    await panel.getByRole("button").scrollIntoViewIfNeeded();
+    expect(await hidden(), "the panel scrolls here").toBeGreaterThan(0);
     await expect(panel.getByRole("button")).toBeInViewport({ ratio: 1 });
     await page.keyboard.press("Escape");
     await expect(menu).toHaveAttribute("aria-expanded", "false");
