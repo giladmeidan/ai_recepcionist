@@ -179,7 +179,7 @@ Needed: yes, a new way for the AI to act · Given on: 2026-12-30, in chat: "Rule
 - Slower: p50 about 6 s a turn, v1 3.2 s. No text is changed for these: the full runs count them.
 
 **Fix pass (31 December, `receptionist-simple-v2`).** `confirm_booking` is no tool: the answer's `summary` (`none|show|approved`) decides and code runs the step, under the same conditions. Findings and their commits: the Status column.
-- v2's four files grew, 1,370 to 1,457 lines (1,097 to 1,156 of code): R1, S4 and the one correction cost more than the tool saved. Rules: 347 words with every permission.
+- v2's four files grew, 1,370 to 1,468 lines (1,097 to 1,163 of code): R1, S4, the correction and the judge's helper cost more than the tool saved. Rules: 347 words with every permission.
 - Judge (9245b7de): tightening only; T343's 35 v11 result files (730 chats, 2,225 replies) give the same findings judged again.
 - Each new test failed with its condition taken out. No paid call: E1, E7 and the three rule changes are not verified on the model; the cassette is not recorded (Q6).
 - `lint`, `typecheck` (428 files), `imports` (26 kept), `contract-check`, `llm-replay` (35, 1 skipped): pass. `make test`: pass, web 4997. Integration: receptionist 878 passed, 5 skipped; worker 162; rest 1815, 1 skipped.
