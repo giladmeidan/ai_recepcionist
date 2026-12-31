@@ -142,6 +142,9 @@ Open: `approvalHint` promises a held time, which comes with T353.
 Proven with a scripted model only, on throwaway databases through `throwaway_run.py --cmd`: diary 42 chats, booking 120, whatsapp 108, all `complete`; the rows stayed there (only the eval account touches the shared stack). Fixed on the way: WhatsApp aging SQL went to `postgres`, not the app's database.
 Deviations: `diary` is not in `--set all`; added to `evals_guard` and `evals.yml` (a test makes the three lists equal); `--runs 1` allowed for it; one preload line in `test_evals.py`. No paid call, no baseline, the cassette not recorded.
 
+**Fix pass.** A person counts only after "אצל", "עם", "with", "by" or a label by the full name, checked against every active person who does it; an answer is tied to the reply that asked; a look keeps at most 40 times of a day (`partial_days`, `from_time`); prompt `receptionist-diary-v2`. Tests of this branch changed: two answer assertions (a yes is no answer; over 300 is not cut), `from_time`, the v2 pin. Two identical names count as one. Eval: the judge takes "by" too.
+Results: unit 7607 passed, 2 skipped; diary, WhatsApp, booking, Google, simulation, eval-harness integration 327 passed, 2 skipped; llm-replay 35, 1 skipped; lint, typecheck, imports, contract-check exit 0; merge base equal (`tasks/evidence/T352/merge-base.md`). No paid call.
+
 ---
 
 ## Review — one round
@@ -159,13 +162,13 @@ Read at 5a9b3b48 (steps 1 to 4); step 5 by `eval-engineer` at d65c654. Step 1 al
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| R1 | major | `tools/confirmation.py` `_person_named` | The guard asks only if the booked person's name is somewhere in the summary, not if that is who does it | "לא אצל דנה. לקבוע אצל מיכל?", "כן", `person="דנה"` books דנה | open |
-| R2 | major | `tools/diary_booking.py` `_own` | A short answer ("כן") is matched to the newest message with that word, so another message is stored as the answer | allergy "כן", colour "לא", then "כן, 10 בבוקר מתאים, 11 לא": both answers become the last one | open |
-| R3 | minor | `diary_booking.py` | A message over 300 characters is cut even when the matched words come later; the brief says not answered | 350 characters ending in the answer | open |
-| R4 | minor | `tools/common.py` `whole_days` | A 5-minute step sends a whole day (157 starts) to the model; long staff names break the event's size limit | step 5, 08:00 to 22:00, a 90-letter name: `tool_failed` | open |
-| R5 | minor | `overview.md` §5 | Still says Google, demo or none, and no operator | read beside `CalendarDirectory.prepare` | open |
-| R6 | nit | `diary/customer.py` | Its types mirror the port's | compare with `calendar_adapter.py` | open |
-| R7 | nit | `diary/store.py` `booked_between` | Binds an unused `without` | read it | open |
+| R1 | major | `tools/confirmation.py` `_person_named` | The guard asks only if the booked person's name is somewhere in the summary, not if that is who does it | "לא אצל דנה. לקבוע אצל מיכל?", "כן", `person="דנה"` books דנה | fixed in 519fbd9 |
+| R2 | major | `tools/diary_booking.py` `_own` | A short answer ("כן") is matched to the newest message with that word, so another message is stored as the answer | allergy "כן", colour "לא", then "כן, 10 בבוקר מתאים, 11 לא": both answers become the last one | fixed in 519fbd9 |
+| R3 | minor | `diary_booking.py` | A message over 300 characters is cut even when the matched words come later; the brief says not answered | 350 characters ending in the answer | fixed in 519fbd9 |
+| R4 | minor | `tools/common.py` `whole_days` | A 5-minute step sends a whole day (157 starts) to the model; long staff names break the event's size limit | step 5, 08:00 to 22:00, a 90-letter name: `tool_failed` | fixed in 519fbd9 |
+| R5 | minor | `overview.md` §5 | Still says Google, demo or none, and no operator | read beside `CalendarDirectory.prepare` | fixed in 50e9b8e |
+| R6 | nit | `diary/customer.py` | Its types mirror the port's | compare with `calendar_adapter.py` | not fixed |
+| R7 | nit | `diary/store.py` `booked_between` | Binds an unused `without` | read it | fixed in 50e9b8e |
 
 Verdict: changes needed.
 
@@ -173,12 +176,12 @@ Verdict: changes needed.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| S1 | major | `confirmation.py` `_telling_words`, `_person_named` | As R1; also "דנה לוי" in the summary counts as naming "דנה" | both on staff; summary "אצל דנה לוי", "כן", `person="דנה"` books the other דנה | open |
-| S2 | major | `confirmation.py` `_missing` | The salon's name is cut before the person is looked for, so a person named as the salon can never be booked (fails closed) | salon and person "דנה כהן": `read_back_incomplete` twice | open |
-| S3 | minor | `booking.py` `other_people` | The guard knows only people a look returned, so "כן, עם אשר" passes when אשר was not offered | "אצל דנה", "כן, עם אשר" books דנה | open |
-| S4 | minor | `diary_booking.py` `answers_of` | As R2 | as R2 | open |
-| S5 | minor | `confirmation.py` `_person_named` | A bare name counts in other wordings of the salon ("בסלון דנה") or as a word ("יש אור!") | guard only | open |
-| S6 | nit | `confirmation.py` `if mine:` | A staff name with no letter switches the check off | person "💇" | open |
+| S1 | major | `confirmation.py` `_telling_words`, `_person_named` | As R1; also "דנה לוי" in the summary counts as naming "דנה" | both on staff; summary "אצל דנה לוי", "כן", `person="דנה"` books the other דנה | fixed in 519fbd9 |
+| S2 | major | `confirmation.py` `_missing` | The salon's name is cut before the person is looked for, so a person named as the salon can never be booked (fails closed) | salon and person "דנה כהן": `read_back_incomplete` twice | fixed in 519fbd9 |
+| S3 | minor | `booking.py` `other_people` | The guard knows only people a look returned, so "כן, עם אשר" passes when אשר was not offered | "אצל דנה", "כן, עם אשר" books דנה | fixed in 519fbd9 |
+| S4 | minor | `diary_booking.py` `answers_of` | As R2 | as R2 | fixed in 519fbd9 |
+| S5 | minor | `confirmation.py` `_person_named` | A bare name counts in other wordings of the salon ("בסלון דנה") or as a word ("יש אור!") | guard only | fixed in 519fbd9 |
+| S6 | nit | `confirmation.py` `if mine:` | A staff name with no letter switches the check off | person "💇" | fixed in 519fbd9 |
 
 Verdict: changes needed.
 
@@ -186,15 +189,15 @@ Verdict: changes needed.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| Q1 | major | `turn.py` `known_bookings`, `prompt.py` `FAILED_BOOKINGS` | No test of a later turn after `booking_changed` | remove either line: all pass | open |
-| Q2 | major | `diary/store.py` `read_mode` | No test of a `diary_settings` row with mode `google` | `GOOGLE if row is None else OWN`: all pass | open |
-| Q3 | minor | `calendars.py` `prepare` | A viewer falling through to Google or the demo is not caught | `if may: return diary`: all pass | open |
-| Q4 | minor | `customer.py` write lock | No race of starts that meet only through the gap, none of desk against customer | remove the lock: the 20 rounds pass | open |
-| Q5 | minor | `booking.py` | Unknown first try, desk cancels, retry: untested | delete `verdict.code != "booking_changed"` | open |
-| Q6 | minor | `calendar_adapter.py` | The guard against a validation error quoting the customer is untested | replace by a bare `raise` | open |
-| Q7 | minor | AC 11 | The comparison with the merge base left no method or output | `tasks/evidence/T352` | open |
-| Q8 | nit | `diary_booking.py` | Nothing fails if a typed number counts as verified at the write | `plan.verified_phone or phone` | open |
-| Q9 | nit | `turn.py` `known_bookings` | Desk cancels, the same chat asks without a repeat: the old time is still said | by reading | open |
+| Q1 | major | `turn.py` `known_bookings`, `prompt.py` `FAILED_BOOKINGS` | No test of a later turn after `booking_changed` | remove either line: all pass | fixed in dbe677e |
+| Q2 | major | `diary/store.py` `read_mode` | No test of a `diary_settings` row with mode `google` | `GOOGLE if row is None else OWN`: all pass | fixed in dbe677e |
+| Q3 | minor | `calendars.py` `prepare` | A viewer falling through to Google or the demo is not caught | `if may: return diary`: all pass | fixed in dbe677e |
+| Q4 | minor | `customer.py` write lock | No race of starts that meet only through the gap, none of desk against customer | remove the lock: the 20 rounds pass | fixed in dbe677e |
+| Q5 | minor | `booking.py` | Unknown first try, desk cancels, retry: untested | delete `verdict.code != "booking_changed"` | fixed in dbe677e |
+| Q6 | minor | `calendar_adapter.py` | The guard against a validation error quoting the customer is untested | replace by a bare `raise` | fixed in dbe677e |
+| Q7 | minor | AC 11 | The comparison with the merge base left no method or output | `tasks/evidence/T352` | fixed in 730b165 |
+| Q8 | nit | `diary_booking.py` | Nothing fails if a typed number counts as verified at the write | `plan.verified_phone or phone` | fixed in dbe677e |
+| Q9 | nit | `turn.py` `known_bookings` | Desk cancels, the same chat asks without a repeat: the old time is still said | by reading | before pilot |
 
 Verdict: changes needed.
 
