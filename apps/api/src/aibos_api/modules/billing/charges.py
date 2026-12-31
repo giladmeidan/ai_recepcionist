@@ -1041,7 +1041,10 @@ async def release_statement(
 class PaymentSummary:
     """What the owner is told about one statement's payment. `state` is a `PayState`
     value, `waiting` (nothing tried yet) or `nothing_to_charge` (no amount). `reason`
-    is the last failure's code; `next_try_at` is None when a try is due now or never."""
+    is the last failure's code; `next_try_at` is None when a try is due now or never.
+    `no_tries_left`: the statement used all `MAX_ATTEMPTS`, so no new card is charged
+    for it. `new_card`: the last failure was not on the card now on file, which is tried
+    next."""
 
     state: str
     reason: str | None = None
@@ -1049,6 +1052,8 @@ class PaymentSummary:
     paid_at: datetime | None = None
     document_number: str | None = None
     attempts: int = 0
+    no_tries_left: bool = False
+    new_card: bool = False
 
 
 async def payment_summaries(
@@ -1099,5 +1104,12 @@ async def payment_summaries(
             if found.state is PayState.PAID and last
             else None,
             attempts=len([c for c in rows_of if c.status != "pending"]),
+            no_tries_left=found.state is PayState.EXHAUSTED
+            and last is not None
+            and last.attempt >= MAX_ATTEMPTS,
+            new_card=found.state is PayState.RETRYING
+            and active_method_id is not None
+            and last is not None
+            and last.payment_method_id != active_method_id,
         )
     return out

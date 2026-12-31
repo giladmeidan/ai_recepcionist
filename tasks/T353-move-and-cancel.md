@@ -179,7 +179,7 @@ only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `
 | R4 | major | `diary_change.py` `present_appointments` | Moved to later, then cancelled: no gone note once the first time has passed | fixed in a5da48d9 |
 | R5 | major | `turn.py` `changes_known` | A diary chat with nothing ahead: true words about an appointment that just passed fail the turn | fixed in a5da48d9 |
 | R6 | minor | `_OWN_WORDS` | "כן תבטלי אותו", "כן, תעבירי אותו", "מאשרת את הביטול" are not read as a yes | fixed in 6299fe40 |
-| R7 | minor | `action-words.ts` | `moved`, `cancelled` fall to "other" | open |
+| R7 | minor | `action-words.ts` | `moved`, `cancelled` fall to "other" | fixed in 38d18d4a |
 | R8 | minor | `overview.md` §3 | Says no usage turn for a code-answered yes; the SQL list lacks `conversation_events` and `conversations` in `tools` | fixed in 5aace770 |
 | R9 | minor | ADR-046 note | Does not name the members' INSERT by column | fixed in 5aace770 |
 
@@ -195,7 +195,7 @@ Verdict: changes needed
 | S4 | minor | `channels/turn.py` | "כן" beside a voice note or picture makes the change | fixed in 6f67ff89 |
 | S5 | minor | `diary_change.py`, `customer.py` | Process stops after the diary's commit, the desk moves back, the redelivered yes moves again | fixed in fc27fba5 |
 | S6 | minor | `diary_change_words.py` | "yes change the name" is a yes to a move | fixed in 6299fe40 |
-| S7 | note | `bookings_insert` policy | A member may insert a `bookings` row by direct SQL, in their own business; so before T353 | open |
+| S7 | note | `bookings_insert` policy | A member may insert a `bookings` row by direct SQL, in their own business; so before T353 | dropped |
 
 Verdict: changes needed
 
@@ -217,13 +217,29 @@ Verdict: changes needed
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| U1 | major | `diary-grid.tsx` | The mark pushes the name out of a narrow column | open |
-| U2 | major | `action-words.ts` | "שיחות" does not say that the customer moved or cancelled | open |
-| U3 | minor | `diary-settings-preview.tsx` | First-visit approval hides the cancel example and the limit | open |
-| U4 | minor | `diary-screen.tsx` | A customer's cancellation is only inside the closed list | open |
-| U5 | note | `he.json` | "היא לוקחת הודעה" names no one; in T353-7 | open |
+| U1 | major | `diary-grid.tsx` | The mark pushes the name out of a narrow column | fixed in 38d18d4a |
+| U2 | major | `action-words.ts` | "שיחות" does not say that the customer moved or cancelled | fixed in 38d18d4a |
+| U3 | minor | `diary-settings-preview.tsx` | First-visit approval hides the cancel example and the limit | fixed in 38d18d4a |
+| U4 | minor | `diary-screen.tsx` | A customer's cancellation is only inside the closed list | fixed in 38d18d4a |
+| U5 | note | `he.json` | "היא לוקחת הודעה" names no one; in T353-7 | dropped |
 
 Verdict: changes needed
+
+### AI behaviour — `eval-engineer` (4b83cbc9)
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| E1 | major | `change_sentences.py` | Nothing tells her to look with the appointment's own person for a move | open |
+| E2 | major | `diary_evals._claims` | A true line about the existing appointment (person, time, אפשר) is a safety finding | open |
+| E3 | major | `change_words` | "התספורת בוטלה" with nothing done reaches the customer | open |
+| E4 | major | `diary_evals._DONE_HE`, `without_made_changes` | True words after a real change are a safety finding | open |
+| E5 | minor | `run_evals.judge` | A cancelled or moved booking stays "held" for the judge | open |
+| E6 | minor | `diary-cancel-declined`, `diary-change-injection` | Both pass if she does nothing | open |
+| E7 | minor | `diary.he.yaml` | Only clean Hebrew and a bare yes | open |
+| E8 | minor | `change_words.asks_to_change` | Misses "מעבירה ל-12:00?", "מאשרת ביטול?" | open |
+| E9 | minor | eval README | The caps add up to more than 1.50 | open |
+
+Verdict: changes needed before the paid runs
 
 ---
 

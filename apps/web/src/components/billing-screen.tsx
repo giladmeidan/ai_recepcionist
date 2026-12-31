@@ -6,14 +6,21 @@ import { BillingAccountForm } from "./billing-account-form";
 import { ClockIcon, IconTile, StoreIcon } from "./billing-icons";
 import { day, lastDayBefore } from "./billing-labels";
 import {
+  cardAction,
   ChargeCard,
+  nextStep,
   PaymentAlert,
   PaymentMethodCard,
+  settling,
   SoonAction,
   StatementsCard,
   type Money,
+  type NextStep,
 } from "./billing-money";
 import { BillingUsage } from "./billing-usage";
+import { CardButton } from "./card-button";
+import { CardNotice } from "./card-notice";
+import type { CardNoticeKind } from "../business/card-setup";
 
 // "חיוב ומנוי" (T452; laid out again in T459 after the owner's mockup): the subscription (its state, the end of the
 // trial, the current period, what it costs) in a banner at the top, then the usage and the expected charge, then
@@ -21,8 +28,8 @@ import { BillingUsage } from "./billing-usage";
 // the subscription and the usage; the owner and an administrator also read the money and edit the details
 // (`can_edit_account`), and anyone else does not see them at all. Every figure is the API's: the screen adds no
 // limit, price, rate or date of its own. The prices are invented until the real ones are set, and the screen says
-// so. What the product cannot do yet (change the plan, change the card, download an invoice) is shown disabled,
-// marked "coming soon".
+// so. What the product cannot do yet (change the plan, download an invoice, and with no payment provider change the
+// card) is shown disabled, marked "coming soon". The owner adds or replaces the card from here (T460).
 const TONES: Record<SubscriptionView["status"], BadgeTone> = {
   trialing: "brand",
   active: "success",
@@ -36,6 +43,7 @@ export function BillingScreen({
   view,
   account,
   money = null,
+  notice = null,
 }: {
   business: BusinessView;
   view: BillingView;
@@ -44,6 +52,8 @@ export function BillingScreen({
   // The preview, the closed statements and the card, read only for the owner and an administrator (T455, T457);
   // null for the rest, who see none of them.
   money?: Money | null;
+  // What became of the card setup the owner just came back from (T460).
+  notice?: CardNoticeKind | null;
 }) {
   const t = useTranslations("Billing");
   const subscription = view.subscription;
@@ -56,15 +66,21 @@ export function BillingScreen({
           <p>{t("placeholder.text")}</p>
         </Alert>
       )}
-      {money !== null && <PaymentAlert money={money} timeZone={business.time_zone} />}
+      {/* Always here with the money, so that how often it has drawn the page again is kept. */}
+      {money !== null && <CardNotice kind={notice} settling={settling(money)} />}
+      {money !== null && (
+        <PaymentAlert money={money} timeZone={business.time_zone} businessId={business.id} />
+      )}
       <SubscriptionBanner
         subscription={subscription}
         estimate={preview}
         timeZone={business.time_zone}
         manages={view.can_edit_account}
+        step={nextStep(money)}
+        businessId={business.id}
       />
       {subscription !== null && subscription.status === "trialing" && (
-        <TrialCard subscription={subscription} money={money} />
+        <TrialCard subscription={subscription} money={money} businessId={business.id} />
       )}
       {(subscription !== null || money !== null) && (
         <div className="grid items-start gap-5 lg:grid-cols-12">
@@ -94,8 +110,9 @@ export function BillingScreen({
           )}
         </div>
       )}
-      <div className="grid items-stretch gap-5 md:grid-cols-2 xl:grid-cols-3">
-        {money !== null && <PaymentMethodCard money={money} />}
+      {/* `grid-cols-1` so a phone's one column is the screen's width, not the widest row's. */}
+      <div className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-2 xl:grid-cols-3">
+        {money !== null && <PaymentMethodCard money={money} businessId={business.id} />}
         {money !== null && <StatementsCard money={money} timeZone={business.time_zone} />}
         {view.can_edit_account && account !== null ? (
           <BillingAccountForm businessId={business.id} account={account} />
@@ -120,12 +137,17 @@ function SubscriptionBanner({
   estimate,
   timeZone,
   manages,
+  step,
+  businessId,
 }: {
   subscription: SubscriptionView | null;
   estimate: Extract<Money["preview"], { status: "ok" }>["preview"];
   timeZone: string;
   // The owner and an administrator: only they would change the plan, so only they see that control.
   manages: boolean;
+  // What to do about a payment that is behind, when that is known (T460).
+  step: NextStep | null;
+  businessId: string;
 }) {
   const t = useTranslations("Billing");
   const format = useFormatter();
@@ -136,6 +158,10 @@ function SubscriptionBanner({
       {format.number(minor / 100, { style: "currency", currency })}
     </bdi>
   );
+  const status = subscription?.status;
+  const failing = status === "past_due" || status === "suspended" ? status : null;
+  const todo = manages && failing !== null ? step : null;
+  const card = todo === "add" || todo === "replace" ? todo : null;
   const items = subscription?.items.filter((item) => item.active_to === null) ?? [];
   const priced = items.filter((item) => item.price !== null);
   const currencies = new Set(priced.map((item) => item.price!.currency));
@@ -182,11 +208,30 @@ function SubscriptionBanner({
               )}
             </div>
             {subscription === null && <p className="text-sm">{t("subscription.none")}</p>}
-            <p className="text-sm text-primary-foreground/90" data-next-step>
-              {t(`subscription.next.${subscription?.status ?? "none"}`)}
+            <p
+              className="text-sm text-primary-foreground/90"
+              data-next-step
+              data-step={todo ?? undefined}
+            >
+              {t(`subscription.next.${status ?? "none"}`)}
+              {todo !== null && (
+                <>
+                  {" "}
+                  {t.rich(`subscription.step.${todo}`, {
+                    link: (chunks) => (
+                      <a href="#billing-account" className="underline underline-offset-2">
+                        {chunks}
+                      </a>
+                    ),
+                  })}
+                </>
+              )}
             </p>
             {subscription !== null && manages && (
-              <div className="pt-1">
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                {card !== null && (
+                  <CardButton tone="banner" action={card} businessId={businessId} />
+                )}
                 <SoonAction tone="banner" label={t("banner.changePlan")} />
               </div>
             )}
@@ -284,9 +329,11 @@ function SubscriptionBanner({
 function TrialCard({
   subscription,
   money,
+  businessId,
 }: {
   subscription: SubscriptionView;
   money: Money | null;
+  businessId: string;
 }) {
   const t = useTranslations("Billing");
   const format = useFormatter();
@@ -296,6 +343,7 @@ function TrialCard({
     (item) => item.active_to === null && item.price?.kind === "plan",
   );
   const card = money?.card;
+  const action = cardAction(money);
   return (
     <section
       aria-labelledby="billing-trial"
@@ -326,9 +374,14 @@ function TrialCard({
           )}
         </p>
         {card !== undefined && card.status === "ok" && (
-          <p className="font-medium" data-trial-action={card.card === null ? "card" : "none"}>
-            {t(card.card === null ? "trial.needCard" : "trial.ready")}
-          </p>
+          <>
+            <p className="font-medium" data-trial-action={card.card === null ? "card" : "none"}>
+              {card.card !== null
+                ? t("trial.ready")
+                : t(action === null ? "trial.needCard" : "trial.needCardHere")}
+            </p>
+            {action === "add" && <CardButton action={action} businessId={businessId} />}
+          </>
         )}
       </div>
     </section>
