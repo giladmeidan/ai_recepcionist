@@ -1,12 +1,12 @@
 ---
 id: T366
-title: "סקירה" is the owner's dashboard: is she live, who waits, today's bookings, and the last 7 days in four numbers
+title: "סקירה" is the owner's dashboard: is she live, who waits, today's bookings, and the last 7 days in four numbers; with the new menu of T371
 group: upgrades
 track: full
 tags: ui, security
 depends: T360
 touches: `apps/web`, `apps/api` (channels, tools: reads), `packages/api-contracts`, `tests`
-status: planned
+status: building
 lane: project thread
 branch: task/T366-today-page
 pr:
@@ -53,8 +53,15 @@ what she books in our own diary (T352) also gets a `bookings` row, so the count 
    `handoffs` and no change stay neutral; said in words too, never by colour alone, "שאלות בלי תשובה" linked to the inbox filter;
    bars of customers per day with their values in words for a screen reader. Not drawn before a first publish; after it with no chat yet, one line and no zeros.
 
+**Step 3, the new menu (T371's look; owner, 2026-12-31: "great. add it to the mission of the daashboard. lets squash it into")**
+9. `sidebar-items.tsx` and `app-sidebar.tsx` as drawn in `tasks/evidence/T366/menu-drawing.png` (right side). Computer: the business box holds "כל העסקים" under a hairline;
+   סקירה, שיחות, יומן with icons and no heading; "המזכירה" (הגדרות המזכירה, שיחת ניסיון, סימולציה, פרסום) and "העסק" (סוכן הקמה, מוח עסקי, צוות, הגדרת התורים, חיבורים,
+   חיוב) under quiet headings, no icons, 32 px rows; at the foot under a hairline the account, the language and sign-out, a line and an icon each. Phone: the business line ends
+   with "כל העסקים", the two groups in two columns, 44 px rows, the foot in one row. Every page stays visible, nothing folds. Badges, `aria-current`, the scrim, Escape
+   and focus, the title count and sign-out's stop of the pollers stay. T371 keeps the rest of its row: moving between pages without a full reload.
+
 ### Out of scope
-Income, cancellations made in Google, longer periods, costs, a go-live checklist (T365), menu changes (T371), any migration, grant, policy, prompt or model call.
+Income, cancellations made in Google, longer periods, costs, a go-live checklist (T365), moving between pages without a full reload (T371), any migration, grant, policy, prompt or model call.
 
 ### Acceptance criteria
 1. A salon that is live reads "פעילה"; with WhatsApp unconnected, needing a reconnect, or no version, it does not, and the link leads to the fix.
@@ -66,6 +73,7 @@ Income, cancellations made in Google, longer periods, costs, a go-live checklist
 6. Any one read failing leaves the rest of the page, and its own card says so.
 7. Route: 401 without a session; 404 for a stranger, an unknown and a malformed id; another business's rows never count; no phone or message text in the body or a log.
 8. A viewer sees the page without suggestions or publish rows.
+10. The menu: same pages, same badges, same keyboard and focus as before, in the drawn order, in Hebrew and English; at 390x844 the open menu needs no scrolling.
 9. Hebrew and English, 375, 1024 and 1440 px, no sideways scroll, keyboard, one `h1`.
 
 ### Files likely touched
