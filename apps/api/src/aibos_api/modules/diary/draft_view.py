@@ -75,7 +75,17 @@ def _name(value: str) -> str:
     return " ".join(value.split()).casefold()
 
 
-async def _in_the_diary(
+async def read_cancellation(
+    session: AsyncSession, business_id: uuid.UUID
+) -> str | None:
+    """The Brain's cancellation policy, if it has one (one statement per topic)."""
+    for policy in await read_entries(session, business_id, EntryKind.POLICY):
+        if isinstance(policy, PolicyEntry) and policy.topic is PolicyTopic.CANCELLATION:
+            return policy.statement
+    return None
+
+
+async def in_the_diary(
     session: AsyncSession, business_id: uuid.UUID, employees: list[EmployeeEntry]
 ) -> set[uuid.UUID]:
     """The employees the diary has: by the link, or by the name of a person who is
@@ -102,8 +112,8 @@ async def build_view(
     blocks nothing; neither is a length for a treatment that has one by now."""
     employees = await read_employees(session, business_id)
     services = await read_services(session, business_id)
-    policies = await read_entries(session, business_id, EntryKind.POLICY)
-    there = await _in_the_diary(session, business_id, employees)
+    statement = await read_cancellation(session, business_id)
+    there = await in_the_diary(session, business_id, employees)
     stored = {person.employee_id: person for person in draft.items.people}
     open_items: list[OpenItem] = []
 
@@ -157,18 +167,17 @@ async def build_view(
             )
         )
     cancel = None
-    for policy in policies:
-        if isinstance(policy, PolicyEntry) and policy.topic is PolicyTopic.CANCELLATION:
-            limit = draft.items.cancel
-            cancel = DraftCancel(
-                id="cancel",
-                source=limit.source if limit else None,
-                words=limit.words if limit else None,
-                to_check=limit is None or limit.to_check or limit.value is None,
-                value=limit.value if limit else None,
-                statement=policy.statement,
-            )
-            check(cancel.id, ItemKind.CANCEL, cancel.to_check)
+    if statement is not None:
+        limit = draft.items.cancel
+        cancel = DraftCancel(
+            id="cancel",
+            source=limit.source if limit else None,
+            words=limit.words if limit else None,
+            to_check=limit is None or limit.to_check or limit.value is None,
+            value=limit.value if limit else None,
+            statement=statement,
+        )
+        check(cancel.id, ItemKind.CANCEL, cancel.to_check)
     lengths = []
     by_service = {length.service_id: length for length in draft.items.lengths}
     for service_id, service in services.items():

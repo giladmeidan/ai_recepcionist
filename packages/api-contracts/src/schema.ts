@@ -917,8 +917,9 @@ export interface paths {
         put?: never;
         /**
          * Make Diary Draft
-         * @description A draft from what is known, with every unknown item empty and to check. Nothing
-         *     of the diary changes.
+         * @description A draft from what is known and from one reading of the team's notes and the
+         *     cancellation policy. What was read is to check beside its words; every unknown item
+         *     is empty and to check. Nothing of the diary changes.
          */
         post: operations["make_diary_draft"];
         delete?: never;

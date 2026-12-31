@@ -7,6 +7,7 @@ business's local dates.
 """
 
 import uuid
+from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Annotated, Any
 
@@ -51,7 +52,7 @@ from aibos_api.modules.diary.models import (
 from aibos_api.modules.diary.store import invalid
 from aibos_api.modules.diary.templates import TemplateList, load_templates
 from aibos_api.modules.identity.limits import diary_write_limit
-from aibos_api.modules.identity.service import UserSessionDep
+from aibos_api.modules.identity.service import UserScopeDep, UserSessionDep
 
 router = APIRouter(prefix="/v1/businesses/{business_id}/diary", tags=["diary"])
 # What names no business: fixed data for any signed-in user.
@@ -407,6 +408,21 @@ async def get_diary_draft(
     return await draft.status(session, business_id, settings=_settings(request))
 
 
+async def read_draft_notes(
+    business_id: uuid.UUID,
+    body: DraftRequest,
+    request: Request,
+    scope: UserScopeDep,
+) -> AsyncIterator[draft.Read]:
+    """The model's reading, a dependency that runs BEFORE `UserSessionDep`: no
+    transaction is open while the model works."""
+    llm = getattr(request.app.state, "llm", None)
+    async with draft.reading(
+        scope, llm, business_id, body, settings=_settings(request)
+    ) as read:
+        yield read
+
+
 @router.post(
     "/draft",
     dependencies=_LIMITED,
@@ -422,15 +438,16 @@ async def get_diary_draft(
 )
 async def make_diary_draft(
     business_id: uuid.UUID,
-    body: DraftRequest,
+    read: Annotated[draft.Read, Depends(read_draft_notes, scope="function")],
     request: Request,
     response: Response,
     session: UserSessionDep,
 ) -> DraftView:
-    """A draft from what is known, with every unknown item empty and to check. Nothing
-    of the diary changes."""
+    """A draft from what is known and from one reading of the team's notes and the
+    cancellation policy. What was read is to check beside its words; every unknown item
+    is empty and to check. Nothing of the diary changes."""
     made, new = await draft.make(
-        session, business_id, body, settings=_settings(request)
+        session, business_id, read, settings=_settings(request)
     )
     if not new:
         response.status_code = 200

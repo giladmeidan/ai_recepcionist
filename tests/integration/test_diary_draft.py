@@ -1,6 +1,6 @@
-"""The diary the setup offers (T351 step 1: the draft with no model), over HTTP and in
-the database, on the diary tests' app and clock. The model's reading is a later step:
-here every hours, treatments and cancel item starts empty."""
+"""The diary the setup offers (T351), over HTTP and in the database, on the diary tests'
+app and clock. Most tests run with no model wired, so every hours, treatments and cancel
+item starts empty; the reading's tests give the app a scripted model."""
 
 # The imported fixtures are used by name, as pytest wants them.
 # ruff: noqa: F811
@@ -10,10 +10,17 @@ import json
 import logging
 import uuid
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
 import pytest
+from aibos_api.modules.llm import (
+    ModelRefused,
+    ProviderTimeout,
+    SpendLimitReached,
+)
+from aibos_api.modules.llm.fake import ScriptedLLM, scripted_reply
 
 from tests.integration.test_businesses import Target
 from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
@@ -184,7 +191,7 @@ async def test_a_new_draft_holds_what_code_knows_and_nothing_guessed(
     assert (draft["state"], draft["template"], draft["reading"]) == (
         "open",
         "hair_salon",
-        "nothing",
+        "failed",  # there is a note and a policy to read, and no model is wired
     )
     people = {person["employee_id"]: person for person in draft["people"]}
     empty = {"source": None, "words": None, "to_check": True, "value": []}
@@ -278,6 +285,247 @@ async def test_only_a_template_of_the_file_and_its_lengths_are_accepted(
         refused = await diary.call("POST", "/draft", body)
         assert code(refused) == (422, "validation_error", [kind]), body
     assert draft_rows(diary) == []
+
+
+# --- the reading ---------------------------------------------------------------------
+
+DAYS_NOTE = "עובדת ב׳, ד׳ ו-ה׳"
+
+
+def read_answer(**cancel: Any) -> Any:
+    """What a well-behaved model says of `team_with_days`: person 1 is דנה (no text of
+    her own is sent but her specialties), person 2 is נועה."""
+    days = [
+        {"weekday": d, "starts_at": None, "ends_at": None, "part_of_day": False}
+        for d in (1, 3, 4)
+    ]
+    return scripted_reply(
+        json.dumps(
+            {
+                "people": [
+                    {
+                        "employee": 1,
+                        "hours": {"words": DAYS_NOTE, "days": days},
+                        "services": None,
+                    },
+                    {
+                        "employee": 2,
+                        "hours": {"words": DAYS_NOTE, "days": days},
+                        "services": {"words": "צבע", "treatments": [1, 9]},
+                    },
+                ],
+                "cancel": {
+                    "words": STATEMENT,
+                    "amount": 3,
+                    "unit": "hours",
+                    **cancel,
+                },
+            },
+            ensure_ascii=False,
+        )
+    )
+
+
+def team_with_days(diary: Diary) -> tuple[str, str]:
+    """דנה with specialties only, נועה with her days and specialties."""
+    dana = add_employee(diary, "דנה")
+    noa = add_employee(diary, "נועה", DAYS_NOTE)
+    diary.target.sql(
+        "update public.employees set specialties = 'תספורות' "
+        f"where business_id = '{diary.business}' and id = '{dana}'"
+    )
+    diary.target.sql(
+        "update public.employees set specialties = 'צבע' "
+        f"where business_id = '{diary.business}' and id = '{noa}'"
+    )
+    add_policy(diary)
+    return noa, dana
+
+
+@asynccontextmanager
+async def reading_with(
+    target: Target,
+    users: AuthUsers,
+    *script: Any,
+    **more: Any,
+) -> AsyncIterator[tuple[Diary, ScriptedLLM]]:
+    model = ScriptedLLM(list(script))
+    settings = target.settings.model_copy(update={"app_env": "local", **more})
+    served = serve(settings, target, users, llm=model)
+    try:
+        yield await anext(served), model
+    finally:
+        await served.aclose()  # type: ignore[attr-defined]
+
+
+def calls(diary: Diary) -> list[str]:
+    return diary.target.sql(
+        "select purpose || ':' || outcome from public.llm_calls "
+        f"where business_id = '{diary.business}' order by created_at"
+    )
+
+
+def person_of(draft: Json, employee: str) -> Json:
+    return next(p for p in draft["people"] if p["employee_id"] == employee)
+
+
+async def test_what_the_notes_say_is_read_once_and_is_to_check(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    async with reading_with(throwaway, auth_users, read_answer()) as (diary, model):
+        noa, dana = team_with_days(diary)
+        made = await diary.call("POST", "/draft", {})
+        assert made.status_code == 201, made.text
+        draft = made.json()
+        assert draft["reading"] == "done"
+        noas = person_of(draft, noa)
+        assert noas["hours"] == {
+            "id": f"hours:{noa}",
+            "source": "read",
+            "words": DAYS_NOTE,
+            "to_check": True,
+            "value": [
+                {"weekday": d, "starts_at": None, "ends_at": None, "part_of_day": False}
+                for d in (1, 3, 4)
+            ],
+        }
+        assert (noas["services"]["words"], noas["services"]["value"]) == (
+            "צבע",
+            [str(diary.color)],
+        )
+        # Words in another person's note are not hers: nothing is filled in for her.
+        danas = person_of(draft, dana)
+        assert (danas["hours"]["source"], danas["hours"]["value"]) == (None, [])
+        assert (draft["cancel"]["value"], draft["cancel"]["words"]) == (180, STATEMENT)
+        assert {i["id"] for i in draft["open_items"]} >= {
+            f"hours:{noa}",
+            f"services:{noa}",
+            "cancel",
+        }
+        assert diary_rows(diary) == []
+        assert calls(diary) == ["diary_notes_read:ok"]
+        sent = str(model.requests[0].messages[0].content)
+        assert '<treatment n="1">צבע</treatment>' in sent and "נועה" not in sent
+        again = await diary.call("POST", "/draft", {})
+        assert (again.status_code, again.json()) == (200, draft)
+        assert len(model.requests) == 1
+
+
+async def test_words_gone_by_the_time_it_is_stored_fill_nothing(
+    throwaway: Target, auth_users: AuthUsers, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with reading_with(throwaway, auth_users, read_answer()) as (diary, model):
+        noa, _ = team_with_days(diary)
+        send, idle = model._script.send, []
+
+        async def meanwhile(request: Any, name: str) -> Any:
+            idle.extend(
+                diary.target.sql(
+                    "select count(*) from pg_stat_activity where datname = "
+                    "current_database() and state like 'idle in transaction%'"
+                )
+            )
+            diary.target.sql(
+                "update public.employees set notes = 'עובדת ג' "
+                f"where business_id = '{diary.business}' and id = '{noa}'"
+            )
+            return await send(request, name)
+
+        monkeypatch.setattr(model._script, "send", meanwhile)
+        draft = await make(diary)
+        assert idle == ["0"]  # no transaction is held while the model works
+        assert person_of(draft, noa)["hours"]["source"] is None
+        assert person_of(draft, noa)["services"]["source"] == "read"
+
+
+async def test_two_presses_at_once_read_once_and_leave_one_draft(
+    throwaway: Target, auth_users: AuthUsers, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with reading_with(throwaway, auth_users, read_answer()) as (diary, model):
+        team_with_days(diary)
+        send = model._script.send
+
+        async def slowly(request: Any, name: str) -> Any:
+            await asyncio.sleep(0.3)
+            return await send(request, name)
+
+        monkeypatch.setattr(model._script, "send", slowly)
+        answers = await asyncio.gather(
+            *(diary.call("POST", "/draft", {}) for _ in range(2))
+        )
+        assert sorted(a.status_code for a in answers) == [200, 201]
+        assert answers[0].json() == answers[1].json()
+        assert len(model.requests) == 1
+        assert len(draft_rows(diary)) == 1
+
+
+@pytest.mark.parametrize(
+    ("script", "limits", "reading", "called"),
+    [
+        (ProviderTimeout(f"slow {NOTE}"), {}, "failed", 1),
+        (ModelRefused(f"no {NOTE}"), {}, "failed", 1),
+        (scripted_reply(f'{{"people": "{NOTE}"}}'), {}, "failed", 1),
+        (SpendLimitReached("over"), {}, "spend_limit", 1),
+        (None, {"diary_draft_daily_cap_usd": 0.0}, "spend_limit", 0),
+    ],
+    ids=["timeout", "refused", "invalid", "account_limit", "cap"],
+)
+async def test_with_no_reading_the_draft_holds_what_code_knows(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    caplog: pytest.LogCaptureFixture,
+    script: Any,
+    limits: Json,
+    reading: str,
+    called: int,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    replies = [] if script is None else [script]
+    async with reading_with(throwaway, auth_users, *replies, **limits) as (
+        diary,
+        model,
+    ):
+        team(diary)
+        add_policy(diary)
+        color = str(diary.color)
+        made = await diary.call(
+            "POST",
+            "/draft",
+            {
+                "template": "hair_salon",
+                "lengths": [{"service_id": color, "minutes": 90}],
+            },
+        )
+        assert made.status_code == 201, made.text
+        draft = made.json()
+        assert draft["reading"] == reading
+        assert all(p["hours"]["source"] is None for p in draft["people"])
+        assert draft["lengths"][0]["value"] == 90
+        assert len(model.requests) == called
+        said = "\n".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records)
+        said += json.dumps(diary.audits(), ensure_ascii=False)
+        for secret in (NOTE, STATEMENT, "נועה"):
+            assert secret not in said
+
+
+async def test_with_nothing_to_read_and_for_a_refused_request_no_model_is_asked(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    async with reading_with(throwaway, auth_users) as (diary, model):
+        add_employee(diary, "נועה")
+        noted = add_employee(diary, "דנה", NOTE)
+        # In the diary already: no item, so nothing of theirs is sent.
+        await diary.ok("POST", "/staff", {"name": "דנה", "employee_id": noted})
+        assert (await make(diary))["reading"] == "nothing"
+        await diary.call("POST", "/draft/discard")
+        add_employee(diary, "מיכל", NOTE)
+        refused = await diary.call("POST", "/draft", {"template": "nothing_like_it"})
+        assert code(refused)[:2] == (422, "validation_error")
+        diary.role("viewer")
+        assert code(await diary.call("POST", "/draft", {}))[:2] == (403, "forbidden")
+        stranger = await diary.call("POST", "/draft", {}, user=diary.users[1])
+        assert code(stranger)[:2] == (404, "not_found")
+        assert model.requests == [] and calls(diary) == []
 
 
 # --- answering -----------------------------------------------------------------------
@@ -657,7 +905,7 @@ async def test_each_step_is_audited_with_codes_only_and_no_note_is_logged(
         "diary_draft.declined",
         "diary_draft.made",
     ]
-    assert drafts[0][1] == {"template": "hair_salon", "reading": "nothing"}
+    assert drafts[0][1] == {"template": "hair_salon", "reading": "failed"}
     assert drafts[1][1] == {"included": False}
     assert drafts[2][1] == {"kind": "cancel"}
     assert drafts[-1] == (

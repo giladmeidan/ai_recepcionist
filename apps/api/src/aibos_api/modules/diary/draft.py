@@ -3,11 +3,19 @@ the owner's answers and the confirm. Owner and administrator only, as Row-Level 
 says. Nothing here writes the diary until the confirm, which writes it through the
 diary's own services in the request's one transaction. Every write takes the diary's
 write lock, so two requests are one after the other.
+
+Making a draft has two phases, as the preferences suggestion does: `reading` asks the
+model with no transaction held (`draft_read`), then `make` stores what code keeps of the
+answer, in the request's short transaction.
 """
 
+import asyncio
 import uuid
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from datetime import datetime
+from weakref import WeakValueDictionary
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,7 +28,7 @@ from aibos_api.modules.audit.service import (
     AuditValue,
     record,
 )
-from aibos_api.modules.brain.models import STORED, ServiceEntry
+from aibos_api.modules.brain.models import STORED, EmployeeEntry, ServiceEntry
 from aibos_api.modules.diary.draft_models import (
     DraftConfirmed,
     DraftPersonRef,
@@ -40,9 +48,18 @@ from aibos_api.modules.diary.draft_models import (
     StoredPerson,
     StoredServices,
 )
+from aibos_api.modules.diary.draft_read import (
+    NotesOut,
+    Numbered,
+    ask,
+    checked,
+    notes_request,
+)
 from aibos_api.modules.diary.draft_view import (
     Draft,
     build_view,
+    in_the_diary,
+    read_cancellation,
     read_draft,
     read_employees,
     unchecked,
@@ -60,6 +77,8 @@ from aibos_api.modules.diary.store import (
 )
 from aibos_api.modules.diary.templates import BookingTemplate, load_templates
 from aibos_api.modules.identity.businesses import require_role
+from aibos_api.modules.identity.service import UserScope
+from aibos_api.modules.llm import SinkBinder, SpendCap
 
 _FIELD = {
     ItemKind.HOURS: "hours",
@@ -68,6 +87,7 @@ _FIELD = {
     ItemKind.LENGTH: "minutes",
 }
 _OFFER_FROM = 2  # people: with one, Google's one booking an hour is enough
+_KEPT = (DraftState.OPEN, DraftState.CONFIRMED)  # a draft that is there as it is
 
 
 def _require_allowed(settings: Settings) -> None:
@@ -127,7 +147,7 @@ async def status(
         and (await read_settings(session, business_id)).mode is Mode.GOOGLE
         and len(await read_employees(session, business_id)) >= _OFFER_FROM
     )
-    shown = draft is not None and draft.state in (DraftState.OPEN, DraftState.CONFIRMED)
+    shown = draft is not None and draft.state in _KEPT
     return DraftStatus(
         offer=offer,
         allowed=allowed,
@@ -172,26 +192,125 @@ def _suggested(
     ]
 
 
-async def make(
-    session: AsyncSession,
+# --- the reading, before the transaction ---------------------------------------------
+
+# One press of a business at a time in this process: a second one waits, then finds the
+# draft and asks nothing.
+_PRESSES: WeakValueDictionary[uuid.UUID, asyncio.Lock] = WeakValueDictionary()
+
+
+@dataclass(frozen=True)
+class Read:
+    """What the first phase found: how the reading went and, if the model answered, its
+    answer with what its numbers stand for. Nothing of it is checked yet."""
+
+    request: DraftRequest
+    reading: DraftReading = DraftReading.NOTHING
+    numbered: Numbered = field(default_factory=Numbered)
+    notes: NotesOut | None = None
+
+
+async def _people(
+    session: AsyncSession, business_id: uuid.UUID
+) -> dict[uuid.UUID, EmployeeEntry]:
+    """The employees a draft has items for: those the diary does not have."""
+    employees = await read_employees(session, business_id)
+    there = await in_the_diary(session, business_id, employees)
+    return {one.id: one for one in employees if one.id not in there}
+
+
+async def _read(
+    scope: UserScope,
+    llm: SinkBinder | None,
+    business_id: uuid.UUID,
+    request: DraftRequest,
+    settings: Settings,
+) -> Read:
+    async with scope() as session:
+        draft = await read_draft(session, business_id)
+        if draft and draft.state in _KEPT:
+            return Read(request)
+        services = await read_services(session, business_id)
+        _suggested(request, services)  # a request to refuse is refused before a call
+        people = [
+            one
+            for one in (await _people(session, business_id)).values()
+            if one.notes or one.specialties
+        ]
+        policy = await read_cancellation(session, business_id)
+    if not people and policy is None:
+        return Read(request)
+    reading_, notes = await ask(
+        scope,
+        llm,
+        notes_request(
+            people,
+            {service_id: one.name for service_id, one in services.items()},
+            policy,
+            business_id=business_id,
+        ),
+        business_id,
+        cap=SpendCap.of(
+            settings.diary_draft_daily_cap_usd, settings.llm_spend_window_seconds
+        ),
+    )
+    numbered = Numbered(tuple(one.id for one in people), tuple(services))
+    return Read(request, reading_, numbered, notes)
+
+
+@asynccontextmanager
+async def reading(
+    scope: UserScope,
+    llm: SinkBinder | None,
     business_id: uuid.UUID,
     request: DraftRequest,
     *,
     settings: Settings,
+) -> AsyncIterator[Read]:
+    """The first phase of a press, with no transaction held while the model works. The
+    business's turn is kept until the caller leaves the block, so the draft it stores is
+    there for the next press. An open or confirmed draft asks no model."""
+    async with scope() as session:
+        await require_role(session, business_id, MANAGERS)
+    _require_allowed(settings)
+    async with _PRESSES.setdefault(business_id, asyncio.Lock()):
+        yield await _read(scope, llm, business_id, request, settings)
+
+
+# --- the draft ------------------------------------------------------------------------
+
+
+async def make(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    read: Read,
+    *,
+    settings: Settings,
 ) -> tuple[DraftView, bool]:
-    """A new draft, and True; or the open or confirmed one as it is, and False."""
+    """A new draft, and True; or the open or confirmed one as it is, and False. The
+    model's answer is checked here, against the Brain as it is now."""
     await require_role(session, business_id, MANAGERS)
     _require_allowed(settings)
     await take_write_lock(session, business_id)
     draft = await read_draft(session, business_id)
-    if draft and draft.state in (DraftState.OPEN, DraftState.CONFIRMED):
+    if draft and draft.state in _KEPT:
         return await build_view(session, business_id, draft), False
+    request = read.request
     services = await read_services(session, business_id)
+    items = StoredItems()
+    if read.notes is not None:
+        items = checked(
+            read.notes,
+            read.numbered,
+            await _people(session, business_id),
+            services,
+            await read_cancellation(session, business_id),
+        )
     draft = Draft(
         DraftState.OPEN,
         request.template,
-        DraftReading.NOTHING,
-        StoredItems(lengths=_suggested(request, services)),
+        read.reading,
+        items.model_copy(update={"lengths": _suggested(request, services)}),
     )
     await _save(session, business_id, draft)
     said: dict[str, AuditValue] = {"reading": draft.reading.value}
@@ -412,7 +531,7 @@ async def confirm(
     _require_allowed(settings)
     await take_write_lock(session, business_id)
     draft = await read_draft(session, business_id)
-    if draft is None or draft.state not in (DraftState.OPEN, DraftState.CONFIRMED):
+    if draft is None or draft.state not in _KEPT:
         raise not_found()
     view = await build_view(session, business_id, draft)
     lengths = [
