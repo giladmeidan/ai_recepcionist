@@ -6,10 +6,10 @@ track: full
 tags: ui
 depends:
 touches: `apps/web`, `apps/api` (channels), `packages/api-contracts`, `tests`
-status: planned
+status: review
 lane: project thread
 branch: task/T360-waiting-customers
-pr:
+pr: 217
 done:
 waits:
 spend:
