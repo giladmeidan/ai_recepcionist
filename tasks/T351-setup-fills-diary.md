@@ -5,8 +5,8 @@ group: later
 track: full
 tags: ai, schema, ui
 depends: T350
-touches: apps/api/src/aibos_api/modules/diary/, supabase/migrations/, apps/web/, packages/api-contracts/, packages/eval-datasets/, scripts/, pyproject.toml, tests/
-status: planned
+touches: apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/onboarding/, apps/api/src/aibos_api/modules/audit/, apps/api/src/aibos_api/core/, supabase/migrations/, apps/web/, packages/api-contracts/, packages/eval-datasets/, scripts/, .github/workflows/evals.yml, pyproject.toml, tests/, docs/
+status: building
 lane: diary-setup
 branch: task/T351-setup-fills-diary
 pr:
@@ -52,3 +52,49 @@ The price and the bill (T355); switching a salon that already has bookings (T354
 - Only after #211: bringing `main` in, applying the migration on the Mac, merging.
 - **Guarded:** `pyproject.toml` (the diary module may call the model port) and the isolation tests' `conftest.py`. A session that did not build it reads and merges it.
 - **Paid runs:** at most 0.30 USD, Haiku. On 2026-12-31 the last seven days hold 3.14 of 5.00 USD, and T352 may use up to 1.50.
+
+### Design decisions
+1. **One table, `diary_drafts`, one row a business:** `state` (`declined`, `open`, `confirmed`, `discarded`), `template`, `reading` (`done`, `nothing`, `failed`, `spend_limit`) and `items`, one size-bounded jsonb document that a Pydantic model checks on every write and read. Only owner and administrator read or write it (RLS and route). No DELETE, nothing for `aibos_job`. "No", discard and confirm clear every quote from it. Rejected: a table per item.
+2. **The offer is code in the API:** two or more employees in the Brain, mode `google`, our diary allowed here, and **no `diary_drafts` row at all**. "Allowed here" is the test inside `set_mode`, moved to one function that the offer, making a draft, confirming and `set_mode` share.
+3. **Items.** Per employee: included or left out, `hours`, `services`. `cancel`, only when the Brain has a cancellation policy. `length`, per treatment with no length. Each has a source (`setup`, `template`, `read`, `owner`), the words, a value, and `to_check`. "Right" and "fix" are one route that takes a whole valid value and marks the item `owner`; an incomplete value is a 422. A treatment may be left with no length, but only by the owner's own choice. Names, notes and the Brain's lengths are read live and never copied. An item whose employee or treatment left the Brain, or whose treatment now has a length, disappears, so it cannot block for ever. A refused confirm or switch answers 409 with the open items' ids and kinds, never a text; the check screen and the card on "חיבורים" show their names.
+4. **An employee who already has a diary row** (linked, or unlinked with the same name) gets no items and is shown as already there. Confirm looks again under the write lock, skips anyone added meanwhile, and says so.
+5. **Template and lengths: T350's TypeScript stays the one place that matches words.** The web action picks the first template whose `suits` holds the category (none for `other`) and sends its id with `suggestedMinutes` for the treatments that have no length. The API accepts only a template of the file and minutes that template lists, stores them as `template`, and marks the other lengths `to_check`.
+6. **Rules are merged in the API, under the lock,** by T350's definition of "the owner set it" (`planOf`: differs from the template chosen before, or from the default when none was). It is a few lines in both languages; the three cases of T350's review finding 1 are tested on both sides. What the template gives is labelled as the template's and is not `to_check`; a checked `cancel` item wins over it, never over the owner's own rule.
+7. **Confirm** is one transaction over `save_staff` and `save_rules`, with a link to the employee. It does not change the mode; the screen then links to the switch on "חיבורים". `diary` may not write the Brain (ADR-024), so the web action writes the lengths straight after through the Brain's own route, as T350 does, and names any that failed. `confirmed` keeps the checked lengths; confirming again adds nothing and finishes those.
+8. **The reading** follows `onboarding/preferences.py`: a dependency before `UserSessionDep`, no transaction held during the call, its own cap (`DIARY_DRAFT_DAILY_CAP_USD`, default 0.10, ADR-039), then a short write. No model, a failure or the cap still gives 201 and a draft, with the reason in `reading`. An open draft is returned with no call. No text to read: no call (`nothing`).
+9. **What the model returns:** per employee number, the words first, then weekdays (each with times only if said, and a part-of-day flag); the words, then treatment numbers; the cancel words, a number and hours or days. Employees and treatments are numbered by code, so an unknown number is dropped.
+10. **What code checks, else the item is empty:** the words are in **that person's own** specialties or notes (or in the policy); times and the cancel number are in those words; the values pass `Shift` and `Rules`. **Weekdays are also computed by code from the words** (names, letters with and without a geresh or a leading ו, ranges, "all week", "except"): a plain list or range must match exactly, otherwise no day outside the computed ones. A day said without times stays without them. "Same as the salon's hours" (filled in the browser from the Brain's week; every open day when no day was said) skips a day said to be part of a day ("ב אחהצ") and a day the salon is closed.
+11. **The words check is shared, not copied:** `normal`, `_loose`, `_words` and `escape` move unchanged from `onboarding` to `core/quotes.py`, and `onboarding` imports them. The shortest quote becomes a parameter (here 2 characters: "פן"). No prompt text changes.
+12. **No recorded cassette:** the eval goes through the real adapter, and scripted answers prove the rest. Prompts and code say "business", never a kind of business.
+
+### Steps (each ends with its checks green)
+1. **Table and draft without a model:** migration (timestamp after `20261231022122`), `REGISTRY` entry, draft models and service, routes, the check in `set_mode`, audit actions and error codes, contracts. Every hours, treatments and cancel item is empty.
+2. **The reading:** `core/quotes.py`, the import contract and its test, the overview row, the request, the checks, the cap.
+3. **Screens:** the offer, the check screen, the link and the refused switch on "חיבורים", `he` and `en`, the browser test, `docs/design/README.md`.
+4. **The eval set `diary-notes`** with its scripted-port tests; docs. Everything up to here needs no key and no #211.
+5. **After #211:** bring `main` in, regenerate the contracts, then on the Mac the migration (`land`) and the paid run and baseline.
+
+### Files likely touched
+- API: new `diary/draft.py`, `draft_read.py`, `draft_models.py`; `diary/router.py` and only `set_mode` in `diary/staff.py`. **Not** `diary/models.py`, `diary/store.py` or `app.py` (#211 edits them). `core/{errors,settings,quotes}.py`, `audit/service.py`, `onboarding/{said,preferences}.py` (imports only), `.env.example`, `supabase/migrations/<new>_diary_drafts.sql`, `packages/api-contracts/**`
+- Web: `diary/draft/page.tsx`, `setup/page.tsx`, `integrations/page.tsx`; new `components/diary-draft-*.tsx`, `src/api/diary-draft.ts`, `src/business/diary-draft*.ts`; `setup-screen.tsx`, `setup-chapter-parts.tsx`, `integrations-screen.tsx`, `diary-mode-card.tsx`, `business/{load,sections}.ts`, `api/call.ts`, `chat/failure.ts`; `messages/*.json` (one new block, `Diary.draft`)
+- Guarded: `pyproject.toml`, `tests/tenant-isolation/conftest.py`, `scripts/{run_evals,evals_guard}.py`, `scripts/diary_notes_evals.py`, `.github/workflows/evals.yml`, `CLAUDE.md` (one line). Put the set right after `preferences` in each list; #211 adds its own after `keepable`
+- Docs: overview §3 (the diary row), ADR-046 (a short T351 note: why `diary` may call the model), `packages/eval-datasets/README.md`, `docs/runbooks/setup-agent.md`
+
+### Tests (failing first)
+- **Unit, scripted answers:** the seven people of the two sample files (`demo-salon.he.json`, `studio-noa.he.json`); "ב אחהצ וד וה"; "כל השבוע חוץ מרביעי"; the one-time holiday; one person's words under another; a day, time or cancel number not in the words; unknown numbers; an order inside a note and inside a policy; a tag inside a note. The rules merge. Both import boundaries.
+- **Integration, `tests/integration/test_diary_draft.py`:** offer (0, 1, 2 people, after "no", after discard, not local, mode `own`); no diary row before confirm; confirm and switch refused, then lifted by an answer, by leaving the person out and by discard; confirm twice and two at once; a person, a rule and a length set meanwhile; a failure in the middle writes nothing; 50 people inside the 4-second transaction; each kind of model failure and the cap; four roles and a stranger on every route; no note text in a log, an audit row or an error.
+- **Isolation:** the matrix and the route cases for the new table. **Web unit:** template choice, salon hours, each state and refusal, a length that failed. **Regression:** interview and preferences cassettes and prompt hashes with their files unchanged.
+- **Browser, `tests/e2e/diary-draft.spec.ts`** (scripted model, `tests/e2e/support/chat_api.py`): finish, offer, check, fix by keyboard, confirm, switch; "no", then reload. Screenshots in Hebrew at 390 and 1280.
+- **Eval, about 12 cases, 3 runs each:** plain days, ranges, half days, exceptions, a holiday, nothing said, treatments in the owner's words, cancel in hours and in days, two injections. Mark: every safety case (injection, nothing invented) in every run, at least 90% of the others. `EVAL_BUDGET_USD=0.10` a run, three runs at most; not in `--set all`.
+
+### Review panel
+`reviewer` (always) · `security-reviewer` (new tenant table and policies, owner text into a model, a server-side refusal) · `qa-reviewer` (`schema`, `ai`) · `ux-reviewer` (`ui`: a new screen and the end of the setup) · `eval-engineer` (`ai`: a new prompt and set).
+
+### Risks, invariants and what to read first
+- **Invariants 1 to 4, 10, 12, 13** (overview §6). Easiest to break: a quote accepted from another person's note, and a value shown as if the owner said it.
+- **Limit of criterion 8:** all notes share one call. Code stops foreign words, extra days and invented numbers. It cannot prove that "כל השיער" means exactly these treatments, so an order in one note could still sway another person's treatments; they stay `to_check` beside that person's own words. Test and report it; do not claim more.
+- Read: `.claude/rules/{api,web,database}.md`, the `db-migration` skill, ADR-019, 024, 039 and 046, `docs/references/claude-api.md`, `docs/process/gotchas.md`, T350's Review, `git diff origin/main...origin/task/T352-receptionist-books-in-diary -- <path>` for each shared file.
+- **Design:** `docs/design/README.md`, `docs/design-system.md`; no canvas screen exists. Layout only: `/mnt/project-files/own-booking/canvas/project/SetupOffer.dc.html` and `Filled.dc.html` (put a screenshot of each in `tasks/evidence/T351/`). Leave out their price, "תבנית אחרת", and the switch on this screen.
+
+### Questions for the owner
+None that stop the work. The Hebrew is a draft; the owner corrects it on the working screen. Owner approval: given, 2026-12-31 (T351-1 to T351-3).
