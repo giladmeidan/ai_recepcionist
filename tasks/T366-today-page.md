@@ -1,37 +1,89 @@
 ---
 id: T366
-title: "סקירה" becomes the owner's day: who waits, today's bookings, whether she is live, and what is not published yet
+title: "סקירה" is the owner's dashboard: is she live, who waits, today's bookings, and the last 7 days in four numbers
 group: upgrades
-track: fast
-tags: ui
-depends: T352, T351, T360, T365
-touches: `apps/web`, `apps/api` (reads), `tests`
-status: todo
-lane:
-branch:
+track: full
+tags: ui, security
+depends: T360
+touches: `apps/web`, `apps/api` (channels, tools: reads), `packages/api-contracts`, `tests`
+status: planned
+lane: project thread
+branch: task/T366-today-page
 pr:
 done:
 waits:
 spend:
 ---
-# T366
+# T366: "סקירה" as a dashboard
 
-Number 7 of 12 in the order of T360 to T371 (owner, 2026-12-31). A row for the queue, not yet a brief: whoever takes it writes the brief from
-[TEMPLATE.md](TEMPLATE.md) and reads the code first.
+## Brief (written by the orchestrator)
 
-**Goal.** One page answers "is everything all right, and what do I do now?".
+### Goal
+One page answers, in this order: is she working, what waits for me, what is today, how did the last 7 days go. Useful and easy to understand
+(owner, 2026-12-31: "this week numbers can be great. think of it as kind of dashboard"). Number 7 of T360 to T371.
+Full track, not fast as the row said: step 2 adds a route that reads customers' data. It needs neither T351, T352 nor T365:
+what she books in our own diary (T352) also gets a `bookings` row, so the count will include it.
 
-**In scope**
-- Customers who wait, linked to "שיחות"
-- Today's bookings, for a salon on Google Calendar and for one on our own diary
-- The state of the live version, WhatsApp and the calendar
-- Unpublished changes, linked to "פרסום"
+### In scope
+**Step 1, web only, from reads that exist**
+1. **Header**: "סקירה · name", today's date by the business's clock.
+2. **Status card** from one pure function: live only when a version is published AND WhatsApp is `connected` (or the local simulator is active, and then the
+   chip says simulator). Otherwise the title names the first thing missing (not published, WhatsApp not connected, WhatsApp needs reconnecting) with one link.
+   Chips: WhatsApp, the calendar (Google: connected, needs reconnecting, not connected; or our diary), the live version. A read that failed never says "live"
+   nor "missing": it says it could not check.
+3. **"מה מחכה לכם"**: up to 3 waiting customers (`readInbox`, filter `paused`; last 4 digits, words or kind of the last message, how long ago), each opening her
+   chat, and "all N" when there are more; suggestions waiting; unpublished changes, by T363's rule `nothingWaits` (its file, once it is on `main`; no second
+   rule). The last two for owner and administrator. Nothing waits: one calm line. Unreadable: its own line, never "nothing waits".
+4. **The setup card** stays first until the setup is READY and a version was published; then it goes. Time zone, category and role become one quiet line at the foot. The list
+   "ניהול העסק" goes: the sidebar has the same links.
+5. **Kept current**: drawn again while visible, with T360's poller, so the page never contradicts the sidebar's badge.
 
-**Out of scope**
-- Statistics over time
+**Step 2, the new read (after the owner's yes)**
+6. `GET /v1/businesses/{id}/overview`, any member (as the inbox), the user's own session, `BUSINESS_RESPONSES`. Read only. No phone number, no message text.
+   - `week`: 7 local days with today last: `days[{day, customers}]`, and `customers` (distinct contacts with an answerable inbound message), `bookings` (`created_at` in
+     the window, WhatsApp chats, not simulated), `handoffs` (distinct chats with a handoff not `owner_took_over`), `unanswered` (replies with outcome `unknown`).
+   - `previous`: the four counts of the same stretch 7 days earlier, ending at the same time of day; null when her first WhatsApp chat is later than its start.
+   - `today`: bookings that start today by the business's clock (time, service, customer's name, chat id), at most 50 with a `total`; `tomorrow`: a count.
+   - Blocked contacts count in none but `bookings`/`today`. An injected clock, the business's zone, right on a day the clocks change.
+7. **"התורים היום"**: with our diary, its booked appointments of today (the existing read); with Google, `today`, saying it holds only what she booked and
+   that a change made in Google is not seen, with a link to Google Calendar. Empty: one line, and tomorrow's count.
+8. **"7 הימים האחרונים"**: four tiles: the number (big), the change in per cent beside it, "לעומת N בשבוע שלפני", a plain meaning.
+   The per cent (owner, 2026-12-31: "show metrics in percentages of growth") is one pure function: whole, signed, only when the week before had at least 5 (one
+   constant); else only the two numbers. Its colour and arrow follow what is good for the owner: customers and bookings up is good, `unanswered` up is not,
+   `handoffs` and no change stay neutral; said in words too, never by colour alone, "שאלות בלי תשובה" linked to the inbox filter;
+   bars of customers per day with their values in words for a screen reader. Not drawn before a first publish; after it with no chat yet, one line and no zeros.
 
-**Files likely touched:** `business-dashboard.tsx`, the overview page, `src/business/load.ts`
+### Out of scope
+Income, cancellations made in Google, longer periods, costs, a go-live checklist (T365), menu changes (T371), any migration, grant, policy, prompt or model call.
 
-**Needs from the owner:** None. If a new route has to read customer data, the task becomes full track with `security`, and the owner is asked first.
+### Acceptance criteria
+1. A salon that is live reads "פעילה"; with WhatsApp unconnected, needing a reconnect, or no version, it does not, and the link leads to the fix.
+2. A customer asks for a person: with the page open and untouched she appears within 65 s; after a reply she is gone. The number agrees with "שיחות".
+3. Each week number equals what the rows in the database give, on both sides of a local midnight, on a clock-change day, and leaves out playground, simulation and
+   blocked contacts; `owner_took_over` is no handoff.
+4. Google salon: today's list is what she booked for today, not yesterday or tomorrow; our diary: every booked appointment, no cancelled one.
+5. A new business sees the setup step first and no zeros. A salon with no chats or bookings yet reads well.
+6. Any one read failing leaves the rest of the page, and its own card says so.
+7. Route: 401 without a session; 404 for a stranger, an unknown and a malformed id; another business's rows never count; no phone or message text in the body or a log.
+8. A viewer sees the page without suggestions or publish rows.
+9. Hebrew and English, 375, 1024 and 1440 px, no sideways scroll, keyboard, one `h1`.
 
-**Waits for:** T352 (#211), T351 (#213), T360 and T365.
+### Files likely touched
+`apps/web/src/components/business-dashboard.tsx` and new `overview-*` parts, `src/business/{load,overview}.ts`, `src/api/overview.ts`, the business `page.tsx`,
+`messages/{he,en}.json` (`Dashboard` only); `apps/api/.../channels/{overview_reads,inbox_routes}.py`, `tools/inbox_reads.py`; `packages/api-contracts`;
+`tests/integration/test_overview.py`, tenant isolation, `tests/e2e/overview.spec.ts`; `docs/design/README.md` row 8, `docs/architecture/overview.md` section 3 if a
+read is added. **Not touched:** the publish screens, `draft-banner.tsx`, details pages (T363).
+
+### Tests
+Integration for criteria 3, 4 and 7; web unit for the status and per cent functions (0, 4, 5, equal, down, each tile's good direction), each card's states and the failed reads; one browser test for 1, 2 and 5.
+
+### Review panel
+`reviewer`; `security-reviewer` (a new read of customers' data); `qa-reviewer` (tag `security`); `ux-reviewer` (a screen). Then `verifier`.
+
+### Read first
+ADR-042, `inbox_reads.py`, `tools/inbox_reads.py`, `business/load.ts`, `src/conversations/{poller,load}.ts`, `conversations-live.tsx`, `docs/design-system.md`,
+`.claude/rules/{web,api}.md`, gotchas. The look: the drawings shown to the owner, `/mnt/project-files/T366/plan-{desktop,phone}-he.png`.
+
+### Owner approval
+Needed for the new read (a route that reads customers' data). Shown 2026-12-31 as a picture and a card (goal, numbers, the read, who sees it). **Given 2026-12-31**, typed in the
+project chat and attached to the thread: "looks good. show metrcis in percentages of growth . looks good in the eys of the owner".
