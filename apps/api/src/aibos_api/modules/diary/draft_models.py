@@ -2,11 +2,14 @@
 routes take and return.
 
 The stored document holds only what something said: a template's length, the reading's
-items, the owner's answers. An item nothing is stored for is empty and to check, so an
+items, the owner's answers, each with a fingerprint of the text it was read or answered
+against. An item nothing is stored for is empty and to check, so an
 employee or a treatment added after the draft was made is asked about too. Names, notes
 and the Brain's lengths are read live and never stored.
 """
 
+import hashlib
+import json
 import uuid
 from enum import StrEnum
 from typing import Annotated, Self
@@ -21,6 +24,7 @@ from pydantic import (
     model_validator,
 )
 
+from aibos_api.core.quotes import normal
 from aibos_api.modules.brain.models import Clock
 from aibos_api.modules.diary.models import SHIFTS_A_DAY, Shift, StaffRequest, Template
 
@@ -91,10 +95,19 @@ Words = Annotated[StrictStr, Field(max_length=1000)]
 # --- stored ---------------------------------------------------------------------------
 
 
+def text_basis(*texts: str | None) -> str:
+    """A fingerprint of the texts an item stands on (a person's notes and specialties,
+    or the cancellation policy). White space apart, any change makes another one. It
+    stays in the row: never in a response or a log."""
+    said = json.dumps([normal(one or "") for one in texts])
+    return hashlib.sha256(said.encode()).hexdigest()
+
+
 class Stored(_Model):
     source: ItemSource
     words: Words | None = None
     to_check: StrictBool
+    basis: Annotated[StrictStr, Field(max_length=64)] | None = None  # `text_basis`
 
 
 class StoredHours(Stored):

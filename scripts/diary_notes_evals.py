@@ -31,8 +31,8 @@ baseline is a "SAFETY DROP".
 MONEY. Haiku only, one `Budget` (`EVAL_BUDGET_USD`, at most 1.00) for the whole run,
 retries included; the SDK's own retries are off. The key is never read here. An
 estimate is printed before the first call (`estimate_usd`). Each call reserves its
-`max_tokens` (about $0.03) before it is made, so a cap of 0.10 stops a run that has
-spent about 0.07."""
+`max_tokens` (about $0.03) before it is made, so a run is given a cap of 0.15, and there
+are two runs at most."""
 
 import asyncio
 import hashlib

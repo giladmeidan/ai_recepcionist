@@ -47,6 +47,7 @@ from aibos_api.modules.diary.draft_models import (
     StoredLength,
     StoredPerson,
     StoredServices,
+    text_basis,
 )
 from aibos_api.modules.diary.draft_read import (
     NotesOut,
@@ -339,7 +340,7 @@ def _with(
     items: StoredItems, view: DraftView, **changed: StoredPerson | StoredLength
 ) -> StoredItems:
     """`items` with one person or length replaced, and without what the Brain no
-    longer has: a person, a treatment, or the words an item stood beside."""
+    longer has: a person, a treatment, or an item whose text changed."""
     people = {person.employee_id: person for person in items.people}
     lengths = {length.service_id: length for length in items.lengths}
     for one in changed.values():
@@ -347,21 +348,21 @@ def _with(
             people[one.employee_id] = one
         else:
             lengths[one.service_id] = one
-    texts = {p.employee_id: (p.notes, p.specialties) for p in view.people}
+    texts = {p.employee_id: text_basis(p.notes, p.specialties) for p in view.people}
     treatments = {treatment.service_id for treatment in view.treatments}
     statement = view.cancel.statement if view.cancel else None
     return StoredItems(
         people=[
             p.model_copy(
                 update={
-                    "hours": as_now(p.hours, *texts[key]),
-                    "services": as_now(p.services, *texts[key]),
+                    "hours": as_now(p.hours, texts[key]),
+                    "services": as_now(p.services, texts[key]),
                 }
             )
             for key, p in people.items()
             if key in texts
         ],
-        cancel=as_now(items.cancel, statement),
+        cancel=as_now(items.cancel, text_basis(statement)),
         lengths=[one for key, one in lengths.items() if key in treatments],
     )
 
@@ -379,25 +380,38 @@ async def answer(
     """ "Right" and "fix": the owner's whole value for one item, which keeps the words
     it was read from."""
     draft, view = await _open_draft(session, business_id)
-    targets: dict[str, tuple[ItemKind, uuid.UUID | None, str | None]] = {}
+    # Each item's kind, subject, words, and the texts it is answered against.
+    targets: dict[str, tuple[ItemKind, uuid.UUID | None, str | None, str | None]] = {}
     for person in view.people:
+        own = text_basis(person.notes, person.specialties)
         for kind, item in (
             (ItemKind.HOURS, person.hours),
             (ItemKind.SERVICES, person.services),
         ):
             if item:
-                targets[item.id] = (kind, person.employee_id, item.words)
+                targets[item.id] = (kind, person.employee_id, item.words, own)
     if view.cancel:
-        targets[view.cancel.id] = (ItemKind.CANCEL, None, view.cancel.words)
+        statement = text_basis(view.cancel.statement)
+        targets[view.cancel.id] = (ItemKind.CANCEL, None, view.cancel.words, statement)
     for length in view.lengths:
-        targets[length.id] = (ItemKind.LENGTH, length.service_id, length.words)
+        targets[length.id] = (
+            ItemKind.LENGTH,
+            length.service_id,
+            length.words,
+            None,
+        )
     if item_id not in targets:
         raise not_found()
-    kind, subject, words = targets[item_id]
+    kind, subject, words, basis = targets[item_id]
     field = _FIELD[kind]
     if data.model_fields_set != {field}:
         raise invalid(field, "wrong_field", f"this item takes {field}")
-    mine = {"source": ItemSource.OWNER, "words": words, "to_check": False}
+    mine = {
+        "source": ItemSource.OWNER,
+        "words": words,
+        "to_check": False,
+        "basis": basis,
+    }
     items = draft.items
     if kind is ItemKind.HOURS:
         assert subject is not None and data.hours is not None
@@ -522,14 +536,14 @@ def merge_rules(
 
 
 def _unquoted(items: StoredItems) -> StoredItems:
-    """The same items with none of the owner's words."""
+    """The same items with none of the owner's words, and no fingerprint of them."""
     document = items.model_dump()
     found = [document["cancel"], *document["lengths"]]
     for person in document["people"]:
         found += [person["hours"], person["services"]]
     for item in found:
         if item:
-            item["words"] = None
+            item["words"] = item["basis"] = None
     return StoredItems.model_validate(document)
 
 

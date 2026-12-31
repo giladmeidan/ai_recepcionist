@@ -35,6 +35,7 @@ from aibos_api.modules.diary.draft_models import (
     StoredItems,
     StoredPerson,
     StoredServices,
+    text_basis,
 )
 from aibos_api.modules.diary.draft_treatments import named
 from aibos_api.modules.diary.draft_words import (
@@ -303,7 +304,11 @@ def _hours(out: HoursOut, person: EmployeeEntry) -> StoredHours | None:
             }
         )
         return StoredHours(
-            source=ItemSource.READ, words=said.words, value=value, to_check=True
+            source=ItemSource.READ,
+            words=said.words,
+            value=value,
+            to_check=True,
+            basis=text_basis(person.notes, person.specialties),
         )
     except ValidationError:  # shifts that overlap, or too many in a day
         return None
@@ -332,12 +337,16 @@ def _services(
     if not value:
         return None
     return StoredServices(
-        source=ItemSource.READ, words=words, value=value, to_check=True
+        source=ItemSource.READ,
+        words=words,
+        value=value,
+        to_check=True,
+        basis=text_basis(person.notes, person.specialties),
     )
 
 
 def _cancel(out: CancelOut, policy: str) -> StoredCancel | None:
-    policy = own_text(policy)
+    basis, policy = text_basis(policy), own_text(policy)
     words = _shown(sentences(policy, out.words))
     if words is None:
         return None
@@ -345,7 +354,11 @@ def _cancel(out: CancelOut, policy: str) -> StoredCancel | None:
     if minutes is None:
         return None
     return StoredCancel(
-        source=ItemSource.READ, words=words, value=minutes, to_check=True
+        source=ItemSource.READ,
+        words=words,
+        value=minutes,
+        to_check=True,
+        basis=basis,
     )
 
 

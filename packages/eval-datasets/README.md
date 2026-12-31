@@ -388,7 +388,7 @@ The file's head says how a case is written: every item is stated, and `empty` sa
 
 The cost of a run is printed before the first call: about 0.07 USD by the estimate (45 calls; each request's byte bound as
 input at the cache-write rate, and 1,500 output tokens a call assumed). Each call reserves about 0.03 USD before it is
-made, so `EVAL_BUDGET_USD=0.10` stops a run that has already spent about 0.07. `diary-notes.baseline.json` is written by
+made, so a run is given `EVAL_BUDGET_USD=0.15`, and there are two runs at most (0.30 USD in all). `diary-notes.baseline.json` is written by
 `--write-baseline` after a complete, clean run. It is not part of `--set all`. Without a model:
 `apps/api/tests/test_diary_notes_evals.py`. What it proves: only that these invented notes are shown as listed.
 

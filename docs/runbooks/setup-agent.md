@@ -160,7 +160,8 @@ When a draft of our diary is made, one Haiku call reads the team's specialties a
 code keeps only what the owner's own words say, and every item read is marked "to check". Its own cap a business is
 `DIARY_DRAFT_DAILY_CAP_USD` (default 0.10, a rolling window); with no key, a failure or the cap reached, the draft still
 opens and the rest is filled in by hand. The reading's test, with invented notes:
-`make eval EVAL_BUDGET_USD=0.10 EVAL_ARGS="--set diary-notes"` (`packages/eval-datasets/README.md`).
+`make eval EVAL_BUDGET_USD=0.15 EVAL_ARGS="--set diary-notes"`, two runs at most, 0.30 USD in all
+(`packages/eval-datasets/README.md`).
 
 ## What to judge
 

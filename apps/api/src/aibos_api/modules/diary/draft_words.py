@@ -113,6 +113,8 @@ _TIMES = re.compile(
     r"(?:-|ו?עד(?:\s+ה?שעה)?|ל(?=\s*-?\s*\d))\s*-?\s*"
     rf"(\d{{1,2}})(?:[:.](\d{{2}}))?(?![\d:%]|\.\d)(?=(?:\s+({_DAYPART}))?)"
 )
+# "Half a position" is how much someone works, not a part of any day.
+_POSITION = re.compile(r"(?<!\w)ו?ב?(?:חצי|רבע|שלושת רבעי)[ -]ה?(?:משרה|תקן)(?!\w)")
 _CLOCK_MARK = "⏱"
 _SAID_TWICE = "¤"  # a pair whose two times each said their part of the day
 # A start or an end alone ("עד 16:00", "מ-12"): only a part of the day is said.
@@ -235,7 +237,7 @@ def _targets(events: list[tuple[str, set[int]]], kind: str) -> list[set[int] | N
 
 
 def _parse(clause: str) -> _Clause:
-    text = loose(clause)[1]
+    text = _POSITION.sub(" ", loose(clause)[1])
     times = _TIMES.findall(text)
     text = _TIMES.sub(
         lambda m: f"{_SAID_TWICE if m[3] and m[6] else _CLOCK_MARK} ", text

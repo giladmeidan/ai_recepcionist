@@ -8,6 +8,7 @@ item starts empty; the reading's tests give the app a scripted model."""
 import asyncio
 import json
 import logging
+import re
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -457,7 +458,8 @@ async def test_a_read_item_whose_words_left_the_brain_is_empty_and_to_check(
             "to_check": True,
             "value": [],
         }
-        assert noas["services"]["source"] == "read"  # her specialties did not change
+        # Her items were read against her notes and specialties together.
+        assert noas["services"]["source"] is None
         assert (found["cancel"]["value"], found["cancel"]["words"]) == (None, None)
         assert found["cancel"]["statement"] == newer
         open_ids = {item["id"] for item in found["open_items"]}
@@ -468,6 +470,93 @@ async def test_a_read_item_whose_words_left_the_brain_is_empty_and_to_check(
         await diary.ok("PUT", f"/draft/people/{dana}", {"included": False})
         (row,) = draft_rows(diary)
         assert DAYS_NOTE not in row and STATEMENT not in row
+
+
+def fingerprints(diary: Diary) -> list[str]:
+    """The fingerprints the draft's row holds."""
+    (row,) = draft_rows(diary)
+    return re.findall(r"[0-9a-f]{64}", row)
+
+
+async def test_a_sentence_added_to_a_text_opens_what_was_checked_against_it(
+    throwaway: Target, auth_users: AuthUsers, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    async with reading_with(throwaway, auth_users, read_answer()) as (diary, _):
+        noa, dana = team_with_days(diary)
+        draft = await make(diary)
+        for item in draft["open_items"]:
+            if item["id"] in (f"services:{noa}", "cancel"):
+                value: Json = {"service_ids": [str(diary.cut)]}
+                if item["id"] == "cancel":
+                    value = {"minutes": 120}
+                draft = await answer(diary, item["id"], **value)
+        for person in (noa, dana):  # דנה's hours never had words
+            draft = await answer(diary, f"hours:{person}", hours=MONDAY)
+        draft = await answer(diary, f"services:{dana}", service_ids=[str(diary.cut)])
+        for item in [i for i in draft["open_items"] if i["kind"] == "length"]:
+            draft = await answer(diary, item["id"], minutes=45)
+        assert draft["open_items"] == []
+        kept = fingerprints(diary)
+        assert len(kept) == 5  # two items of each person, and the cancel limit
+        # White space alone is no change.
+        spaced = DAYS_NOTE.replace(" ", "\n", 1)
+        set_entry(diary, "employees", f"notes = '{spaced}'", f"id = '{noa}'")
+        assert (await status(diary))["draft"]["open_items"] == []
+        added = f"{DAYS_NOTE}. מהחודש כבר לא עובדת כאן."
+        set_entry(diary, "employees", f"notes = '{added}'", f"id = '{noa}'")
+        set_entry(diary, "employees", "notes = 'בחופשה'", f"id = '{dana}'")
+        response = await diary.call("GET", "/draft")
+        found = response.json()["draft"]
+        assert {item["id"] for item in found["open_items"]} == {
+            f"hours:{noa}",
+            f"services:{noa}",
+            f"hours:{dana}",
+            f"services:{dana}",
+        }
+        hours = person_of(found, noa)["hours"]
+        assert (hours["source"], hours["words"], hours["value"]) == (
+            "owner",
+            None,
+            [{**MONDAY[0], "part_of_day": False}],
+        )
+        refused = await diary.call("POST", "/draft/confirm")
+        assert refused.status_code == 409 and diary_rows(diary) == []
+        # The fingerprint stays in the row: in no answer, log or audit event.
+        said = response.text + refused.text + logged(caplog)
+        said += json.dumps(diary.audits())
+        assert "basis" not in response.text
+        assert not any(one in said for one in kept)
+        for item in found["open_items"]:
+            value = {"service_ids": [str(diary.cut)]}
+            if item["kind"] == "hours":
+                value = {"hours": MONDAY}
+            await answer(diary, item["id"], **value)
+        await diary.ok("POST", "/draft/confirm")
+        assert fingerprints(diary) == []
+
+
+async def test_a_changed_policy_empties_the_cancel_limit_the_owner_gave(
+    diary: Diary,
+) -> None:
+    team(diary)
+    add_policy(diary)
+    await make(diary)
+    await answer(diary, "cancel", minutes=120)
+    newer = f"{STATEMENT}. ובסופי שבוע יום לפני."
+    set_entry(diary, "policies", f"statement = '{newer}'", "topic = 'cancellation'")
+    found = (await status(diary))["draft"]
+    assert found["cancel"] == {
+        "id": "cancel",
+        "source": None,
+        "words": None,
+        "to_check": True,
+        "value": None,
+        "statement": newer,
+    }
+    assert "cancel" in {item["id"] for item in found["open_items"]}
+    again = await answer(diary, "cancel", minutes=1440)
+    assert (again["cancel"]["value"], again["cancel"]["to_check"]) == (1440, False)
 
 
 async def test_an_answer_reopens_when_the_words_beside_it_are_gone(

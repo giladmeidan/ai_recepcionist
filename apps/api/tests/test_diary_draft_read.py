@@ -682,3 +682,9 @@ def test_a_refund_does_not_hide_the_limit_beside_it() -> None:
     given = {"words": "עד 48 שעות", "amount": 48, "unit": "hours"}
     _, cancel = read([], policy=statement, cancel=given)
     assert cancel is not None and cancel.value == 2880
+
+
+def test_half_a_position_is_not_half_a_day() -> None:
+    for note in ("עובדת חצי משרה: ב׳ וד׳", "בחצי משרה, ב וד"):
+        assert shown(note, 1, 3) == plain([1, 3])
+    assert shown("עובדת ב׳ וד׳ חצי יום", 1, 3) == plain([1, 3], 1, 3)
