@@ -201,9 +201,9 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
         ("id", "blocked_at", "blocked_by", "source"),
         ("unblocked_at", "unblocked_by"),
     ),
-    # T347 (ADR-046): INSERT is table-level (the keys start with `business_id`); an
-    # update never moves a row to another business, and an appointment's customer,
-    # treatment and request key never change.
+    # T347 (ADR-046): INSERT is table-level (the keys start with `business_id`; but see
+    # the appointments, T353); an update never moves a row to another business, and an
+    # appointment's customer, treatment and request key never change.
     "public.diary_settings": ColumnGrant(
         None,
         (),
@@ -224,11 +224,26 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
     "public.diary_staff": ColumnGrant(
         None, (), ("employee_id", "is_active", "name", "updated_at")
     ),
-    # T353: a change at the desk clears `customer_change`; nobody is given
-    # `by_receptionist`.
+    # T353: INSERT names its columns, so that no member says `by_receptionist` or
+    # `customer_change` of a new row; a change at the desk clears `customer_change`.
     "public.diary_appointments": ColumnGrant(
-        None,
-        (),
+        (
+            "answers",
+            "business_id",
+            "created_at",
+            "customer_name",
+            "ends_at",
+            "id",
+            "phone",
+            "request_key",
+            "service_id",
+            "service_name",
+            "staff_id",
+            "starts_at",
+            "status",
+            "updated_at",
+        ),
+        ("by_receptionist", "customer_change"),
         (
             "customer_change",
             "ends_at",

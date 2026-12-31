@@ -1689,6 +1689,49 @@ NOT_PER_TABLE = {
 }
 
 
+@pytest.mark.parametrize("role", ["owner", "administrator"])
+async def test_no_member_marks_an_appointment_as_hers_or_as_a_customer_s_change(
+    target: Target, factory: SessionFactory, auth_users: AuthUsers, role: str
+) -> None:
+    """T353. `by_receptionist` is what lets the worker's role move or cancel a row, and
+    `customer_change` what tells the desk the customer did: no member names either in
+    an INSERT, so a row of a member's is the desk's. The same insert without them
+    works."""
+    if target.sql(
+        "select count(*) from pg_attribute where attrelid = "
+        "to_regclass('public.diary_appointments') and attname = 'by_receptionist'"
+    ) != ["1"]:
+        pytest.skip(f"T353's migration is not on the {target.name} ({DECLARED_ABSENT})")
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    target.sql(SEED_DIARY.format(business=business_a))
+    target.sql(
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{business_a}', '{user_b.id}', '{role}')"
+    )
+    insert = (
+        "insert into public.diary_appointments (business_id, staff_id, service_id, "
+        "service_name, starts_at, ends_at, customer_name, phone, request_key{columns}) "
+        "values (:id, :id, :id, 'S', now() + interval '40 days', now() + interval "
+        "'40 days 30 minutes', 'N', '+972509999999', gen_random_uuid(){values})"
+    )
+    for user in (user_a, user_b):
+        plain = await trial(
+            factory, user.id, insert.format(columns="", values=""), id=business_a
+        )
+        assert plain == (None, None, 1)
+        for column, value in (
+            ("by_receptionist", "true"),
+            ("by_receptionist", "false"),
+            ("customer_change", "'moved'"),
+            ("customer_change", "null"),
+        ):
+            sql = insert.format(columns=f", {column}", values=f", {value}")
+            forged = await trial(factory, user.id, sql, id=business_a)
+            assert forged.sqlstate == "42501", (column, value)
+            assert "permission denied" in (forged.message or ""), column
+
+
 def test_every_matrix_case_is_parametrized_from_the_registry() -> None:
     # A registered table cannot skip the matrix: every case in this module that runs
     # against a target takes `entry`, which `pytest_generate_tests` (conftest.py) fills
