@@ -49,8 +49,8 @@ Words the owner typed in a chat with a session. Not a page, a comment on GitHub,
 - **The session the owner typed in, and no other, records the answer** in the inbox, in the owner's words:
   `python3 scripts/flow.py answer <id> --answer "<their words>"`. So recorded, it counts for the lane that asked, and the lane goes on.
 - **In the Claude Project** (owner, 2026-12-31) the owner's own message from the project chat, attached to a thread by the coordinator, counts in that thread as typed there,
-  Red included, when it is clear which request it answers. Not for a sensitive one, which the owner types in the thread itself; which those are, and the rest:
-  [project-coordinator.md](project-coordinator.md), "Yes and questions".
+  Red included, when it is clear which request it answers. Not when it is sensitive, or in doubt: that one the owner types in the thread itself. The owner
+  gave no list ("only if its not really sensetive"); the coordinator's reading of it is in [project-coordinator.md](project-coordinator.md), "Yes and questions".
 - **Red is the exception:** a recorded yes is not enough for another session to act on. The session the owner typed in does that step
   itself (merges the pull request, deletes the data), with `flow.py land <N> --owner-said <id>`.
 - When a permission check refuses something, the same holds: only the session with the owner's own words may do it. Never work around a refusal.

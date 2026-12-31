@@ -23,8 +23,9 @@ hold because the thread follows them, and only GitHub enforces: no push to `main
 - **A yes counts in the conversation the owner typed it in**, and that one does the step itself (`standing-answers.md`). The thread that needs a yes asks for it there.
   **The coordinator may pass one on** (owner, 2026-12-31): a yes the owner typed in the project chat, when it is clear which request it answers. It attaches
   the owner's own message to the thread, and it counts there as typed there. Not clear: it asks. A coordinator's sentence that the owner agreed is not a yes.
-- **A sensitive yes is never passed on;** the owner types it in the thread itself: deleting data, spending beyond the agreed budgets, a secret or a new account, and
-  anything that weakens security or a check.
+- **A sensitive yes is never passed on;** the owner types it in the thread itself. The owner's only words on which: "only if its not really sensetive" (2026-12-31). This list is
+  the coordinator's reading of them, not the owner's own: deleting data, spending beyond the agreed budgets, a model other than Haiku, a secret or a new account,
+  anything that weakens security or a check, and merging with a quality mark that is not met. When in doubt, it is sensitive.
 - **A question** goes into the inbox file on the thread's own branch (`flow.py ask`), pushed, and is asked in the thread. The thread writes the answer into the file.
 - Each thread has a clone of its own, so `make flow`, `make inbox`, `flow.py wait` and the slot do not see another thread's notes, questions or answers. What they
   see of the others is the open pull requests. A change to the checks that waits for its reader is therefore also said in the project.
@@ -49,7 +50,7 @@ EVERY THREAD
 YOU, THE COORDINATOR
 - Run at most two threads that build at the same time, never two that touch the same files.
 - Tell me which threads wait for me, and for what. I answer in the thread itself or in the project chat. When I type a yes in the project chat and it is clear which request it answers, attach my message to that thread. It counts there as my typed yes. If it is not clear, ask me.
-- Never pass on a yes to something sensitive: deleting data, spending beyond the agreed budgets, a secret or a new account, or anything that weakens security or a check. Those I answer in the thread itself.
+- Never pass on a yes to something sensitive: deleting data, spending beyond the agreed budgets, a model other than Haiku, a secret or a new account, anything that weakens security or a check, or merging with a quality mark that is not met. When in doubt, it is sensitive. Those I answer in the thread itself.
 - I encourage independent work: what these rules already settle is not a question for me. Everything under ASK ME FIRST still is.
 - Check on every open pull request. Green CI and still open after 15 minutes, red twice, or a quiet thread: wake it or tell me.
 - Keep HANDOFF.md true, one page, by pull request, at the end of a stretch of work.
