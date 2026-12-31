@@ -127,6 +127,13 @@ Results: tools unit 45; affected unit 2097 passed, 1 skipped; `test_receptionist
 llm-replay 35 passed, 1 skipped; lint, typecheck, imports, contract-check exit 0. Not run: whole suites (CI).
 Open: answers pair to questions by order; contiguous words can drop a negation; a cancelled or moved time cannot be rebooked in the same chat.
 
+**Step 3 (the turn).** Built: a chat on WhatsApp and in the playground books in the diary; `receptionist-diary-v1` (`diary_sentences.py`, own pin); `test_whatsapp_diary.py` (criteria 1-6, 8-10, 12).
+Fixed from steps 1-2: the length across a clock change, a range over 14 days, a DataError quoting an answer; an answer is the customer's whole message and is paired by the question's text.
+Decisions: a diary that cannot be read means no booking tool; a mode read selects the mode alone; contracts regenerated (`AvailabilityRead.people`). The step 2 tests changed with the answers' shape (same branch, unreleased).
+Results: integration (receptionist, WhatsApp, booking, simulation, diary, Google, job) 1118 passed, 4 skipped; unit 3016 passed, 3 then fixed (receptionist and worker job 344 passed, 1 skipped); job isolation 905; llm-replay 35, 1 skipped.
+Criterion 11: the requests and SQL writes of 306 tests equal the merge base's (timestamps and random bytes masked); cassettes unedited. lint, typecheck, imports, contract-check exit 0. No paid call, no eval (step 5).
+Open: `GET /brain` of a diary salon needs the `diary` value of `BrainView.calendar` (point 16, built beside this); a cancelled or moved time still cannot be rebooked in the same chat.
+
 ---
 
 ## Review — one round
