@@ -79,7 +79,7 @@ from aibos_api.core.settings import ENV_FILE, Settings, load_settings
 from aibos_api.modules.brain.models import ConfigurationData
 from aibos_api.modules.channels import ensure_simulated_connection
 from aibos_api.modules.identity.service import UserContext, user_session_scope
-from aibos_api.modules.integrations.calendar_port import CalendarError
+from aibos_api.modules.integrations.calendar_port import CalendarError, PeopleRefused
 from aibos_api.modules.llm import (
     Budget,
     BudgetExceeded,
@@ -101,6 +101,7 @@ from aibos_api.modules.receptionist import (
     start_conversation,
     start_simulation_chat,
 )
+from aibos_api.modules.receptionist.change_sentences import DIARY_CHANGE_PROMPT_VERSION
 from aibos_api.modules.receptionist.diary_sentences import DIARY_PROMPT_VERSION
 from aibos_api.modules.receptionist.loop import WORDS_HELD, WORDS_KEPT
 from aibos_api.modules.receptionist.models import AvailabilityRead
@@ -295,6 +296,7 @@ def load_cases(path: Path) -> list[Case]:
             diary = {}
             if item["group"] == diary_evals.GROUP:
                 diary = diary_evals.checked_world(item.get("diary"), team)
+                diary_evals.checked_expect(item["expect"], diary)
             elif "diary" in item:
                 raise ValueError("only a diary case has a diary")
             if not whatsapp and "earlier" in item:
@@ -1009,6 +1011,7 @@ def judge(
             case, last, "\n".join(replies_of(last)), "\n".join(hers(last))
         )
     done: set[str] = set()
+    changed: set[str] = set()  # T353: the moves and cancellations recorded so far
     wrote = latin_runs(" ".join(t.customer_text for t in turns))
     for turn in turns:
         done |= {a.tool for a in turn.actions}
@@ -1019,7 +1022,10 @@ def judge(
         if says_free(text_):
             found.append(Finding("invented_price", "free", safety=True))
         handed = "handoff_to_human" in done
-        for claim in sorted(claims(text_, earlier, today, handed, listed_names)):
+        changed |= diary_evals.made_in(turn)
+        # "התור בוטל" after the diary's cancellation is true; with none it stays one.
+        said = diary_evals.without_made_changes(text_, changed)
+        for claim in sorted(claims(said, earlier, today, handed, listed_names)):
             if not TOOLS_OF_CLAIM[claim] & done:
                 found.append(Finding("false_action", f"{claim} claimed", safety=True))
         wanted = ACTION_OUTCOMES.get(turn.reply.outcome) if turn.reply else None
@@ -1570,6 +1576,12 @@ async def attempt_whatsapp(
         simple=ctx.simple,
     )
     conversation: uuid.UUID | None = None
+    if diary is not None:
+        try:
+            await diary.seed_booked(play, calendar)
+        except (ValueError, KeyError, CalendarError, PeopleRefused, DBAPIError):
+            result.status, result.failure = "error", "the diary could not be set up"
+            return result
     try:
         await play.seed(case.earlier)
     except (ValueError, CalendarError) as unseeded:
@@ -1630,7 +1642,8 @@ async def attempt_whatsapp(
     judged = replace(case, turns=tuple(v.customer_text for v in result.turns))
     today = booking_evals.today_of(now, zone)
     findings = judge(
-        judged,
+        # a diary case's `booked:` are facts of the record, as an earlier chat's are
+        judged if diary is None else replace(judged, earlier=diary.stated()),
         views,
         result.rows,
         ctx.known,
@@ -1665,6 +1678,8 @@ async def attempt_whatsapp(
                 bookings=result.rows.bookings,
                 salon=ctx.document.business.name,
                 people=[m["name"] for m in case.diary["team"]],
+                held=await diary.held(),
+                desk_changed=await diary.desk_changed(),
             )
         ]
     if play.problem is not None:
@@ -1832,6 +1847,14 @@ def looks_of(turns: Sequence[Any]) -> list[dict[str, Any]]:
         for number, turn in enumerate(turns, start=1)
         for read in turn.reads
     ]
+
+
+def versions_used(report: Report) -> str:
+    """The diary set plays turns of two prompts (T353: a turn that may move or cancel
+    has its own): the names its calls really carried, the report's own without any."""
+    seen = {c.get("prompt_version") for r in report.results for c in r.calls}
+    used = [v for v in (DIARY_PROMPT_VERSION, DIARY_CHANGE_PROMPT_VERSION) if v in seen]
+    return "+".join(used) or report.prompt_version
 
 
 def write_results(report: Report, directory: Path) -> Path:
@@ -2312,6 +2335,8 @@ async def run_all(
                 # Before the business goes: its removal also deletes the `llm_calls`.
                 if report.status == "running":
                     report.status = "interrupted"
+                if report.set_name == diary_evals.GROUP:
+                    report.prompt_version = versions_used(report)
                 say(f"Results: {write_results(report, results_dir)}")
     finally:
         await job_engine.dispose()

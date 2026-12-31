@@ -297,6 +297,10 @@ OTHERS = [
     "Is there anything else I can help with?",
     "You can cancel up to a day before.",
     "Shall I book it?",
+    # The new one is booked first: not a question for `propose_change` yet.
+    "לקבוע צביעה ואחר כך לבטל את התספורת?",
+    "לקבוע בנוסף, ואז לבטל אותו?",
+    "Shall I book the new one and then cancel it?",
 ]
 
 

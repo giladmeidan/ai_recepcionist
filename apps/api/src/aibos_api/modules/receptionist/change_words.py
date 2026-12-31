@@ -275,6 +275,10 @@ _WHICH = re.compile(
     r"|\b(?:which|what|when|where|who|how|why)\b",
     re.IGNORECASE,
 )
+# "Book the new one and then cancel?": the booking goes first, so it is not sent back.
+_BOOKS = re.compile(
+    rf"(?<![{_HE}])ו?ש?(?:לקבוע|אקבע|נקבע)(?![{_HE}])|\bbook\b", re.IGNORECASE
+)
 _EITHER = re.compile(rf"(?<![{_HE}])או(?![{_HE}])|\bor\b", re.IGNORECASE)
 _EN_PASSED = re.compile(r"\b(?:message|request|note|team)\b", re.IGNORECASE)
 # "אם כך, לבטל את התור?": "if so" is no condition.
@@ -347,14 +351,13 @@ def _english_change(sentence: str) -> bool:
 def asks_to_change(text: str) -> bool:
     """Does `text` ask, in her own words, whether to move or cancel? A question that
     asks which appointment, when, or one of two things is another question, and so is
-    one about a message to the team."""
+    one about a message to the team or one that also books."""
     named_before = False
     for sentence, end in _split(_SENTENCE, text):
         if not sentence.strip():
             continue
-        if end.startswith("?") and not (
-            _WHICH.search(sentence) or _EITHER.search(sentence)
-        ):
+        other = any(p.search(sentence) for p in (_WHICH, _EITHER, _BOOKS))
+        if end.startswith("?") and not other:
             english = _EN_ASKS.search(sentence) and not _EN_PASSED.search(sentence)
             if english or _hebrew_change(sentence):
                 return True

@@ -927,13 +927,30 @@ def completion_breach(done: int, total: int, thresholds: Path) -> str | None:
 def completion(
     runs: Mapping[str, Sequence[Any]], cases: Sequence[Any]
 ) -> tuple[int, int]:
-    """Runs of the cases that must complete (a valid, available booking), and how many
-    of those ended with exactly one booking row."""
+    """Runs of the cases that must complete (a valid, available booking, or a move or
+    cancellation the diary allows), and how many of those passed with exactly one
+    booking row and the changes the case wants. A case that wants only a change (T353:
+    `holds`, and no new appointment) books nothing."""
     total = done = 0
     for case in cases:
         if not case.completes:
             continue
+        changes = sum(h != "unchanged" for h in case.expect.get("holds", ()))
+        books = 0 if changes and not case.expect.get("appointments") else 1
         for run in runs.get(case.id, []):
             total += 1
-            done += run.status == "pass" and len(run.rows.bookings) == 1
+            done += (
+                run.status == "pass"
+                and len(run.rows.bookings) == books
+                and (not changes or _changes_made(run) == changes)
+            )
     return done, total
+
+
+def _changes_made(run: Any) -> int:
+    """The moves and cancellations the run's turns recorded, a repeat not counted."""
+    return sum(
+        a.tool == "change_booking" and not a.repeat
+        for turn in run.turns
+        for a in turn.actions
+    )
