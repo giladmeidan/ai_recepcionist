@@ -12,7 +12,9 @@ because every count and the cost are read through those chats, a simulated booki
 handoff or model call can change none of them (`bookings.simulated` is also checked, as
 a second line). The row's OUTCOME is the contact's NEWEST chat's, by the priority in
 `outcome_of`; its counts and cost are over all the contact's chats. A chat is PAUSED by
-`chat_state`'s rule; a contact is paused when its newest chat is.
+`chat_state`'s rule; a contact is paused when its newest chat is. A paused contact WAITS
+(T360) until a person of the business answers her (`chat_state`'s ANSWERED): then the
+outcome is `staff_answered`, `paused` still true. A blocked contact never waits.
 
 COUNTS (per chat, then summed): `handoffs`, `bookings`, `messages_taken` (the tool that
 takes a message), `leads`, `unanswered` (turns whose reply was the outcome `unknown`: a
@@ -22,11 +24,12 @@ reached the customer's chat: not the silent records `paused`, `duplicate` and
 is either of the last two. Cost is the sum of `llm_calls.cost_usd` of the contact's
 chats, in USD.
 
-ORDER AND PAGES: paused contacts first, then the newest message, then the contact's id
-(a total order). A page is `INBOX_PAGE_SIZE` rows; the cursor is the last row's sort
-key,
+ORDER AND PAGES: those who wait, then the paused ones already answered, then the rest;
+in each the newest message first, then the contact's id (a total order). A page is
+`INBOX_PAGE_SIZE` rows; the cursor is the last row's sort key (with that rank),
 opaque to the caller, so a contact that moves between two requests is seen at most once
-more or once less, never twice in a page. The filters are `paused` ("ממתינות לך"),
+more or once less, never twice in a page. The filters are `paused` ("ממתינות לך": those
+who wait),
 `unanswered` ("שאלה ללא מענה", any chat of the contact) and `blocked` ("חסומים", T321).
 A BLOCKED contact (an open `contact_blocks` row, ADR-043, the owner's Q2) is listed
 ONLY under `blocked`: she is out of `all`, `paused` and `unanswered` and of their
@@ -52,6 +55,7 @@ from aibos_api.modules.channels.chat_state import (
     WINDOW_HOURS,
     ChatState,
     read_chat_state,
+    staff_answered_sql,
 )
 from aibos_api.modules.channels.inbox import NOT_TAKEN_SQL
 from aibos_api.modules.channels.turn import IDLE_SECONDS, greeting_carried
@@ -83,6 +87,7 @@ __all__ = [
 READERS: Final = frozenset(Role)
 Outcome = Literal[
     "paused",
+    "staff_answered",
     "handed_off",
     "booked",
     "message_taken",
@@ -138,7 +143,7 @@ class InboxTotals(_Model):
     blocked ones."""
 
     contacts: int
-    waiting: int  # paused
+    waiting: int  # paused and not answered yet
     unanswered: int  # contacts with a question she could not answer
     blocked: int
 
@@ -281,6 +286,7 @@ class InboxDetail(_Model):
 def outcome_of(
     *,
     paused: bool,
+    answered: bool,
     handoffs: int,
     bookings: int,
     messages_taken: int,
@@ -288,11 +294,10 @@ def outcome_of(
     unanswered: int,
     failures: int,
 ) -> Outcome:
-    """The first that holds: paused, handed off, booked, message taken, lead,
-    unanswered,
-    failed, answered."""
+    """The first that holds: paused (`staff_answered` when a person answered her),
+    handed off, booked, message taken, lead, unanswered, failed, answered."""
     if paused:
-        return "paused"
+        return "staff_answered" if answered else "paused"
     if handoffs:
         return "handed_off"
     if bookings:
@@ -315,14 +320,18 @@ class CursorError(ValueError):
     """The cursor is not one this API gave."""
 
 
+# The list's ranks, highest first: waiting, paused and answered, the rest.
+_RANKS: Final = (0, 1, 2)
+
+
 class Cursor(_Model):
-    paused: bool
+    rank: int
     at: datetime
     contact_id: uuid.UUID
 
 
-def encode_cursor(paused: bool, at: datetime, contact_id: uuid.UUID) -> str:
-    raw = json.dumps([int(paused), at.isoformat(), str(contact_id)])
+def encode_cursor(rank: int, at: datetime, contact_id: uuid.UUID) -> str:
+    raw = json.dumps([rank, at.isoformat(), str(contact_id)])
     return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
 
 
@@ -333,7 +342,7 @@ def decode_cursor(value: str) -> Cursor:
         if (
             not isinstance(found, list)
             or len(found) != 3
-            or found[0] not in (0, 1)
+            or found[0] not in _RANKS
             or not isinstance(found[1], str)
             or not isinstance(found[2], str)
         ):
@@ -341,7 +350,7 @@ def decode_cursor(value: str) -> Cursor:
         at = datetime.fromisoformat(found[1])
         if at.tzinfo is None:
             raise CursorError("zone")
-        return Cursor(paused=bool(found[0]), at=at, contact_id=uuid.UUID(found[2]))
+        return Cursor(rank=int(found[0]), at=at, contact_id=uuid.UUID(found[2]))
     except CursorError:
         raise
     except (ValueError, binascii.Error, UnicodeDecodeError, TypeError):
@@ -399,11 +408,12 @@ _CONTACT_ROWS = (
     "sum(unanswered)::int as unanswered, sum(failed_turns)::int as failed_turns, "
     "sum(refused_tools)::int as refused_tools, sum(cost) as cost "
     "from stats group by contact_id), "
-    "rows as (select n.contact_id, n.chat_id, n.started_at, "
+    "latest as (select n.contact_id, n.chat_id, n.started_at, "
     "(n.handoffs > 0 and not n.resumed and n.idle <= :idle) as paused, "
     "n.handoffs as n_handoffs, n.bookings as n_bookings, n.messages as n_messages, "
     "n.leads as n_leads, n.unanswered as n_unanswered, "
     "n.failed_turns + n.refused_tools as n_failures, "
+    f"{staff_answered_sql(':b', 'n.chat_id', 'n.contact_id')} as answered, "
     "t.chats, t.handoffs, t.bookings, t.messages, t.leads, t.unanswered, "
     "t.failed_turns, t.refused_tools, t.cost, k.phone, "
     f"{open_block_sql(':b', 'n.contact_id')} as blocked, "
@@ -416,20 +426,22 @@ _CONTACT_ROWS = (
     "and m.contact_id = n.contact_id and m.direction = 'inbound' "
     "and m.handled_as in ('turn', 'fixed_reply') "
     "order by m.received_at desc, m.provider_timestamp desc limit 1) l on true "
-    "where n.rn = 1) "
+    "where n.rn = 1), "
+    "rows as (select r.*, case when r.paused and not r.answered and not r.blocked "
+    "then 2 when r.paused then 1 else 0 end as rank from latest r) "
 )
 _PAGE = text(
     _CONTACT_ROWS + "select * from rows "
     "where ((:filter = 'blocked' and blocked) or (not blocked and "
-    "(:filter = 'all' or (:filter = 'paused' and paused) "
+    "(:filter = 'all' or (:filter = 'paused' and rank = 2) "
     "or (:filter = 'unanswered' and unanswered > 0)))) "
-    "and (cast(:cp as integer) is null or (paused::int, last_at, contact_id) "
-    "< (cast(:cp as integer), cast(:ct as timestamptz), cast(:cid as uuid))) "
-    "order by paused desc, last_at desc, contact_id desc limit :n"
+    "and (cast(:cr as integer) is null or (rank, last_at, contact_id) "
+    "< (cast(:cr as integer), cast(:ct as timestamptz), cast(:cid as uuid))) "
+    "order by rank desc, last_at desc, contact_id desc limit :n"
 )
 _TOTALS = text(
     _CONTACT_ROWS + "select (count(*) filter (where not blocked))::int as contacts, "
-    "(count(*) filter (where paused and not blocked))::int as waiting, "
+    "(count(*) filter (where rank = 2))::int as waiting, "
     "(count(*) filter (where unanswered > 0 and not blocked))::int as unanswered, "
     "(count(*) filter (where blocked))::int as blocked from rows"
 )
@@ -468,7 +480,7 @@ async def read_page(
             {
                 **base,
                 "filter": filter_,
-                "cp": None if after is None else int(after.paused),
+                "cr": None if after is None else after.rank,
                 "ct": None if after is None else after.at,
                 "cid": None if after is None else str(after.contact_id),
                 "n": page_size + 1,
@@ -482,7 +494,7 @@ async def read_page(
     return InboxPage(
         rows=rows,
         next_cursor=(
-            encode_cursor(shown[-1].paused, shown[-1].last_at, shown[-1].contact_id)
+            encode_cursor(shown[-1].rank, shown[-1].last_at, shown[-1].contact_id)
             if more
             else None
         ),
@@ -506,6 +518,7 @@ def _row(r: Row[Any]) -> InboxRow:
         last_message_preview=_preview(r.last_body),
         outcome=outcome_of(
             paused=r.paused,
+            answered=r.answered,
             handoffs=r.n_handoffs,
             bookings=r.n_bookings,
             messages_taken=r.n_messages,
@@ -758,6 +771,7 @@ def _chat_outcome(c: Row[Any], state: ChatState) -> Outcome:
     is_this = c.chat_id == state.conversation_id
     return outcome_of(
         paused=is_this and state.paused,
+        answered=state.answered,
         handoffs=c.handoffs,
         bookings=c.bookings,
         messages_taken=c.messages,
