@@ -9,7 +9,7 @@ import traceback
 import uuid
 from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from aibos_api.modules.diary.calendar_adapter import DiaryCalendar
@@ -799,7 +799,7 @@ async def test_a_caller_who_may_not_write_the_diary_gets_no_calendar_at_all(
     found = await directory.prepare(
         uuid.UUID(int=9),
         load,
-        scope=lambda: contextlib.nullcontext(),
+        scope=lambda: contextlib.nullcontext(cast(Any, None)),
         diary_writer=may,
     )
     assert knows_people(found) if may else found is None
