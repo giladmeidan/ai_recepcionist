@@ -47,6 +47,9 @@ permissions block differs (`diary_sentences.BOOKING_ON_DIARY`); the two booking 
 have the diary's shapes; a past look shows who each time was offered with; and the
 salon's questions, read live, are in the last message (`diary_block`). Every other turn
 sends v11's request.
+`-v3` (T352 eval review): the booking line asks for the person's name as the tool gave
+it, in every language, and what to do with the salon's questions is said only beside
+them.
 
 The prompt version is bumped, and the evals re-run, whenever any sentence here changes
 once it is released (`.claude/rules/ai.md`). `receptionist-v1` is T105's prompt, the one

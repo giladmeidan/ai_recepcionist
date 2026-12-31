@@ -26,8 +26,8 @@ from aibos_api.modules.receptionist.turn import known_bookings
 # Change a sentence of the diary's, or what every turn shares (`PROMPT_VERSION`), bump
 # `DIARY_PROMPT_VERSION` and put the new name and digest here.
 DIARY_SENTENCES_OF = {
-    "receptionist-diary-v2": (
-        "dbd122894680cfae942e9414254d29f482db7b1a296a130b34a8b80e9950f832"
+    "receptionist-diary-v3": (
+        "5d4f73b20d53cf7a4d9f1a1ef458778c69c15d8dcb67c180cc49734af60a8835"
     )
 }
 
@@ -37,6 +37,16 @@ def test_a_changed_diary_sentence_needs_a_new_version_name() -> None:
     digest = hashlib.sha256("\n".join(parts).encode()).hexdigest()
     assert digest == DIARY_SENTENCES_OF[DIARY_PROMPT_VERSION]
     assert DIARY_PROMPT_VERSION != prompt.PROMPT_VERSION
+
+
+def test_the_booking_line_keeps_the_name_and_leaves_the_questions_out() -> None:
+    """A name written in other letters ("Michal") is one code cannot find in the
+    summary. What to do with the salon's questions is said once, beside them."""
+    line = " ".join(BOOKING_ON_DIARY.split())
+    assert "exactly as the tool gave it, in every language" in line
+    assert "never translate" in line
+    assert "<booking_questions>" not in line
+    assert "ask the customer each one" in QUESTIONS_HEAD
 
 
 def test_the_salon_s_questions_are_quoted_data_and_cannot_close_their_block() -> None:

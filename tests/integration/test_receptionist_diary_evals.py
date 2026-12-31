@@ -67,7 +67,7 @@ def play(
         results_dir=tmp_path / "out",
     )
     data = saved(tmp_path)
-    assert (data["set"], data["prompt_version"]) == ("diary", "receptionist-diary-v2")
+    assert (data["set"], data["prompt_version"]) == ("diary", "receptionist-diary-v3")
     (attempt,) = data["attempts"]
     assert attempt["status"] in ("pass", "fail"), attempt
     assert ported[0].remaining == 0, attempt["findings"]

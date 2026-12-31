@@ -7,7 +7,7 @@ sentences are pinned to `PROMPT_VERSION`, and no other turn sends these.
 diary version name."""
 
 # Stored on the calls of a turn that books in the salon's own diary.
-DIARY_PROMPT_VERSION = "receptionist-diary-v2"
+DIARY_PROMPT_VERSION = "receptionist-diary-v3"
 
 # The booking switch of `<receptionist_permissions>`, in place of `BOOKING_ON`. It says
 # only what differs from rule 6. What the salon asks, and whether customers choose who,
@@ -22,11 +22,9 @@ BOOKING_ON_DIARY = (
     "some of its free times) a time that is not listed may still be free: never say "
     "it is taken, call check_availability for that day with from_time set to it. The "
     "message that reads the booking back before the yes also names that person beside "
-    "the other five: write אצל (in English, with) and then the name exactly as "
-    "returned, and name no other member of the team in that message. If "
-    "<booking_questions> is in the last message, ask the customer each of its "
-    "questions before that message and pass what they wrote as answers; a question "
-    "they do not answer does not stop the booking."
+    "the other five: write אצל (in English, with) and then the name exactly as the "
+    "tool gave it, in every language (never translate it or write it in other "
+    "letters), and name no other member of the team in that message."
 )
 
 # What the diary adds to the LAST message, read live. The questions are the salon's
