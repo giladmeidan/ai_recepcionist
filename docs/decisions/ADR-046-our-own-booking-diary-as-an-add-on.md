@@ -55,3 +55,25 @@ Bad:
 ## Revisit when
 
 Ten paying businesses have chosen, and nearly all chose the same mode; or a salon needs rooms, or one booking for two people.
+
+## Note, 2026-12-31 (T352: the receptionist books in the diary)
+
+- **The seam.** `integrations` may not import `diary` (the diary imports it), so `calendar_port.py` has a second
+  protocol, `PeopleCalendarPort`: a `CalendarPort` whose free times are per person, and whose create also takes the
+  person, the treatment, the customer's name and phone and their answers. `diary/calendar_adapter.py` implements it;
+  whoever makes a turn hands it to `CalendarDirectory`, which asks the business's mode first. `tools` sees only the
+  protocol, so no import contract changed. Rejected: `tools` importing `diary`, a new edge for nothing.
+- **One create path, checked again at the write.** Under the business's write lock the diary checks that the mode is
+  still `own`, the salon's approval, that the person is active and does the treatment, and that the start is one of that
+  person's customer free starts now. The treatment's length and name are the pinned version's. The appointment's
+  request key is made by code from the booking's event id, so a repeat reads the diary and never writes twice; there is
+  no `booking_claims` row (the diary refuses overlaps itself).
+- **Answers.** `diary_appointments.answers` holds each of the salon's questions (read live) with the customer's words
+  to it, 1 to 3. An answer counts only if the customer wrote those words in this chat, at most 300 characters; else it
+  is kept as not answered and the booking goes on. The words go to that column and to no log, audit event, `bookings`
+  or `tool_invocations` row. The diary's appointment window shows them.
+- **One person per start.** The customer is told names, never staff ids. Without a name, or where customers do not
+  pick, each free start comes with one person picked by code: free then, with the fewest booked appointments that
+  local day, a tie in the diary's own order.
+- **The worker.** The job role reads the six diary tables and inserts appointments, named columns only; no update, no
+  delete. Residual (ADR-020 decision 6, ADR-044): tampered code on the worker's login could add appointments.

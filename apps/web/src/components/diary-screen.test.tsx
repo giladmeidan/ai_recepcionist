@@ -203,6 +203,27 @@ describe.each(["he", "en"] as const)("the diary in %s", (locale) => {
     expect(controls(dialog({}, false))).toEqual([0, 0, 0, 0]);
   });
 
+  it("shows each salon question with the customer's words as text, or that it was not answered", () => {
+    const asked = ["צבעתם בחצי השנה האחרונה?", "יש העדפה לאורך?"];
+    const out = dialog({
+      answers: [
+        { question: asked[0]!, answer: '<img src=x onerror="alert(1)">' },
+        { question: asked[1]!, answer: null },
+      ],
+    });
+    const rows = [
+      ...out.matchAll(/<div data-question[^>]*><dt[^>]*>(.*?)<\/dt><dd[^>]*>(.*?)<\/dd>/g),
+    ];
+    expect(
+      rows.map(([, question, answer]) => [question, answer!.replace(/<\/?(bdi|span)[^>]*>/g, "")]),
+    ).toEqual([
+      [`<bdi>${esc(asked[0]!)}</bdi>`, esc('<img src=x onerror="alert(1)">')],
+      [`<bdi>${esc(asked[1]!)}</bdi>`, esc(m.appointment.notAnswered)],
+    ]);
+    expect(out).not.toContain("<img");
+    expect(dialog()).not.toContain("data-question");
+  });
+
   it("shows the phone as a link to call", () => {
     expect(dialog()).toMatch(/<a href="tel:\+972501234567"[^>]*>.*?\+972 50-123-4567/s);
   });

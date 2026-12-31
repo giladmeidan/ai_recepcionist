@@ -21,6 +21,7 @@ import { PhoneLink, useWhen } from "./diary-text";
 
 // One appointment (T349): what it is, and at the desk its changes. Move and cancel ask first, naming what is there and
 // what will be; a refused move leaves the old time, and says so. No customer is told, and the screen says that too.
+// The salon's own questions are under it with the customer's words (T352): their text, and only ever drawn as text.
 
 export type Change = "moved" | "cancelled" | "marked" | "unmarked";
 type Step = "view" | "cancel" | "move" | "confirm";
@@ -264,6 +265,21 @@ export function AppointmentDialog({
                 >
                   <dt className="text-muted-foreground">{label}</dt>
                   <dd className="min-w-0 text-end wrap-anywhere">{value}</dd>
+                </div>
+              ))}
+              {one.answers.map(({ question, answer }, index) => (
+                // Stacked, not side by side: both may be long.
+                <div key={index} data-question className="flex flex-col gap-1 border-t py-2">
+                  <dt className="text-muted-foreground wrap-anywhere">
+                    <bdi>{question}</bdi>
+                  </dt>
+                  <dd className="wrap-anywhere whitespace-pre-wrap">
+                    {answer === null ? (
+                      <span className="text-muted-foreground">{t("notAnswered")}</span>
+                    ) : (
+                      <bdi>{answer}</bdi>
+                    )}
+                  </dd>
                 </div>
               ))}
             </dl>

@@ -592,7 +592,8 @@ class BrainView(Brain):
     calendar the business has: its Google Calendar connection (`"google"`, or
     `"needs_reconnect"` when Google refused its token: she takes messages until the
     owner reconnects; T303), else the local demo calendar (`"demo"`), else `"none"`, so
-    the settings screen can say whether the receptionist can book. A snapshot compiles
-    from `Brain`, never from this."""
+    the settings screen can say whether the receptionist can book. `"diary"` is our own
+    diary, for a business that books in it (T352). A snapshot compiles from `Brain`,
+    never from this."""
 
-    calendar: Literal["google", "needs_reconnect", "demo", "none"] = "none"
+    calendar: Literal["google", "needs_reconnect", "demo", "diary", "none"] = "none"

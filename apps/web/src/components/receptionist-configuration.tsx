@@ -35,14 +35,15 @@ import type { FormValues } from "../business/details-forms";
 // configuration of the Brain (`receptionist-configuration.ts`), the one thing published for it. What the owner
 // writes in her own words (tone, greeting, topics to avoid, more cases to hand over) is the form below it.
 
-// Whether booking can happen at all: the business's Google Calendar (T303: connected, or needing a reconnect), the
-// local demo calendar in the playground of a demo (T301 step 2), or none.
+// Whether booking can happen at all: the business's Google Calendar (T303: connected, or needing a reconnect), our own
+// diary (T352), the local demo calendar in the playground of a demo (T301 step 2), or none.
 export type Calendar = BrainCalendar;
 const CalendarContext = createContext<Calendar>("none");
 const CalendarBusiness = createContext<string>("");
 const BADGE_TONE = {
   google: "brand",
   demo: "brand",
+  diary: "brand",
   needs_reconnect: "danger",
   none: "neutral",
 } as const;
