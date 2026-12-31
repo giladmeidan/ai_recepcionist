@@ -13,6 +13,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
+- **T351** `ui` · *the first salon that uses our diary*
+
+  From the review of the setup's diary draft. (C4) "Confirm" does not say which version of the draft the owner saw, so with two tabs it can write answers
+  the screen did not show. (C6) A treatment length the owner later removes on purpose is offered again as unsaved. (E11) Above about 40 people the reading
+  of the notes may run out of time or tokens (an estimate, never measured); the draft then opens empty and says so.
+
 - **T349** `ui` · *T353*
 
   Moving an appointment in "יומן" does not offer a time that overlaps its own: `free-times` counts the appointment being moved as busy.

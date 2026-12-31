@@ -10,6 +10,7 @@ import {
 } from "../../../../../business/load";
 import { canEdit, canPublish } from "../../../../../business/labels";
 import { DetailsLoadError } from "../../../../../components/details-load-error";
+import { DiaryOffer } from "../../../../../components/diary-draft-offer";
 import { SetupScreen } from "../../../../../components/setup-screen";
 import { routing } from "../../../../../i18n/routing";
 import { loadSetup } from "../../../../../setup/load";
@@ -61,6 +62,7 @@ export default async function SetupPage({ params }: Props) {
       sources={sources}
       timeZone={business.business.time_zone}
       website={website}
+      diaryOffer={canEdit(role) ? <DiaryOffer businessId={id} /> : null}
     />
   );
 }

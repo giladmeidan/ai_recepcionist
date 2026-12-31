@@ -132,6 +132,7 @@ export function ChapterNote({
   onContinue,
   busy,
   moving,
+  diaryOffer,
 }: {
   chapter: Chapter;
   waiting: number | null;
@@ -145,6 +146,8 @@ export function ChapterNote({
   onContinue: (() => void) | null;
   busy: boolean;
   moving: boolean;
+  // The offer of our diary (T351), which decides itself whether to show.
+  diaryOffer?: React.ReactNode;
 }) {
   const t = useTranslations("Setup.stepText");
   const ready = useTranslations("Setup.readyStep");
@@ -195,6 +198,7 @@ export function ChapterNote({
               {card("link")}
             </a>
           </Card>
+          {diaryOffer}
           <Card className="text-sm">
             {publishes ? (
               <div className="flex flex-wrap items-center justify-between gap-3">

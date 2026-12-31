@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Alert, Badge, Button, cn, EmptyState, PageHeader } from "@aibos/ui";
+import { Alert, Badge, Button, buttonVariants, cn, EmptyState, PageHeader } from "@aibos/ui";
 import type { StaffView, TimeOffView } from "../api/diary";
-import { detailsPath } from "../business/sections";
+import { detailsPath, diaryDraftPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
+import { WRAPS } from "./diary-draft-make";
 import { StaffForm } from "./diary-staff-form";
 import { StaffPerson } from "./diary-staff-person";
 import { DiaryStatus, IDLE } from "./diary-staff-status";
@@ -41,6 +42,7 @@ export function DiaryStaffScreen({
   services,
   timeOff,
   today,
+  fill = null,
 }: {
   businessId: string;
   timeZone: string;
@@ -51,8 +53,11 @@ export function DiaryStaffScreen({
   timeOff: TimeOffView[];
   // The business's local date, YYYY-MM-DD.
   today: string;
+  // The link to the draft that fills this in from the Brain (T351): a new draft, the open one, or no link.
+  fill?: "start" | "open" | null;
 }) {
   const t = useTranslations("Diary");
+  const locale = useLocale();
   const [chosen, setChosen] = useState<string | null>(staff[0]?.id ?? null);
   // The form: a new person, the chosen one, or closed.
   const [editing, setEditing] = useState<"new" | "edit" | null>(null);
@@ -81,12 +86,29 @@ export function DiaryStaffScreen({
     </Button>
   );
 
+  const fillLink = manage && fill !== null && editing === null && (
+    <a
+      href={getPathname({ href: diaryDraftPath(businessId), locale })}
+      className={cn(buttonVariants({ variant: "secondary" }), WRAPS)}
+      data-fill={fill}
+    >
+      {t(fill === "open" ? "mode.toDraft" : "fill")}
+    </a>
+  );
+
   return (
     <main className="flex flex-col gap-6">
       <PageHeader
         title={t("title")}
         description={t("lead")}
-        actions={staff.length > 0 ? addButton : undefined}
+        actions={
+          staff.length > 0 ? (
+            <>
+              {addButton}
+              {fillLink}
+            </>
+          ) : undefined
+        }
       />
       {!manage && (
         <p className="text-small text-muted-foreground" data-read-only>
@@ -122,7 +144,14 @@ export function DiaryStaffScreen({
           icon={<TeamIcon />}
           title={t("emptyTitle")}
           description={t("emptyText")}
-          action={addButton || undefined}
+          action={
+            manage ? (
+              <>
+                {addButton}
+                {fillLink}
+              </>
+            ) : undefined
+          }
         />
       ) : (
         <>

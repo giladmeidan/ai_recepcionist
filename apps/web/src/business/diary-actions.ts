@@ -14,8 +14,10 @@ import {
   type StaffRequest,
   type StaffView,
 } from "../api/diary";
+import { readDraftStatus } from "../api/diary-draft";
 import { redirectToSignIn } from "../auth/session";
 import { openAction, type ActionContext } from "./action-context";
+import { openNames, type OpenName } from "./diary-draft";
 import { draftFromForm, staffRequest } from "./diary-form";
 import { parseBusinessId } from "./id";
 import { integrationsPath, staffPath } from "./sections";
@@ -46,6 +48,8 @@ export type DiaryState =
   | { status: "added"; affected: Affected[] }
   | { status: "removed" }
   | { status: "switched"; mode: DiaryMode }
+  // The switch waits for the draft's items (T351): they are named.
+  | { status: "unchecked"; items: OpenName[] }
   | { status: DiaryProblem };
 
 type Context = Extract<ActionContext, { status: "ok" }>;
@@ -219,6 +223,13 @@ export async function setDiaryModeAction(
   const mode = text(form, "mode");
   if (mode !== "google" && mode !== "own") return { status: "error" };
   const result = await setDiaryMode(context.accessToken, context.businessId, mode);
+  if (result.status === "unchecked") {
+    const read = await readDraftStatus(context.accessToken, context.businessId);
+    if (read.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
+    const view = read.status === "ok" ? read.draft.draft : null;
+    // With no draft to read, the card still says that something waits, and links to it.
+    return { status: "unchecked", items: view ? openNames(view, result.items) : [] };
+  }
   if (result.status !== "ok") return failed(context, result);
   refresh();
   return { status: "switched", mode };

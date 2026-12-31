@@ -16,9 +16,10 @@ is a short code (`panel_dropped` on the reply row), never the model's text.
 import re
 from dataclasses import dataclass
 
+from aibos_api.core.quotes import normal
 from aibos_api.modules.brain.catalog import MAX_EXTRAS, Requirement
 from aibos_api.modules.onboarding.prompts import MalformedPanel, PanelOut
-from aibos_api.modules.onboarding.said import claims_a_record, normal
+from aibos_api.modules.onboarding.said import claims_a_record
 
 MIN_OPTION_CHARS = 1
 MAX_OPTION_CHARS = 24

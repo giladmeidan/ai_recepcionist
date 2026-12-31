@@ -130,6 +130,7 @@ describe("what each code means to the owner", () => {
       time_taken: "unavailable",
       time_not_free: "unavailable",
       appointment_state: "unavailable",
+      diary_draft_unchecked: "unavailable",
       not_paused: "notPaused",
       window_closed: "windowClosed",
       already_paused: "alreadyPaused",
