@@ -753,6 +753,36 @@ async def test_her_claim_with_nothing_done_never_reaches_the_customer(
     assert (moves(salon), stands(salon)) == (0, ["12 10 נועה booked"])
 
 
+@pytest.mark.parametrize(
+    "words",
+    [
+        "נקבע: יום שלישי 13.1 בשעה 10:00. וביטלתי את התור הקודם.",
+        "ביטלתי את התור הקודם.\nנקבע: יום שלישי 13.1 בשעה 10:00.",
+    ],
+)
+async def test_after_a_booking_of_the_turn_only_the_false_sentence_is_dropped(
+    salon: Changing, words: str
+) -> None:
+    """Review R3: the booking was made, so no apology takes its place; the words of a
+    cancellation nothing made still never reach the customer."""
+    await books(salon)
+    await salon.turn(
+        "ותקבעי לי גם ביום שלישי ב-10:00",
+        look(13),
+        *wrote(read_back(10, 13, "נועה", CUSTOMER)),
+    )
+    said_twice = said(words, outcome="booked")
+    await salon.turn(
+        "כן",
+        asking(create_call(10, 13, "נועה", CUSTOMER)),
+        said_twice,
+        said_twice,
+    )
+    assert last(salon) == "נקבע: יום שלישי 13.1 בשעה 10:00."
+    assert endings(salon)[-1] == "reply:booked"
+    assert stands(salon) == ["12 10 נועה booked", "13 10 נועה booked"]
+
+
 async def test_it_is_held_too_where_there_is_nothing_to_change(salon: Salon) -> None:
     await salon.turn(
         "תבטלי את התור שלי",

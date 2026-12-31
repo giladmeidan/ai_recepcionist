@@ -139,6 +139,7 @@ from aibos_api.modules.receptionist.change_words import (
     Changes,
     asks_to_change,
     unbacked_change,
+    without_unbacked_change,
 )
 from aibos_api.modules.receptionist.conversations import (
     FAILED,
@@ -1639,17 +1640,29 @@ async def _converse(
             if not shown_text(output.text):
                 raise InvalidOutput("the model returned no text for the customer")
             # Words of a change nothing made never reach the customer (T353).
+            dropped = False
             if looks is not None and unbacked_change(
                 shown_text(output.text), looks.changes_now(tried)
             ):
-                raise UnconfirmedAction
+                # After an action of this turn, an apology would hide it: the
+                # sentences that claim the change are dropped and the rest goes out.
+                rest = without_unbacked_change(
+                    shown_text(output.text), looks.changes_now(tried)
+                )
+                if not (confirmed and rest):
+                    raise UnconfirmedAction
+                output = output.model_copy(update={"text": rest})
+                dropped = True
             # Only booking words are left. A past claim never reaches the customer; the
             # ambiguous future form ("נקבע לכם תור") is let through, a failed turn being
             # worse than that word.
             claim = unbacked_words(output, confirmed, known, tried)
-            if claim is None or claim.kind == "past":
+            if claim is None and not dropped:
                 raise UnconfirmedAction
-            _words_record(WORDS_KEPT, turn, claim)
+            if claim is not None:
+                if claim.kind == "past":
+                    raise UnconfirmedAction
+                _words_record(WORDS_KEPT, turn, claim)
             rounds = 0 if looks is None else looks.rounds
             answer = Answer(output, held_back=held_back + rounds)
             return answer if looks is None else looks.complete(answer)

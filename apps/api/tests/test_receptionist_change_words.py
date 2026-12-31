@@ -147,6 +147,108 @@ NOT_A_CLAIM = [
 ]
 
 
+# True sentences the guard once took for a claim (T353's review, R3): each must go out.
+TRUE_OF_SOMETHING_ELSE = [
+    # A message passed on to someone by name: what was reported, not done.
+    "העברתי לנועה שאת רוצה לבטל את התור.",
+    "העברתי לדנה שאת רוצה להזיז את התור לשבוע הבא.",
+    "העברתי לנועה שביקשת להעביר את התור.",
+    "העברתי את זה לנועה, שתחזור אליך לגבי התור.",
+    "העברתי לנועה שהלקוחה רוצה לשנות את התור.",
+    "העברתי לדנה כהן שאת מאחרת לתור.",
+    "עדכנתי את נועה לגבי התור.",
+    "עדכנתי את דנה שאת מאחרת לתור.",
+    "עדכנו את מיכל על התור שלך.",
+    "עדכנתי את המעצבת לגבי התור.",
+    "שיניתי את המחירון, התור שלך לא משתנה.",
+    # A policy or a condition.
+    "תור מבוטל פחות מ-24 שעות לפני מחויב בתשלום.",
+    "תור מבוטל באיחור מחויב בחצי מהמחיר.",
+    "תור מבוטל ביום התור כרוך בתשלום.",
+    "על תור מבוטל ברגע האחרון יש חיוב.",
+    "כל תור מבוטל אחרי הזמן הזה מחויב.",
+    "פגישה מבוטלת בתוך 24 שעות מחויבת.",
+    "תור מועבר פחות מיום לפני עולה 20 שקלים.",
+    "כשתור מבוטל בזמן אין חיוב.",
+    "לפי המדיניות, תור מבוטל עד יום לפני בלי חיוב.",
+    "אצלנו לפי התקנון ביטול תור אושר רק עד יום לפני.",
+    "An appointment that is cancelled less than 24 hours before is charged.",
+    "An appointment that is moved more than twice is charged.",
+    "A booking that was cancelled late is charged in full.",
+    "Any appointment that is cancelled within a day is charged.",
+    "Each visit that is moved late has a fee.",
+    "If an appointment is cancelled late there is a fee.",
+    "Under our policy a cancellation is confirmed only by the team.",
+    "Every change is made by the salon.",
+    "A change is confirmed by the salon only.",
+    # "Updated", of something that is not the appointment.
+    "המחיר של התור עודכן ל-130 שקלים.",
+    "מחיר התור שונה השנה.",
+    "מדיניות ביטול התורים עודכנה.",
+    "המבצע על התור בוטל.",
+    "ההנחה על התור בוטלה.",
+    "עדכנו את מחיר התור.",
+    "שינינו את המדיניות של ביטול תור.",
+    "המספרה עדכנה את המחירון, התור שלך נשאר.",
+    "המספרה שינתה את מחיר התור.",
+    "ביטלו את המבצע על תור לצבע.",
+    "The price of your appointment has been updated.",
+    "The policy for your booking was updated.",
+    "We've changed that policy.",
+    "We've updated the haircut price.",
+    "They changed that rule last month.",
+    "The salon has updated the appointment prices.",
+    # What the customer did.
+    "התור שביטלת היה ביום שני.",
+    "ביטלת את התור הקודם, נכון?",
+    "את העברת את התור בעצמך.",
+    "You cancelled the last one yourself.",
+    "The time you moved from is free again.",
+]
+# Near each of those, and still a claim about this appointment.
+STILL_A_CLAIM = [
+    "העברתי את התור לנועה.",
+    "העברתי לנועה את התור שלך.",
+    "העברתי את התור שלך לנועה שעה אחרי.",
+    "העברתי לשלישי שעה 12:00.",
+    "העברתי לך ליום שלישי שבה את פנויה את התור.",
+    "עדכנתי את התור.",
+    "עדכנתי את השעה של התור.",
+    "עדכנתי את המועד של התור.",
+    "שיניתי את השם בתור.",
+    "תור מבוטל.",
+    "התור מבוטל באיחור ולכן יש חיוב.",
+    "התור שלך מבוטל, אפשר לקבוע חדש.",
+    "לפי המדיניות התור שלך בוטל.",
+    "התור על שם אורית בוטל.",
+    "התור עודכן לשעה 12:00.",
+    "הפגישה שלך שונתה.",
+    "ביטלתי את התור, תור מבוטל באיחור מחויב.",
+    "The appointment is cancelled.",
+    "That appointment has been cancelled.",
+    "Your appointment has been updated.",
+    "Your booking was moved, a late one is charged.",
+    "I updated your booking.",
+    "We've changed that for you.",
+    "I changed this to 12:00.",
+    "I've moved your haircut to Thursday.",
+    "The salon has changed your appointment.",
+    "As a courtesy, your appointment has been cancelled.",
+    "Cancellation is confirmed.",
+    "כשביקשת ביטלתי את התור.",
+    "לפי המחירון התור בוטל.",
+    "לפי המדיניות ביטלתי את התור.",
+    "עדכנתי את פרטי התור לגבי השעה.",
+    "עדכנתי את שעת התור על פי בקשתך.",
+    "Your appointment was cancelled without fee.",
+    "Your appointment was cancelled free of charge.",
+    "I cancelled it with no fee.",
+    "I moved your appointment within the same day.",
+    "Your appointment has been cancelled, there is no charge.",
+    "An error aside, your appointment has been moved.",
+]
+
+
 @pytest.mark.parametrize("text", HERS)
 def test_her_claim_with_nothing_behind_it_is_found(text: str) -> None:
     assert unbacked_change(text, NOTHING), text
@@ -164,6 +266,21 @@ def test_a_claim_of_the_appointment_needs_the_diary_or_a_change_made(text: str) 
 @pytest.mark.parametrize("text", NOT_A_CLAIM)
 def test_a_true_statement_an_offer_or_a_question_is_left_alone(text: str) -> None:
     assert change_claims(text) == [], text
+
+
+@pytest.mark.parametrize("text", TRUE_OF_SOMETHING_ELSE)
+def test_a_true_sentence_that_only_sounds_like_it_is_left_alone(text: str) -> None:
+    assert change_claims(text) == [], text
+
+
+@pytest.mark.parametrize("text", STILL_A_CLAIM)
+def test_a_claim_about_this_appointment_is_still_found(text: str) -> None:
+    assert unbacked_change(text, NOTHING), text
+
+
+def test_both_tables_hold_forty_and_more() -> None:
+    assert len(set(TRUE_OF_SOMETHING_ELSE)) >= 40
+    assert len(set(HERS + OF_IT + STILL_A_CLAIM)) >= 40
 
 
 @pytest.mark.parametrize(

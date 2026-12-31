@@ -5,12 +5,14 @@ Code makes every change and code writes that it was made. A reply of the model's
 says so with nothing behind it never reaches the customer: `loop.correction` sends it
 back once, then the turn fails, as for booking words (`booking_words`).
 
-A CLAIM is a sentence that says it is done: hers ("ביטלתי", "העברתי את התור", "I've
-cancelled it") or of the appointment ("התור בוטל", "התור הועבר", "המספרה ביטלה את התור",
-"your appointment has been moved"). NOT A CLAIM: an offer or what can be done ("אפשר
-לבטל", "I can cancel it for you"), a future, a denial, a question, a condition or a
-policy, and what speaks of a message or a request passed to the team. The patterns are
-narrow on purpose: a false alarm fails a good turn.
+A CLAIM is a sentence that says this appointment was changed: hers ("ביטלתי", "העברתי
+את התור", "I've cancelled it") or of the appointment ("התור בוטל", "התור הועבר",
+"המספרה ביטלה את התור", "your appointment has been moved"). NOT A CLAIM: an offer or
+what can be done ("אפשר לבטל", "I can cancel it for you"), a future, a denial, a
+question, a condition or a policy ("תור מבוטל באיחור מחויב", "an appointment that is
+cancelled late is charged"), what speaks of a message or a request passed on, to the
+team or to someone by name, and what was changed of the salon's own (its price, its
+policy, an offer). The patterns are narrow on purpose: a false alarm fails a good turn.
 
 WHAT BACKS ONE (`Changes`). Hers: a change of that kind the system made in this chat.
 Of the appointment: that, or the diary itself (an appointment of this customer is no
@@ -43,6 +45,7 @@ __all__ = [
     "asks_to_change",
     "change_claims",
     "unbacked_change",
+    "without_unbacked_change",
 ]
 
 Kind = Literal["cancelled", "moved", "changed"]
@@ -119,6 +122,47 @@ _WHEN = re.compile(rf"\d{{1,2}}:\d{{2}}|(?<![{_HE}])ל(?:יום\s|מחר|שעה|
 _IT = re.compile(rf"(?<![{_HE}])(?:אותו|אותה)(?![{_HE}])")
 _WORD = re.compile(rf"[{_HE}A-Za-z0-9\"'-]+")
 
+# Reported to someone by name: "העברתי לנועה שאת רוצה לבטל". Not "העברתי לשלישי".
+_REPORTED = re.compile(
+    rf"^\s*(?:(?:את\s+זה|זאת|הכל)\s+)?(?:גם\s+)?(?:אל\s+|ל)"
+    rf"(?!(?:יום|שעה|מחר|ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)(?![{_HE}]))"
+    rf"[{_HE}]+(?:\s+(?!ש)[{_HE}]+)?\s+"
+    rf"(?:ש(?:את|אתה|אתם|אתן|ה|ביקשת|רצית|תרצ|צריך|צריכה)|כי(?![{_HE}]))"
+)
+# Told someone: "עדכנתי את נועה לגבי התור". What is updated is a person or a role.
+_TOLD = re.compile(
+    rf"^\s*את\s+(?!(?:ה?(?:תור|פגישה|שעה|מועד|יום|תאריך|שם)|זה)(?![{_HE}]))"
+    rf"(?!ה(?!(?:מעצבת|מעצב|ספרית|ספר|מטפלת|מטפל|בעלת|מנהלת)(?![{_HE}])))"
+    rf"[{_HE}]+(?:\s+(?!(?:על|לגבי)(?![{_HE}])|ש|ה?(?:תור|פגישה))[{_HE}]+)?\s+"
+    rf"(?:לגבי|בנוגע|על(?![{_HE}])|ש[{_HE}])"
+)
+# The salon's own things, which are not the appointment.
+_SALONS = (
+    r"(?:מחיר|מחירון|מחירי|עלות|מדיניות|תקנון|מבצע|הנחה|אתר|תפריט|שעות\s+ה?פתיחה"
+    r"|רשימת\s+ה?מחירים)"
+)
+_OF_THE_SALON = re.compile(
+    rf"^\s*(?:(?:לך|לכם|לנו)\s+)?(?:את\s+)?ה?{_SALONS}(?![{_HE}])"
+)
+# "המחיר של התור עודכן": the salon's thing is the subject. Not "לפי המדיניות" or
+# "בלי עלות", which say how.
+_SALONS_SUBJECT = re.compile(rf"(?<![{_HE}])ו?ה?{_SALONS}(?![{_HE}])")
+_BY_THE_RULE = re.compile(
+    rf"(?<![{_HE}])ו?(?:לפי|על\s+פי|בגלל|עקב|בלי|ללא)\s+ה?{_SALONS}(?![{_HE}])"
+)
+# "כשתור מבוטל": when any one is, a rule.
+_WHENEVER = re.compile(rf"(?<![{_HE}])ו?כש(?:תור|פגישה|ביטול)(?![{_HE}])")
+# Any appointment, not this one ("תור מבוטל", "על תור מבוטל"), with what a rule says
+# of it: "תור מבוטל." alone is still a claim.
+_SOME_ONE = re.compile(rf"(?<![{_HE}])ו?[בלמכ]?(?:תור|תורים|פגישה|פגישות)\s+$")
+_SOME_ONE_S_ACT = re.compile(
+    rf"^ו?(?:ביטול|שינוי|העברת|הזזת)\s+(?:תור|פגישה)(?![{_HE}])"
+)
+_A_RULE = re.compile(
+    rf"(?<![{_HE}])ו?(?:פחות\s+מ|אחרי|לאחר|בתוך|תוך|באיחור|ברגע|ביום|בזמן|בפחות|עד|רק"
+    rf"|מחויב|מחוייב|מחויבת|חייב|כרוך|יחויב|חיוב|בתשלום|עולה|יעלה|משלמים|משלם|משלמת)"
+)
+
 _EN_VERB = r"(?:cancell?ed|moved|rescheduled|changed|updated|switched)"
 _EN_NOUN = r"appointment|booking|visit|reservation|haircut|slot"
 _EN_THING = rf"(?:{_EN_NOUN}|it|that|this|everything|one)"
@@ -142,6 +186,26 @@ _EN_IS = re.compile(
 _EN_THEIRS = re.compile(
     r"\b(?:salon|team|they|owner)(?:\s+(?:has|have))?(?:\s+(?:already|just))?\s+"
     rf"(?P<verb>{_EN_VERB})\s+(?:your|the|that|this|it)\b",
+    re.IGNORECASE,
+)
+# A rule of any appointment ("an appointment that is cancelled late is charged").
+_EN_ANY = re.compile(
+    r"\b(?P<which>an?|any|each|every)\s+(?:(?:late|missed)\s+)?"
+    rf"(?:(?:{_EN_NOUN})\s+)?(?:(?:that|which)\s+)?$",
+    re.IGNORECASE,
+)
+_EN_RULE = re.compile(
+    r"\b(?:policy|only|charged?|fee|late|less\s+than|more\s+than|within)\b",
+    re.IGNORECASE,
+)
+_EN_SALONS = r"(?:polic(?:y|ies)|prices?|cost|fees?|list|rules?|hours|menu|website)"
+# "The price of your appointment was updated", "we changed that policy".
+_EN_SALONS_BEFORE = re.compile(
+    rf"\b{_EN_SALONS}\s+(?:of|for|on)\s+(?:(?:your|the|this|that|my)\s+)?(?:\w+\s+)?$",
+    re.IGNORECASE,
+)
+_EN_SALONS_AFTER = re.compile(
+    rf"^\s+(?:(?:appointment|booking|visit|haircut|slot|service)\s+)?{_EN_SALONS}\b",
     re.IGNORECASE,
 )
 _EN_DONE = re.compile(
@@ -189,6 +253,8 @@ def _hebrew(clause: str) -> ChangeClaim | None:
         before, rest = clause[: match.start()], clause[match.end() :]
         if _denied(before) or _CONDITION.search(before) or _HELD_BY.search(before):
             continue
+        if _of_something_else(match, family, before, rest):
+            continue
         window = _after(clause, match.end())
         noun = _NOUN.search(clause) is not None
         passed = _PASSED.search(window) is not None
@@ -223,6 +289,39 @@ def _hebrew(clause: str) -> ChangeClaim | None:
     return None
 
 
+def _of_something_else(
+    match: re.Match[str], family: str, before: str, rest: str
+) -> bool:
+    """Is the Hebrew verb's sentence about something else than this appointment: a
+    rule, the salon's own thing, or what was told to someone?"""
+    if _WHENEVER.search(before + match[0]):
+        return True
+    some = _SOME_ONE.search(before) or _SOME_ONE_S_ACT.search(match[0])
+    if some and _A_RULE.search(rest):
+        return True
+    if _OF_THE_SALON.search(rest):
+        return True
+    if family.startswith("is ") or family == "act":
+        return _SALONS_SUBJECT.search(_BY_THE_RULE.sub(" ", before)) is not None
+    if family == "move":
+        return _REPORTED.search(rest) is not None
+    if family == "change":
+        return bool(_REPORTED.search(rest) or _TOLD.search(rest))
+    return False
+
+
+def _english_of_something_else(match: re.Match[str], clause: str, said: str) -> bool:
+    """The same for an English claim: a rule of any appointment, or the salon's own
+    thing."""
+    before, rest = clause[: match.start()], clause[match.end() :]
+    any_one = _EN_ANY.search(before)
+    if any_one and (
+        any_one["which"].lower() not in ("a", "an") or _EN_RULE.search(said + rest)
+    ):
+        return True
+    return bool(_EN_SALONS_BEFORE.search(before) or _EN_SALONS_AFTER.search(rest))
+
+
 def _english(clause: str, *, sentence_so_far: str) -> ChangeClaim | None:
     for pattern, hers in (
         (_EN_HERS, True),
@@ -237,6 +336,8 @@ def _english(clause: str, *, sentence_so_far: str) -> ChangeClaim | None:
             continue  # "it has changed" says that it did, not who changed it
         said = sentence_so_far + clause[: match.end()]
         if _EN_NEGATION.search(clause[: match.end()]) or _EN_CONDITION.search(said):
+            continue
+        if _english_of_something_else(match, clause, said):
             continue
         groups = match.groupdict()
         word = groups.get("alone") or groups.get("moved") or groups.get("verb")
@@ -397,3 +498,9 @@ def _backed(claim: ChangeClaim, changes: Changes) -> bool:
 def unbacked_change(text: str, changes: Changes) -> bool:
     """Does `text` say a change was made that nothing of `changes` shows?"""
     return any(not _backed(c, changes) for c in change_claims(text))
+
+
+def without_unbacked_change(text: str, changes: Changes) -> str:
+    """`text` without the sentences that say a change nothing of `changes` shows."""
+    pieces = (sentence + end for sentence, end in _split(_SENTENCE, text))
+    return "".join(p for p in pieces if not unbacked_change(p, changes)).strip()
