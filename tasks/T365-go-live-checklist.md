@@ -6,11 +6,11 @@ track: fast
 tags: ui
 depends: T351, T364
 touches: `apps/web`, `tests`
-status: building
+status: done
 lane: project thread
 branch: task/T365-go-live-checklist
-pr:
-done:
+pr: 224
+done: 2026-12-31
 waits:
 spend:
 ---
@@ -83,7 +83,7 @@ Built by the orchestrator, 2026-12-31. Rules `business/go-live.ts`, the two call
 
 ### Code — `reviewer`
 
-On f0f0f0f.
+On 2397dc4.
 
 | #   | Severity | Where                                        | What is wrong                                                                                                        | How to see it fail                                          | Status |
 | --- | -------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------ |
@@ -98,3 +98,13 @@ On f0f0f0f.
 C5: the words were corrected; closing it needs a conditional write in the API, which is out of scope (the change has an undo).
 
 Verdict: changes needed.
+
+---
+
+## Outcome
+
+- One go-live checklist on "סקירה" until the first publish and in the setup's last chapter. Pull request 224. No API change, migration or model call; spend 0.
+- AC 1 to 6: `tests/e2e/go-live.spec.ts`, and the unit tests for the failed reads (AC 5) and the roles.
+- The Hebrew is a draft (inbox T365-1). Tried in Chromium at phone size, not on a real phone.
+- A Google Calendar that needs reconnecting still holds the publish of a salon that uses our own diary; the checklist now says so (the condition is T369's).
+- After the first publish the setup's checklist leaves later changes to "פרסום" (T370).
