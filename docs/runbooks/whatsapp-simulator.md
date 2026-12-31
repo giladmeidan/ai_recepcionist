@@ -116,7 +116,7 @@ unless "הגדרת התורים" says otherwise). Then, in the same window or af
 3. "אני רוצה לבטל את התור": a summary and "לבטל את התור?". "כן": "התור בוטל". It moves to "תורים שבוטלו", marked "בוטל
    מצד הלקוח", and the time is free again.
 
-To see that nothing changes: answer "כן, אבל ב-12:00" or "לא"; ask to move an appointment you typed into "יומן" yourself
+To see that nothing changes: answer "כן, אבל ב-12:00", "כן, אני רוצה את התור" or "לא"; ask to move an appointment you typed into "יומן" yourself
 (she takes a message); write from another `--user-id` and name the first customer's day and time (nothing of it is
 said); ask inside the limit (she takes a message). With "אישור שלכם לפני קביעה" set to every appointment she cancels, and
 takes a message for a move. Each message costs a little (Haiku).
