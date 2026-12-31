@@ -6,17 +6,17 @@ track: full
 tags: ai, schema, ui
 depends: T350
 touches: apps/api/src/aibos_api/modules/diary/, supabase/migrations/, apps/web/, packages/api-contracts/, packages/eval-datasets/, scripts/, pyproject.toml, tests/
-status: todo
+status: planned
 lane: diary-setup
 branch: task/T351-setup-fills-diary
 pr:
 done:
-waits: the owner's typed yes (schema)
+waits:
 spend:
 ---
 # T351: The setup suggests our diary and fills it in
 
-**Proposal, 2026-12-31. Not approved, nothing built.** Source: `docs/plan/booking-service-plan.md` section 3, T351; ADR-046. After the owner's yes the `planner` adds steps, files, tests and the review panel.
+**Approved by the owner, 2026-12-31 11:16 Israel time, with the three recommendations (T351-1 to T351-3).** Source: `docs/plan/booking-service-plan.md` section 3, T351; ADR-046. The `planner` adds steps, files, tests and the review panel.
 
 ## Brief
 
