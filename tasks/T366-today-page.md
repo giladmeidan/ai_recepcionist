@@ -107,13 +107,15 @@ API half (scope item 6), 2026-12-31. `GET /v1/businesses/{id}/overview`: `channe
 - Not run here: the whole stages, e2e. No migration, setting or model call.
 
 Web half (items 1 to 5, 7 to 9), 2026-12-31. Rules `business/overview.ts`; reads `business/overview-load.ts`; cards `components/overview-*`; menu `sidebar-items.tsx`, `app-sidebar.tsx`.
-- The badge and the card of who waits share one inbox read. The page redraws every 30 s (the badge's interval) with T360's poller.
-- `publish-state.ts` and its test are T363's, unchanged. `loadReadiness` removed (no user left). Loaders are not in `load.ts`, which T363 edits.
+- The badge and the card of who waits share one inbox read. The page redraws every 45 s with T360's poller. `publish-state.ts` is T363's, unchanged.
+- `loadReadiness` removed (no user left). Loaders are not in `load.ts`, which T363 edits.
 - Deviations from the drawings: a Google booking shows its start only (the read holds no end); the Google footer says a change made there is not seen; the per cent sits beside each number.
-- After review of the pictures: less before the first publish, no Google link without a calendar, Israel's zone by name, the week before counted in words for 0, 1, 2. A failed diary read before publishing still draws its card.
 - Menu: the account icon is `TeamIcon` (a person); `SubmitButton` gained `startIcon`; on a phone the foot has no icons, as drawn.
-- Changed to fit: the account-entry test helper (an icon before the name), the approved-copy test (two new group names for the old one), and order or text checks in `journey`, `receptionist-settings` and `overview` specs.
-- Lint, typecheck, imports (27 kept) green; web unit 5577 passed; browser, menu-touching specs: journey, overview, then 27 and 52 passed. Whole `make e2e` not run.
+- Changed to fit: the account-entry test helper (an icon before the name), the approved-copy test (two new group names for the old one), order or text checks in `journey`, `receptionist-settings` and `overview` specs.
+- Review fixes: the calendar is `BrainView.calendar` (the integrations read is gone; the demo calendar has its own chip); the version read waits 5 s here; the time passed sits on the number's line (room for 2 lines of message); once published the status card is first.
+- Left as is: on the demo or no calendar a day of over 6 bookings has no link to the rest; a message of exactly 120 characters also gets an ellipsis (the API does not say it cut); the badge (30 s) can lead the card (45 s).
+- Outside "Files likely touched": `conversations/constants.ts`, `tests/e2e/support/admin-sql.ts` (`connectCalendar`), `tasks/BEFORE_PILOT.md`.
+- After the fixes: lint, typecheck, imports (27 kept) green; web unit 5745 passed; `test_overview.py` 12 passed; browser specs journey (2) and overview (1) passed. Each mutation of Q1 to Q7 went red. Whole stages of e2e and integration not run.
 - Pictures `tasks/evidence/T366/` (invented data): `{live,new}-he-{1440,375}.png`, `menu-phone-he-390.png`. The Hebrew is a draft for the owner.
 
 ---
