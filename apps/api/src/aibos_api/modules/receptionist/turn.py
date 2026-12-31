@@ -439,11 +439,9 @@ async def _ask(
             Surroundings(document, clock, calendar),
         )
         if answered is not None:
-            said = [answered.text, *([extra_text] if extra_text else [])]
+            # A yes beside something unread is no yes: no fixed line to add here.
             reply = StoredReply(
-                outcome="answered",
-                parts=[TextPart(text=part) for part in said],
-                facts=[],
+                outcome="answered", parts=[TextPart(text=answered.text)], facts=[]
             )
             return reply.model_dump(mode="json"), []
     calendar, people = await _usable(calendar, simple)
@@ -559,9 +557,13 @@ async def _ask(
     if extra_text:
         # A line the channel adds after her words (T315: "I read written messages
         # only"): stored with the reply, so what the customer saw is what the log says.
-        reply = reply.model_copy(
-            update={"parts": [*reply.parts, TextPart(text=extra_text)]}
+        # Before them where they end with a change's summary (T353): her reply must
+        # end with it for the yes to be read.
+        line = TextPart(text=extra_text)
+        parts = (
+            [line, *reply.parts] if answer.ends_with_summary else [*reply.parts, line]
         )
+        reply = reply.model_copy(update={"parts": parts})
     return reply.model_dump(mode="json"), found
 
 

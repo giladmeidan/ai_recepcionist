@@ -449,6 +449,8 @@ class Answer:
 
     output: TurnOutput
     held_back: int = 0
+    # It ends with a change's summary (T353): a yes is read only while it does.
+    ends_with_summary: bool = False
 
 
 class TurnClosed(Exception):
@@ -1200,7 +1202,7 @@ class DiaryLooks:
         )
         if said is not None and done:
             output = output.model_copy(update={"outcome": said.outcome})
-        return Answer(output, held_back=held)
+        return Answer(output, held_back=held, ends_with_summary=True)
 
     def only_questions(self) -> Answer | None:
         """The salon's questions that had to be asked, when she gave no reply."""

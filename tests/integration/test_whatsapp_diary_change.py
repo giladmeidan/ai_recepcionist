@@ -20,6 +20,7 @@ from aibos_api.modules.channels.port import ButtonsMessage, MessagingCode
 from aibos_api.modules.llm import ProviderTimeout, Reply, ToolCall, ToolResultBlock
 from aibos_api.modules.receptionist import conversations, prompt
 from aibos_api.modules.receptionist import turn as turn_module
+from aibos_api.modules.receptionist import whatsapp_texts as texts
 from aibos_api.modules.receptionist.change_sentences import (
     APPOINTMENT_GONE,
     CALL_PROPOSE_CHANGE,
@@ -522,6 +523,33 @@ async def test_a_voice_note_before_an_unanswered_turn_s_end_still_counts(
     assert endings(salon)[-1] == "turn_failed:model_timeout"
     salon.inbound("כן")
     await left_to_her(salon)
+
+
+@pytest.mark.parametrize("answer", ["כן", "tap"])
+async def test_a_voice_note_s_fixed_line_does_not_hide_the_summary(
+    salon: Changing, answer: str
+) -> None:
+    """Review R2: the line for what was not read stands before the summary, so her
+    reply still ends with it and the yes that follows is read."""
+    await books(salon)
+    salon.inbound("אפשר להזיז את התור ל-12:00?")
+    salon.inbound(None, kind="audio", handled="fixed_reply", sent_ago=55)
+    salon.model.queue += [moving(at(12)), said("בשמחה.")]
+    await salon.run_through()
+    line, summary = last(salon).split("\n\n", 1)
+    assert line in texts.NON_TEXT.values()
+    assert summary.endswith("להעביר את התור?")
+    asked = len(salon.model.requests)
+    if answer == "tap":
+        message = salon.port.sent[-1].message
+        assert isinstance(message, ButtonsMessage)
+        yes = message.buttons[0]
+        salon.inbound(yes.title, kind="button_reply", reply_id=yes.id)
+    else:
+        salon.inbound(answer)
+    await salon.run_through()
+    assert len(salon.model.requests) == asked
+    assert (moves(salon), stands(salon)) == (1, ["12 12 נועה booked"])
 
 
 async def test_only_a_chat_with_a_change_waiting_stores_what_was_seen(
