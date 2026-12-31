@@ -638,7 +638,9 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   (2026-12-17); give it before deployment. A real adapter still needs: the terms of the automatic charge in the consent step (a new
   wording version, `card_setup.CardConsent`), a check of the provider's card page (redirect or frame; a frame needs its host in the CSP),
   its notifications, `BILLING_CARD_RETURN_URL` on a public https host (and `Secure` on the web's attempt cookie), and what its "cancel"
-  returns (today a setup nobody finished ends as failed). Starting a setup is not rate limited (each one calls the provider and writes an
+  returns (today a setup nobody finished ends as failed). The return
+  address takes any visit with the cookie, so a link from another site during a setup finishes it early and it fails (nothing is saved
+  or charged): tie the return to the provider's own reference. Starting a setup is not rate limited (each one calls the provider and writes an
   audit event; owner and administrator only). No index on `billing_subscriptions.next_collect_at`. The settle margin of the close (T455)
   matters more now that a statement is charged. Whoever adds a cancel path must first settle or flag the open charges (a
   `pending` or `unknown` row of a subscription being canceled is never looked up again) and decide what happens to a

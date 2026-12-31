@@ -37,7 +37,7 @@ import unicodedata
 import uuid
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import (
@@ -732,7 +732,7 @@ class TestCardChosen(_Model):
     attempt: str | None
 
 
-_SETUP_503 = {
+_SETUP_503: dict[int | str, dict[str, Any]] = {
     503: {
         "model": ErrorEnvelope,
         "description": (

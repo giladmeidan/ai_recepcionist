@@ -809,7 +809,7 @@ async def test_the_tick_queues_a_real_job_the_worker_runs_and_the_statement_is_p
 async def test_the_statements_say_where_each_payment_stands_and_the_card_has_no_token(
     billing: Billing, api: Api
 ) -> None:
-    assert (await api.get("/card")).json() == {"card": None}
+    assert (await api.get("/card")).json() == {"card": None, "adding": "unavailable"}
     pay = await ready(billing, card=False)
     first = (await api.get("/statements")).json()["statements"][0]["payment"]
     assert first["state"] == "waiting" and first["attempts"] == 0

@@ -84,3 +84,28 @@ T460-1: may it be built as proposed.
 
 ### Owner approval
 Needed: yes (`security`) · Given on: 2026-12-31, by Gilad, on the card in this task's thread (T460-1).
+
+## Build log — written by the builder
+
+Built: criteria 1 to 10 as "How" says. The card page is its own step (`/billing/card`); the test page posts a plain form to a web
+route, so the demo comes back through the same `/auth/billing-card` a provider would use.
+
+Decisions: `adding` (`unavailable`/`provider`/`test`) on `GET /billing/card` tells the web what to draw; one save at a time per
+business (advisory lock; the two-runs test fails without it); the demo's declined cards end 0002 and 9995 (one assertion in
+`test_billing_scripts` changed); the web's cookie lives 2 hours, so a late return is told "expired".
+
+Deviations: beyond "Files likely touched": `settings.py` and `.env.example` (new `BILLING_CARD_RETURN_URL`, local default),
+`app.py`, `audit/service.py` (two actions, `has_event`), `billing/jobs.py`, `worker.py`, the e2e support and config, and
+`scripts/start.sh` (Guarded, as briefed; `make start` itself was not run). Pinned lists gained the new action, setting and job.
+Also fixed: with a closed statement, a phone's width pushed three cards off the screen (the grid and the statement's row).
+
+Results (31 December 2026): `make lint`, `make typecheck`, `make imports`, `make contract-check` passed; web vitest 5924 passed;
+`apps/api` + `apps/workers` 8062 passed and 1 pinned list, fixed and re-run; billing integration 193 passed; worker, queue,
+audit and job-isolation files 918 passed; isolation walk for the card routes 25 passed; `make e2e E2E_ARGS='-g חיוב'` 4 passed.
+Screenshots: `tasks/evidence/T460/`.
+
+Not verified: no real provider; the whole `make integration`, `tenant-isolation` and `e2e` stages (CI); English at phone width; a
+screen reader. Keyboard was driven in the browser on the consent step only.
+
+Open: T460-2 (the new Hebrew). For the security review: a visit to the return address during an open setup finishes it early
+and it fails (nothing saved or charged); noted in BEFORE_PILOT for the real adapter.
