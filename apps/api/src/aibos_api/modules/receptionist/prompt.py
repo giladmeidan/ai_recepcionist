@@ -832,6 +832,7 @@ def build_prompt(
     earlier: Sequence[EarlierBooking] = (),
     more_earlier: bool = False,
     people: PeopleRules | None = None,
+    agreed: str | None = None,
 ) -> Prompt:
     """The whole request body of one turn. `history` is the turns before this one. A
     turn that failed leaves its customer message and no reply; a running turn (which
@@ -841,7 +842,8 @@ def build_prompt(
     (`PHONE_KNOWN` goes in the last message). `earlier`: the contact's upcoming bookings
     from other chats, as code read and checked them (`earlier_block` goes in the last
     message when there is one; `more_earlier`: more exist than are listed). `people`:
-    the salon's own booking rules, where `calendar` is its diary (T352)."""
+    the salon's own booking rules, where `calendar` is its diary, and `agreed` what code
+    says of a yes there (T352)."""
     diary = knows_people(calendar)
     permissions = render_configuration(
         document, calendar=calendar is not None, diary=diary
@@ -875,6 +877,8 @@ def build_prompt(
     asked = "" if people is None else diary_block(people)
     if asked:
         known += f"{asked}\n"
+    if agreed is not None:
+        known += f"<booking_check>{agreed}</booking_check>\n"
     messages.append(
         Message(
             role="user",

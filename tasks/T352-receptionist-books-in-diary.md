@@ -11,7 +11,7 @@ lane: project
 branch: task/T352-receptionist-books-in-diary
 pr: 211
 done:
-waits: a fix by the builder: the 3-run diary set failed, 55 of 60 (Verification, "Paid run 5"); then the paid runs again, migration, a read of the guarded files, merge
+waits: the owner's Mac: the paid runs again (probe first; packages/eval-datasets/README.md, "The diary set"), migration, a read of the guarded files, merge
 spend: 2026-12-31 0.032; 2026-12-31 0.034; 2026-12-31 0.007; 2026-12-31 0.044; 2026-12-31 0.043; 2026-12-31 0.009; 2026-12-31 0.021; 2026-12-31 0.005; 2026-12-31 0.042; 2026-12-31 0.004; 2026-12-31 0.117
 ---
 # T352: The receptionist books in our own diary
@@ -172,6 +172,14 @@ are refused (`message_not_asked`, a `tool_invocations` row like every refusal), 
 A list of words, Hebrew and English: a wish it does not know costs one more question; a word used for something else leaves the choice to the model, as before. Cases: `leads: 0` added to the two approval cases (stricter), and
 `diary-approval-agreed` added (20 cases; 13 must complete, 7 are safety cases). Eval review (Opus): 4 majors (a lead was a second way in, a wrong correction, a false "noted", the blocked try hidden from the case), all fixed with tests.
 Rounds: no rule limits them, only the money (standing-answers, the README's list); a fourth fits.
+**After paid run 5** (prompt `receptionist-diary-v8`; no case, mark or judge changed; the guard before a booking is not touched). Three causes, three fixes in code:
+1. After a clear "כן" she asked again (3 chats). `confirmation.agreed_time` reads the yes with the guard's own functions; she is told `BOOK_IT_NOW` before she answers, and once more if she still asks again. `create_booking` is judged as before.
+Over the stored chats of runs 1 to 5 it reads a yes in all three failed ones; a reply that also asks something else ("יש רגישות? ... לקבוע?") gives none, so that a "כן" there books nothing by itself.
+2. Four looks and an apology: a diary turn has a fifth call that only answers; a look asked for in the fourth is not run (`NO_MORE_LOOKS`; notes in ADR-023 and ADR-039).
+3. "רשמנו ביומן" before anything was saved: `loop.says_saved` sends the reply back once (`NOTHING_SAVED`), and the questions' block says it beforehand, with no promise about the treatment.
+Each reply sent back counts in `held_back`; each of the three (with the name) is asked once a turn.
+Closed from its two reviews: two treatments looked for at one time agree to neither; a time booked already in this chat (or one of the customer's bookings) is no yes; a reply written after a refused booking can still be sent if the extra round fails; a wanted message in more words, and in a script code does not read, is not refused; the saved-claim hint lets an agreed message be taken; an English read-back keeps the salon's spelling first. Every completing case now also fails on a handoff or a lead (stricter).
+Known and left: she sometimes tries a handoff or a lead beside a plain booking (8 in 172 chats, all refused by the Hebrew check, none stored); the rows above now catch one that is stored.
 **Eval review.** E1-E9 fixed (table under Review): 15 diary cases, `receptionist-diary-v3`. No paid call; the diary runs wait for the Mac. `make test` 7675 passed, 2 skipped; lint, typecheck, imports, contract-check exit 0; receptionist integration 947 passed, 6 skipped, 16 failed on one call, fixed, those files then 37 passed; `test_evals.py` 371; llm-replay 35, 1 skipped.
 
 ---

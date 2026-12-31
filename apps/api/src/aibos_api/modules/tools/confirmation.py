@@ -1364,6 +1364,48 @@ def unnamed_time(
     return here[-1]
 
 
+def agreed_time(
+    reply: str,
+    message: str,
+    unanswered: Sequence[str],
+    looked: Sequence["LookedTime"],
+    *,
+    today: datetime.date,
+    services: Mapping[uuid.UUID, str],
+    business_name: str,
+) -> "LookedTime | None":
+    """On a calendar that knows people: the looked time her last reply asked to book and
+    named the person of, when the customer's message is a yes to it, read with the same
+    functions as `require_read_back`. So that she is told to book it and does not ask a
+    second time (the fifth paid run). It allows nothing: that guard still judges the
+    call, with all it checks and this does not (the name, the phone, a stale tap)."""
+    norm = normalised(html.unescape(reply))
+    days = days_in(norm)
+    found: dict[tuple[datetime.datetime, uuid.UUID, uuid.UUID], LookedTime] = {}
+    people = tuple(dict.fromkeys(t.person for t in looked))
+    for time in looked:
+        start = time.start
+        booking = _Booking(
+            start,
+            today,
+            services.get(time.service_id, ""),
+            person=time.person,
+            other_people=tuple(p for p in people if p != time.person),
+        )
+        own = (*services.values(), business_name, time.person)
+        if (
+            (start.hour, start.minute) in named_times(reply, start.hour)
+            and _names_day(days, start.date(), today)
+            and _mentions(norm, booking) == (True, False)
+            and asks_to_book(reply, start, own)
+            and _said_yes(_message(message), booking)
+            and all(_changes_nothing(_message(t), booking) for t in unanswered)
+        ):
+            # Two treatments looked for at one time: which one is not known.
+            found[start, time.person_id, time.service_id] = time
+    return next(iter(found.values())) if len(found) == 1 else None
+
+
 def require_read_back(
     context: "ToolContext",
     given: "CreateBookingInput",

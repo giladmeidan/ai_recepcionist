@@ -91,6 +91,7 @@ from aibos_api.modules.receptionist.loop import (
     TooManySteps,
     TurnClosed,
     UnconfirmedAction,
+    book_it_now,
     converse,
 )
 from aibos_api.modules.receptionist.models import (
@@ -103,6 +104,7 @@ from aibos_api.modules.receptionist.models import (
 from aibos_api.modules.receptionist.prompt import build_prompt
 from aibos_api.modules.receptionist.replies import build_reply
 from aibos_api.modules.receptionist.simple import SimpleSettings, answer_simply
+from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.snapshots.service import (
     PinnedSnapshot,
     Snapshot,
@@ -114,8 +116,10 @@ from aibos_api.modules.tools import (
     CalendarError,
     CalendarPort,
     EarlierBooking,
+    LookedTime,
     PeopleRules,
     Upcoming,
+    agreed_time,
     chat_permissions,
     knows_people,
     looked_times,
@@ -250,6 +254,50 @@ def known_bookings(
     return Known((*slots, *mine), own, looked, unknown)
 
 
+def said_yes_to(
+    document: SnapshotDocument,
+    context: TurnContext,
+    turn: BegunTurn,
+    looked: Sequence[LookedTime],
+    known: Known,
+    now: datetime,
+) -> LookedTime | None:
+    """The time her last reply asked to book, when the customer's message is a yes to
+    it (`tools.agreed_time`, our own diary only). None where that time is booked
+    already: her reply said so, a turn after it made the booking, or one of the
+    customer's bookings (`known`) starts then."""
+    said = [n for n, view in enumerate(context.history) if view.reply is not None]
+    if not said:
+        return None
+    last = context.history[said[-1]]
+    assert last.reply is not None
+    after = context.history[said[-1] + 1 :]
+    if last.reply.outcome == "booked" or any(
+        a.tool == "create_booking" for view in after for a in view.actions
+    ):
+        return None
+    zone = ZoneInfo(document.business.time_zone)
+    agreed = agreed_time(
+        "\n".join(p.text for p in last.reply.parts if isinstance(p, TextPart)),
+        turn.text,
+        [view.customer_text for view in after],
+        looked,
+        today=now.astimezone(zone).date(),
+        services={s.id: s.name for s in document.services},
+        business_name=document.business.name,
+    )
+    if agreed is None:
+        return None
+    slot = slot_of(agreed.start.astimezone(zone))
+    booked = any(
+        s.time == slot.time
+        and s.weekday in (None, slot.weekday)
+        and s.date in (None, slot.date)
+        for s in known.slots
+    )
+    return None if booked else agreed
+
+
 async def _usable(
     calendar: CalendarPort | None, simple: SimpleSettings | None
 ) -> tuple[CalendarPort | None, PeopleRules | None]:
@@ -313,6 +361,22 @@ async def _ask(
             extra_text=extra_text,
             deadline_seconds=deadline_seconds,
         )
+    known = known_bookings(
+        context.history, earlier.bookings, ZoneInfo(document.business.time_zone)
+    )
+    looked: tuple[LookedTime, ...] = ()
+    agreed = None
+    if people is not None:
+        looked = looked_times(
+            read.model_dump(mode="json")
+            for view in context.history
+            for read in view.reads
+        )
+        agreed = (
+            None
+            if known.unknown
+            else said_yes_to(document, context, turn, looked, known, now)
+        )
     prompt = build_prompt(
         document,
         context.history,
@@ -323,6 +387,9 @@ async def _ask(
         earlier=earlier.bookings,
         more_earlier=earlier.more,
         people=people,
+        agreed=None
+        if agreed is None
+        else book_it_now(agreed, {s.id: s.name for s in document.services}),
     )
     answer = await converse(
         scope,
@@ -332,16 +399,10 @@ async def _ask(
         permissions=granted,
         sink=sink,
         world=Surroundings(document, clock, calendar),
-        known=known_bookings(
-            context.history, earlier.bookings, ZoneInfo(document.business.time_zone)
-        ),
-        looked=()
-        if people is None
-        else looked_times(
-            read.model_dump(mode="json")
-            for view in context.history
-            for read in view.reads
-        ),
+        known=known,
+        looked=looked,
+        agreed=agreed,
+        saved=any(view.actions for view in context.history),
     )
     reply, found = build_reply(answer.output, prompt.index)
     reply = reply.model_copy(update={"held_back": answer.held_back})

@@ -54,7 +54,7 @@ from aibos_api.modules.tools.claims_store import (
     calendar_due_businesses,
 )
 from aibos_api.modules.tools.common import as_data
-from aibos_api.modules.tools.confirmation import unnamed_time
+from aibos_api.modules.tools.confirmation import agreed_time, asks_to_book, unnamed_time
 from aibos_api.modules.tools.contact_bookings import (
     MAX_LISTED,
     BookingCheck,
@@ -174,7 +174,9 @@ __all__ = [
     "ToolRefusal",
     "ToolResult",
     "Upcoming",
+    "agreed_time",
     "as_data",
+    "asks_to_book",
     "booked_events",
     "booking_permissions",
     "business_zone",

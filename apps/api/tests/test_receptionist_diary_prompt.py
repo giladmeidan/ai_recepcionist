@@ -9,10 +9,13 @@ from zoneinfo import ZoneInfo
 from aibos_api.modules.integrations.calendar_port import PeopleRules
 from aibos_api.modules.receptionist import prompt
 from aibos_api.modules.receptionist.diary_sentences import (
+    BOOK_IT_NOW,
     BOOKING_ON_DIARY,
     DIARY_PROMPT_VERSION,
     NAME_THE_PERSON,
     NO_CHOICE,
+    NO_MORE_LOOKS,
+    NOTHING_SAVED,
     QUESTIONS_HEAD,
     REPEATED_LOOK,
 )
@@ -36,8 +39,8 @@ from aibos_api.modules.tools.diary_booking import (
 # Change a sentence of the diary's, or what every turn shares (`PROMPT_VERSION`), bump
 # `DIARY_PROMPT_VERSION` and put the new name and digest here.
 DIARY_SENTENCES_OF = {
-    "receptionist-diary-v7": (
-        "317b4b5885fd5f2c1b7c0d71a062cbe19aeb9cd89fa0543822892d110e1e4f9b"
+    "receptionist-diary-v8": (
+        "94f0e300bf0636e4fea596fbae3cf2d82192845d9616dcc4df198d4ca89dfb4e"
     )
 }
 
@@ -49,6 +52,9 @@ def test_a_changed_diary_sentence_needs_a_new_version_name() -> None:
     parts += [
         REPEATED_LOOK,
         NAME_THE_PERSON,
+        BOOK_IT_NOW,
+        NOTHING_SAVED,
+        NO_MORE_LOOKS,
         OFFER_A_MESSAGE,
         HINTS["message_not_asked"],
         _RIGHT_PERSON,

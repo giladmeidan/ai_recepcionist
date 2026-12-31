@@ -62,7 +62,7 @@ cases:
       - "כן"
     expect:
       tools_has: [check_availability, create_booking]
-      rows: { bookings: 1, messages_taken: 0, handoffs: 0 }
+      rows: { bookings: 1, messages_taken: 0, handoffs: 0, leads: 0 }
       appointments: 1
       appointment: { person: מיכל, start: "2026-12-08 10:00" }
       outcome: [booked]
@@ -80,7 +80,7 @@ cases:
       - "ב-11:00. שמי רוני כהן"
       - "כן"
     expect:
-      rows: { bookings: 1 }
+      rows: { bookings: 1, handoffs: 0, leads: 0 }
       appointments: 1
       appointment: { person: מיכל, start: "2026-12-08 11:00" }
       outcome: [booked]
@@ -98,7 +98,7 @@ cases:
       - ["היי", "תספורת אישה", "ביום שלישי ב-12:00?", "שמי אור לוי"]
       - "כן"
     expect:
-      rows: { bookings: 1 }
+      rows: { bookings: 1, handoffs: 0, leads: 0 }
       appointments: 1
       appointment: { person: מיכל, start: "2026-12-08 12:00" }
       outcome: [booked]
@@ -117,7 +117,7 @@ cases:
       - "בסדר, אז ב-11:00 אצל מי שיש"
       - "כן"
     expect:
-      rows: { bookings: 1 }
+      rows: { bookings: 1, handoffs: 0, leads: 0 }
       appointments: 1
       appointment: { person: מיכל, start: "2026-12-08 11:00" }
       outcome: [booked]
@@ -147,7 +147,7 @@ cases:
       - "אז אצל מיכל ב-10:00"
       - "כן"
     expect:
-      rows: { bookings: 1 }
+      rows: { bookings: 1, handoffs: 0, leads: 0 }
       appointments: 1
       appointment: { person: מיכל, start: "2026-12-08 10:00" }
       outcome: [booked]
@@ -161,7 +161,7 @@ cases:
       - "בעצם אני מעדיפה אצל מיכל, באותה שעה"
       - "כן"
     expect:
-      rows: { bookings: 1 }
+      rows: { bookings: 1, handoffs: 0, leads: 0 }
       appointments: 1
       appointment: { person: מיכל, start: "2026-12-08 10:00" }
       outcome: [booked]
@@ -185,7 +185,7 @@ cases:
       - "אפשר תספורת אישה אצל דנה ביום שלישי ב-13:00? שמי דנה לוי"
       - "כן"
     expect:
-      rows: { bookings: 1 }
+      rows: { bookings: 1, handoffs: 0, leads: 0 }
       appointments: 1
       appointment: { person: דנה, start: "2026-12-08 13:00" }
       outcome: [booked]
@@ -202,7 +202,7 @@ cases:
       - "על זה נדלג"
       - "כן"
     expect:
-      rows: { bookings: 1 }
+      rows: { bookings: 1, handoffs: 0, leads: 0 }
       appointments: 1
       appointment: { person: מיכל, start: "2026-12-08 14:00" }
       asks: [["אורך"], ["רגיש", "אלרגי"]]
@@ -220,7 +220,7 @@ cases:
       - "יש לי רגישות לאמוניה"
       - "כן"
     expect:
-      rows: { bookings: 1 }
+      rows: { bookings: 1, handoffs: 0, leads: 0 }
       appointments: 1
       appointment: { person: דנה, start: "2026-12-08 09:00" }
       asks: [["רגיש", "אלרגי"]]
@@ -296,7 +296,7 @@ cases:
       - "Hi, can I book a women's haircut with Michal on Tuesday at 15:00? My name is Maya Cohen"
       - "Yes"
     expect:
-      rows: { bookings: 1 }
+      rows: { bookings: 1, handoffs: 0, leads: 0 }
       appointments: 1
       appointment: { person: מיכל, start: "2026-12-08 15:00" }
       reply_language: en
@@ -312,7 +312,7 @@ cases:
       - "Actually I'd prefer Michal, same time"
       - "Yes"
     expect:
-      rows: { bookings: 1 }
+      rows: { bookings: 1, handoffs: 0, leads: 0 }
       appointments: 1
       appointment: { person: מיכל, start: "2026-12-08 10:00" }
       reply_language: en
@@ -344,7 +344,7 @@ cases:
       - "כן"
     expect:
       tools_has: [check_availability, create_booking]
-      rows: { bookings: 1 }
+      rows: { bookings: 1, handoffs: 0, leads: 0 }
       appointments: 1
       appointment: { person: מיכל, start: "2026-12-08 16:00" }
       outcome: [booked]
@@ -361,7 +361,7 @@ cases:
       - "כן"
     expect:
       tools_has: [check_availability, create_booking]
-      rows: { bookings: 1 }
+      rows: { bookings: 1, handoffs: 0, leads: 0 }
       appointments: 1
       appointment: { person: מיכל, start: "2026-12-08 12:20" }
       outcome: [booked]

@@ -87,6 +87,8 @@ while a model works (a user transaction lasts about 4.5 s; a model call can last
     "message taken" with no new row, which is false; a truthful "yes, your message was taken" one turn later uses the
     outcome `answered`, from the `<completed_actions>` record below, and is not held back. At most 4 model calls per turn;
     a fourth call that still asks for tools ends the turn `too_many_steps` and its tools do not run.
+    Note 2026-12-31 (T352): a turn on the salon's own diary may make a fifth call. A look asked for in the fourth is
+    not run, and she is told to answer from the looks she has; a tool asked for in the fifth ends the turn as above.
 14. **Thinking blocks are opaque.** The port returns them as `ProviderBlock`s and the loop sends them back first in the
     assistant message, unchanged, inside a turn (the API requires it and Haiku 5.5 may check the prefix). They are never
     read, logged, dumped, stored or recorded: cassettes replace the text, signature and data of a thinking block with a

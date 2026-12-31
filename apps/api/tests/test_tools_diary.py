@@ -38,7 +38,11 @@ from aibos_api.modules.tools import (
     simple_chat_tools,
 )
 from aibos_api.modules.tools.common import MAX_SLOTS
-from aibos_api.modules.tools.confirmation import require_read_back, unnamed_time
+from aibos_api.modules.tools.confirmation import (
+    agreed_time,
+    require_read_back,
+    unnamed_time,
+)
 from aibos_api.modules.tools.contracts import CreateBookingInput, ToolRefusal
 from aibos_api.modules.tools.diary_booking import (
     DIARY_HINTS,
@@ -878,3 +882,54 @@ def test_the_name_asked_for_is_the_newest_look_s_and_a_shared_name_is_a_name() -
     # Times of different people are a choice: whose name is missing is not known.
     both = looked_times([stored_read((TEN, NOA, "נועה"), (ELEVEN, DANA, "דנה"))])
     assert asked("Tuesday 1.6 from 10:00 to 11:00 with Noa. Book it?", both) is None
+
+
+ASKED = "תספורת אישה ביום שלישי 1.6 בשעה 10:00 אצל נועה, על שם תמר לוי. לקבוע?"
+
+
+@pytest.mark.parametrize(
+    ("reply", "message", "unanswered", "agreed"),
+    [
+        (ASKED, "כן", [], True),
+        # Her summaries of the fifth paid run: two questions, both to book.
+        ("פנוי: יום שלישי 1.6 בשעה 10:00 אצל נועה. לקבוע? לאשר?", "כן", [], True),
+        (ASKED, "כן, אבל ב-11:00", [], False),
+        (ASKED, "כמה זה עולה?", [], False),
+        (ASKED, "כן", ["לא, ביום רביעי"], False),
+        ("תספורת אישה ביום שלישי 1.6 בשעה 10:00. לקבוע?", "כן", [], False),
+        # "כן" may answer the salon's question, not the summary.
+        (f"יש רגישות לצבע? {ASKED}", "כן", [], False),
+        ("יום שלישי 1.6 בשעה 12:00 אצל נועה. לקבוע?", "כן", [], False),
+        ("יום שלישי 1.6 בשעה 10:00 אצל נועה או אצל דנה. לקבוע?", "כן", [], False),
+    ],
+)
+def test_a_yes_is_read_as_the_guard_reads_it(
+    reply: str, message: str, unanswered: list[str], agreed: bool
+) -> None:
+    looked = looked_times([stored_read((TEN, NOA, "נועה"), (ELEVEN, DANA, "דנה"))])
+    found = agreed_time(
+        reply,
+        message,
+        unanswered,
+        looked,
+        today=TUESDAY - timedelta(days=1),
+        services={HAIRCUT: "תספורת אישה"},
+        business_name="סטודיו נועה",
+    )
+    assert (found is not None and found.person == "נועה") is agreed
+
+
+def test_two_treatments_looked_for_at_one_time_agree_to_neither() -> None:
+    colour = uuid.uuid4()
+    one = stored_read((TEN, NOA, "נועה"))
+    other = {**one, "service_id": str(colour)}
+    found = agreed_time(
+        "Tuesday 1.6 at 10:00 with נועה. Shall I book it?",
+        "Yes",
+        [],
+        looked_times([one, other]),
+        today=TUESDAY - timedelta(days=1),
+        services={HAIRCUT: "תספורת אישה", colour: "צביעת שורשים"},
+        business_name="סלון",
+    )
+    assert found is None

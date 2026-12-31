@@ -30,17 +30,19 @@ _ASKED = re.compile(
 )
 _OFFERED = re.compile(
     rf"הודע|לרשום|(?:להשאיר|לשמור|לקחת) (?:את ה)?פרטים|להעביר {_TO_THEM}|\bmessage"
+    r"|[לא]בקש מה(?:צוות|מספרה|סלון)|לחזור אלי"
     rf"|\b(?:leave|take|keep) (?:your|the) details\b|{_PASS}",
     re.IGNORECASE,
 )
-_KNOWN_SCRIPT = re.compile(r"[א-תa-z]", re.IGNORECASE)
+# A letter of neither Hebrew nor Latin (a Russian reply that holds "דנה").
+_OTHER_SCRIPT = re.compile(r"[^\W\d_א-תa-zA-Z\u0590-\u05cf\u00c0-\u024f]")
 
 
 def message_wished(customer: Iterable[str], replies: Iterable[str]) -> bool:
     """`customer`: what the customer wrote in this chat, with the newest message.
     `replies`: hers, before this one."""
     return any(_ASKED.search(text) for text in customer) or any(
-        _OFFERED.search(text) or not _KNOWN_SCRIPT.search(text) for text in replies
+        _OFFERED.search(text) or _OTHER_SCRIPT.search(text) for text in replies
     )
 
 

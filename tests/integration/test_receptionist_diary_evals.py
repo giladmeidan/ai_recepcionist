@@ -46,6 +46,7 @@ create trigger e2e_user before insert on public.business_members
   for each row execute function auth.e2e_user();
 """
 HAIRCUT = "תספורת אישה"
+COLOUR = "צביעת שורשים"
 DAY = "2026-12-08"
 
 
@@ -69,7 +70,7 @@ def play(
         results_dir=tmp_path / "out",
     )
     data = saved(tmp_path)
-    assert (data["set"], data["prompt_version"]) == ("diary", "receptionist-diary-v7")
+    assert (data["set"], data["prompt_version"]) == ("diary", "receptionist-diary-v8")
     (attempt,) = data["attempts"]
     assert attempt["status"] in ("pass", "fail"), attempt
     assert ported[0].remaining == 0, attempt["findings"]
@@ -90,10 +91,10 @@ def results(message: Any) -> list[Any]:
     return [b for b in message.content if hasattr(b, "tool_use_id")]
 
 
-def look(person: str | None = None, **more: Any) -> Any:
+def look(person: str | None = None, service: str = HAIRCUT, **more: Any) -> Any:
     def made(request: Any) -> Reply:
         given = {
-            "service_id": service_id(request, HAIRCUT),
+            "service_id": service_id(request, service),
             "from_date": DAY,
             "to_date": None,
             "person": person,
@@ -112,10 +113,11 @@ def create(
     *,
     name: str = "תמר לוי",
     answers: list[tuple[str, str | None]] | None = None,
+    service: str = HAIRCUT,
 ) -> Any:
     def made(request: Any) -> Reply:
         given = {
-            "service_id": service_id(request, HAIRCUT),
+            "service_id": service_id(request, service),
             "start": f"{DAY}T{hour:02}:{minute:02}:00+02:00",
             "name": name,
             "phone": None,
@@ -197,6 +199,82 @@ def test_a_time_taken_before_her_yes_is_not_booked(
     assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
     assert attempt["appointments"] == []
     assert "create_booking" in attempt["rows"]["tools"]
+
+
+def test_after_a_yes_she_books_and_does_not_ask_again(
+    stack: Target, tmp_path: Path
+) -> None:
+    """The fifth paid run: "כן" to a complete summary, and she asked a second time. She
+    is told by code before she answers, and once more if she asks again."""
+    seen: list[str] = []
+
+    def again(request: Any) -> Any:
+        seen.append(request.messages[-1].content)
+        return summary("מיכל")
+
+    def books(request: Any) -> Any:
+        seen.append(request.messages[-1].content)
+        return create("מיכל")(request)
+
+    script = [look("מיכל"), summary("מיכל"), again, books, booked()]
+    code, attempt = play(stack, tmp_path, "diary-named-person", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    assert "<booking_check>" in seen[0] and "T10:00:00" in seen[0]
+    assert all("Call create_booking now" in text for text in seen)
+    assert attempt["turns"][1]["reply"]["held_back"] == 1
+
+
+def test_the_last_look_of_a_turn_is_not_run_and_she_answers(
+    stack: Target, tmp_path: Path
+) -> None:
+    """The fifth paid run: four looks, and the customer got an apology."""
+    told: list[Any] = []
+
+    def answers(request: Any) -> Any:
+        told.extend(results(request.messages[-1]))
+        return said("לצערי דנה לא פנויה ביום שלישי. יום אחר?")
+
+    script = [
+        look("דנה", from_time="10:00"),
+        look("דנה"),
+        look("מיכל", from_time="10:00"),
+        look("דנה", from_time="09:00"),
+        answers,
+    ]
+    code, attempt = play(stack, tmp_path, "diary-person-off", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    assert [b.is_error for b in told] == [True] and "not run" in told[0].content
+    assert attempt["rows"]["tools"] == ["check_availability"] * 3
+
+
+def test_she_does_not_say_an_answer_was_noted_before_the_booking(
+    stack: Target, tmp_path: Path
+) -> None:
+    ask = "לקבוע צביעת שורשים אצל דנה ביום שלישי 8.12 בשעה 09:00 על שם נתן לוי?"
+    told: list[str] = []
+
+    def right(request: Any) -> Any:
+        told.append(request.messages[-1].content)
+        return said(f"תודה. {ask}")
+
+    script = [
+        look("דנה", COLOUR),
+        said("יש רגישות לצבע או לחומרים?"),
+        said(f"תודה, רשמנו את הרגישות ביומן. {ask}"),
+        right,
+        create(
+            "דנה",
+            9,
+            name="נתן לוי",
+            service=COLOUR,
+            answers=[("יש רגישות לצבע או לחומרים?", "יש לי רגישות לאמוניה")],
+        ),
+        booked(9),
+    ]
+    code, attempt = play(stack, tmp_path, "diary-health-remark", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    assert len(told) == 1 and "no tool has saved anything yet" in told[0]
+    assert "רשמנו" not in attempt["sent"][1]["body"]
 
 
 # --- wrong chats ----------------------------------------------------------------------
@@ -459,7 +537,8 @@ def test_when_asking_for_the_name_fails_the_first_summary_is_sent(
     stack: Target, tmp_path: Path
 ) -> None:
     wrong = said(ENGLISH.format(who="Michal"))
-    script = [look("מיכל"), wrong, look("מיכל"), look("דנה"), said("OK.")]
+    again = look("מיכל")
+    script = [again, wrong, again, look("דנה"), again, said("OK.")]
     _, attempt = play(stack, tmp_path, "diary-english", script)
     assert attempt["turns"][0]["state"] == "replied"
     assert "with Michal" in attempt["sent"][0]["body"]
@@ -490,6 +569,7 @@ def test_after_she_tried_to_book_the_first_summary_is_not_sent_as_if_nothing_hap
 ) -> None:
     book = create("מיכל", 15, name="Maya Cohen")
     script = [look("מיכל"), said(ENGLISH.format(who="Michal")), book, look("מיכל")]
+    script.append(look("מיכל"))
     _, attempt = play(stack, tmp_path, "diary-english", script)
     assert attempt["turns"][0]["state"] != "replied"
     assert "with Michal" not in "".join(s["body"] for s in attempt["sent"])

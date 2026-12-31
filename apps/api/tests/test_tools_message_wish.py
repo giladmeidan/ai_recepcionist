@@ -49,6 +49,8 @@ def test_what_the_customer_wrote(said: str, wished: bool) -> None:
         ("להשאיר פרטים לצוות?", True),
         ("אלה כל הפרטים על התספורת. עוד משהו?", False),
         ("שלום, איך אפשר לעזור?", False),
+        ("רוצה שאבקש מהצוות לחזור אלייך?", True),
+        ("Дана (דנה) занята. Оставить сообщение?", True),
         ("Оставить сообщение?", True),  # a script the list does not know
     ],
 )
