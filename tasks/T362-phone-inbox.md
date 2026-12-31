@@ -92,7 +92,7 @@ fold now do without them; the Hebrew "no Latin word" test no longer allows "USD"
 **Not verified.** A real phone (iOS Safari's moving toolbars, the on-screen keyboard over the sticky box); returning to the
 list by the menu's "שיחות" link (Next scrolls to the top there, as for any menu link).
 
-**Open.** The `wording` inbox question for the new string is not filed.
+**Open.** The new string is in the inbox as T362-1 (`wording`).
 
 ---
 
