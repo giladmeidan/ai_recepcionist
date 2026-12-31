@@ -106,3 +106,9 @@ The stored document is sparse: an item nothing is stored for is empty and to che
 Beyond the list: one line in `chat/failure.ts` (the web maps every error code), pins in the schema self-check, `test_audit.py` and `test_request_limits.py`.
 Run: `test_diary_draft.py` unit and integration (23), `test_diary.py` (39), schema self-check (197), isolation `-k diary_drafts` (30), `make lint typecheck imports contract-check` green.
 Not run (last step): the whole `make test`, `integration`, `tenant-isolation`, `e2e`. Steps 2 to 5 are not done.
+Step 2 (the reading): done, no real model call. `draft_read.py` (request, checks, cap), `draft_words.py` (days, times, limit from the words), `core/quotes.py`, `diary -> llm`.
+Stricter than decision 10, on purpose: any "not"/leave/alternative beside a day empties the item (also "שבת סגור"); two different limits in the policy give none; words shown are whole sentences.
+Decisions: one press of a business at a time (in-process), so a second press waits and asks nothing; step 1's tests with text and no model now expect `failed`.
+Code cannot check which treatments words mean, "לא עושה צבע" included: the whole sentence is shown beside them. Notes in English are never read for days.
+Run: `test_diary_draft_read.py` and 10 more unit files (1226), diary, preferences and cassette integration (117, 2 skipped), isolation `-k diary` (258), `make lint typecheck imports contract-check` green.
+Not run: whole `test`, `integration`, `tenant-isolation`, `e2e`. Left: ADR-046 note (step 4), steps 3 to 5.
