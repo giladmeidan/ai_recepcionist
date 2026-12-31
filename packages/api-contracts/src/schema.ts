@@ -142,9 +142,9 @@ export interface paths {
         put?: never;
         /**
          * Finish Card Setup
-         * @description The browser is back: queue the job that asks the provider for the card. An
-         *     attempt that is expired, altered, another user's or another business's queues
-         *     nothing. Owner and administrator only.
+         * @description The browser is back: queue the job that asks the provider for the card, once
+         *     for each attempt. An attempt that is expired, altered, another user's or another
+         *     business's queues nothing. Owner and administrator only.
          */
         post: operations["finish_card_setup"];
         delete?: never;
@@ -183,8 +183,8 @@ export interface paths {
         };
         /**
          * Get Card Setup
-         * @description Where an attempt stands: saved, failed, or still saving (an id nothing knows is
-         *     `saving` too). Owner and administrator only.
+         * @description Where an attempt stands: saved, superseded by a newer card, failed, or still
+         *     saving (an id nothing knows is `saving` too). Owner and administrator only.
          */
         get: operations["get_card_setup"];
         put?: never;
@@ -2663,7 +2663,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "saved" | "failed" | "saving";
+            state: "saved" | "superseded" | "failed" | "saving";
         };
         /**
          * CardView
@@ -4676,15 +4676,20 @@ export interface components {
          *     `retrying` (failed; `next_try_at` when set, `reason` the last failure's code),
          *     `exhausted` (no try left), `refused` (for a person), `held` (an unusual bill,
          *     for a person to release), `waiting` (not tried yet) and `nothing_to_charge` (no
-         *     amount).
+         *     amount). `no_tries_left`: `exhausted` for good, a new card is not charged for it.
+         *     `new_card`: `retrying`, and the card saved since the failure is tried next.
          */
         PaymentView: {
             /** Attempts */
             attempts: number;
             /** Document Number */
             document_number: string | null;
+            /** New Card */
+            new_card: boolean;
             /** Next Try At */
             next_try_at: string | null;
+            /** No Tries Left */
+            no_tries_left: boolean;
             /** Paid At */
             paid_at: string | null;
             /** Reason */

@@ -40,10 +40,20 @@ export function isCardPageAddress(url: string, testPage: boolean, businessId: st
 }
 
 // What the billing page says after a return (`?card=<notice>`). `saving` comes with `&setup=<attempt id>`, and the
-// page asks the API where that attempt stands: "saved" and "failed" are the API's words, never the address's.
-export const CARD_NOTICES = ["saving", "cancelled", "expired", "invalid", "unavailable"] as const;
+// page asks the API where that attempt stands: "saved", "superseded" (a newer card was saved) and "failed" are the
+// API's words, never the address's. `unanswered`: the return got no answer, and coming back to it tries again.
+// `closed`: the test page was used for a request that is no longer open.
+export const CARD_NOTICES = [
+  "saving",
+  "cancelled",
+  "expired",
+  "invalid",
+  "unavailable",
+  "unanswered",
+  "closed",
+] as const;
 export type CardReturnNotice = (typeof CARD_NOTICES)[number];
-export type CardNoticeKind = CardReturnNotice | "saved" | "failed";
+export type CardNoticeKind = CardReturnNotice | "saved" | "superseded" | "failed";
 
 export const parseCardNotice = (value: unknown): CardReturnNotice | null =>
   CARD_NOTICES.find((notice) => notice === value) ?? null;

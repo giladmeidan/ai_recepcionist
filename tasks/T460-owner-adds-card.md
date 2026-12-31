@@ -110,6 +110,12 @@ screen reader. Keyboard was driven in the browser on the consent step only.
 Open: T460-2 (the new Hebrew). For the security review: a visit to the return address during an open setup finishes it early
 and it fails (nothing saved or charged); noted in BEFORE_PILOT for the real adapter.
 
+Review fixes (all findings): S1 is an audit event `billing_card.returned` under a lock, not `enqueue_once` (`aibos_api` may
+not execute it; a grant is a schema change). `superseded` state, the 40-minute deadline, `no_tries_left` / `new_card` on a
+payment. The ticked sentence is unchanged; U5 changed the two sentences about what is kept. After the fixes: lint,
+typecheck, imports, contract-check passed; billing integration 136 and api/worker units 425 passed; isolation billing 168;
+web 588; `make e2e E2E_ARGS='-g חיוב'` 4 (with a signed-out return). Q1-Q5, Q7 and the in-lock C2 check red under mutation.
+
 ---
 
 ## Review — one round, on d8511b8

@@ -166,6 +166,13 @@ function paymentOk(payment: unknown): boolean {
   );
 }
 
+const SETUP_STATES: readonly string[] = [
+  "saved",
+  "superseded",
+  "failed",
+  "saving",
+] satisfies CardSetupState[];
+
 const ADDING: readonly string[] = ["unavailable", "provider", "test"] satisfies CardAdding[];
 
 // `card` is null until one is saved. Never a token: the API has none to give.
@@ -341,7 +348,7 @@ export async function readCardSetupState(
   if (!UUID_PATTERN.test(businessId) || !UUID_PATTERN.test(attemptId)) return { status: "error" };
   const route = `${base(businessId)}/card/setup/${attemptId}`;
   const result = await read(route, accessToken, options, (body) =>
-    isRecord(body) && (body.state === "saved" || body.state === "failed" || body.state === "saving")
+    isRecord(body) && SETUP_STATES.includes(body.state as string)
       ? (body.state as CardSetupState)
       : null,
   );

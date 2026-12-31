@@ -1133,6 +1133,7 @@
           "state": {
             "enum": [
               "saved",
+              "superseded",
               "failed",
               "saving"
             ],
@@ -6273,7 +6274,7 @@
       },
       "PaymentView": {
         "additionalProperties": false,
-        "description": "Where a statement's payment stands (T457), from its charges: `paid` (with its\ndate and tax document number), `checking` (the provider has not answered yet),\n`retrying` (failed; `next_try_at` when set, `reason` the last failure's code),\n`exhausted` (no try left), `refused` (for a person), `held` (an unusual bill,\nfor a person to release), `waiting` (not tried yet) and `nothing_to_charge` (no\namount).",
+        "description": "Where a statement's payment stands (T457), from its charges: `paid` (with its\ndate and tax document number), `checking` (the provider has not answered yet),\n`retrying` (failed; `next_try_at` when set, `reason` the last failure's code),\n`exhausted` (no try left), `refused` (for a person), `held` (an unusual bill,\nfor a person to release), `waiting` (not tried yet) and `nothing_to_charge` (no\namount). `no_tries_left`: `exhausted` for good, a new card is not charged for it.\n`new_card`: `retrying`, and the card saved since the failure is tried next.",
         "properties": {
           "attempts": {
             "title": "Attempts",
@@ -6290,6 +6291,10 @@
             ],
             "title": "Document Number"
           },
+          "new_card": {
+            "title": "New Card",
+            "type": "boolean"
+          },
           "next_try_at": {
             "anyOf": [
               {
@@ -6301,6 +6306,10 @@
               }
             ],
             "title": "Next Try At"
+          },
+          "no_tries_left": {
+            "title": "No Tries Left",
+            "type": "boolean"
           },
           "paid_at": {
             "anyOf": [
@@ -6347,7 +6356,9 @@
           "next_try_at",
           "paid_at",
           "document_number",
-          "attempts"
+          "attempts",
+          "no_tries_left",
+          "new_card"
         ],
         "title": "PaymentView",
         "type": "object"
@@ -12093,7 +12104,7 @@
     },
     "/v1/businesses/{business_id}/billing/card/finish": {
       "post": {
-        "description": "The browser is back: queue the job that asks the provider for the card. An\nattempt that is expired, altered, another user's or another business's queues\nnothing. Owner and administrator only.",
+        "description": "The browser is back: queue the job that asks the provider for the card, once\nfor each attempt. An attempt that is expired, altered, another user's or another\nbusiness's queues nothing. Owner and administrator only.",
         "operationId": "finish_card_setup",
         "parameters": [
           {
@@ -12311,7 +12322,7 @@
     },
     "/v1/businesses/{business_id}/billing/card/setup/{attempt_id}": {
       "get": {
-        "description": "Where an attempt stands: saved, failed, or still saving (an id nothing knows is\n`saving` too). Owner and administrator only.",
+        "description": "Where an attempt stands: saved, superseded by a newer card, failed, or still\nsaving (an id nothing knows is `saving` too). Owner and administrator only.",
         "operationId": "get_card_setup",
         "parameters": [
           {

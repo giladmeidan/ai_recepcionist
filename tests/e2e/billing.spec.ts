@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { addMember, closeFirstPeriod, emailOf, startTrial } from "./support/admin-sql";
 import { callApi } from "./support/api";
-import { signUp } from "./support/auth";
+import { randomPassword, signIn, signUp } from "./support/auth";
 import { newBusiness } from "./support/details";
 import { msg, type Locale } from "./support/messages";
 import { webUrl } from "./support/ports";
@@ -271,7 +271,8 @@ const outsideItsCard = (page: Page) =>
 test("חיוב: the owner adds a declined card, replaces it, and the new one pays", async ({
   page,
 }) => {
-  const id = await newBusiness(page, "billingcard");
+  const password = randomPassword();
+  const id = await newBusiness(page, "billingcard", password);
   startTrial(id);
   await callApi(page, "PUT", `/v1/businesses/${id}/billing/account`, {
     legal_name: "דנה בע״מ",
@@ -312,8 +313,10 @@ test("חיוב: the owner adds a declined card, replaces it, and the new one pay
   await shot(page, "card-test-page-he-390");
   await page.getByRole("button", { name: b("testCard.decline") }).click();
 
-  // Saved: its last four and expiry, and no attempt left in the browser.
+  // Saved: its last four and expiry, and no attempt left in the browser. The notice has the focus, so that it is
+  // read: it is on the page as it loads.
   await expect(page.locator('[data-card-notice="saved"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-card-notice="saved"]')).toBeFocused();
   await expect(tile.locator('[data-card-last-four="0002"]')).toContainText("/");
   await noSidewaysScroll(page);
   await shot(page, "card-saved-he-390");
@@ -353,17 +356,27 @@ test("חיוב: the owner adds a declined card, replaces it, and the new one pay
   await expect(page.locator('[data-card-notice="cancelled"]')).toBeVisible();
   await expect(tile.locator('[data-card-last-four="0002"]')).toBeVisible();
 
+  // Signed out on the way back: sign-in leads to the return address again, which finishes. Nothing was chosen on the
+  // test page, so the provider knows of no card and the one on file stays.
+  await page.goto(`${page_(id)}/card`);
+  await agree("he");
+  const held = await page.context().cookies();
+  await page.context().clearCookies();
+  await page.context().addCookies(held.filter((cookie) => cookie.name === "billing-card-setup"));
+  await page.goto("/auth/billing-card");
+  await page.waitForURL(/\/sign-in\?next=%2Fauth%2Fbilling-card$/);
+  await signIn(page, emailOf("billingcard"), password);
+  await expect(page.locator('[data-card-notice="failed"]')).toBeVisible({ timeout: 30_000 });
+  await expect(tile.locator('[data-card-last-four="0002"]')).toBeVisible();
+
   // A working card: saved, and the next tick pays the statement.
   await page.goto(`${page_(id)}/card`);
   await agree("he");
   await page.getByRole("button", { name: b("testCard.approve") }).click();
   await expect(page.locator('[data-card-notice="saved"]')).toBeVisible({ timeout: 30_000 });
   await expect(tile.locator('[data-card-last-four="4242"]')).toBeVisible();
-  await page.goto(page_(id));
-  await expect(async () => {
-    await page.reload();
-    await expect(statement).toHaveAttribute("data-payment", "paid", { timeout: 1000 });
-  }).toPass({ timeout: 60_000 });
+  // The page draws itself again until the payment settles: no reload.
+  await expect(statement).toHaveAttribute("data-payment", "paid", { timeout: 60_000 });
   await expect(page.locator("[data-payment-alert]")).toHaveCount(0);
   await shot(page, "card-paid-he-1280");
 });

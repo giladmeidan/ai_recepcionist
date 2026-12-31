@@ -8,14 +8,17 @@ import { day, lastDayBefore } from "./billing-labels";
 import {
   cardAction,
   ChargeCard,
+  nextStep,
   PaymentAlert,
   PaymentMethodCard,
+  settling,
   SoonAction,
   StatementsCard,
   type Money,
+  type NextStep,
 } from "./billing-money";
 import { BillingUsage } from "./billing-usage";
-import { CardButton, type CardAction } from "./card-button";
+import { CardButton } from "./card-button";
 import { CardNotice } from "./card-notice";
 import type { CardNoticeKind } from "../business/card-setup";
 
@@ -63,7 +66,8 @@ export function BillingScreen({
           <p>{t("placeholder.text")}</p>
         </Alert>
       )}
-      {money !== null && notice !== null && <CardNotice kind={notice} />}
+      {/* Always here with the money, so that how often it has drawn the page again is kept. */}
+      {money !== null && <CardNotice kind={notice} settling={settling(money)} />}
       {money !== null && (
         <PaymentAlert money={money} timeZone={business.time_zone} businessId={business.id} />
       )}
@@ -72,7 +76,7 @@ export function BillingScreen({
         estimate={preview}
         timeZone={business.time_zone}
         manages={view.can_edit_account}
-        card={cardAction(money)}
+        step={nextStep(money)}
         businessId={business.id}
       />
       {subscription !== null && subscription.status === "trialing" && (
@@ -133,7 +137,7 @@ function SubscriptionBanner({
   estimate,
   timeZone,
   manages,
-  card,
+  step,
   businessId,
 }: {
   subscription: SubscriptionView | null;
@@ -141,8 +145,8 @@ function SubscriptionBanner({
   timeZone: string;
   // The owner and an administrator: only they would change the plan, so only they see that control.
   manages: boolean;
-  // What they can do about the card here; a failed charge offers it (T460).
-  card: CardAction | null;
+  // What to do about a payment that is behind, when that is known (T460).
+  step: NextStep | null;
   businessId: string;
 }) {
   const t = useTranslations("Billing");
@@ -156,7 +160,8 @@ function SubscriptionBanner({
   );
   const status = subscription?.status;
   const failing = status === "past_due" || status === "suspended" ? status : null;
-  const replace = manages && failing !== null ? card : null;
+  const todo = manages && failing !== null ? step : null;
+  const card = todo === "add" || todo === "replace" ? todo : null;
   const items = subscription?.items.filter((item) => item.active_to === null) ?? [];
   const priced = items.filter((item) => item.price !== null);
   const currencies = new Set(priced.map((item) => item.price!.currency));
@@ -203,15 +208,29 @@ function SubscriptionBanner({
               )}
             </div>
             {subscription === null && <p className="text-sm">{t("subscription.none")}</p>}
-            <p className="text-sm text-primary-foreground/90" data-next-step>
-              {replace !== null && failing !== null
-                ? t(`subscription.nextWithCard.${failing}`)
-                : t(`subscription.next.${status ?? "none"}`)}
+            <p
+              className="text-sm text-primary-foreground/90"
+              data-next-step
+              data-step={todo ?? undefined}
+            >
+              {t(`subscription.next.${status ?? "none"}`)}
+              {todo !== null && (
+                <>
+                  {" "}
+                  {t.rich(`subscription.step.${todo}`, {
+                    link: (chunks) => (
+                      <a href="#billing-account" className="underline underline-offset-2">
+                        {chunks}
+                      </a>
+                    ),
+                  })}
+                </>
+              )}
             </p>
             {subscription !== null && manages && (
               <div className="flex flex-wrap items-center gap-3 pt-1">
-                {replace !== null && (
-                  <CardButton tone="banner" action={replace} businessId={businessId} />
+                {card !== null && (
+                  <CardButton tone="banner" action={card} businessId={businessId} />
                 )}
                 <SoonAction tone="banner" label={t("banner.changePlan")} />
               </div>

@@ -255,6 +255,8 @@ describe("the closed statements (T455)", () => {
     paid_at: null,
     document_number: null,
     attempts: 0,
+    no_tries_left: false,
+    new_card: false,
   };
   const STATEMENT = {
     id: ID,

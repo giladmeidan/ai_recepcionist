@@ -50,14 +50,18 @@ Needs `make up`, `make demo-salon` and `make start` (the API and the worker both
 3. Back on "חיוב" the card is saved a few seconds later (the worker reads it from the gateway), with its last four
    digits: 4242 works, 0002 is declined, 9995 has no funds.
 4. To see it charged, give the billing details (step 1 below) and close a period (`make billing-close`):
-   the next tick charges the statement. A declined card is retried later; a working card put in its place is charged at once.
+   the next tick charges the statement. A declined card is retried later; a working card put in its place is charged at
+   once, and the page draws itself again until the result is in. A statement that used all ten attempts is not charged
+   again, not even on a new card: the screen says to contact us (BEFORE_PILOT).
 
 How it works: `POST .../billing/card/setup` records the consent (`billing_card.consent_given`, with the wording's version)
 and answers the provider's address and a sealed attempt, which the web keeps in an httpOnly cookie for this browser. The
 provider sends the browser back to `BILLING_CARD_RETURN_URL` (`/auth/billing-card`); `POST .../card/finish` queues
-`billing.save_card`, and the worker asks the gateway for the card. An attempt is good for 30 minutes. The card is saved
+`billing.save_card`, once for each attempt (`billing_card.returned`), and the worker asks the gateway for the card. An
+attempt is good for 30 minutes. Signed out on the way back, sign-in leads to the return address again. The card is saved
 under the attempt's id, so a second return saves nothing more. A provider that says it never heard of the setup, or does
-not answer three times, ends as `billing_card.setup_failed` (a code only) and the card on file stays.
+not answer three times, ends as `billing_card.setup_failed` (a code only) and the card on file stays. So does a job that
+runs 40 minutes after the start (`too_late`), and one whose setup started before another card was saved (`superseded`).
 
 ## Try the charge (T457)
 

@@ -2560,13 +2560,20 @@
         "none": "Nothing to do right now.",
         "trialing": "Nothing to do right now.",
         "active": "Nothing to do right now.",
-        "past_due": "The last payment did not go through. We will try again on our own. To change the card, contact us.",
-        "suspended": "The subscription is suspended because we could not charge it. To bring it back, contact us to change the card.",
+        "past_due": "A payment has not gone through yet.",
+        "suspended": "The subscription is suspended because a payment did not go through.",
         "canceled": "The subscription was canceled. You can contact us to start again."
       },
-      "nextWithCard": {
-        "past_due": "The last payment did not go through. We will try again on our own, and you can also replace the card.",
-        "suspended": "The subscription is suspended because we could not charge it. To bring it back, replace the card."
+      "step": {
+        "add": "To settle it, add a card.",
+        "replace": "To settle it, replace the card.",
+        "contactCard": "To add or change the card, contact us.",
+        "details": "To settle it, fill in the <link>tax invoice details</link>.",
+        "detailsExhausted": "Fill in the <link>tax invoice details</link>, then contact us.",
+        "noTries": "No automatic tries are left. Contact us.",
+        "newCard": "The new card is saved, and we will try the payment again soon.",
+        "ourSide": "There is nothing for you to do, we are looking into it.",
+        "checking": "We are waiting for the card company's answer."
       }
     },
     "usage": {
@@ -2632,7 +2639,7 @@
       },
       "card": {
         "title": "Payment method",
-        "lead": "The card the subscription is charged to after each period closes. We keep only its last four digits and expiry.",
+        "lead": "The card the subscription is charged to after each period closes. Of the card we keep the last four digits, the expiry and the provider's code that lets us charge it, never the number.",
         "none": "No card is saved, so nothing can be charged.",
         "ending": "Card ending in {last}",
         "expires": "Expires {month}/{year}",
@@ -2642,7 +2649,8 @@
         "saved": "Card saved",
         "update": "Update payment method",
         "add": "Add a card",
-        "replace": "Replace card"
+        "replace": "Replace card",
+        "noTries": "A charge has no automatic tries left, and a new card will not charge it. Contact us."
       },
       "payment": {
         "paidOn": "Paid on {date}.",
@@ -2684,7 +2692,8 @@
             "retrying": "The last charge did not go through",
             "exhausted": "We could not charge you, and there are no more tries",
             "refused": "The charge stopped because of a problem on our side",
-            "held": "One charge is waiting for our approval"
+            "held": "One charge is waiting for our approval",
+            "newCard": "We will try the payment again"
           },
           "retryingAt": "{range}: {reason}. We will try again on {date}.",
           "retrying": "{range}: {reason}. We will try again soon.",
@@ -2695,8 +2704,12 @@
           "nextDetails": "Fill in the <link>tax invoice details</link> at the bottom of the page. We will charge again on the next try.",
           "nextDetailsExhausted": "Fill in the <link>tax invoice details</link> at the bottom of the page, then contact us so we charge again.",
           "more": "{count, plural, one {One more charge needs attention} other {# more charges need attention}}. The detail of each is below.",
-          "nextCardHere": "As soon as a new card is saved we charge it."
-        }
+          "nextCardHere": "As soon as a new card is saved we charge it.",
+          "newCard": "{range}: the new card is saved, and we will try the payment again soon.",
+          "nextNoTries": "We will not try again on our own, even with a new card. Contact us."
+        },
+        "noTries": "Did not go through ({reason}), and we will not try again on our own. Contact us.",
+        "newCard": "The new card is saved, and we will charge it soon."
       }
     },
     "account": {
@@ -2762,9 +2775,9 @@
       "howTitle": "What is charged, and when",
       "charge": "After each billing period closes, the card is charged automatically for the plan and for usage above it, plus VAT.",
       "trial": "The trial's days and the usage in them are not charged.",
-      "unpaid": "We try the charge that did not go through on the new card at once.",
+      "unpaid": "A charge that did not go through, and that still has automatic tries left, is tried on the new card at once.",
       "replaced": "The previous card is replaced and is not charged again.",
-      "provider": "Card details are typed only at the payment provider. We keep only the last four digits and the expiry.",
+      "provider": "Card details are typed only at the payment provider. Of the card we keep the last four digits, the expiry and the provider's code that lets us charge it. We never keep the card number.",
       "consent": "We agree that the card is charged automatically after each billing period, for the plan and for usage above it, plus VAT.",
       "continue": "Continue to the card details",
       "continuing": "Continuing…",
@@ -2817,6 +2830,19 @@
       "unavailable": {
         "title": "We got no answer",
         "text": "It is not known whether the card was saved. Refresh the page in a moment, and if it is not there, try again."
+      },
+      "superseded": {
+        "title": "Another card was saved in the meantime",
+        "text": "Charges go to the card on file now, as the page shows it."
+      },
+      "closed": {
+        "title": "This request is no longer open",
+        "text": "If you saved a card, the page shows it. If not, you can start again."
+      },
+      "unanswered": {
+        "title": "We got no answer",
+        "text": "It is not known whether the card was saved. You can try again.",
+        "retry": "Try again"
       }
     }
   },

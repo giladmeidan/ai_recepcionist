@@ -1,10 +1,12 @@
 // The two routes of the card setup (T460): where the provider sends the browser back, and the demo test page's form.
 import { describe, expect, it, vi } from "vitest";
+import { safeNextPath } from "../auth/next-path";
 import { AuthUnavailableError } from "../auth/session";
 import { ID, OTHER_ID } from "../test-support/businesses";
-import { cardReturn, testCardChoice } from "./card-return";
+import { cardReturn, isVisit, smallForm, testCardChoice } from "./card-return";
 import { CARD_COOKIE, parseCardCookie } from "./card-setup";
-import { HEAD } from "../app/[locale]/auth/billing-card/route";
+import { GET, HEAD } from "../app/[locale]/auth/billing-card/route";
+import { POST } from "../app/[locale]/auth/billing-card/test/route";
 
 const SEALED = "0a1b2c3d.k1.SECRET-nonce.SECRET-sealed";
 const SETUP = "7a7a7a7a-7a7a-4a7a-8a7a-7a7a7a7a7a7a";
@@ -24,24 +26,30 @@ const back = async (
   session: () => Promise<unknown> = signedIn,
 ) => seen(await cardReturn("he", held, { finish: finish as never, session: session as never }));
 
-const form = (outcome: string, business = ID) => {
-  const data = new FormData();
-  data.set("business", business);
-  data.set("outcome", outcome);
-  return data;
-};
+const form = (outcome: string, business = ID) => new URLSearchParams({ business, outcome });
+const demo = (adding = "test") => vi.fn(async () => ({ status: "ok", card: null, adding }));
 const press = async (
-  data: FormData,
+  data: URLSearchParams | null,
   held: string | undefined = cookie,
   choose: ReturnType<typeof vi.fn> = vi.fn(),
   session: () => Promise<unknown> = signedIn,
+  card: ReturnType<typeof vi.fn> = demo(),
 ) =>
   seen(
-    await testCardChoice("he", data, held, {
+    await testCardChoice("he", async () => data, held, {
       choose: choose as never,
       session: session as never,
+      card: card as never,
     }),
   );
+const next = (location: string) => new URLSearchParams(location.split("?")[1]).get("next");
+const params = { params: Promise.resolve({ locale: "he" }) };
+const request = (headers: Record<string, string>, body?: string) =>
+  new Request("http://127.0.0.1:3000/auth/billing-card", {
+    method: body === undefined ? "GET" : "POST",
+    headers: { host: "127.0.0.1:3000", ...headers },
+    body,
+  }) as never;
 
 describe("the card cookie", () => {
   it("holds the language, the business and the sealed attempt, and nothing else passes", () => {
@@ -79,16 +87,18 @@ describe("the return from the card page", () => {
     expect(finish).not.toHaveBeenCalled();
   });
 
-  it("signed out goes to sign-in and back to billing, and finishes nothing", async () => {
+  it("signed out goes to sign-in and back here, and finishes nothing yet", async () => {
     const finish = vi.fn();
     const out = await back(cookie, finish, async () => null);
     expect(out.location).toContain("/sign-in?next=");
-    expect(decodeURIComponent(out.location)).toContain(`/businesses/${ID}/billing`);
+    expect(next(out.location)).toBe("/auth/billing-card");
+    // What sign-in will accept as the way back.
+    expect(safeNextPath(next(out.location))).toBe("/auth/billing-card");
     expect(finish).not.toHaveBeenCalled();
     expect(out.cookie).toBeNull();
   });
 
-  it("with Auth or the API down it says so and keeps the attempt", async () => {
+  it("with Auth or the API down it says there was no answer and keeps the attempt", async () => {
     const down = await back(cookie, vi.fn(), async () => {
       throw new AuthUnavailableError();
     });
@@ -97,7 +107,7 @@ describe("the return from the card page", () => {
       vi.fn(async () => ({ status: "unavailable" })),
     );
     for (const out of [down, failed]) {
-      expect(out.location).toBe(`/businesses/${ID}/billing?card=unavailable`);
+      expect(out.location).toBe(`/businesses/${ID}/billing?card=unanswered`);
       expect(out.cookie).toBeNull();
     }
   });
@@ -113,6 +123,25 @@ describe("the return from the card page", () => {
 
   it("a HEAD spends nothing", async () => {
     expect((await HEAD()).status).toBe(405);
+  });
+
+  it.each<Record<string, string>>([
+    { rsc: "1" },
+    { "next-router-prefetch": "1" },
+    { purpose: "prefetch" },
+    { "sec-purpose": "prefetch;prerender" },
+    { "sec-fetch-mode": "cors" },
+  ])("only a visit finishes: %j does nothing", async (headers) => {
+    expect(isVisit(new Headers(headers))).toBe(false);
+    // Before the cookie is read (reading it here would throw).
+    const out = await GET(request(headers), params);
+    expect(out.status).toBe(204);
+    expect(out.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("a navigation is a visit, also from a browser that names no mode", () => {
+    expect(isVisit(new Headers({ "sec-fetch-mode": "navigate" }))).toBe(true);
+    expect(isVisit(new Headers())).toBe(true);
   });
 });
 
@@ -134,22 +163,69 @@ describe("the test page's form", () => {
     expect(choose).not.toHaveBeenCalled();
   });
 
-  it("with no attempt for this business, or a made-up outcome, chooses nothing", async () => {
+  it("with no open request for this business it says so, not that time passed", async () => {
     const choose = vi.fn();
-    for (const held of [undefined, `he.${OTHER_ID}.${SEALED}`]) {
-      const out = await press(form("approve"), held === undefined ? "" : held, choose);
-      expect(out.location).toBe(`/businesses/${ID}/billing?card=expired`);
+    for (const held of ["", `he.${OTHER_ID}.${SEALED}`]) {
+      const out = await press(form("approve"), held, choose);
+      expect(out.location).toBe(`/businesses/${ID}/billing?card=closed`);
+      expect(out.cookie).toBeNull();
     }
+    expect(choose).not.toHaveBeenCalled();
+  });
+
+  it("a made-up outcome or business chooses nothing", async () => {
+    const choose = vi.fn();
     const odd = await press(form("free-money"), cookie, choose);
     expect(odd.location).toBe(`/businesses/${ID}/billing?card=invalid`);
     expect((await press(form("approve", "x"), cookie, choose)).location).toBe("/businesses");
     expect(choose).not.toHaveBeenCalled();
   });
 
-  it("signed out chooses nothing", async () => {
+  it("is not there unless the API says the demo is on", async () => {
     const choose = vi.fn();
-    const out = await press(form("approve"), cookie, choose, async () => null);
-    expect(out.location).toContain("/sign-in?next=");
+    for (const adding of ["provider", "unavailable"]) {
+      const out = await press(form("approve"), cookie, choose, signedIn, demo(adding));
+      expect(out.status).toBe(404);
+      expect(out.cookie).toBeNull();
+    }
     expect(choose).not.toHaveBeenCalled();
+  });
+
+  it("a body that is no small form is refused", async () => {
+    const choose = vi.fn();
+    expect((await press(null, cookie, choose)).status).toBe(400);
+    expect(choose).not.toHaveBeenCalled();
+  });
+
+  it("signed out chooses nothing, reads no body and leads back to the test page", async () => {
+    const choose = vi.fn();
+    const read = vi.fn();
+    const out = await testCardChoice("he", read, cookie, {
+      choose: choose as never,
+      session: async () => null,
+    });
+    expect(next(seen(out).location)).toBe(`/businesses/${ID}/billing/test-card`);
+    expect(out.headers.get("set-cookie")).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+    expect(choose).not.toHaveBeenCalled();
+  });
+
+  it.each<Record<string, string>>([{}, { origin: "https://evil.example" }, { origin: "null" }])(
+    "a post that is not from this site (%j) is refused before anything is read",
+    async (headers) => {
+      const posted = request(headers, "outcome=approve");
+      const out = await POST(posted, params);
+      expect(out.status).toBe(403);
+      expect((posted as Request).bodyUsed).toBe(false);
+    },
+  );
+
+  it("reads a form of a few fields and nothing larger or of another kind", async () => {
+    const type = { "content-type": "application/x-www-form-urlencoded" };
+    const ok = await smallForm(request(type, "outcome=approve&business=b"));
+    expect(ok?.get("outcome")).toBe("approve");
+    expect(await smallForm(request(type, `outcome=${"a".repeat(3000)}`))).toBeNull();
+    expect(await smallForm(request({ "content-type": "multipart/form-data" }, "x"))).toBeNull();
+    expect(await smallForm(request({ "content-type": "application/json" }, "{}"))).toBeNull();
   });
 });

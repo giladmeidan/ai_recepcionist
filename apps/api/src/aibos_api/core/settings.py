@@ -294,11 +294,12 @@ class Settings(BaseSettings):
     calendar_reconcile_delete_margin_seconds: int = Field(default=30, ge=15, le=45)
     calendar_reconcile_touch_tolerance_seconds: int = Field(default=10, ge=1, le=60)
     calendar_reconcile_run_seconds: int = Field(default=60, ge=10, le=600)
-    # T457 (ADR-041): the demo payment gateway the worker charges on, a fake that reads
-    # its outcome from the demo card (`make billing-card`). On with anything but an
-    # explicit `APP_ENV=local` and the settings do not load, so the worker does not
-    # start (as CALENDAR_DEMO). Off (the default), no gateway is configured and nothing
-    # is charged.
+    # T457 (ADR-041): the demo payment gateway, a fake that reads its outcome from the
+    # demo card: the worker charges on it (`make billing-card`), and the API and the
+    # worker add a card with it, on the app's marked test page (T460). On with anything
+    # but an explicit `APP_ENV=local` and the settings do not load, so neither process
+    # starts (as CALENDAR_DEMO). Off (the default), no gateway is configured: no card
+    # can be added and nothing is charged.
     payments_demo: bool = False
     # T460 (ADR-041 note): where the payment provider sends the owner's browser after
     # the card page: the web app's own route. From configuration only, never from a
@@ -376,9 +377,11 @@ class Settings(BaseSettings):
     publish_rate_limit: int = Field(default=20, ge=1, le=100000)
     publish_rate_window_seconds: float = Field(default=600.0, ge=1, le=86400)
     max_businesses_per_account: int = Field(default=10, ge=1, le=1000)
-    # T303 (ADR-033): the key that seals a connection's secrets, made once per machine
-    # by `make up` (`~/.config/aibos/`). Empty: connecting a calendar is "not set up on
-    # this machine". A value that does not parse stops the settings from loading.
+    # T303 (ADR-033): the key that seals a connection's secrets, a card's token (T457)
+    # and a card setup's attempt (T460), made once per machine by `make up`
+    # (`~/.config/aibos/`). Empty: connecting a calendar is "not set up on this
+    # machine", and no card can be added. A value that does not parse stops the settings
+    # from loading.
     connection_credentials_key: SecretStr = SecretStr("")
     # T303 (ADR-034 decision 1): the calendar's own Google Web client, read by the API
     # and the worker (a refresh needs the secret), never by the web app. Either one

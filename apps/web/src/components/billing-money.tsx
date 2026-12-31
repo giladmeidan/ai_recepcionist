@@ -39,6 +39,57 @@ export function cardAction(money: Money | null | undefined): CardAction | null {
   return money.card.card === null ? "add" : "replace";
 }
 
+// What needs the owner's attention: the statement whose payment is worst, and of the same state one with something
+// to do before one whose new card is only waiting to be tried, then the newest (the list comes newest first). The
+// alert at the top and the banner's next step both speak of it.
+const ATTENTION = ["exhausted", "refused", "retrying", "held"] as const;
+type Attention = (typeof ATTENTION)[number];
+
+function problems(money: Money | null): StatementView[] {
+  if (money?.statements.status !== "ok") return [];
+  const rank = ({ payment }: StatementView) =>
+    (ATTENTION as readonly string[]).indexOf(payment.state) * 2 + (payment.new_card ? 1 : 0);
+  return money.statements.statements
+    .filter((statement) => (ATTENTION as readonly string[]).includes(statement.payment.state))
+    .sort((a, b) => rank(a) - rank(b));
+}
+
+const someStatement = (money: Money | null, holds: (payment: PaymentView) => boolean) =>
+  money?.statements.status === "ok" &&
+  money.statements.statements.some((statement) => holds(statement.payment));
+
+// A payment is about to change on its own: the page draws itself again for a while (`CardNotice`).
+export const settling = (money: Money) =>
+  someStatement(money, (payment) => payment.new_card || payment.state === "checking");
+
+export type NextStep =
+  | "add"
+  | "replace"
+  | "contactCard"
+  | "details"
+  | "detailsExhausted"
+  | "noTries"
+  | "newCard"
+  | "ourSide"
+  | "checking";
+
+// What the banner says to do about a subscription that is behind (T460): it follows the reason of the unpaid
+// statement. Null where that is not known (no money on this screen, a read that failed): then no cause is claimed.
+export function nextStep(money: Money | null): NextStep | null {
+  const payment = problems(money)[0]?.payment;
+  if (payment === undefined) {
+    return someStatement(money, (one) => one.state === "checking") ? "checking" : null;
+  }
+  if (payment.no_tries_left) return "noTries";
+  if (payment.new_card) return "newCard";
+  if (payment.state === "refused" || payment.state === "held") return "ourSide";
+  if (payment.reason === "billing_details_missing") {
+    return payment.state === "exhausted" ? "detailsExhausted" : "details";
+  }
+  if (money?.card.status !== "ok") return null;
+  return cardAction(money) ?? "contactCard";
+}
+
 const PAYMENT_TONES: Record<PaymentView["state"], BadgeTone> = {
   paid: "success",
   checking: "neutral",
@@ -387,6 +438,11 @@ export function PaymentMethodCard({ money, businessId }: { money: Money; busines
         }
       />
       {body()}
+      {someStatement(money, (payment) => payment.no_tries_left) && (
+        <p className="text-small font-medium" data-card-no-tries>
+          {t("card.noTries")}
+        </p>
+      )}
       <p className="text-small text-muted-foreground">{t("card.lead")}</p>
       <div className="mt-auto flex flex-col gap-2">
         {action !== null ? (
@@ -414,6 +470,8 @@ export function StatementsCard({ money, timeZone }: { money: Money; timeZone: st
   // what happens next). What the owner has to DO is the alert at the top of the page.
   const paymentText = (payment: PaymentView) => {
     const noCard = money.card.status === "ok" && money.card.card === null;
+    if (payment.no_tries_left) return t("payment.noTries", { reason: reason(payment.reason) });
+    if (payment.new_card) return t("payment.newCard");
     switch (payment.state) {
       case "paid":
         return (
@@ -544,19 +602,18 @@ export function StatementsCard({ money, timeZone }: { money: Money; timeZone: st
   );
 }
 
-// What needs the owner's attention, at the top of the page (T457 review): the worst payment problem among the closed statements, with
-// its cause, the next try and what the owner can do (replace the card, or where that is not possible here, contact us; or
-// fill in the invoice details on this page). The per-statement lines below are the history. Several problems: the worst one is
-// told, the rest are counted. Nothing renders when every statement is paid, ready or waiting.
-const ATTENTION = ["exhausted", "refused", "retrying", "held"] as const;
-type Attention = (typeof ATTENTION)[number];
+// The alert at the top of the page (T457 review): the worst payment problem among the closed statements, with its
+// cause, the next try and what the owner can do (replace the card, or where that is not possible here, contact us; or
+// fill in the invoice details on this page). A statement with no try left says to contact us and promises nothing of
+// a new card; one whose new card is not yet tried says it will be (T460). The per-statement lines below are the
+// history. Several problems: the worst one is told, the rest are counted. Nothing renders when every statement is
+// paid, ready or waiting.
 const ALERT_TONES: Record<Attention, "danger" | "warning"> = {
   exhausted: "danger",
   refused: "danger",
   retrying: "warning",
   held: "warning",
 };
-
 export function PaymentAlert({
   money,
   timeZone,
@@ -569,14 +626,8 @@ export function PaymentAlert({
   const t = useTranslations("Billing.money");
   const labels = useTranslations("Billing");
   const format = useFormatter();
-  if (money.statements.status !== "ok") return null;
-  const problems = money.statements.statements.filter((statement) =>
-    (ATTENTION as readonly string[]).includes(statement.payment.state),
-  );
-  // The worst state first; of the same state, the newest statement (the list comes newest first).
-  const worst = ATTENTION.map((state) =>
-    problems.find((statement) => statement.payment.state === state),
-  ).find((statement) => statement !== undefined);
+  const found = problems(money);
+  const worst = found[0];
   if (worst === undefined) return null;
   const payment = worst.payment;
   const state = payment.state as Attention;
@@ -591,6 +642,7 @@ export function PaymentAlert({
     }),
   });
   const what = (() => {
+    if (payment.new_card) return t("payment.alert.newCard", { range });
     if (state === "retrying") {
       return payment.next_try_at === null
         ? t("payment.alert.retrying", { range, reason: reasonText })
@@ -609,10 +661,15 @@ export function PaymentAlert({
   // A card problem: the owner replaces the card where that is possible here, else it is ours to fix. Missing invoice
   // details are theirs to fill in.
   const cardProblem =
-    state !== "refused" && state !== "held" && payment.reason !== "billing_details_missing";
+    state !== "refused" &&
+    state !== "held" &&
+    payment.reason !== "billing_details_missing" &&
+    !payment.no_tries_left &&
+    !payment.new_card;
   const action = cardProblem ? cardAction(money) : null;
   const next = (() => {
-    if (state === "refused" || state === "held") return null;
+    if (payment.no_tries_left) return t("payment.alert.nextNoTries");
+    if (payment.new_card || state === "refused" || state === "held") return null;
     if (payment.reason === "billing_details_missing") {
       return t.rich(
         state === "exhausted" ? "payment.alert.nextDetailsExhausted" : "payment.alert.nextDetails",
@@ -629,16 +686,16 @@ export function PaymentAlert({
   })();
   return (
     <Alert
-      tone={ALERT_TONES[state]}
-      title={t(`payment.alert.title.${state}`)}
+      tone={payment.new_card ? "info" : ALERT_TONES[state]}
+      title={t(`payment.alert.title.${payment.new_card ? "newCard" : state}`)}
       data-payment-alert={state}
       actions={action !== null && <CardButton action={action} businessId={businessId} />}
     >
       <p>{what}</p>
       {next !== null && <p data-payment-next>{next}</p>}
-      {problems.length > 1 && (
+      {found.length > 1 && (
         <p className="text-muted-foreground" data-payment-more>
-          {t("payment.alert.more", { count: problems.length - 1 })}
+          {t("payment.alert.more", { count: found.length - 1 })}
         </p>
       )}
     </Alert>
