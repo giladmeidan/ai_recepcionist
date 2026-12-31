@@ -15,6 +15,8 @@ export type TimeOffView = Schemas["TimeOffView"];
 export type AppointmentView = Schemas["AppointmentView"];
 export type DiaryMode = Schemas["Mode"];
 export type StaffFreeTimes = Schemas["StaffFreeTimes"];
+export type DiarySettings = Required<Schemas["DiarySettings"]>;
+export type BookingTemplates = Schemas["TemplateList"];
 
 // What a write of the diary can end as, besides its own success.
 export type DiaryFailure =
@@ -39,6 +41,34 @@ export async function readDiaryMode(
       : null,
   );
   return result.status === "ok" ? { status: "ok", mode: result.value } : result;
+}
+
+// The mode and every rule (T350).
+export async function readDiarySettings(
+  accessToken: string,
+  businessId: string,
+  options: Options = {},
+): Promise<{ status: "ok"; settings: DiarySettings } | ReadFailure> {
+  if (!UUID_PATTERN.test(businessId)) return { status: "error" };
+  const result = await read(`${base(businessId)}/settings`, accessToken, options, (body) =>
+    isRecord(body) && typeof body.min_notice_minutes === "number" && Array.isArray(body.questions)
+      ? (body as DiarySettings)
+      : null,
+  );
+  return result.status === "ok" ? { status: "ok", settings: result.value } : result;
+}
+
+// The ready templates and the default rules (T350): fixed data of no business.
+export async function readBookingTemplates(
+  accessToken: string,
+  options: Options = {},
+): Promise<({ status: "ok" } & BookingTemplates) | ReadFailure> {
+  const result = await read("/v1/diary/templates", accessToken, options, (body) =>
+    isRecord(body) && Array.isArray(body.templates) && isRecord(body.defaults)
+      ? (body as BookingTemplates)
+      : null,
+  );
+  return result.status === "ok" ? { status: "ok", ...result.value } : result;
 }
 
 // A list under `key`, or null for a body that is not in the contract's shape.
@@ -177,6 +207,19 @@ export async function removeTimeOff(
   if (!UUID_PATTERN.test(businessId) || !UUID_PATTERN.test(timeOffId)) return { status: "error" };
   const route = `${base(businessId)}/time-off/${timeOffId}`;
   const result = await write("DELETE", route, accessToken, options, 204);
+  return result.status === "ok" ? { status: "ok" } : result;
+}
+
+// Every rule replaces what is stored; the mode stays.
+export async function saveDiaryRules(
+  accessToken: string,
+  businessId: string,
+  rules: Schemas["Rules"],
+  options: Options = {},
+): Promise<{ status: "ok" } | DiaryFailure> {
+  if (!UUID_PATTERN.test(businessId)) return { status: "error" };
+  const route = `${base(businessId)}/settings`;
+  const result = await write("PUT", route, accessToken, options, 200, rules);
   return result.status === "ok" ? { status: "ok" } : result;
 }
 

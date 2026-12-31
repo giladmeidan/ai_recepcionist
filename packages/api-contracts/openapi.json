@@ -546,6 +546,42 @@
         "title": "BlockView",
         "type": "object"
       },
+      "BookingTemplate": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/Rules"
+          },
+          "suits": {
+            "items": {
+              "$ref": "#/components/schemas/Category"
+            },
+            "title": "Suits",
+            "type": "array"
+          },
+          "treatments": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateTreatment"
+            },
+            "minItems": 1,
+            "title": "Treatments",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "suits",
+          "rules",
+          "treatments"
+        ],
+        "title": "BookingTemplate",
+        "type": "object"
+      },
       "BookingView": {
         "additionalProperties": false,
         "properties": {
@@ -7996,6 +8032,54 @@
           "handoff_id"
         ],
         "title": "TakeOverView",
+        "type": "object"
+      },
+      "TemplateList": {
+        "additionalProperties": false,
+        "properties": {
+          "defaults": {
+            "$ref": "#/components/schemas/Rules"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/BookingTemplate"
+            },
+            "title": "Templates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "templates",
+          "defaults"
+        ],
+        "title": "TemplateList",
+        "type": "object"
+      },
+      "TemplateTreatment": {
+        "additionalProperties": false,
+        "description": "A common treatment: the words its name may hold, and the length to suggest to a\ntreatment of the business that has none.",
+        "properties": {
+          "minutes": {
+            "maximum": 1440.0,
+            "minimum": 1.0,
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "words": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Words",
+            "type": "array"
+          }
+        },
+        "required": [
+          "words",
+          "minutes"
+        ],
+        "title": "TemplateTreatment",
         "type": "object"
       },
       "TextPart": {
@@ -21640,6 +21724,63 @@
         "summary": "Add Source Website",
         "tags": [
           "sources"
+        ]
+      }
+    },
+    "/v1/diary/templates": {
+      "get": {
+        "description": "The ready booking templates and the default rules (T350). It reads nothing of a\nbusiness.",
+        "operationId": "list_booking_templates",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Booking Templates",
+        "tags": [
+          "diary"
         ]
       }
     },

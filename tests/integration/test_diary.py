@@ -1024,3 +1024,24 @@ async def test_a_range_that_makes_no_sense_is_422(
     if path == "/free-times":
         params = {**params, "service_id": str(diary.cut)}
     assert (await diary.call("GET", path, **params)).status_code == 422
+
+
+async def test_the_templates_are_listed_to_a_signed_in_user_only(diary: Diary) -> None:
+    """T350: fixed data with the API's own defaults; it names no business."""
+    path = "/v1/diary/templates"
+    assert (await diary.client.get(path)).status_code == 401
+    answer = await diary.client.get(path, headers=bearer(diary.users[1]))
+    assert answer.status_code == 200, answer.text
+    found = answer.json()
+    assert [t["id"] for t in found["templates"]] == [
+        "hair_salon",
+        "barbershop",
+        "nail_studio",
+        "cosmetics",
+    ]
+    # What a business with no rules has: the screen compares against it.
+    assert found["defaults"] == {
+        name: value
+        for name, value in (await diary.ok("GET", "/settings")).items()
+        if name != "mode"
+    }

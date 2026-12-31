@@ -80,7 +80,8 @@ export function DiaryStatus({
   state,
   partDay = false,
 }: {
-  state: DiaryState;
+  // Any diary action's state: one with no words here says nothing.
+  state: DiaryState | { status: string };
   // What was removed was a block of part of a day, not days off.
   partDay?: boolean;
 }) {

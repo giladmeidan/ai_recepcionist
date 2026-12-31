@@ -1840,6 +1840,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/diary/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Booking Templates
+         * @description The ready booking templates and the default rules (T350). It reads nothing of a
+         *     business.
+         */
+        get: operations["list_booking_templates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/integrations/google-calendar/callback": {
         parameters: {
             query?: never;
@@ -2160,6 +2181,16 @@ export interface components {
             unblocked_at: string | null;
             /** Unblocked By You */
             unblocked_by_you: boolean | null;
+        };
+        /** BookingTemplate */
+        BookingTemplate: {
+            /** Id */
+            id: string;
+            rules: components["schemas"]["Rules"];
+            /** Suits */
+            suits: components["schemas"]["Category"][];
+            /** Treatments */
+            treatments: components["schemas"]["TemplateTreatment"][];
         };
         /** BookingView */
         BookingView: {
@@ -5120,6 +5151,23 @@ export interface components {
              * Format: uuid
              */
             handoff_id: string;
+        };
+        /** TemplateList */
+        TemplateList: {
+            defaults: components["schemas"]["Rules"];
+            /** Templates */
+            templates: components["schemas"]["BookingTemplate"][];
+        };
+        /**
+         * TemplateTreatment
+         * @description A common treatment: the words its name may hold, and the length to suggest to a
+         *     treatment of the business that has none.
+         */
+        TemplateTreatment: {
+            /** Minutes */
+            minutes: number;
+            /** Words */
+            words: string[];
         };
         /** TextPart */
         TextPart: {
@@ -14066,6 +14114,53 @@ export interface operations {
                 };
             };
             /** @description unavailable (the job queue cannot take it; nothing was kept), auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_booking_templates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateList"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -242,7 +242,8 @@
     "publish": "Publish",
     "billing": "Billing",
     "staff": "Team",
-    "diary": "Diary"
+    "diary": "Diary",
+    "diarySettings": "Booking settings"
   },
   "Details": {
     "pageTitle": "Business Brain – AI Business OS",
@@ -3105,6 +3106,194 @@
       "key_used": "This appointment was saved before and has changed since. Check the diary.",
       "maybe_saved": "This may be the appointment you just sent, when there was no answer. Close and check the diary before choosing another time.",
       "mark_kept": "Another appointment is booked in this time now, so the no-show mark stays."
+    },
+    "setup": {
+      "pageTitle": "Booking settings – AI Business OS",
+      "title": "Booking settings",
+      "loadError": "We could not load the booking settings.",
+      "readOnly": "Only the owner and administrators can change these settings.",
+      "notYet": "The receptionist does not use these settings yet. For now only the gap after an appointment and the start times matter, in your own diary.",
+      "templates": {
+        "hair_salon": {
+          "name": "Hair salon",
+          "lead": "Treatments of different lengths"
+        },
+        "barbershop": {
+          "name": "Barbershop",
+          "lead": "Short appointments, back to back"
+        },
+        "nail_studio": {
+          "name": "Nail studio",
+          "lead": "With time to clean in between"
+        },
+        "cosmetics": {
+          "name": "Cosmetics and care",
+          "lead": "Long treatments, booked ahead"
+        }
+      },
+      "span": {
+        "hours": "{count, plural, one {# hour} other {# hours}}",
+        "minutes": "{count, plural, one {# minute} other {# minutes}}",
+        "days": "{count, plural, one {# day} other {# days}}"
+      },
+      "cards": {
+        "title": "Where do we start?",
+        "lead": "Pick a template close to your business. Before anything is saved you see what will change, and you can change it later.",
+        "noPrice": "A template sets no prices.",
+        "fits": "Fits your kind of business",
+        "current": "The template now",
+        "treatments": "{count} common treatments with a suggested length",
+        "picks": "The customer can pick the person",
+        "noPick": "Booked with whoever is free",
+        "question": "Question before booking: <question></question>",
+        "noQuestions": "No extra questions",
+        "cancel": "Customers cancel alone until {span} before",
+        "gap": "A gap of {span} after each appointment",
+        "firstVisit": "A first appointment waits for your approval",
+        "always": "Every appointment waits for your approval",
+        "choose": "Start from this template",
+        "chooseLabel": "Start from the template: {name}",
+        "without": "Start without a template",
+        "back": "Back to the settings"
+      },
+      "rules": {
+        "customer_picks_staff": "The customer can pick the person",
+        "approval": "Your approval before booking",
+        "questions": "Questions before booking",
+        "min_notice_minutes": "Shortest notice",
+        "horizon_days": "How far ahead",
+        "gap_minutes": "Gap after an appointment",
+        "step_minutes": "Start times every",
+        "cancel_until_minutes": "Cancel alone until (before)"
+      },
+      "values": {
+        "yes": "Yes",
+        "no": "No",
+        "none": "None",
+        "never": "Not needed",
+        "first_visit": "First appointment only",
+        "always": "Every appointment"
+      },
+      "review": {
+        "title": "Before saving: {name}",
+        "lead": "Nothing is saved until you confirm.",
+        "changesTitle": "What will change",
+        "noChanges": "No rule changes.",
+        "now": "Now",
+        "after": "After",
+        "keptTitle": "Stays as you set it",
+        "offered": "In the template: <value></value>",
+        "lengthsTitle": "Lengths for treatments that have none",
+        "lengthsLead": "A length is saved with the service in the Business Brain. Your diary uses it at once, the receptionist after you publish. What is not ticked stays as it is.",
+        "minutes": "Minutes",
+        "minutesLabel": "Minutes for {name}",
+        "badLength": "A whole number of minutes, 1 to 1440.",
+        "unmatched": "{count, plural, one {One more treatment has no length, and the template has no suggestion.} other {# more treatments have no length, and the template has no suggestion.}}",
+        "unmatchedLink": "Set lengths in services",
+        "confirm": "Confirm and save",
+        "back": "Back",
+        "nothing": "Nothing to save. The settings already match the template.",
+        "changed": "The settings changed since you reviewed them, so nothing was saved. This is the review as of now."
+      },
+      "applied": {
+        "title": "Saved.",
+        "partly": "Only part was saved.",
+        "template": "Template: {name}.",
+        "rules": "Rules that changed",
+        "rulesSame": "No rule needed a change.",
+        "lengths": "Lengths added",
+        "failed": "The length was not saved for",
+        "skipped": "Not changed, because it has a length already",
+        "why": {
+          "too_many": "Too many changes in a short time. Wait a moment and try again.",
+          "forbidden": "You may not change this.",
+          "unavailable": "We got no answer, so it is not known whether it was saved.",
+          "gone": "The treatment was deleted in the meantime.",
+          "error": "Saving failed."
+        },
+        "retry": "Pick the same template again and tick the treatment, or set the length in services."
+      },
+      "form": {
+        "byTemplate": "From the template: {name}",
+        "noTemplate": "No template",
+        "change": "Change template",
+        "choose": "Pick a template",
+        "how": "How booking works",
+        "picks": "The customer can pick the person",
+        "picksHint": "When off, the appointment is booked with whoever is free.",
+        "approval": "Your approval before it is booked",
+        "approvalHint": "The time is held until you approve.",
+        "questions": "What is asked before booking",
+        "questionsHint": "Name and phone are always kept. You can add up to 3 questions.",
+        "health": "We do not ask about health, medication or pregnancy.",
+        "question": "Question {n}",
+        "remove": "Remove",
+        "removeLabel": "Remove question {n}",
+        "add": "Add a question",
+        "times": "Times and cancelling",
+        "notice": "Shortest notice (hours)",
+        "noticeHint": "How long before an appointment it can still be booked.",
+        "days": "How many days ahead",
+        "daysHint": "The furthest appointment that can be booked.",
+        "gap": "Gap after an appointment (minutes)",
+        "gapHint": "To clean and get ready.",
+        "step": "Start times every",
+        "stepHint": "Every 15 minutes, for example: 10:00, 10:15, 10:30.",
+        "cancel": "Cancel or move alone until (hours before)",
+        "cancelHint": "After that the request comes to you.",
+        "save": "Save",
+        "leave": {
+          "title": "Leave without saving?",
+          "text": "What you changed and did not save will be lost.",
+          "confirm": "Continue without saving",
+          "cancel": "Stay on the form"
+        },
+        "kept": "What you typed is kept.",
+        "problems": {
+          "notice": "A number of hours, 0 to 168.",
+          "days": "A whole number of days, 1 to 180.",
+          "gap": "A whole number of minutes, 0 to 120.",
+          "step": "Pick one of the choices.",
+          "cancel": "A number of hours, 0 to 336.",
+          "approval": "Pick one of the choices.",
+          "question": "The question was not accepted. One line, up to 200 characters.",
+          "form": "The settings were not accepted as they are. Check them and try again."
+        }
+      },
+      "always": {
+        "title": "Always, whatever is set",
+        "noDouble": "No two appointments with one person at the same time.",
+        "details": "A name and a phone are kept with every appointment.",
+        "yes": "A clear yes is asked before booking, changing or cancelling.",
+        "saved": "“Booked” is said only after it is saved.",
+        "health": "No questions about health.",
+        "order": "The order of the steps is fixed."
+      },
+      "preview": {
+        "title": "How it could look",
+        "badge": "Example",
+        "note": "An example chat built from what the form holds. It is not the receptionist.",
+        "customer": "Customer",
+        "business": "Receptionist",
+        "treatment": "a treatment",
+        "ask": "Can I book <service></service>?",
+        "who": "Happily. Who would you like? Or whoever is free.",
+        "anyone": "Whoever is free",
+        "answer": "(an answer)",
+        "today": "today",
+        "tomorrow": "tomorrow",
+        "inDays": "in {span}",
+        "offer": "There is a time {when} at 16:00. Shall I book it?",
+        "yes": "Yes",
+        "booked": "It is booked.",
+        "held": "The time is held. I will tell you here once the business approves.",
+        "heldFirst": "This is a first appointment, so the time is held. I will tell you here once the business approves.",
+        "cancelAsk": "And if I need to cancel?",
+        "cancelUntil": "You can cancel here until {span} before. After that the request goes to the business.",
+        "cancelAnytime": "You can cancel here until the appointment starts.",
+        "limits": "Bookable at least {notice} ahead, and up to {days} from now.",
+        "limitsNoNotice": "Bookable up to the last minute, and up to {days} from now."
+      }
     }
   }
 }

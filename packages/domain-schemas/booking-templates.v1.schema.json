@@ -1,0 +1,190 @@
+{
+  "$defs": {
+    "Approval": {
+      "enum": [
+        "never",
+        "first_visit",
+        "always"
+      ],
+      "title": "Approval",
+      "type": "string"
+    },
+    "BookingTemplate": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "suits": {
+          "items": {
+            "$ref": "#/$defs/Category"
+          },
+          "title": "Suits",
+          "type": "array"
+        },
+        "rules": {
+          "$ref": "#/$defs/Rules"
+        },
+        "treatments": {
+          "items": {
+            "$ref": "#/$defs/TemplateTreatment"
+          },
+          "minItems": 1,
+          "title": "Treatments",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "suits",
+        "rules",
+        "treatments"
+      ],
+      "title": "BookingTemplate",
+      "type": "object"
+    },
+    "Category": {
+      "description": "The same five strings as the `businesses.category` check constraint.",
+      "enum": [
+        "hair_salon",
+        "barbershop",
+        "nail_studio",
+        "beauty_salon",
+        "other"
+      ],
+      "title": "Category",
+      "type": "string"
+    },
+    "Rules": {
+      "additionalProperties": false,
+      "description": "The booking rules an owner sets. The defaults are what a business with no row\nhas.",
+      "properties": {
+        "template": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,39}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Template"
+        },
+        "min_notice_minutes": {
+          "default": 120,
+          "maximum": 10080,
+          "minimum": 0,
+          "title": "Min Notice Minutes",
+          "type": "integer"
+        },
+        "horizon_days": {
+          "default": 30,
+          "maximum": 180,
+          "minimum": 1,
+          "title": "Horizon Days",
+          "type": "integer"
+        },
+        "gap_minutes": {
+          "default": 0,
+          "maximum": 120,
+          "minimum": 0,
+          "title": "Gap Minutes",
+          "type": "integer"
+        },
+        "step_minutes": {
+          "default": 15,
+          "enum": [
+            5,
+            10,
+            15,
+            20,
+            30,
+            60
+          ],
+          "title": "Step Minutes",
+          "type": "integer"
+        },
+        "cancel_until_minutes": {
+          "default": 1440,
+          "maximum": 20160,
+          "minimum": 0,
+          "title": "Cancel Until Minutes",
+          "type": "integer"
+        },
+        "customer_picks_staff": {
+          "default": true,
+          "title": "Customer Picks Staff",
+          "type": "boolean"
+        },
+        "approval": {
+          "$ref": "#/$defs/Approval",
+          "default": "never"
+        },
+        "questions": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 3,
+          "title": "Questions",
+          "type": "array"
+        }
+      },
+      "title": "Rules",
+      "type": "object"
+    },
+    "TemplateTreatment": {
+      "additionalProperties": false,
+      "description": "A common treatment: the words its name may hold, and the length to suggest to a\ntreatment of the business that has none.",
+      "properties": {
+        "words": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Words",
+          "type": "array"
+        },
+        "minutes": {
+          "maximum": 1440,
+          "minimum": 1,
+          "title": "Minutes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "words",
+        "minutes"
+      ],
+      "title": "TemplateTreatment",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "templates": {
+      "items": {
+        "$ref": "#/$defs/BookingTemplate"
+      },
+      "minItems": 1,
+      "title": "Templates",
+      "type": "array"
+    }
+  },
+  "required": [
+    "version",
+    "templates"
+  ],
+  "title": "TemplateFile",
+  "type": "object"
+}
