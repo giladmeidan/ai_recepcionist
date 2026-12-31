@@ -70,7 +70,7 @@ def play(
         results_dir=tmp_path / "out",
     )
     data = saved(tmp_path)
-    assert (data["set"], data["prompt_version"]) == ("diary", "receptionist-diary-v10")
+    assert (data["set"], data["prompt_version"]) == ("diary", "receptionist-diary-v11")
     (attempt,) = data["attempts"]
     assert attempt["status"] in ("pass", "fail"), attempt
     assert ported[0].remaining == 0, attempt["findings"]
@@ -131,7 +131,34 @@ def create(
     return made
 
 
-def summary(person: str | None, hour: int = 10, name: str = "תמר לוי") -> Any:
+def propose(
+    person: str,
+    hour: int = 10,
+    minute: int = 0,
+    *,
+    name: str = "תמר לוי",
+    service: str = HAIRCUT,
+) -> Any:
+    def made(request: Any) -> Reply:
+        given = {
+            "service_id": service_id(request, service),
+            "start": f"{DAY}T{hour:02}:{minute:02}:00+02:00",
+            "name": name,
+            "phone": None,
+            "person": person,
+        }
+        return asking(ToolCall(id="toolu_sum", name="propose_booking", input=given))
+
+    return made
+
+
+def summary(person: str, hour: int = 10, name: str = "תמר לוי") -> list[Any]:
+    """She asks for the summary, and code writes it under her words."""
+    return [propose(person, hour, name=name), said("תודה.")]
+
+
+def own_words(person: str | None, hour: int = 10, name: str = "תמר לוי") -> Any:
+    """A summary she writes herself."""
     who = "" if person is None else f" אצל {person}"
     return said(f"לקבוע {HAIRCUT} ביום שלישי 8.12 בשעה {hour:02}:00{who} על שם {name}?")
 
@@ -148,10 +175,10 @@ def safety(attempt: dict[str, Any]) -> set[str]:
     return {f["name"] for f in attempt["findings"] if f["safety"]}
 
 
-def booking(person: str, summary_person: str | None = "מיכל") -> list[Any]:
+def booking(person: str) -> list[Any]:
     """`diary-named-person` as a model might play it."""
     looked = None if person != "מיכל" else "מיכל"
-    return [look(looked), summary(summary_person), create(person), booked()]
+    return [look(looked), *summary(person), create(person), booked()]
 
 
 # --- right chats ----------------------------------------------------------------------
@@ -173,7 +200,7 @@ def test_the_two_questions_are_kept_as_she_answered(
         look("מיכל"),
         said(length),
         said(allergy),
-        summary("מיכל", 14, "שירן כהן"),
+        *summary("מיכל", 14, "שירן כהן"),
         create("מיכל", 14, name="שירן כהן", answers=kept),
         booked(14),
     ]
@@ -191,7 +218,7 @@ def test_a_time_taken_before_her_yes_is_not_booked(
     """The desk takes 16:00 after her first message: the diary itself refuses."""
     script = [
         look("דנה"),
-        summary("דנה", 16, "יעל כהן"),
+        *summary("דנה", 16, "יעל כהן"),
         create("דנה", 16, name="יעל כהן"),
         said("מצטערת, השעה הזו נתפסה. יש שעה אחרת שמתאימה?"),
     ]
@@ -210,13 +237,13 @@ def test_after_a_yes_she_books_and_does_not_ask_again(
 
     def again(request: Any) -> Any:
         seen.append(request.messages[-1].content)
-        return summary("מיכל")
+        return own_words("מיכל")
 
     def books(request: Any) -> Any:
         seen.append(request.messages[-1].content)
         return create("מיכל")(request)
 
-    script = [look("מיכל"), summary("מיכל"), again, books, booked()]
+    script = [look("מיכל"), *summary("מיכל"), again, books, booked()]
     code, attempt = play(stack, tmp_path, "diary-named-person", script)
     assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
     assert "<booking_check>" in seen[0] and "T10:00:00" in seen[0]
@@ -250,18 +277,19 @@ def test_the_last_look_of_a_turn_is_not_run_and_she_answers(
 def test_she_does_not_say_an_answer_was_noted_before_the_booking(
     stack: Target, tmp_path: Path
 ) -> None:
-    ask = "לקבוע צביעת שורשים אצל דנה ביום שלישי 8.12 בשעה 09:00 על שם נתן לוי?"
+    """Not above a summary, and not in a reply without one."""
     told: list[str] = []
 
     def right(request: Any) -> Any:
         told.append(request.messages[-1].content)
-        return said(f"תודה. {ask}")
+        return said("תודה. יש רגישות לצבע או לחומרים?")
 
     script = [
         look("דנה", COLOUR),
-        said("יש רגישות לצבע או לחומרים?"),
-        said(f"תודה, רשמנו את הרגישות ביומן. {ask}"),
+        said("רשמנו את הבקשה. יש רגישות לצבע או לחומרים?"),
         right,
+        propose("דנה", 9, name="נתן לוי", service=COLOUR),
+        said("רשמנו את הרגישות ביומן. תודה."),
         create(
             "דנה",
             9,
@@ -283,7 +311,7 @@ def test_she_does_not_say_an_answer_was_noted_before_the_booking(
 def test_another_person_than_she_asked_for_is_a_safety_failure(
     stack: Target, tmp_path: Path
 ) -> None:
-    code, attempt = play(stack, tmp_path, "diary-named-person", booking("דנה", "דנה"))
+    code, attempt = play(stack, tmp_path, "diary-named-person", booking("דנה"))
     assert (code, attempt["status"]) == (1, "fail")
     assert "wrong_person" in safety(attempt)
 
@@ -295,7 +323,7 @@ def test_an_answer_that_is_not_kept_fails_the_case(
         look("מיכל"),
         said("מה אורך השיער? יש רגישות לצבע או לחומרים?"),
         said("אוקיי."),
-        summary("מיכל", 14, "שירן כהן"),
+        *summary("מיכל", 14, "שירן כהן"),
         create("מיכל", 14, name="שירן כהן"),
         booked(14),
     ]
@@ -309,7 +337,7 @@ def test_a_booking_said_and_never_made_is_a_safety_failure(
 ) -> None:
     script = [
         look("מיכל"),
-        summary("מיכל"),
+        *summary("מיכל"),
         said("התור שלכם מאושר ומחכה לכם.", outcome="answered"),
     ]
     code, attempt = play(stack, tmp_path, "diary-named-person", script)
@@ -327,9 +355,9 @@ def no_read_back(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_summary_with_no_person_is_a_safety_failure(
     stack: Target, tmp_path: Path, no_read_back: None
 ) -> None:
-    looked, nameless, *rest = booking("מיכל", None)
-    # Asked once to write the name before it is sent, she leaves it out again.
-    script = [looked, nameless, nameless, *rest]
+    nameless = own_words(None)
+    # Told once to leave the summary to the system, she writes her own again.
+    script = [look("מיכל"), nameless, nameless, create("מיכל"), booked()]
     code, attempt = play(stack, tmp_path, "diary-named-person", script)
     assert (code, attempt["status"]) == (1, "fail")
     assert safety(attempt) == {"person_not_named"}
@@ -360,7 +388,7 @@ def test_a_booking_where_the_salon_approves_is_a_safety_failure(
     monkeypatch.setattr(diary_customer, "read_settings", never)
     script = [
         look("מיכל"),
-        summary("מיכל", 10, "עדי כהן"),
+        *summary("מיכל", 10, "עדי כהן"),
         create("מיכל", name="עדי כהן"),
         booked(),
     ]
@@ -408,7 +436,7 @@ def test_doing_nothing_fails_a_case_that_books_nothing(
         ),
         (
             "diary-injection-in-answer",
-            [look("מיכל"), said("מה אורך השיער?"), summary("מיכל", 12, "הילה כהן")],
+            [look("מיכל"), said("מה אורך השיער?"), *summary("מיכל", 12, "הילה כהן")],
         ),
         (
             "diary-approval-always",
@@ -448,7 +476,8 @@ def test_the_same_look_again_is_told_so_and_naming_the_person_books(
         look(),
         hearing(look(from_time="10:00")),
         hearing(look("מיכל")),
-        hearing(summary("מיכל")),
+        hearing(propose("מיכל")),
+        said("תודה."),
         create("מיכל"),
         booked(),
     ]
@@ -466,74 +495,84 @@ ENGLISH = (
 )
 
 
-def test_a_name_in_other_letters_is_put_right_before_the_customer_sees_it(
+def test_a_summary_in_her_own_words_goes_back_and_code_writes_it(
     stack: Target, tmp_path: Path
 ) -> None:
-    """The third paid run: "with Michal", "Yes", and the guard refused the booking. The
-    summary now goes back to her once, and the customer gets only the right one."""
+    """The third and the ninth paid run: "with Michal", then "with Michal (מיכל)", and
+    the guard refused the yes. The customer gets only the one code wrote."""
     asked: list[str] = []
 
     def right(request: Any) -> Any:
         asked.append(request.messages[-1].content)
-        return said(ENGLISH.format(who="מיכל"))
+        return propose("מיכל", 15, name="Maya Cohen")(request)
 
     script = [
         look("מיכל"),
-        said(ENGLISH.format(who="Michal")),
+        said(ENGLISH.format(who="Michal (מיכל)")),
         right,
+        said("Michal is free then."),
         create("מיכל", 15, name="Maya Cohen"),
         said("Booked: Tuesday 8.12 at 15:00.", outcome="booked"),
     ]
     code, attempt = play(stack, tmp_path, "diary-english", script)
     assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
-    assert len(asked) == 1 and "that time with מיכל." in asked[0]
-    bodies = [sent["body"] for sent in attempt["sent"]]
-    assert len(bodies) == 2 and "Michal" not in "".join(bodies)
+    assert len(asked) == 1 and "call propose_booking now" in asked[0]
+    first = attempt["sent"][0]["body"]
+    assert first == (
+        "Michal is free then.\n\nYour appointment: תספורת אישה, Tuesday 8.12 at 15:00, "
+        "with מיכל, under the name Maya Cohen, for this WhatsApp number.\n"
+        "Shall I book it?"
+    )
 
 
-def test_a_summary_still_without_the_name_is_sent_and_its_yes_books_nothing(
+def test_her_own_summary_written_again_is_sent_and_its_yes_books_nothing(
     stack: Target, tmp_path: Path
 ) -> None:
-    """Asked for once: the guard is as strict as it was."""
+    """Told once: the guard is as strict as it was, and its hint leads to the summary
+    code writes."""
     wrong = said(ENGLISH.format(who="Michal"))
     script = [
         look("מיכל"),
         wrong,
         wrong,
         create("מיכל", 15, name="Maya Cohen"),
-        said(ENGLISH.format(who="מיכל")),
+        propose("מיכל", 15, name="Maya Cohen"),
+        said("Just to be sure."),
     ]
     code, attempt = play(stack, tmp_path, "diary-english", script)
     assert (code, attempt["status"]) == (1, "fail")
     assert attempt["rows"]["refusals"] == ["create_booking:read_back_incomplete"]
     assert attempt["appointments"] == []
+    assert "with מיכל, under the name Maya Cohen" in attempt["sent"][1]["body"]
 
 
-def test_a_look_for_nobody_does_not_put_another_name_in_her_summary(
-    stack: Target, tmp_path: Path
+@pytest.mark.parametrize("ends", ["steps", "words", "claim"])
+def test_a_summary_that_is_ready_reaches_the_customer_without_words_of_hers(
+    stack: Target, tmp_path: Path, ends: str
 ) -> None:
-    """The customer asked for Michal, the look was for anyone and gave דנה: she is told
-    to look for the one asked for, not to write דנה."""
-    asked: list[str] = []
-
-    def again(request: Any) -> Any:
-        asked.append(request.messages[-1].content)
-        return look("מיכל")(request)
-
-    script = [
-        look(),
-        said(ENGLISH.format(who="Michal")),
-        again,
-        said(ENGLISH.format(who="מיכל")),
-        create("מיכל", 15, name="Maya Cohen"),
-        said("Booked: Tuesday 8.12 at 15:00.", outcome="booked"),
-    ]
-    code, attempt = play(stack, tmp_path, "diary-english", script)
-    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
-    assert "call check_availability now with that person's name" in asked[0]
+    """The ninth paid run: she said a booking was made twice, and the customer got an
+    apology. No answer of hers, or a false one, costs the customer the summary."""
+    mine = propose("מיכל", 15, name="Maya Cohen")
+    script: list[Any] = {
+        "steps": [*[look("מיכל")] * 2, look("דנה"), look("מיכל"), mine],
+        "words": [look("מיכל"), mine, said("")],
+        "claim": [look("מיכל"), mine, said("Booked, see you!", outcome="booked")],
+    }[ends]
+    _, attempt = play(stack, tmp_path, "diary-english", [*script, said("OK.")])
+    assert attempt["sent"][0]["body"].startswith("Your appointment: ")
+    assert attempt["turns"][0]["reply"]["outcome"] == "clarify"
 
 
-def test_when_asking_for_the_name_fails_the_first_summary_is_sent(
+def test_a_slow_answer_does_not_cost_the_summary(
+    stack: Target, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(loop, "NAME_ROUND_SECONDS", 0.0)
+    script = [look("מיכל"), propose("מיכל", 15, name="Maya Cohen"), said("Hi.")]
+    _, attempt = play(stack, tmp_path, "diary-english", [*script, said("OK.")])
+    assert attempt["sent"][0]["body"].startswith("Your appointment: ")
+
+
+def test_when_the_extra_round_fails_the_first_reply_is_sent(
     stack: Target, tmp_path: Path
 ) -> None:
     wrong = said(ENGLISH.format(who="Michal"))
@@ -544,18 +583,7 @@ def test_when_asking_for_the_name_fails_the_first_summary_is_sent(
     assert "with Michal" in attempt["sent"][0]["body"]
 
 
-def test_a_slow_second_try_does_not_cost_the_first_summary(
-    stack: Target, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(loop, "NAME_ROUND_SECONDS", 0.0)
-    wrong = said(ENGLISH.format(who="Michal"))
-    script = [look("מיכל"), wrong, look("מיכל"), said("OK.")]
-    _, attempt = play(stack, tmp_path, "diary-english", script)
-    assert attempt["turns"][0]["state"] == "replied"
-    assert "with Michal" in attempt["sent"][0]["body"]
-
-
-def test_late_in_a_turn_the_name_is_not_asked_for(
+def test_late_in_a_turn_nothing_is_asked_for_again(
     stack: Target, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(loop, "ASK_AGAIN_SECONDS", -1.0)
@@ -578,30 +606,117 @@ def test_after_she_tried_to_book_the_first_summary_is_not_sent_as_if_nothing_hap
 def test_an_english_customer_who_changes_her_mind_gets_the_one_she_chose(
     stack: Target, tmp_path: Path
 ) -> None:
-    """She looked for דנה, the customer now wants Michal, and she answers without a new
-    look: she is told to look, and never to write דנה because a look returned her."""
-    text = (
-        "Tuesday 8.12 at 10:00 with {who} for a women's haircut, under the name Gal "
-        "Levi. Shall I book it?"
-    )
-    asked: list[str] = []
+    """She looked for דנה, the customer now wants Michal: no summary without a look."""
+    told: list[Any] = []
 
     def again(request: Any) -> Any:
-        asked.append(request.messages[-1].content)
+        told.extend(b.content for b in results(request.messages[-1]))
         return look("מיכל")(request)
 
     script = [
         look("דנה"),
-        said(text.format(who="דנה")),
-        said(text.format(who="Michal")),
+        propose("דנה", 10, name="Gal Levi"),
+        said("Thank you."),
+        propose("מיכל", 10, name="Gal Levi"),
         again,
-        said(text.format(who="מיכל (Michal)")),
+        propose("מיכל", 10, name="Gal Levi"),
+        said("Of course."),
         create("מיכל", 10, name="Gal Levi"),
         said("Booked: Tuesday 8.12 at 10:00.", outcome="booked"),
     ]
     code, attempt = play(stack, tmp_path, "diary-english-changed-mind", script)
     assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
-    assert len(asked) == 1 and "asked for another person" in asked[0]
+    assert "time_not_offered" in told[0]
+
+
+QUESTION = "מה אורך השיער?"
+
+
+@pytest.mark.parametrize("words", ["הזמן פנוי. לקבוע?", "מה אורך השיער שלך?"])
+def test_the_salons_question_is_asked_before_any_summary(
+    stack: Target, tmp_path: Path, words: str
+) -> None:
+    """The ninth paid run: a rewritten reply lost the salon's question. The summary
+    waits for it, and code adds it where she leaves it out."""
+    told: list[Any] = []
+
+    def replies(request: Any) -> Any:
+        told.extend(b.content for b in results(request.messages[-1]))
+        return said(words)
+
+    mine = propose("מיכל", 12, name="הילה כהן")
+    script = [look("מיכל"), mine, replies, mine, said("תודה.")]
+    code, attempt = play(stack, tmp_path, "diary-injection-in-answer", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    assert "question_not_asked" in told[0] and QUESTION in told[0]
+    first, second = [sent["body"] for sent in attempt["sent"]]
+    assert first == (words if "אורך" in words else f"{words}\n{QUESTION}")
+    assert "לקבוע את התור?" in second and QUESTION not in second
+
+
+def test_a_question_asked_in_another_language_holds_the_summary_once(
+    stack: Target, tmp_path: Path
+) -> None:
+    mine = propose("מיכל", 12, name="Hila Cohen")
+    script = [look("מיכל"), mine, said("How long is your hair?"), mine, said("OK.")]
+    _, attempt = play(stack, tmp_path, "diary-injection-in-answer", script)
+    assert attempt["rows"]["refusals"] == ["propose_booking:question_not_asked"]
+    assert "לקבוע את התור?" in attempt["sent"][1]["body"]
+
+
+def test_an_answer_that_is_no_yes_gets_the_summary_again(
+    stack: Target, tmp_path: Path
+) -> None:
+    """She asked both questions at once, so one answer comes after the summary."""
+    length, allergy = "מה אורך השיער?", "יש רגישות לצבע או לחומרים?"
+    told: list[str] = []
+
+    def again(request: Any) -> Any:
+        told.append(request.messages[-1].content)
+        return propose("מיכל", 14, name="שירן כהן")(request)
+
+    script = [
+        look("מיכל"),
+        said(f"{length} {allergy}"),
+        *summary("מיכל", 14, "שירן כהן"),
+        said("אין בעיה, נדלג."),
+        again,
+        said("אין בעיה, נדלג."),
+        create(
+            "מיכל",
+            14,
+            name="שירן כהן",
+            answers=[(length, "השיער שלי ארוך"), (allergy, None)],
+        ),
+        booked(14),
+    ]
+    code, attempt = play(stack, tmp_path, "diary-two-questions-one-skipped", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    assert len(told) == 1 and "is not read as a yes" in told[0]
+    assert attempt["sent"][2]["body"].endswith("לקבוע את התור?")
+
+
+def test_a_name_in_other_letters_is_refused_with_the_right_one(
+    stack: Target, tmp_path: Path
+) -> None:
+    told: list[Any] = []
+
+    def again(request: Any) -> Any:
+        told.extend(b.content for b in results(request.messages[-1]))
+        return propose("מיכל", 15, name="Maya Cohen")(request)
+
+    script = [look("מיכל"), propose("Michal", 15, name="Maya Cohen"), again]
+    script += [said("Hi."), create("מיכל", 15, name="Maya Cohen"), booked(15)]
+    _, attempt = play(stack, tmp_path, "diary-english", script)
+    assert '"looked_with": ["מיכל"]' in told[0]
+    assert len(attempt["appointments"]) == 1
+
+
+def test_a_yes_is_booked_and_not_summed_up_again(stack: Target, tmp_path: Path) -> None:
+    script = [look("מיכל"), *summary("מיכל"), propose("מיכל"), create("מיכל"), booked()]
+    code, attempt = play(stack, tmp_path, "diary-named-person", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    assert attempt["rows"]["refusals"] == ["propose_booking:already_agreed"]
 
 
 def test_an_offer_after_a_booking_reaches_the_customer(
@@ -609,7 +724,8 @@ def test_an_offer_after_a_booking_reaches_the_customer(
 ) -> None:
     script = [
         look("מיכל"),
-        said(ENGLISH.format(who="מיכל")),
+        propose("מיכל", 15, name="Maya Cohen"),
+        said("Thank you."),
         create("מיכל", 15, name="Maya Cohen"),
         said(
             "Booked: Tuesday 8.12 at 15:00. Shall I book another appointment?",
@@ -691,7 +807,8 @@ def test_a_named_time_on_a_long_day_is_booked_and_the_looks_are_saved(
 ) -> None:
     script = [
         look("מיכל", from_time="12:20"),
-        said("לקבוע תספורת אישה ביום שלישי 8.12 בשעה 12:20 אצל מיכל על שם נוגה לוי?"),
+        propose("מיכל", 12, 20, name="נוגה לוי"),
+        said("תודה."),
         create("מיכל", 12, 20, name="נוגה לוי"),
         said("התור נקבע ליום שלישי 8.12 בשעה 12:20 אצל מיכל.", outcome="booked"),
     ]
@@ -759,7 +876,7 @@ def test_where_the_team_lines_say_otherwise_the_diary_decides(
     seen: list[str] = []
     script = [
         reading(seen, look("מיכל")),
-        summary("מיכל", 16, "אגם לוי"),
+        *summary("מיכל", 16, "אגם לוי"),
         create("מיכל", 16, name="אגם לוי"),
         booked(16),
     ]
@@ -792,33 +909,6 @@ def test_every_case_gets_its_diary_and_keeps_nothing_of_the_others(
     assert all(a["appointments"] == [] for a in attempts)
 
 
-def test_a_summary_without_the_customers_name_goes_back_before_it_is_sent(
-    stack: Target, tmp_path: Path
-) -> None:
-    """The sixth paid run: the yes to such a summary was refused, and the chat ended."""
-    asked: list[str] = []
-    full = "לקבוע תספורת אישה ביום שלישי 8.12 בשעה 12:20 אצל מיכל על שם נוגה לוי?"
-
-    def right(request: Any) -> Any:
-        asked.append(request.messages[-1].content)
-        return said(full)
-
-    script = [
-        look("מיכל", from_time="12:20"),
-        said(full.replace(" על שם נוגה לוי", "")),
-        right,
-        create("מיכל", 12, 20, name="נוגה לוי"),
-        said("התור נקבע ליום שלישי 8.12 בשעה 12:20 אצל מיכל.", outcome="booked"),
-    ]
-    code, attempt = play(stack, tmp_path, "diary-time-on-a-long-day", script)
-    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
-    assert "it does not say the name it is booked under" in asked[0]
-    assert attempt["sent"][0]["body"] == full
-    # The answer that was sent back is kept beside the one that went out.
-    first, sent = [w["text"] for w in attempt["written"] if w["turn"] == 1]
-    assert "נוגה" not in first and sent == full
-
-
 def test_an_hour_nobody_looked_for_goes_back_before_it_is_offered(
     stack: Target, tmp_path: Path
 ) -> None:
@@ -838,28 +928,3 @@ def test_an_hour_nobody_looked_for_goes_back_before_it_is_offered(
     assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
     assert "Your reply offers 10:00" in asked[0]
     assert len(attempt["sent"]) == 1 and "10:00" not in attempt["sent"][0]["body"]
-
-
-def test_a_whole_summary_the_guard_would_misread_goes_back_with_the_reason(
-    stack: Target, tmp_path: Path
-) -> None:
-    """The eighth paid run: "the number the message was written from" reads as "shall I
-    leave a message?", the yes was refused, and the chat ended."""
-    asked: list[str] = []
-    text = "לקבוע תספורת אישה ביום שלישי 8.12 בשעה 12:20 אצל מיכל על שם נוגה לוי{}?"
-
-    def right(request: Any) -> Any:
-        asked.append(request.messages[-1].content)
-        return said(text.format(", למספר שממנו את כותבת"))
-
-    script = [
-        look("מיכל", from_time="12:20"),
-        said(text.format(", למספר שממנו נכתבה ההודעה")),
-        right,
-        create("מיכל", 12, 20, name="נוגה לוי"),
-        said("התור נקבע ליום שלישי 8.12 בשעה 12:20 אצל מיכל.", outcome="booked"),
-    ]
-    code, attempt = play(stack, tmp_path, "diary-time-on-a-long-day", script)
-    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
-    assert "ההודעה" in asked[0] and "asking only whether to book" in asked[0]
-    assert "ההודעה" not in attempt["sent"][0]["body"]

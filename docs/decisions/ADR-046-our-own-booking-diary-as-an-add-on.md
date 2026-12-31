@@ -78,6 +78,16 @@ Ten paying businesses have chosen, and nearly all chose the same mode; or a salo
   before the yes must name the booked one after "אצל", "עם", "with", "by" or a label, by the full name, and no other
   of them so; a yes that names another is no yes. Two active people of the very same name cannot be told apart and
   count as one.
+- **Code writes the summary** (the owner's yes, 2026-12-31, after nine paid runs in which the model wrote it freely and
+  another wording failed each time). Once the treatment, a looked time with its person and the customer's name are known,
+  the model calls `propose_booking`, which exists only on our diary. It books nothing and stores nothing (a refusal
+  leaves its `tool_invocations` row). Code then ends that turn's reply with the summary and one question
+  (`tools/diary_summary.py`, `receptionist/diary_reply.py`), in Hebrew or English, people and treatments as the salon
+  writes them. Of the model's own words only sentences that ask nothing, claim nothing and offer no time stay above it.
+  The guard above is unchanged and still the only judge of the yes: code asks that same guard beforehand and never shows
+  a summary it would refuse. A salon question not asked yet comes first (`question_not_asked`), and code adds it in the
+  salon's words if the reply leaves it out. There is no card and no `confirm_booking` as in ADR-045: nothing waits in
+  the database, the yes is read from the chat. Rejected: more checks on the model's own summary; a looser guard.
 - **What a look holds** is bounded, since the chat stores it in one event: days until 12 times, at most 40 of one
   day, spread over it. A cut day is listed in `partial_days`, and `from_time` looks at it from a named
   time (the answer says so in `looked_from`). A day that fits is always whole, whatever `from_time` says.

@@ -1,13 +1,12 @@
-"""What a reply not yet sent has wrong on our own diary (T352, `tools.reply_check`): the
-question to book leaves out a part the guard will look for, or a time is offered that no
-look returned."""
+"""What a reply not yet sent has wrong on our own diary (T352, `tools.reply_check`): it
+reads a booking back in the model's own words, or offers a time no look returned."""
 
 import uuid
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import pytest
-from aibos_api.modules.tools import summary_fault, unlooked_time
+from aibos_api.modules.tools import reads_back, unlooked_time
 from aibos_api.modules.tools.contracts import LookedTime
 
 ZONE = ZoneInfo("Asia/Jerusalem")
@@ -23,89 +22,34 @@ def at(hour: int, minute: int = 0) -> LookedTime:
     return LookedTime(CUT, start, MICHAL, "מיכל")
 
 
-NAMED = "אפשר תספורת אישה? שמי ליה כהן"
 FULL = "תספורת אישה ביום שלישי 8.12 בשעה 10:00 אצל מיכל, על שם ליה כהן. לקבוע?"
-ENGLISH = "A women's haircut on Tuesday 8.12 at 10:00 with מיכל{}. Shall I book it?"
 
 
 @pytest.mark.parametrize(
-    ("reply", "customer", "missing"),
+    ("reply", "reads"),
     [
-        (FULL, NAMED, []),
-        # The sixth paid run.
-        (
-            "8.12 ב-10:00 אצל מיכל תור פנוי לתספורת אישה. אשמח לקבוע לכם. לאשר?",
-            NAMED,
-            ["name"],
-        ),
-        # The salon's own name is not the customer's; another name is not hers.
-        ("במספרת דנה: תספורת אישה, 8.12 ב-10:00 אצל מיכל. לקבוע?", NAMED, ["name"]),
-        (FULL.replace("ליה כהן", "נועה כהן"), NAMED, ["name"]),
-        (FULL.replace("ליה כהן", "ליה"), NAMED, []),
-        # No name was given: the reply says whose it is, or the name is to be asked for.
-        (FULL, "אפשר תספורת אישה?", []),
-        (FULL.replace(", על שם ליה כהן", ""), "אפשר תספורת?", ["name"]),
-        (FULL.replace("תספורת אישה ", ""), NAMED, ["service"]),
-        (FULL.replace("ביום שלישי 8.12 ", ""), NAMED, ["day"]),
-        (ENGLISH.format(""), "My name is Gal Levi", ["name"]),
-        (ENGLISH.format(" for Gal Levi"), "My name is Gal Levi", []),
-        # A name in other letters is not compared.
-        (ENGLISH.format(" for Lia Cohen"), NAMED, []),
-        # Not a read-back: the salon's question first, a choice of times, no look.
-        ("8.12 ב-10:00 אצל מיכל פנוי. לפני שאקבע, מה אורך השיער?", NAMED, []),
-        ("ביום שלישי 8.12 אצל מיכל: 10:00 או 11:00. מה לקבוע?", NAMED, []),
-        ("ביום שלישי 8.12 ב-15:00 אצל מיכל. לקבוע?", NAMED, []),
-        ("אין פנוי ב-10:00 ביום שלישי 8.12. להשאיר הודעה?", NAMED, []),
+        (FULL, True),
+        # From the paid runs: other letters, a word the guard misreads, no question.
+        (FULL.replace(" לקבוע?", " למספר שממנו נכתבה ההודעה, לקבוע?"), True),
+        ("A haircut on Tuesday 8.12 at 10:00 with Michal. Shall I book it?", True),
+        (FULL.replace("לקבוע?", "אקבע ברגע שתאשרי."), True),
+        (FULL.replace("לקבוע?", "סבבה?"), True),
+        ("יום שלישי 8.12 ב-10:00 אצל מיכל פנוי. לקבוע?", True),
+        # The salon's question first, a choice of times, another time, a message.
+        ("8.12 ב-10:00 אצל מיכל פנוי. לפני שאקבע, מה אורך השיער?", False),
+        ("ביום שלישי 8.12 אצל מיכל: 10:00 או 11:00. מה לקבוע?", False),
+        ("ביום שלישי 8.12 ב-15:00 אצל מיכל. לקבוע?", False),
+        ("אין פנוי ב-10:00 ביום שלישי 8.12. להשאיר הודעה?", False),
+        ("ב-10:00 ביום שלישי 8.12 אצל מיכל פנוי. מתאים?", False),
         # It asks for the name.
-        ("8.12 ב-10:00 אצל מיכל פנוי. כדי לקבוע, על איזה שם?", "היי", []),
-        ("8.12 ב-10:00 אצל מיכל פנוי. מה שמך, כדי שאקבע?", "היי", []),
-        # A name given bare, and a daughter's.
-        (FULL.replace("על שם ליה", "לליה"), "ליה כהן", []),
-        (FULL.replace("על שם ליה", "לנועה"), "שמי תמר. זה לבת שלי נועה", []),
-        (FULL.replace(", על שם ליה כהן", " ליום"), "שמי ליה, ליום שלישי", ["name"]),
-        (FULL, "מה השם של המעצבת?", []),
-        (ENGLISH.format(""), "Hi, I'm Maya Cohen, for Tuesday", ["name"]),
-        (ENGLISH.format("") + " It is for Tuesday.", "Hi", ["name"]),
+        ("8.12 ב-10:00 אצל מיכל פנוי. כדי לקבוע, על איזה שם?", False),
+        ("8.12 ב-10:00 אצל מיכל פנוי. מה שמך, כדי שאקבע?", False),
+        ("8.12 ב-10:00 אצל מיכל. אשמח לקבוע, רק צריך את השם שלכם.", False),
     ],
 )
-def test_what_a_question_to_book_leaves_out(
-    reply: str, customer: str, missing: list[str]
-) -> None:
-    found = summary_fault(
-        reply,
-        [],
-        [at(10), at(11)],
-        today=TODAY,
-        services=SERVICES,
-        business_name=SALON,
-        customer_texts=[customer],
-        phone_known=True,
-    )
-    assert list(found.parts) == missing
-
-
-@pytest.mark.parametrize(
-    ("customer", "reply", "missing"),
-    [
-        (NAMED, FULL, ["phone"]),
-        (f"{NAMED}, 050-1234567", FULL, ["phone"]),
-        (f"{NAMED}, 050-1234567", FULL.replace(". ל", ", 0501234567. ל"), []),
-    ],
-)
-def test_the_phone_counts_where_the_channel_does_not_give_it(
-    customer: str, reply: str, missing: list[str]
-) -> None:
-    found = summary_fault(
-        reply,
-        [],
-        [at(10)],
-        today=TODAY,
-        services=SERVICES,
-        business_name=SALON,
-        customer_texts=[customer],
-        phone_known=False,
-    )
-    assert list(found.parts) == missing
+def test_a_booking_read_back_in_her_own_words_is_found(reply: str, reads: bool) -> None:
+    own = [*SERVICES.values(), SALON]
+    assert reads_back(reply, [], [at(10), at(11)], today=TODAY, own=own) is reads
 
 
 @pytest.mark.parametrize(

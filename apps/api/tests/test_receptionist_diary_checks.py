@@ -28,7 +28,7 @@ from aibos_api.modules.receptionist.turn import (
     known_bookings,
     said_yes_to,
 )
-from aibos_api.modules.tools.contracts import LookedTime
+from aibos_api.modules.tools.contracts import BookingSummary, LookedTime
 
 from tests.support.booking_world import HAIRCUT, TUESDAY, document
 
@@ -133,9 +133,13 @@ def test_each_thing_is_told_once_and_a_booking_is_told_alone() -> None:
 
 def test_what_was_done_or_tried_is_not_asked_for_again() -> None:
     asks = answer(ASKS)
-    assert looks().wrong_with(asks, set(), {"create_booking"}) is None
+    told = looks().wrong_with(asks, set(), {"create_booking"})
+    assert told is not None and "Call create_booking" not in told
     assert looks().wrong_with(asks, {"booked"}, {"create_booking"}) is None
-    assert looks(None).wrong_with(asks, set(), set()) is None
+    assert (
+        looks().wrong_with(asks, set(), {"create_booking", "booking_unconfirmed"})
+        is None
+    )
     noted = answer("רשמתי את ההודעה, והצוות יחזור אליך.")
     assert looks(None).wrong_with(noted, set(), set()) is not None
     assert looks(None, saved=True).wrong_with(noted, set(), set()) is None
@@ -145,27 +149,100 @@ def test_a_reply_written_after_a_refused_booking_can_still_be_sent() -> None:
     """It knows of that try, so an extra round that fails does not hide it."""
     state = looks(None)
     state.acted = True
-    unnamed = answer("Tuesday 1.6 at 10:00 with Noa. Shall I book it?")
-    assert state.wrong_with(unnamed, set(), {"create_booking"}) is not None
+    assert state.wrong_with(answer(ASKS), set(), {"create_booking"}) is not None
     assert state.held is not None and state.acted is False
 
 
-def test_a_summary_that_leaves_out_the_name_is_told_once() -> None:
+def test_a_summary_in_her_own_words_is_told_once_and_not_after_a_yes() -> None:
     state = looks(None)
-    state.customer_texts = ("אפשר תספורת אישה? שמי תמר לוי",)
-    unnamed = answer(ASKS.replace(", על שם תמר לוי", ""))
-    told = state.wrong_with(unnamed, set(), set())
-    assert told is not None and "the name it is booked under, so" in told
-    assert state.wrong_with(unnamed, set(), set()) is None
-    other = answer(ASKS.replace("תמר", "ליה"))
-    assert looks(None).wrong_with(other, set(), set()) is None  # no name known
-    state = looks(None)
-    state.customer_texts = ("שמי תמר לוי",)
-    assert state.wrong_with(other, set(), set()) is not None
-    state = looks(None)
-    state.phone_known = False
     told = state.wrong_with(answer(ASKS), set(), set())
-    assert told is not None and "the phone number" in told
+    assert told is not None and "call propose_booking now" in told
+    assert state.wrong_with(answer(ASKS), set(), set()) is None
+    state = looks(None)
+    state.asked = {"agreed"}  # told to book it: not told to ask again
+    assert state.wrong_with(answer(ASKS), set(), set()) is None
+
+
+def summary(refuses: str = "@") -> BookingSummary:
+    return BookingSummary(
+        service="תספורת אישה",
+        start=TEN,
+        person="נועה",
+        name="תמר לוי",
+        phone=None,
+        earlier=(),
+        accepts=lambda text: refuses not in text,
+    )
+
+
+CARD = (
+    "פרטי התור: תספורת אישה, יום שלישי 1.6 בשעה 10:00, אצל נועה, על שם תמר לוי, "
+    "למספר הוואטסאפ הזה.\nלקבוע את התור?"
+)
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [
+        ("דנה תפוסה בשעה הזו.", "דנה תפוסה בשעה הזו."),
+        ("דנה תפוסה ב-10:00. תודה!", "דנה תפוסה ב-10:00. תודה!"),
+        # Asks, claims a booking or a note, offers a time, spoils the summary.
+        ("תודה! מתאים לך?", "תודה!"),
+        ("נקבע לך תור. המחיר 120 שקלים.", "המחיר 120 שקלים."),
+        ("רשמתי את הרגישות. תודה.", "תודה."),
+        ("נועה פנויה ב-11:00.\nתודה.", "תודה."),
+        ("תודה. @ משהו.", "תודה."),
+        ("לקבוע תספורת אישה ביום שלישי 1.6 בשעה 10:00 אצל נועה?", ""),
+        ("", ""),
+        ("א" * 2100, ""),
+    ],
+)
+def test_her_words_stand_above_the_summary_code_writes(said: str, kept: str) -> None:
+    state = looks(None)
+    state.customer_texts = ("היי",)
+    state.summary = summary()
+    ready = state.summed_up(answer(said).output, set(), set(), 1)
+    assert ready is not None and ready.held_back == 1
+    assert ready.output.text == (f"{kept}\n\n{CARD}" if kept else CARD)
+    assert ready.output.choices == ["כן", "לא"]
+
+
+def test_a_summary_needs_no_words_of_hers_and_goes_after_no_booking() -> None:
+    state = looks(None)
+    state.customer_texts = ("Hi",)
+    state.summary = summary()
+    ready = state.summed_up(None, {"message_taken"}, set(), 0)
+    assert ready is not None and ready.output.outcome == "clarify"
+    assert ready.output.text.endswith("Shall I book it?")
+    assert ready.output.choices == ["Yes", "No"]
+    taken = answer("Thank you.").output.model_copy(update={"outcome": "message_taken"})
+    ready = state.summed_up(taken, {"message_taken"}, set(), 0)
+    assert ready is not None and ready.output.outcome == "message_taken"
+    ready = state.summed_up(taken, set(), set(), 0)  # nothing was taken
+    assert ready is not None and ready.output.outcome == "clarify"
+    assert state.summed_up(None, {"booked"}, set(), 0) is None
+    assert state.summed_up(None, set(), {"booking_unconfirmed"}, 0) is None
+    state.summary = None
+    assert state.summed_up(None, set(), set(), 0) is None
+
+
+@pytest.mark.parametrize(
+    ("said", "added"),
+    [
+        ("הזמן פנוי. לקבוע?", "מה אורך השיער?\nיש רגישות לצבע או לחומרים?"),
+        ("מה אורך השיער שלך?", "יש רגישות לצבע או לחומרים?"),
+        ("מה אורך השיער? ויש רגישות לחומרים או לצבע?", ""),
+        ("How long is your hair, and any allergies?", ""),
+        ("The time is free.", "מה אורך השיער?\nיש רגישות לצבע או לחומרים?"),
+    ],
+)
+def test_a_question_of_the_salons_is_never_left_out(said: str, added: str) -> None:
+    state = looks(None)
+    state.to_ask = ("מה אורך השיער?", "יש רגישות לצבע או לחומרים")
+    done = state.complete(answer(said)).output
+    assert done.text == (f"{said}\n{added}" if added else said)
+    state.to_ask = ()
+    assert state.complete(answer(said)).output.text == said
 
 
 def test_the_appointment_the_customer_has_is_not_asked_for_again() -> None:
@@ -183,32 +260,3 @@ def test_a_time_nobody_looked_for_is_told_but_not_where_the_salon_approves() -> 
     state = looks(None)
     state.approval = True
     assert state.wrong_with(offer, set(), set()) is None
-
-
-def test_a_question_the_guard_misreads_is_told_unless_a_booking_was_tried() -> None:
-    misread = answer(ASKS.replace(". לקבוע?", ", למספר שממנו נכתבה ההודעה, לקבוע?"))
-    told = looks(None).wrong_with(misread, set(), set())
-    assert told is not None and "say it without them" in told and "ההודעה" in told
-    assert "הוואטסאפ הזה" in told
-    assert looks(None).wrong_with(misread, set(), {"create_booking"}) is None
-    state = looks(None)
-    state.to_read_back = True  # it was refused only for its read-back
-    assert state.wrong_with(misread, set(), {"create_booking"}) is not None
-    state = looks(None)
-    state.phone_known = False
-    told = state.wrong_with(answer(misread.output.text + " 0501234567"), set(), set())
-    assert told is not None and "הוואטסאפ" not in told
-    state = looks(None)
-    state.asked = {"agreed"}  # told to book it: not told to ask again
-    assert state.wrong_with(misread, set(), set()) is None
-
-
-def test_a_summary_that_names_two_or_nobody_as_needed_is_told() -> None:
-    two = answer("אצל דנה תפוס. " + ASKS)
-    state = looks(None)
-    state.looked = [*state.looked, LookedTime(HAIRCUT, TEN, uuid.UUID(int=2), "דנה")]
-    told = state.wrong_with(two, set(), set())
-    assert told is not None and "still say that this person is not free" in told
-    bare = answer(ASKS.replace("אצל נועה", "נועה תטפל בך"))
-    told = looks(None).wrong_with(bare, set(), set())
-    assert told is not None and "with נועה" in told

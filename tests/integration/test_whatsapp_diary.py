@@ -44,7 +44,6 @@ from tests.integration.test_receptionist_diary import Faulty
 from tests.integration.test_receptionist_turn import Model, asking
 from tests.integration.test_whatsapp_returning_customer import (
     a_day_later,
-    result_of,
     told,
 )
 from tests.integration.test_whatsapp_turn import (  # noqa: F401
@@ -119,8 +118,26 @@ def summary(
     )
 
 
+def wrote(text: str, outcome: str = "clarify") -> list[Any]:
+    """A summary in her own words. She is told once to leave it to the system and sends
+    it as it is, so that what the guard says of any summary can still be seen here. The
+    one code writes: `test_the_system_writes_the_summary` and the diary eval tests."""
+    return [said(text, outcome=outcome)] * 2
+
+
 def booked(hour: int = 10) -> Any:
     return said(f"נקבע: שלישי 1.6 בשעה {hour:02}:00.", outcome="booked")
+
+
+def result_of(chat: Any) -> Any:
+    """The newest tool result the model was shown in its last request (a reply of hers
+    may have been sent back since)."""
+    for message in reversed(chat.model.requests[-1].messages):
+        if not isinstance(message.content, str):
+            for block in message.content:
+                if isinstance(block, ToolResultBlock):
+                    return json.loads(block.content)
+    raise AssertionError("no tool result")
 
 
 def last_result(model: Model) -> Any:
@@ -217,7 +234,7 @@ class Salon(Chat):
     ) -> None:
         """She asks, the diary is looked at, and the booking is read back."""
         await self.turn(
-            ASKS, look(person), said(summary(person, hour)), contact=contact
+            ASKS, look(person), *wrote(summary(person, hour)), contact=contact
         )
 
     def appointments(self) -> list[str]:
@@ -274,7 +291,7 @@ async def test_three_customers_book_one_hour_each_with_another_person(
     contacts = [salon.contact, salon.customer(), salon.customer()]
     given: list[str] = []
     for contact, expected in zip(contacts, ("דנה", "מיכל", "נועה"), strict=True):
-        await salon.turn(ASKS, look(), said(summary(expected)), contact=contact)
+        await salon.turn(ASKS, look(), *wrote(summary(expected)), contact=contact)
         # Whoever is free, picked by code: the fewest that day, a tie by name.
         slots = result_of(salon)["slots"]
         picked = {s["start"][11:13]: s["person"] for s in slots}["10"]
@@ -349,7 +366,7 @@ async def test_two_chats_that_confirm_one_time_together_twenty_times_over(
             phone = f"050-200{round_number:02}{len(chats):02}"
             model.queue += [
                 look("נועה", day),
-                said(summary("נועה", hour, day=day) + f" {phone}"),
+                *wrote(summary("נועה", hour, day=day) + f" {phone}"),
             ]
             await turn(made.conversation_id, model, f"{ASKS} {phone}")
             call = create("נועה", hour, day=day)
@@ -419,7 +436,7 @@ async def test_a_time_taken_after_the_look_is_refused_and_an_offered_one_books(
     await salon.turn(
         "כן",
         create("נועה"),
-        said(summary("דנה"), outcome="clarify"),
+        *wrote(summary("דנה"), outcome="clarify"),
     )
     refused = result_of(salon)
     assert refused["error"] == "slot_taken"
@@ -436,7 +453,7 @@ async def test_a_time_taken_after_the_look_is_refused_and_an_offered_one_books(
 
 
 async def test_a_pair_no_look_returned_is_refused(salon: Salon) -> None:
-    await salon.turn(ASKS, look("נועה"), said(summary("מיכל")))
+    await salon.turn(ASKS, look("נועה"), *wrote(summary("מיכל")))
     await salon.turn(
         "כן", create("מיכל"), said("אבדוק שוב את השעות.", outcome="answered")
     )
@@ -449,11 +466,11 @@ async def test_a_pair_no_look_returned_is_refused(salon: Salon) -> None:
 
 async def test_the_summary_names_the_person_and_her_yes_may_too(salon: Salon) -> None:
     # She is asked once to write the name before it is sent; here she does not.
-    await salon.turn(ASKS, look("דנה"), said(summary(None)), said(summary(None)))
-    await salon.turn("כן", create("דנה"), said(summary("דנה"), outcome="clarify"))
+    await salon.turn(ASKS, look("דנה"), *wrote(summary(None)))
+    await salon.turn("כן", create("דנה"), *wrote(summary("דנה"), outcome="clarify"))
     assert result_of(salon)["missing"] == ["person"]
     await salon.turn(
-        "כן, אבל אצל מיכל", create("דנה"), said(summary("דנה"), outcome="clarify")
+        "כן, אבל אצל מיכל", create("דנה"), *wrote(summary("דנה"), outcome="clarify")
     )
     assert result_of(salon)["error"] == "not_a_yes"
     assert salon.appointments() == []
@@ -461,13 +478,33 @@ async def test_the_summary_names_the_person_and_her_yes_may_too(salon: Salon) ->
     assert salon.appointments() == ["01 10 דנה booked"]
 
 
-async def test_the_name_is_asked_for_also_where_the_look_was_in_an_earlier_turn(
-    salon: Salon,
-) -> None:
-    await salon.turn(ASKS, look("דנה"), said("מה אורך השיער?"))
-    await salon.turn("ארוך", said(summary(None)), said(summary("דנה")))
-    last = salon.model.requests[-1].messages[-1].content
-    assert isinstance(last, str) and "returned that time with דנה." in last
+def propose(person: str, hour: int = 10) -> Any:
+    call = create(person, hour).tool_calls[0]
+    given = {k: v for k, v in call.input.items() if k != "answers"}
+    return asking(ToolCall(id=call.id, name="propose_booking", input=given))
+
+
+async def test_the_system_writes_the_summary(salon: Salon) -> None:
+    """The salon's two questions first, then the summary, then the yes books it. A look
+    of an earlier turn counts, and one refusal for the questions is enough."""
+    await salon.turn(ASKS, look("דנה"), propose("דנה"), said("מה אורך השיער?"))
+    assert result_of(salon)["questions"] == list(QUESTIONS)
+    # The one she left out was added, in the salon's words.
+    assert salon.bodies()[-1] == f"מה אורך השיער?\n{QUESTIONS[1]}"
+    await salon.turn("ארוך", propose("דנה"), said("תודה!"))
+    text = salon.bodies()[-1]
+    assert text.startswith("תודה!\n\nפרטי התור: תספורת אישה, יום שלישי 1.6 בשעה 10:00")
+    assert text.endswith("לקבוע את התור?") and "אצל דנה" in text
+    await salon.turn("כן", create("דנה"), booked())
+    assert salon.appointments() == ["01 10 דנה booked"]
+    # A summary leaves no row of its own, and no word of the customer's in a refusal.
+    assert salon.refusals() == ["question_not_asked"]
+
+
+async def test_a_summary_of_what_no_look_returned_is_refused(salon: Salon) -> None:
+    await salon.turn(ASKS, look("נועה"), propose("מיכל"), said("בודקת שוב."))
+    assert salon.refusals() == ["time_not_offered"]
+    assert "פרטי התור" not in salon.bodies()[-1]
 
 
 # --- criterion 6: the answers ---------------------------------------------------------
@@ -477,7 +514,7 @@ async def test_the_answers_are_kept_whole_and_a_skipped_one_still_books(
     salon: Salon,
 ) -> None:
     await salon.turn(ASKS, look("נועה"), said("מה אורך השיער? ויש רגישות?"))
-    await salon.turn("השיער ארוך ואין לי רגישות", said(summary("נועה")))
+    await salon.turn("השיער ארוך ואין לי רגישות", *wrote(summary("נועה")))
     await salon.turn(
         "כן",
         create("נועה", answers=["ארוך", "רגישות לצבע"]),  # the second was not written
@@ -496,7 +533,7 @@ async def test_an_answer_reaches_the_appointment_and_no_record_or_log(
     caplog.set_level(logging.DEBUG)
     answer = f"{MARK}-answer"
     await salon.turn(ASKS, look("נועה"), said("מה אורך השיער?"))
-    await salon.turn(f"האורך הוא {answer}", said(summary("נועה")))
+    await salon.turn(f"האורך הוא {answer}", *wrote(summary("נועה")))
     # A database error that quotes the row it refused.
     salon.target.sql(
         "create function public.t352_fail() returns trigger language plpgsql as "
@@ -517,7 +554,7 @@ async def test_an_answer_reaches_the_appointment_and_no_record_or_log(
         salon.target.sql("drop function public.t352_fail()")
     assert result_of(salon)["error"] == "booking_unconfirmed"
     assert salon.appointments() == []
-    await salon.turn("כן, לקבוע", said(summary("נועה")))
+    await salon.turn("כן, לקבוע", *wrote(summary("נועה")))
     await salon.turn("כן", create("נועה", answers=[answer]), booked())
     assert salon.answers()[0]["answer"] == f"האורך הוא {answer}"
     written = [caplog.text, traceback.format_exc()]
@@ -561,7 +598,7 @@ async def test_the_playground_books_for_the_desk_s_roles_only(
     model.queue += (
         [
             look("נועה"),
-            said(summary("נועה") + f" {phone}"),
+            *wrote(summary("נועה") + f" {phone}"),
             create("נועה"),
             booked(),
         ]
@@ -569,7 +606,7 @@ async def test_the_playground_books_for_the_desk_s_roles_only(
         else [said("אשמח לקחת הודעה.")]
     )
     if books:
-        queued = model.queue[2]
+        queued = model.queue[3]
         assert isinstance(queued, Reply)
         (call,) = queued.tool_calls
         call.input["phone"] = phone
@@ -805,7 +842,7 @@ async def test_an_answer_is_taken_from_the_message_that_answered_its_question(
     answer."""
     await salon.turn(ASKS, look("נועה"), said("יש רגישות?"))
     await salon.turn("כן", said("באיזו שעה נוח לך?"))
-    await salon.turn("כן, 10 בבוקר מתאים", said(summary("נועה")))
+    await salon.turn("כן, 10 בבוקר מתאים", *wrote(summary("נועה")))
     await salon.turn("כן", create("נועה", answers=["ארוך", "כן"]), booked())
     assert salon.answers() == [
         {"question": QUESTIONS[0], "answer": None},
@@ -926,7 +963,7 @@ async def test_a_long_day_is_cut_and_a_named_time_on_it_can_still_be_booked(
     start = at(TUESDAY, 16).replace(minute=5).isoformat()
     await salon.turn(
         "כן, בבקשה",
-        said(
+        *wrote(
             "לקבוע תספורת אישה ביום שלישי 1.6 בשעה 16:05 אצל "
             f"{person} על שם {CUSTOMER}?"
         ),

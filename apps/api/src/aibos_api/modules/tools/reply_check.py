@@ -1,29 +1,20 @@
-"""What a reply not yet sent has wrong, on a calendar that knows people (T352, the
-sixth paid run): the question to book leaves out a part `require_read_back` will look
-for after the yes, or a time is offered that no look of the chat returned.
+"""What a reply not yet sent has wrong, on a calendar that knows people (T352): it asks
+whether to book, or reads a booking back, in the model's own words, where code writes
+that message (`diary_summary`); or it offers a time that no look of the chat returned.
 
 It accepts nothing and refuses nothing. The guard (`confirmation`) stays the only judge
-of a booking, and these read with its own functions, so she is told before the customer
-answers what that guard would say after it."""
+of a booking, and these read with its own functions."""
 
 import datetime
 import html
 import re
-import uuid
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Sequence
 
 from aibos_api.modules.tools.confirmation import (
-    _ASKS_ELSE,
-    _COULD_NOT,
     _QUESTION,
     _SENTENCE_END,
-    _Booking,
     _Days,
-    _mentions,
-    _missing,
     _names_day,
-    _words,
     asks_to_book,
     days_in,
     named_times,
@@ -32,15 +23,7 @@ from aibos_api.modules.tools.confirmation import (
 )
 from aibos_api.modules.tools.contracts import LookedTime
 
-# The customer says a name to book under: the word after these.
-_MY_NAME = re.compile(
-    r"(?:(?<![א-ת])ו?(?:שמי|קוראים ל[יוה]|השם(?: של[יוה])?(?: הוא)?|על ה?שם)[\s:]+"
-    r"|\b(?:my name is|my name's|under the name(?: of)?|name:)[\s:]*)"
-    r"(?!(?:של|מי|מה|הוא|היא|of|is|or)\b)([^\W\d_]+)",
-    re.IGNORECASE,
-)
-_I_AM = re.compile(r"\b(?:I'm|I am|[Tt]his is)\s+([A-Z][a-z]+)")
-# Her reply says whose booking it is, where the customer's name is not known to code.
+# Her reply says whose booking it is.
 _FOR_A_NAME = re.compile(
     r"(?<![א-ת])(?:על ה?שם|בשם|ה?שם)[\s:]|\b[Nn]ame\b"
     r"|\bfor\s+(?!(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|The|A)[a-z]*\b)[A-Z]"
@@ -57,8 +40,6 @@ _BEFORE_IT = re.compile(
     r"(?<![א-ת])ו?לפני ש[^,?.\n]*|\bbefore (?:i|we) (?:book|confirm)[^,?.\n]*",
     re.IGNORECASE,
 )
-PARTS: tuple[str, ...] = ("service", "day", "name", "phone")
-_PHONE = re.compile(r"\+?\d[\d ()\-]{5,}\d")
 
 
 def _fits_day(days: _Days, start: datetime.date, today: datetime.date) -> bool:
@@ -79,22 +60,6 @@ _BOOKING = re.compile(
     r"|reserve|schedule|correct|go ahead)\b",
     re.IGNORECASE,
 )
-_AGREED = re.compile(
-    r"(?<![א-ת])(?:מתאי(?:ם|מה)|בסדר|להמשיך|להתקדם|ש?[לנא]סגור|סגור|"
-    r"סוגר(?:ת|ים|ות)?|סבבה|סופי|נשמע|אומר(?:ת|ים|ות)?|מסכי(?:ם|מה)|"
-    r"מקובל|טוב|הולך|סגרנו|ל?רשום|לתאם|להכניס|מוכנ(?:ה|ים)|כן)(?![א-ת])"
-    r"|\b(?:ok|okay|proceed|agree|good|right|suits?|works?|lock|ready|sounds?"
-    r"|shall we|yes)\b",
-    re.IGNORECASE,
-)
-# "To confirm, write yes": it asks with no question mark, which the guard reads as no
-# question at all.
-_SAY_YES = re.compile(
-    r"(?:כתב|תכתב|השב|תשיב|ענ|תענ|של[חי]|תשלח|אשר|תאשר)[ויאהםןת]*[^.?!\n]{0,20}(?<![א-ת])כן(?![א-ת])"
-    r"|(?<![א-ת])(?:לאשר|אשר[יו]?|תאשר[יו]|ל?אישור(?:ך|כם|כן)?)(?![א-ת])"
-    r"|\b(?:reply|say|answer|write|type)\s+[\"“']?yes\b|\bplease\s+confirm\b",
-    re.IGNORECASE,
-)
 _ASKS_ELSE_OPEN = re.compile(
     r"(?<![א-ת])(?:מה|מהו|איזה|איזו|אילו|מי|מתי|איך|כמה|האם יש|יש לך|יש לכם)(?![א-ת])"
     r"|\b(?:what|which|who|when|how|do you have|any)\b",
@@ -102,170 +67,44 @@ _ASKS_ELSE_OPEN = re.compile(
 )
 
 
-@dataclass(frozen=True)
-class SummaryFault:
-    """What the guard would refuse in a question to book after a "yes" to it. `parts`
-    it leaves out (`PARTS`); `unclear`: the guard would not read its question as one to
-    book, `words` are those that make it so where code can name them; `others`: it also
-    names another member of the team; `person`: who does it is there, but not led to
-    as the guard needs ("מיכל תטפל בך")."""
-
-    parts: tuple[str, ...] = ()
-    unclear: bool = False
-    words: tuple[str, ...] = ()
-    others: bool = False
-    person: str | None = None
-
-    def __bool__(self) -> bool:
-        return bool(self.parts or self.unclear or self.others or self.person)
+def _means_to_book(text: str) -> bool:
+    """Does a question of hers mean "shall I book it?", in words the guard may not read
+    so? "When shall I book?" is another question."""
+    return any(
+        _BOOKING.search(q) and not _ASKS_ELSE_OPEN.search(q)
+        for q in _SENTENCE_END.split(text)
+        if _QUESTION.search(q)
+    )
 
 
-def _questions(text: str) -> list[str]:
-    """Her questions, cut as the guard cuts them (`asks_to_book`): "8.12" ends none."""
-    return [
-        q for q in _SENTENCE_END.split(text) if _QUESTION.search(q) and q.strip(" ?؟")
-    ]
-
-
-def _means_to_book(text: str) -> bool | None:
-    """Does a reply the guard reads as no question to book mean to be one? True with a
-    word of booking, None where it only asks for a yes, False when it asks something
-    else ("how long is the hair?")."""
-    questions = _questions(text)
-    if not questions:  # "I will book it as soon as you confirm."
-        return True if _SAY_YES.search(text) else None
-    # "When shall I book?" is another question; "how does that sound?" is not.
-    if any(_BOOKING.search(q) and not _ASKS_ELSE_OPEN.search(q) for q in questions):
-        return True
-    return None if all(_AGREED.search(q) for q in questions) else False
-
-
-def summary_fault(
+def reads_back(
     reply: str,
     choices: Iterable[str],
     looked: Sequence[LookedTime],
     *,
     today: datetime.date,
-    services: Mapping[uuid.UUID, str],
-    business_name: str,
-    customer_texts: Sequence[str],
-    phone_known: bool,
-    team: Iterable[str] = (),
-) -> SummaryFault:
-    """What a reply that asks to book a looked time has that the guard would refuse the
-    customer's yes for; who does it, where nobody is named, is `unnamed_time`'s. Empty
-    when it asks for no such booking. The name is the one the customer wrote; where code
-    found none, the reply must at least say whose booking it is. A reply that offers
-    several times, or asks for the name, reads no booking back."""
+    own: Sequence[str],
+) -> bool:
+    """Does a reply ask whether to book a looked time, or read one back as whose it
+    is? Code writes that message (`diary_summary`), so she is told once to call
+    `propose_booking`. Not a reply that offers several times, or asks for the name.
+    `own`: the services' names and the salon's."""
     text = html.unescape(reply)
     if _ASKS_THE_NAME.search(text) or len(_offered(text, choices)) > 1:
-        return SummaryFault()
+        return False
     asked = _BEFORE_IT.sub(" ", text)
-    means = _means_to_book(asked)
     days = days_in(normalised(text))
-    said = [
-        n
-        for t in customer_texts
-        for n in (*_MY_NAME.findall(t), *_I_AM.findall(t.replace("’", "'")))
-    ]
-    phones = [p for t in customer_texts for p in _PHONE.findall(t)]
-    # A name written in other letters ("Gal" for גל) is not compared.
-    names = [n for n in said if bool(re.search("[א-ת]", n)) is _hebrew(text)]
-    people = {*team, *(t.person for t in looked)}
-    best: SummaryFault | None = None
-    for time in looked:
-        start = time.start
-        service = services.get(time.service_id, "")
-        own = (service, business_name, time.person, *said)
-        if (start.hour, start.minute) not in named_times(text, start.hour):
-            continue
-        if not _fits_day(days, start.date(), today):
-            continue
-        asks = asks_to_book(asked, start, own)
-        if not asks and means is False:
-            continue
-        others = tuple(n for i, n in services.items() if i != time.service_id)
-        missing: set[str] = set()
-        for n, name in enumerate(names or [""]):
-            booking = _Booking(start, today, service, name, None, others, time.person)
-            phone = None if phone_known else (phones or [""])[-1]
-            parts = set(_missing(text, booking, phone, business_name)) - {"person"}
-            # Said under any of the names the customer gave: it is there.
-            missing = parts if n == 0 else missing & parts
-        if (not names and _FOR_A_NAME.search(text)) or _for_somebody(
-            text,
-            customer_texts,
-            (*services.values(), business_name, time.person, *DAY_WORDS),
-        ):
-            missing.discard("name")
-        # An offer is no read-back: only one that says it all, or all but one part.
-        if not asks and len(missing) > (means is True):
-            continue
-        booking = _Booking(
-            start,
-            today,
-            person=time.person,
-            other_people=tuple(p for p in people if p != time.person),
+    return any(
+        (t.start.hour, t.start.minute) in named_times(text, t.start.hour)
+        and _fits_day(days, t.start.date(), today)
+        and (
+            asks_to_book(asked, t.start, (*own, t.person))
+            or _means_to_book(asked)
+            # "... on the name of Lia. All good?", or no question at all.
+            or _FOR_A_NAME.search(text) is not None
         )
-        named, another = _mentions(
-            normalised(text),
-            booking,
-            (_words(normalised(business_name)), _words(normalised(service))),
-        )
-        found = SummaryFault(
-            tuple(p for p in PARTS if p in missing),
-            not asks,
-            () if asks else _read_as_else(asked, start, own),
-            named and another,
-            None if named or another or missing else time.person,
-        )
-        if best is None or _weight(found) < _weight(best):
-            best = found
-    return best or SummaryFault()
-
-
-def _weight(fault: SummaryFault) -> int:
-    return len(fault.parts) + fault.unclear + fault.others + (fault.person is not None)
-
-
-_FINAL = dict(zip("כמנפצ", "ךםןףץ", strict=True))
-
-
-def _read_as_else(
-    text: str, start: datetime.datetime, own: Sequence[str]
-) -> tuple[str, ...]:
-    """The words for which the guard reads her question as another one ("ההודעה")."""
-    mine = {w for name in own for w in _words(normalised(name))}
-    return tuple(
-        dict.fromkeys(
-            word
-            for q in _questions(text)
-            for word in re.findall(r"[^\W\d_]+", q)
-            if _ASKS_ELSE.search(normalised(word)) and normalised(word) not in mine
-        )
-    ) + tuple(
-        re.sub(r"[כמנפצ](?![א-ת])", lambda c: _FINAL[c[0]], m[0])
-        for m in [_COULD_NOT.search(normalised(text))]
-        if m
+        for t in looked
     )
-
-
-# After a ל, and nobody's name: "ליום שלישי", "לכם".
-DAY_WORDS = ("יום שעה תור שני שלישי רביעי חמישי שישי שבת ראשון מחר היום בוקר ערב",)
-
-
-def _for_somebody(
-    reply: str, customer_texts: Sequence[str], others: Iterable[str]
-) -> bool:
-    """ "לליה כהן", "לנועה": for a word the customer wrote that is no word of `others`
-    (a service, the salon, who does it, a day). A name given bare, or a daughter's."""
-    theirs = set(re.findall(r"[א-ת]{3,}", " ".join(customer_texts)))
-    theirs -= {w for text in others for w in re.findall(r"[א-ת]+", text)}
-    return any(w in theirs for w in re.findall(r"(?<![א-ת])ל([א-ת]{3,})", reply))
-
-
-def _hebrew(text: str) -> bool:
-    return len(re.findall("[א-ת]", text)) >= len(re.findall("[a-z]", text.lower()))
 
 
 # A clause says one thing of a time: "10:00 is taken, shall I book 10:30?" is two.
@@ -367,4 +206,4 @@ def unlooked_time(
     return None
 
 
-__all__ = ["SummaryFault", "summary_fault", "unlooked_time"]
+__all__ = ["reads_back", "unlooked_time"]

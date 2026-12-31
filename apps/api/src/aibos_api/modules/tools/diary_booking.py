@@ -95,6 +95,7 @@ __all__ = [
     "DIARY_CHECK_AVAILABILITY",
     "DIARY_CREATE_BOOKING",
     "DIARY_HINTS",
+    "DIARY_PROPOSE_BOOKING",
     "MAX_ANSWER_CHARS",
     "MAX_DAY_SLOTS",
     "DiaryAnswerInput",
@@ -102,6 +103,7 @@ __all__ = [
     "DiaryConfirmation",
     "DiaryCreateBookingInput",
     "DiaryPlan",
+    "DiaryProposeBookingInput",
     "Offer",
     "answers_of",
     "asked_time",
@@ -211,6 +213,22 @@ class DiaryAnswerInput(BaseModel):
     ]
 
 
+class DiaryProposeBookingInput(CreateBookingInput):
+    """The input of `propose_booking` on a diary. Field descriptions are prompt text."""
+
+    person: Annotated[
+        Text,
+        Field(
+            min_length=1,
+            max_length=_PERSON_CHARS,
+            description=(
+                "Who will do it: the name check_availability gave with the start the "
+                "customer chose, copied."
+            ),
+        ),
+    ]
+
+
 class DiaryCreateBookingInput(CreateBookingInput):
     """The input of `create_booking` on a diary. Field descriptions are prompt text."""
 
@@ -296,17 +314,34 @@ DIARY_CREATE_BOOKING = CalendarTool(
     writes=True,
 )
 
+DIARY_PROPOSE_BOOKING = CalendarTool(
+    name="propose_booking",
+    version=2,  # 1 is the second receptionist's (`booking_proposal`)
+    description=(
+        "Show the customer the summary of one booking and ask whether to book it. The "
+        "system writes the summary and its question under your reply: never write "
+        "them yourself. Call it as soon as the customer chose a time that "
+        "check_availability returned, you have their name (and their phone, unless "
+        "you were told the number is already known), and every question of the "
+        "salon's was asked; if something is missing, ask for it instead. It books "
+        "nothing: only create_booking does, after the customer's next message says "
+        "yes. Call it again when the customer changes something, or answers the "
+        "summary with something that is neither a yes nor a no."
+    ),
+    input_model=DiaryProposeBookingInput,
+    permission=PERMISSION_BOOK,
+    runs_in_simulation=False,
+)
+
 DIARY_CALENDAR_TOOLS: Mapping[str, CalendarTool] = {
-    t.name: t for t in (DIARY_CHECK_AVAILABILITY, DIARY_CREATE_BOOKING)
+    t.name: t
+    for t in (DIARY_CHECK_AVAILABILITY, DIARY_CREATE_BOOKING, DIARY_PROPOSE_BOOKING)
 }
 
-_READ_BACK = (
-    "Write one message that reads back the service named exactly as in the salon's "
-    "data, the day, the time as digits (for example 10:00), who will do it (אצל and "
-    "then the person's name exactly as check_availability gave it, in English with "
-    "and the name; name no other member of the team in that message), the customer's "
-    "name "
-    "exactly as you pass it to create_booking and their phone if they typed it"
+_PROPOSE = (
+    "Call propose_booking with this exact booking: the system then shows the customer "
+    "its summary and asks whether to book it. Call create_booking only after their "
+    "next message says yes."
 )
 
 # The diary's own words for its codes; a code that is not here keeps `service.HINTS`'s.
@@ -334,7 +369,10 @@ DIARY_HINTS: Mapping[str, str] = {
     "time_not_offered": (
         "Nothing was booked: that time with that person is not one that "
         "check_availability returned in this chat. Call check_availability (with "
-        "from_time where its day was in partial_days) and offer only what it returns."
+        "from_time where its day was in partial_days) and offer only what it returns. "
+        "If looked_with is here, it lists who check_availability gave for that start: "
+        "copy that name exactly as it is written, or look again with the person the "
+        "customer asked for."
     ),
     "approval_needed": (
         "Nothing can be booked here: the salon approves this booking itself. Do not "
@@ -360,16 +398,33 @@ DIARY_HINTS: Mapping[str, str] = {
         "booking back and ask only whether to book it, so the customer has not agreed "
         "to it yet. Do not call create_booking again in this message. If the day, the "
         "time, the service or the person is one you have not read back yet, call "
-        f"check_availability for it first. {_READ_BACK}, and ends with one question, "
-        "whether to book it, and no other question, with a yes and a no as the "
-        "choices. Call create_booking only after their next message says yes."
+        f"check_availability for it first. {_PROPOSE}"
     ),
     "read_back_incomplete": (
         "Nothing was booked by this call: your previous message left out part of the "
         "booking (the parts are listed in `missing`), so the customer has not agreed "
         "to all of it. Do not call create_booking again in this message. "
-        f"{_READ_BACK}, ask for a yes with a yes and a no as the choices, and call "
-        "create_booking only after their next message says yes."
+        f"{_PROPOSE}"
+    ),
+    "already_agreed": (
+        "The customer has just said yes to exactly this booking. Do not ask again: "
+        "call create_booking now with it."
+    ),
+    "already_booked": ("This booking is already made. Do not show or make it again."),
+    "one_booking_at_a_time": (
+        "A booking was just made in this answer. Tell the customer it is booked, and "
+        "ask whether to go on with the next one."
+    ),
+    "question_not_asked": (
+        "Nothing was shown: the salon's questions in `questions` were not asked yet. "
+        "Ask them now, in one message, in the salon's words (in the customer's "
+        "language if it is another), and do not read the booking back or ask whether "
+        "to book it. After the customer's next message call propose_booking again, "
+        "also if they did not answer."
+    ),
+    "summary_not_readable": (
+        "This booking cannot be summed up here. Do not try again: say that you "
+        "cannot book it in this chat and offer to take a message."
     ),
 }
 

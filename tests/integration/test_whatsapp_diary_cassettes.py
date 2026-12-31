@@ -212,15 +212,12 @@ def hand_built_answers(rig: Rig) -> list[httpx2.Response]:
         "person": "מיכל",
         "answers": [{"question": QUESTION, "answer": "השיער שלי ארוך"}],
     }
+    asked = {k: v for k, v in book.items() if k != "answers"}
     return [
         answer(tool=("toolu_01", "check_availability", look)),
         answer(reply(QUESTION, "clarify")),
-        answer(
-            reply(
-                "לקבוע תספורת אישה ביום שלישי 8.12 בשעה 10:00 אצל מיכל על שם תמר לוי?",
-                "clarify",
-            )
-        ),
+        answer(tool=("toolu_03", "propose_booking", asked)),
+        answer(reply("תודה.", "clarify")),
         answer(tool=("toolu_02", "create_booking", book)),
         answer(reply("נקבע: שלישי 8.12 בשעה 10:00 אצל מיכל.", "booked")),
     ]
@@ -237,7 +234,7 @@ async def test_the_harness_records_and_replays_the_same_requests(
     )
     first = await rig.play(replay_port(recording))
     check(first)
-    assert next(served, None) is None  # five calls, no more and no fewer
+    assert next(served, None) is None  # six calls, no more and no fewer
     replaying = ReplayTransport(recorded_to)
     again = await rig.play(replay_port(replaying))
     check(again)

@@ -113,6 +113,7 @@ from aibos_api.modules.snapshots.service import (
     get_snapshot_for_job,
 )
 from aibos_api.modules.tools import (
+    CARD_ANSWERS,
     BookingCheck,
     CalendarError,
     CalendarPort,
@@ -122,6 +123,7 @@ from aibos_api.modules.tools import (
     Upcoming,
     agreed_time,
     chat_permissions,
+    holds_summary,
     knows_people,
     looked_times,
     upcoming_bookings,
@@ -129,6 +131,7 @@ from aibos_api.modules.tools import (
 
 _log = logging.getLogger("aibos_api.modules.receptionist")
 
+_DECLINES = frozenset(no.casefold() for _, no in CARD_ANSWERS.values())
 # The whole turn after the claim, model included (decision 4). Beyond it the turn ends
 # `turn_timeout`.
 TURN_DEADLINE_SECONDS = 90.0
@@ -293,6 +296,15 @@ def said_yes_to(
     return None if booked else agreed
 
 
+def summary_open(history: Sequence[TurnView], message: str) -> bool:
+    """Did her last reply end with the booking summary code writes, and is the
+    customer's message something else than its "no"? Our own diary only."""
+    last = next((v.reply for v in reversed(history) if v.reply is not None), None)
+    if last is None or message.strip().casefold() in _DECLINES:
+        return False
+    return any(isinstance(p, TextPart) and holds_summary(p.text) for p in last.parts)
+
+
 async def _usable(
     calendar: CalendarPort | None, simple: SimpleSettings | None
 ) -> tuple[CalendarPort | None, PeopleRules | None]:
@@ -399,6 +411,9 @@ async def _ask(
         agreed=agreed,
         saved=any(view.actions for view in context.history),
         customer_texts=[*(v.customer_text for v in context.history), turn.text],
+        open_summary=people is not None
+        and agreed is None
+        and summary_open(context.history, turn.text),
     )
     reply, found = build_reply(answer.output, prompt.index)
     reply = reply.model_copy(update={"held_back": answer.held_back})

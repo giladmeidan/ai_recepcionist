@@ -527,6 +527,21 @@ class CalendarTool:
 
 
 @dataclass(frozen=True)
+class BookingSummary:
+    """What an accepted `propose_booking` found on our own diary
+    (T352, `diary_summary`): the values the summary is written
+    from, and the guard's own word on a text (`accepts`)."""
+
+    service: str
+    start: datetime.datetime  # at the salon's own clock
+    person: str
+    name: str
+    phone: str | None  # as the owner dials it; None: the number the chat is with
+    earlier: tuple[tuple[str, datetime.datetime], ...]
+    accepts: Callable[[str], bool]
+
+
+@dataclass(frozen=True)
 class ToolOutcome:
     """What a call came to. `content` is the text of the tool result for the model.
     `action` is the payload of the `action` event the caller stores in the same
@@ -554,3 +569,7 @@ class ToolOutcome:
     # `read`: the caller keeps them as a look of the chat beside what it keeps of the
     # refusal, so that a yes to one of them can be booked.
     offered: dict[str, Any] | None = None
+    # T352, `propose_booking` on our own diary, both for this turn only: what the
+    # summary is written from, and the salon's questions this chat has not asked yet.
+    summary: BookingSummary | None = None
+    to_ask: tuple[str, ...] = ()

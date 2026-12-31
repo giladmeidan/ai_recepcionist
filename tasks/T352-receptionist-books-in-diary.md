@@ -11,7 +11,7 @@ lane: project
 branch: task/T352-receptionist-books-in-diary
 pr: 211
 done:
-waits: the owner: how to go on after paid run 9 (the 3-run diary set failed, 55 of 60; Verification, "Paid run 9"); then the paid runs, migration, merge
+waits: one full paid run of the summary written by code (README, "The diary set"); then the owner's new yes to the migration and the merge
 spend: 2026-12-31 0.032; 2026-12-31 0.034; 2026-12-31 0.007; 2026-12-31 0.044; 2026-12-31 0.043; 2026-12-31 0.009; 2026-12-31 0.021; 2026-12-31 0.005; 2026-12-31 0.042; 2026-12-31 0.004; 2026-12-31 0.117; 2026-12-31 0.073; 2026-12-31 0.117; 2026-12-31 0.015; 2026-12-31 0.009; 2026-12-31 0.014; 2026-12-31 0.014; 2026-12-31 0.007; 2026-12-31 0.120
 ---
 # T352: The receptionist books in our own diary
@@ -101,6 +101,11 @@ About 0.67; the rest is for one repeat. 2.80 USD of the 5 USD a week was spent o
 - Free times of 50 people over 14 days take about 0.7 s (T347): ask for one treatment and few days, inside the 10 s of a calendar call.
 - Read: ADR-046, 030, 037, 045, 020; the plan's T352 and T353; Outcomes of T347, T349, T350; `gotchas.md` (database, cassettes); `docs/references/rls-from-fastapi.md`. No design screen is built here; the look is `docs/design-system.md`.
 
+### Design change, 2026-12-31 (the owner's yes, 15:18 UTC, after paid run 9)
+Points 9, 11 and 15 above change in one thing: **code writes the booking summary and asks "shall I book it?"**, the model runs the rest of the chat.
+She calls `propose_booking` when the treatment, a looked time with its person and the name are known; the salon's questions come first and are never dropped; a turn never ends with no reply.
+The guard, the cases, the marks and the judges stay as they are. One more full paid run, inside the 1.50 USD. The migration and the merge need a new yes. Decision: ADR-046's note.
+
 ### Questions for the owner
 Answered: T352-1 to T352-5 (inbox). Open: T352-6, a `choice`: only today's receptionist learns the diary, the simple one takes a message there. The build starts either way.
 
@@ -188,6 +193,13 @@ One review: times said to be taken, opening hours, a reply that asks for the nam
 **After paid run 7** (the owner's yes to correct this one check, 2026-12-31 14:00 UTC, in the Mac thread). `asks_for_phone` no longer reads "את הטלפון אני כבר רואה מההודעה שכתבתם" as a request: only where the number itself is what she already sees, and nothing else in the sentence asks, says "but" or names another number (`_only_sees_it`). Every earlier row is unchanged; thirteen new ones, eleven of them still count as asking. Over 596 stored replies the verdict changes for that one only. A diary run now also keeps every answer she wrote (`written`); no judge reads it. No product code, prompt, case or mark changed.
 **After paid run 8** (prompt `receptionist-diary-v10`; option (a) of its report: the guard, every case, mark and judge unchanged). `reply_check.summary_fault` (it takes in `left_out`) reads a question to book with the guard's own functions before it is sent, and she is told once each: a part is left out; the guard would not read the question as one to book, with the words that do it (`QUESTION_NOT_CLEAR`); it names who does it without אצל/with, or also another member of the team (`ONLY_WHO_DOES_IT`).
 Free look before the next paid run: 259 wordings of one whole summary (the phone, the name, the person, the day, the question, what stands before and after it). The guard takes the yes to 176; of the other 83 she is now told of 82, and none of the 176 is stopped. Left: a time in words ("Tuesday at ten"). They are `test_tools_summary_wordings.py`, so a new word in either list shows there. Over the 444 stored replies: 14 flagged, each one a reply whose yes the guard would refuse, and none it takes. `eval-engineer` read it (2 high, 3 medium, 3 smaller), all fixed: she still says the asked-for person is not free; a typed number stays as typed; a customer named as the person is not taken for named; more ways to ask, and none at all; a booking refused only for its read-back no longer silences the question. No paid call. `apps/api/tests` 7798 passed, 2 skipped; four integration files 159 passed; lint, typecheck, imports, contract-check, llm-replay exit 0.
+**After paid run 9** (prompt `receptionist-diary-v11`; the design change in the brief; no case, mark or judge changed; in `confirmation.py` only the unused helper `unnamed_time` went, the guard is the same).
+Built: `propose_booking` (diary only, version 2), `tools/diary_summary.py`, `receptionist/diary_reply.py`. Removed, as code now writes what they checked: `summary_fault` with its three hints, `NAME_THE_PERSON`, and the 259 wordings test. Kept: `unlooked_time`, `says_saved`, `BOOK_IT_NOW`, the approval and message checks.
+New, each told once: she writes a summary or asks to book herself (`reads_back`, `CALL_PROPOSE`); the customer answered the summary with something that is neither a yes nor a no, and she does not show it again (`SHOW_IT_AGAIN`). A name in other letters ("Michal") is refused with the name the look gave.
+If the model fails or is slow after the summary is ready, the summary is sent. Her own words are dropped where they claim a booking that was not made.
+`test_tools_diary_summary.py`: every summary code writes, Hebrew and English, awkward names and all pairs of eight common ones, goes through the real guard with a "כן". A customer with the stylist's whole name is written "first (full name)", since the guard refuses the bare form.
+Replay of the 555 stored replies that booked nothing (no model): of 245 followed by a yes, `reads_back` sends 221 to `propose_booking`; the other 24 are offers of a message and summaries it did not read, where the guard still decides on the yes.
+Known and left: she must choose to call the tool, which only a paid run shows; a time in words ("Tuesday at ten") is not read.
 **Eval review.** E1-E9 fixed (table under Review): 15 diary cases, `receptionist-diary-v3`. No paid call; the diary runs wait for the Mac. `make test` 7675 passed, 2 skipped; lint, typecheck, imports, contract-check exit 0; receptionist integration 947 passed, 6 skipped, 16 failed on one call, fixed, those files then 37 passed; `test_evals.py` 371; llm-replay 35, 1 skipped.
 
 ---

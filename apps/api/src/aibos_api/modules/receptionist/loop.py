@@ -131,21 +131,16 @@ from aibos_api.modules.receptionist.conversations import (
     read_events,
     write_event,
 )
+from aibos_api.modules.receptionist.diary_reply import summary_reply, with_questions
 from aibos_api.modules.receptionist.diary_sentences import (
-    BECAUSE_OF,
     BOOK_IT_NOW,
+    CALL_PROPOSE,
     DIARY_PROMPT_VERSION,
-    NAME_THE_PERSON,
     NO_MORE_LOOKS,
     NOT_LOOKED_FOR,
     NOTHING_SAVED,
-    ONLY_WHO_DOES_IT,
-    QUESTION_NOT_CLEAR,
     REPEATED_LOOK,
-    SUMMARY_LEFT_OUT,
-    SUMMARY_PARTS,
-    THIS_NUMBER,
-    TYPED_NUMBER,
+    SHOW_IT_AGAIN,
 )
 from aibos_api.modules.receptionist.earlier import Earlier, checked_against_calendar
 from aibos_api.modules.receptionist.events import TurnSink
@@ -163,11 +158,14 @@ from aibos_api.modules.receptionist.prompt import (
     Prompt,
 )
 from aibos_api.modules.receptionist.replies import shown_text
+from aibos_api.modules.receptionist.whatsapp_texts import language_of
 from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.tools import (
     CALENDAR_TOOLS,
+    DIARY_PROPOSE_BOOKING,
     HINTS,
     SIMPLE_CALENDAR_TOOLS,
+    BookingSummary,
     CalendarPort,
     EarlierBooking,
     LookedTime,
@@ -181,12 +179,12 @@ from aibos_api.modules.tools import (
     asks_to_book,
     execute,
     execute_calendar_tool,
+    execute_diary_proposal,
     execute_simple_tool,
     knows_people,
     looked_times,
-    summary_fault,
+    reads_back,
     unlooked_time,
-    unnamed_time,
     upcoming_bookings,
 )
 
@@ -864,6 +862,8 @@ async def _run_calendar_call(
                 payload=payload,
             )
 
+    if not simple and call.name == DIARY_PROPOSE_BOOKING.name:
+        return await execute_diary_proposal(scope, context, call.input, enter=enter)
     run = execute_simple_tool if simple else execute_calendar_tool
     return await run(scope, context, call.name, call.input, enter=enter, leave=leave)
 
@@ -882,7 +882,13 @@ async def run_tool_call(
     kind). `simple` is a v2 turn's: its own calendar tools. Raises `TurnClosed` when
     the turn is not open (it has an ending, or its message is not there); the
     transaction then wrote nothing."""
-    if call.name in (SIMPLE_CALENDAR_TOOLS if simple else CALENDAR_TOOLS):
+    summed_up = (  # on our own diary only: elsewhere v1 has no such tool
+        not simple
+        and call.name == DIARY_PROPOSE_BOOKING.name
+        and world is not None
+        and knows_people(world.calendar)
+    )
+    if summed_up or call.name in (SIMPLE_CALENDAR_TOOLS if simple else CALENDAR_TOOLS):
         return await _run_calendar_call(scope, turn, call, permissions, world, simple)
     async with scope() as session:
         await lock_conversation(session, turn.conversation_id)
@@ -919,15 +925,13 @@ def _assistant(response: LLMResponse, *, with_tools: bool) -> Message:
     return Message(role="assistant", content=tuple(blocks))
 
 
-# The refusals of the booking guard (`tools.confirmation`).
-READ_BACK = frozenset({"not_confirmed", "not_a_yes", "read_back_incomplete"})
-
-
 @dataclass
 class DiaryLooks:
     """What code knows of a turn on our own diary (T352): what its looks returned, so
     that the same answer is not sent twice, who each time is with, and what the reply
-    has wrong before a customer sees it (`wrong_with`)."""
+    has wrong before a customer sees it (`wrong_with`). `summary`: the booking she
+    asked the system to sum up in this turn; `to_ask`: the salon's questions that had to
+    be asked first."""
 
     world: Surroundings
     looked: list[LookedTime]
@@ -941,13 +945,16 @@ class DiaryLooks:
     rounds: int = 0  # how many replies were sent back
     held: Answer | None = None  # the last of them
     acted: bool = False  # after that she used a tool that does something
-    to_read_back: bool = False  # a booking of this turn was refused for its read-back
+    open_summary: bool = False  # her last reply asked, and this message is no yes
+    summary: BookingSummary | None = None
+    to_ask: tuple[str, ...] = ()
     approval: bool = False  # a tool of this turn said the salon approves it itself
     began: float = field(default_factory=time.monotonic)
 
     def content_of(self, outcome: ToolOutcome) -> str:
         self.approval = self.approval or outcome.error_code == "approval_needed"
-        self.to_read_back = self.to_read_back or outcome.error_code in READ_BACK
+        if outcome.tool == DIARY_PROPOSE_BOOKING.name:
+            self.summary, self.to_ask = outcome.summary, outcome.to_ask
         self.looked += looked_times(r for r in (outcome.read, outcome.offered) if r)
         if outcome.read is None or outcome.is_error:
             return outcome.content
@@ -955,14 +962,45 @@ class DiaryLooks:
         self.answers.add(outcome.content)
         return REPEATED_LOOK if repeated else outcome.content
 
+    def summed_up(
+        self, said: TurnOutput | None, confirmed: set[str], tried: set[str], held: int
+    ) -> Answer | None:
+        """The reply with the summary code writes, when she asked for one in this turn
+        and nothing was booked, or may have been, since."""
+        if self.summary is None or "booked" in confirmed or UNCONFIRMED in tried:
+            return None
+        saved = self.saved or bool(confirmed)
+
+        def claims(sentence: str) -> bool:
+            return unbacked_claim(sentence, None, looked=True) is not None or (
+                not saved and says_saved(sentence)
+            )
+
+        done = said is not None and said.outcome in confirmed
+        if said is not None and said.outcome in ACTION_OUTCOMES and not done:
+            said = None  # what she says beside a false claim is not trusted either
+        output = summary_reply(
+            said, self.summary, language_of(self.customer_texts), claims=claims
+        )
+        if said is not None and done:
+            output = output.model_copy(update={"outcome": said.outcome})
+        return Answer(output, held_back=held)
+
+    def complete(self, answer: Answer) -> Answer:
+        """`answer`, with the salon's questions that had to be asked and it left out."""
+        if not self.to_ask:
+            return answer
+        return replace(answer, output=with_questions(answer.output, self.to_ask))
+
     def wrong_with(
         self, answer: Answer, confirmed: set[str], tried: set[str]
     ) -> str | None:
         """What to tell her of a well-formed reply before it is sent: it says something
         was saved and nothing was; it asks again about the booking the customer said
-        yes to; its read-back names nobody as the salon writes it, or has something
-        else the guard would refuse the yes for (`summary_fault`); it offers a time no
-        look returned. Each is told once.
+        yes to; it reads a booking back or asks whether to book in her own words, where
+        code writes that message; it offers a time no look returned; the
+        customer answered the summary with no yes, and it is not shown again. Each is
+        told once.
         None when it is fine; when this turn did something (she may be offering another
         booking after it: that reply must reach the customer); and when too little of
         the turn's time is left."""
@@ -989,44 +1027,17 @@ class DiaryLooks:
                 found.pop("saved", None)
                 found["agreed"] = book_it_now(self.agreed, names)
         today = self.world.clock().astimezone(zone).date()
-        unnamed = unnamed_time(
-            text,
-            looked,
-            today=today,
-            services=names,
-            business_name=document.business.name,
-        )
-        if unnamed is not None and "agreed" not in found:
-            found["name"] = NAME_THE_PERSON.format(name=as_data(unnamed.person))
         if "agreed" not in found:
             choices = answer.output.choices
-            fault = summary_fault(
-                text,
-                choices,
-                looked,
-                today=today,
-                services=names,
-                business_name=document.business.name,
-                customer_texts=self.customer_texts,
-                phone_known=self.phone_known,
-                team=[e.name for e in document.employees],
-            )
-            if fault.parts:
-                said = " and ".join(SUMMARY_PARTS[part] for part in fault.parts)
-                found["parts"] = SUMMARY_LEFT_OUT.format(parts=said)
-            # Not after a booking that failed, unless it only had to be read back: her
-            # reply may be about that one. Nor once she was told to book it.
-            failed = "create_booking" in tried and not self.to_read_back
-            if fault.unclear and not failed and not told_to_book:
-                words = ", ".join(map(as_data, fault.words))
-                found["question"] = QUESTION_NOT_CLEAR.format(
-                    words=BECAUSE_OF.format(words=words) if words else "",
-                    phone=THIS_NUMBER if self.phone_known else TYPED_NUMBER,
-                )
-            if fault.person is not None and "name" not in found:
-                found["name"] = NAME_THE_PERSON.format(name=as_data(fault.person))
-            if fault.others and not told_to_book:
-                found["others"] = ONLY_WHO_DOES_IT
+            salon = (*names.values(), document.business.name)
+            hers = told_to_book or UNCONFIRMED in tried
+            if not hers and reads_back(text, choices, looked, today=today, own=salon):
+                found["summary"] = CALL_PROPOSE
+            elif self.open_summary and not tried & {
+                "create_booking",
+                DIARY_PROPOSE_BOOKING.name,
+            }:
+                found["open"] = SHOW_IT_AGAIN
             if not self.approval:
                 unlooked = unlooked_time(
                     text,
@@ -1034,7 +1045,7 @@ class DiaryLooks:
                     self.looked,
                     today=today,
                     booked=[slot.time for slot in self.booked],
-                    own=(*names.values(), document.business.name),
+                    own=salon,
                 )
                 if unlooked is not None:
                     found["look"] = NOT_LOOKED_FOR.format(time=unlooked)
@@ -1175,6 +1186,7 @@ async def converse(
     agreed: LookedTime | None = None,
     saved: bool = False,
     customer_texts: Sequence[str] = (),
+    open_summary: bool = False,
 ) -> Answer:
     """Ask the model, run its tools, and return the verified answer of this turn. With a
     `sink` the model is streamed and the sink hears the text and the actions.
@@ -1182,7 +1194,8 @@ async def converse(
     words about one are true. `looked`: what the looks of the earlier turns returned on
     our own diary; there too, `agreed`: the time the customer has just said yes to, and
     `saved`: whether an earlier turn saved something, `customer_texts`: the customer's
-    messages, the newest included."""
+    messages, the newest included; `open_summary`: whether her last reply ended with
+    the summary and the newest message is no yes to it."""
     looks = (
         DiaryLooks(
             world,
@@ -1192,11 +1205,13 @@ async def converse(
             tuple(customer_texts),
             turn.contact_phone is not None,
             known.slots if known else (),
+            open_summary=open_summary,
         )
         if world is not None and prompt.version == DIARY_PROMPT_VERSION
         else None
     )
     confirmed: set[str] = set()
+    tried: set[str] = set()
     try:
         async with asyncio.timeout(None) as limit:
             return await _converse(
@@ -1210,11 +1225,16 @@ async def converse(
                 known,
                 looks,
                 confirmed,
+                tried,
                 limit,
             )
     except TurnClosed:
         raise
     except Exception as error:
+        # A summary that is ready needs no words of hers.
+        ready = looks and looks.summed_up(None, confirmed, tried, looks.rounds)
+        if ready:
+            return ready
         # Asking for the name again must not cost the customer a reply that was good
         # enough to send: that one goes out, and the guard judges the yes to it. Not
         # after she tried to book or to take a message: it may have happened.
@@ -1231,7 +1251,7 @@ async def converse(
                 }
             },
         )
-        return looks.held
+        return looks.complete(looks.held)
 
 
 async def _converse(
@@ -1245,11 +1265,11 @@ async def _converse(
     known: Known | None,
     looks: DiaryLooks | None,
     confirmed: set[str],
+    tried: set[str],
     limit: asyncio.Timeout,
 ) -> Answer:
     """`converse`, call by call. `limit`: set only while she puts a reply right."""
     messages = list(prompt.messages)
-    tried: set[str] = set()
     held_back = False  # a false claim is asked about once
     # On our own diary one more call, which only answers: a look asked for in the one
     # before it is not run (`NO_MORE_LOOKS`).
@@ -1278,11 +1298,14 @@ async def _converse(
             )
         )
         if response.tool_calls:
-            if last:
+            sums_up = looks is not None and all(
+                c.name == DIARY_PROPOSE_BOOKING.name for c in response.tool_calls
+            )
+            if last and not sums_up:
                 raise TooManySteps
             acts = any(c.name != "check_availability" for c in response.tool_calls)
-            if acts and looks is not None and looks.held is not None:
-                looks.acted = True
+            if acts and not sums_up and looks is not None:
+                looks.acted = looks.held is not None
                 limit.reschedule(None)  # an action is never cut short
             messages.append(_assistant(response, with_tools=True))
             if number == MAX_MODEL_CALLS and not acts:
@@ -1301,8 +1324,17 @@ async def _converse(
                     looks=looks,
                 )
             )
+            if looks is not None and looks.summary is not None:
+                if last:  # no step is left for words of hers
+                    raise TooManySteps
+                limit.reschedule(asyncio.get_running_loop().time() + NAME_ROUND_SECONDS)
             continue
         output = response.parsed
+        if looks is not None:
+            words = output if isinstance(output, TurnOutput) else None
+            ready = looks.summed_up(words, confirmed, tried, held_back + looks.rounds)
+            if ready is not None:
+                return ready
         if not isinstance(output, TurnOutput):
             raise InvalidOutput("the model returned no structured answer")
         asked_again = correction(
@@ -1320,7 +1352,7 @@ async def _converse(
                 else looks.wrong_with(answer, confirmed, tried)
             )
             if wrong is None:
-                return answer
+                return answer if looks is None else looks.complete(answer)
             # Once: what comes back is sent, and the guard judges the yes to it.
             messages.append(_assistant(response, with_tools=False))
             messages.append(Message(role="user", content=wrong))

@@ -54,7 +54,7 @@ from aibos_api.modules.tools.claims_store import (
     calendar_due_businesses,
 )
 from aibos_api.modules.tools.common import as_data
-from aibos_api.modules.tools.confirmation import agreed_time, asks_to_book, unnamed_time
+from aibos_api.modules.tools.confirmation import agreed_time, asks_to_book, times_named
 from aibos_api.modules.tools.contact_bookings import (
     MAX_LISTED,
     BookingCheck,
@@ -71,6 +71,7 @@ from aibos_api.modules.tools.contracts import (
     PERMISSION_CAPTURE_LEAD,
     PERMISSION_REQUEST_HANDOFF,
     PERMISSION_TAKE_MESSAGE,
+    BookingSummary,
     CaptureLeadInput,
     CheckAvailabilityInput,
     ConfirmBookingInput,
@@ -89,7 +90,16 @@ from aibos_api.modules.tools.contracts import (
     ToolRefusal,
     ToolResult,
 )
-from aibos_api.modules.tools.diary_booking import looked_times
+from aibos_api.modules.tools.diary_booking import (
+    DIARY_PROPOSE_BOOKING,
+    looked_times,
+)
+from aibos_api.modules.tools.diary_summary import (
+    execute_diary_proposal,
+    holds_summary,
+    is_asked,
+    summary_text,
+)
 from aibos_api.modules.tools.inbox_reads import (
     BookingRecord,
     HandoffRecord,
@@ -104,7 +114,7 @@ from aibos_api.modules.tools.inbox_reads import (
 )
 from aibos_api.modules.tools.pinned import booking_permissions, opening_hours_of
 from aibos_api.modules.tools.policy import is_open_now
-from aibos_api.modules.tools.reply_check import summary_fault, unlooked_time
+from aibos_api.modules.tools.reply_check import reads_back, unlooked_time
 from aibos_api.modules.tools.service import (
     EXECUTABLE,
     HINTS,
@@ -127,6 +137,7 @@ from aibos_api.modules.tools.validation import (
 __all__ = [
     "CALENDAR_TOOLS",
     "CARD_ANSWERS",
+    "DIARY_PROPOSE_BOOKING",
     "EXECUTABLE",
     "HINTS",
     "MAX_LISTED",
@@ -140,6 +151,7 @@ __all__ = [
     "SIMPLE_CALENDAR_TOOLS",
     "BookingCheck",
     "BookingRecord",
+    "BookingSummary",
     "CalendarDirectory",
     "CalendarError",
     "CalendarEvent",
@@ -193,8 +205,11 @@ __all__ = [
     "display_phone",
     "execute",
     "execute_calendar_tool",
+    "execute_diary_proposal",
     "execute_simple_tool",
     "handed_off_sql",
+    "holds_summary",
+    "is_asked",
     "is_open_now",
     "is_unsafe_character",
     "knows_people",
@@ -210,12 +225,13 @@ __all__ = [
     "read_chat_leads",
     "read_chat_messages_taken",
     "read_contact_bookings",
+    "reads_back",
     "reconcile_business",
     "record_code_handoff",
     "simple_chat_tools",
     "strip_invisible",
-    "summary_fault",
+    "summary_text",
+    "times_named",
     "unlooked_time",
-    "unnamed_time",
     "upcoming_bookings",
 ]
