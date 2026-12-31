@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { hasLocale } from "next-intl";
 import { AppSidebar } from "../../../../components/app-sidebar";
 import { BusinessFrame } from "../../../../components/business-frame";
+import { BusinessNavigation, PageColumn } from "../../../../components/business-navigation";
 import { BusinessLoadError } from "../../../../components/business-load-error";
 import { HeaderFrame } from "../../../../components/header-frame";
 import {
@@ -28,10 +29,13 @@ import { routing } from "../../../../i18n/routing";
 //
 // The sidebar shows the business's name, so it is drawn only from this request's `ok` answer. The
 // error state has no business and gets the header instead (T073 D5, D3), with the account link and
-// sign-out (T075 D2: the sidebar has them, so the header must, or the owner cannot leave). The page's column is beside
+// sign-out (T075 D2: the sidebar has them, so the header must, or the owner cannot leave). The page's column (`PageColumn`) is beside
 // the sidebar from `md` and below it on a phone; it is fluid up to 1200 px (T216, centred in what the
 // sidebar leaves), and `min-w-0` lets a wide child shrink it rather than scroll the page sideways. A workspace page
 // ("שיחות", `data-workspace`) takes the whole width with a narrower margin, so the open chat spreads as far as it can (T327).
+//
+// A move between the pages of one business (T371, `business-navigation.tsx`) does not run this layout again: each page
+// must decide 404 and sign-in for itself, whatever its own comment says of this layout, and the sidebar asks `menu/route.ts` for its numbers.
 export default async function BusinessLayout({
   children,
   params,
@@ -73,18 +77,19 @@ export default async function BusinessLayout({
     <BusinessFrame
       businessId={id}
       tree={
-        <div className="flex flex-1 flex-col md:flex-row">
-          <AppSidebar
-            business={result.business}
-            city={city}
-            waiting={waiting ?? 0}
-            chats={decides ? { waiting: chats } : undefined}
-            diary={mode === "own"}
-          />
-          <div className="mx-auto w-full max-w-300 min-w-0 flex-1 px-4 py-8 sm:px-6 md:px-10 has-[[data-workspace]]:max-w-none md:has-[[data-workspace]]:px-6">
-            {children}
+        <BusinessNavigation businessId={id}>
+          <div className="flex flex-1 flex-col md:flex-row">
+            <AppSidebar
+              business={result.business}
+              city={city}
+              decides={decides}
+              waiting={waiting}
+              chats={chats}
+              diary={mode === null ? null : mode === "own"}
+            />
+            <PageColumn>{children}</PageColumn>
           </div>
-        </div>
+        </BusinessNavigation>
       }
     />
   );
