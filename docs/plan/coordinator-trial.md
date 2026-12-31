@@ -75,6 +75,14 @@ Found on the way: `make flow` says READY for a moment after a push, before the n
 | 4 | T348 | Fast, Green | Yes | No | 1 min | Two red CI rounds: a T347 test already fixed there, and a busy port that passed on a re-run. 19 min waiting for T347 to merge |
 | 5 | T349 | Fast, Green | Yes | No | 1 min | One red browser test, gone after the review fixes. 23 min waiting for T347 and T348 to merge |
 | 6 | T350 | Fast, Green; after the fifth | Yes | No | 4 min | 21 min waiting for T348 and T349; a browser leg hung for 14 min on GitHub's machine, cancelled and re-run |
+| 7 | T361 | Fast, Green; beside T360 | Yes | No | Under 1 min | Nothing seen |
+| 8 | T360 | Full, Amber; beside T361 | Yes | No | Under 1 min | One red CI leg: the port of the database was busy on GitHub's machine, no test ran there |
+| 9 | T228 | Full, Amber (`security`) | Yes | Twice: the scope, and merging before T351 and T352 | Under 1 min | Nothing red. It was green at 13:26 and waited until 16:13 for the agreed merge order |
+| 10 | T362 | Fast, Green; beside T352 | Yes | No | Under 1 min | Nothing red; three CI runs cancelled by its own later pushes |
+| 11 | T351 | Full, Guarded, migration, paid runs | **No:** a session on the owner's Mac merged it | At least five times: the scope, the Mac, a commit address, what to do with a missed treatment, landing before T352. And closing the app for a test | 60 min: migration and suites on the Mac | One red CI round. Paid runs 1 and 2 failed, run 3 passed (0.049 USD) |
+| 12 | T363 | Fast, Green | Yes | No | Under 1 min | Nothing red. It was green at 17:17 and waited until 18:02 for T351 |
+| 13 | T352 | Full, Guarded, migration, paid runs | **No:** a session on the owner's Mac merged it, on the owner's yes | At least nine typed answers: scope, paid runs, a corrected checker, a change of design, two missed marks, the merge | 37 min: migration and suites on the Mac | Ten paid runs (1.277 USD). Nine failed on how she worded the booking summary, until code wrote it. Two sets still missed their marks; the owner accepted both (T352-8, T352-9) |
+| 14 | T366, with the menu of T371 | Full, Amber (`security`) | Yes | Once: the page and its new read | Under 1 min | One red CI leg, passed on a re-run; its thread says a busy port |
 
 ### The five tasks (30 to 31 December 2026, UTC)
 
@@ -98,3 +106,24 @@ What the trial asked for:
   `conftest.py`) and was merged on the Mac, but the task planned for this, two stricter checks, has not run.
 
 Whether the project stays the coordinator is the owner's to decide, and is not decided yet.
+
+### After the five (31 December 2026, UTC)
+
+In the order they merged. Read as above: GitHub for the merge times and CI, the task files for the spend, the threads' reports for the rest.
+
+| Task | Pull request | Started | Merged | Start to merged |
+|---|---|---|---|---|
+| T361 | #216 | 13:49 | 14:19 | 31 min |
+| T360 | #217 | 13:42 | 15:55 | 2 h 13 min |
+| T228 | #214 | 12:33 (the yes) | 16:25 | 3 h 52 min |
+| T362 | #218 | 15:55 | 16:43 | 49 min |
+| T351 | #213 | 09:16 (the yes) | 18:01 | 8 h 45 min |
+| T363 | #219 | 16:26 | 18:16 | 1 h 50 min |
+| T352 | #211 | 02:09 (the yes: 20:56 the day before) | 19:05 | 16 h 56 min |
+| T366 | #220 | 16:57 | 19:28 | 2 h 31 min |
+
+- **Screens and reads went through alone:** six of the eight merged themselves within a minute of green CI, and three of those needed the owner for nothing
+  but the one yes to the whole list of tasks (T360 to T371).
+- **A migration or a paid run needs the Mac and the owner:** T351 and T352 took most of the day, and other finished work waited for them.
+- **A change to the checks, read and merged by a thread that did not build it, has still not been tried.** T351 and T352 changed guarded files too; the
+  Mac read those.
