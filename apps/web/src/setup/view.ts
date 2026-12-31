@@ -245,18 +245,13 @@ export function groupTone(done: number, total: number): "done" | "partial" | "em
   return done > 0 ? "partial" : "empty";
 }
 
-// The dashboard's card (owner decision 5), for the session's state, whether a version was ever published (null: not
-// known) and whether this person may answer: start or continue the setup until READY; at READY, while nothing was
-// ever published, publish. A reader (operator, viewer) cannot start or answer: no card.
-export function setupCard(
-  state: OnboardingState,
-  published: boolean | null,
-  writes: boolean,
-): "start" | "continue" | "publish" | null {
+// The dashboard's card (owner decision 5), for the session's state and whether this person may answer: start or continue
+// the setup until READY. A reader (operator, viewer) cannot start or answer: no card. (Before the first publish the
+// dashboard has the go-live checklist instead, T365.)
+export function setupCard(state: OnboardingState, writes: boolean): "start" | "continue" | null {
   if (!writes) return null;
   if (state === "created") return "start";
-  if (state !== "ready") return "continue";
-  return published === false ? "publish" : null;
+  return state === "ready" ? null : "continue";
 }
 
 // The sources step's two buttons (T223): what each tells the API about `has_sources`. A source counts once it was

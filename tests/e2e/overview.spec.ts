@@ -46,10 +46,9 @@ test("סקירה: from a new business to a live one, and a customer who waits", 
   // ---- a new business: the setup first, nothing counted, no zero ------------------------------------------------
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/businesses/${id}`);
-  await expect(main.locator("section").first()).toContainText(d("setupTitle"));
-  // One next step, the setup card's: the status says what is missing and links nowhere, and no card stands empty.
-  await expect(status("notPublished")).toBeVisible();
-  await expect(status("notPublished").getByRole("link")).toHaveCount(0);
+  // The go-live checklist (T365, `go-live.spec.ts`) is all there is: no card stands empty.
+  await expect(main.locator("section")).toHaveCount(1);
+  await expect(main.locator("section")).toContainText(he("GoLive.title"));
   await expect(main.getByRole("heading", { name: d("waiting.title") })).toHaveCount(0);
   await expect(main.getByRole("heading", { name: d("today.title") })).toHaveCount(0);
   await expect(main.getByRole("heading", { name: d("week.title") })).toHaveCount(0);

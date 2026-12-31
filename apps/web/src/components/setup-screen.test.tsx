@@ -12,6 +12,10 @@ vi.mock("../setup/actions", () => ({
   skipAction: vi.fn(),
   undoRecordedAction: vi.fn(),
 }));
+vi.mock("../business/go-live-actions", () => ({
+  answerBookingAction: vi.fn(),
+  readGoLiveAction: vi.fn(),
+}));
 vi.mock("../sources/actions", () => ({ readSourcesAction: vi.fn() }));
 
 import { SetupScreen, type SetupScreenProps } from "./setup-screen";
@@ -478,18 +482,22 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(at("services")).toEqual([["empty", ["bg-warning"]]]);
   });
 
-  it("READY offers the owner a link to the publish screen, which publishes nothing itself", () => {
+  // T365: the checklist is read when the chapter is drawn, so its markup before that only says it is checking (what it
+  // then shows: `go-live.test.tsx`). It comes first, and nothing here publishes.
+  it("READY opens with the go-live checklist, and has no other way to publish", () => {
     const out = draw(locale, { session: session({ state: "ready" }) });
-    expect(out).toContain(esc(s.stepText.ready));
-    const link = new RegExp(`<a href="${prefix}/businesses/${ID}/publish"[^>]*>([^<]*)</a>`).exec(
-      out,
-    )!;
-    expect(link[1]).toBe(m.Publish.link);
-    expect(buttons(out)).not.toContain(m.Publish.link);
+    const checking = out.indexOf(esc(m.GoLive.checking));
+    expect(checking).toBeGreaterThan(0);
+    expect(checking).toBeLessThan(out.indexOf(`>${esc(s.readyStep.missingTitle)}<`));
+    expect(out).toContain('id="setup-missing"');
+    expect(out).not.toContain(`/businesses/${ID}/publish"`);
     expect(buttons(out)).not.toContain(s.chapters.end.continue);
+    expect(draw(locale, { session: session({ state: "review" }) })).not.toContain(
+      esc(m.GoLive.checking),
+    );
   });
 
-  // T223 (spec 3.7): what is still missing, each with its fix; then the settings card, then publish.
+  // T223 (spec 3.7): what is still missing, each with its fix; then the settings card.
   describe("READY, what is still missing", () => {
     const item = (id: string, over: Partial<OnboardingStatus["missing"][number]> = {}) => ({
       id,
@@ -522,7 +530,7 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
       );
     };
 
-    it("lists the critical ones first, each with its fix, and then the settings card and publish", () => {
+    it("lists the critical ones first, each with its fix, and then the settings card", () => {
       const out = ready();
       expect(out).toContain(`>${esc(m.Setup.readyStep.missingTitle)}<`);
       const list = rows(out);
@@ -556,7 +564,6 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
       expect(list[2]).not.toContain("<button");
       const text = out.indexOf(esc(m.Receptionist.setupCard.text));
       expect(text).toBeGreaterThan(out.indexOf(esc(s.readyStep.missingTitle)));
-      expect(out.indexOf(esc(s.stepText.ready))).toBeGreaterThan(text);
     });
 
     it("a reader gets the links and no button to go back", () => {

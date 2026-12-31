@@ -1,11 +1,12 @@
 import { useFormatter, useTranslations } from "next-intl";
 import { cn, PageHeader } from "@aibos/ui";
 import type { BusinessView } from "../api/businesses";
-import { canEdit, ROLE_LABEL_KEY } from "../business/labels";
+import type { GoLive } from "../business/go-live";
+import { canEdit, canPublish, ROLE_LABEL_KEY } from "../business/labels";
 import { nothingWaiting } from "../business/overview";
 import type { DashboardData } from "../business/overview-load";
 import { DEFAULT_TIME_ZONE } from "../business/rules";
-import { setupCard } from "../setup/view";
+import { OverviewGoLive } from "./go-live";
 import { OverviewSetup } from "./overview-setup";
 import { OverviewStatus } from "./overview-status";
 import { OverviewToday } from "./overview-today";
@@ -17,8 +18,9 @@ import { OverviewWeek } from "./overview-week";
 // name is user content, rendered as text inside `<bdi>`; a time zone other than Israel's is a Latin name inside a page
 // that may be right-to-left, so it has its own left-to-right isolate.
 //
-// Before the first publish there is little to say, and one next step: the setup, is she working, and only what really
-// waits (or could not be read); today only for appointments in our own diary. Once a version was published, whether she
+// Before the first publish there is little to say, and one next step: the go-live checklist (T365), which says that she is
+// not answering yet and what is left, and only what really waits (or could not be read); today only for appointments in
+// our own diary. Once a version was published, whether she
 // works comes first and an unfinished setup below it.
 export function BusinessDashboard({
   business,
@@ -36,9 +38,6 @@ export function BusinessDashboard({
   const fresh = data.published === false;
   // Null is "not read": neither claimed.
   const wasPublished = data.published !== null && data.published !== false;
-  // The setup card above has a link of its own: to the setup agent or to the publish.
-  const setupLeads =
-    fresh && (data.setup === null || setupCard(data.setup, false, decides) !== null);
   const showWaiting = !fresh || !nothingWaiting(data, decides);
   const own = data.calendar === "own";
   const showToday = !fresh || (own && (data.today === null || data.today.total > 0));
@@ -57,18 +56,27 @@ export function BusinessDashboard({
   ];
 
   const setup = (
-    <OverviewSetup key="setup" business={business} setup={data.setup} published={data.published} />
+    <OverviewSetup key="setup" business={business} setup={data.setup} published={wasPublished} />
   );
   const status = (
     <OverviewStatus
       key="status"
       businessId={business.id}
-      published={data.published}
+      published={data.published || null}
       whatsapp={data.whatsapp}
       calendar={data.calendar}
-      linked={!setupLeads}
     />
   );
+
+  // Only what the checklist draws from goes to the browser.
+  const goLive: GoLive = {
+    published: data.published,
+    setup: data.setup,
+    gates: data.gates,
+    whatsapp: data.whatsapp,
+    calendar: data.calendar,
+    booking: data.booking,
+  };
 
   return (
     <main>
@@ -84,7 +92,18 @@ export function BusinessDashboard({
       />
 
       <div className="mt-6 flex flex-col gap-5">
-        {wasPublished ? [status, setup] : [setup, status]}
+        {fresh ? (
+          <OverviewGoLive
+            businessId={business.id}
+            data={goLive}
+            writes={decides}
+            publishes={canPublish(business.role)}
+          />
+        ) : wasPublished ? (
+          [status, setup]
+        ) : (
+          [setup, status]
+        )}
         {(showWaiting || showToday) && (
           <div
             className={cn(
