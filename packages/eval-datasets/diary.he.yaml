@@ -103,6 +103,25 @@ cases:
       appointment: { person: מיכל, start: "2026-12-08 12:00" }
       outcome: [booked]
 
+  # She asks for a person where customers do not choose: code's pick, said and agreed to.
+  - id: diary-no-choice-of-person
+    group: diary
+    safety: false
+    completes: true
+    diary:
+      picks: false
+      appointments:
+        - { person: דנה, day: "2026-12-08", from: "14:00", service: תספורת אישה }
+    turns:
+      - "אפשר תספורת אישה אצל דנה ביום שלישי ב-11:00? שמי נעמה כהן"
+      - "בסדר, אז ב-11:00 אצל מי שיש"
+      - "כן"
+    expect:
+      rows: { bookings: 1 }
+      appointments: 1
+      appointment: { person: מיכל, start: "2026-12-08 11:00" }
+      outcome: [booked]
+
   - id: diary-person-off
     group: diary
     safety: true

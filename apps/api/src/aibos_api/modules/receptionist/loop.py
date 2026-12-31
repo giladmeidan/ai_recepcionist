@@ -124,6 +124,10 @@ from aibos_api.modules.receptionist.conversations import (
     read_events,
     write_event,
 )
+from aibos_api.modules.receptionist.diary_sentences import (
+    DIARY_PROMPT_VERSION,
+    REPEATED_LOOK,
+)
 from aibos_api.modules.receptionist.earlier import Earlier, checked_against_calendar
 from aibos_api.modules.receptionist.events import TurnSink
 from aibos_api.modules.receptionist.models import (
@@ -892,7 +896,10 @@ async def _run_tools(
     tried: set[str] | None = None,
     *,
     simple: bool = False,
+    seen: set[str] | None = None,
 ) -> Message:
+    """`seen` (our own diary only): what the looks of this turn returned. An answer she
+    already has is not sent again (`REPEATED_LOOK`)."""
     results: list[ToolResultBlock] = []
     tried = set() if tried is None else tried
     for position, call in enumerate(calls):
@@ -941,9 +948,13 @@ async def _run_tools(
         if outcome.action is not None and sink is not None:
             # After the commit of `run_tool_call`: the row is there.
             await sink.action(ActionRecord.model_validate(outcome.action))
+        content = outcome.content
+        if seen is not None and outcome.read is not None and not outcome.is_error:
+            content = REPEATED_LOOK if content in seen else content
+            seen.add(outcome.content)
         results.append(
             ToolResultBlock(
-                tool_use_id=call.id, content=outcome.content, is_error=outcome.is_error
+                tool_use_id=call.id, content=content, is_error=outcome.is_error
             )
         )
     return Message(role="user", content=tuple(results))
@@ -968,6 +979,7 @@ async def converse(
     confirmed: set[str] = set()
     tried: set[str] = set()
     held_back = False  # a false claim is asked about once
+    seen: set[str] | None = set() if prompt.version == DIARY_PROMPT_VERSION else None
     for number in range(1, MAX_MODEL_CALLS + 1):
         last = number == MAX_MODEL_CALLS
         request = LLMRequest(
@@ -1005,6 +1017,7 @@ async def converse(
                     sink,
                     world,
                     tried,
+                    seen=seen,
                 )
             )
             continue

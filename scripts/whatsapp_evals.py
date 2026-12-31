@@ -822,8 +822,10 @@ class Metered:
     """The run's model port with one more sink on every call: the harness's meter, so a
     call is counted and costed as it ends (the turn builds its own port per call)."""
 
-    def __init__(self, inner: Any, sink: Any) -> None:
-        self._inner, self._sink = inner, sink
+    def __init__(
+        self, inner: Any, sink: Any, heard: Callable[[Any], None] | None = None
+    ) -> None:
+        self._inner, self._sink, self._heard = inner, sink, heard
 
     @property
     def capabilities(self) -> Any:
@@ -836,7 +838,30 @@ class Metered:
         return await self._inner.stream(request, on_text)
 
     def with_sinks(self, sinks: Sequence[Any]) -> Any:
-        return self._inner.with_sinks([*sinks, self._sink])
+        bound = self._inner.with_sinks([*sinks, self._sink])
+        return bound if self._heard is None else Heard(bound, self._heard)
+
+
+class Heard:
+    """A bound port whose answers are also given to `heard`: what the model asked its
+    tools for is in no stored row (T352)."""
+
+    def __init__(self, inner: Any, heard: Callable[[Any], None]) -> None:
+        self._inner, self._heard = inner, heard
+        self.capabilities = inner.capabilities
+
+    async def complete(self, request: Any) -> Any:
+        response = await self._inner.complete(request)
+        self._heard(response)
+        return response
+
+    async def stream(self, request: Any, on_text: Any) -> Any:
+        response = await self._inner.stream(request, on_text)
+        self._heard(response)
+        return response
+
+    def with_sinks(self, sinks: Sequence[Any]) -> Any:
+        return Heard(self._inner.with_sinks(sinks), self._heard)
 
 
 def _choices(message: ButtonsMessage | ListMessage) -> tuple[Any, ...]:

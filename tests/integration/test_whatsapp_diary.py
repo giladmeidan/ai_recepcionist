@@ -819,6 +819,33 @@ async def test_a_named_time_on_a_normal_day_returns_the_whole_day_and_no_more(
     assert not {"partial_days", "looked_from"} & set(whole)
     assert others == [whole, whole]
     assert "Do not call create_booking now" in whole["next"]
+    assert "look again now with that name" in whole["next"]
+
+
+async def test_two_empty_days_are_two_looks_and_not_a_repeat(salon: Salon) -> None:
+    """Told that it is a repeat, she would stop before a free day."""
+    salon.target.sql(
+        "delete from public.diary_staff_hours "
+        f"where business_id = '{salon.business}' and weekday in (2, 3)"
+    )
+    await salon.turn(
+        ASKS, look("נועה", 1), look("נועה", 2), said("ביום שלישי ורביעי אין תור.")
+    )
+    empty = result_of(salon)
+    assert empty["slots"] == [] and empty["days"] == ["2027-06-02", "2027-06-02"]
+
+
+async def test_where_customers_do_not_choose_a_name_is_not_asked_for_again(
+    salon: Salon,
+) -> None:
+    salon.target.sql(
+        "update public.diary_settings set customer_picks_staff = false "
+        f"where business_id = '{salon.business}'"
+    )
+    await salon.turn(ASKS, look("מיכל"), said("יש כמה שעות. מתי נוח לך?"))
+    found = result_of(salon)
+    assert found["slots"] and "do not choose" in found["asked_for"]
+    assert "look again" not in found["next"]
 
 
 async def test_a_long_day_is_cut_and_a_named_time_on_it_can_still_be_booked(

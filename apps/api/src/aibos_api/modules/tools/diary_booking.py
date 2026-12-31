@@ -131,7 +131,12 @@ _PERSON_CHARS = 120  # as the diary holds a name
 # longest names (a test computes it).
 MAX_DAY_SLOTS = 40
 _NOT_CHECKED = "Not checked: a closing written only in a note or a FAQ."
-# Beside the times, where the paid run showed she went on to book too early.
+# Beside the times: the paid runs showed that she looked for the wrong one of the team,
+# and that she went on to book too early.
+_RIGHT_PERSON = (
+    "If the customer asked for a member of the team and `asked_for` is not that one, "
+    "look again now with that name. "
+)
 _NEXT = (
     "This look booked nothing. Do not call create_booking now, unless your previous "
     "message "
@@ -144,7 +149,9 @@ _CHANGED = "booking_changed"
 
 class DiaryCheckAvailabilityInput(CheckAvailabilityInput):
     """The input of `check_availability` on a diary. Field descriptions are prompt
-    text."""
+    text. `person` is required, null for nobody: in the second paid run looks came back
+    for another one than the customer had named, again and again (null or the wrong
+    name was sent: not known)."""
 
     to_date: Annotated[
         datetime.date | None,
@@ -163,12 +170,13 @@ class DiaryCheckAvailabilityInput(CheckAvailabilityInput):
                 max_length=_PERSON_CHARS,
                 description=(
                     "The name of the team member the customer asked for, as the salon "
-                    "writes it; null when they did not ask for anyone."
+                    "writes it (the team lines have it: a customer may write it in "
+                    "other letters); null only when they did not ask for anyone."
                 ),
             ),
         ]
         | None
-    ) = None
+    )
     from_time: Annotated[
         datetime.time | None,
         Field(
@@ -238,8 +246,9 @@ DIARY_CHECK_AVAILABILITY = CalendarTool(
     description=(
         "Find the free times of the salon's appointment diary for one service. Pass "
         "the id of the service and the first day, and the last day if the customer is "
-        "flexible. Pass person only if the customer asked for a particular member of "
-        "the team, and then pass that name: with person null each time comes with only "
+        "flexible. Always pass person: the name of the member of the team the customer "
+        "asked for, or null if they asked for nobody: with person null each time comes "
+        "with only "
         "one of those who are free, which does not show that anyone else is taken "
         "(`asked_for` says whom the look was for). It returns free times, earliest "
         "first, each with the one who would do it (person), and only those may "
@@ -740,8 +749,10 @@ async def diary_look(
     kept, partial = _shown(found, zone, first, given.from_time)
     more = cut or len(found) > len(kept)
     slots = _slots(kept, zone)
-    asked_for = "anyone"
-    if given.person is not None and look.customer_picks:
+    asked_for, then = "nobody in particular (person was null)", _RIGHT_PERSON + _NEXT
+    if not look.customer_picks:
+        asked_for, then = "anyone (customers of this salon do not choose)", _NEXT
+    elif given.person is not None:
         asked_for = as_data(given.person)
     # The day was listed from the time she gave: said, so that she does not repeat it.
     begun = given.from_time
@@ -752,13 +763,14 @@ async def diary_look(
         "service_id": str(plan.ask.service_id),
         "time_zone": plan.ask.time_zone,
         "asked_for": asked_for,
+        "days": [first.isoformat(), last.isoformat()],
         "slots": slots,
         "weekdays": weekdays_of([slot["start"] for slot in slots]),
         "more": more,
         **({"partial_days": [d.isoformat() for d in partial]} if partial else {}),
         **({"looked_from": f"{first} {begun:%H:%M}"} if begun else {}),
         "not_checked": _NOT_CHECKED,
-        "next": _NEXT,
+        "next": then,
     }
     return ToolOutcome(
         status="succeeded",

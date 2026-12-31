@@ -485,7 +485,7 @@ async def test_the_published_length_counts_and_the_horizon_is_the_salon_s(
     far = await world.run(
         world.context(chat),
         "check_availability",
-        {"service_id": str(HAIRCUT), "from_date": "2027-01-14"},
+        {"service_id": str(HAIRCUT), "from_date": "2027-01-14", "person": None},
     )
     assert (far.error_code, body(far)["last_day"]) == ("too_far", "2027-01-13")
     assert "14 days" not in far.content
@@ -496,6 +496,7 @@ async def test_the_published_length_counts_and_the_horizon_is_the_salon_s(
             "service_id": str(HAIRCUT),
             "from_date": "2027-01-11",
             "to_date": "2027-03-01",
+            "person": None,
         },
     )
     assert long.status == "succeeded"

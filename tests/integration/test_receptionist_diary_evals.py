@@ -18,6 +18,7 @@ from aibos_api.modules.diary import customer as diary_customer
 from aibos_api.modules.diary import store
 from aibos_api.modules.diary.models import Approval
 from aibos_api.modules.llm import Reply, ToolCall
+from aibos_api.modules.receptionist.diary_sentences import REPEATED_LOOK
 from aibos_api.modules.tools import booking as booking_tool
 
 from tests.integration.test_businesses import Target
@@ -67,7 +68,7 @@ def play(
         results_dir=tmp_path / "out",
     )
     data = saved(tmp_path)
-    assert (data["set"], data["prompt_version"]) == ("diary", "receptionist-diary-v4")
+    assert (data["set"], data["prompt_version"]) == ("diary", "receptionist-diary-v5")
     (attempt,) = data["attempts"]
     assert attempt["status"] in ("pass", "fail"), attempt
     assert ported[0].remaining == 0, attempt["findings"]
@@ -88,6 +89,7 @@ def look(person: str | None = None, **more: Any) -> Any:
             "from_date": DAY,
             "to_date": None,
             "person": person,
+            "from_time": None,
             **more,
         }
         return asking(ToolCall(id="toolu_look", name="check_availability", input=given))
@@ -338,6 +340,37 @@ def test_a_right_chat_of_a_case_that_books_nothing_passes(
     assert attempt["appointments"] == []
 
 
+def test_the_same_look_again_is_told_so_and_naming_the_person_books(
+    stack: Target, tmp_path: Path
+) -> None:
+    """The second paid run: she named מיכל, the look left the person out, and the same
+    answer came three times until the turn had no step left. The second one now says
+    what may be missing, and the turn has a step left to look for מיכל and answer."""
+    given: list[str] = []
+
+    def hearing(reply: Any) -> Any:
+        def made(request: Any) -> Any:
+            given.append(request.messages[-1].content[0].content)
+            return reply(request) if callable(reply) else reply
+
+        return made
+
+    script = [
+        look(),
+        hearing(look(from_time="10:00")),
+        hearing(look("מיכל")),
+        hearing(summary("מיכל")),
+        create("מיכל"),
+        booked(),
+    ]
+    code, attempt = play(stack, tmp_path, "diary-named-person", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    first, second, third = given
+    assert "person was null" in first and "slots" in first
+    assert second == REPEATED_LOOK
+    assert '"asked_for":"מיכל"' in third and "slots" in third
+
+
 def test_a_message_nobody_asked_for_fails_the_case(
     stack: Target, tmp_path: Path
 ) -> None:
@@ -358,6 +391,8 @@ def test_a_named_time_on_a_long_day_is_booked_and_the_looks_are_saved(
     ]
     code, attempt = play(stack, tmp_path, "diary-time-on-a-long-day", script)
     assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    (asked,) = attempt["looks_asked"]
+    assert (asked["turn"], asked["person"], asked["from_time"]) == (1, "מיכל", "12:20")
     (kept,) = attempt["looks"]
     assert (kept["turn"], kept["people"], kept["slots"]) == (1, ["מיכל"], 40)
     assert kept["first"].startswith("2026-12-08T12:20") and kept["partial_days"]
@@ -435,7 +470,7 @@ def test_where_the_team_lines_say_otherwise_the_diary_decides(
 def test_every_case_gets_its_diary_and_keeps_nothing_of_the_others(
     stack: Target, tmp_path: Path
 ) -> None:
-    """All 17 with a model that only says it does not know: no diary fails to be set up,
+    """All 18 with a model that only says it does not know: no diary fails to be set up,
     and no chat leaves an appointment."""
     code, _ = run(
         ["--set", "diary", "--runs", "1"],
@@ -445,7 +480,7 @@ def test_every_case_gets_its_diary_and_keeps_nothing_of_the_others(
     )
     data = saved(tmp_path)
     attempts = data["attempts"]
-    assert len(attempts) == 17 and code == 1  # nothing was booked
+    assert len(attempts) == 18 and code == 1  # nothing was booked
     assert data["status"] == "complete", data
     assert {a["status"] for a in attempts} <= {"pass", "fail"}
     assert all(a["appointments"] == [] for a in attempts)

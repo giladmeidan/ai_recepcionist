@@ -13,6 +13,7 @@ from aibos_api.modules.receptionist.diary_sentences import (
     DIARY_PROMPT_VERSION,
     NO_CHOICE,
     QUESTIONS_HEAD,
+    REPEATED_LOOK,
 )
 from aibos_api.modules.receptionist.models import (
     ActionRecord,
@@ -24,6 +25,7 @@ from aibos_api.modules.receptionist.models import (
 from aibos_api.modules.receptionist.turn import known_bookings
 from aibos_api.modules.tools.diary_booking import (
     _NEXT,
+    _RIGHT_PERSON,
     DIARY_HINTS,
     describe_diary_booking_tools,
 )
@@ -31,8 +33,8 @@ from aibos_api.modules.tools.diary_booking import (
 # Change a sentence of the diary's, or what every turn shares (`PROMPT_VERSION`), bump
 # `DIARY_PROMPT_VERSION` and put the new name and digest here.
 DIARY_SENTENCES_OF = {
-    "receptionist-diary-v4": (
-        "a3cd5d2c332ccec641021b1e72591a0060f3f67d2b84f51f0df95ac1b9a4ba5b"
+    "receptionist-diary-v5": (
+        "0bab746b0de5f7805992e0d2185b24c8035ab4c9b68306152235ddd86b8581af"
     )
 }
 
@@ -41,7 +43,12 @@ def test_a_changed_diary_sentence_needs_a_new_version_name() -> None:
     parts = [prompt.PROMPT_VERSION, BOOKING_ON_DIARY, QUESTIONS_HEAD, NO_CHOICE]
     # What the tools say steers her as much: pinned under the same name.
     parts += [f"{t.name} {t.description}" for t in describe_diary_booking_tools()]
-    parts += [_NEXT, *(f"{code} {hint}" for code, hint in sorted(DIARY_HINTS.items()))]
+    parts += [
+        REPEATED_LOOK,
+        _RIGHT_PERSON,
+        _NEXT,
+        *(f"{code} {hint}" for code, hint in sorted(DIARY_HINTS.items())),
+    ]
     digest = hashlib.sha256("\n".join(parts).encode()).hexdigest()
     assert digest == DIARY_SENTENCES_OF[DIARY_PROMPT_VERSION]
     assert DIARY_PROMPT_VERSION != prompt.PROMPT_VERSION

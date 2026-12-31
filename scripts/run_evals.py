@@ -1143,6 +1143,18 @@ class RunResult:
     words_kept: int = 0
     # The diary set (T352): what the chat left in the diary; None in every other set.
     appointments: list[dict[str, Any]] | None = None
+    # There too: the input of each `check_availability`, as the model sent it.
+    asked: list[dict[str, Any]] = field(default_factory=list)
+
+    def hears_looks(self, turn: int) -> Callable[[Any], None]:
+        def heard(response: Any) -> None:
+            self.asked += [
+                {"turn": turn, **call.input}
+                for call in response.tool_calls
+                if call.name == "check_availability"
+            ]
+
+        return heard
 
 
 class WordsLog(logging.Handler):
@@ -1562,7 +1574,12 @@ async def attempt_whatsapp(
         return result
     try:
         for position, batch in enumerate(case.batches, start=1):
-            llm = whatsapp_evals.Metered(ctx.port, Meter(ctx, result, position))
+            llm = whatsapp_evals.Metered(
+                ctx.port,
+                Meter(ctx, result, position),
+                # The diary set keeps what each look was asked for (T352).
+                None if not case.diary else result.hears_looks(position),
+            )
             if not await play.batch(batch, llm):
                 if play.limited is not None:
                     # Slowed: the turn waited. What she has been answered so far is
@@ -1831,7 +1848,11 @@ def write_results(report: Report, directory: Path) -> Path:
             **(
                 {}
                 if r.appointments is None
-                else {"appointments": r.appointments, "looks": looks_of(r.turns)}
+                else {
+                    "appointments": r.appointments,
+                    "looks_asked": r.asked,
+                    "looks": looks_of(r.turns),
+                }
             ),
         }
         for r in report.results

@@ -708,7 +708,8 @@ def test_a_people_calendar_shows_the_diary_shapes_under_the_same_names() -> None
         "person",
         "from_time",
     }
-    assert "person" not in look.input_schema.get("required", [])
+    # Required, null when nobody was asked for: left out, she looked for anyone.
+    assert set(look.input_schema["required"]) == {"service_id", "from_date", "person"}
     assert "person" in book.input_schema["required"]
     assert set(book.input_schema["properties"]) == {
         "service_id",
@@ -732,7 +733,10 @@ def test_the_simple_receptionist_gets_no_booking_tool_on_a_people_calendar() -> 
 
 def test_the_google_shapes_take_no_person_and_the_diary_needs_one() -> None:
     given = {"service_id": str(HAIRCUT), "from_date": date(2027, 6, 1).isoformat()}
-    assert DiaryCheckAvailabilityInput.model_validate(given).person is None
+    with pytest.raises(ValidationError):
+        DiaryCheckAvailabilityInput.model_validate(given)
+    looked = DiaryCheckAvailabilityInput.model_validate({**given, "person": None})
+    assert looked.person is None
     booking = {
         "service_id": str(HAIRCUT),
         "start": TEN.isoformat(),

@@ -11,7 +11,7 @@ lane: project
 branch: task/T352-receptionist-books-in-diary
 pr: 211
 done:
-waits: a fix by the builder: the second paid run failed too (Verification, "Paid run 2"); then the paid runs again from step 1, migration, a read of the guarded files, merge
+waits: the owner's Mac (paid runs again from step 1, migration, a read of the guarded files, merge)
 spend: 2026-12-31 0.032; 2026-12-31 0.034
 ---
 # T352: The receptionist books in our own diary
@@ -153,6 +153,12 @@ the times that nothing is booked and when it may be called. (3) No message under
 A prompt review of this change (eval-engineer, no paid call) found no blocker and seven majors, all fixed: a day with nothing left after `from_time` is still said to be partial, for her and for the judge;
 `looked_from` names its day; a look says whom it was for (`asked_for`), since `diary-person-taken` may have looped on a look for anyone; asking for an appointment is not asking for a message; tool texts and
 hints are pinned with the prompt version; a results file keeps each look (`looks`). Two cases added, none loosened: `diary-approval-no-message-unasked` and `diary-time-on-a-long-day` (17 cases, 11 must complete).
+**After paid run 2** (prompt `receptionist-diary-v5`; no case, mark or judge changed). In both failed chats the customer named מיכל and three whole-day looks came back for דנה, code's pick when no person is given:
+`person` was null or held the wrong name. Not known: the token counts fit "דנה" slightly better (633 against 635). Fixed in code: `person` is a required field, null for nobody; and in a turn on our diary a look whose answer she already has
+is not sent again: she gets one line that says so and to name the person if `asked_for` is not the one the customer wants (`REPEATED_LOOK`, `loop._run_tools`; Google's turns are unchanged). A turn then still has
+a step for the right look and one for the answer. The first answer also says at once to look again if it is not for the person the customer named. The results file keeps what each look was asked for (`looks_asked`).
+The prompt review of this change: no blocker, four majors, all fixed (the cause is not certain and is said so; the first answer names the mismatch; two empty days are two looks; a salon where customers do not choose).
+One case added, `diary-no-choice-of-person` (18 cases, 12 must complete).
 **Eval review.** E1-E9 fixed (table under Review): 15 diary cases, `receptionist-diary-v3`. No paid call; the diary runs wait for the Mac. `make test` 7675 passed, 2 skipped; lint, typecheck, imports, contract-check exit 0; receptionist integration 947 passed, 6 skipped, 16 failed on one call, fixed, those files then 37 passed; `test_evals.py` 371; llm-replay 35, 1 skipped.
 
 ---
