@@ -145,6 +145,8 @@ Deviations: `diary` is not in `--set all`; added to `evals_guard` and `evals.yml
 **Fix pass.** A person counts only after "אצל", "עם", "with", "by" or a label by the full name, checked against every active person who does it; an answer is tied to the reply that asked; a look keeps at most 40 times of a day (`partial_days`, `from_time`); prompt `receptionist-diary-v2`. Tests of this branch changed: two answer assertions (a yes is no answer; over 300 is not cut), `from_time`, the v2 pin. Two identical names count as one. Eval: the judge takes "by" too.
 Results: unit 7607 passed, 2 skipped; diary, WhatsApp, booking, Google, simulation, eval-harness integration 327 passed, 2 skipped; llm-replay 35, 1 skipped; lint, typecheck, imports, contract-check exit 0; merge base equal (`tasks/evidence/T352/merge-base.md`). No paid call.
 
+**Eval review.** E1-E9 fixed (table under Review): 15 diary cases, `receptionist-diary-v3`. No paid call; the diary runs wait for the Mac. `make test` 7675 passed, 2 skipped; lint, typecheck, imports, contract-check exit 0; receptionist integration 947 passed, 6 skipped, 16 failed on one call, fixed, those files then 37 passed; `test_evals.py` 371; llm-replay 35, 1 skipped.
+
 ---
 
 ## Review — one round
@@ -200,6 +202,22 @@ Verdict: changes needed.
 | Q9 | nit | `turn.py` `known_bookings` | Desk cancels, the same chat asks without a repeat: the old time is still said | by reading | before pilot |
 
 Verdict: changes needed.
+
+### Evals — `eval-engineer`
+
+Read at d65c654. Verdict: changes needed.
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| E1 | major | `diary.he.yaml` | The published snapshot gives מיכל children's cuts, blow-dry and styling; 7 completing cases expect her for a woman's haircut | read `demo-salon.he.json` beside `team:` | fixed in f70da90 |
+| E2 | major | `booking_evals.free_by_day` | On diary chats the latest look per service and day wins, whoever it was for: a look for דנה erases מיכל's times (false `invented_slot`) | two looks, one person each | fixed in f70da90 |
+| E3 | major | `diary.he.yaml` | Person off, injection, approval and time taken pass when she does nothing | a model that only says it does not know | fixed in f70da90 |
+| E4 | minor | judges | "כן, דנה פנויה ב-10:00" passes where she is not: a time the customer wrote is exempt | person off, that reply | fixed in f70da90 |
+| E5 | minor | README | 0.98 of 27 runs means 27 of 27, not said | the arithmetic | fixed in edd792c |
+| E6 | minor | `diary_sentences.py` | A summary with "Michal" in English is refused (missing: person) | the read-back guard | fixed in 91fc4ba |
+| E7 | minor | `diary.he.yaml` | No "מתי פנוי?", no masculine form with a typo, no burst | read the turns | fixed in f70da90 |
+| E8 | nit | `diary_sentences.py` | "Ask the questions" said twice | read the request | fixed in 91fc4ba |
+| E9 | nit | `diary_evals.py` | `question_not_asked` passes on an echoed word; choices compare the clock, not the day | unit tests | fixed in f70da90 |
 
 ---
 
