@@ -119,12 +119,98 @@ export interface paths {
         };
         /**
          * Get Billing Card
-         * @description The card on file (provider, last four, expiry, when it was added), or null. Never
-         *     the token. Owner, administrator.
+         * @description The card on file (provider, last four, expiry, when it was added), or null, and
+         *     whether a card can be added here. Never the token. Owner, administrator.
          */
         get: operations["get_billing_card"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/billing/card/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Card Setup
+         * @description The browser is back: queue the job that asks the provider for the card. An
+         *     attempt that is expired, altered, another user's or another business's queues
+         *     nothing. Owner and administrator only.
+         */
+        post: operations["finish_card_setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/billing/card/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Card Setup
+         * @description Start adding or replacing the card: the consent is recorded and the provider's
+         *     page is asked for. Owner and administrator only.
+         */
+        post: operations["start_card_setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/billing/card/setup/{attempt_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Card Setup
+         * @description Where an attempt stands: saved, failed, or still saving (an id nothing knows is
+         *     `saving` too). Owner and administrator only.
+         */
+        get: operations["get_card_setup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/billing/card/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose Test Card
+         * @description The app's test page's choice of a demo card. 404 unless the gateway is the
+         *     demo's (a local stack). Saves nothing: the answer is a newly sealed attempt to come
+         *     back with, as from a provider's page. Owner and administrator only.
+         */
+        post: operations["choose_test_card"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2241,6 +2327,11 @@ export interface components {
          * @enum {string}
          */
         Approval: "never" | "first_visit" | "always";
+        /** AttemptRequest */
+        AttemptRequest: {
+            /** Attempt */
+            attempt: string;
+        };
         /**
          * AvailabilityRead
          * @description What one successful `check_availability` found, as kept in the chat's events (an
@@ -2515,10 +2606,64 @@ export interface components {
         };
         /**
          * CardResponse
-         * @description `card` is null until one is saved.
+         * @description `card` is null until one is saved. `adding`: `unavailable` (no payment provider
+         *     here, so no card can be added), `provider` (the card is typed at the provider) or
+         *     `test` (the app's own marked test page, a local stack only).
          */
         CardResponse: {
+            /**
+             * Adding
+             * @enum {string}
+             */
+            adding: "unavailable" | "provider" | "test";
             card: components["schemas"]["CardView"] | null;
+        };
+        /**
+         * CardSetupFinished
+         * @description `saving`: the card is being looked up at the provider; ask for `attempt_id`'s
+         *     state. `expired` or `invalid`: nothing was saved.
+         */
+        CardSetupFinished: {
+            /** Attempt Id */
+            attempt_id: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "saving" | "expired" | "invalid";
+        };
+        /**
+         * CardSetupRequest
+         * @description `consent_version`: the wording of the consent to be charged automatically that
+         *     the owner ticked.
+         */
+        CardSetupRequest: {
+            /**
+             * Consent Version
+             * @constant
+             */
+            consent_version: "2026-12-31";
+        };
+        /**
+         * CardSetupStarted
+         * @description `redirect_url`: the provider's card page, or, when `test_page`, the path of the
+         *     app's own test page. `attempt`: sealed; the web keeps it in an httpOnly cookie.
+         */
+        CardSetupStarted: {
+            /** Attempt */
+            attempt: string;
+            /** Redirect Url */
+            redirect_url: string;
+            /** Test Page */
+            test_page: boolean;
+        };
+        /** CardSetupState */
+        CardSetupState: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "saved" | "failed" | "saving";
         };
         /**
          * CardView
@@ -5738,6 +5883,29 @@ export interface components {
             /** Words */
             words: string[];
         };
+        /**
+         * TestCardChosen
+         * @description `chosen`: `attempt` is the one to come back with.
+         */
+        TestCardChosen: {
+            /** Attempt */
+            attempt: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "chosen" | "expired" | "invalid";
+        };
+        /** TestCardRequest */
+        TestCardRequest: {
+            /** Attempt */
+            attempt: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "approve" | "decline" | "insufficient";
+        };
         /** TextPart */
         TextPart: {
             /** Text */
@@ -6865,6 +7033,323 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CardResponse"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    finish_card_setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttemptRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardSetupFinished"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description unavailable: a card cannot be added here (no payment provider or credentials key), or the provider did not answer; also auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    start_card_setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CardSetupRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardSetupStarted"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description unavailable: a card cannot be added here (no payment provider or credentials key), or the provider did not answer; also auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_card_setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardSetupState"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    choose_test_card: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestCardRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestCardChosen"];
                 };
             };
             /** @description No valid access token. */
