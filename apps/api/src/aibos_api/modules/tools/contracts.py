@@ -273,6 +273,27 @@ class Proposed:
     seq: int
 
 
+class Change(_Strict):
+    """A move or a cancellation that `propose_change` accepted on our own diary (T353),
+    as the chat's events keep it: what code writes the summary from, and all that a yes
+    to it changes. `start`, `person_id` and `person` are where the appointment stood
+    (the salon's own times); the `new_` ones are a move's. `name` is the customer's, as
+    booked."""
+
+    action: Literal["move", "cancel"]
+    event_id: str
+    service_id: uuid.UUID
+    service: str
+    name: str
+    start: AwareDatetime
+    end: AwareDatetime
+    person_id: uuid.UUID
+    person: str
+    new_start: AwareDatetime | None = None
+    new_person_id: uuid.UUID | None = None
+    new_person: str | None = None
+
+
 class CaptureLeadInput(_Strict):
     """The input of `capture_lead`. Its field descriptions are prompt text."""
 
@@ -573,3 +594,6 @@ class ToolOutcome:
     # summary is written from, and the salon's questions this chat has not asked yet.
     summary: BookingSummary | None = None
     to_ask: tuple[str, ...] = ()
+    # T353: what `propose_change` accepted (a `Change`), for the caller to keep with the
+    # chat as it keeps a proposal. Code's own, not shown to the model.
+    change: dict[str, Any] | None = None

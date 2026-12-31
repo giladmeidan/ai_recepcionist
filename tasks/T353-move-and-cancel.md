@@ -128,6 +128,13 @@ done and open questions.
 - Job isolation, self-check, matrix: `2241 passed`. Unit, diary files and routes: `335 passed`. vitest, two files: `39 passed`. Not run: whole stages, `make e2e` (CI). Migration applied to this machine's stack only.
 - `security-reviewer` has not read this step yet.
 
+**Step 2, the tools (2026-12-31).** `tools/diary_change.py`, `diary_change_words.py`: `present_appointments`, `execute_change_proposal`, `confirm_change`; the new booking key (`booking.py`, `diary_summary.py`). No turn, prompt or loop touched; no paid call. Tests written after the code.
+- `confirmation.py` unchanged. A change's yes is a booking's reading minus the change's own words, plus refusals ("גם", "בנוסף"; beside a cancellation a booking or coming word).
+- One T352 case updated, point 11 replaces it (`test_a_booking_asked_for_again...[True]`: a cancelled booking is summed up and booked again, not `booking_changed`). The list holds 5 at most (`more`).
+- Step 3 must add `CHANGE` to `conversations._RECORD_KEYS` before it stores `outcome.change`, and keep one summary a message across booking and change.
+- `make lint`, `typecheck`, `imports`, `contract-check`, `mypy tests/integration`: exit 0. New unit + integration files `108 passed`; diary chat files (the new one among them) `118 passed`; booking/Google/v2 files `299 passed`;
+  turn and cassettes `154 passed, 3 skipped`; tools unit files `1443 passed`. Not run: whole stages, `make e2e` (CI).
+
 ---
 
 ## Review — one round
