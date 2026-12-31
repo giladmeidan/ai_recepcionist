@@ -62,8 +62,11 @@ async function bannerTextProblems(page: Page): Promise<string[]> {
       }
     }
     for (const amount of Array.from(banner.querySelectorAll("bdi"))) {
-      // One line: a box for each run of the direction, all at the same height.
-      const tops = Array.from(amount.getClientRects(), (rect) => Math.round(rect.top));
+      // One line: a box for each run of the direction, all at the same height. The boxes are the text's (a range),
+      // because the price's own element is a block in its row and has one box however it breaks.
+      const range = document.createRange();
+      range.selectNodeContents(amount);
+      const tops = Array.from(range.getClientRects(), (rect) => Math.round(rect.top));
       if (new Set(tops).size > 1)
         problems.push(`the amount "${amount.textContent}" is broken over two lines`);
     }
