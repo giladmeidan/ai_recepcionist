@@ -915,6 +915,43 @@ async def test_the_list_has_the_time_now_also_once_the_old_one_passed(
     assert "2037-01-12 10:00" not in told(salon)
 
 
+async def test_moved_later_then_cancelled_she_is_still_told_once_the_first_time_passed(
+    salon: Salon,
+) -> None:
+    """Review R4: the row keeps the time that was booked; the diary says the appointment
+    stood later, so it no longer stands."""
+    await books(salon)
+    desk(salon, moved_to(15))
+    desk(salon, "status = 'cancelled'", hour=15)
+    salon.now = datetime(2037, 1, 12, 9, 0, tzinfo=UTC)  # 11:00, after the first time
+    words = "המספרה ביטלה את התור."
+    await salon.turn("מתי התור שלי?", said(words, outcome="answered"))
+    assert APPOINTMENT_GONE in told(salon)
+    assert last(salon) == words
+
+
+@pytest.mark.parametrize(
+    ("first", "words"),
+    [
+        (None, "כן, נקבע לך תור ביום שני 12.1 בשעה 10:00."),
+        (15, "כן, נקבע לך תור ביום שני 12.1 בשעה 15:00."),
+        (None, "כן, נקבע לך תור."),
+    ],
+)
+async def test_true_words_about_an_appointment_that_just_passed_go_out(
+    salon: Salon, first: int | None, words: str
+) -> None:
+    """Review R5: it is not ahead any more, and it was not cancelled."""
+    salon.now = datetime(2037, 1, 12, 5, 0, tzinfo=UTC)  # that Monday, 07:00
+    await books(salon)
+    if first is not None:
+        desk(salon, moved_to(first))
+    salon.now = datetime(2037, 1, 12, 14, 0, tzinfo=UTC)  # 16:00
+    await salon.turn("היה לי תור היום?", said(words, outcome="answered"))
+    assert last(salon) == words
+    assert APPOINTMENT_GONE not in told(salon)
+
+
 # --- criterion 11: two appointments, and one for another -----------------------------
 
 

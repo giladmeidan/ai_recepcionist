@@ -116,6 +116,8 @@ CHANGE: Final = "change"
 ATTEMPT: Final = "change_attempt"
 _KEY_PREFIX: Final = "change_booking:"
 _UNKNOWN: Final = "change_unconfirmed"
+# How long words about an appointment that has passed are still backed by it.
+JUST_PASSED: Final = datetime.timedelta(days=1)
 
 OWN_SQL: Final = (
     "select b.id, b.event_id, b.customer_name, b.starts_at, "
@@ -295,11 +297,13 @@ class GoneAppointment:
 @dataclass(frozen=True)
 class PresentAppointments:
     """Earliest first, at most `MAX_LISTED`; `more` when there were more. `gone`: the
-    contact's bookings that no longer stand, all of them."""
+    contact's bookings that no longer stand. `passed`: the start of each appointment
+    that is still booked and started within the last day (`JUST_PASSED`)."""
 
     items: tuple[PresentAppointment, ...] = ()
     more: bool = False
     gone: tuple[GoneAppointment, ...] = ()
+    passed: tuple[datetime.datetime, ...] = ()
 
 
 def _scoped(context: ToolContext) -> dict[str, Any]:
@@ -345,13 +349,38 @@ async def present_appointments(
         )
         for number, a in enumerate(found[:MAX_LISTED], start=1)
     )
-    there = {a.event_id for a in found}
-    gone = tuple(
-        GoneAppointment(r.id, r.own)
-        for r in rows
-        if r.event_id not in there and r.starts_at > now
+    gone, passed = await _not_ahead(calendar, rows, {a.event_id for a in found}, now)
+    return PresentAppointments(items, len(found) > MAX_LISTED, gone, passed)
+
+
+async def _not_ahead(
+    calendar: PeopleCalendarPort,
+    rows: Sequence[Any],
+    ahead: set[str],
+    now: datetime.datetime,
+) -> tuple[tuple[GoneAppointment, ...], tuple[datetime.datetime, ...]]:
+    """What became of the bookings that are not ahead. The row keeps the time that was
+    booked, so the diary is asked where each stands now: of the newest `MAX_LISTED`;
+    an older one is gone if its booked time is still ahead. Raises `CalendarError`."""
+    rest = sorted(
+        (r for r in rows if r.event_id not in ahead),
+        key=lambda r: r.starts_at,
+        reverse=True,
     )
-    return PresentAppointments(items, more=len(found) > MAX_LISTED, gone=gone)
+    gone: list[GoneAppointment] = []
+    passed: list[datetime.datetime] = []
+    for place, row in enumerate(rest):
+        stored = None
+        if place < MAX_LISTED:
+            stored = await bounded(
+                calendar.read_booking(row.event_id), CALENDAR_CALL_SECONDS
+            )
+        if stored is not None and stored.booked and stored.start <= now:
+            if stored.start > now - JUST_PASSED:
+                passed.append(stored.start)
+        elif row.starts_at > now or (stored is not None and stored.start > now):
+            gone.append(GoneAppointment(row.id, row.own))
+    return tuple(gone), tuple(passed)
 
 
 async def _owned(

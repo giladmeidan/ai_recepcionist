@@ -302,8 +302,9 @@ def changes_known(
     zone: ZoneInfo,
 ) -> tuple[Known, Changes]:
     """What the two guards on her words know on our own diary (T353). Words about a
-    booking are backed only by an appointment that stands now (and `others`, bookings of
-    another calendar): not by one that was cancelled or moved away. Words of a change
+    booking are backed only by an appointment that stands now or has just passed (and
+    `others`, bookings of another calendar): not by one that was cancelled or moved
+    away. Words of a change
     are backed by what this chat changed and by what the diary shows. `present` None (no
     contact, or the diary cannot say): the chat's own record only."""
     made = frozenset(a.result for v in history for a in v.actions) & _CHANGED_RESULTS
@@ -311,7 +312,12 @@ def changes_known(
         return known, Changes(made=made)
     stands = tuple(slot_of(a.start.astimezone(zone)) for a in present.items)
     if not present.more:
-        kept = (*stands, *(slot_of(b.start.astimezone(zone)) for b in others))
+        passed = tuple(slot_of(start.astimezone(zone)) for start in present.passed)
+        kept = (
+            *stands,
+            *passed,
+            *(slot_of(b.start.astimezone(zone)) for b in others),
+        )
         known = replace(
             known,
             slots=(
@@ -326,8 +332,9 @@ def changes_known(
                     )
                 ),
                 *stands,
+                *passed,
             ),
-            own=known.own and bool(present.items),
+            own=known.own and bool(present.items or present.passed),
         )
     return known, Changes(
         made=made,
