@@ -6,10 +6,10 @@ track: full
 tags: ui, security
 depends:
 touches: `apps/web`, `tests`
-status: review
+status: verifying
 lane: T228 thread
 branch: task/T228-sidebar-settings-name
-pr:
+pr: 214
 done:
 waits: built now, merged after #211 and #213 (owner, 2026-12-31, T228-1)
 spend:
@@ -137,9 +137,32 @@ only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| 1 | minor | `tests/e2e/urls.spec.ts:96` | The comment credits `dynamicParams = false`; since T228 the rewrite does it | Read beside `next.config.ts` | fixed in 0b54c33 |
+| 2 | minor | `docs/references/web-i18n-rtl.md:65`, `docs/process/gotchas.md:156` | Both say `dynamicParams = false` covers `/robots.txt` | Read beside `[locale]/layout.tsx` | first fixed in 0b54c33; second not fixed: guarded, told to the coordinator |
+| 3 | minor | `docs/process/testing.md:457` | Says the home page is still prerendered | `grep "still prerendered"` | not fixed: guarded, told to the coordinator |
 
-Verdict:
+Verdict: ready (steps 1 and 2).
+
+### Security — `security-reviewer`
+
+No findings.
+
+Verdict: ready. 14 forged or broken cookies got the welcome page; foreign `Host`, `X-Forwarded-Host` and `next` do not move the redirect; every answer is `private, no-store`.
+
+### Tests — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | minor | `he.json:521,593,1287,1923` | Four of the six renamed strings can go back to the old name unnoticed | Put the old name back: 877 tests passed | fixed in 0b54c33 |
+| 2 | minor | `tests/e2e/statuses.spec.ts` | An expired access token with a good refresh token is untested on `/` | Drop the refreshed cookies from the redirect: nothing goes red | fixed in 0b54c33 |
+
+Verdict: ready.
+
+### UI/UX — `ux-reviewer`
+
+No findings.
+
+Verdict: ready. Seen in Hebrew at 390 and 1280 and in English: sidebar, heading, tab title, publish and setup links; nothing clipped.
 
 ---
 
