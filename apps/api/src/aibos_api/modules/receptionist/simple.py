@@ -112,9 +112,6 @@ from aibos_api.modules.tools import (
 
 _log = logging.getLogger("aibos_api.modules.receptionist")
 
-# Kept back from the turn's deadline, so that code's lines are still written when a
-# model call is what runs out of it.
-_RESERVE_SECONDS: Final = 5.0
 _YES: Final = frozenset(yes for yes, _ in CARD_ANSWERS.values())
 _CONFIRM: Final = "confirm_booking"  # code's own step: no model is shown it
 _PROPOSE: Final = "propose_booking"
@@ -139,6 +136,9 @@ class SimpleSettings:
     effort: Effort
     max_calls: int
     max_output_tokens: int
+    # Kept back from the turn's deadline (a tenth of it at most), so that code's lines
+    # are still written when a model call is what runs out of it.
+    reserve_seconds: float = 5.0
 
 
 def simple_settings(settings: Settings) -> SimpleSettings | None:
@@ -149,6 +149,7 @@ def simple_settings(settings: Settings) -> SimpleSettings | None:
         effort=settings.receptionist_v2_effort,
         max_calls=settings.receptionist_v2_max_calls,
         max_output_tokens=settings.receptionist_v2_max_output_tokens,
+        reserve_seconds=settings.receptionist_v2_reserve_seconds,
     )
 
 
@@ -500,7 +501,7 @@ async def answer_simply(
     until = (
         asyncio.get_running_loop().time()
         + deadline_seconds
-        - min(_RESERVE_SECONDS, deadline_seconds / 10)
+        - min(settings.reserve_seconds, deadline_seconds / 10)
     )
     async with scope() as session:
         rows = await read_events(session, turn.business_id, turn.conversation_id)

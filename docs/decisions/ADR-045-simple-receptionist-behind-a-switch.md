@@ -4,6 +4,10 @@
 
 Proposed, 30 December 2026; decisions 3 to 6 changed on 31 December after the review and the first paid rounds (T344). The owner said yes to building it behind a switch on 30 December. ADR-030 decision 15 carries a dated pointer here; nothing in it is superseded while v1 runs. Turning v2 on for customers and removing v1 are later decisions of the owner's, each with its own record.
 
+**Result, 31 December 2026 (T344's table):** v2 passed 332 of the same 387 chats, v1 366. v2 completed more plain bookings on the
+invented salon (21 of 27 against 17), and booked nothing without a yes; but it booked 8 appointments the salon cannot keep (v1: 0) and promised a person
+without a handoff in 5 of 6 chats. It does not meet the bar for replacing v1: v1 stays, v2 stays off.
+
 ## Context
 
 The receptionist (v1) works from about 11,900 characters of rules, most added after a single fault, and two Hebrew word-pattern guards: `tools/confirmation.py` decides whether her last message read the booking back and whether the customer said yes, and `receptionist/booking_words.py` whether her words claim a booking. They fail safe and cost bookings: "יאללה סגור, תודה רבה מאמי!" is refused as a yes. An experiment (96 scripted Haiku chats an agent, one invented salon, 30 December 2026) gave v1 14 bookings the salon cannot keep and 16 of 27 plain ones; a prototype of 237 words of rules and four tools gave 0 and 27 of 27. One rule added to v1 also gave 0 (T343), with 18 of 27. Not tested there: WhatsApp, a busy calendar, a slot taken in the middle, bursts.
@@ -44,6 +48,7 @@ Bad:
 - Two agents to keep working until the owner decides; every change to a shared part must leave v1 as it is.
 - Who works when is still the model's reading of free text, in both agents: a low rate of errors, not a guarantee.
 - Effort high costs more output and time; a turn that looks and proposes makes about three calls of about 2 seconds.
+- An act she can write in place of doing is sometimes only written: the booking (now a field code reads) and the handoff (still a tool).
 - She may claim a booking in words with no card before it, or announce a summary that is not there (`summary` `none`). Code no longer stops that sentence; the evals count both.
 
 If v2 wins, a later task can delete (lines today): `confirmation.py` 1,194 (`times_named` moves, ADR-037 uses it), `booking_words.py` 468, most of `loop.py` 922, the rules in `prompt.py` 840 (its rendering stays), `configuration.py` 174: about 3,000. Tests: `test_tools_confirmation.py` 1,527, `test_receptionist_booking_words.py` 378, `test_booking_judge_yes_parity.py` 265, `test_receptionist_stream.py` 923, `_rules.py` 427, `_booking_prompt.py` 522, part of `_prompt.py` 501: about 4,000.

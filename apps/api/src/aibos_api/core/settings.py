@@ -328,6 +328,7 @@ class Settings(BaseSettings):
     receptionist_v2_effort: Literal["low", "medium", "high"] = "high"
     receptionist_v2_max_calls: int = Field(default=6, ge=2, le=8)
     receptionist_v2_max_output_tokens: int = Field(default=8000, ge=2000, le=16000)
+    receptionist_v2_reserve_seconds: float = Field(default=5.0, ge=1, le=15)
     # T051 (owner, 2026-12-17): request limits. Every number is a setting, none a
     # constant in the code. The body cap is checked before any parsing (the upload and
     # the webhook cap their own bodies while reading and are exempt, `core/body_limit`);

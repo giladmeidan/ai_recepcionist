@@ -139,6 +139,7 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "receptionist_v2_effort",
         "receptionist_v2_max_calls",
         "receptionist_v2_max_output_tokens",
+        "receptionist_v2_reserve_seconds",
         "connection_credentials_key",
         "google_oauth_client_id",
         "google_oauth_client_secret",
@@ -354,6 +355,7 @@ def test_settings_receptionist_v2_is_off_by_default_and_its_limits_are_bounded(
         ("receptionist_v2_effort", "high"),
         ("receptionist_v2_max_calls", 6),
         ("receptionist_v2_max_output_tokens", 8000),
+        ("receptionist_v2_reserve_seconds", 5.0),
     ):
         assert getattr(settings, name) == default
         assert f"# {name.upper()}=" in example, name
@@ -361,6 +363,7 @@ def test_settings_receptionist_v2_is_off_by_default_and_its_limits_are_bounded(
         ("receptionist_v2_effort", ("low", "medium", "high"), ("xhigh", "max", "")),
         ("receptionist_v2_max_calls", (2, 8), (1, 9)),
         ("receptionist_v2_max_output_tokens", (2000, 16000), (1999, 16001)),
+        ("receptionist_v2_reserve_seconds", (1, 15), (0.9, 16)),
     ):
         for good in inside:
             assert getattr(make_settings(**{name: good}), name) == good

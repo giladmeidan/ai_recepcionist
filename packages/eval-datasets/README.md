@@ -488,7 +488,8 @@ recorded by `make record-whatsapp` (only the cassettes the test names in `PENDIN
 (ADR-045) through the same turn, with the settings of `RECEPTIONIST_V2_*` (the flag itself need not be set, and v1 is
 v1 whatever it says). The cases and checks are the same. Two allowances, for v2 only: a stored proposal counts as a look
 at the calendar (its start joins the free times of that day), and `confirm_booking` (code's own step: no model calls it)
-counts as the `create_booking` a case names. The card is its read-back. And one tightening, for v2 only: the words a case
+counts as the `create_booking` a case names. The card is its read-back. The `whatsapp` set also marks each part v2 sent as
+delivered before the customer writes, so its completion there is a best case (a yes to an undelivered card is refused). And one tightening, for v2 only: the words a case
 asks for (`contains`) and the offer that excuses a save must be hers, not code's card or its booked, not-yet and unknown
 lines. v2's marks are printed and gate nothing (exit 0 unless the run could not finish), it
 writes no baseline, and `--runs` may be 1. A results file holds `agent`, `set`, `runs`, `prompt_version` and, for v2,

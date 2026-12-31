@@ -57,7 +57,7 @@ then a new chat in the playground.
 | "כן, תקבעי" or anything else | the model reads it; if it says they approved, code books | the booked line, or a new card, or an answer |
 
 A message with a number that is not on the card ("כן, אבל ב-14:00") never books it. Other limits: `RECEPTIONIST_V2_EFFORT`,
-`RECEPTIONIST_V2_MAX_CALLS`, `RECEPTIONIST_V2_MAX_OUTPUT_TOKENS` (`.env.example`). Turn it off by starting without it;
+`RECEPTIONIST_V2_MAX_CALLS`, `RECEPTIONIST_V2_MAX_OUTPUT_TOKENS`, `RECEPTIONIST_V2_RESERVE_SECONDS` (`.env.example`). Turn it off by starting without it;
 a chat may switch in the middle.
 
 ## The numbers

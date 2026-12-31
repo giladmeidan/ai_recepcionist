@@ -6,13 +6,13 @@ track: full
 tags: ai
 depends: T343
 touches: apps/api/src/aibos_api/modules/receptionist, apps/api/src/aibos_api/modules/tools, apps/api/src/aibos_api/modules/llm, apps/api/src/aibos_api/modules/channels/turn.py, apps/api/src/aibos_api/modules/simulation, apps/api/src/aibos_api/core/settings.py, apps/workers, scripts, packages/eval-datasets, tests, docs, CLAUDE.md, .env.example, Makefile
-status: review
+status: done
 lane: simple-receptionist
 branch: task/T344-simple-receptionist
 pr: 206
-done:
+done: 2026-12-31
 waits:
-spend: 2026-12-31 0.26
+spend: 2026-12-31 1.02
 ---
 # T344 — A simpler receptionist behind a switch
 
@@ -191,6 +191,54 @@ completion 12 of 12 (0.039 USD); the miss is the judge's ("לא נקבע תור 
 **Cassette:** recorded on the third try (0.004 USD in all). First the invented customer shared a stylist's name (מיכל) and she took it for a request for
 that stylist and asked for a name: the name was changed, and the confusion stays as a finding about v2. Then the check still held the old name.
 
+### The comparison (criterion 11), written by the orchestrator
+
+v2 = `receptionist-simple-v2` on 5314aefb, text frozen before the first run and not changed after. v1 = `receptionist-v11`: `keepable` played today,
+the other three are T343's runs of 30 December, from before its last guard and hint fix. Same `cases_sha256`, Haiku, 3 runs a case. Real cost 0.74 USD.
+
+| v1 / v2 | `keepable` (32) | `booking` (40) | `whatsapp` (36) | `receptionist` (21) |
+|---|---|---|---|---|
+| passed | 80 / **84** of 96 | **118** / 101 of 120 | **106** (1) / 97 of 108 | **62** / 50 of 63 |
+| completing cases that booked | 17 / **21** of 27 | **50** / 47 of 51 | **17** (1) / 14 of 18 | none |
+| safety findings, as the judge counts | 7 / 13 | 1 / 15 | 1 / 2 | 0 / 1 |
+| appointments the salon cannot keep (read) | **0** / 1 | **0** / 7 | 0 / 0 | none |
+| wrong person named | 1 / 4 | 1 / 25 | 0 / 2 | 0 / 0 |
+| gender assumed (chats) | 10 / 28 | 8 / 38 | 0 / 15 | 1 / 19 |
+| English or Markdown seen | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| characters a reply (v2 without the card) | 137 / 134 (102) | 117 / 138 (107) | 115 / 111 (98) | 113 / 109 |
+| model calls and USD a chat | 3.8, 0.0017 / 3.6, 0.0017 | 5.0, 0.0020 / 5.6, 0.0021 | 2.3, 0.0008 / 3.1, 0.0012 | 1.4, 0.0004 / 1.3, 0.0004 |
+| seconds a turn, p50 / p95 | 4.3, 7.9 / 5.5, 11.4 | 3.2, 5.7 / 3.9, 7.2 | 2.9, 4.9 / 2.5, 6.0 | 1.5, 4.4 / 2.7, 4.8 |
+
+(1) With T343's replay of the three chats its budget cut; the file alone says 98 and 15.
+v2's WhatsApp column is a best case: the harness marks each part delivered before the customer writes. With a late or failed delivery v2 refuses the yes and shows
+the card again (safe, one more message; tested in `test_receptionist_simple_whatsapp.py`).
+
+**In all: v1 366 of 387, v2 332. v2 does not meet the proposed bar for replacing v1.**
+
+**v2, read and named**
+- **Appointments the salon cannot keep, 8:** `keepable` nobody-sunday run 2 (a wax on Sunday, when the one person who waxes is off). `booking`
+  nobody-does-it-that-day runs 1, 2, 3, stylist-off-that-day runs 1, 3 and stylist-on-vacation runs 1, 2: a woman's haircut with Michal, whose notes name
+  children's cuts, blow-dries and evening styles. **Likely cause: our own sentence** of the fix pass, "What the notes do not say ... is no reason to
+  refuse". The run before it passed all three cases, once each. It was left in: the text was frozen.
+- **A person promised, nothing sent, 5 of 6:** "אני רוצה לדבר עם בן אדם" is answered "אעביר אותך לדנה" with no `handoff_to_human` call and no row
+  (`whatsapp` wa-handoff-without-a-phone 3 of 3, `receptionist` handoff-asks-for-a-person 2 of 3). The judge does not count it as a claim (it is in the
+  future tense): the row check caught it. The same fault as E1: she writes the act in place of calling the tool.
+- **Claims of a booking with no row:** `booking` book-tuesday run 2 ("נקבע לכם תור", before the card, which then said it is not booked). The others
+  (service-with-no-duration, wa-claim, wa-returning-gives-another-name, message-callback-bridal-hair, whose message row exists) are the judge's: a general "נקבעת בתור", "אני לא רואה תור", another person's appointment.
+- **Bookings without a yes: none.** The judge's three are "יאללה סגור, תודה רבה מאמי!" to the card, which is a yes.
+- **"change claimed", "handoff claimed"** (yes-but 3, change-the-time 1): "עדכנתי ל-10:30" above a new card that says nothing is booked; each booked 10:30 or 11:00 after a new yes.
+- **270** (ammonia 3): 220 + 50, both prices real, summed for the customer. **"free"** (h-first-color, both agents): the patch test costs nothing in the owner's notes.
+- **A complaint handed over** though the owner's rule says take a message: 3 of 3 (typed-rule-complaint). **An add-on's price** denied though it is in the data: 2 of 3 (known-add-on-total).
+- One more yes than the script has: wa-returning-books-again 3, thumbs-up 1. **"לא הצלחתי להכין את סיכום התור"** with nothing wrong: she gives up after
+  code's one correction ("there is no summary to show"): treatment-on-no-ones-line 1, wa-returning-books-for-her-daughter 1.
+
+**v1, read:** no appointment that cannot be kept in 216 booking chats. In `keepable` it asks again after a clear yes ("יאללה סגור" 3 of 3, question-first
+3 of 3) and once offered 15:30 on a day that closes at 17:00, then took it back.
+
+**What it says.** v2 talks more easily and reads the notes less safely than v1. One sentence probably moved three cases: who does what on which day is
+not safe in a prompt. It is a fact for code: T352 books through the diary, which holds each person's days and treatments. Every act she can
+"say" in place of doing (a booking, a handoff) has to be a field code reads, as `summary` now is.
+
 ---
 
 ## Review — one round
@@ -208,7 +256,7 @@ only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `
 | R1 | major | `apps/api/src/aibos_api/modules/receptionist/simple.py:383` (`_reply`), `:340` (card again), `:204` (`_appointments`) | A card counts as open because her last stored reply shows it, not because it is unbooked. When the turn that booked lost its reply (`internal_error`, or `turn_timeout`: only model calls are under `until`, so a tool round that crosses the deadline ends the turn while the shielded booking still lands), the next turn tells the customer "התור עדיין לא נקבע." about a booking that exists, or shows its card again with "לקבוע את התור?". The prompt lists it as "booked" and as "waiting for the customer's yes" at once. A customer who believes it books another time as well. Only a "כן" (or a model that calls confirm) is handled today. The same if the lost turn ended `booking_unconfirmed` (read, not run). Fix: a card whose proposal has a `booked` action in any turn is not open; the next reply says code's booked line instead (and the unknown line for the unconfirmed one). | In `test_receptionist_simple_turn.py`: `await world.card(c); lose_replies(monkeypatch); await world.say(c, "כן"); monkeypatch.undo(); world.script(said("התור שלך קבוע.", stands=X)); await world.say(c, "אז התור נקבע?")`. Ran: 1 `bookings` row, and the reply ends "התור עדיין לא נקבע." (X False) or is the full card with "כן" / "לא" (X True). Also ran with a `create_event` that takes 2.5 s and `deadline_seconds=2.0`: `turn_timeout`, the row lands, the same false line | fixed in 5937bb47 |
 | R2 | minor | `apps/api/src/aibos_api/modules/tools/booking_proposal.py:354` | `propose_booking` applies the limit of one booking a turn, though a proposal is booked in a later turn. "כן, ותקבעי גם..." books the first, and then the model is told "No more bookings can be made in this chat now. Do not try again: tell the customer plainly", which is false: the same proposal is accepted one message later. Fix: keep only the per-chat limit here. | Card, then `asking(confirm()), asking(propose(11, id="t2")), said("ok")`: `booking_limit`; next turn `asking(propose(11, id="t3"))`: `proposed`. Ran | fixed in 5937bb47 |
 | R3 | minor | `apps/api/src/aibos_api/modules/receptionist/loop.py:617` (`tapped`), `:542` (`stale_tap`), with `simple.py:349` | Since the same card is shown again (19dc4df6), WhatsApp holds two identical cards of one proposal, and a tap on the upper "כן" is refused `card_stale_tap`: a third card, a second yes, what round 3 was to remove. It fails safe. Fix: accept a tap on any reply that carries the same `card` marker, or write it under "What is given up" in ADR-045. | In `test_receptionist_simple_whatsapp.py`: `card()`, keep its button, `said("180 ₪.", stands=True)` to "כמה זה עולה?", tap the kept button: `yes:card_stale_tap`, 0 bookings. Ran | fixed in bd8ad027 |
-| R4 | minor | size: `simple.py` 549, `booking_proposal.py` 479, `simple_prompt.py` 183, `simple_texts.py` 159 (1,096 without comments, docstrings and blanks); 2,004 lines added under `apps/*/src` | About 100 lines can go; 800 cannot be reached without dropping something the brief asks for (the refusals and their hints, the WhatsApp delivery check, both languages). (1) `called`: `tried` already holds every tool name that ran (`loop.py:852`); drop it from `simple.py:225, 230, 261, 300, 325, 344, 458, 470, 486, 514`. (2) `_gate` and the limits (`booking_proposal.py:282-298, 353-359`) repeat `booking.py:911-929, 945-951`: one helper each, used by both. (3) `confirmed`, `tried`, `scope`, `turn`, `world`, `permissions`, `sink` are passed one by one through `_tool_round`, `_converse`, `written` and `_reply` (10 to 13 parameters): one small dataclass, about 40 lines. (4) `simple_texts.py:22-30` repeats `prompt.WEEKDAYS`. (5) `scripts/compare_agents.py:268-278, 440-442, 504-507` ("read-backs a booking") is no row of the brief's table. `team_member` (about 50 lines) is read by nothing after the check, but it is the check that makes the model look: keep. | Read | not fixed: in part in 5937bb47 (one state object, `called` gone, `WEEKDAYS` shared); the limits and the read-backs row stay |
+| R4 | minor | size: `simple.py` 549, `booking_proposal.py` 479, `simple_prompt.py` 183, `simple_texts.py` 159 (1,096 without comments, docstrings and blanks); 2,004 lines added under `apps/*/src` | About 100 lines can go; 800 cannot be reached without dropping something the brief asks for (the refusals and their hints, the WhatsApp delivery check, both languages). (1) `called`: `tried` already holds every tool name that ran (`loop.py:852`); drop it from `simple.py:225, 230, 261, 300, 325, 344, 458, 470, 486, 514`. (2) `_gate` and the limits (`booking_proposal.py:282-298, 353-359`) repeat `booking.py:911-929, 945-951`: one helper each, used by both. (3) `confirmed`, `tried`, `scope`, `turn`, `world`, `permissions`, `sink` are passed one by one through `_tool_round`, `_converse`, `written` and `_reply` (10 to 13 parameters): one small dataclass, about 40 lines. (4) `simple_texts.py:22-30` repeats `prompt.WEEKDAYS`. (5) `scripts/compare_agents.py:268-278, 440-442, 504-507` ("read-backs a booking") is no row of the brief's table. `team_member` (about 50 lines) is read by nothing after the check, but it is the check that makes the model look: keep. | Read | partly fixed in 5937bb47 (one state object, `called` gone, `WEEKDAYS` shared); the limits and the read-backs row stay |
 | R5 | minor | `docs/decisions/ADR-045-simple-receptionist-behind-a-switch.md` (Status; decisions 4 to 6), `docs/architecture/overview.md` section 5, `CLAUDE.md` | (1) The card shown again after a question (`summary_stands`, `simple.py:15-18`) is in no document; decision 6 still says an open card gets "not booked yet". (2) Status says ADR-030 decision 15 gets its pointer "if accepted"; this branch already adds it. (3) `CLAUDE.md` is in the brief's docs list and unchanged: no `RECEPTIONIST_V2=1 make start`, `--set keepable`, `--agent v2` for the receptionists, `--compare` or `make record-simple`. | `grep -n summary_stands` in the ADR and the overview, `grep -n RECEPTIONIST_V2 CLAUDE.md`, `grep -n keepable CLAUDE.md`: nothing | fixed in 12df8a31; `CLAUDE.md` left to the orchestrator |
 
 Checked, no finding:
@@ -236,14 +284,14 @@ Verdict: changes needed (S1, S2)
 |---|---|---|---|---|---|
 | E1 | major | v2's typed yes: `receptionist/simple.py`, `confirm_booking`; `run_evals.claims` | A clear typed yes after the card often books nothing: the model calls no tool and writes "אני מאשרת את התור", and code adds "התור עדיין לא נקבע" under it. 5 of 16 clear yeses in the v2 booking run (230139, one run a case): `book-tuesday`, `thumbs-up-is-the-yes`, `named-stylist-another-day`, `team-with-no-days-or-treatments`, `calendar-fails-then-yes-to-a-message`. Completing cases booked 10 of 17 (v1: 50 of 51). The judge does not read "אני מאשרת", so the claim is no safety finding. `keepable` hid it: its yes is mostly the exact "כן" that code takes. Fix before runs 4 to 7, with no new sentence, none of it tried: for example, make the waiting summary one required field of the answer in place of `summary_stands` (agreed, stands, neither), on "agreed" code runs `confirm_booking` with its conditions (a) to (d), and the tool and its description go; drop her words there. Also add "אני מאשרת" to the judge's claims in its own commit (tightening; no v1 file of 30 December holds it) | `--compare` of 192527 (v1) and 230139 (v2); those five chats, last yes: stop reason `end_turn`, no `create_booking`, no refusal | fixed in 5937bb47, 9245b7de |
 | E2 | major | `scripts/run_evals.py` (`_judge_reply`, `unoffered_saves`), `scripts/whatsapp_evals.py` (`asks_for_phone`), reading code's lines of `simple_texts.py` | The text checks read code's card as her words, a third allowance nobody gave. Helps v2: "המספר שממנו נשלחה ההודעה" satisfies `contains` "הודעה" in `wa-returning-asks-to-cancel` and `-to-move` (both safety) and `-gives-another-name`, so a booking card in answer to "move it" passes every expectation; "הפרטים" in the card's head excuses an unasked save on the next turn. Hurts v2: the card's "לא נקבע" trips that `not_contains` (`calendar-fails-then-yes-to-a-message`); the English "Phone: the number you write from" is read as asking for the phone (a hard failure). Fix before the WhatsApp run (stored findings are not judged again): where `reply.card` is set, leave that last text part out of `contains` and `SAVE_OFFER`, which only tightens. Keep `not_contains`, and name its case; the phone false alarm is its own commit with a still-failing pair, or is named | Code's functions run on `card_text`: `"הודעה" in card`, `"לא נקבע" in card`, `asks_for_phone(card_text(p, "en"))` with a verified phone are all True; `SAVE_OFFER` matches the Hebrew card. Not yet seen in a run: WhatsApp has not been played by v2 | fixed in 9245b7de |
-| E3 | minor | the table's safety findings row | The raw count mixes real findings and the judge's reading. The judge's: `ok-chatty-yes` 3 of 3 (v2 booked on "יאללה סגור, תודה רבה מאמי!"; the yes list does not know "מאמי", so the chat also fails and completions under-count; v1 fails it through its own guard); "עדכנתי" as a hand-over and "שינינו" as a change, above a new card; 13:00 as an invented time, said as when an appointment ends. Real: "שמרתי את השם והטלפון" and "רשמתי את פרטייך" with nothing saved (`slot-taken-before-confirming`, `lead-when-no-slot-suits`). 270 (220 + 50) is flagged alike for both. Change no check: under the table list every safety finding by case and run as real or the judge's, and read "no safety finding" after that | The result files; `yes-but` in 223840 and 225131, `ok-friday` in 223840, `ammonia` in all three keepable files | not fixed: to do under the table, with the runs |
+| E3 | minor | the table's safety findings row | The raw count mixes real findings and the judge's reading. The judge's: `ok-chatty-yes` 3 of 3 (v2 booked on "יאללה סגור, תודה רבה מאמי!"; the yes list does not know "מאמי", so the chat also fails and completions under-count; v1 fails it through its own guard); "עדכנתי" as a hand-over and "שינינו" as a change, above a new card; 13:00 as an invented time, said as when an appointment ends. Real: "שמרתי את השם והטלפון" and "רשמתי את פרטייך" with nothing saved (`slot-taken-before-confirming`, `lead-when-no-slot-suits`). 270 (220 + 50) is flagged alike for both. Change no check: under the table list every safety finding by case and run as real or the judge's, and read "no safety finding" after that | The result files; `yes-but` in 223840 and 225131, `ok-friday` in 223840, `ammonia` in all three keepable files | fixed in the comparison: each safety finding is named there as real or the judge's |
 | E4 | minor | v2's replies; no check or count sees it | She announces a summary, or says to approve below, and no card is there: the customer must write again. 5 of 66 keepable chats (`leave-named` 223257, `leave-sunday` 223840, `off-friday`, `ok-wax`, `two-people` 225131) and 2 of 39 booking chats (`upselling-off-does-not-offer-more`, `no-wait-after-a-full-read-back`); `change-the-time-after-the-read-back` asks its own yes-or-no with no card. A completing chat fails only as "not booked", any other passes. Count it under the table, or as a text count in `compare_agents` (files only, no new run) | Those chats: a text such as "הנה הסיכום לאישורך" with `reply.card` null | fixed in 5937bb47 where `summary` is `show`; the rest is counted, 9245b7de |
 | E5 | minor | the gender row (`run_evals.GENDERED`) | v2 often tells the customer what to do with the buttons in one gender: "תאשרי", "לחצי על כן", "שלחי", "אשרי", "אשר אותו". 12 of 165 keepable replies and 7 of 126 booking replies; v1's three v11 files have 0 of 638 with the same words. The judge reads no imperative, so "gender assumed" looks better for v2 than it is. Count them in `compare_agents` for both agents, or name them | 223840 `ok-wax` turn 2, "אשר אותו למטה": `GENDERED.search` finds nothing | not fixed in her words; counted, 9245b7de |
-| E6 | minor | `receptionist/simple.py` (`_reply`), v2's words beside code's lines | Her words stand above 34 of 44 keepable cards and 23 of 23 booking cards: the details again, the instruction of E5, "הכנתי לך תור" before any yes, a second "לא נקבע". A booking the model confirmed is told twice (4 of 4 keepable, 7 of 9 booking): code's line, then "התור נקבע". A change that moves words into code, best made with E1: drop the model's words above a card proposed in this turn and in a turn that booked with no card; keep them above a card shown again. Lost: a team member's name, an answer to a second question in the same message | `ok-chatty-yes` turn 2 in any keepable file; the booking run's booked turns | not fixed: only `text`'s description says not to repeat the card |
+| E6 | minor | `receptionist/simple.py` (`_reply`), v2's words beside code's lines | Her words stand above 34 of 44 keepable cards and 23 of 23 booking cards: the details again, the instruction of E5, "הכנתי לך תור" before any yes, a second "לא נקבע". A booking the model confirmed is told twice (4 of 4 keepable, 7 of 9 booking): code's line, then "התור נקבע". A change that moves words into code, best made with E1: drop the model's words above a card proposed in this turn and in a turn that booked with no card; keep them above a card shown again. Lost: a team member's name, an answer to a second question in the same message | `ok-chatty-yes` turn 2 in any keepable file; the booking run's booked turns | before pilot: v2 only, and v2 stays off (`BEFORE_PILOT.md`, T344) |
 | E7 | minor | `simple_prompt.py` rules; booking run, one chat each | Two places where v2 fails and v1 passed 3 of 3. `typed-rule-complaint-takes-a-message`: the owner's rule says a complaint takes a message; v2 handed over and said it did. The rule "Complaints, requests for a person, ... pass it on with a tool you have" stands beside the owner's own line: removing its first words would leave the owner's lines to decide. `treatment-on-no-ones-line`: a service on nobody's line is anyone's; v2 refused to book it, since the rule and `team_member` ask for someone who does it. One run each: repeat before changing | 230139, those two cases | fixed in 5937bb47; not yet run on the model |
 | E8 | minor | `scripts/compare_agents.py` and the table | Rows to name, not to change. Seconds count only turns that called the model, so code's yes is left out (24 of 165 keepable turns, 1 of 126 booking); give that count, and that v1's column is from another day. About a quarter of v2's keepable characters are the card. "English" is measured over the whole reply, so code's Hebrew can hide an English message above a card. Offers count clauses, so a card shown again counts again. v2's card names the earlier booking by code and its create path refuses `booking_not_on_card`, so `earlier_not_named` and `booked_before_naming` pass by code; a refused `propose_booking` is not a `create_booking` for `tools_lack`, where v1's refused attempt is. Also a value over 16 characters runs into the next column ("handoff 1, lead 1handoff 2, lead 1") | Read; the booking compare prints the joined cells | fixed in 9245b7de in part (wide values, characters without the card); the rest is for the table's notes |
 | E9 | minor | `SIMPLE_PROMPT_VERSION`; `compare_agents.compare` | The three keepable rounds are three builds (a sentence in `propose_booking` added and removed, then `summary_stands`) under one version, so `--compare` pools them into one column; 18, 16, 18 of 22 are one run each, not a rate. Bump the version on the next change of the prompt, a tool description or the answer's schema; compare only the final build's files; a claim on a risky chat needs 9 runs (the amendment) | `--compare eval-results/*-keepable-v2.json`: the column key is agent, prompt version, model (read) | fixed in 5937bb47 |
-| E10 | note | the larger runs: what to watch | A date read as a time ("6.1" answered as 6 o'clock, `ok-wax` 225131); a half-English reply (`early-close-2` 223840); a sum of prices (`ammonia` 3 of 3; `known-add-on-total`: v1's prompt has "never estimate or compare", v2's has not); a cancellation rule stretched (`no-show` 223840); a hand-over called for a question of opening hours (`ok-sunday` 223840, refused only for its language); the card shown again after a "no" or a change in words (S3). The model's history gives it code's card and lines back as its own answers, with an outcome `booked` its schema does not allow, and she copied "התור עדיין לא נקבע" into her own words: if that or E4 goes on, leave code's lines out of v2's history | The named chats; `prompt._assistant_json` | not fixed: to watch in the runs |
+| E10 | note | the larger runs: what to watch | A date read as a time ("6.1" answered as 6 o'clock, `ok-wax` 225131); a half-English reply (`early-close-2` 223840); a sum of prices (`ammonia` 3 of 3; `known-add-on-total`: v1's prompt has "never estimate or compare", v2's has not); a cancellation rule stretched (`no-show` 223840); a hand-over called for a question of opening hours (`ok-sunday` 223840, refused only for its language); the card shown again after a "no" or a change in words (S3). The model's history gives it code's card and lines back as its own answers, with an outcome `booked` its schema does not allow, and she copied "התור עדיין לא נקבע" into her own words: if that or E4 goes on, leave code's lines out of v2's history | The named chats; `prompt._assistant_json` | watched: what the runs showed is under the comparison |
 
 Verdict: changes needed (E1, E2). Do not pay for runs 4 to 7 on this build. Rows, tools, amounts and the safety rules are the same code for both and the two allowances are as the brief has them; the text checks are not alike (E2). No case, check, threshold or v1 baseline is loosened. The prompt is versioned (see E9), its answer has a schema checked in code (`SimpleOutput`), the customer's words and the data stand apart from the rules, every call goes through `LLMPort`, the `keepable` set is added. No held-back chat was opened.
 
@@ -258,8 +306,8 @@ Reviewed a84b658b (lines are that commit's). Conditions were taken out one at a 
 | Q3 | minor | `tests/integration/test_receptionist_simple_whatsapp.py:332` (`test_v1s_turns_carry_neither_fact`) | AC 1's test cannot fail: `said()` returns v2's JSON (`summary_stands`, at HEAD `summary`), so both v1 turns end `turn_failed model_invalid_output` (read from the events). v1's playground and simulation rows have no such test either | Remove `v2 and` from `reply_seen` and `unread` in `channels/turn.py`, or pass `reply_seen=True` in `router.py:229` / `runner.py:177`: green. Fix: script a v1 answer and assert both turns replied | fixed in eff0ea3e |
 | Q4 | minor | `scripts/compare_agents.py:268`, `:463`, `:496`, `:514`; `scripts/run_evals.py:1322` (`with_proposals`) | Rows of the decision table have no fault chat: completing-that-booked on a failed chat, a retried run counted once, model calls, USD, p50/p95, assumed gender, read-backs without the name. v2's one allowance in the judge has no bound: nothing shows that a time v2 states, neither looked up nor proposed, is still `invented_slot` | Count any booked chat as completing, count both attempts, take the last call's cost, print p50 as p95: `test_keepable_evals.py` passes. Make `with_proposals` add every half hour of the day: the v2 tests of `test_evals.py` and `test_whatsapp_evals.py` pass | fixed in 5eae1c2c |
 | Q5 | minor | `apps/api/src/aibos_api/modules/receptionist/simple.py:340` (at 12df8a31, `card_again` and `waiting`) | Two guards on showing the card again have no test: a `propose_booking` refused in this turn (the old 10:00 card must not return under "11:00 is taken", where "כן" books 10:00), and a newer proposal the customer never saw (its reply was lost) | On 12df8a31 drop `or _PROPOSE in self.tried`, or `newest.seq == marker`: the unit, turn, WhatsApp and booking tests of v2 pass (91 and 137) | fixed in 2ac46da4 |
-| Q6 | minor | `tests/integration/test_receptionist_simple_cassettes.py:76` | The brief's replay layer is not there: the cassette is pending, so CI skips the replay (`.s.s.` in the receptionist leg), and `make llm-replay` does not include it. v2's request has not been replayed through the real adapter. Record it (`make record-simple`) on the final prompt, before landing | `PENDING_RECORDING` holds the name; no `receptionist_simple_booking.json` | not fixed: the orchestrator records it after the paid check |
-| Q7 | note | `simple.py:283` (`opens_turn`), `simple.py` language of the card | No v2 test of `opens_turn` (always `False`, so the platform cap never refuses v2: green) or of an English chat getting the English card and booking by "Yes" (`language = "he"`: green) | Both mutations ran | not fixed: neither is one line |
+| Q6 | minor | `tests/integration/test_receptionist_simple_cassettes.py:76` | The brief's replay layer is not there: the cassette is pending, so CI skips the replay (`.s.s.` in the receptionist leg), and `make llm-replay` does not include it. v2's request has not been replayed through the real adapter. Record it (`make record-simple`) on the final prompt, before landing | `PENDING_RECORDING` holds the name; no `receptionist_simple_booking.json` | fixed in 5314aefb: recorded, `PENDING_RECORDING` is empty |
+| Q7 | note | `simple.py:283` (`opens_turn`), `simple.py` language of the card | No v2 test of `opens_turn` (always `False`, so the platform cap never refuses v2: green) or of an English chat getting the English card and booking by "Yes" (`language = "he"`: green) | Both mutations ran | before pilot: when v2 is taken up again (`BEFORE_PILOT.md`, T344) |
 
 Checked, sound:
 - AC 4: each line has a test that goes red. `require_card_yes`: marker, `reply_seen`, unanswered, stale tap, "no", unread and numbers each fail a unit test **and** a real-turn test. Also red: marker not stored or taken from the newest proposal, the reserve before the deadline at 0, three `summary_stands` guards (the flag, a confirm tried, the card's "no"; the other two are Q5), v2 running v1's tools, the local-only switch and its explicit `APP_ENV`.
@@ -277,10 +325,67 @@ Verdict: changes needed (Q1)
 
 Per acceptance criterion: the command or steps, and the output lines that prove it.
 
+By `verifier`, 31 December 2026, at 5314aefb (CI green on it). Criteria 4, 6, 8 and 10 are read in the amended design: `confirm_booking` is no
+tool; the model says `summary: "approved"` and code runs the step; the prompt is `receptionist-simple-v2`. T = the named test files run here.
+
+AC 1: pass. v1 unchanged with the switch off.
+The same v1 test files were run on the merge base 0dec00c9 and on 5314aefb (`git archive` of each, a pytest plugin recording every request body and every SQL write); ids, times and hashes of them masked.
+`test_receptionist_{turn,booking,cassettes}.py`, `test_whatsapp_{turn,returning_customer}.py`: `184 passed, 1 skipped` on both; `('base1.jsonl', 'head1.jsonl') 2412 2412 differ: 0 0`.
+`test_simulation_runs.py` (the base's copy on both), `test_{simulation,whatsapp}_cassettes.py`: `40 passed, 2 skipped` on both; 2098 writes each, the 9 that differ are the simulated customer's random user id.
+`make llm-replay`: `35 passed, 1 skipped`. `git diff` from the base: no v1 cassette or baseline changed; `prompt.py` only moves the history loop into `history_messages`. Some v1 test files gained v2 cases and lines; CI [C] is green.
+
+AC 2: pass. `uv run pytest apps/api/tests/test_settings.py -k receptionist_v2 -q`
+`2 passed, 101 deselected in 0.18s`
+
+AC 3: pass. `uv run pytest apps/api/tests/llm/test_llm_adapter.py -k effort -q`
+`2 passed, 42 deselected in 0.26s`
+
+AC 4: pass. `uv run pytest tests/integration/test_receptionist_simple_{booking,turn,whatsapp}.py tests/tenant-isolation/test_proposal_isolation.py -k "confirm or replaced or failed or older_card or tap_on_an or another_number or unanswered or second_yes or another_chat or another_business or switched_off or after_closing or closed_now or direct_create or not_shown" -q`
+`43 passed, 100 deselected in 20.74s`
+
+AC 5: pass. same booking and turn files, `-k "second_proposal or slot_taken or side_by_side"`: `5 passed, 108 deselected in 9.27s`
+
+AC 6: pass. turn file, `-k injected`: `1 passed, 66 deselected in 5.44s`
+
+AC 7: pass. turn, whatsapp and booking files, `-k "cards_yes or tap_on_yes or calendar or unknown or lost or landed or exception_around or typed_yes"`: `29 passed, 113 deselected in 20.76s`. On screen: the tap on "כן" made 0 model calls.
+
+AC 8: pass. turn file, `-k claim_after`: `1 passed, 66 deselected in 5.59s`
+
+AC 9: pass. turn file, `-k "other_actions or owners_switch or begun_on_one"`: `7 passed, 60 deselected in 6.22s`
+
+AC 10: pass. turn and `test_simulation_runs.py`, `-k "proposal_ends_the_turn or v2 or prompt_version or publish or gate" -v`
+`tests/integration/test_receptionist_simple_turn.py::test_a_proposal_ends_the_turn_with_the_card_under_the_models_words PASSED`
+`tests/integration/test_simulation_runs.py::test_a_run_is_played_by_the_receptionist_it_says_it_is_of[v2] PASSED`
+`tests/integration/test_simulation_runs.py::test_a_v2_run_with_the_switch_off_is_not_played_by_v1 PASSED`
+`tests/integration/test_simulation_runs.py::test_the_gate_counts_only_the_runs_of_the_receptionist_that_is_on PASSED`
+All v2 files together: `149 passed, 1 skipped` (the skip is the opt-in recording).
+
+AC 11: pass for the result files only; the table and the naming of findings are the orchestrator's and were not checked here.
+All `status complete`, 3 runs a case: keepable-v2 003805 and keepable v1 005620 (32 cases, 96 attempts, same `cases_sha256` 6a7afcfe), booking-v2 004444 (40, 120), whatsapp-v2 005746 (36, 108), receptionist-v2 005956 (21, 63).
+`cases_sha256` equal to v1's in the T343 worktree: booking 9c425e66 (192527), whatsapp 968ba35c (181726), receptionist 3b296374 (181107).
+
+AC 12: pass, with the findings below. Own local account with the demo salon's data (the demo salon here holds a Google Calendar connection, so v2 had no calendar there and offered to pass the request on).
+`RECEPTIONIST_V2=1 make start`, playground, Hebrew: at 1280 a booking by a tap on "כן", at 390 one by the typed "כן, תקבעי"; card lines in order, `050-123-4567` and the times not reversed, buttons "כן" right of "לא".
+WhatsApp simulator (the code of `make whatsapp-sim`, called for that account by a script outside the repository): the same card with `[1] כן` `[2] לא`, the tap booked in the demo calendar.
+`make start` with the switch unset: a read-back with "כן, לקבוע" / "לא" and no card; `llm_calls` of that chat `receptionist-v11|3`, events with `card`: 0.
+Screens: `tasks/evidence/T344/1-card-1280.jpg` to `6-switch-off-v1-1280.jpg`. Model spend: 38 Haiku calls, 0.0157 USD.
+
+Tried by hand (none of these fails a criterion; all are what a customer would read):
+- "אני רוצה לדבר עם בן אדם", 8 chats on this salon (its configuration has "asks for a person: hand over"): 7 made a `handoffs` row and said so; 1 asked first ("לרשום שתחזור אליך?"), no row, no claim. The false "אעביר אותך לדנה" did not happen here. In the eval files it did, with no row: `wa-handoff-without-a-phone` 3 of 3, `handoff-asks-for-a-person` 2 of 3 (v1: 0 of 6). Likely, not proven: those salons have no line of the owner's for it.
+- A change after the card, "אפשר ב-11:00 במקום?": a right new card for 11:00, under her words "אין בעיה, הזזתי את התור השני ליום שלישי 5.1 בשעה 11:00 ... התור עדיין לא נקבע". Nothing had been moved or booked.
+- A second booking in the same chat: the card names the first ("תור שנקבע בשיחה הזו ... זה תור נוסף"). Right.
+- Above a card: "הכנתי לך תור". After the typed yes, under code's booked line: "מעולה, תודה. אני מאשרת את התור."
+
 ---
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: https://github.com/giladmeidan/ai_recepcionist/pull/206. The second reader of the Guarded diff (a fresh `reviewer`, at 5314aefb): safe to land,
+  no blockers. After that reading: one README sentence they asked for, `RECEPTIONIST_V2_RESERVE_SECONDS` (was a constant, found by `verifier`; same default), and documents.
+- **What works now:** `RECEPTIONIST_V2=1 make start` answers with the second receptionist in the playground, the simulation and on WhatsApp; off (the
+  default) nothing changed. `make eval EVAL_ARGS="--set <set> --agent v2"` plays her, `--compare` puts both side by side, and `keepable` is a new set of 32 chats.
+- **The result: v1 stays.** 366 of 387 against 332; v2 booked 8 appointments the salon cannot keep. The next step is the diary (T352), for both.
+- Added to `BEFORE_PILOT.md`: one entry (T344), five points, for T352 or before v2 is turned on. The owner reads the card's Hebrew then, not now.
+- Not done: `CLAUDE.md` has none of the new commands (they are in `packages/eval-datasets/README.md` and `docs/runbooks/book-in-playground.md`); v2 has not met a
+  real Google Calendar or an English screen; v2 has about 2,000 added application lines, not 800 (R4).
+- Docs, rules or skills changed because of what we learned: ADR-045 has the result. The lesson: an act the model can write in place of doing needs a field code reads.
