@@ -160,6 +160,19 @@ export async function optional<T>(
   }
 }
 
+// One read of the API a page can be drawn without, bounded: its value, or null.
+export const optionalValue = <R extends { status: string }, T>(
+  locale: AppLocale,
+  id: string,
+  timeoutMs: number,
+  read: (accessToken: string, options: { timeoutMs: number }) => Promise<R>,
+  pick: (ok: Extract<R, { status: "ok" }>) => T,
+) =>
+  optional<T>(locale, id, async ({ accessToken }) => {
+    const result = await read(accessToken, { timeoutMs });
+    return result.status === "ok" ? pick(result as Extract<R, { status: "ok" }>) : null;
+  });
+
 // Every page of a business waits for this number, so it does not wait for long.
 export const COUNT_TIMEOUT_MS = 2000;
 

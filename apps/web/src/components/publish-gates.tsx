@@ -73,7 +73,7 @@ function Items({ names }: { names: string[] }) {
 
 // What a gate's items are called: the catalog's label of a requirement, the document's own sentences for its codes
 // (the document's and the handoff's).
-function useItemNames(gate: GateId) {
+export function useItemNames(gate: GateId) {
   const t = useTranslations("Publish.gates");
   const catalog = useCatalog();
   return (items: readonly string[]): string[] =>
