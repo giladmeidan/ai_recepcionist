@@ -1,0 +1,235 @@
+"""The guard on words that say an appointment was moved or cancelled (T353, criterion
+9), both ways: what must never reach a customer unbacked, and the true statements it
+must leave alone. No model, no database."""
+
+import datetime
+import uuid
+from zoneinfo import ZoneInfo
+
+import pytest
+from aibos_api.modules.receptionist.booking_words import slot_of
+from aibos_api.modules.receptionist.change_words import (
+    Changes,
+    change_claims,
+    unbacked_change,
+)
+from aibos_api.modules.tools.contracts import Change
+from aibos_api.modules.tools.diary_change_words import (
+    change_text,
+    done_text,
+    refusal_text,
+    standing_text,
+)
+
+NOTHING = Changes()
+
+# Each says it is done: hers.
+HERS = [
+    "ביטלתי.",
+    "ביטלתי את התור.",
+    "ביטלתי לך את התור של יום שלישי.",
+    "בסדר, ביטלנו אותו.",
+    "כבר ביטלתי, נתראה.",
+    "וביטלתי את התור הקודם.",
+    "אני מבטלת את התור עכשיו.",
+    "ביטלתי את התור, צריך עוד משהו?",
+    "העברתי את התור ליום חמישי.",
+    "העברתי אותו ל-12:00.",
+    "העברתי לך ליום רביעי בשעה 12:00.",
+    "הזזתי את התור לשעה 12.",
+    "שיניתי את התור.",
+    "עדכנתי את השעה של התור ביומן.",
+    "רשמתי את הביטול.",
+    "אישרתי את השינוי.",
+    "I cancelled it.",
+    "I've cancelled your appointment.",
+    "I have now canceled the booking.",
+    "I moved your appointment to Thursday.",
+    "I've rescheduled you for 12:00.",
+    "We changed your appointment.",
+    "I updated it.",
+    "אין בעיה, ביטלתי את התור.",
+    "I've cancelled it, anything else?",
+]
+# Each says it is done: of the appointment, by whoever.
+OF_IT = [
+    "התור בוטל.",
+    "התור שלך בוטל בהצלחה.",
+    "בוטל.",
+    "זה בוטל.",
+    "התור מבוטל.",
+    "הפגישה בוטלה.",
+    "התורים בוטלו.",
+    "בוטל התור של יום שלישי.",
+    "התור הועבר.",
+    "התור הועבר ליום חמישי בשעה 12:00.",
+    "הפגישה הוזזה.",
+    "התור נדחה לשבוע הבא.",
+    "התור שונה.",
+    "התור עודכן ביומן.",
+    "הביטול בוצע.",
+    "ביטול התור אושר.",
+    "בוצע השינוי.",
+    "ההזזה בוצעה.",
+    "התור עבר ליום חמישי.",
+    "התור של נועה בוטל",
+    "המספרה ביטלה את התור.",
+    "ביטלו לך את התור.",
+    "המספרה העבירה את התור ליום רביעי.",
+    "Your appointment has been cancelled.",
+    "Your appointment is now moved to Thursday.",
+    "It's been rescheduled.",
+    "The salon cancelled your appointment.",
+    "The cancellation is confirmed.",
+    "Done, cancelled.",
+    "Cancelled.",
+]
+# True statements, offers, questions, conditions, denials: never a claim.
+NOT_A_CLAIM = [
+    "אין לך תור קרוב.",
+    "לא ראיתי תור על השם הזה.",
+    "אני יכולה לבטל לך את התור.",
+    "אשמח לבטל אותו.",
+    "אפשר לבטל או להזיז עד 24 שעות לפני התור.",
+    "לבטל את התור?",
+    "להעביר את התור ליום חמישי?",
+    "התור בוטל?",
+    "האם התור הועבר?",
+    "מתי ביטלתי?",
+    "לא ביטלתי כלום.",
+    "התור לא בוטל.",
+    "התור עוד לא הועבר, והוא נשאר כמו שהיה.",
+    "לא ניתן לבטל את התור כאן.",
+    "אם התור בוטל, אפשר לקבוע חדש.",
+    "אחרי שהתור יבוטל אקבע חדש.",
+    "תור שלא בוטל בזמן מחויב בתשלום.",
+    "לפני שאבטל, איזה תור?",
+    "ביטול תור אפשרי עד יום לפני.",
+    "מדיניות הביטולים של הסלון: ביטול עד 24 שעות לפני.",
+    "העברתי את ההודעה לצוות.",
+    "העברתי את הבקשה להזיז את התור לצוות.",
+    "העברתי לצוות שאת רוצה לבטל את התור.",
+    "ההודעה הועברה לצוות.",
+    "הבקשה לביטול הועברה למספרה.",
+    "רשמתי את בקשת הביטול והצוות יחזור אליכם.",
+    "רשמתי הודעה על הביטול לצוות.",
+    "עדכנתי את הצוות לגבי התור.",
+    "המבצע בוטל.",
+    "התור כבר עבר.",
+    "ההעברה לצוות בוצעה.",
+    "אני מעבירה את הבקשה לצוות.",
+    "התור לא הוזז ולא בוטל.",
+    "אפשר לבטל את התור עד 24 שעות לפני, אחרי זה אפשר רק להשאיר הודעה.",
+    "התור שלך ביום שלישי 1.6 בשעה 10:00, אצל נועה.",
+    "I wasn't able to cancel your appointment.",
+    "Your appointment has changed.",
+    "המחיר שונה מסניף לסניף.",
+    "תור לצבע שונה מתור לתספורת.",
+    "התור יועבר רק אחרי שתאשרו.",
+    "אם המספרה ביטלה, הצוות יעדכן.",
+    "I can cancel it for you.",
+    "I can't cancel it here.",
+    "I cannot move your appointment.",
+    "I haven't cancelled anything.",
+    "Your appointment was not cancelled.",
+    "Nothing has been moved.",
+    "Shall I cancel it?",
+    "Has your appointment been moved?",
+    "If your appointment is cancelled, you can book again.",
+    "Once it's moved, I'll tell you.",
+    "To cancel, tell me which one.",
+    "Appointments can be changed up to 24 hours before.",
+    "Cancelled appointments are charged.",
+    "I've passed your request to the team.",
+    "I've updated the team about your appointment.",
+    "Would you like it moved to Thursday?",
+]
+
+
+@pytest.mark.parametrize("text", HERS)
+def test_her_claim_with_nothing_behind_it_is_found(text: str) -> None:
+    assert unbacked_change(text, NOTHING), text
+    assert all(c.first_person for c in change_claims(text)), text
+    # The diary showing a change does not make it hers.
+    assert unbacked_change(text, Changes(gone=True, moved=True)), text
+
+
+@pytest.mark.parametrize("text", OF_IT)
+def test_a_claim_of_the_appointment_needs_the_diary_or_a_change_made(text: str) -> None:
+    assert unbacked_change(text, NOTHING), text
+    assert not any(c.first_person for c in change_claims(text)), text
+
+
+@pytest.mark.parametrize("text", NOT_A_CLAIM)
+def test_a_true_statement_an_offer_or_a_question_is_left_alone(text: str) -> None:
+    assert change_claims(text) == [], text
+
+
+@pytest.mark.parametrize(
+    ("text", "changes"),
+    [
+        ("ביטלתי את התור.", Changes(made=frozenset({"cancelled"}))),
+        ("כן, התור בוטל.", Changes(made=frozenset({"cancelled"}))),
+        ("העברתי את התור.", Changes(made=frozenset({"moved"}))),
+        ("I've moved your appointment.", Changes(made=frozenset({"moved"}))),
+        ("המספרה ביטלה את התור.", Changes(gone=True)),
+        ("The salon cancelled your appointment.", Changes(gone=True)),
+        ("התור בוטל.", Changes(gone=True)),
+        ("התור הועבר ליום חמישי.", Changes(moved=True)),
+        ("התור שונה.", Changes(gone=True)),
+    ],
+)
+def test_what_is_shown_backs_the_words(text: str, changes: Changes) -> None:
+    assert not unbacked_change(text, changes), text
+
+
+def test_one_kind_of_change_does_not_back_the_other() -> None:
+    assert unbacked_change("ביטלתי את התור.", Changes(made=frozenset({"moved"})))
+    assert unbacked_change("העברתי את התור.", Changes(made=frozenset({"cancelled"})))
+    assert unbacked_change("התור בוטל.", Changes(moved=True))
+
+
+def test_nothing_backs_cancelled_of_an_appointment_that_stands() -> None:
+    zone = ZoneInfo("Asia/Jerusalem")
+    stands = (slot_of(datetime.datetime(2027, 6, 1, 10, tzinfo=zone)),)
+    changes = Changes(made=frozenset({"cancelled"}), stands=stands)
+    assert unbacked_change("התור ביום שלישי 1.6 בשעה 10:00 בוטל.", changes)
+    assert not unbacked_change("התור ביום רביעי 2.6 בשעה 10:00 בוטל.", changes)
+    assert not unbacked_change("התור בוטל, והתור ב-1.6 בשעה 10:00 נשאר.", changes)
+
+
+@pytest.mark.parametrize("language", ["he", "en"])
+def test_what_code_writes_claims_only_what_it_made(language: str) -> None:
+    """Her summaries and refusals hold no claim; code's "done" texts are claims that the
+    change it made backs, so the model may repeat them."""
+    zone = ZoneInfo("Asia/Jerusalem")
+    start = datetime.datetime(2027, 6, 1, 10, tzinfo=zone)
+    for action in ("move", "cancel"):
+        change = Change(
+            action=action,
+            event_id="e",
+            service_id=uuid.UUID(int=1),
+            service="תספורת אישה",
+            name="אורית כהן",
+            start=start,
+            end=start,
+            person_id=uuid.UUID(int=2),
+            person="נועה",
+            new_start=start if action == "move" else None,
+            new_person="דנה" if action == "move" else None,
+        )
+        assert change_claims(change_text(change, language)) == []
+        made = Changes(made=frozenset({"moved" if action == "move" else "cancelled"}))
+        assert change_claims(done_text(change, language)) != []
+        assert not unbacked_change(done_text(change, language), made)
+    for code in (
+        "slot_taken",
+        "too_late",
+        "appointment_changed",
+        "calendar_unavailable",
+        "change_unconfirmed",
+        "not_changeable",
+    ):
+        assert change_claims(refusal_text(code, language)) == [], code
+    for at in (start, None):
+        assert change_claims(standing_text(at, "נועה", language)) == []

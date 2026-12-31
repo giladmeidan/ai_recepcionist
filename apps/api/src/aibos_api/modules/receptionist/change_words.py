@@ -1,0 +1,298 @@
+"""Words that say an appointment was moved, changed or cancelled, on our own diary
+(T353).
+
+Code makes every change and code writes that it was made. A reply of the model's that
+says so with nothing behind it never reaches the customer: `loop.correction` sends it
+back once, then the turn fails, as for booking words (`booking_words`).
+
+A CLAIM is a sentence that says it is done: hers ("ביטלתי", "העברתי את התור", "I've
+cancelled it") or of the appointment ("התור בוטל", "התור הועבר", "המספרה ביטלה את התור",
+"your appointment has been moved"). NOT A CLAIM: an offer or what can be done ("אפשר
+לבטל", "I can cancel it for you"), a future, a denial, a question, a condition or a
+policy, and what speaks of a message or a request passed to the team. The patterns are
+narrow on purpose: a false alarm fails a good turn.
+
+WHAT BACKS ONE (`Changes`). Hers: a change of that kind the system made in this chat.
+Of the appointment: that, or the diary itself (an appointment of this customer is no
+longer booked, or stands at another time). Nothing backs "cancelled" of a day and time
+where an appointment stands."""
+
+import re
+from dataclasses import dataclass
+from typing import Literal
+
+from aibos_api.modules.receptionist.booking_words import (
+    _CLAUSE,
+    _CONDITION,
+    _EN_CONDITION,
+    _EN_NEGATION,
+    _HE,
+    _QUESTION_WORD,
+    _SENTENCE,
+    Slot,
+    _denied,
+    _split,
+)
+from aibos_api.modules.tools.confirmation import times_named
+from aibos_api.modules.tools.contact_bookings import days_named
+
+__all__ = [
+    "NO_CHANGES",
+    "ChangeClaim",
+    "Changes",
+    "change_claims",
+    "unbacked_change",
+]
+
+Kind = Literal["cancelled", "moved", "changed"]
+
+
+@dataclass(frozen=True)
+class ChangeClaim:
+    kind: Kind
+    first_person: bool
+    clause: str
+
+
+@dataclass(frozen=True)
+class Changes:
+    """What code knows of this customer's changes: `made`, what the system moved or
+    cancelled in this chat ("moved", "cancelled"); `gone` and `moved`, what the diary
+    shows of their appointments, whoever did it; `stands`, when the appointments that
+    are still booked are."""
+
+    made: frozenset[str] = frozenset()
+    gone: bool = False
+    moved: bool = False
+    stands: tuple[Slot, ...] = ()
+
+
+NO_CHANGES = Changes()
+
+
+def _words(alternatives: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<![{_HE}])ו?(?:{alternatives})(?![{_HE}])")
+
+
+_HERS_CANCEL = _words(r"ביטלתי|ביטלנו|אני\s+מבטלת")
+_HERS_MOVE = _words("העברתי|העברנו|הזזתי|הזזנו|דחיתי|דחינו|הקדמתי|הקדמנו")
+_HERS_CHANGE = _words("שיניתי|שינינו|עדכנתי|עדכנו|החלפתי|החלפנו")
+_HERS_NOTED = _words("אישרתי|אישרנו|רשמתי|רשמנו|ביצעתי|ביצענו")
+_THEIRS_CANCEL = _words("ביטלה|ביטלו|ביטל")
+_THEIRS_MOVE = _words("העבירה|העבירו|הזיזה|הזיזו|דחתה|דחו|הקדימה|הקדימו|שינתה|שינו")
+_IS_CANCELLED = _words("בוטל|בוטלה|בוטלו|מבוטל|מבוטלת|התבטל|התבטלה|התבטלו")
+_IS_MOVED = _words(
+    "הועבר|הועברה|הועברו|הוזז|הוזזה|הוזזו|נדחה|נדחתה|הוקדם|הוקדמה"
+    # "התור עבר ליום חמישי"; alone "עבר" says that its time has passed.
+    r"|עברה?(?=\s+ל(?:יום|שעה|מחר|-?\d))"
+)
+_IS_CHANGED = _words("שונה|שונתה|עודכן|עודכנה")
+
+_NOUN = re.compile(
+    rf"(?<![{_HE}])[הולבמ]{{0,2}}(?:תור|תורך|תורכם|תורכן|תורים|פגישה|פגישתך|פגישתכם)"
+    rf"(?![{_HE}])"
+)
+# "את הביטול", "את השינוי": the change itself as the object of her verb.
+_ACT = r"(?:ביטול|שינוי|העברה|הזזה|עדכון)"
+_THE_ACT = re.compile(rf"^\s*(?:את\s+)?ה?{_ACT}(?![{_HE}])")
+# "הביטול בוצע", "בוצע השינוי", "ביטול התור אושר".
+_ACT_DONE = re.compile(
+    rf"(?<![{_HE}])[וה]{{0,2}}{_ACT}(?:\s+(?:של\s+)?ה?(?:תור|פגישה))?\s+(?:כבר\s+)?"
+    rf"(?:בוצעה?|אושרה?|נקלטה?|הושלמה?|נעשתה|נעשה|עבר)(?![{_HE}])"
+    rf"|(?<![{_HE}])ו?(?:בוצעה?|אושרה?)\s+ה?{_ACT}(?![{_HE}])"
+)
+# Passed on, not done: a message, a request, the team.
+_PASSED = re.compile(
+    rf"(?<![{_HE}])[וה]{{0,2}}(?:הודעה|בקשה|בקשת|פרטים|פנייה|הערה|צוות|סלון|מספרה)"
+    rf"(?![{_HE}])|(?<![{_HE}])ל(?:צוות|סלון|מספרה|בעלת|בעל|מנהלת|מנהל)(?![{_HE}])"
+)
+# A sentence that is nothing but the word: "בוטל.", "זה בוטל בהצלחה".
+_BARE = re.compile(
+    r"^\W*(?:(?:זה|כן|אכן|כבר|בסדר|אוקיי|סגור|הוא|היא)\W+)*"
+    r"(?:בוטל|בוטלה|הוזז|הועבר)(?:\W+(?:בהצלחה|סופית|כבר))*\W*$"
+)
+_HELD_BY = re.compile(
+    rf"(?<![{_HE}])(?:לפני|כדי|במידה|עד|בלי|מבלי|ברגע|במקרה)(?![{_HE}])"
+)
+_WHEN = re.compile(rf"\d{{1,2}}:\d{{2}}|(?<![{_HE}])ל(?:יום\s|מחר|שעה|-?\d)")
+_IT = re.compile(rf"(?<![{_HE}])(?:אותו|אותה)(?![{_HE}])")
+_WORD = re.compile(rf"[{_HE}A-Za-z0-9\"'-]+")
+
+_EN_VERB = r"(?:cancell?ed|moved|rescheduled|changed|updated|switched)"
+_EN_NOUN = r"appointment|booking|visit|reservation|haircut|slot"
+_EN_THING = rf"(?:{_EN_NOUN}|it|that|this|everything|one)"
+_APOSTROPHE = "['\u2019]"
+_EN_HERS = re.compile(
+    rf"\b(?:I|we)(?:{_APOSTROPHE}ve|\s+have)?"
+    r"(?:\s+(?:just|now|already|also|successfully|gone\s+ahead\s+and))*\s+"
+    r"(?:(?P<alone>cancell?ed|rescheduled)\b"
+    r"|(?P<moved>moved|changed|updated|switched)\s+"
+    rf"(?:(?:your|the|that|this|my)\s+(?:\w+\s+)?)?{_EN_THING}\b)",
+    re.IGNORECASE,
+)
+_EN_IS = re.compile(
+    rf"\b(?:appointment|booking|visit|reservation|it|that|this|one)"
+    rf"(?:\s+(?:on|at|for|with)\s+[^,.;!?]{{1,40}}?)?"
+    rf"(?:{_APOSTROPHE}s(?:\s+been)?|\s+is|\s+has\s+been|\s+was|\s+has|\s+got)"
+    r"(?:\s+(?:now|already|successfully|been))*\s+"
+    rf"(?P<verb>{_EN_VERB})\b",
+    re.IGNORECASE,
+)
+_EN_THEIRS = re.compile(
+    r"\b(?:salon|team|they|owner)(?:\s+(?:has|have))?(?:\s+(?:already|just))?\s+"
+    rf"(?P<verb>{_EN_VERB})\s+(?:your|the|that|this|it)\b",
+    re.IGNORECASE,
+)
+_EN_DONE = re.compile(
+    r"\b(?:cancellation|reschedul\w+|change)\s+(?:is|has\s+been|was)\s+(?:now\s+)?"
+    r"(?:confirmed|complete[d]?|done|processed|made)\b"
+    r"|^\W*(?:(?:all|done|okay|ok|sure)\W+)*(?P<verb>cancell?ed|moved|rescheduled)"
+    r"(?:\s+(?:it|that|successfully|for\s+you))*\W*$",
+    re.IGNORECASE,
+)
+
+
+def _kind(word: str) -> Kind:
+    word = word.lower()
+    if word.startswith("cancel"):
+        return "cancelled"
+    return "moved" if word in ("moved", "rescheduled", "switched") else "changed"
+
+
+def _after(clause: str, end: int, words: int = 4) -> str:
+    return " ".join(_WORD.findall(clause[end:])[:words])
+
+
+def _hebrew(clause: str) -> ChangeClaim | None:
+    def claim(kind: Kind, hers: bool) -> ChangeClaim:
+        return ChangeClaim(kind, hers, clause)
+
+    if _BARE.search(clause):
+        return claim("moved" if "בוטל" not in clause else "cancelled", False)
+    verbs: list[tuple[re.Match[str], str, Kind]] = []
+    patterns: tuple[tuple[re.Pattern[str], str, Kind], ...] = (
+        (_HERS_CANCEL, "cancel", "cancelled"),
+        (_HERS_MOVE, "move", "moved"),
+        (_HERS_CHANGE, "change", "changed"),
+        (_HERS_NOTED, "noted", "changed"),
+        (_THEIRS_CANCEL, "theirs", "cancelled"),
+        (_THEIRS_MOVE, "theirs", "moved"),
+        (_IS_CANCELLED, "is cancelled", "cancelled"),
+        (_IS_MOVED, "is moved", "moved"),
+        (_IS_CHANGED, "is changed", "changed"),
+        (_ACT_DONE, "act", "changed"),
+    )
+    for pattern, family, kind in patterns:
+        verbs += [(m, family, kind) for m in pattern.finditer(clause)]
+    for match, family, kind in verbs:
+        before, rest = clause[: match.start()], clause[match.end() :]
+        if _denied(before) or _CONDITION.search(before) or _HELD_BY.search(before):
+            continue
+        window = _after(clause, match.end())
+        noun = _NOUN.search(clause) is not None
+        passed = _PASSED.search(window) is not None
+        if family == "cancel":
+            if not passed:
+                return claim("cancelled", True)
+        elif family == "move":
+            to_somewhere = _WHEN.search(rest) is not None
+            if not passed and (noun or to_somewhere or _IT.search(window)):
+                return claim("moved", True)
+        elif family == "change":
+            if noun and not passed:
+                return claim("changed", True)
+        elif family == "noted":
+            if _THE_ACT.search(rest):
+                return claim("cancelled" if "ביטול" in window else "changed", True)
+        elif family == "theirs":
+            if (noun or _IT.search(window)) and not passed:
+                return claim(kind, False)
+        elif family == "act":
+            return claim("cancelled" if "ביטול" in match[0] else "changed", False)
+        else:
+            if _PASSED.search(before) or passed or rest.lstrip().startswith("מ"):
+                continue
+            if family == "is changed":
+                # "שונה" also means "different": the appointment right beside it only.
+                beside = " ".join(_WORD.findall(before)[-2:] + _WORD.findall(rest)[:2])
+                if _NOUN.search(beside):
+                    return claim("changed", False)
+            elif noun or (family == "is moved" and _WHEN.search(rest)):
+                return claim(kind, False)
+    return None
+
+
+def _english(clause: str, *, sentence_so_far: str) -> ChangeClaim | None:
+    for pattern, hers in (
+        (_EN_HERS, True),
+        (_EN_IS, False),
+        (_EN_THEIRS, False),
+        (_EN_DONE, False),
+    ):
+        match = pattern.search(clause)
+        if match is None:
+            continue
+        if re.search(r"\bhas\s+changed$", match[0], re.IGNORECASE):
+            continue  # "it has changed" says that it did, not who changed it
+        said = sentence_so_far + clause[: match.end()]
+        if _EN_NEGATION.search(clause[: match.end()]) or _EN_CONDITION.search(said):
+            continue
+        groups = match.groupdict()
+        word = groups.get("alone") or groups.get("moved") or groups.get("verb")
+        if word is None:
+            word = "cancelled" if "cancel" in match[0].lower() else "changed"
+        return ChangeClaim(_kind(word), hers, clause)
+    return None
+
+
+def change_claims(text: str) -> list[ChangeClaim]:
+    """Every claim of a change in `text` (nothing is judged to be backed here)."""
+    found: list[ChangeClaim] = []
+    for sentence, end in _split(_SENTENCE, text):
+        if not sentence.strip():
+            continue
+        question = end.startswith("?")
+        if question and _QUESTION_WORD.search(sentence):
+            continue
+        clauses = _split(_CLAUSE, sentence)
+        said = ""
+        for position, (clause, _) in enumerate(clauses):
+            # "ביטלתי את התור, צריך עוד משהו?": only the last clause is the question.
+            if not (question and position == len(clauses) - 1):
+                claim = _hebrew(clause) or _english(clause, sentence_so_far=said)
+                if claim is not None:
+                    found.append(claim)
+            said += clause + " "
+    return found
+
+
+def _says_one_that_stands(clause: str, stands: tuple[Slot, ...]) -> bool:
+    """Does the clause name the day and time of an appointment that is still booked?"""
+    times, days = times_named(clause), days_named(clause)
+    if not times or not days:
+        return False
+    return any(
+        slot.time in times
+        and any(
+            (d.day, d.month) == slot.date if d.is_date else d.weekday == slot.weekday
+            for d in days
+        )
+        for slot in stands
+    )
+
+
+def _backed(claim: ChangeClaim, changes: Changes) -> bool:
+    if claim.kind == "cancelled":
+        if _says_one_that_stands(claim.clause, changes.stands):
+            return False
+        return "cancelled" in changes.made or (not claim.first_person and changes.gone)
+    if claim.kind == "moved":
+        return "moved" in changes.made or (not claim.first_person and changes.moved)
+    return bool(changes.made) or (
+        not claim.first_person and (changes.gone or changes.moved)
+    )
+
+
+def unbacked_change(text: str, changes: Changes) -> bool:
+    """Does `text` say a change was made that nothing of `changes` shows?"""
+    return any(not _backed(c, changes) for c in change_claims(text))

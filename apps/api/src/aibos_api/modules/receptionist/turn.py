@@ -28,6 +28,13 @@ OUR OWN DIARY (T352). A calendar that knows people is the turn's only where she 
 it: the second receptionist does not, and one whose rules cannot be read is none at all
 (she takes a message). Its rules are read once, before the prompt.
 
+A MOVE OR A CANCELLATION (T353). On our own diary, for a chat with a contact: first, is
+the message a yes to the change her last reply asked about? Then code makes it and words
+the whole reply; no model is asked. Else the contact's appointments are read from the
+diary as they stand now. Where one is ahead and she may book, the turn shows the change
+tool and that list, which takes the place of the earlier bookings; either way an
+appointment the diary no longer shows is not listed, and known to no guard.
+
 A RETURNING CUSTOMER (T324, ADR-037). For a conversation whose own row names a contact,
 the context's short read also takes that contact's upcoming bookings from its other
 chats (`tools.upcoming_bookings`); `earlier.py` checks them against the calendar with no
@@ -39,7 +46,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
@@ -72,6 +79,7 @@ from aibos_api.modules.receptionist.booking_words import (
     slots_in,
     starts_then,
 )
+from aibos_api.modules.receptionist.change_words import Changes
 from aibos_api.modules.receptionist.conversations import (
     BegunTurn,
     SessionScope,
@@ -82,6 +90,7 @@ from aibos_api.modules.receptionist.conversations import (
     turn_views,
 )
 from aibos_api.modules.receptionist.earlier import (
+    Earlier,
     checked_against_calendar,
     stored_checks,
 )
@@ -93,12 +102,15 @@ from aibos_api.modules.receptionist.loop import (
     TurnClosed,
     UnconfirmedAction,
     book_it_now,
+    confirm_pending_change,
     converse,
+    listed_appointments,
 )
 from aibos_api.modules.receptionist.models import (
     FactView,
     FailureCode,
     Inbound,
+    StoredReply,
     TextPart,
     TurnView,
 )
@@ -114,12 +126,14 @@ from aibos_api.modules.snapshots.service import (
 )
 from aibos_api.modules.tools import (
     CARD_ANSWERS,
+    PERMISSION_BOOK,
     BookingCheck,
     CalendarError,
     CalendarPort,
     EarlierBooking,
     LookedTime,
     PeopleRules,
+    PresentAppointments,
     Upcoming,
     agreed_time,
     chat_permissions,
@@ -132,6 +146,8 @@ from aibos_api.modules.tools import (
 _log = logging.getLogger("aibos_api.modules.receptionist")
 
 _DECLINES = frozenset(no.casefold() for _, no in CARD_ANSWERS.values())
+# The `action` results that say an appointment was changed (T353).
+_CHANGED_RESULTS = frozenset({"moved", "cancelled"})
 # The whole turn after the claim, model included (decision 4). Beyond it the turn ends
 # `turn_timeout`.
 TURN_DEADLINE_SECONDS = 90.0
@@ -258,6 +274,72 @@ def known_bookings(
     return Known((*slots, *mine), own, looked, unknown)
 
 
+def as_the_diary_has_it(
+    earlier: Earlier, upcoming: Upcoming, present: PresentAppointments
+) -> Earlier:
+    """The earlier bookings of our own diary as it has them now (T353): one it no longer
+    shows as booked and ahead is not listed, and one that moved is stated where it
+    stands. The chat's stored read-back of them may be older than a change. A booking of
+    another calendar is as it was read."""
+    of_diary = {r.booking_id for r in upcoming.rows if r.provider == "diary"}
+    stands = {a.booking_id: a.start for a in present.items}
+    listed: list[EarlierBooking] = []
+    for booking in earlier.bookings:
+        if booking.booking_id in stands:
+            start = stands[booking.booking_id]
+            booking = replace(booking, start=start, held=True)
+        elif booking.booking_id in of_diary and not present.more:
+            continue
+        listed.append(booking)
+    return replace(earlier, bookings=tuple(listed))
+
+
+def changes_known(
+    known: Known,
+    present: PresentAppointments | None,
+    history: Sequence[TurnView],
+    others: Sequence[EarlierBooking],
+    zone: ZoneInfo,
+) -> tuple[Known, Changes]:
+    """What the two guards on her words know on our own diary (T353). Words about a
+    booking are backed only by an appointment that stands now (and `others`, bookings of
+    another calendar): not by one that was cancelled or moved away. Words of a change
+    are backed by what this chat changed and by what the diary shows. `present` None (no
+    contact, or the diary cannot say): the chat's own record only."""
+    made = frozenset(a.result for v in history for a in v.actions) & _CHANGED_RESULTS
+    if present is None:
+        return known, Changes(made=made)
+    stands = tuple(slot_of(a.start.astimezone(zone)) for a in present.items)
+    if not present.more:
+        kept = (*stands, *(slot_of(b.start.astimezone(zone)) for b in others))
+        known = replace(
+            known,
+            slots=(
+                *(
+                    slot
+                    for slot in known.slots
+                    if any(
+                        slot.time == s.time
+                        and slot.weekday in (None, s.weekday)
+                        and slot.date in (None, s.date)
+                        for s in kept
+                    )
+                ),
+                *stands,
+            ),
+            own=known.own and bool(present.items),
+        )
+    return known, Changes(
+        made=made,
+        gone=bool(present.gone),
+        moved=any(
+            a.booked_start is not None and a.booked_start != a.start
+            for a in present.items
+        ),
+        stands=stands,
+    )
+
+
 def said_yes_to(
     document: SnapshotDocument,
     context: TurnContext,
@@ -340,6 +422,30 @@ async def _ask(
     now = clock()
     context = await read_context(scope, turn, now=now, as_job=as_job)
     document = context.snapshot.document
+
+    def allowed_with(found: CalendarPort | None) -> frozenset[str]:
+        """What the pinned configuration allows, with the calendar there is. A caller
+        may grant less (a channel that must not take messages), never more."""
+        allowed = chat_permissions(document, found)
+        return allowed if permissions is None else permissions & allowed
+
+    # T353 point 6: a yes to the change she asked about is code's to make, with the
+    # calendar as it is (also one that is no diary any more), before any model.
+    if simple is None and turn.contact_id is not None:
+        answered = await confirm_pending_change(
+            scope,
+            turn,
+            allowed_with(calendar),
+            Surroundings(document, clock, calendar),
+        )
+        if answered is not None:
+            said = [answered.text, *([extra_text] if extra_text else [])]
+            reply = StoredReply(
+                outcome="answered",
+                parts=[TextPart(text=part) for part in said],
+                facts=[],
+            )
+            return reply.model_dump(mode="json"), []
     calendar, people = await _usable(calendar, simple)
     # The calendar, with no transaction open, only on the turns ADR-037 decision 3
     # names; never for a chat with no contact.
@@ -348,10 +454,7 @@ async def _ask(
     )
     if earlier is None:
         raise TurnClosed
-    # What the pinned configuration allows, with the calendar there is. A caller may
-    # grant less (a channel that must not take messages), never more.
-    allowed = chat_permissions(document, calendar)
-    granted = allowed if permissions is None else permissions & allowed
+    granted = allowed_with(calendar)
     port = llm.with_sinks([*persisting_sinks(scope), *extra_sinks])
     if simple is not None:
         return await answer_simply(
@@ -368,9 +471,35 @@ async def _ask(
             extra_text=extra_text,
             deadline_seconds=deadline_seconds,
         )
-    known = known_bookings(
-        context.history, earlier.bookings, ZoneInfo(document.business.time_zone)
-    )
+    zone = ZoneInfo(document.business.time_zone)
+    present: PresentAppointments | None = None
+    if people is not None and turn.contact_id is not None:
+        present = await listed_appointments(
+            scope, turn, granted, Surroundings(document, clock, calendar)
+        )
+    changing = bool(present and present.items and PERMISSION_BOOK in granted)
+    others: tuple[EarlierBooking, ...] = ()
+    gone = False
+    if present is not None:
+        of_diary = {
+            r.booking_id for r in context.upcoming.rows if r.provider == "diary"
+        }
+        earlier = as_the_diary_has_it(earlier, context.upcoming, present)
+        others = tuple(b for b in earlier.bookings if b.booking_id not in of_diary)
+        # Nothing ahead, and this chat spoke of one that no longer stands: its own
+        # booking, or one its earlier list held.
+        heard = {
+            booking_id
+            for booking_id, check in (context.stored or {}).items()
+            if check.state != "gone"
+        }
+        gone = not present.items and any(
+            g.own or g.booking_id in heard for g in present.gone
+        )
+    known = known_bookings(context.history, earlier.bookings, zone)
+    changes = Changes()
+    if people is not None:
+        known, changes = changes_known(known, present, context.history, others, zone)
     looked: tuple[LookedTime, ...] = ()
     agreed = None
     if people is not None:
@@ -391,12 +520,16 @@ async def _ask(
         now=now,
         calendar=calendar,
         phone_known=turn.contact_phone is not None,
-        earlier=earlier.bookings,
+        # Where the diary's list is shown, it holds the bookings of other calendars.
+        earlier=others if changing else earlier.bookings,
         more_earlier=earlier.more,
         people=people,
         agreed=None
         if agreed is None
         else book_it_now(agreed, {s.id: s.name for s in document.services}),
+        appointments=present.items if present and changing else (),
+        more_appointments=bool(present and present.more),
+        gone=gone,
     )
     answer = await converse(
         scope,
@@ -405,7 +538,12 @@ async def _ask(
         prompt,
         permissions=granted,
         sink=sink,
-        world=Surroundings(document, clock, calendar),
+        world=Surroundings(
+            document,
+            clock,
+            calendar,
+            appointments=present.items if present and changing else (),
+        ),
         known=known,
         looked=looked,
         agreed=agreed,
@@ -414,6 +552,7 @@ async def _ask(
         open_summary=people is not None
         and agreed is None
         and summary_open(context.history, turn.text),
+        changes=changes,
     )
     reply, found = build_reply(answer.output, prompt.index)
     reply = reply.model_copy(update={"held_back": answer.held_back})

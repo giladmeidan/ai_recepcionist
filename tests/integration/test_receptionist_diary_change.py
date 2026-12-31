@@ -773,6 +773,90 @@ async def test_a_move_the_rules_refuse(salon: Salon, what: str, code: str) -> No
     assert salon.stored() == ["12 10 נועה booked -"]
 
 
+@pytest.mark.parametrize(
+    "what",
+    ["notice", "horizon", "break", "closed date", "gap", "does not do it"],
+)
+async def test_a_move_outside_the_diary_s_rules_is_refused_too(
+    salon: Salon, what: str
+) -> None:
+    diary, noa = salon.diary, salon.people["נועה"]
+    chat = await booked(salon)
+    to, person, day = "12:00", None, 12
+    more: dict[str, Any] = {}
+    if what == "notice":  # one hour of it, and no limit that would stop it first
+        await salon.rules(cancel_until_minutes=0)
+        to, more["now"] = "09:00", when(ahead("08:30"))
+    elif what == "horizon":
+        await salon.rules(horizon_days=10)
+        day = 25
+    elif what == "break":
+        hours = [
+            {"weekday": weekday, "starts_at": start, "ends_at": end}
+            for weekday in range(7)
+            for start, end in (("09:00", "13:00"), ("14:00", "17:00"))
+        ]
+        given = {"name": "נועה", "service_ids": [str(HAIRCUT)], "hours": hours}
+        await diary.ok("PUT", f"/staff/{noa}", given)
+        to = "13:00"
+    elif what == "closed date":
+        diary.target.sql(
+            "insert into public.business_hours (business_id, on_date, is_closed) "
+            f"values ('{salon.business}', '2037-01-13', true)"
+        )
+        day = 13
+    elif what == "gap":
+        await salon.rules(gap_minutes=30)
+        await diary.book(noa, ahead("12:00"))
+        to = "13:00"
+    else:
+        person = "מיכל"
+        await diary.person(person, service_ids=[])
+    before = salon.stored()
+    outcome = await chat.propose("move", to=to, day=day, person=person, **more)
+    code = "unknown_person" if what == "does not do it" else "slot_taken"
+    assert (refused(outcome), outcome.change) == (code, None), outcome.content
+    assert salon.stored() == before and salon.written() == 0
+
+
+async def test_on_a_first_visit_salon_only_one_who_came_before_moves(
+    salon: Salon,
+) -> None:
+    chat = await booked(salon)
+    await salon.rules(approval="first_visit")
+    assert refused(await chat.propose("move", to="12:00")) == "approval_needed"
+    salon.diary.target.sql(
+        "insert into public.diary_appointments (business_id, staff_id, service_id, "
+        "service_name, starts_at, ends_at, customer_name, phone, request_key) values "
+        f"('{salon.business}', '{salon.people['נועה']}', '{HAIRCUT}', 'תספורת אישה', "
+        f"'2020-01-05T10:00:00Z', '2020-01-05T11:00:00Z', '{NAME}', "
+        f"'{chat.contact[1]}', gen_random_uuid())"
+    )
+    assert (await chat.propose("move", to="12:00")).change is not None
+    assert done(await chat.yes()) == ("moved", None)
+
+
+async def test_another_business_s_appointment_is_the_same_refusal(
+    salon: Salon,
+) -> None:
+    diary = salon.diary
+    theirs = await Salon(
+        Diary(diary.target, diary.client, diary.users[::-1], diary.factory),
+        salon.job,
+    ).open()
+    there = await booked(theirs)
+    (listed,) = (await there.list()).items
+
+    # The same phone, writing to this salon: nothing of the other one's.
+    here = await salon.chat()
+    await here.says("מה התור שלי?")
+    assert (await here.list()).items == ()
+    outcome = await here.propose(listed=(listed,))
+    assert refused(outcome) == "not_changeable" and "10:00" not in outcome.content
+    assert theirs.stored() == ["12 10 נועה booked -"]
+    assert theirs.written() == 0
+
+
 async def test_cancelling_in_a_salon_that_approves_and_a_limit_of_nothing(
     salon: Salon,
 ) -> None:

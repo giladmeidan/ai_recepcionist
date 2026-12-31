@@ -95,6 +95,7 @@ __all__ = [
     "DIARY_PROPOSE_CHANGE",
     "ChangeAnswer",
     "DiaryProposeChangeInput",
+    "GoneAppointment",
     "PresentAppointment",
     "PresentAppointments",
     "confirm_change",
@@ -111,7 +112,8 @@ _KEY_PREFIX: Final = "change_booking:"
 _UNKNOWN: Final = "change_unconfirmed"
 
 OWN_SQL: Final = (
-    "select b.id, b.event_id, b.customer_name from public.conversations c "
+    "select b.id, b.event_id, b.customer_name, b.starts_at, "
+    "b.conversation_id = c.id as own from public.conversations c "
     "join public.bookings b on b.business_id = c.business_id "
     "and b.contact_id = c.contact_id "
     "where c.business_id = :business and c.id = :conversation "
@@ -258,7 +260,8 @@ class PresentAppointment:
     """One appointment of the chat's contact that is booked and ahead, at its time now
     (the salon's own clock). `number` is how the model names it; `name` is the
     customer's, as booked (the owner's and the customer's words: data). `changeable`:
-    it can be moved or cancelled here now."""
+    it can be moved or cancelled here now. `booked_start` is the time its booking was
+    made for, before any change."""
 
     number: int
     booking_id: uuid.UUID
@@ -271,14 +274,26 @@ class PresentAppointment:
     person_id: uuid.UUID
     person: str
     changeable: bool
+    booked_start: datetime.datetime | None = None
+
+
+@dataclass(frozen=True)
+class GoneAppointment:
+    """A booking of the chat's contact whose time was still ahead and whose appointment
+    the diary no longer shows as booked and ahead. `own`: this chat made it."""
+
+    booking_id: uuid.UUID
+    own: bool
 
 
 @dataclass(frozen=True)
 class PresentAppointments:
-    """Earliest first, at most `MAX_LISTED`; `more` when there were more."""
+    """Earliest first, at most `MAX_LISTED`; `more` when there were more. `gone`: the
+    contact's bookings that no longer stand, all of them."""
 
     items: tuple[PresentAppointment, ...] = ()
     more: bool = False
+    gone: tuple[GoneAppointment, ...] = ()
 
 
 def _scoped(context: ToolContext) -> dict[str, Any]:
@@ -302,7 +317,7 @@ async def present_appointments(
         if enter is not None:
             await enter(session)
         rows = (await session.execute(text(OWN_SQL), _scoped(context))).all()
-    own = {r.event_id: (r.id, r.customer_name) for r in rows}
+    own = {r.event_id: (r.id, r.customer_name, r.starts_at) for r in rows}
     if not own:
         return PresentAppointments()
     found = await bounded(calendar.upcoming(list(own), now=now), CALENDAR_CALL_SECONDS)
@@ -320,10 +335,17 @@ async def present_appointments(
             a.person_id,
             a.person_name,
             a.changeable,
+            own[a.event_id][2].astimezone(zone),
         )
         for number, a in enumerate(found[:MAX_LISTED], start=1)
     )
-    return PresentAppointments(items, more=len(found) > MAX_LISTED)
+    there = {a.event_id for a in found}
+    gone = tuple(
+        GoneAppointment(r.id, r.own)
+        for r in rows
+        if r.event_id not in there and r.starts_at > now
+    )
+    return PresentAppointments(items, more=len(found) > MAX_LISTED, gone=gone)
 
 
 async def _owned(

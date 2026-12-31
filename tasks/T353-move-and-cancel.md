@@ -135,6 +135,14 @@ done and open questions.
 - `make lint`, `typecheck`, `imports`, `contract-check`, `mypy tests/integration`: exit 0. New unit + integration files `108 passed`; diary chat files (the new one among them) `118 passed`; booking/Google/v2 files `299 passed`;
   turn and cassettes `154 passed, 3 skipped`; tools unit files `1443 passed`. Not run: whole stages, `make e2e` (CI).
 
+**Step 3, the turn (2026-12-31).** A WhatsApp chat moves and cancels: `propose_change` only where an appointment is ahead (`receptionist-diary-change-v1`), code reads the yes with no model call, false "cancelled/moved" held. No paid call. Fix to step 1 (own commit): members' INSERT grant on appointments is now by column, never the two new marks.
+- Also sent: a gone note (no tool, same version) when this chat's appointment no longer stands. A change turn replaces `<earlier_bookings>` with the numbered list. The claim guard (`change_words.py`) is diary-only.
+- Beyond the file list: `change_words.py`, `change_sentences.py`, `configuration.py`, `tools/__init__.py`. A code-answered yes records the turn's usage rows as any turn.
+- Criterion 13: `tasks/evidence/T353/merge-base.md` (Google, v1: 0 of 475 tests differ; 9 diary tests differ, each explained).
+- `make lint`, `typecheck`, `imports`, `contract-check`, `mypy tests/integration tests/tenant-isolation`: exit 0. `make llm-replay` 35 passed, 1 skipped. apps/api + workers unit `8241 passed, 2 skipped`.
+- Integration: diary+booking `547 passed, 1 skipped`; receptionist `249, 2 skipped`; whatsapp `298, 1 skipped`; job isolation + self-check `919 passed`. Not run: whole stages, `make e2e` (CI).
+- Open for step 5: no "show it again" guard for a change summary; `run_evals.py` records `DIARY_PROMPT_VERSION` for the set, change turns use the other. `security-reviewer`: step 1's grant fix too.
+
 ---
 
 ## Review — one round

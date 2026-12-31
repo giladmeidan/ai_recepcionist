@@ -60,6 +60,7 @@ from aibos_api.modules.snapshots.service import (
     get_snapshot_for_job,
     list_snapshots,
 )
+from aibos_api.modules.tools import CHANGE
 
 READERS = frozenset(Role)
 # A chat is busy while its last turn has no ending and is younger than this; an older
@@ -248,12 +249,14 @@ def is_open(rows: list[EventRow], turn: int) -> bool:
 # chat, not an action: `read` is what `check_availability` found (T301), `bookings_read`
 # what the calendar said of the contact's earlier bookings (T324, `earlier.py`),
 # `failed` a booking the calendar did not let through (T330), `proposal` what v2's
-# `propose_booking` accepted (T344), which `confirm_booking` alone may book. None backs
-# a claim; the second and the last are never shown to the model or a page.
+# `propose_booking` accepted (T344), which `confirm_booking` alone may book, `change`
+# what `propose_change` accepted (T353), which only the customer's yes makes. None backs
+# a claim; `bookings_read`, `proposal` and `change` are never shown to the model or a
+# page.
 BOOKINGS_READ = "bookings_read"
 FAILED = "failed"
 PROPOSAL = "proposal"
-_RECORD_KEYS = ("read", BOOKINGS_READ, FAILED, PROPOSAL)
+_RECORD_KEYS = ("read", BOOKINGS_READ, FAILED, PROPOSAL, CHANGE)
 
 
 def _is_record(payload: Mapping[str, Any]) -> bool:

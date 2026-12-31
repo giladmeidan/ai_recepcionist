@@ -1,5 +1,6 @@
 """What code writes into a reply on our own diary (T352): the booking summary under the
-model's words, and a question of the salon's that the reply left out.
+model's words, a move's or a cancellation's (T353), and a question of the salon's that
+the reply left out.
 
 Of the model's own words beside a summary only sentences that leave its one question
 alone are kept: none that asks, that says something was booked or saved, or that offers
@@ -16,6 +17,9 @@ from aibos_api.modules.receptionist.simple_texts import has_question
 from aibos_api.modules.tools import (
     CARD_ANSWERS,
     BookingSummary,
+    Change,
+    accepts_change,
+    change_text,
     is_asked,
     offers_a_time,
     summary_text,
@@ -59,6 +63,40 @@ def summary_reply(
             kept.append(sentence.strip())
     return TurnOutput(
         outcome="clarify",
+        text="\n\n".join([*([" ".join(kept)] if kept else []), asks]),
+        choices=list(CARD_ANSWERS[language]),
+        facts=said.facts if said and kept else [],
+    )
+
+
+def change_reply(
+    said: TurnOutput | None,
+    change: Change,
+    language: str,
+    *,
+    claims: Callable[[str], bool],
+    booked: bool = False,
+) -> TurnOutput:
+    """The reply that ends with a change's summary (T353). Of the model's words only
+    sentences that leave the one question alone are kept: none that asks, none `claims`
+    finds, and none that says it is done or offers a time. After a booking made in this
+    turn (`booked`) its confirmation is one of them, so the last two are not asked."""
+    asks = change_text(change, language)
+    kept: list[str] = []
+    for sentence in _SENTENCES.split(shown_text(said.text) if said else ""):
+        if (
+            not sentence.strip()
+            or has_question(sentence)
+            or "?" in sentence
+            or claims(sentence)
+            or (not booked and (_DONE.search(sentence) or offers_a_time(sentence)))
+        ):
+            continue
+        longer = "\n\n".join([" ".join([*kept, sentence.strip()]), asks])
+        if len(longer) <= MAX_REPLY_CHARS and accepts_change(change, longer):
+            kept.append(sentence.strip())
+    return TurnOutput(
+        outcome="booked" if booked else "clarify",
         text="\n\n".join([*([" ".join(kept)] if kept else []), asks]),
         choices=list(CARD_ANSWERS[language]),
         facts=said.facts if said and kept else [],
