@@ -236,6 +236,15 @@ describe.each(["he", "en"] as const)("the receptionist's settings in %s", (local
       expect(out).not.toContain(esc(c.calendar.none.line));
     });
 
+    it("says our own diary is behind booking (T352)", async () => {
+      shows("owner", { ...BRAIN, calendar: "diary" });
+      const out = await draw(locale);
+      expect(out).toContain('data-calendar="diary"');
+      expect(out).toContain(esc(c.calendar.diary.badge));
+      expect(out).toContain(esc(c.calendar.diary.line));
+      expect(out).not.toContain(esc(c.calendar.toIntegrations));
+    });
+
     it("says the Google Calendar is behind booking, or that it needs reconnecting with a way there (T303)", async () => {
       shows("owner", { ...BRAIN, calendar: "google" });
       const google = await draw(locale);

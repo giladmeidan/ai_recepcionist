@@ -22,8 +22,8 @@ async def get_brain(
     business_id: UUID, session: UserSessionDep, request: Request
 ) -> BrainView:
     """Everything the business has told us. A null is "not known". `calendar` says
-    which calendar is behind booking: `google` (connected), `needs_reconnect`, `demo`
-    or `none`."""
+    which calendar is behind booking: `google` (connected), `needs_reconnect`, `demo`,
+    `diary` (our own) or `none`."""
     brain = await service.read_brain(session, business_id)
     # What `app.py` wired (the business's Google connection, read in the caller's own
     # session, else the demo calendar's provider): brain imports no calendar type.

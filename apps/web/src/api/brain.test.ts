@@ -46,6 +46,7 @@ describe("readBrain", () => {
       ["none", "none"],
       ["google", "google"],
       ["needs_reconnect", "needs_reconnect"],
+      ["diary", "diary"],
       ["outlook", "none"],
       [undefined, "none"],
     ]) {
