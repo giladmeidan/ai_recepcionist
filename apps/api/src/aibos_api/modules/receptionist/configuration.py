@@ -15,6 +15,7 @@ upselling off, outside hours as usual, and the two hand-overs she always had (a 
 asked for, a complaint). A chat on such a version works as in Phase 2.
 """
 
+from aibos_api.modules.receptionist import diary_sentences
 from aibos_api.modules.snapshots.document import (
     Configuration,
     HandoffCondition,
@@ -54,21 +55,6 @@ HANDOFF_OFF = (
 BOOKING_ON = (
     "- Booking (check_availability, create_booking): allowed, and a calendar is there. "
     "Follow rule 6."
-)
-# T352: the same switch where the calendar is the salon's own diary, which knows people.
-# It says only what differs from rule 6. What the salon asks, and whether customers
-# choose who, are read live and go in the last message (`prompt.diary_block`).
-BOOKING_ON_DIARY = (
-    "- Booking (check_availability, create_booking): allowed, in the salon's own "
-    "appointment diary. Follow rule 6, with these differences. Who does a service and "
-    "when each one is free are decided by code: every time check_availability returns "
-    "comes with a person, so offer and book only that time with that person, and do "
-    "not judge who can do it from the team lines (a closing written in a note or a FAQ "
-    "still counts, rule 11). The message that reads the booking back before the yes "
-    "also names that person, exactly as returned, beside the other five. If "
-    "<booking_questions> is in the last message, ask the customer each of its "
-    "questions before that message and pass what they wrote as answers; a question "
-    "they do not answer does not stop the booking."
 )
 BOOKING_NO_CALENDAR = (
     "- Booking: the owner allows it, but no calendar is connected to this chat, so you "
@@ -160,7 +146,7 @@ def render_configuration(
     if not configuration.book:
         lines.append(BOOKING_OFF)
     else:
-        booking = BOOKING_ON_DIARY if diary else BOOKING_ON
+        booking = diary_sentences.BOOKING_ON_DIARY if diary else BOOKING_ON
         lines.append(booking if calendar else BOOKING_NO_CALENDAR)
     lines.append(LEAD_ON if configuration.capture_lead else LEAD_OFF)
     lines.append(UPSELL_ON if configuration.upselling else UPSELL_OFF)

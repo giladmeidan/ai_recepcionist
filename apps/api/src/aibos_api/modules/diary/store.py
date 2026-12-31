@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
 from aibos_api.modules.brain.models import STORED, EntryKind, ServiceEntry
 from aibos_api.modules.brain.service import read_entries
-from aibos_api.modules.diary.models import AppointmentView, DiarySettings
+from aibos_api.modules.diary.models import AppointmentView, DiarySettings, Mode
 from aibos_api.modules.identity.businesses import Role
 from aibos_api.modules.integrations.availability import Interval
 
@@ -45,6 +45,17 @@ async def take_write_lock(session: AsyncSession, business_id: uuid.UUID) -> None
         text("select pg_advisory_xact_lock(hashtext('diary.write'), hashtext(:b))"),
         {"b": str(business_id)},
     )
+
+
+async def read_mode(session: AsyncSession, business_id: uuid.UUID) -> Mode:
+    """Which calendar the business books in: what every chat asks before anything."""
+    row = (
+        await session.execute(
+            text("select mode from public.diary_settings where business_id = :b"),
+            {"b": business_id},
+        )
+    ).one_or_none()
+    return Mode.GOOGLE if row is None else Mode(row.mode)
 
 
 async def read_settings(session: AsyncSession, business_id: uuid.UUID) -> DiarySettings:

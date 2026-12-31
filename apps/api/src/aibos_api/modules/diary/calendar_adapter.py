@@ -40,7 +40,7 @@ from aibos_api.modules.diary.models import (
     CustomerBooking,
     Mode,
 )
-from aibos_api.modules.diary.store import read_settings
+from aibos_api.modules.diary.store import read_mode
 from aibos_api.modules.identity.businesses import business_zone
 from aibos_api.modules.integrations.calendar_port import (
     BusyInterval,
@@ -248,7 +248,7 @@ class OwnDiaries:
         self._as_job = as_job
 
     async def in_use(self, session: AsyncSession, business_id: uuid.UUID) -> bool:
-        return (await read_settings(session, business_id)).mode is Mode.OWN
+        return await read_mode(session, business_id) is Mode.OWN
 
     def calendar(
         self,

@@ -384,6 +384,20 @@
             "title": "More",
             "type": "boolean"
           },
+          "people": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReadPerson"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "People"
+          },
           "service": {
             "title": "Service",
             "type": "string"
@@ -6128,6 +6142,27 @@
           "history_truncated"
         ],
         "title": "PublishView",
+        "type": "object"
+      },
+      "ReadPerson": {
+        "additionalProperties": false,
+        "description": "Who a free start was offered with, on our own diary (T352). The id is for code\n(`tools.looked_times`); only the name is ever shown to the model.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ReadPerson",
         "type": "object"
       },
       "RecordedChange": {

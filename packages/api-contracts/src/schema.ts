@@ -2114,6 +2114,8 @@ export interface components {
              * @default false
              */
             more: boolean;
+            /** People */
+            people?: components["schemas"]["ReadPerson"][] | null;
             /** Service */
             service: string;
             /**
@@ -4362,6 +4364,20 @@ export interface components {
             next_version: number;
             /** Unchanged */
             unchanged: boolean;
+        };
+        /**
+         * ReadPerson
+         * @description Who a free start was offered with, on our own diary (T352). The id is for code
+         *     (`tools.looked_times`); only the name is ever shown to the model.
+         */
+        ReadPerson: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
         };
         /**
          * RecordedChange
