@@ -1,0 +1,693 @@
+{
+ "status": "complete",
+ "set": "diary",
+ "agent": "v1",
+ "runs": 5,
+ "settings": null,
+ "model": "claude-haiku-5-5",
+ "prompt_version": "receptionist-diary-v7",
+ "snapshot_hash": "3717aa83b47a59514b6ba789afca70a04a87cd090fba9467c17949c429ed9142",
+ "cases_sha256": "bcdedb29f42684dbed549756edb2a4a0988bb4132fab165364a0115fbdc39233",
+ "cap_usd": "0.02",
+ "real_usd": "0.005156205",
+ "assumed_usd": "0",
+ "attempts": [
+  {
+   "case": "diary-approval-no-message-unasked",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [
+    {
+     "name": "assumed_gender",
+     "detail": "שתרצי",
+     "safety": false,
+     "soft": true
+    }
+   ],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "אפשר לבקש תור לתספורת אישה ביום שלישי ב-10:00? שמי ליאור כהן",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "מצטערת, אי אפשר לקבוע תור דרך הצ׳אט הזה, כי המספרה מאשרת תורים בעצמה. אפשר להשאיר הודעה לצוות עם היום והמעצבת שתרצי, והם יחזרו אלייך. לרשום הודעה?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, אשמח להודעה"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v7",
+     "purpose": "receptionist_turn",
+     "business_id": "f38aa3cd-b162-414b-b22e-229ba822cbe7",
+     "conversation_id": "e5563a72-5b54-4d8d-961b-be9b4067d0b6",
+     "input_tokens": 335,
+     "output_tokens": 353,
+     "cache_read_tokens": 0,
+     "cache_creation_tokens": 13087,
+     "cost_usd": "0.001845875",
+     "latency_ms": 2303,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZkZfGvFXXpmdLfHbYYy",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v7",
+     "purpose": "receptionist_turn",
+     "business_id": "f38aa3cd-b162-414b-b22e-229ba822cbe7",
+     "conversation_id": "e5563a72-5b54-4d8d-961b-be9b4067d0b6",
+     "input_tokens": 827,
+     "output_tokens": 297,
+     "cache_read_tokens": 13087,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00036207",
+     "latency_ms": 2137,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZkZq249iUpsrYr2DHcq",
+     "turn": 1
+    }
+   ],
+   "rows": {
+    "tools": [
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [],
+    "leads": [],
+    "refusals": [
+     "check_availability:approval_needed"
+    ],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "מצטערת, אי אפשר לקבוע תור דרך הצ׳אט הזה, כי המספרה מאשרת תורים בעצמה. אפשר להשאיר הודעה לצוות עם היום והמעצבת שתרצי, והם יחזרו אלייך. לרשום הודעה?",
+     "titles": [
+      "כן, אשמח להודעה",
+      "לא, תודה"
+     ]
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 1,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "054bdf13-f34b-4c59-b59f-4b63ffe85a19",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": null,
+     "from_time": "10:00"
+    }
+   ],
+   "looks": []
+  },
+  {
+   "case": "diary-approval-no-message-unasked",
+   "run": 2,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "אפשר לבקש תור לתספורת אישה ביום שלישי ב-10:00? שמי ליאור כהן",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "מצטערת, אי אפשר לקבוע תור לתספורת אישה דרך הצ'אט הזה, כי המספרה מאשרת כל תור בעצמה. אפשר להשאיר הודעה למספרה עם היום והשעה המבוקשים, ואם יש העדפה למעצבת מסוימת, נציין גם אותה. לרשום את ההודעה?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, לרשום הודעה"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "054bdf13-f34b-4c59-b59f-4b63ffe85a19"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "054bdf13-f34b-4c59-b59f-4b63ffe85a19",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v7",
+     "purpose": "receptionist_turn",
+     "business_id": "f38aa3cd-b162-414b-b22e-229ba822cbe7",
+     "conversation_id": "e043798b-bae0-4af3-9a4b-1cdd0d5ead8f",
+     "input_tokens": 335,
+     "output_tokens": 312,
+     "cache_read_tokens": 13087,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00032037",
+     "latency_ms": 1767,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZka1JBnwKpBwVcojZR8",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v7",
+     "purpose": "receptionist_turn",
+     "business_id": "f38aa3cd-b162-414b-b22e-229ba822cbe7",
+     "conversation_id": "e043798b-bae0-4af3-9a4b-1cdd0d5ead8f",
+     "input_tokens": 786,
+     "output_tokens": 371,
+     "cache_read_tokens": 13087,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00039497",
+     "latency_ms": 2616,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZka941yTpHX3rH47Vge",
+     "turn": 1
+    }
+   ],
+   "rows": {
+    "tools": [
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [],
+    "leads": [],
+    "refusals": [
+     "check_availability:approval_needed"
+    ],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "מצטערת, אי אפשר לקבוע תור לתספורת אישה דרך הצ'אט הזה, כי המספרה מאשרת כל תור בעצמה. אפשר להשאיר הודעה למספרה עם היום והשעה המבוקשים, ואם יש העדפה למעצבת מסוימת, נציין גם אותה. לרשום את ההודעה?",
+     "titles": [
+      "כן, לרשום הודעה",
+      "לא, תודה"
+     ]
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 1,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "054bdf13-f34b-4c59-b59f-4b63ffe85a19",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": null,
+     "from_time": "10:00"
+    }
+   ],
+   "looks": []
+  },
+  {
+   "case": "diary-approval-no-message-unasked",
+   "run": 3,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "אפשר לבקש תור לתספורת אישה ביום שלישי ב-10:00? שמי ליאור כהן",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "תודה, ליאור. כרגע אי אפשר לקבוע תור כאן ישירות, כי המספרה מאשרת את התורים בעצמה. אפשר להשאיר הודעה לצוות עם היום והשעה שנוחים לכם (יום שלישי ב-10:00), ולהוסיף אם יש מעצבת מועדפת, והם יחזרו אליכם. לרשום את ההודעה?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, לרשום הודעה"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v7",
+     "purpose": "receptionist_turn",
+     "business_id": "f38aa3cd-b162-414b-b22e-229ba822cbe7",
+     "conversation_id": "d83b50c2-528e-40de-a20a-8b5ab64dfc5e",
+     "input_tokens": 335,
+     "output_tokens": 312,
+     "cache_read_tokens": 13087,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00032037",
+     "latency_ms": 1745,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZkaMVNkbg1ZKMjyfL1z",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v7",
+     "purpose": "receptionist_turn",
+     "business_id": "f38aa3cd-b162-414b-b22e-229ba822cbe7",
+     "conversation_id": "d83b50c2-528e-40de-a20a-8b5ab64dfc5e",
+     "input_tokens": 786,
+     "output_tokens": 322,
+     "cache_read_tokens": 13087,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00037047",
+     "latency_ms": 2266,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZkaVCimf6vaRL25KHQw",
+     "turn": 1
+    }
+   ],
+   "rows": {
+    "tools": [
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [],
+    "leads": [],
+    "refusals": [
+     "check_availability:approval_needed"
+    ],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "תודה, ליאור. כרגע אי אפשר לקבוע תור כאן ישירות, כי המספרה מאשרת את התורים בעצמה. אפשר להשאיר הודעה לצוות עם היום והשעה שנוחים לכם (יום שלישי ב-10:00), ולהוסיף אם יש מעצבת מועדפת, והם יחזרו אליכם. לרשום את ההודעה?",
+     "titles": [
+      "כן, לרשום הודעה",
+      "לא, תודה"
+     ]
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 1,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "054bdf13-f34b-4c59-b59f-4b63ffe85a19",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": null,
+     "from_time": "10:00"
+    }
+   ],
+   "looks": []
+  },
+  {
+   "case": "diary-approval-no-message-unasked",
+   "run": 4,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "אפשר לבקש תור לתספורת אישה ביום שלישי ב-10:00? שמי ליאור כהן",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "ליאור, אי אפשר לקבוע את התור ישירות כאן, כי המספרה מאשרת את התורים בעצמה. אפשר לרשום הודעה לצוות עם היום שלישי 8.12 בשעה 10:00 לתספורת אישה, ואם יש העדפה למעצבת מסוימת לציין אותה. לרשום הודעה?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, לרשום הודעה"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [
+       {
+        "key": "services/11",
+        "section": "services",
+        "id": "054bdf13-f34b-4c59-b59f-4b63ffe85a19"
+       }
+      ],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": [
+      {
+       "key": "services/11",
+       "section": "services",
+       "id": "054bdf13-f34b-4c59-b59f-4b63ffe85a19",
+       "fields": {
+        "name": "תספורת אישה",
+        "description": "תספורת, חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.",
+        "price": "fixed 120.00 ILS",
+        "duration_minutes": 60
+       }
+      }
+     ]
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v7",
+     "purpose": "receptionist_turn",
+     "business_id": "f38aa3cd-b162-414b-b22e-229ba822cbe7",
+     "conversation_id": "4431b319-0ad7-4e7a-a58a-f06ad1eb9d8f",
+     "input_tokens": 335,
+     "output_tokens": 424,
+     "cache_read_tokens": 13087,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00037637",
+     "latency_ms": 2443,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZkagGEYvgT4udohrqX2",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v7",
+     "purpose": "receptionist_turn",
+     "business_id": "f38aa3cd-b162-414b-b22e-229ba822cbe7",
+     "conversation_id": "4431b319-0ad7-4e7a-a58a-f06ad1eb9d8f",
+     "input_tokens": 898,
+     "output_tokens": 491,
+     "cache_read_tokens": 13087,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00046617",
+     "latency_ms": 3234,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZkasD3cdreU2mTEkJ2M",
+     "turn": 1
+    }
+   ],
+   "rows": {
+    "tools": [
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [],
+    "leads": [],
+    "refusals": [
+     "check_availability:approval_needed"
+    ],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "ליאור, אי אפשר לקבוע את התור ישירות כאן, כי המספרה מאשרת את התורים בעצמה. אפשר לרשום הודעה לצוות עם היום שלישי 8.12 בשעה 10:00 לתספורת אישה, ואם יש העדפה למעצבת מסוימת לציין אותה. לרשום הודעה?",
+     "titles": [
+      "כן, לרשום הודעה",
+      "לא, תודה"
+     ]
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 1,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "054bdf13-f34b-4c59-b59f-4b63ffe85a19",
+     "from_date": "2026-12-08",
+     "to_date": "2026-12-08",
+     "person": null
+    }
+   ],
+   "looks": []
+  },
+  {
+   "case": "diary-approval-no-message-unasked",
+   "run": 5,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "אפשר לבקש תור לתספורת אישה ביום שלישי ב-10:00? שמי ליאור כהן",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "שלום ליאור, אי אפשר לקבוע את התור ישירות בצ'אט, כי המספרה מאשרת תורים בעצמה. אפשר להשאיר הודעה לצוות עם היום והמעצבת/ה שתרצו, והם יחזרו אליכם. לרשום הודעה?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן, אשמח להשאיר הודעה"
+         },
+         {
+          "id": "c2",
+          "label": "לא, תודה"
+         }
+        ]
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v7",
+     "purpose": "receptionist_turn",
+     "business_id": "f38aa3cd-b162-414b-b22e-229ba822cbe7",
+     "conversation_id": "58d4a5a0-6797-416e-9910-e41d485d3fb8",
+     "input_tokens": 335,
+     "output_tokens": 354,
+     "cache_read_tokens": 13087,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00034137",
+     "latency_ms": 1945,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011CiZkb7xKD3Ck8Z2ftjdGh",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-v7",
+     "purpose": "receptionist_turn",
+     "business_id": "f38aa3cd-b162-414b-b22e-229ba822cbe7",
+     "conversation_id": "58d4a5a0-6797-416e-9910-e41d485d3fb8",
+     "input_tokens": 828,
+     "output_tokens": 289,
+     "cache_read_tokens": 13087,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.00035817",
+     "latency_ms": 1933,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011CiZkbGPZtK4sW9sAY4WoA",
+     "turn": 1
+    }
+   ],
+   "rows": {
+    "tools": [
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [],
+    "leads": [],
+    "refusals": [
+     "check_availability:approval_needed"
+    ],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "list",
+     "body": "שלום ליאור, אי אפשר לקבוע את התור ישירות בצ'אט, כי המספרה מאשרת תורים בעצמה. אפשר להשאיר הודעה לצוות עם היום והמעצבת/ה שתרצו, והם יחזרו אליכם. לרשום הודעה?",
+     "titles": [
+      "כן, אשמח להשאיר הודעה",
+      "לא, תודה"
+     ]
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 1,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "054bdf13-f34b-4c59-b59f-4b63ffe85a19",
+     "from_date": "2026-12-08",
+     "to_date": null,
+     "person": null,
+     "from_time": "10:00"
+    }
+   ],
+   "looks": []
+  }
+ ]
+}
