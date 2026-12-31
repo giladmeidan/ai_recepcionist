@@ -1517,7 +1517,8 @@ async def attempt_whatsapp(
     ctx.report.results.append(result)
     zone = ctx.document.business.time_zone
     now = booking_evals.clock_of(case.clock, CLOCK, zone)
-    await ctx.configure(case.config, case.salon)  # a WhatsApp case has no salon
+    # only a diary case has team lines of its own; a WhatsApp case is set up as before
+    await ctx.configure(case.config, *([case.salon] if case.salon else []))
     diary: Any = None
     if case.group == diary_evals.GROUP:
         diary = diary_evals.Diary(
