@@ -71,6 +71,35 @@ None before building. The Hebrew is a draft, in the inbox as one `wording` item.
 
 ## Build log — written by `builder`
 
+**Built.** The three screens of the brief.
+- Billing: the banner's four columns depend on its own width (container query, `@min-[54rem]`), not the window's; from
+  `@xl` (36rem) below that the plan has a row and the figures one under it. The price line wraps; the amount never does.
+- Welcome: the brief's two lines, both languages.
+- Create form: "שעון ישראל" and a hidden `Asia/Jerusalem` until "אזור זמן אחר"; the list is also there for a returned or
+  drafted other zone and for a zone error, and once shown stays. Focus moves in the same step (`flushSync`).
+
+**Decisions.** 54rem: the banner is 912 px wide at a 1280 window (four columns, also with a 15 px scrollbar) and 656 px at
+1024. The closed state's "אזור זמן" is a `<p>`, not a `<label>`: there is no control to name.
+
+**Deviations.** Also changed: `businesses/new/page.test.tsx` (it read the server's zone list off the fresh form; it now
+checks the closed form, and reads the list through a language-switch draft), `messages.test.ts` (it pins the key set),
+`support/admin-sql.ts` (`startTrial` takes a cycle, for the four-digit yearly price), the select-key test (with Israel's
+zone or none there is a select only after an error or a press).
+
+**Run** (cloud machine, on the final code).
+- `make lint`, `make typecheck`: passed. `make imports`: 27 kept, 0 broken.
+- `pnpm vitest run` in `apps/web`: 185 files, 5332 tests passed.
+- `E2E_WORKERS=1 make e2e E2E_ARGS="--trace off journey.spec.ts create-error.spec.ts business-limit.spec.ts
+  billing.spec.ts"`: 7 passed.
+- The billing measurement failed on the old code (at 1024 px amounts wider than their column and "לחודש" over the trial
+  date; at 1280 px "לחודש" wider than its column).
+- Not run: pytest (no Python changed), `make integration`, `tenant-isolation`, the other browser specs: CI.
+
+**Pictures** (not committed): `/tmp/T361-shots/before` and `after`.
+
+**Open.** The brief says the Hebrew is in the inbox as a `wording` item; this branch has none in `tasks/inbox/`. At
+390 px the new title wraps with "שלכם" alone on the second line.
+
 ---
 
 ## Review — one round
