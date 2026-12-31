@@ -258,6 +258,31 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
     expect(out).toContain(esc(t.outcomeCard.versionValue.replace("{version}", "12")));
   });
 
+  it("says that the customer moved or cancelled an appointment, each with its status (T353)", () => {
+    const changed = (turnNumber: number, result: string) =>
+      turn(turnNumber, {
+        actions: [
+          {
+            tool: "change_booking",
+            version: 1,
+            result,
+            result_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+            repeat: false,
+          },
+        ],
+      });
+    const out = draw(
+      locale,
+      props({ detail: detail({ turns: [changed(1, "moved"), changed(2, "cancelled")] }) }),
+    );
+    const actions = catalogues[locale].Playground.actions;
+    for (const result of ["moved", "cancelled"] as const) {
+      expect(out).toContain(esc(actions[result]));
+      expect(out).toContain(`${esc(actions.status[result])}</span>`);
+    }
+    expect(out).not.toContain(esc(actions.other));
+  });
+
   it("a viewer sees the same chat and no control at all: no box, no resume, no take-over, and a line that says why", () => {
     const out = draw(locale, props({ manage: false }));
     expect(out).toContain(esc(t.viewerOnly));

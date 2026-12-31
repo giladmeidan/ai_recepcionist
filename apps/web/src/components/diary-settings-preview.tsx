@@ -41,6 +41,17 @@ export function BookingPreview({ draft, service }: { draft: RulesDraft; service:
     </AgentBubble>
   );
 
+  // A returning customer of "first visit" books, and may cancel there (T353), so the example keeps that part.
+  const cancelExample = rules.approval !== "always" &&
+    cancel !== null &&
+    cancel >= 0 && [
+      customer("cancel-ask", t("cancelAsk")),
+      business(
+        "cancel",
+        cancel === 0 ? t("cancelAnytime") : t("cancelUntil", { span: span(cancel) }),
+      ),
+    ];
+
   return (
     <aside
       aria-labelledby="booking-preview"
@@ -69,14 +80,6 @@ export function BookingPreview({ draft, service }: { draft: RulesDraft; service:
             {business("offer", t("offer", { when }))}
             {customer("yes", t("yes"))}
             {business("booked", t("booked"))}
-            {cancel !== null &&
-              cancel >= 0 && [
-                customer("cancel-ask", t("cancelAsk")),
-                business(
-                  "cancel",
-                  cancel === 0 ? t("cancelAnytime") : t("cancelUntil", { span: span(cancel) }),
-                ),
-              ]}
           </>
         ) : (
           <>
@@ -85,6 +88,7 @@ export function BookingPreview({ draft, service }: { draft: RulesDraft; service:
             {business("noted", t("noted"))}
           </>
         )}
+        {cancelExample}
       </div>
       {rules.approval !== "always" &&
         notice !== null &&

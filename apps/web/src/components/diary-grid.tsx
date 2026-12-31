@@ -13,6 +13,8 @@ import { Times, useCustomerMark, useWhen } from "./diary-text";
 // each entry says its times in words; the hour lines are decoration. Many people scroll inside the grid's own box.
 
 const PX = 1.4; // a minute
+// From this height the customer's mark has a third line of its own.
+const MARK_LINE = 66;
 const HEAD = "flex h-14 flex-col justify-center border-b px-3";
 
 function Appointment({
@@ -31,6 +33,9 @@ function Appointment({
   const height = Math.max(item.height, MIN_MINUTES) * PX;
   const noShow = one.status === "no_show";
   const mark = useCustomerMark()(one);
+  const ownLine = mark !== null && height >= MARK_LINE;
+  // A cancelled one is never drawn here, so where space lacks the short word is "moved".
+  const shortMark = mark !== null && !ownLine ? t("movedShort") : null;
   const notes = [
     noShow ? t("noShow") : null,
     mark,
@@ -65,22 +70,36 @@ function Appointment({
           height >= 44 ? "justify-start py-1" : "justify-center",
         )}
       >
-        <span className="max-w-full truncate font-semibold">
-          {noShow && <span className="text-warning">{t("noShow")} · </span>}
-          {mark !== null && <span className="text-brand">{mark} · </span>}
-          <bdi>{one.customer_name}</bdi>
-          {height < 40 && (
-            <>
-              {" · "}
-              <bdi dir="ltr" className="tabular-nums">
-                {from}
-              </bdi>
-            </>
-          )}
+        {/* The name first, at its full width up to the line's: what follows it is cut, never the name. */}
+        <span className="flex max-w-full">
+          <span className="max-w-full shrink-0 truncate font-semibold">
+            <bdi>{one.customer_name}</bdi>
+          </span>
+          <span className="min-w-0 truncate font-semibold">
+            {height < 40 && (
+              <>
+                &nbsp;·{" "}
+                <bdi dir="ltr" className="tabular-nums">
+                  {from}
+                </bdi>
+              </>
+            )}
+            {noShow && <span className="text-warning">&nbsp;· {t("noShow")}</span>}
+            {shortMark !== null && (
+              <span className="text-brand" data-mark="short">
+                &nbsp;· {shortMark}
+              </span>
+            )}
+          </span>
         </span>
         {height >= 40 && (
           <span className="max-w-full truncate">
             <Times from={from} to={to} /> · <bdi>{one.service_name}</bdi>
+          </span>
+        )}
+        {ownLine && (
+          <span className="max-w-full truncate font-semibold text-brand" data-mark="line">
+            {mark}
           </span>
         )}
       </button>

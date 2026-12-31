@@ -120,11 +120,16 @@ describe.each(["he", "en"] as const)("the booking settings in %s", (locale) => {
       const out = example(approval);
       expect(out).toContain(esc(said));
       expect(out).toContain(esc(m.preview.noted));
-      // No time is offered, booked or cancelled in it.
+      // No time is offered or booked in it.
       expect(out).not.toContain(offer);
       expect(out).not.toContain(esc(m.preview.booked));
-      expect(out).not.toContain(esc(m.preview.cancelAsk));
     }
+    // Where every booking is approved there is nothing of hers to cancel; a returning customer of "first visit" has,
+    // so the example and its limit stay.
+    const until = esc(m.preview.cancelUntil.split("{span}")[0]!);
+    expect(example("always")).not.toContain(esc(m.preview.cancelAsk));
+    expect(example("first_visit")).toContain(esc(m.preview.cancelAsk));
+    expect(example("first_visit")).toContain(until);
     // What holds for nobody is not said; a returning customer of "first visit" still books.
     expect(example("always")).not.toContain("data-preview-limits");
     expect(example("first_visit")).toContain("data-preview-limits");
