@@ -11,7 +11,7 @@ lane: project thread
 branch: task/T367-find-and-call
 pr:
 done:
-waits: the owner's answer to T367-1, then a building place
+waits: a building place (two tasks build at a time)
 spend:
 ---
 # T367: find a customer and call them
@@ -90,4 +90,4 @@ ADR-042, ADR-043, ADR-020, `inbox_reads.py`, `block_actions.py` (the audit patte
 T367-1 (one card: build, roles, record, numbers left, merge). New Hebrew goes to the inbox as `wording`.
 
 ### Owner approval
-Needed (`security`, and full numbers are opened to managers). Asked 2026-12-31 in this task's thread. Given on: —
+Needed (`security`, and full numbers are opened to managers). Asked 2026-12-31 in this task's thread. Given on: 2026-12-31, 22:11 UTC, typed in the thread: "Yes all approved" (T367-1, everything as recommended, the merge included)
