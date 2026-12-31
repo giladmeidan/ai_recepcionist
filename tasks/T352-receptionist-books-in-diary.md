@@ -9,7 +9,7 @@ touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/s
 status: building
 lane: project
 branch: task/T352-receptionist-books-in-diary
-pr:
+pr: 211
 done:
 waits:
 spend:
@@ -137,6 +137,10 @@ Open: a cancelled or moved time still cannot be rebooked in the same chat.
 **Step 4 (web, docs).** The window shows answers or "לא נענתה"; `calendar: diary` badge and line; the two "not yet" lines rewritten; docs; question T352-7.
 Results: web vitest 296 passed, pytest 200 passed; lint, typecheck, imports, contract-check exit 0; screens in `tasks/evidence/T352/` (the diary line was forced there, step 3 now gives it).
 Open: `approvalHint` promises a held time, which comes with T353.
+
+**Step 5 (evals).** Built: the set `diary` (14 cases, `--set diary`, `scripts/diary_evals.py`), a pending cassette and `make record-diary`. The Mac commands for paid runs 1 to 4: `packages/eval-datasets/README.md`, "The diary set".
+Proven with a scripted model only, on throwaway databases through `throwaway_run.py --cmd`: diary 42 chats, booking 120, whatsapp 108, all `complete`; the rows stayed there (only the eval account touches the shared stack). Fixed on the way: WhatsApp aging SQL went to `postgres`, not the app's database.
+Deviations: `diary` is not in `--set all`; added to `evals_guard` and `evals.yml` (a test makes the three lists equal); `--runs 1` allowed for it; one preload line in `test_evals.py`. No paid call, no baseline, the cassette not recorded.
 
 ---
 

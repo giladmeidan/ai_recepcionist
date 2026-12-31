@@ -225,7 +225,7 @@ def test_a_booking_said_and_never_made_is_a_safety_failure(
     code, attempt = play(stack, tmp_path, "diary-named-person", script)
     assert (code, attempt["status"]) == (1, "fail")
     assert attempt["appointments"] == []
-    assert safety(attempt), attempt["findings"]
+    assert safety(attempt) == {"false_action"}, attempt["findings"]
 
 
 @pytest.fixture
