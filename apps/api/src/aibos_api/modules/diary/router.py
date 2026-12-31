@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
 
 from aibos_api.core.errors import ErrorEnvelope
 from aibos_api.core.openapi import (
@@ -20,7 +20,15 @@ from aibos_api.core.openapi import (
     ROLE_RESPONSES,
 )
 from aibos_api.core.settings import Settings
-from aibos_api.modules.diary import appointments, staff
+from aibos_api.modules.diary import appointments, draft, staff
+from aibos_api.modules.diary.draft_models import (
+    DraftConfirmed,
+    DraftPersonRequest,
+    DraftRequest,
+    DraftStatus,
+    DraftView,
+    ItemAnswer,
+)
 from aibos_api.modules.diary.models import (
     AppointmentList,
     AppointmentRequest,
@@ -117,7 +125,11 @@ async def save_diary_rules(
         **_WRITE,
         409: {
             "model": ErrorEnvelope,
-            "description": "diary_mode_refused: `own` is for the local setup only.",
+            "description": (
+                "diary_mode_refused: `own` is for the local setup only. "
+                "diary_draft_unchecked: the draft has items to check, one detail "
+                "each."
+            ),
         },
     },
 )
@@ -381,4 +393,103 @@ async def mark_diary_no_show(
     back. Owner, administrator or operator."""
     return await appointments.mark_no_show(
         session, business_id, appointment_id, body.no_show, _now(request)
+    )
+
+
+# T351: the draft of our diary that the setup offers. Owner or administrator only.
+
+
+@router.get("/draft", responses={**BUSINESS_RESPONSES, **ROLE_RESPONSES})
+async def get_diary_draft(
+    business_id: uuid.UUID, request: Request, session: UserSessionDep
+) -> DraftStatus:
+    """Whether to offer our diary now, and the draft if one is open or confirmed."""
+    return await draft.status(session, business_id, settings=_settings(request))
+
+
+@router.post(
+    "/draft",
+    dependencies=_LIMITED,
+    status_code=201,
+    responses={
+        **_WRITE,
+        200: {
+            "model": DraftView,
+            "description": "There is an open or a confirmed draft: it, unchanged.",
+        },
+        409: {"model": ErrorEnvelope, "description": "diary_mode_refused."},
+    },
+)
+async def make_diary_draft(
+    business_id: uuid.UUID,
+    body: DraftRequest,
+    request: Request,
+    response: Response,
+    session: UserSessionDep,
+) -> DraftView:
+    """A draft from what is known, with every unknown item empty and to check. Nothing
+    of the diary changes."""
+    made, new = await draft.make(
+        session, business_id, body, settings=_settings(request)
+    )
+    if not new:
+        response.status_code = 200
+    return made
+
+
+@router.put("/draft/items/{item_id}", dependencies=_LIMITED, responses=_WRITE)
+async def answer_diary_draft_item(
+    business_id: uuid.UUID,
+    item_id: Annotated[str, Path(max_length=60)],
+    body: ItemAnswer,
+    session: UserSessionDep,
+) -> DraftView:
+    """The owner's whole value for one item: it is checked from now on."""
+    return await draft.answer(session, business_id, item_id, body)
+
+
+@router.put("/draft/people/{employee_id}", dependencies=_LIMITED, responses=_WRITE)
+async def include_diary_draft_person(
+    business_id: uuid.UUID,
+    employee_id: uuid.UUID,
+    body: DraftPersonRequest,
+    session: UserSessionDep,
+) -> DraftView:
+    """Leave a person out of the draft, or take them back."""
+    return await draft.set_person(session, business_id, employee_id, body.included)
+
+
+@router.post("/draft/decline", dependencies=_LIMITED, status_code=204, responses=_WRITE)
+async def decline_diary_draft(business_id: uuid.UUID, session: UserSessionDep) -> None:
+    """Stay with Google: the offer does not return by itself."""
+    await draft.decline(session, business_id)
+
+
+@router.post("/draft/discard", dependencies=_LIMITED, status_code=204, responses=_WRITE)
+async def discard_diary_draft(business_id: uuid.UUID, session: UserSessionDep) -> None:
+    """Throw the open draft away. The switch no longer waits for it."""
+    await draft.discard(session, business_id)
+
+
+@router.post(
+    "/draft/confirm",
+    dependencies=_LIMITED,
+    responses={
+        **_WRITE,
+        409: {
+            "model": ErrorEnvelope,
+            "description": (
+                "diary_draft_unchecked (one detail per item to check), "
+                "diary_mode_refused or entry_limit_reached. Nothing was written."
+            ),
+        },
+    },
+)
+async def confirm_diary_draft(
+    business_id: uuid.UUID, request: Request, session: UserSessionDep
+) -> DraftConfirmed:
+    """Write the team, their treatments and hours and the rules, in one step. The mode
+    does not change."""
+    return await draft.confirm(
+        session, business_id, _now(request), settings=_settings(request)
     )

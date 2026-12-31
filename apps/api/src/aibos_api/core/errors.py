@@ -126,6 +126,9 @@ class ErrorCode(StrEnum):
     TIME_TAKEN = "time_taken"
     TIME_NOT_FREE = "time_not_free"
     APPOINTMENT_STATE = "appointment_state"
+    # T351: the draft of our diary has items to check (409; one detail per item, its
+    # id in `loc` and its kind as `type`): the confirm and the switch wait for them.
+    DIARY_DRAFT_UNCHECKED = "diary_draft_unchecked"
 
 
 class ErrorDetail(BaseModel):

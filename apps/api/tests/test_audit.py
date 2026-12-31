@@ -360,6 +360,12 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "diary_appointment.cancelled",
         "diary_appointment.no_show",
         "diary_appointment.no_show_undone",
+        "diary_draft.made",
+        "diary_draft.item_answered",
+        "diary_draft.person_set",
+        "diary_draft.declined",
+        "diary_draft.discarded",
+        "diary_draft.confirmed",
     }
     assert {t.value for t in AuditTarget} == {
         "business",

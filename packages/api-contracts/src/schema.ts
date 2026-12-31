@@ -902,6 +902,132 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/diary/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Diary Draft
+         * @description Whether to offer our diary now, and the draft if one is open or confirmed.
+         */
+        get: operations["get_diary_draft"];
+        put?: never;
+        /**
+         * Make Diary Draft
+         * @description A draft from what is known, with every unknown item empty and to check. Nothing
+         *     of the diary changes.
+         */
+        post: operations["make_diary_draft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/draft/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Diary Draft
+         * @description Write the team, their treatments and hours and the rules, in one step. The mode
+         *     does not change.
+         */
+        post: operations["confirm_diary_draft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/draft/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline Diary Draft
+         * @description Stay with Google: the offer does not return by itself.
+         */
+        post: operations["decline_diary_draft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/draft/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discard Diary Draft
+         * @description Throw the open draft away. The switch no longer waits for it.
+         */
+        post: operations["discard_diary_draft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/draft/items/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Answer Diary Draft Item
+         * @description The owner's whole value for one item: it is checked from now on.
+         */
+        put: operations["answer_diary_draft_item"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/diary/draft/people/{employee_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Include Diary Draft Person
+         * @description Leave a person out of the draft, or take them back.
+         */
+        put: operations["include_diary_draft_person"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/diary/free-times": {
         parameters: {
             query?: never;
@@ -2781,6 +2907,51 @@ export interface components {
              */
             type: "done";
         };
+        /**
+         * DraftCancel
+         * @description Until how many minutes before the start a customer may cancel; `statement` is
+         *     the Brain's cancellation policy.
+         */
+        DraftCancel: {
+            /** Id */
+            id: string;
+            source: components["schemas"]["ItemSource"] | null;
+            /** Statement */
+            statement: string;
+            /** To Check */
+            to_check: boolean;
+            /** Value */
+            value: number | null;
+            /** Words */
+            words: string | null;
+        };
+        /**
+         * DraftConfirmed
+         * @description What the confirm did. `lengths` are the checked lengths the Brain does not hold
+         *     yet: the caller writes them through the Brain's own route.
+         */
+        DraftConfirmed: {
+            /** Added */
+            added: components["schemas"]["DraftPersonRef"][];
+            /** Already There */
+            already_there: components["schemas"]["DraftPersonRef"][];
+            /** Lengths */
+            lengths: components["schemas"]["PendingLength"][];
+            /** Rules Changed */
+            rules_changed: string[];
+        };
+        /** DraftHours */
+        DraftHours: {
+            /** Id */
+            id: string;
+            source: components["schemas"]["ItemSource"] | null;
+            /** To Check */
+            to_check: boolean;
+            /** Value */
+            value: components["schemas"]["DraftShift"][];
+            /** Words */
+            words: string | null;
+        };
         /** DraftInfo */
         DraftInfo: {
             /** Blockers */
@@ -2789,6 +2960,162 @@ export interface components {
             content_hash: string;
             /** Ready */
             ready: boolean;
+        };
+        /** DraftLength */
+        DraftLength: {
+            /** Id */
+            id: string;
+            /**
+             * Service Id
+             * Format: uuid
+             */
+            service_id: string;
+            source: components["schemas"]["ItemSource"] | null;
+            /** To Check */
+            to_check: boolean;
+            /** Value */
+            value: number | null;
+            /** Words */
+            words: string | null;
+        };
+        /**
+         * DraftPerson
+         * @description An employee of the Brain. `already_there`: the diary has them, so they have no
+         *     items. `services` is null too when the Brain has no treatment.
+         */
+        DraftPerson: {
+            /** Already There */
+            already_there: boolean;
+            /**
+             * Employee Id
+             * Format: uuid
+             */
+            employee_id: string;
+            hours: components["schemas"]["DraftHours"] | null;
+            /** Included */
+            included: boolean;
+            /** Name */
+            name: string;
+            /** Notes */
+            notes: string | null;
+            /** Role */
+            role: string | null;
+            services: components["schemas"]["DraftServices"] | null;
+            /** Specialties */
+            specialties: string | null;
+        };
+        /** DraftPersonRef */
+        DraftPersonRef: {
+            /**
+             * Employee Id
+             * Format: uuid
+             */
+            employee_id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * DraftPersonRequest
+         * @description False leaves a person out: they take no customers.
+         */
+        DraftPersonRequest: {
+            /** Included */
+            included: boolean;
+        };
+        /**
+         * DraftReading
+         * @description How the reading of the owner's free text went.
+         * @enum {string}
+         */
+        DraftReading: "done" | "nothing" | "failed" | "spend_limit";
+        /**
+         * DraftRequest
+         * @description The template of the file that fits the business, and its suggested minutes for
+         *     treatments that have no length.
+         */
+        DraftRequest: {
+            /**
+             * Lengths
+             * @default []
+             */
+            lengths: components["schemas"]["SuggestedLength"][];
+            /** Template */
+            template?: string | null;
+        };
+        /** DraftServices */
+        DraftServices: {
+            /** Id */
+            id: string;
+            source: components["schemas"]["ItemSource"] | null;
+            /** To Check */
+            to_check: boolean;
+            /** Value */
+            value: string[];
+            /** Words */
+            words: string | null;
+        };
+        /**
+         * DraftShift
+         * @description A working day as far as it is known: a day nobody gave times for has none.
+         */
+        DraftShift: {
+            /** Ends At */
+            ends_at?: string | null;
+            /**
+             * Part Of Day
+             * @default false
+             */
+            part_of_day: boolean;
+            /** Starts At */
+            starts_at?: string | null;
+            /** Weekday */
+            weekday: number;
+        };
+        /**
+         * DraftState
+         * @enum {string}
+         */
+        DraftState: "declined" | "open" | "confirmed" | "discarded";
+        /**
+         * DraftStatus
+         * @description `offer`: suggest our diary now. `allowed`: it can be switched on here at all.
+         *     `draft` is given while it is open or confirmed.
+         */
+        DraftStatus: {
+            /** Allowed */
+            allowed: boolean;
+            draft: components["schemas"]["DraftView"] | null;
+            /** Offer */
+            offer: boolean;
+            state: components["schemas"]["DraftState"] | null;
+        };
+        /** DraftTreatment */
+        DraftTreatment: {
+            /** Duration Minutes */
+            duration_minutes: number | null;
+            /** Name */
+            name: string;
+            /**
+             * Service Id
+             * Format: uuid
+             */
+            service_id: string;
+        };
+        /** DraftView */
+        DraftView: {
+            cancel: components["schemas"]["DraftCancel"] | null;
+            /** Lengths */
+            lengths: components["schemas"]["DraftLength"][];
+            /** Open Items */
+            open_items: components["schemas"]["OpenItem"][];
+            /** People */
+            people: components["schemas"]["DraftPerson"][];
+            reading: components["schemas"]["DraftReading"];
+            state: components["schemas"]["DraftState"];
+            /** Template */
+            template: string | null;
+            /** Treatments */
+            treatments: components["schemas"]["DraftTreatment"][];
         };
         /** EmployeeAfter */
         EmployeeAfter: {
@@ -2862,7 +3189,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "time_taken" | "time_not_free" | "appointment_state";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "time_taken" | "time_not_free" | "appointment_state" | "diary_draft_unchecked";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -3535,6 +3862,29 @@ export interface components {
             /** Turns */
             turns: components["schemas"]["InterviewTurn"][];
         };
+        /**
+         * ItemAnswer
+         * @description One whole value, under the name the item's kind takes: `hours`, `service_ids`
+         *     or `minutes` (cancel and length). Only a length may be null.
+         */
+        ItemAnswer: {
+            /** Hours */
+            hours?: components["schemas"]["Shift"][] | null;
+            /** Minutes */
+            minutes?: number | null;
+            /** Service Ids */
+            service_ids?: string[] | null;
+        };
+        /**
+         * ItemKind
+         * @enum {string}
+         */
+        ItemKind: "hours" | "services" | "cancel" | "length";
+        /**
+         * ItemSource
+         * @enum {string}
+         */
+        ItemSource: "setup" | "template" | "read" | "owner";
         /** ItemView */
         ItemView: {
             /**
@@ -3840,6 +4190,12 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** OpenItem */
+        OpenItem: {
+            /** Id */
+            id: string;
+            kind: components["schemas"]["ItemKind"];
+        };
         /**
          * OpenQuestion
          * @description `requirement`: a catalog id. `text`: the reply's words when
@@ -4014,6 +4370,16 @@ export interface components {
              * @enum {string}
              */
             state: "paid" | "checking" | "retrying" | "exhausted" | "refused" | "held" | "ready" | "waiting" | "nothing_to_charge";
+        };
+        /** PendingLength */
+        PendingLength: {
+            /** Minutes */
+            minutes: number;
+            /**
+             * Service Id
+             * Format: uuid
+             */
+            service_id: string;
         };
         /**
          * PeriodView
@@ -5138,6 +5504,16 @@ export interface components {
             trial_usage: components["schemas"]["TrialUseLine"][];
             /** Usage */
             usage: components["schemas"]["UsageLine"][];
+        };
+        /** SuggestedLength */
+        SuggestedLength: {
+            /** Minutes */
+            minutes: number;
+            /**
+             * Service Id
+             * Format: uuid
+             */
+            service_id: string;
         };
         /** TakeOverView */
         TakeOverView: {
@@ -9979,6 +10355,629 @@ export interface operations {
             };
         };
     };
+    get_diary_draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftStatus"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    make_diary_draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftRequest"];
+            };
+        };
+        responses: {
+            /** @description There is an open or a confirmed draft: it, unchanged. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftView"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description diary_mode_refused. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    confirm_diary_draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftConfirmed"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description diary_draft_unchecked (one detail per item to check), diary_mode_refused or entry_limit_reached. Nothing was written. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    decline_diary_draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    discard_diary_draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    answer_diary_draft_item: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemAnswer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    include_diary_draft_person: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftPersonRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     list_diary_free_times: {
         parameters: {
             query: {
@@ -10104,7 +11103,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description diary_mode_refused: `own` is for the local setup only. */
+            /** @description diary_mode_refused: `own` is for the local setup only. diary_draft_unchecked: the draft has items to check, one detail each. */
             409: {
                 headers: {
                     [name: string]: unknown;
