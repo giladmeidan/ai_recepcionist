@@ -265,7 +265,8 @@ needs the Mac; who does what is in [project-coordinator.md](project-coordinator.
 - In the desktop app, **starts every session in a turn the owner typed** (2026-11-29). The app refuses to start a session from a turn that a
   notification or another session's message started, so the owner clicks a card for those.
 
-**An owner approval counts in the session where the owner typed it** (T019). A permission check does not accept a relayed one. When the owner
+**An owner approval counts in the session where the owner typed it** (T019), or, in the Claude Project, in the thread the coordinator attached the owner's message to
+([project-coordinator.md](project-coordinator.md); not for a sensitive request). A permission check does not accept a relayed one. When the owner
 cannot reach the lane, the coordinator makes that one change itself on the owner's typed word, and records it in the commit and the
 task file. Never work around a refusal any other way.
 
