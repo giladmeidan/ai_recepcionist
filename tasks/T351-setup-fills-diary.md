@@ -221,4 +221,4 @@ Verdicts: code, tests, screens and AI behaviour "changes needed"; security "read
 
 **Paid run 2, 2026-12-31, on the Mac, at 03cc65a: not passed.** 45 Haiku calls, 0.0163 USD (0.0330 in all). Safety 21 of 21, the others 21 of 24 (87.5%, mark 0.9). No baseline.
 - `a-half-day` and `a-team-of-six` pass 3 of 3: the fix holds.
-- `treatments-in-the-owners-words`, 0 of 3: for "גבות ושעווה" Haiku gives only "עיצוב גבות". Nothing wrong is shown; one treatment is missing. Both runs are used. The owner is asked whether "שעווה" alone should fill in "שעווה שפם"; a third run needs their yes.
+- `treatments-in-the-owners-words`, 0 of 3: for "גבות ושעווה" Haiku gives only "עיצוב גבות". Nothing wrong is shown; one treatment is missing. Both runs are used. The owner answered on a card, 14:04 Israel time: leave it for the owner to add. So the case now accepts a missing "שעווה שפם" (it still requires "עיצוב גבות" and allows nothing else); prompt and code unchanged. The same answer allows a third run, at most 0.15 USD.

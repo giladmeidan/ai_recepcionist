@@ -79,7 +79,8 @@
     people:
       - { hours: empty, services: ["תספורת גבר", "עיצוב זקן"] }
       - { hours: empty, services: ["גוונים", "צבע מלא"] }
-      - { hours: empty, services: ["עיצוב גבות", "שעווה שפם"] }
+      # The owner decided (2026-12-31): "שעווה" does not say which wax, so leaving it for them to add is right.
+      - { hours: empty, services: { has: ["עיצוב גבות"], only: ["עיצוב גבות", "שעווה שפם"] } }
 
 - id: cancel-in-hours
   group: cancel
