@@ -2679,11 +2679,11 @@
       "failedTurns": "{count, plural, one {תקלה אחת} other {# תקלות}}",
       "refusedTools": "{count, plural, one {פעולה שלא בוצעה} other {# פעולות שלא בוצעו}}"
     },
-    "cost": "{cost} דולר",
     "detail": {
       "label": "השיחה שנבחרה",
       "title": "שיחה עם",
       "started": "התחילה {time}",
+      "back": "חזרה לרשימה",
       "transcript": "תמליל השיחה",
       "noTurns": "עוד אין הודעות בשיחה הזאת.",
       "gone": "השיחה הזאת לא נמצאה. אפשר לבחור אחרת מהרשימה.",
@@ -2777,8 +2777,7 @@
       "otherChats": "שיחות אחרות של הלקוח",
       "current": "פתוחה עכשיו",
       "version": "גרסה",
-      "versionValue": "גרסה {version}",
-      "cost": "עלות המודל בשיחה"
+      "versionValue": "גרסה {version}"
     },
     "chatHeader": {
       "lastActivity": "פעילות אחרונה {time}"
@@ -2817,7 +2816,6 @@
       "services": "שירותים שעלו",
       "noServices": "לא עלה שירות מסוים",
       "handoffs": "היסטוריית העברות",
-      "cost": "עלות",
       "started": "תחילת השיחה"
     },
     "block": {
