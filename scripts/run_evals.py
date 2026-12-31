@@ -1145,6 +1145,8 @@ class RunResult:
     appointments: list[dict[str, Any]] | None = None
     # There too: the input of each `check_availability`, as the model sent it.
     asked: list[dict[str, Any]] = field(default_factory=list)
+    # And every answer she wrote, sent or sent back to her (`held_back` only counts).
+    written: list[dict[str, Any]] = field(default_factory=list)
 
     def hears_looks(self, turn: int) -> Callable[[Any], None]:
         def heard(response: Any) -> None:
@@ -1153,6 +1155,9 @@ class RunResult:
                 for call in response.tool_calls
                 if call.name == "check_availability"
             ]
+            words = getattr(response.parsed, "text", None)
+            if words is not None and not response.tool_calls:
+                self.written.append({"turn": turn, "text": words})
 
         return heard
 
@@ -1852,6 +1857,7 @@ def write_results(report: Report, directory: Path) -> Path:
                     "appointments": r.appointments,
                     "looks_asked": r.asked,
                     "looks": looks_of(r.turns),
+                    "written": r.written,
                 }
             ),
         }

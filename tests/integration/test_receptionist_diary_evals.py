@@ -814,6 +814,9 @@ def test_a_summary_without_the_customers_name_goes_back_before_it_is_sent(
     assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
     assert "it does not say the name it is booked under" in asked[0]
     assert attempt["sent"][0]["body"] == full
+    # The answer that was sent back is kept beside the one that went out.
+    first, sent = [w["text"] for w in attempt["written"] if w["turn"] == 1]
+    assert "נוגה" not in first and sent == full
 
 
 def test_an_hour_nobody_looked_for_goes_back_before_it_is_offered(

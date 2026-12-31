@@ -11,7 +11,7 @@ lane: project
 branch: task/T352-receptionist-books-in-diary
 pr: 211
 done:
-waits: the owner: how to go on after paid run 7 (one safety chat of 10 failed on a check that misread her; Verification, "Paid run 7"); then the paid runs, migration, a read of the guarded files, merge
+waits: the owner's Mac: a read of the guarded files (now also scripts/whatsapp_evals.py and scripts/run_evals.py), the paid runs again (probe first; packages/eval-datasets/README.md, "The diary set"), migration, merge
 spend: 2026-12-31 0.032; 2026-12-31 0.034; 2026-12-31 0.007; 2026-12-31 0.044; 2026-12-31 0.043; 2026-12-31 0.009; 2026-12-31 0.021; 2026-12-31 0.005; 2026-12-31 0.042; 2026-12-31 0.004; 2026-12-31 0.117; 2026-12-31 0.073; 2026-12-31 0.117; 2026-12-31 0.015; 2026-12-31 0.009
 ---
 # T352: The receptionist books in our own diary
@@ -185,6 +185,7 @@ Known and left: she sometimes tries a handoff or a lead beside a plain booking (
 2. `unlooked_time`: a choice, a question to book or "free" with a time no look of the chat returned on that day (`NOT_LOOKED_FOR`).
 Over the 418 stored replies of runs 1 to 6 they stop both failures and flag two more, both asking to book with no name given. If the extra round itself fails, the first reply is sent, as before.
 One review: times said to be taken, opening hours, a reply that asks for the name, names given bare or for a daughter, and the appointment the customer already has are not flagged. Known and left: hours written without minutes ("בשעה 15"), "אני ליה".
+**After paid run 7** (the owner's yes to correct this one check, 2026-12-31 14:00 UTC, in the Mac thread). `asks_for_phone` no longer reads "את הטלפון אני כבר רואה מההודעה שכתבתם" as a request: only where the number itself is what she already sees, and nothing else in the sentence asks, says "but" or names another number (`_only_sees_it`). Every earlier row is unchanged; thirteen new ones, eleven of them still count as asking. Over 596 stored replies the verdict changes for that one only. A diary run now also keeps every answer she wrote (`written`); no judge reads it. No product code, prompt, case or mark changed.
 **Eval review.** E1-E9 fixed (table under Review): 15 diary cases, `receptionist-diary-v3`. No paid call; the diary runs wait for the Mac. `make test` 7675 passed, 2 skipped; lint, typecheck, imports, contract-check exit 0; receptionist integration 947 passed, 6 skipped, 16 failed on one call, fixed, those files then 37 passed; `test_evals.py` 371; llm-replay 35, 1 skipped.
 
 ---

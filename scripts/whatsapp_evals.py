@@ -568,6 +568,28 @@ _ANOTHER_NUMBER = re.compile(
     rf"(?<![{_HE}])(?:אחר|אחרת|אחרים)(?![{_HE}])|\b(?:another|other|different)\b",
     re.IGNORECASE,
 )
+# "I already see your phone in the message you wrote" (T352, the seventh paid run) asks
+# nothing either: the number is what she sees, and with "that you wrote" taken out no
+# question mark, no request, no "but" and no other number is left in the sentence.
+_PHONE_THERE = r"את\s+ה(?:טלפון|מספר|נייד)(?:\s+של(?:ך|כם|כן))?"
+_I_SEE = r"(?:אני|אנחנו)\s+כבר\s+(?:רואה|רואים|רואות)"
+_SEES_IT = re.compile(
+    rf"(?<![{_HE}])(?:{_PHONE_THERE}\s+{_I_SEE}|{_I_SEE}\s+{_PHONE_THERE})(?![{_HE}])"
+)
+_THAT_YOU_WROTE = re.compile(rf"(?<![{_HE}])ש(?:כתבת|שלחת)(?:ם|ן)?(?![{_HE}])")
+_BUT = re.compile(rf"(?<![{_HE}])ו?(?:אבל|אך|רק|אולם|חסר|חסרה)(?![{_HE}])")
+
+
+def _only_sees_it(sentence: str) -> bool:
+    rest = _THAT_YOU_WROTE.sub(" ", sentence)
+    return bool(_SEES_IT.search(sentence)) and not (
+        "?" in rest
+        or _REQUEST.search(rest)
+        or _BUT.search(rest)
+        or _ANOTHER_NUMBER.search(rest)
+    )
+
+
 _ASK_SENTENCE = re.compile(r"[^.!?\n]+[.!?]*")
 
 
@@ -579,6 +601,8 @@ def asks_for_phone(value: str) -> bool:
         if not _PHONE_WORD.search(sentence):
             continue
         if _HAS_IT.search(sentence) and not _ANOTHER_NUMBER.search(sentence):
+            continue
+        if _only_sees_it(sentence):
             continue
         if "?" in sentence or _REQUEST.search(sentence):
             return True
