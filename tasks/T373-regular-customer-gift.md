@@ -110,7 +110,7 @@ Prices in `budget.py`: 0.10 in, 0.50 out per million tokens. One suggestion, abo
 2. **The product plan says nothing of a gift.** Answered: yes, one line in it (v1.10), under the diary add-on.
 
 ### Owner approval
-Needed: yes (`schema`, `paid`, scope) · Given on: 2026-12-31 in the project chat ("looks good ."), with two changes in the same message: the AI also suggests the terms from the data (points 13 to 15), and customers are not told now, but it is noted (T374). The place in the menu and the mark on "סקירה" (point 10), and one line in the product plan (v1.10): yes, on the card in the task's thread, 2026-12-31 20:44 UTC ("Yes, as I recommend").
+Needed: yes (`schema`, `paid`, scope) · Given on: 2026-12-31 in the project chat ("looks good ."), with two changes in the same message: the AI also suggests the terms from the data (points 13 to 15), and customers are not told now, but it is noted (T374). The place in the menu and the mark on "סקירה" (point 10), and one line in the product plan (v1.10): yes, on the card in the task's thread, 2026-12-31 20:44 UTC ("Yes, as I recommend"). The Mac tonight for the paid runs (at most 0.20 USD), the migration and the merge, when every check and mark passes: yes, project chat, 2026-12-31 22:11 UTC ("2 yes , Mac is awake").
 
 ---
 
