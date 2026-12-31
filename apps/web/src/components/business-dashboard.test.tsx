@@ -225,7 +225,9 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
   });
 
   it("an owner sees the suggestions that wait and the changes not published", () => {
-    const out = card(draw({ suggestions: 3, unpublished: true }), d.waiting.title);
+    // With the version the publish view names, whether or not the page's own read of it came.
+    const over = { suggestions: 3, unpublished: { version: 12 }, published: null };
+    const out = card(draw(over), d.waiting.title);
     expect(out).toContain(at("/details"));
     expect(out).toContain(at("/publish"));
     expect(out).toContain(esc(d.waiting.unpublished));
@@ -234,7 +236,8 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
   });
 
   it.each(["viewer", "operator"] as const)("a %s sees neither of the two", (role) => {
-    const out = card(draw({ suggestions: 3, unpublished: true }, { role }), d.waiting.title);
+    const over = { suggestions: 3, unpublished: { version: 12 } };
+    const out = card(draw(over, { role }), d.waiting.title);
     expect(out).not.toContain(at("/details"));
     expect(out).not.toContain(at("/publish"));
     expect(out).toContain(esc(d.waiting.none));

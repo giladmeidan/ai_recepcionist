@@ -43,7 +43,7 @@ export type DashboardData = {
   waiting: { rows: InboxRow[]; total: number } | null;
   // These two are for an owner or an administrator; not read for anyone else.
   suggestions: number | null;
-  unpublished: boolean | null;
+  unpublished: { version: number } | false | null;
   today: TodayList | null;
   overview: Overview | null;
 };
@@ -113,19 +113,22 @@ export async function loadDashboard(
       ),
       appointments,
     ]);
-  const calendar = await mode;
+  const booksIn = await mode;
 
   return {
     now,
     published: live.status !== "ok" ? null : live.live === null ? false : live.live,
     setup: session?.state ?? null,
     whatsapp,
-    calendar: calendarState(calendar, integrations),
+    calendar: calendarState(booksIn, integrations),
     waiting: inbox === null ? null : { rows: inbox.rows, total: inbox.totals.waiting },
     suggestions,
     // Before the first publish there is nothing to be behind of; the status says it is not published.
-    unpublished: publish === null ? null : publish.live != null && !nothingWaits(publish),
-    today: todayList(calendar, overview, diary, today, zone),
+    unpublished:
+      publish === null
+        ? null
+        : publish.live != null && !nothingWaits(publish) && { version: publish.live.version },
+    today: todayList(booksIn, overview, diary, today, zone),
     overview,
   };
 }

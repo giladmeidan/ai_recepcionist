@@ -29,7 +29,7 @@ function Customer({ row, now, href }: { row: InboxRow; now: Date; href: string }
   const last4 = row.phone_last4;
   return (
     <LinkRow href={href}>
-      <span className="flex min-w-0 items-center justify-between gap-3">
+      <span className="flex min-w-0 flex-1 items-center justify-between gap-3">
         <Words
           title={
             hasNumber(last4) ? (
@@ -69,11 +69,11 @@ function Line({ children }: { children: React.ReactNode }) {
 export function OverviewWaiting({
   businessId,
   decides,
-  data: { now, waiting, suggestions, unpublished, published },
+  data: { now, waiting, suggestions, unpublished },
 }: {
   businessId: string;
   decides: boolean;
-  data: Pick<DashboardData, "now" | "waiting" | "suggestions" | "unpublished" | "published">;
+  data: Pick<DashboardData, "now" | "waiting" | "suggestions" | "unpublished">;
 }) {
   const t = useTranslations("Dashboard.waiting");
   const locale = useLocale();
@@ -117,11 +117,11 @@ export function OverviewWaiting({
             </LinkRow>
           )}
           {decides && unpublished === null && <Line>{t("unpublishedUnknown")}</Line>}
-          {decides && unpublished === true && published !== null && published !== false && (
+          {decides && unpublished !== null && unpublished !== false && (
             <LinkRow href={href(publishPath(businessId))}>
               <Words
                 title={t("unpublished")}
-                text={t("unpublishedText", { version: published.version })}
+                text={t("unpublishedText", { version: unpublished.version })}
               />
             </LinkRow>
           )}
