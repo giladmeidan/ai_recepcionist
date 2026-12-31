@@ -93,6 +93,7 @@ from aibos_api.modules.receptionist.models import (
 )
 from aibos_api.modules.receptionist.prompt import build_prompt
 from aibos_api.modules.receptionist.replies import build_reply
+from aibos_api.modules.receptionist.simple import SimpleSettings, answer_simply
 from aibos_api.modules.snapshots.service import (
     PinnedSnapshot,
     Snapshot,
@@ -242,6 +243,8 @@ async def _ask(
     calendar: CalendarPort | None,
     as_job: bool,
     extra_text: str | None,
+    simple: SimpleSettings | None,
+    deadline_seconds: float,
 ) -> tuple[dict[str, object], list[FactView]]:
     """Everything between the claim and the ending: read, prompt, model and tools,
     reply. Returns the payload of a `reply` event and the entries its facts point at
@@ -256,6 +259,26 @@ async def _ask(
     )
     if earlier is None:
         raise TurnClosed
+    # What the pinned configuration allows, with the calendar there is. A caller may
+    # grant less (a channel that must not take messages), never more.
+    allowed = chat_permissions(document, calendar)
+    granted = allowed if permissions is None else permissions & allowed
+    port = llm.with_sinks([*persisting_sinks(scope), *extra_sinks])
+    if simple is not None:
+        return await answer_simply(
+            scope,
+            port,
+            turn,
+            context.history,
+            earlier,
+            now=now,
+            permissions=granted,
+            sink=sink,
+            world=Surroundings(document, clock, calendar),
+            settings=simple,
+            extra_text=extra_text,
+            deadline_seconds=deadline_seconds,
+        )
     prompt = build_prompt(
         document,
         context.history,
@@ -266,11 +289,6 @@ async def _ask(
         earlier=earlier.bookings,
         more_earlier=earlier.more,
     )
-    # What the pinned configuration allows, with the calendar there is. A caller may
-    # grant less (a channel that must not take messages), never more.
-    allowed = chat_permissions(document, calendar)
-    granted = allowed if permissions is None else permissions & allowed
-    port = llm.with_sinks([*persisting_sinks(scope), *extra_sinks])
     answer = await converse(
         scope,
         port,
@@ -327,6 +345,7 @@ async def finish_turn(
     calendar: CalendarPort | None = None,
     as_job: bool = False,
     extra_text: str | None = None,
+    simple: SimpleSettings | None = None,
 ) -> TurnView:
     """Answer a claimed turn and store its ending. Returns the turn as stored, with the
     entries its facts point at (`facts_used`) when it replied. With a `sink` the model
@@ -338,6 +357,7 @@ async def finish_turn(
     channel adds after the reply. `permissions` None is what the pinned configuration
     allows; a set is what the caller grants, cut to that. `calendar` is the one behind
     booking, if any (none: booking is off at run time and she takes a message).
+    `simple` makes it the second receptionist's turn (`simple.py`); none means v1.
 
     Never raises for a failure of the model or of our own code: the turn ends
     `turn_failed` with a code. A cancellation (shutdown) closes the turn as
@@ -357,6 +377,8 @@ async def finish_turn(
                 calendar,
                 as_job,
                 extra_text,
+                simple,
+                deadline_seconds,
             )
     except asyncio.CancelledError:
         await asyncio.shield(
@@ -425,6 +447,7 @@ async def run_turn(
     sink: TurnSink | None = None,
     extra_sinks: Sequence[CallSink] = (),
     calendar: CalendarPort | None = None,
+    simple: SimpleSettings | None = None,
 ) -> TurnView:
     """Claim and answer one inbound message with no HTTP in between: the call T108's
     simulation and the tests make. The claim's refusals (`turn_in_progress`,
@@ -443,4 +466,5 @@ async def run_turn(
         sink=sink,
         extra_sinks=extra_sinks,
         calendar=calendar,
+        simple=simple,
     )

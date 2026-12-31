@@ -21,6 +21,7 @@ from pydantic import (
     Field,
     StringConstraints,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 from aibos_api.modules.tools import is_unsafe_character, strip_invisible
 
@@ -187,6 +188,12 @@ class Inbound(_Frozen):
     # no screen shows it there). Stored in the turn's first event beside `sources`,
     # apart from the reply the model wrote. Never shown to the model.
     greeting: str | None = None
+    # T344 (v2 only), stored beside `tapped_turns` only when true. `reply_seen`: the
+    # customer had been sent the chat's last reply when they wrote all of this; the
+    # booking card is approved only then. `unread`: something beside the words (a voice
+    # note, a picture) was not read. Never shown to the model.
+    reply_seen: bool = False
+    unread: bool = False
 
 
 class TextPart(_Frozen):
@@ -226,6 +233,12 @@ class StoredReply(_Frozen):
     # How many times this turn's reply claimed an action no tool had confirmed and was
     # asked again (0 or 1). A harness reads it: a corrected claim is not a clean pass.
     held_back: int = 0
+    # T344 (v2 only): the `seq` of the proposal whose booking card this reply carries;
+    # `confirm_booking` books only the one the last reply names. Absent where there is
+    # no card, so a v1 reply is stored as before; code's own, not in the API schema.
+    card: SkipJsonSchema[int | None] = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class ActionRecord(_Frozen):

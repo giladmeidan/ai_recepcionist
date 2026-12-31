@@ -5,8 +5,9 @@ database and a scripted model test without a process.
 
 WHAT THE PROCESS CONFIGURES, once, at start (`configure`, called by `worker.py` with the
 settings it loaded; a handler never reads settings itself): the day's cost cap
-(`SIMULATION_DAILY_CAP_USD`); and, from `use_queue`, the queue the next scenario is put
-on. Without either, the job fails permanently BEFORE it plays anything.
+(`SIMULATION_DAILY_CAP_USD`); which receptionist plays (`RECEPTIONIST_V2`, T344); and,
+from `use_queue`, the queue the next scenario is put on. Without the cap or the queue,
+the job fails permanently BEFORE it plays anything.
 
 The model is the process's one, shared with the other jobs and their budget
 (`aibos_workers.extract.process_llm`); a process with no key has none, and every
@@ -17,6 +18,7 @@ from decimal import Decimal
 
 from aibos_api.core.jobs.port import JobContext, JobQueuePort, PermanentJobError
 from aibos_api.core.settings import Settings
+from aibos_api.modules.receptionist import SimpleSettings, simple_settings
 from aibos_api.modules.simulation.jobs import (
     SIMULATION_SCENARIO,
     ScenarioDeps,
@@ -43,6 +45,7 @@ class SimulationConfig:
     daily_cap_usd: Decimal
     window_seconds: int
     queue: JobQueuePort | None = None
+    simple: SimpleSettings | None = None  # T344: none means v1
 
 
 _config: list[SimulationConfig] = []
@@ -52,6 +55,7 @@ def configure(settings: Settings) -> SimulationConfig:
     made = SimulationConfig(
         Decimal(str(settings.simulation_daily_cap_usd)),
         settings.llm_spend_window_seconds,
+        simple=simple_settings(settings),
     )
     _config[:] = [made]
     return made
@@ -78,6 +82,7 @@ async def handle_simulation_scenario(
         enqueue_next=next_scenario_on(queue, context.business_id),
         daily_cap_usd=config.daily_cap_usd,
         window_seconds=config.window_seconds,
+        simple=config.simple,
         final_attempt=context.attempt >= SIMULATION_SCENARIO.max_attempts,
     )
     await run_scenario(deps, context.business_id, payload)

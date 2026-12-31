@@ -135,6 +135,11 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "sources_daily_cap_usd",
         "preferences_daily_cap_usd",
         "setup_agent_v2",
+        "receptionist_v2",
+        "receptionist_v2_effort",
+        "receptionist_v2_max_calls",
+        "receptionist_v2_max_output_tokens",
+        "receptionist_v2_reserve_seconds",
         "connection_credentials_key",
         "google_oauth_client_id",
         "google_oauth_client_secret",
@@ -335,6 +340,63 @@ def test_settings_setup_agent_v2_is_off_by_default_and_read_from_the_environment
     assert make_settings(setup_agent_v2=True).setup_agent_v2 is True
     monkeypatch.setenv("SETUP_AGENT_V2", "1")
     assert make_settings().setup_agent_v2 is True
+
+
+# T344 (ADR-045): the second receptionist. Off by default, local only, every limit a
+# bounded setting.
+def test_settings_receptionist_v2_is_off_by_default_and_its_limits_are_bounded(
+    make_settings: Callable[..., Settings],
+) -> None:
+    settings = make_settings()
+    assert settings.receptionist_v2 is False
+    example = (ENV_FILE.parent / ".env.example").read_text(encoding="utf-8")
+    assert "# RECEPTIONIST_V2=" in example
+    for name, default in (
+        ("receptionist_v2_effort", "high"),
+        ("receptionist_v2_max_calls", 6),
+        ("receptionist_v2_max_output_tokens", 8000),
+        ("receptionist_v2_reserve_seconds", 5.0),
+    ):
+        assert getattr(settings, name) == default
+        assert f"# {name.upper()}=" in example, name
+    for name, inside, outside in (
+        ("receptionist_v2_effort", ("low", "medium", "high"), ("xhigh", "max", "")),
+        ("receptionist_v2_max_calls", (2, 8), (1, 9)),
+        ("receptionist_v2_max_output_tokens", (2000, 16000), (1999, 16001)),
+        ("receptionist_v2_reserve_seconds", (1, 15), (0.9, 16)),
+    ):
+        for good in inside:
+            assert getattr(make_settings(**{name: good}), name) == good
+        for bad in outside:
+            with pytest.raises(ValidationError, match=name):
+                make_settings(**{name: bad})
+
+
+def test_settings_receptionist_v2_needs_an_explicit_local_app_env(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    base = (
+        "DATABASE_URL=postgresql://u:pw@127.0.0.1:1/db\n"
+        "SUPABASE_URL=http://127.0.0.1:54321\n"
+    )
+    for var in ("APP_ENV", "RECEPTIONIST_V2", "DATABASE_URL", "SUPABASE_URL"):
+        monkeypatch.delenv(var, raising=False)
+
+    def load(extra: str) -> Settings:
+        env = tmp_path / ".env"
+        env.write_text(base + extra)
+        return load_settings(env_file=env)
+
+    assert load("RECEPTIONIST_V2=1\nAPP_ENV=local\n").receptionist_v2 is True
+    for extra in (
+        "RECEPTIONIST_V2=1\n",  # APP_ENV left at its default: hosted stacks
+        "RECEPTIONIST_V2=1\nAPP_ENV=staging\n",
+        "RECEPTIONIST_V2=1\nAPP_ENV=production\n",
+    ):
+        with pytest.raises(ValidationError) as caught:
+            load(extra)
+        assert "RECEPTIONIST_V2" in str(caught.value)
+        assert "APP_ENV=local" in str(caught.value)
 
 
 def test_settings_reject_an_unknown_log_level(

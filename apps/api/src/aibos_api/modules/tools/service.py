@@ -191,6 +191,56 @@ HINTS: Mapping[str, str] = {
         "No more bookings can be made in this chat now. Do not try again: tell the "
         "customer plainly and offer to take a message."
     ),
+    # T344 (ADR-045): v2's two tools. `confirm_booking` books only the stored proposal,
+    # and code decides whether the customer's message agreed to its card.
+    "nothing_proposed": (
+        "Nothing was booked: no appointment was proposed in this chat. Call "
+        "propose_booking first."
+    ),
+    "card_not_shown": (
+        "Nothing was booked: the customer has not been shown the summary of this "
+        "appointment. Call propose_booking again so that it is shown."
+    ),
+    "card_not_answered": (
+        "Nothing was booked: the customer wrote something after the summary that was "
+        "not answered, so their yes may not be to it. Answer what they wrote, with "
+        'summary "show" so that the summary is shown again.'
+    ),
+    "card_stale_tap": (
+        "Nothing was booked: the customer tapped a choice of an older message. Answer "
+        'with summary "show" so that the summary is shown again.'
+    ),
+    "card_numbers": (
+        "Nothing was booked: the customer's message holds a number that is not on the "
+        "summary (another time, day or number). If they want a change, call "
+        "check_availability and propose_booking with it; otherwise call "
+        "propose_booking so that the summary is shown again."
+    ),
+    "card_declined": (
+        "Nothing was booked: the customer answered no to the summary. Ask what they "
+        "would like to change."
+    ),
+    "message_unread": (
+        "Nothing was booked: part of what the customer sent was not read. Say so, with "
+        'summary "show" so that they can answer the summary again.'
+    ),
+    "booking_not_on_card": (
+        "Nothing was booked: this customer has a booking from an earlier chat that "
+        "the summary did not show. Call propose_booking again so that the summary "
+        "shows it."
+    ),
+    "already_proposed": (
+        "Only one appointment can be shown for approval at a time, and one was "
+        "already made in this message. Wait for the customer's answer."
+    ),
+    "already_booked": (
+        "This appointment is already booked in this chat. Do not propose it again."
+    ),
+    "unknown_team_member": (
+        "Nothing was shown to the customer: team_member must be a name from the team, "
+        "exactly as written there, or null when there is no team. Choose someone who "
+        "does this treatment and works then."
+    ),
     "lead_limit": (
         "The details of enough interested customers were kept in this chat. Do not "
         "try again: say the salon's team will get back to them."

@@ -9,6 +9,7 @@ Request rules, from `docs/references/claude-api.md` and the installed SDK:
 * tools always carry `strict: true`; schemas go through `anthropic.transform_schema`
   (`additionalProperties: false`, unsupported keywords moved into the description);
 * structured output is `output_config.format` (json_schema), validated by the runner;
+* `output_config.effort` only when the request names one (T344); no beta header;
 * `cache_control` only on system blocks flagged `cache`;
 * `stream()` uses the SDK's stream helper (`messages.stream`), which accumulates the
   message, thinking blocks and tool inputs the same way `create` returns them. Text is
@@ -174,14 +175,14 @@ def build_params(request: LLMRequest, model: str) -> dict[str, Any]:
             }
             for t in request.tools
         ]
+    output: dict[str, Any] = {}
+    if request.effort is not None:
+        output["effort"] = request.effort
     if request.output_model is not None:
         schema = request.output_model.model_json_schema()
-        params["output_config"] = {
-            "format": {
-                "type": "json_schema",
-                "schema": _transformed(schema),
-            }
-        }
+        output["format"] = {"type": "json_schema", "schema": _transformed(schema)}
+    if output:
+        params["output_config"] = output
     return params
 
 

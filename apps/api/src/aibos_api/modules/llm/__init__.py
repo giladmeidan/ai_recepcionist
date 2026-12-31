@@ -48,6 +48,7 @@ from aibos_api.modules.llm.platform_cap import (
 )
 from aibos_api.modules.llm.port import (
     Capabilities,
+    Effort,
     LLMPort,
     LLMRequest,
     LLMResponse,
@@ -77,6 +78,7 @@ __all__ = [
     "CollectingSink",
     "DatabaseCallSink",
     "DatabasePlatformSpend",
+    "Effort",
     "InvalidOutput",
     "LLMCallRecord",
     "LLMConfigurationError",

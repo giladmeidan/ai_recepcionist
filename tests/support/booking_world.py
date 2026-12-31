@@ -91,6 +91,7 @@ def document(
     dated: list[dict[str, Any]] | None = None,
     greeting: str | None = None,
     employees: list[dict[str, Any]] | None = None,
+    faqs: list[dict[str, Any]] | None = None,
 ) -> SnapshotDocument:
     """The salon's document; `version=1` is one published before Phase 3 (no
     configuration). `greeting` is the owner's own, else the salon has set none."""
@@ -117,7 +118,7 @@ def document(
         ],
         "employees": employees or [],
         "policies": [],
-        "faqs": [],
+        "faqs": faqs or [],
         "preferences": None
         if greeting is None
         else {

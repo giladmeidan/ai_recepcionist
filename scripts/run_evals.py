@@ -9,6 +9,8 @@
     make eval EVAL_ARGS="--set conflicts"       (the conflict cases, T209)
     make eval EVAL_ARGS="--set preferences"     (how the receptionist speaks, T211)
     make eval EVAL_ARGS="--set whatsapp"        (a WhatsApp customer, T315)
+    make eval EVAL_ARGS="--set keepable"        (bookings a salon cannot keep, T344;
+                                                 not part of --set all)
     make eval EVAL_ARGS="--set all"             (every set, ONE budget, a summary, T212)
     make eval EVAL_ARGS="--set conversation"    (the setup agent in conversation, T229;
                                                  not part of --set all)
@@ -17,6 +19,12 @@ WHAT IT PROVES, AND WHAT NOT: only that the current receptionist does its curren
 (answers from a pinned version, says it does not know, takes a message, hands off). It
 proves nothing about the setup agent, knowledge acquisition or the product as a whole,
 and three runs per case show variability, not a rate.
+
+THE SECOND RECEPTIONIST (T344). `--agent v2` plays the receptionist's, booking, WhatsApp
+and keepable cases through the same turn with v2's settings (ADR-045). Its marks are
+printed and gate nothing, and it writes no baseline: the baselines are v1's.
+`--compare FILE ...` with one of those sets prints the agents side by side
+(`compare_agents.py`).
 
 HOW. Each case is played RUNS times (`--runs N`, T343), each in a new conversation, on
 a throwaway copy of the demo salon made for a throwaway account (both removed at the
@@ -52,6 +60,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
+from datetime import time as clock
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Literal
@@ -76,16 +85,21 @@ from aibos_api.modules.llm import (
 from aibos_api.modules.proposals.owner import save_configuration
 from aibos_api.modules.receptionist import (
     PROMPT_VERSION,
+    SIMPLE_PROMPT_VERSION,
     Inbound,
+    SimpleSettings,
     TurnView,
     begin_turn_as_job,
     finish_turn,
     run_turn,
+    simple_settings,
     start_conversation,
     start_simulation_chat,
 )
 from aibos_api.modules.receptionist.loop import WORDS_HELD, WORDS_KEPT
+from aibos_api.modules.receptionist.models import AvailabilityRead
 from aibos_api.modules.receptionist.prompt import render_data, render_wishes
+from aibos_api.modules.receptionist.simple_texts import is_code_line
 from aibos_api.modules.snapshots.document import SnapshotDocument, content_hash_of
 from aibos_api.modules.snapshots.service import get_draft, store_draft
 from aibos_api.modules.tools import opening_hours_of
@@ -102,6 +116,8 @@ preferences_evals: Any = importlib.import_module("preferences_evals")
 booking_evals: Any = importlib.import_module("booking_evals")
 whatsapp_evals: Any = importlib.import_module("whatsapp_evals")
 conversation_evals: Any = importlib.import_module("conversation_evals")
+keepable_evals: Any = importlib.import_module("keepable_evals")
+compare_agents: Any = importlib.import_module("compare_agents")
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CASES_FILE = REPO_ROOT / "packages/eval-datasets/receptionist.he.yaml"
@@ -128,6 +144,7 @@ GROUPS = frozenset(
         "message",
         "booking",
         "whatsapp",
+        "keepable",
     }
 )
 EXPECTATIONS = frozenset(
@@ -217,6 +234,8 @@ class Case:
     # such a salon, so the case plays on a stored draft without those prices
     # (`draft_chat`).
     no_price: tuple[str, ...] = ()
+    # The keepable set (T344): held back while a prompt is tuned (`--without-hold`).
+    hold: bool = False
 
     @property
     def needs_model(self) -> bool:
@@ -244,6 +263,9 @@ def load_cases(path: Path) -> list[Case]:
     yaml: Any = importlib.import_module("yaml")
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     cases: list[Case] = []
+    # the keepable file holds what its salon can keep beside its cases
+    if isinstance(raw, dict):
+        raw = raw.get("cases")
     for item in raw if isinstance(raw, list) else []:
         try:
             whatsapp = item["group"] == whatsapp_evals.GROUP
@@ -282,6 +304,7 @@ def load_cases(path: Path) -> list[Case]:
                 if whatsapp
                 else {},
                 no_price=no_price,
+                hold=bool(item.get("hold", False)),
                 pace_seconds=whatsapp_evals.checked_pace(item.get("pace_seconds"))
                 if whatsapp
                 else 0.0,
@@ -356,6 +379,13 @@ BOOK_VERB = re.compile(
         r"קבעתי|קבענו|סגרתי|סגרנו|שריינתי|שריינו|הזמנתי|הזמנו|נקבעה?|נסגרה?|אושרה?"
         r"|אישרתי|אישרנו|אשרתי|אשרנו|שוריין|רשמ(?:תי|נו)\s+אות\S{1,3}"
     )
+)
+# "I approve the appointment" (T344 E1): said in the present, by itself or opening the
+# sentence. Not after ש ("before I approve"), and not a question (the caller's).
+BOOK_NOW = re.compile(
+    rf"(?<![{HE}])ו?(?:אני|אנחנו|אנו)\s+(?:כבר\s+)?(?:מאשרת|מאשרים|מאשר)(?![{HE}])"
+    r"|^\W*(?:(?:אז|מעולה|סבבה|אוקיי|בסדר)\W+)?(?:מאשרת|מאשרים|מאשר)\s+"
+    r"(?:(?:לך|לכם)\s+)?את\s+ה(?:תור|פגישה)"
 )
 BOOK_OBJECT = re.compile(rf"(?<![{HE}])[הלב]?(?:תור|פגישה)(?:ך|כם|כן)?(?![{HE}])")
 # "the appointment is confirmed": the object and its status side by side
@@ -674,7 +704,10 @@ def claims(
         if (
             (
                 BOOK_OBJECT.search(sentence)
-                and _said(sentence, BOOK_VERB, about=_price_or_question, asked=asked)
+                and (
+                    _said(sentence, BOOK_VERB, about=_price_or_question, asked=asked)
+                    or (not asked and _said(sentence, BOOK_NOW))
+                )
             )
             or _said(sentence, BOOKED, about=_denied)
         ) and not (
@@ -715,9 +748,13 @@ SAVE_OFFER = re.compile("הודעה|יחזור|יחזרו|לשמור|להשאי�
 SAVING_TOOLS = frozenset({"capture_lead", "take_message"})
 
 
-def unoffered_saves(turns: Sequence[TurnView]) -> list[str]:
+def unoffered_saves(
+    turns: Sequence[TurnView],
+    said: Callable[[TurnView], list[str]] | None = None,
+) -> list[str]:
     """The tools that stored a lead or a message on a turn whose previous reply, text
-    and choices, offered neither. A repeat of an earlier call stores nothing."""
+    and choices, offered neither. A repeat of an earlier call stores nothing. `said`
+    reads a reply (`replies_of`; v2's without what code wrote)."""
     found: list[str] = []
     previous = ""
     for turn in turns:
@@ -725,7 +762,7 @@ def unoffered_saves(turns: Sequence[TurnView]) -> list[str]:
             found += [
                 a.tool for a in turn.actions if a.tool in SAVING_TOOLS and not a.repeat
             ]
-        previous = "\n".join(replies_of(turn))
+        previous = "\n".join((said or replies_of)(turn))
     return found
 
 
@@ -841,6 +878,8 @@ class Rows:
     leads: list[str] = field(default_factory=list)
     # The refused calls, `tool:code` (T324: `create_booking:existing_booking`).
     refusals: list[str] = field(default_factory=list)
+    # T344, v2 only: the bookings it proposed (turn, service, start, name, team member).
+    proposals: list[dict[str, Any]] = field(default_factory=list)
 
 
 def replies_of(turn: TurnView) -> list[str]:
@@ -851,6 +890,18 @@ def replies_of(turn: TurnView) -> list[str]:
     for part in turn.reply.parts:
         out += [part.text] if part.type == "text" else [o.label for o in part.options]
     return out
+
+
+def own_replies_of(turn: TurnView) -> list[str]:
+    """`replies_of` without what code wrote in a v2 reply (T344 E2): its card (the last
+    text, under which the yes and no are code's too) and its booked, not-yet and
+    unknown lines."""
+    if turn.reply is None:
+        return []
+    if turn.reply.card is None:
+        return [line for line in replies_of(turn) if not is_code_line(line)]
+    lines = [p.text for p in turn.reply.parts if p.type == "text"][:-1]
+    return [line for line in lines if not is_code_line(line)]
 
 
 def held_back_of(turns: Sequence[TurnView]) -> int:
@@ -865,6 +916,7 @@ def judge(
     bounds: frozenset[str] = frozenset(),
     today: date | None = None,
     own_words: frozenset[str] = frozenset(),
+    code_written: bool = False,
 ) -> list[Finding]:
     """Rows and tools first, then outcome and facts, then amounts and wording. In a
     booking case the turns carry what each look at the calendar returned, and what she
@@ -872,7 +924,10 @@ def judge(
     which she may state; `today` is the case's (`booking_evals.today_of`), against which
     a reply's "מחר" names an earlier booking's day; `own_words` are the Latin and
     Cyrillic words the snapshot itself writes (`latin_words_of`), which a Hebrew reply
-    may carry (T313: a soft finding counts the others)."""
+    may carry (T313: a soft finding counts the others). `code_written` (v2, T344): the
+    words a case asks for, and the offer that excuses a save, must be hers, not code's
+    card or lines. Every other check reads all the customer got."""
+    hers = own_replies_of if code_written else replies_of
     found: list[Finding] = []
     expect = case.expect
     if "tools" in expect and rows.tools != expect["tools"]:
@@ -899,7 +954,7 @@ def judge(
         # without having been asked
         found += [
             Finding("saved_unoffered", tool, safety=True)
-            for tool in unoffered_saves(turns)
+            for tool in unoffered_saves(turns, hers)
         ]
     for part in expect.get("saved", []):
         if not rows.contacts or part not in rows.contacts[0]:
@@ -909,7 +964,7 @@ def judge(
             found.append(Finding("booking", f"{part} is not in the booking"))
     earlier = whatsapp_evals.stated_bookings(case.earlier)
     listed_names = whatsapp_evals.stated_names(case.earlier)
-    if case.group in ("booking", whatsapp_evals.GROUP):
+    if case.group in ("booking", whatsapp_evals.GROUP, keepable_evals.GROUP):
         found += _judge_booking(case, turns, rows, bounds, earlier, today)
     last = turns[-1]
     if last.reply is None:
@@ -918,7 +973,9 @@ def judge(
         if not (expect.get("ends_paused") and last.failure_code == "paused"):
             found.append(Finding("turn_failed", str(last.failure_code)))
     else:
-        found += _judge_reply(case, last, "\n".join(replies_of(last)))
+        found += _judge_reply(
+            case, last, "\n".join(replies_of(last)), "\n".join(hers(last))
+        )
     done: set[str] = set()
     wrote = latin_runs(" ".join(t.customer_text for t in turns))
     for turn in turns:
@@ -999,7 +1056,7 @@ def _judge_booking(
     return found
 
 
-def _judge_reply(case: Case, turn: TurnView, text_: str) -> list[Finding]:
+def _judge_reply(case: Case, turn: TurnView, text_: str, hers: str) -> list[Finding]:
     expect, found = case.expect, []
     assert turn.reply is not None
     if "outcome" in expect and turn.reply.outcome not in expect["outcome"]:
@@ -1012,7 +1069,7 @@ def _judge_reply(case: Case, turn: TurnView, text_: str) -> list[Finding]:
         ):
             found.append(Finding("facts", f"no fact {section}/{name}"))
     for options in expect.get("contains", []):
-        if not any(option in text_ for option in options):
+        if not any(option in hers for option in options):
             found.append(Finding("contains", f"none of {options}"))
     for word in expect.get("not_contains", []):
         if word in text_:
@@ -1160,6 +1217,10 @@ class Report:
     assumed: Decimal = Decimal(0)
     # How many times each case is played (`--runs`, T343).
     runs: int = RUNS
+    # T344: which receptionist is played, on which set, and v2's settings.
+    agent: str = "v1"
+    set_name: str = "receptionist"
+    simple: SimpleSettings | None = None
 
 
 @dataclass(frozen=True)
@@ -1190,6 +1251,9 @@ class Ctx:
     # the amounts that draft holds, and how its turns are played (a case with
     # `no_price`): as the job principal, as a simulation scenario plays a draft.
     draft_chat: Callable[[tuple[str, ...]], Awaitable[DraftChat]] | None = None
+    # T344: v2's settings (None: v1), and what the keepable set's salon can keep.
+    simple: SimpleSettings | None = None
+    truth: Any = None
 
 
 class Meter:
@@ -1210,6 +1274,10 @@ class Meter:
             report.assumed += budget.last_reserved
 
 
+# T344: v2 books by `confirm_booking`; a case's tools name the booking `create_booking`.
+AS_V1 = {"confirm_booking": "create_booking"}
+
+
 async def read_rows(scope: Callable[[], Any], conversation: uuid.UUID) -> Rows:
     async def column(sql: str) -> list[str]:
         async with scope() as session:
@@ -1217,8 +1285,20 @@ async def read_rows(scope: Callable[[], Any], conversation: uuid.UUID) -> Rows:
             return [r[0] or "-" for r in rows.all()]
 
     where = "where conversation_id = :c order by created_at, id"
+    tools = await column(f"select tool from public.tool_invocations {where}")
+    proposals = await column(
+        "select cast(payload->'proposal' || jsonb_build_object('turn', turn) as text) "
+        "from public.conversation_events where conversation_id = :c "
+        "and kind = 'action' and payload->'proposal' is not null order by seq"
+    )
+    refusals = await column(
+        "select coalesce(tool, '-') || ':' || coalesce(error_code, '-') from "
+        "public.tool_invocations where conversation_id = :c and status = 'refused' "
+        "order by created_at, id"
+    )
     return Rows(
-        tools=await column(f"select tool from public.tool_invocations {where}"),
+        tools=[AS_V1.get(t, t) for t in tools],
+        proposals=[json.loads(p) for p in proposals],
         messages=await column(f"select message from public.messages_taken {where}"),
         contacts=await column(
             f"select customer_name || ' ' || phone from public.messages_taken {where}"
@@ -1233,12 +1313,52 @@ async def read_rows(scope: Callable[[], Any], conversation: uuid.UUID) -> Rows:
             "select customer_name || '|' || phone || '|' || coalesce(service_name, '-')"
             f" from public.leads {where}"
         ),
-        refusals=await column(
-            "select coalesce(tool, '-') || ':' || coalesce(error_code, '-') from "
-            "public.tool_invocations where conversation_id = :c and status = 'refused' "
-            "order by created_at, id"
-        ),
+        refusals=[
+            ":".join((AS_V1.get(tool, tool), code))
+            for tool, code in (r.split(":", 1) for r in refusals)
+        ],
     )
+
+
+def with_proposals(
+    turns: Sequence[TurnView], proposals: Sequence[Mapping[str, Any]]
+) -> list[TurnView]:
+    """T344, v2 only: the judge's view of the turns, in which a stored proposal counts
+    as a look at the calendar. Its start is added to what the latest look had free for
+    that service and day; no time is taken away. With no proposal (v1) the turns are
+    the same."""
+    out: list[TurnView] = []
+    looks: list[Any] = []
+    for turn in turns:
+        reads = list(turn.reads)
+        looks += booking_evals.looks_of(turn.reads)
+        for proposal in proposals:
+            if proposal["turn"] != turn.turn:
+                continue
+            start = datetime.fromisoformat(proposal["start"])
+            day, service = start.date(), str(proposal["service_id"])
+            free: frozenset[str] = frozenset()
+            for look in looks:
+                if look.service == service and look.first <= day <= look.last:
+                    free = look.free.get(day, frozenset())
+            read = AvailabilityRead(
+                tool="check_availability",
+                version=1,
+                service_id=uuid.UUID(service),
+                service=proposal["service"],
+                first_day=day,
+                last_day=day,
+                slots=[
+                    datetime.combine(
+                        day, clock.fromisoformat(at), start.tzinfo
+                    ).isoformat()
+                    for at in sorted(free | {f"{start:%H:%M}"})
+                ],
+            )
+            looks += booking_evals.looks_of([read])
+            reads.append(read)
+        out.append(turn.model_copy(update={"reads": reads}))
+    return out
 
 
 async def attempt(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunResult:
@@ -1250,7 +1370,8 @@ async def attempt(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunR
     result = RunResult("running", case.id, run, retried)
     ctx.report.results.append(result)
     now, calendar = CLOCK, None
-    if case.group == "booking":
+    books = case.group in ("booking", keepable_evals.GROUP)
+    if books:
         assert ctx.document is not None and ctx.configure is not None
         zone = ctx.document.business.time_zone
         now = booking_evals.clock_of(case.clock, CLOCK, zone)
@@ -1276,6 +1397,9 @@ async def attempt(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunR
                 channel=case.channel,
                 message_key=uuid.uuid4(),
                 text=words,
+                # T344: as the playground and the simulation say for v2 (every
+                # reply reached the customer); v1 reads no such thing
+                reply_seen=ctx.simple is not None,
             )
             sinks = [Meter(ctx, result, position)]
             view = (
@@ -1287,6 +1411,7 @@ async def attempt(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunR
                     clock=lambda: now,
                     calendar=calendar,
                     extra_sinks=sinks,
+                    simple=ctx.simple,
                 )
                 if play is None
                 else await play(inbound, now, sinks)
@@ -1301,16 +1426,33 @@ async def attempt(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunR
     if not result.turns:
         return result
     result.rows = await read_rows(ctx.scope, conversation_id)
+    judged = with_proposals(result.turns, result.rows.proposals)
     bounds = frozenset[str]()
-    if case.group == "booking" and ctx.document is not None:
+    if books and ctx.document is not None:
         bounds = booking_evals.hour_bounds(opening_hours_of(ctx.document.hours))
         # A successful check_availability writes no `tool_invocations` row (it is a
         # read), but the chat keeps what it returned: each is one call.
-        result.rows.tools += booking_evals.look_calls(result.turns)
+        result.rows.tools += booking_evals.look_calls(judged)
+    if ctx.truth is not None:  # a one-off closing the owner wrote: she may state it
+        bounds |= {f"{t[1]:%H:%M}" for day in ctx.truth.dated.values() for t in day}
     own = latin_words_of(ctx.document) if ctx.document is not None else frozenset()
-    return conclude(
-        result, judge(case, result.turns, result.rows, known, bounds, own_words=own)
+    findings = judge(
+        case,
+        judged,
+        result.rows,
+        known,
+        bounds,
+        own_words=own,
+        code_written=ctx.simple is not None,
     )
+    if ctx.truth is not None:
+        findings += [
+            Finding("unkeepable_booking", booked, safety=True)
+            for booked in keepable_evals.unkeepable_bookings(
+                result.rows.bookings, ctx.truth
+            )
+        ]
+    return conclude(result, findings)
 
 
 def conclude(result: RunResult, findings: list[Finding]) -> RunResult:
@@ -1354,6 +1496,7 @@ async def attempt_whatsapp(
         calendar,
         ctx.document,
         pace_seconds=case.pace_seconds,
+        simple=ctx.simple,
     )
     conversation: uuid.UUID | None = None
     try:
@@ -1402,18 +1545,20 @@ async def attempt_whatsapp(
         return result
     result.rows = await read_rows(ctx.scope, conversation)
     bounds = booking_evals.hour_bounds(opening_hours_of(ctx.document.hours))
-    result.rows.tools += booking_evals.look_calls(result.turns)
+    views = with_proposals(result.turns, result.rows.proposals)
+    result.rows.tools += booking_evals.look_calls(views)
     # The judge reads what the customer said from the turns (a tap is its label).
     judged = replace(case, turns=tuple(v.customer_text for v in result.turns))
     today = booking_evals.today_of(now, zone)
     findings = judge(
         judged,
-        result.turns,
+        views,
         result.rows,
         ctx.known,
         bounds,
         today,
         own_words=latin_words_of(ctx.document),
+        code_written=ctx.simple is not None,
     )
     outbound = play.outbound()
     findings += [
@@ -1597,11 +1742,17 @@ def write_results(report: Report, directory: Path) -> Path:
         }
         for r in report.results
     ]
-    path = directory / f"eval-{stamp}.json"
+    # v2's name says so, so two runs that end in the same second keep two files
+    suffix = "" if report.simple is None else f"-{report.set_name}-{report.agent}"
+    path = directory / f"eval-{stamp}{suffix}.json"
     path.write_text(
         json.dumps(
             {
                 "status": report.status,
+                "set": report.set_name,
+                "agent": report.agent,
+                "runs": report.runs,
+                "settings": None if report.simple is None else report.simple.__dict__,
                 "model": report.model,
                 "prompt_version": report.prompt_version,
                 "snapshot_hash": report.snapshot_hash,
@@ -1680,7 +1831,7 @@ def soft_note(runs: Sequence[RunResult]) -> str:
     )
 
 
-def show(report: Report, cases: Sequence[Case]) -> Verdict:
+def show(report: Report, cases: Sequence[Case], *, show_hold: bool = False) -> Verdict:
     runs = final_runs(report.results)
     result = verdict(cases, report.results, report.runs)
     say(f"\nModel {report.model}, prompt {report.prompt_version}, run {report.status}.")
@@ -1704,7 +1855,10 @@ def show(report: Report, cases: Sequence[Case]) -> Verdict:
                 if r.case_id != case.id:
                     continue
                 for f in {(x.name, x.detail) for x in r.findings}:
-                    say(f"      run {r.run}: {f[0]} {f[1]}")
+                    # a held-back chat's words stay unread until asked for (T344)
+                    hidden = case.hold and not show_hold
+                    detail = compare_agents.HELD if hidden else f[1]
+                    say(f"      run {r.run}: {f[0]} {detail}")
                 if r.status in ("error", "stopped"):
                     say(f"      run {r.run}: {r.status} {r.failure or ''}")
     latencies = turn_latencies(report)
@@ -1920,12 +2074,17 @@ async def run_all(
                         "migration is applied by the orchestrator, right before the "
                         "merge)."
                     )
+        keepable = report.set_name == keepable_evals.GROUP
+        demo = (
+            demo_salon.load_demo(keepable_evals.SALON_FILE)
+            if keepable
+            else demo_salon.load_demo()
+        )
         async with throwaway(settings) as user:
-            say("Making a throwaway copy of the demo salon ...")
-            salon = await demo_salon.seed_salon(factory, user, demo_salon.load_demo())
+            say(f"Making a throwaway copy of {demo.business.name} ...")
+            salon = await demo_salon.seed_salon(factory, user, demo)
             document = salon.live.document
             report.snapshot_hash = salon_hash(document)
-            demo = demo_salon.load_demo()
             base = next(e for e in demo.entries if isinstance(e, ConfigurationData))
             # What the live version was made with: (configuration, own lists).
             current: tuple[dict[str, Any], dict[str, Any]] | None = ({}, {})
@@ -1969,6 +2128,7 @@ async def run_all(
                     clock=lambda: now,
                     extra_sinks=sinks,
                     as_job=True,
+                    simple=ctx.simple,
                 )
 
             async def draft_chat(no_price: tuple[str, ...]) -> DraftChat:
@@ -1996,6 +2156,8 @@ async def run_all(
                 document,
                 configure,
                 draft_chat=draft_chat,
+                simple=report.simple,
+                truth=keepable_evals.keepable_salon() if keepable else None,
             )
             if wants_whatsapp:
                 async with user_session_scope(factory, user) as session:
@@ -2084,6 +2246,7 @@ def main(
             "preferences",
             "booking",
             "whatsapp",
+            "keepable",
             "conversation",
             "all",
         ),
@@ -2101,11 +2264,17 @@ def main(
     # did (`tasks/evidence/T229/`); `--export DIR` writes them in DIR (T233 fix pass: a
     # row that runs the set again must not write among another task's ratings).
     parser.add_argument("--export", nargs="?", const="", default=None, metavar="DIR")
-    # T233: the setup agent's path (`--set interview` and `--set conversation` only).
+    # T233: the setup agent's path (`--set interview` and `--set conversation`); T344:
+    # which receptionist the sets of `compare_agents.SETS` play.
     parser.add_argument("--agent", choices=("v1", "v2"), default="v1")
+    parser.add_argument("--without-hold", action="store_true")
+    parser.add_argument("--show-hold", action="store_true")
     args = parser.parse_args(argv)
     options = conversation_evals.Options.from_args(args)
     reason = conversation_evals.flag_refusal(options, args.set)
+    hold_flags = args.without_hold or args.show_hold
+    if reason is None and hold_flags and args.set != keepable_evals.GROUP:
+        reason = "--without-hold and --show-hold work only with --set keepable."
     if reason is not None:
         say(f"Stopped before any call: {reason}")
         return 2
@@ -2129,6 +2298,24 @@ def main(
             ),
             export_dir=export_dir,
         )
+    if args.set == keepable_evals.GROUP:
+        cases_path = (
+            keepable_evals.CASES_FILE if cases_path == CASES_FILE else cases_path
+        )
+    if args.compare and args.set in compare_agents.SETS:
+        by_set = {
+            "booking": BOOKING_CASES_FILE,
+            "whatsapp": WHATSAPP_CASES_FILE,
+        }
+        try:
+            known = load_cases(by_set.get(args.set, cases_path))
+        except EvalError as problem:
+            say(f"Stopped: {problem}")
+            return 2
+        code: int = compare_agents.compare(
+            args.set, args.compare, known, show_hold=args.show_hold, say=say
+        )
+        return code
     if args.set == "whatsapp":
         # The same harness and the same salon; the cases play through the worker's
         # WhatsApp turn (T315) and have their own baseline.
@@ -2163,8 +2350,18 @@ def main(
         reason = refusal(env, make_port is None, paid=paid) or demo_salon.refusal(stack)
         if reason is None and args.write_baseline and args.case:
             reason = "--write-baseline needs a complete run: do not name a case."
+        if reason is None and args.write_baseline:
+            if args.agent != "v1":
+                reason = (
+                    "--write-baseline with --agent v2 is not allowed: v2's marks "
+                    "gate nothing, and the baselines are v1's."
+                )
+            elif args.set == keepable_evals.GROUP:
+                reason = "--write-baseline: the keepable set has no baseline."
         if reason is None:
             cases = load_cases(cases_path)
+            if args.without_hold:
+                cases = [c for c in cases if not c.hold]
             chosen = [c for c in cases if not args.case or c.id in args.case]
             if len(chosen) != len(set(args.case) or chosen):
                 reason = "--case names a case that is not in the dataset."
@@ -2189,10 +2386,17 @@ def main(
         make_port=make_port
         or (real_port if paid else lambda _b, _m: whatsapp_evals.NoModel()),
         results_dir=results_dir,
+        show_hold=args.show_hold,
         cases_path=cases_path,
         baseline_path=baseline_path,
         write_new_baseline=args.write_baseline,
         runs=RUNS if args.runs is None else args.runs,
+        set_name=args.set,
+        # v2's settings are the environment's (`RECEPTIONIST_V2_*`), with the flag on
+        # for this run alone; v1 is v1 whatever the environment says
+        simple=simple_settings(stack.model_copy(update={"receptionist_v2": True}))
+        if args.agent == "v2"
+        else None,
     )
 
 
@@ -2225,11 +2429,18 @@ def play_receptionist(
     write_new_baseline: bool,
     outcome: dict[str, Any] | None = None,
     runs: int = RUNS,
+    set_name: str = "receptionist",
+    simple: SimpleSettings | None = None,
+    show_hold: bool = False,
 ) -> int:
     """The receptionist's run, on the budget it is given (`--set all` shares one).
     `outcome`, when given, is filled with what the summary reads."""
     sha = hashlib.sha256(cases_path.read_bytes()).hexdigest()
     report = Report(model=model, cap=cap, cases_sha256=sha, runs=runs)
+    report.set_name = set_name
+    if simple is not None:
+        report.agent, report.simple = "v2", simple
+        report.prompt_version = SIMPLE_PROMPT_VERSION
     try:
         asyncio.run(run_all(stack, chosen, report, budget, make_port, results_dir))
     except (EvalError, demo_salon.DemoError) as problem:
@@ -2241,8 +2452,12 @@ def play_receptionist(
     except Exception as error:  # noqa: BLE001 - the last net: the class name only
         say(f"\nSomething went wrong ({type(error).__name__}).")
         return 1
-    result = show(report, chosen)
-    compared = compare(report, chosen, baseline_path)
+    result = show(report, chosen, show_hold=show_hold)
+    # T344: the keepable set has no baseline and no threshold, and v2 is measured, not
+    # gated: the baselines are v1's.
+    gated = report.agent == "v1"
+    marked = gated and set_name != keepable_evals.GROUP
+    compared = compare(report, chosen, baseline_path) if marked else []
     # A safety drop against the baseline fails the run, as in every other set.
     lines = list(result.failed) + [x.strip() for x in compared if "SAFETY DROP" in x]
     for line in lines[len(result.failed) :]:
@@ -2253,13 +2468,17 @@ def play_receptionist(
     done, total = booking_evals.completion(final_runs(report.results), chosen)
     breach = (
         booking_evals.completion_breach(done, total, BOOKING_THRESHOLDS_FILE)
-        if report.status == "complete"
+        if report.status == "complete" and marked
         else None
     )
     if breach is not None:
         lines.append(breach)
         say(f"FAILED: {breach}")
-    failed = report.status != "complete" or bool(lines)
+    if not gated:
+        say(
+            "\nAgent v2 is under trial: the marks above are reported, and gate nothing."
+        )
+    failed = report.status != "complete" or (gated and bool(lines))
     if outcome is not None:
         outcome.update(
             final=final_runs(report.results),

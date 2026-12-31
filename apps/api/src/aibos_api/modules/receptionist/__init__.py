@@ -40,10 +40,13 @@ from aibos_api.modules.receptionist.models import (
     sanitize_customer_text,
 )
 from aibos_api.modules.receptionist.prompt import PROMPT_VERSION
+from aibos_api.modules.receptionist.simple import SimpleSettings, simple_settings
+from aibos_api.modules.receptionist.simple_prompt import SIMPLE_PROMPT_VERSION
 from aibos_api.modules.receptionist.turn import finish_turn, run_turn
 
 __all__ = [
     "PROMPT_VERSION",
+    "SIMPLE_PROMPT_VERSION",
     "BegunTurn",
     "Contact",
     "ContactChat",
@@ -51,6 +54,7 @@ __all__ = [
     "ConversationStart",
     "ConversationView",
     "Inbound",
+    "SimpleSettings",
     "SimulationChat",
     "SimulationTranscript",
     "SinkBinder",
@@ -70,6 +74,7 @@ __all__ = [
     "run_turn",
     "sanitize_customer_text",
     "settle_open_turn",
+    "simple_settings",
     "start_contact_conversation",
     "start_conversation",
     "start_simulation_chat",

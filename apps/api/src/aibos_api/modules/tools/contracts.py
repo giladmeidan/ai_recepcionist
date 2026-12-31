@@ -30,6 +30,8 @@ MAX_MESSAGE_CHARS = 1000
 MAX_SUMMARY_CHARS = 500
 
 MAX_NOTE_CHARS = 500
+# As the Brain holds an employee's name (`employees_name_check`).
+MAX_TEAM_MEMBER_CHARS = 120
 
 PERMISSION_TAKE_MESSAGE = "messages.take"
 PERMISSION_REQUEST_HANDOFF = "handoffs.request"
@@ -181,6 +183,95 @@ class CreateBookingInput(_Strict):
     )
 
 
+class ProposeBookingInput(_Strict):
+    """The input of `propose_booking`, v2's (T344). Its field descriptions are prompt
+    text."""
+
+    service_id: Annotated[uuid.UUID, Field(description=_SERVICE_ID_DESCRIPTION)]
+    start: Annotated[
+        AwareDatetime,
+        Field(
+            description=(
+                "The start of the time the customer chose, exactly as "
+                "check_availability gave it, with its offset."
+            )
+        ),
+    ]
+    name: Annotated[
+        Text,
+        Field(
+            min_length=1,
+            max_length=MAX_NAME_CHARS,
+            description="The customer's name, as they gave it in this chat.",
+        ),
+    ]
+    phone: (
+        Annotated[
+            str, Field(min_length=1, max_length=40, description=_PHONE_DESCRIPTION)
+        ]
+        | None
+    )
+    team_member: (
+        Annotated[
+            Text,
+            Field(
+                min_length=1,
+                max_length=MAX_TEAM_MEMBER_CHARS,
+                description=(
+                    "Who will do it: a name from the team, exactly as written there. "
+                    "Choose someone who does this treatment, works that day and hour "
+                    "and is not away. null only if there is no team. The customer is "
+                    "not shown it and is promised nobody."
+                ),
+            ),
+        ]
+        | None
+    )
+
+
+class ConfirmBookingInput(_Strict):
+    """The input of `confirm_booking`, v2's: nothing. What it books is the stored
+    proposal."""
+
+
+class EarlierOnCard(_Strict):
+    """A booking the customer already has, that the card names beside the new one: of an
+    earlier chat, or (`this_chat`) made in this one."""
+
+    booking_id: uuid.UUID
+    service: str
+    start: AwareDatetime
+    this_chat: bool = False
+
+
+class Proposal(_Strict):
+    """A booking `propose_booking` accepted, as the chat's events keep it (an `action`
+    event `{"proposal": ...}`): what code writes the card from, and all that
+    `confirm_booking` books. The times are the salon's own, with their offset. The
+    phone is the one the tools accepted; `phone_verified` when it is the channel's
+    own ("the number you write from"). `team_member` is kept here only: not on the
+    card, not booked, not promised."""
+
+    service_id: uuid.UUID
+    service: str
+    start: AwareDatetime
+    end: AwareDatetime
+    name: str
+    phone: str
+    phone_verified: bool = False
+    team_member: str | None = None
+    earlier: tuple[EarlierOnCard, ...] = ()
+
+
+@dataclass(frozen=True)
+class Proposed:
+    """The chat's newest proposal, the turn that made it and its event's `seq`."""
+
+    turn: int
+    proposal: Proposal
+    seq: int
+
+
 class CaptureLeadInput(_Strict):
     """The input of `capture_lead`. Its field descriptions are prompt text."""
 
@@ -322,6 +413,14 @@ class ToolContext:
     # with no contact.
     earlier_bookings: tuple[EarlierBooking, ...] = ()
     replies: tuple[str, ...] = ()
+    # T344, v2 only (`booking_proposal.require_card_yes`): the chat's newest proposal;
+    # the proposal whose card her last reply carries (its event's `seq`); whether the
+    # customer had been sent that reply when they wrote; and whether something beside
+    # their words (a voice note, a picture) was not read. Each default refuses.
+    proposed: Proposed | None = None
+    shown_card: int | None = None
+    reply_seen: bool = False
+    unread: bool = False
 
 
 @dataclass(frozen=True)
@@ -374,7 +473,8 @@ class ToolOutcome:
     successful look at a calendar found, for the caller to keep as an `action` event of
     its own kind (the chat shows it to the model in later turns): a read backs no claim
     and is never an `action`. `booking_key` is set for a booking the calendar did not
-    let through, which the caller keeps with the chat (T330): code's own, not shown."""
+    let through, which the caller keeps with the chat (T330): code's own, not shown.
+    `proposal` is what `propose_booking` accepted (T344), kept the same way."""
 
     status: Literal["succeeded", "refused"]
     content: str
@@ -388,3 +488,4 @@ class ToolOutcome:
     action: dict[str, Any] | None = None
     read: dict[str, Any] | None = None
     booking_key: str | None = None
+    proposal: dict[str, Any] | None = None

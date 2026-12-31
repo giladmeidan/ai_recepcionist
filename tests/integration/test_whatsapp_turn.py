@@ -57,7 +57,11 @@ from aibos_api.modules.llm import (
     ToolResultBlock,
     scripted_reply,
 )
-from aibos_api.modules.receptionist import Inbound, run_turn, start_conversation
+from aibos_api.modules.receptionist import (
+    Inbound,
+    run_turn,
+    start_conversation,
+)
 from aibos_api.modules.receptionist import whatsapp_texts as texts
 from aibos_api.modules.receptionist.conversations import greeting_of
 from aibos_api.modules.tools import booked_events

@@ -45,10 +45,27 @@ the time, the customer's name and phone). To look, as `supabase_admin` (`docs/ru
 `select service_name, starts_at, customer_name from public.bookings order by created_at desc limit 5;`. Nobody is
 told about a booking or a lead yet (IN-4, M3).
 
+## The second receptionist (under trial, T344)
+
+A much simpler one, off by default and local only (ADR-045). Start with it on: `RECEPTIONIST_V2=1 make start`,
+then a new chat in the playground.
+
+| You write | She does | You see |
+|---|---|---|
+| "תספורת אישה ביום ראשון ב-11:00, מיכל, 050-000-0000" | proposes (`propose_booking`); nothing is booked | a card code wrote: "התור עדיין לא נקבע", the details, "לקבוע את התור?", "כן" / "לא" |
+| "כן" (tap or typed) | code books it, asking no model | "התור נקבע: ..." |
+| "כן, תקבעי" or anything else | the model reads it; if it says they approved, code books | the booked line, or a new card, or an answer |
+
+A message with a number that is not on the card ("כן, אבל ב-14:00") never books it. Other limits: `RECEPTIONIST_V2_EFFORT`,
+`RECEPTIONIST_V2_MAX_CALLS`, `RECEPTIONIST_V2_MAX_OUTPUT_TOKENS`, `RECEPTIONIST_V2_RESERVE_SECONDS` (`.env.example`). Turn it off by starting without it;
+a chat may switch in the middle.
+
 ## The numbers
 
 `make eval EVAL_ARGS="--set booking"` plays 40 cases on Haiku (Hebrew and English), each with its own clock, calendar and
 configuration, and checks in every case: no time offered that the calendar did not have free, no `booked` without a
 row, no booking before an explicit yes with the details read back. It reports the completion of the cases that must
 complete against `booking.thresholds.json` (0.98). Costs cents; needs `EVAL_BUDGET_USD` (at most 1.00) and a key in
-`.env`. `make record-receptionist` records the three conversations of the replay tests (about 14 calls, cap 0.25 USD).
+`.env`. `make record-receptionist` records the three conversations of the replay tests (about 14 calls, cap 0.25 USD);
+`make record-simple` records the second receptionist's one booking (about 4 calls, cap 0.05 USD). The two side by side:
+`packages/eval-datasets/README.md`, "The two receptionists".

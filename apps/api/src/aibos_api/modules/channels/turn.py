@@ -132,6 +132,7 @@ from aibos_api.modules.billing.entitlements import (
 )
 from aibos_api.modules.channels.blocks import CONTACT_BLOCKED, is_blocked
 from aibos_api.modules.channels.inbox import (
+    Pending,
     PreviousOptions,
     fold,
     options_of,
@@ -176,6 +177,7 @@ from aibos_api.modules.receptionist import (
     BegunTurn,
     ContactChat,
     Inbound,
+    SimpleSettings,
     SinkBinder,
     StoredReply,
     begin_turn_as_job,
@@ -270,6 +272,8 @@ class TurnDeps:
     # `enforce` does not exist: the setting refuses it.
     billing_enforcement: Literal["off", "shadow"] = "off"
     shadow_timeout_seconds: float = 2.0
+    # T344: the second receptionist's settings when its switch is on; none means v1.
+    simple: SimpleSettings | None = None
 
 
 @dataclass
@@ -1141,6 +1145,9 @@ async def _claim(
                 texts.NON_TEXT_MARKER, "reply", reply.model_dump(mode="json")
             )
 
+        # T344, what v2's booking card needs and only the channel knows (v1's rows
+        # stay as they were).
+        v2 = deps.simple is not None
         inbound = Inbound(
             conversation_id=conversation,
             channel=CHANNEL,
@@ -1149,6 +1156,11 @@ async def _claim(
             contact=contact,
             sources=sources,
             tapped_turns=folded.tapped_turns,
+            reply_seen=v2
+            and await _reply_seen(
+                deps, session, business_id, conversation, rows, batch
+            ),
+            unread=v2 and (folded.non_text or folded.cut),
             greeting=await _greeting_due(session, business_id, conversation),
         )
         try:
@@ -1161,6 +1173,70 @@ async def _claim(
             return _Wait(deps.poll_seconds)
         extra = texts.fixed(texts.NON_TEXT, language_texts) if folded.non_text else None
         return _Claim(_with_turn(destination, begun.turn), begun, extra)
+
+
+_PARTS_SENT = text(
+    "select m.delivery_status, m.delivery_status_at, "
+    "extract(epoch from (now() - m.delivery_status_at))::float8 as age "
+    "from public.channel_messages m "
+    "where m.business_id = :b and m.conversation_id = :c and m.turn = :turn "
+    "and m.direction = 'outbound'"
+)
+
+
+async def _reply_seen(
+    deps: TurnDeps,
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    rows: list[EventRow],
+    batch: list[Pending],
+) -> bool:
+    """Had the customer been sent the chat's last reply when they wrote all of `batch`
+    (T344)? "Stored" is not "received": every part of it must have gone out, and every
+    message must be later than the last part. A part still `sent` is compared on our
+    clock (when we recorded the send; when we received the message) AND by when the
+    provider says the message was written, which must be after our send: one written
+    before the card and delivered to us late is no answer to it. One `delivered` or
+    `read` is compared on the provider's clock (when it says so; when the customer sent
+    the message), because its status replaced our time. False for anything else: a
+    failed or unknown
+    send, a part with no row (a split card half sent, a closed window, a crash before
+    the send), or the apology sent in place of a reply with too many parts. A tap on
+    the reply proves it without this (`receptionist.loop`)."""
+    turn = max((r.turn for r in rows if r.kind == "reply"), default=None)
+    ending = None if turn is None else ending_of(rows, turn)
+    if turn is None or ending is None:
+        return False
+    outgoing, refused = _outgoing(
+        ending,
+        turn,
+        deps.messaging.capabilities,
+        _chat_texts(rows),
+        deps.limits.reply_max_parts,
+        greeting=greeting_carried(rows, turn),
+        cap_told=False,  # read for a failed turn's line only, never for a reply
+    )
+    parts = list(
+        await session.execute(
+            _PARTS_SENT, {"b": business_id, "c": conversation_id, "turn": turn}
+        )
+    )
+    if refused is not None or not outgoing or len(parts) < len(outgoing):
+        return False
+    for part in parts:
+        if part.delivery_status == "sent":
+            later = all(
+                m.age_seconds < part.age and m.at > part.delivery_status_at
+                for m in batch
+            )
+        elif part.delivery_status in ("delivered", "read"):
+            later = all(m.at > part.delivery_status_at for m in batch)
+        else:
+            return False
+        if not later:
+            return False
+    return True
 
 
 async def _platform_capped(deps: TurnDeps) -> bool:
@@ -1260,6 +1336,7 @@ async def _ask(deps: TurnDeps, claim: _Claim) -> None:
         calendar=calendar,
         as_job=True,
         extra_text=claim.extra_text,
+        simple=deps.simple,
     )
 
 

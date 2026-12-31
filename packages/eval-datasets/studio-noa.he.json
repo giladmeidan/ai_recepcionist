@@ -1,0 +1,288 @@
+{
+  "business": {
+    "name": "סטודיו נועה",
+    "category": "hair_salon",
+    "time_zone": "Asia/Jerusalem"
+  },
+  "location": {
+    "city": "רמת גן",
+    "phone": "03-5550174",
+    "street": "ביאליק 74",
+    "arrival_notes": "קומת קרקע, הכניסה מהחצר"
+  },
+  "hours": [
+    {
+      "opens_at": "09:00",
+      "closes_at": "20:00",
+      "is_closed": false,
+      "break_ends_at": "15:30",
+      "break_starts_at": "13:30",
+      "weekday": 0
+    },
+    {
+      "opens_at": "09:00",
+      "closes_at": "20:00",
+      "is_closed": false,
+      "break_ends_at": "15:30",
+      "break_starts_at": "13:30",
+      "weekday": 1
+    },
+    {
+      "opens_at": "09:00",
+      "closes_at": "14:00",
+      "is_closed": false,
+      "weekday": 2
+    },
+    {
+      "opens_at": "09:00",
+      "closes_at": "20:00",
+      "is_closed": false,
+      "break_ends_at": "15:30",
+      "break_starts_at": "13:30",
+      "weekday": 3
+    },
+    {
+      "opens_at": "09:00",
+      "closes_at": "20:00",
+      "is_closed": false,
+      "break_ends_at": "15:30",
+      "break_starts_at": "13:30",
+      "weekday": 4
+    },
+    {
+      "opens_at": "08:30",
+      "closes_at": "13:00",
+      "is_closed": false,
+      "weekday": 5
+    },
+    {
+      "is_closed": true,
+      "weekday": 6
+    }
+  ],
+  "services": [
+    {
+      "name": "איפור ערב",
+      "duration_minutes": 60,
+      "price_kind": "fixed",
+      "price_amount": "400.00"
+    },
+    {
+      "name": "בליאז'",
+      "duration_minutes": 240,
+      "price_kind": "from",
+      "price_amount": "900.00"
+    },
+    {
+      "name": "גוונים",
+      "duration_minutes": 180,
+      "price_kind": "from",
+      "price_amount": "450.00"
+    },
+    {
+      "name": "החלקה",
+      "duration_minutes": 180,
+      "price_kind": "on_consultation"
+    },
+    {
+      "name": "טיפול שיקום לשיער",
+      "duration_minutes": 30,
+      "price_kind": "fixed",
+      "price_amount": "150.00"
+    },
+    {
+      "name": "ייעוץ",
+      "description": "חינם",
+      "duration_minutes": 15,
+      "price_kind": "fixed",
+      "price_amount": "0.00"
+    },
+    {
+      "name": "עיצוב גבות",
+      "duration_minutes": 15,
+      "price_kind": "fixed",
+      "price_amount": "60.00"
+    },
+    {
+      "name": "פן - שיער ארוך",
+      "duration_minutes": 40,
+      "price_kind": "fixed",
+      "price_amount": "130.00"
+    },
+    {
+      "name": "פן - שיער קצר",
+      "duration_minutes": 40,
+      "price_kind": "fixed",
+      "price_amount": "90.00"
+    },
+    {
+      "name": "צבע בלי אמוניה",
+      "price_kind": "fixed",
+      "price_amount": "50.00"
+    },
+    {
+      "name": "צבע מלא",
+      "duration_minutes": 120,
+      "price_kind": "from",
+      "price_amount": "320.00"
+    },
+    {
+      "name": "צבע שורש",
+      "duration_minutes": 90,
+      "price_kind": "fixed",
+      "price_amount": "220.00"
+    },
+    {
+      "name": "שעווה שפם",
+      "duration_minutes": 10,
+      "price_kind": "fixed",
+      "price_amount": "35.00"
+    },
+    {
+      "name": "תספורת + פן",
+      "description": "חבילה",
+      "duration_minutes": 75,
+      "price_kind": "fixed",
+      "price_amount": "250.00"
+    },
+    {
+      "name": "תספורת אישה",
+      "duration_minutes": 45,
+      "price_kind": "fixed",
+      "price_amount": "180.00"
+    },
+    {
+      "name": "תספורת גבר",
+      "duration_minutes": 30,
+      "price_kind": "fixed",
+      "price_amount": "90.00"
+    },
+    {
+      "name": "תספורת ילדים (עד גיל 10)",
+      "duration_minutes": 30,
+      "price_kind": "fixed",
+      "price_amount": "70.00"
+    },
+    {
+      "name": "תסרוקת ערב",
+      "duration_minutes": 60,
+      "price_kind": "from",
+      "price_amount": "350.00"
+    }
+  ],
+  "employees": [
+    {
+      "name": "מאיה",
+      "notes": "עובדת ב אחהצ וד וה",
+      "specialties": "גבות שעווה איפור ותסרוקות ערב"
+    },
+    {
+      "name": "נועה",
+      "notes": "עובדת א ב ד ה",
+      "specialties": "כל השיער"
+    },
+    {
+      "name": "שירן",
+      "notes": "עובדת א ג ה ו; בחופש שבוע הבא",
+      "specialties": "תספורות פן שורש וצבע מלא"
+    }
+  ],
+  "policies": [
+    {
+      "topic": "cancellation",
+      "statement": "ביטול תור: ללא עלות עד 24 שעות לפני. אחרי זה 50% מהמחיר. במקרה מחלה לא מחייבים אם מודיעים עד 8 בבוקר באותו יום."
+    },
+    {
+      "topic": "children",
+      "statement": "ילדים מתחת לגיל 6 רק עם מבוגר נוסף."
+    },
+    {
+      "topic": "deposit",
+      "statement": "מקדמה של 200 ₪ לבליאז׳ ולהחלקה. נועה תשלח קישור לתשלום."
+    },
+    {
+      "topic": "gift_vouchers",
+      "statement": "שובר מתנה יש, קונים אצלנו במקום, כל סכום"
+    },
+    {
+      "topic": "late_arrival",
+      "statement": "איחור של יותר מ-15 דקות - ייתכן שנקצר את הטיפול או נדחה."
+    },
+    {
+      "topic": "no_show",
+      "statement": "לקוחות קבועות מוותרות פעם ראשונה"
+    },
+    {
+      "topic": "payment_methods",
+      "statement": "תשלום: מזומן, אשראי, ביט. לא מקבלים צ'קים."
+    },
+    {
+      "topic": "pets",
+      "statement": "כלב קטן בתיק בסדר"
+    },
+    {
+      "topic": "product_returns",
+      "statement": "מוצרים לא מחזירים אם נפתחו"
+    },
+    {
+      "topic": "refunds",
+      "statement": "אם לא מרוצה שתבוא תוך שבוע ונתקן בחינם"
+    },
+    {
+      "topic": "sensitivity_test",
+      "statement": "לצבע עושים בדיקת רגישות יומיים לפני אם זה פעם ראשונה, 10 דק בלי תשלום"
+    },
+    {
+      "topic": "walk_ins",
+      "statement": "אם יש מקום אז סבבה אבל עדיף לתאם"
+    }
+  ],
+  "faqs": [
+    {
+      "answer": "חניון ברחוב הרצל, 3 דקות הליכה, 15 ש\"ח לשעה.",
+      "question": "איפה אפשר לחנות?"
+    },
+    {
+      "answer": "המחירים כוללים מע\"מ",
+      "question": "האם המחירים כוללים מע\"מ?"
+    },
+    {
+      "answer": "ביום חמישי 7.1.2027 סוגרים ב5 בגלל אירוע",
+      "question": "האם סוגרים מוקדם ב-7.1.2027?"
+    },
+    {
+      "answer": "בפורים 23.3.2027 סגור",
+      "question": "האם פתוחים בפורים?"
+    }
+  ],
+  "preferences": {
+    "tone": "חמה, בגובה העיניים, בלי חפירות",
+    "greeting": "היי, הגעת לסטודיו נועה, אני העוזרת הדיגיטלית. מה בא לך לעשות?",
+    "languages": ["he", "en"],
+    "reply_length": "short",
+    "handoff_rules": "כשלקוחה עצבנית או מתלוננת, להעביר לבעלת הסטודיו",
+    "topics_to_avoid": "ייעוץ רפואי, והמלצות על עסקים אחרים"
+  },
+  "configuration": {
+    "book": true,
+    "handoff": true,
+    "upselling": false,
+    "capture_lead": true,
+    "take_message": true,
+    "handoff_rules": [
+      {
+        "action": "hand_off",
+        "condition": "asks_for_person"
+      },
+      {
+        "action": "hand_off",
+        "condition": "complaint"
+      }
+    ],
+    "outside_hours": "as_usual"
+  },
+  "demo_price_change": {
+    "service": "תספורת אישה",
+    "new_price": "190.00"
+  }
+}

@@ -41,6 +41,7 @@ from aibos_api.core.jobs.port import (
     SideScope,
 )
 from aibos_api.modules.llm import SinkBinder
+from aibos_api.modules.receptionist import SIMPLE_PROMPT_VERSION, SimpleSettings
 from aibos_api.modules.simulation.checks import Check, check, stored_checks
 from aibos_api.modules.simulation.runner import chat_id, play
 from aibos_api.modules.simulation.scenarios import GENERATOR_VERSION, generate
@@ -116,6 +117,8 @@ class ScenarioDeps:
     window_seconds: int
     final_attempt: bool = True
     turn_deadline_seconds: float = 90.0
+    # T344: the second receptionist's settings when its switch is on; none means v1.
+    simple: SimpleSettings | None = None
 
 
 _SPENT = text(
@@ -131,7 +134,8 @@ _SPENT_BY_CHAT = text(
     "from public.conversations c where c.business_id = :b and c.id = :c"
 )
 _RUN = text(
-    "select snapshot_id, mode, scenario_count, generator_version, clock_at "
+    "select snapshot_id, mode, scenario_count, generator_version, clock_at, "
+    "prompt_version "
     "from public.simulation_runs where business_id = :b and id = :r"
 )
 _EXISTS = text(
@@ -202,6 +206,10 @@ async def run_scenario(
         # The code that made this run's scenarios is not this code (or the document
         # reads differently): nothing here can say which scenario this is.
         raise PermanentJobError("the run's scenarios cannot be made again")
+    # T344: the run says which receptionist it is of, and only that one plays it.
+    of_v2 = run.prompt_version == SIMPLE_PROMPT_VERSION
+    if of_v2 and deps.simple is None:
+        raise PermanentJobError("the run is of a receptionist that is switched off")
     scenario = scenarios[payload.index - 1]
     async with deps.side() as session:
         done = (
@@ -233,6 +241,7 @@ async def run_scenario(
                 snapshot.document,
                 run.mode,
                 deadline_seconds=deps.turn_deadline_seconds,
+                simple=deps.simple if of_v2 else None,
             )
             conversation, cost, checks = played.conversation, played.cost, played.checks
     except asyncio.CancelledError:

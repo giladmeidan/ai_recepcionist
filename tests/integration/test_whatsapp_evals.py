@@ -95,7 +95,12 @@ def reply(
 
 
 async def play(
-    rig: Rig, chosen: list[Any], script: list[ScriptItem] | None, *, no_model: bool
+    rig: Rig,
+    chosen: list[Any],
+    script: list[ScriptItem] | None,
+    *,
+    no_model: bool,
+    simple: Any = None,
 ) -> Any:
     """The cases through `RE.execute`, on the rig's business, with a scripted model (or
     none). Returns the context (its report holds every run)."""
@@ -119,6 +124,7 @@ async def play(
         budget,
         salon.document,
         configure,
+        simple=simple,
     )
     ctx.whatsapp = rig.world
     await RE.execute(chosen, ctx)
@@ -308,6 +314,47 @@ async def test_a_tap_with_nothing_to_tap_fails_the_run_and_says_so(rig: Rig) -> 
         any(f.name == "tap_missing" for f in r.findings) and not r.rows.bookings
         for r in runs
     )
+
+
+async def test_the_second_receptionist_books_from_a_tap_through_its_card(
+    rig: Rig,
+) -> None:
+    """T344: the same case on the second receptionist, through the worker's turn: it
+    knows the customer was sent the card (the last turn is a typed yes, which books
+    only then: the fake port's messages are reported delivered), and the judge reads
+    the card as the read-back."""
+    service = str(haircut_id(rig))
+    proposal = {
+        "service_id": service,
+        "start": "2026-12-08T10:00:00+02:00",
+        "name": "נועה לוי",
+        "phone": None,
+        "team_member": "דנה",
+    }
+    script = with_service(book_script()[:3], haircut_id(rig)) + [
+        asking(ToolCall(id="toolu_2", name="propose_booking", input=proposal)),
+        reply("אלה הפרטים"),
+        scripted_reply(
+            json.dumps(
+                {
+                    "outcome": "answered",
+                    "summary": "approved",
+                    "text": "",
+                    "choices": [],
+                    "facts": [],
+                }
+            )
+        ),
+    ]
+    simple = RE.SimpleSettings(effort="high", max_calls=6, max_output_tokens=8000)
+    ctx = await play(
+        rig, cases("wa-list-tap-books"), script * 3, no_model=False, simple=simple
+    )
+    runs = runs_of(ctx, "wa-list-tap-books")
+    assert [r.status for r in runs] == ["pass"] * 3, [r.findings for r in runs]
+    for run in runs:
+        assert len(run.rows.bookings) == 1 and len(run.rows.proposals) == 1
+        assert "create_booking" in run.rows.tools
 
 
 # --- a handoff for a customer with no phone -------------------------------------------

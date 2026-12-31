@@ -30,6 +30,7 @@ on:
           - preferences
           - booking
           - whatsapp
+          - keepable
           - conversation
           - all
       agent:

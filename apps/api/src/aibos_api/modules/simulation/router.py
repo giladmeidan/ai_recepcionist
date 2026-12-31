@@ -99,6 +99,9 @@ async def start_simulation_run(
         clock=_now(request),
         daily_cap=_cap(request),
         window_seconds=_window(request),
+        prompt_version=service.agent_prompt_version(
+            receptionist_v2=request.app.state.settings.receptionist_v2
+        ),
     )
 
 

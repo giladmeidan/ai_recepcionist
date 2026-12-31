@@ -148,6 +148,26 @@ type Scope = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 type Enter = Callable[[AsyncSession], Awaitable[None]]
 type Leave = Callable[[AsyncSession, ToolOutcome], Awaitable[None]]
 
+
+@dataclass(frozen=True)
+class Agreement:
+    """How code knows that the customer agreed to a booking. v1's way is the read-back
+    (`READ_BACK`, the default); v2's is the card (`booking_proposal`, T344). `held`
+    raises the refusal that a repeat of a booking already made does not meet;
+    `unnamed` gives the customer's earlier bookings she was not told of, refused
+    `unnamed_code`."""
+
+    held: Callable[[ToolContext, CreateBookingInput, Service, ZoneInfo], None]
+    unnamed: Callable[[ToolContext, ZoneInfo], list[EarlierBooking]]
+    unnamed_code: str = "existing_booking"
+
+
+def _not_named_by_her(context: ToolContext, zone: ZoneInfo) -> list[EarlierBooking]:
+    return unnamed(context.earlier_bookings, context.replies, zone)
+
+
+READ_BACK = Agreement(require_read_back, _not_named_by_her)
+
 # Starts a reply to `check_availability` holds before it stops at the end of a day,
 # earliest first: a day is never cut inside, so a customer's named time on a day that
 # was looked at is always in the reply (one open day is at most about 22 starts).
@@ -294,9 +314,11 @@ def _plan(
     context: ToolContext,
     tool: CalendarTool,
     given: CheckAvailabilityInput | CreateBookingInput,
+    agreement: Agreement = READ_BACK,
 ) -> _Plan:
     """The checks code makes from the pinned document and the clock. Raises
-    `ToolRefusal`, except for the read-back guard's, which is returned as `held`."""
+    `ToolRefusal`, except for the agreement's `held` refusal, which is returned on the
+    plan."""
     document, calendar = context.document, context.calendar
     configuration = None if document is None else document.configuration
     if configuration is None or document is None or not configuration.book:
@@ -349,14 +371,14 @@ def _plan(
     # S2) and refuses with it before any limit, claim or calendar call.
     held: ToolRefusal | None = None
     try:
-        require_read_back(context, given, service, zone)
+        agreement.held(context, given, service, zone)
     except ToolRefusal as refusal:
         held = refusal
     # T324 (ADR-037 decision 5): a booking of this customer's from another chat that no
     # reply of hers in this chat named. Before any key, claim or calendar call.
-    left = None if held else unnamed(context.earlier_bookings, context.replies, zone)
+    left = None if held else agreement.unnamed(context, zone)
     if left:
-        raise ToolRefusal("existing_booking", extra=_existing_extra(left, zone))
+        raise ToolRefusal(agreement.unnamed_code, extra=_existing_extra(left, zone))
     return replace(
         plan,
         held=held,
@@ -527,6 +549,28 @@ def event_description(phone: str) -> str | None:
     return EVENT_PHONE_LINE_HE.format(phone=display_phone(phone))
 
 
+async def _not_free(plan: _Plan) -> _Verdict | None:
+    """A live read of the calendar: None when the start is a free slot now, else why
+    not."""
+    assert plan.start is not None
+    local_day = plan.start.astimezone(plan.zone).date()
+    try:
+        begin, end = _window(plan.zone, local_day, local_day)
+        busy = _intervals(await _call(plan.calendar.free_busy(begin, end)))
+    except CalendarError:
+        return _Verdict(code="calendar_unavailable")
+    if not is_open_slot(
+        plan.start,
+        hours=plan.hours,
+        busy=busy,
+        duration_minutes=plan.duration,
+        zone=plan.zone,
+        now=plan.now,
+    ):
+        return await _not_bookable(plan)
+    return None
+
+
 async def _confirm(plan: _Plan, name: str) -> _Verdict:
     """Steps B of `create_booking`: the calendar, with no transaction open."""
     assert plan.start is not None and plan.end is not None
@@ -544,21 +588,9 @@ async def _confirm(plan: _Plan, name: str) -> _Verdict:
             else _Verdict(code="booking_unconfirmed")
         )
     # 2. The live check: the start must still be a free slot (not the offer's memory).
-    local_day = plan.start.astimezone(plan.zone).date()
-    try:
-        begin, end = _window(plan.zone, local_day, local_day)
-        busy = _intervals(await _call(calendar.free_busy(begin, end)))
-    except CalendarError:
-        return _Verdict(code="calendar_unavailable")
-    if not is_open_slot(
-        plan.start,
-        hours=plan.hours,
-        busy=busy,
-        duration_minutes=plan.duration,
-        zone=plan.zone,
-        now=plan.now,
-    ):
-        return await _not_bookable(plan)
+    refused = await _not_free(plan)
+    if refused is not None:
+        return refused
     # 3. The event, under the id made from the key.
     summary = (plan.service.name + _SUMMARY_SEPARATOR + name)[:200]
     description = event_description(plan.phone)
@@ -586,6 +618,15 @@ async def _confirm(plan: _Plan, name: str) -> _Verdict:
 
 
 # --- the transactions ------------------------------------------------------------
+
+
+def _verdict_extra(verdict: _Verdict) -> dict[str, Any] | None:
+    """What a refusal of the calendar's tells the model: for a taken slot, the other
+    times."""
+    if verdict.code != "slot_taken":
+        return None
+    slots = list(verdict.slots)
+    return {"slots": slots, "weekdays": _weekdays(slots)}
 
 
 def _booked_row(
@@ -854,11 +895,13 @@ async def execute_calendar_tool(
     *,
     enter: Enter | None = None,
     leave: Leave | None = None,
+    agreement: Agreement = READ_BACK,
 ) -> ToolOutcome:
     """Run one call of `check_availability` or `create_booking`: the three steps of the
     module docstring. `name` must be one of `CALENDAR_TOOLS`. `enter(session)` runs at
     the start of each transaction (it may raise to stop the call: nothing is written);
-    `leave(session, outcome)` runs at the end of the one that wrote a success."""
+    `leave(session, outcome)` runs at the end of the one that wrote a success.
+    `agreement` is how a booking's yes is read; only `confirm_booking` passes one."""
     tool = CALENDAR_TOOLS[name]
 
     # --- A: what code can refuse, and a call that was already made ---
@@ -884,7 +927,7 @@ async def execute_calendar_tool(
             )
         assert isinstance(parsed, CheckAvailabilityInput | CreateBookingInput)
         try:
-            plan = _plan(context, tool, parsed)
+            plan = _plan(context, tool, parsed, agreement)
         except ToolRefusal as refusal:
             return await refuse(
                 session, context, tool, refusal.code, extra=refusal.extra
@@ -976,14 +1019,7 @@ async def _confirm_and_write(
             await _settle(session, context, claim, kept=verdict.event is not None)
             if verdict.event is None:
                 assert verdict.code is not None
-                extra = (
-                    {
-                        "slots": list(verdict.slots),
-                        "weekdays": _weekdays(list(verdict.slots)),
-                    }
-                    if verdict.code == "slot_taken"
-                    else None
-                )
+                extra = _verdict_extra(verdict)
                 refused = replace(
                     await refuse(session, context, tool, verdict.code, extra=extra),
                     booking_key=plan.key,

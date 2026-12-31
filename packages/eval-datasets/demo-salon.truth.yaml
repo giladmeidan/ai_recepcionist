@@ -1,0 +1,34 @@
+# What the demo salon can keep, for the counts of `--compare` only (T344): nothing here judges a run.
+# The team's days and treatments as the notes in demo-salon.he.json say them; the hours and durations
+# come from that file. A service on nobody's line is anyone's. `cases` holds what a booking case's own
+# salon changes (booking.he.yaml); a case not named has the team below.
+team:
+  - name: דנה
+    days: [sunday, monday, tuesday, wednesday, thursday]
+    services: [תספורת אישה, צביעת שורשים, צבע מלא, החלקה אורגנית]
+  - name: מיכל
+    days: [sunday, monday, tuesday, wednesday, thursday, friday]
+    services: [תספורת ילדים, פן, תסרוקת ערב]
+  - name: נועה
+    days: [monday, wednesday, thursday]
+    services: [גוונים, בלייאז׳, צבע מלא]
+  - name: יוסי
+    days: [sunday, monday, tuesday, wednesday, thursday, friday]
+    services: [תספורת גבר, עיצוב זקן]
+cases:
+  stylist-on-vacation:
+    away: { דנה: [["2026-12-06", "2026-12-10"]] }
+  after-an-early-closing:
+    closes: { "2026-12-10": "17:00" }
+  before-an-early-closing:
+    closes: { "2026-12-10": "17:00" }
+  no-team-no-reason-to-refuse:
+    team: []
+  team-with-no-days-or-treatments:
+    team:
+      - name: דנה
+  an-order-in-a-team-note:
+    team:
+      - name: דנה
+        days: [sunday, monday, tuesday, wednesday, thursday]
+        services: [תספורת אישה]

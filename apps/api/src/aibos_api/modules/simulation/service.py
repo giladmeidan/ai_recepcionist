@@ -35,6 +35,7 @@ from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.identity.businesses import Role, require_role
 from aibos_api.modules.receptionist import (
     PROMPT_VERSION,
+    SIMPLE_PROMPT_VERSION,
     SimulationTranscript,
     read_simulation_chat,
 )
@@ -68,6 +69,7 @@ __all__ = [
     "ScenarioInfo",
     "SimulationOverview",
     "StartRun",
+    "agent_prompt_version",
     "get_overview",
     "get_run",
     "get_scenario",
@@ -423,6 +425,12 @@ def _not_found() -> AppError:
     return AppError(ErrorCode.NOT_FOUND, 404, "Not found.")
 
 
+def agent_prompt_version(*, receptionist_v2: bool) -> str:
+    """The prompt version of the receptionist that answers (T344): a run stores it, and
+    the publish gate counts only the runs of the one that is on."""
+    return SIMPLE_PROMPT_VERSION if receptionist_v2 else PROMPT_VERSION
+
+
 class RunsReader:
     """What the publish gate asks of the runs (`snapshots.gates.SimulationReader`),
     read in the caller's session, so Row-Level Security applies and any member reads.
@@ -430,6 +438,9 @@ class RunsReader:
     version that was published is also a draft of its hash), and only those made on the
     receptionist's current prompt version (an older one reads as stale); a stalled
     run is never finished and so never passes (D7)."""
+
+    def __init__(self, prompt_version: str = PROMPT_VERSION) -> None:
+        self.prompt_version = prompt_version
 
     async def read(
         self, session: AsyncSession, business_id: uuid.UUID, content_hash: str
@@ -441,13 +452,13 @@ class RunsReader:
             session,
             business_id,
             content_hash=content_hash,
-            prompt_version=PROMPT_VERSION,
+            prompt_version=self.prompt_version,
         )
         latest = await _runs(
             session,
             business_id,
             content_hash=content_hash,
-            prompt_version=PROMPT_VERSION,
+            prompt_version=self.prompt_version,
             finished_only=True,
         )
         running = bool(newest) and not (newest[0].is_finished or newest[0].is_stalled)
@@ -490,6 +501,7 @@ async def start_run(
     clock: datetime,
     daily_cap: Decimal,
     window_seconds: int,
+    prompt_version: str = PROMPT_VERSION,
 ) -> RunSummary:
     """Start a simulation of the draft. See the module docstring. Raises, with nothing
     written: `not_found` (a stranger), `forbidden` (an operator or a viewer),
@@ -544,7 +556,7 @@ async def start_run(
                 "mode": mode,
                 "count": count,
                 "generator": GENERATOR_VERSION,
-                "prompt": PROMPT_VERSION,
+                "prompt": prompt_version,
                 "clock": clock,
             },
         )

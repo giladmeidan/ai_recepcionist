@@ -21,6 +21,7 @@ from aibos_api.modules.channels import (
     WhatsappTurnPayload,
 )
 from aibos_api.modules.channels.jobs import turn_lock_name
+from aibos_api.modules.receptionist import SimpleSettings
 from aibos_workers import whatsapp
 from pydantic import SecretStr
 
@@ -177,6 +178,25 @@ async def test_the_turn_is_handed_the_billing_enforcement_the_process_was_given(
         await whatsapp.handle_whatsapp_turn(context(), PAYLOAD)
         ((deps, _, _),) = turns
         assert deps.billing_enforcement == expected
+
+
+async def test_the_turn_is_handed_v2s_settings_only_when_the_switch_is_on(
+    turns: list[tuple[Any, uuid.UUID, Any]],
+) -> None:
+    """T344: none means v1; with `RECEPTIONIST_V2` on, the bounded settings."""
+    for given, expected in (
+        (settings(), None),
+        (
+            settings(receptionist_v2=True, receptionist_v2_max_calls=3),
+            SimpleSettings(effort="high", max_calls=3, max_output_tokens=8000),
+        ),
+    ):
+        turns.clear()
+        whatsapp.configure(given, messaging=FakeMessaging())
+        whatsapp.use_queue(InMemoryJobQueue([WHATSAPP_TURN]))
+        await whatsapp.handle_whatsapp_turn(context(), PAYLOAD)
+        ((deps, _, _),) = turns
+        assert deps.simple == expected
 
 
 async def test_the_turn_is_handed_the_process_gate_to_ask_at_the_claim(

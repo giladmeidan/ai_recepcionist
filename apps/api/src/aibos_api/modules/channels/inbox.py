@@ -195,12 +195,15 @@ class Folded:
     `non_text` is whether any of them was not text. `tapped_turns` has one entry per tap
     among them, in order: the turn of the reply the tap was made on, or `UNKNOWN_TURN`
     when the id is not one of this chat's or the echoed title is not that option's
-    (T330 review S3: the booking guard reads a tap on an older reply as no yes)."""
+    (T330 review S3: the booking guard reads a tap on an older reply as no yes). `cut`
+    when words the customer wrote are not in `text`, being over the limit (T344: the
+    second receptionist books nothing on a message it did not read whole)."""
 
     text: str
     sources: tuple[str, ...]
     non_text: bool
     tapped_turns: tuple[int, ...] = ()
+    cut: bool = False
 
 
 def _bare_number(value: str) -> int | None:
@@ -263,7 +266,7 @@ def fold(messages: list[Pending], previous: PreviousOptions) -> Folded:
     newest words are the ones to answer, and the ids of all of them are kept."""
     lines: list[str] = []
     taps: list[int] = []
-    non_text = False
+    non_text = cut = False
     for message in messages:
         if message.handled_as == HANDLED_FIXED_REPLY:
             non_text = True
@@ -271,16 +274,19 @@ def fold(messages: list[Pending], previous: PreviousOptions) -> Folded:
         tapped = _tapped_turn(message, previous)
         if tapped is not None:
             taps.append(tapped)
-        line = sanitize_customer_text(_words_of(message, previous))[:MAX_TEXT_CHARS]
+        words = sanitize_customer_text(_words_of(message, previous))
+        line, cut = words[:MAX_TEXT_CHARS], cut or len(words) > MAX_TEXT_CHARS
         if line:
             lines.append(line)
         else:
             non_text = True  # nothing a person could read was in it
     while len("\n".join(lines)) > MAX_TEXT_CHARS:
         lines.pop(0)
+        cut = True
     return Folded(
         "\n".join(lines),
         tuple(m.provider_message_id for m in messages),
         non_text,
         tuple(taps),
+        cut,
     )

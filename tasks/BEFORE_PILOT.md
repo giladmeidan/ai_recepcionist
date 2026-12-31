@@ -17,6 +17,14 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   Moving an appointment in "יומן" does not offer a time that overlaps its own: `free-times` counts the appointment being moved as busy.
 
+- **T344** `ai` · *T352 (she books in the diary), or before v2 (`RECEPTIONIST_V2`) is turned on for anybody*
+
+  From the comparison in T344. (1) Who does what on which day is checked by code against the diary, for v1 and v2: v2 booked 8 appointments the salon
+  cannot keep, v1 none in these chats. (2) v2: a handoff becomes a field code acts on, like `summary`; "אעביר אותך לדנה" was written with no handoff in 5 of 6. (3) v2: the
+  sentence "What the notes do not say ... is no reason to refuse" is wrong for a team member whose notes name other treatments. (4) v2: she assumes
+  the customer's gender in 100 of 387 chats (v1: 19), takes a customer called like a stylist for a request for that stylist, and gives up after code's
+  one correction. (5) The owner reads the Hebrew of the card and its lines (`receptionist/simple_texts.py`).
+
 - **T343** `ai` · *the first real salon's simulation, or T344*
 
   The simulation's `booking_free` books the first service on the first open day and does not look at the team, so since
