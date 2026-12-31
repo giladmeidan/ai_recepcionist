@@ -6,11 +6,11 @@ track: full
 tags: ui, security
 depends: T360
 touches: `apps/web`, `apps/api` (channels, tools: reads), `packages/api-contracts`, `tests`
-status: verifying
+status: done
 lane: project thread
 branch: task/T366-today-page
 pr: 220
-done:
+done: 2026-12-31
 waits:
 spend:
 ---
@@ -173,3 +173,27 @@ Verdict: changes needed.
 | U8 | note | tile link | The tile counts 7 days, its link opens a list of all time | Follow it | fixed in de7edb2 |
 
 Verdict: ready.
+
+## Verification (written by the verifier, on 2fc4561, the real app in Chromium and the local stack)
+
+`test_overview.py` 12 passed; six web unit files 552 passed; `overview.spec.ts` 1 passed.
+
+AC 1: met. Not published, not connected, needs reconnect and connected in the browser test; by hand "וואטסאפ לא מחובר" leads to the connections, then "פעילה".
+AC 2: met. Browser test: the untouched page shows the customer within 65 s, gone after the reply. By hand: 4 waiting, badge 4, inbox 4.
+AC 3: met. Seeded rows on both sides of midnight: own SQL, the route and the tiles agree (8, 6, 6, 2 and 5, 5, 3, 6). Clock-change days: integration tests.
+AC 4: met. Google: 00:00, 14:30 and 23:59 today, neither yesterday's 23:59 nor the day after. Our diary: 3 booked, the cancelled one absent.
+AC 5: met. A new salon: the setup first, no zeros. A published one with no chats: a sentence in each card.
+AC 6: met. Each of ten reads answered 500 in turn: page 200, one `h1`, the card concerned says so, the rest stays.
+AC 7: met. Integration tests for 401, the 404s, another business, and no phone or text in body or log; the live body had none.
+AC 8: met. As viewer and as operator: waiting customers, no suggestions or publish rows.
+AC 9: met. Hebrew and English at 375, 1024 and 1440: no sideways scroll, one `h1`, Tab in the order seen with a visible focus.
+AC 10: met. Drawn order in both languages, badges 4 and 2, Escape and focus as before, nothing hidden at 390x844.
+
+Seen, left as is: if only the live-version read fails for a salon published without the setup agent, the setup card shows until the next refresh.
+
+## Outcome
+
+- "סקירה" is the dashboard, and the menu has T371's look (version A). Pull request 220. No migration, no model call, spend 0.
+- Left for later: the line in `tasks/BEFORE_PILOT.md` (indexes, timer, pool); moving between pages without a full reload stays in T371.
+- The page cannot count income, and does not see a change made in Google Calendar; it says the second.
+- The Hebrew is a draft (inbox T366-1). Tried in Chromium at phone sizes, not on a real phone.
