@@ -29,9 +29,10 @@ from aibos_api.modules.diary.calendar_adapter import OwnDiaries
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.integrations.calendar_port import CalendarPort, knows_people
 from aibos_api.modules.integrations.calendars import CalendarDirectory, demo_directory
-from aibos_api.modules.llm import ToolCall, scripted_reply
+from aibos_api.modules.llm import Reply, ToolCall, ToolResultBlock, scripted_reply
 from aibos_api.modules.receptionist import Inbound, run_turn, start_conversation
-from aibos_api.modules.receptionist.prompt import DIARY_PROMPT_VERSION, RULES
+from aibos_api.modules.receptionist.diary_sentences import DIARY_PROMPT_VERSION
+from aibos_api.modules.receptionist.prompt import RULES
 from aibos_api.modules.receptionist.router import _calendar_of
 from aibos_api.modules.receptionist.simple import simple_settings
 from aibos_workers import whatsapp as worker
@@ -120,6 +121,13 @@ def summary(
 
 def booked(hour: int = 10) -> Any:
     return said(f"נקבע: שלישי 1.6 בשעה {hour:02}:00.", outcome="booked")
+
+
+def last_result(model: Model) -> Any:
+    """The tool result the model was last sent."""
+    content = model.requests[-1].messages[-1].content
+    assert not isinstance(content, str) and isinstance(content[0], ToolResultBlock)
+    return json.loads(content[0].content)
 
 
 class Salon(Chat):
@@ -331,7 +339,7 @@ async def test_two_chats_that_confirm_one_time_together_twenty_times_over(
 
     slots = [(day, hour) for day in (1, 2, 3) for hour in range(9, 17)][:20]
     for round_number, (day, hour) in enumerate(slots, start=1):
-        chats = []
+        chats: list[tuple[uuid.UUID, Model]] = []
         for _ in range(2):
             async with mine() as session:
                 made = await start_conversation(
@@ -353,10 +361,7 @@ async def test_two_chats_that_confirm_one_time_together_twenty_times_over(
             ]
             chats.append((made.conversation_id, model))
         await asyncio.gather(*(turn(chat, model, "כן") for chat, model in chats))
-        results = [
-            json.loads(model.requests[-1].messages[-1].content[0].content)
-            for _, model in chats
-        ]
+        results = [last_result(model) for _, model in chats]
         assert sorted(r.get("error", r.get("result")) for r in results) == [
             "booked",
             "slot_taken",
@@ -554,7 +559,9 @@ async def test_the_playground_books_for_the_desk_s_roles_only(
         else [said("אשמח לקחת הודעה.")]
     )
     if books:
-        (call,) = model.queue[2].tool_calls
+        queued = model.queue[2]
+        assert isinstance(queued, Reply)
+        (call,) = queued.tool_calls
         call.input["phone"] = phone
     base = f"/v1/businesses/{salon.business}/conversations"
     headers = bearer(salon.users[0])
