@@ -6,7 +6,7 @@ track: full
 tags: ui, security
 depends:
 touches: `apps/web`, `tests`
-status: planned
+status: building
 lane: T228 thread
 branch: task/T228-sidebar-settings-name
 pr:
@@ -38,7 +38,7 @@ owner who opens `/` or `/en` lands on "העסקים שלי" instead of the welco
 - Account entries on the welcome page or the 404; opening the one business directly; any look or text of the welcome page.
 - The T212 entry of `BEFORE_PILOT.md` ("next task that touches הגדרות מזכירה"): it is about screens this task only renames. It stays there.
 - The old name in frozen records: `tasks/`, `docs/design/screens/`, the finished plans (`docs/plan/phase-2-plan.md`, `phase-3-plan.md`,
-  `setup-ux-plan.md`). Also `HANDOFF.md` (the coordinator's) and `packages/eval-datasets/*.yaml`: the baselines hash those files whole.
+  `setup-ux-plan.md`). Also `docs/product/product_plan.md` (a change there needs its own yes), `HANDOFF.md` (the coordinator's) and `packages/eval-datasets/*.yaml`: the baselines hash those files whole.
 
 ### Steps
 1. The redirect with its tests, and the comments and README lines that say the home page is static. Checks green.
@@ -48,8 +48,8 @@ owner who opens `/` or `/en` lands on "העסקים שלי" instead of the welco
    new uses of the old name (#211 adds some in its docs).
 
 ### Acceptance criteria
-1. `grep -rn "הגדרות מזכירה" apps docs --include=*.json --include=*.ts --include=*.tsx --include=*.md` finds only the three finished plans
-   and `docs/design/screens/canvas.json`.
+1. `grep -rn "הגדרות מזכירה" apps docs --include=*.json --include=*.ts --include=*.tsx --include=*.md` finds only the three finished plans,
+   `docs/design/screens/canvas.json` and `docs/product/product_plan.md`.
 2. In Hebrew the sidebar item, the tab title and the h1 of `/businesses/<id>/receptionist` say the same name; the links from "פרסום" and the setup say
    it too. English is unchanged.
 3. Signed in, `GET /` is a 307 to `/businesses` and `GET /en` a 307 to `/en/businesses`, with `maxRedirects: 0`: not a 200 that redirects later.
@@ -67,7 +67,7 @@ owner who opens `/` or `/en` lands on "העסקים שלי" instead of the welco
 - "The home page is static", to correct: comments in `apps/web/src/components/{header-frame,auth-frame,locale-switch}.tsx` and
   `apps/web/src/account-entries.test.ts`; `apps/web/README.md` lines 367, 382, 639. `header-frame.tsx` also says a signed-in person on `/` sees no entries: now only a 404.
 - Old name in comments: `apps/web/src/components/{publish-changes,publish-gates,receptionist-settings}.tsx`, `app-sidebar.test.tsx`, `tests/e2e/receptionist-settings.spec.ts`.
-- Old name in docs: `docs/product/product_plan.md`, `docs/plan/mvp_dev_plan.md`, `docs/architecture/modular-business-os.md`, `docs/runbooks/demo-phase-{2,3}.md`; step 3's three.
+- Old name in docs: `docs/plan/mvp_dev_plan.md`, `docs/architecture/modular-business-os.md`, `docs/runbooks/demo-phase-{2,3}.md`; step 3's three.
   `demo-phase-3.md` step 1 opens `/` to sign up: add "sign out first if you are signed in".
 
 ### Tests
