@@ -252,6 +252,14 @@ class ActionRecord(_Frozen):
     repeat: bool = False
 
 
+class ReadPerson(_Frozen):
+    """Who a free start was offered with, on our own diary (T352). The id is for code
+    (`tools.looked_times`); only the name is ever shown to the model."""
+
+    id: uuid.UUID
+    name: str
+
+
 class AvailabilityRead(_Frozen):
     """What one successful `check_availability` found, as kept in the chat's events (an
     `action` event whose payload is `{"read": ...}`): the service and the days asked
@@ -267,6 +275,8 @@ class AvailabilityRead(_Frozen):
     last_day: date
     slots: list[str]
     more: bool = False
+    # One for each slot, in order, where the calendar knows people; else none.
+    people: list[ReadPerson] | None = None
 
 
 class FailedBooking(_Frozen):

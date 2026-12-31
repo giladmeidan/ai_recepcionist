@@ -55,6 +55,21 @@ BOOKING_ON = (
     "- Booking (check_availability, create_booking): allowed, and a calendar is there. "
     "Follow rule 6."
 )
+# T352: the same switch where the calendar is the salon's own diary, which knows people.
+# It says only what differs from rule 6. What the salon asks, and whether customers
+# choose who, are read live and go in the last message (`prompt.diary_block`).
+BOOKING_ON_DIARY = (
+    "- Booking (check_availability, create_booking): allowed, in the salon's own "
+    "appointment diary. Follow rule 6, with these differences. Who does a service and "
+    "when each one is free are decided by code: every time check_availability returns "
+    "comes with a person, so offer and book only that time with that person, and do "
+    "not judge who can do it from the team lines (a closing written in a note or a FAQ "
+    "still counts, rule 11). The message that reads the booking back before the yes "
+    "also names that person, exactly as returned, beside the other five. If "
+    "<booking_questions> is in the last message, ask the customer each of its "
+    "questions before that message and pass what they wrote as answers; a question "
+    "they do not answer does not stop the booking."
+)
 BOOKING_NO_CALENDAR = (
     "- Booking: the owner allows it, but no calendar is connected to this chat, so you "
     "cannot book or look at free times. You have no such tool: offer to take a message "
@@ -133,17 +148,20 @@ def _rule(rule: HandoffRule, *, handoff: bool) -> str:
     return f"  When {when}: {then}."
 
 
-def render_configuration(document: SnapshotDocument, *, calendar: bool) -> str:
+def render_configuration(
+    document: SnapshotDocument, *, calendar: bool, diary: bool = False
+) -> str:
     """The block of what she may do, for this version and this calendar. `calendar` is
     whether a calendar is there (`tools.chat_permissions` decides the tools the same
-    way)."""
+    way); `diary` whether it is the salon's own diary, which knows people (T352)."""
     configuration = configuration_of(document)
     lines = [HEADER, "<receptionist_permissions>", TAKE_MESSAGE]
     lines.append(HANDOFF_ON if configuration.handoff else HANDOFF_OFF)
     if not configuration.book:
         lines.append(BOOKING_OFF)
     else:
-        lines.append(BOOKING_ON if calendar else BOOKING_NO_CALENDAR)
+        booking = BOOKING_ON_DIARY if diary else BOOKING_ON
+        lines.append(booking if calendar else BOOKING_NO_CALENDAR)
     lines.append(LEAD_ON if configuration.capture_lead else LEAD_OFF)
     lines.append(UPSELL_ON if configuration.upselling else UPSELL_OFF)
     lines.append(

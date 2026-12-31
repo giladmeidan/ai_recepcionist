@@ -137,7 +137,6 @@ from aibos_api.modules.receptionist.models import (
 )
 from aibos_api.modules.receptionist.prompt import (
     FAILED_BOOKINGS,
-    PROMPT_VERSION,
     Prompt,
 )
 from aibos_api.modules.receptionist.replies import shown_text
@@ -157,6 +156,7 @@ from aibos_api.modules.tools import (
     execute,
     execute_calendar_tool,
     execute_simple_tool,
+    looked_times,
     upcoming_bookings,
 )
 
@@ -267,6 +267,9 @@ TOOL_FAILED = (
 # An exception around `create_booking` (T330): the calendar may have the event, so
 # "nothing was done" may be false. In `tried` it stands for an unknown result.
 UNCONFIRMED = "booking_unconfirmed"
+# T352: the salon cancelled or changed the appointment this booking made. Nothing she
+# "already has" backs a booking word in that turn.
+CHANGED = "booking_changed"
 BOOKING_FAILED = json.dumps(
     {"status": "error", "error": UNCONFIRMED, "hint": HINTS[UNCONFIRMED]}
 )
@@ -343,7 +346,8 @@ class ReplyStreamer:
         shown = shown_text(text)
         if "booked" not in self._confirmed:
             looked = "check_availability" in self._tried
-            claim = unbacked_claim(shown, self._known, looked=looked) is not None
+            known = None if CHANGED in self._tried else self._known
+            claim = unbacked_claim(shown, known, looked=looked) is not None
             if claim or (not whole and may_become_claim(shown)):
                 # The words so far may still change (a "?" can end the clause): only
                 # a text that is whole is held for good.
@@ -392,6 +396,8 @@ def unbacked_words(
     `create_booking` said booked in this turn."""
     if "booked" in confirmed:
         return None
+    if CHANGED in tried:
+        known = None
     looked = "check_availability" in tried
     return unbacked_claim(shown_text(output.text), known, looked=looked)
 
@@ -664,6 +670,13 @@ def _context(
         now=None if world is None else world.clock(),
         calendar=None if world is None else world.calendar,
         previous_reply=previous_reply_text(rows, turn.turn),
+        # T352: the starts and people the chat's looks returned (none of another
+        # calendar's).
+        looked=looked_times(
+            r.payload["read"]
+            for r in rows
+            if r.kind == "action" and "read" in r.payload
+        ),
         unanswered_texts=unanswered_texts(rows, turn.turn),
         stale_tap=stale_tap(rows, turn.turn),
         unconfirmed=unconfirmed_keys(rows),
@@ -682,20 +695,25 @@ def _context(
 
 def _record(outcome: ToolOutcome) -> dict[str, Any] | None:
     """What the chat keeps of a calendar call that is no action: a look, a booking
-    the calendar did not let through, or a proposal of v2's."""
+    the calendar did not let through, or a proposal of v2's. A refusal that offered
+    other times (our own diary, T352) keeps them as a look too, so that a yes to one of
+    them can be booked."""
     if outcome.read is not None:
         return {"read": outcome.read}
     if outcome.proposal is not None:
         return {PROPOSAL: outcome.proposal}
-    if outcome.booking_key is None or outcome.error_code not in FAILED_BOOKINGS:
-        return None
-    failed = FailedBooking(
-        tool=outcome.tool or "create_booking",
-        version=outcome.version or 0,
-        error=outcome.error_code,
-        booking_key=outcome.booking_key,
-    )
-    return {FAILED: failed.model_dump(mode="json")}
+    kept: dict[str, Any] = {}
+    if outcome.booking_key is not None and outcome.error_code in FAILED_BOOKINGS:
+        failed = FailedBooking(
+            tool=outcome.tool or "create_booking",
+            version=outcome.version or 0,
+            error=outcome.error_code,
+            booking_key=outcome.booking_key,
+        )
+        kept[FAILED] = failed.model_dump(mode="json")
+    if outcome.offered is not None:
+        kept["read"] = outcome.offered
+    return kept or None
 
 
 def unconfirmed_keys(rows: Sequence[EventRow]) -> frozenset[str]:
@@ -897,8 +915,8 @@ async def _run_tools(
                 )
             )
             continue
-        if outcome.error_code == UNCONFIRMED:
-            tried.add(UNCONFIRMED)
+        if outcome.error_code in (UNCONFIRMED, CHANGED):
+            tried.add(outcome.error_code)
         if outcome.outcome is not None:
             confirmed.add(outcome.outcome)
         if outcome.action is not None and sink is not None:
@@ -940,7 +958,7 @@ async def converse(
             tools=prompt.tools,
             output_model=TurnOutput,
             purpose=PURPOSE,
-            prompt_version=PROMPT_VERSION,
+            prompt_version=prompt.version,
             business_id=turn.business_id,
             conversation_id=turn.conversation_id,
             # Only the first call of a turn meets the platform cap (T323): a turn that

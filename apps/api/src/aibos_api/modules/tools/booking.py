@@ -1070,9 +1070,10 @@ async def _repeat_from_diary(
             await enter(session)
         outcome = made
         if code is not None:
-            outcome = await refuse(session, context, plan.tool, code, hints=DIARY_HINTS)
-            if code == "booking_unconfirmed":
-                outcome = replace(outcome, booking_key=plan.key)
+            outcome = replace(
+                await refuse(session, context, plan.tool, code, hints=DIARY_HINTS),
+                booking_key=plan.key,  # the chat keeps the failure
+            )
         if leave is not None:
             await leave(session, outcome)
         return outcome
