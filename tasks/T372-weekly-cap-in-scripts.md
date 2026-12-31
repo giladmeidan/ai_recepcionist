@@ -6,11 +6,11 @@ track: fast
 tags:
 depends:
 touches: scripts/flow.py, scripts/evals_guard.py, apps/api/tests, .github/workflows/evals.yml, CLAUDE.md, .claude/skills/run-evals, docs/runbooks/evals-on-github.md
-status: review
+status: done
 lane: project thread
 branch: task/T372-weekly-cap-in-scripts
-pr:
-done:
+pr: 225
+done: 2026-12-31
 waits:
 spend:
 ---
@@ -53,10 +53,23 @@ The two that hold the number (`test_evals_guard.py`, `test_flow.py`), changed to
 
 ### Code (`reviewer`)
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
-|---|---|---|---|---|---|
+No findings.
+
+Checked:
+- AC 1: `test_evals_guard.py` holds both sides of the edge (7.75 booked: 0.25 starts, 0.50 is refused); run here with `test_ci_workflow.py`, 142 passed.
+- AC 2: `test_flow.py` (148 passed) holds "of 8.00". No test holds OVER BUDGET, before or after this change; `spend_line` called by hand: silent at 5.01, 7.99
+  and 8.00, OVER BUDGET at 8.01, and at 10.01 in the month.
+- AC 3: searched the tracked files, the open task files included. The 5.00 that remain are other caps (`LLM_PLATFORM_DAILY_CAP_USD`, the per-business ceiling) or
+  say "until 2026-12-31". Nothing in the repository sets `FLOW_WEEKLY_BUDGET_USD`.
+- AC 4: in `scripts/` and `.github/` four lines change, only in the number; both comparisons (`>`) are untouched. Outside `tasks/` the tree equals 82ab8604.
+- Test data: nothing else depended on the old cap; the `title("5.00")` case is a run name that cannot be read, not the cap.
+- For the merge, not the code: a loosened limit is Red in `standing-answers.md`, so the session the owner typed the yes in merges it. This review read the
+  recorded answer T372-1, not the chat.
 
 ---
 
 ## Outcome (written by the orchestrator)
 
+- Pull request: #225, in place of #223. `make flow` and the guard of the evals on GitHub keep the owner's cap of 8 USD in seven days.
+- Model spend: none. No screen, no database, no new text for customers.
+- Added to `BEFORE_PILOT.md`: nothing.
