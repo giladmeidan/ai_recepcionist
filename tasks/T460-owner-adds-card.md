@@ -6,11 +6,11 @@ track: full
 tags: security, ui
 depends: T457
 touches: apps/api billing, apps/workers billing, apps/web billing
-status: review
+status: done
 lane:
 branch: task/T460-owner-adds-card
 pr: 229
-done:
+done: 2026-12-31
 waits:
 spend:
 ---
@@ -126,12 +126,12 @@ The reviewers edited nothing; the orchestrator wrote their findings here, shorte
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| C1 | major | `charges.py` `MAX_ATTEMPTS`, `billing-money.tsx` | After ten attempts on a statement no new card is ever charged, while the screen promises it will be | Ten declined cards and collections, then a good card | |
-| C2 | minor | `card_setup.py` `complete_setup` | An older attempt's retry can replace a newer card | A unanswered, B saved, A run again | |
-| C3 | minor | `card-return.ts` | A return while signed out or with the API down is never finished; nothing leads back to it | Sign out on the card page, choose, sign in | |
-| C4 | minor | `card_setup.py` | A lost last job run leaves the attempt "saving" for ever | Kill the worker on the third try | |
-| C5 | minor | consent texts | Nothing ties the wording to its recorded version | Change the sentence, keep the version | |
-| C6 | minor | `overview.md`, `settings.py`, foundation plan | They do not name the new files, job, routes and use | Read them | |
+| C1 | major | `charges.py` `MAX_ATTEMPTS`, `billing-money.tsx` | After ten attempts on a statement no new card is ever charged, while the screen promises it will be | Ten declined cards and collections, then a good card | fixed in 04ffca6 |
+| C2 | minor | `card_setup.py` `complete_setup` | An older attempt's retry can replace a newer card | A unanswered, B saved, A run again | fixed in 5b81fbb |
+| C3 | minor | `card-return.ts` | A return while signed out or with the API down is never finished; nothing leads back to it | Sign out on the card page, choose, sign in | fixed in 04ffca6 |
+| C4 | minor | `card_setup.py` | A lost last job run leaves the attempt "saving" for ever | Kill the worker on the third try | fixed in 5b81fbb |
+| C5 | minor | consent texts | Nothing ties the wording to its recorded version | Change the sentence, keep the version | fixed in 04ffca6 |
+| C6 | minor | `overview.md`, `settings.py`, foundation plan | They do not name the new files, job, routes and use | Read them | fixed in 5b81fbb |
 
 Verdict: changes needed.
 
@@ -139,9 +139,9 @@ Verdict: changes needed.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| S1 | minor | `finish` route | One attempt can queue any number of jobs for 30 minutes | Finish 20 times: 20 jobs | |
-| S2 | minor | `auth/billing-card/test/route.ts` | The demo's form route exists everywhere and reads the body before any check | POST a bad body with no cookie: 500 | |
-| S3 | minor | `BEFORE_PILOT.md` | The remedy written for a real adapter does not stop a relayed provider page | By design | |
+| S1 | minor | `finish` route | One attempt can queue any number of jobs for 30 minutes | Finish 20 times: 20 jobs | fixed in 5b81fbb |
+| S2 | minor | `auth/billing-card/test/route.ts` | The demo's form route exists everywhere and reads the body before any check | POST a bad body with no cookie: 500 | fixed in 04ffca6 |
+| S3 | minor | `BEFORE_PILOT.md` | The remedy written for a real adapter does not stop a relayed provider page | By design | fixed in 5b81fbb |
 
 Verdict: ready. Both residuals the builder wrote down are right to leave for the real adapter.
 
@@ -149,13 +149,13 @@ Verdict: ready. Both residuals the builder wrote down are right to leave for the
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| Q1 | major | `app.py` job list | No test sees that the real API process can queue `billing.save_card` | Drop `CARD_JOBS`: green | |
-| Q2 | major | `test_billing_card_setup.py` | The "no token in a log" checks do not see structured fields | Log the token as a field: green | |
-| Q3 | minor | same | No administrator adds a card in a test | Owner only: green | |
-| Q4 | minor | same | The worker half of "no transaction during the call" cannot fail | Call inside a transaction: green | |
-| Q5 | minor | same | A provider error at the start is not tested | Remove the `try` | |
-| Q6 | minor | `card-notice.tsx` | The refresh, its end and the slow text have no unit test | Delete the refresh: green | |
-| Q7 | minor | `/card/test` | 404 with a real gateway is not tested | Change the condition: green | |
+| Q1 | major | `app.py` job list | No test sees that the real API process can queue `billing.save_card` | Drop `CARD_JOBS`: green | fixed in 5b81fbb |
+| Q2 | major | `test_billing_card_setup.py` | The "no token in a log" checks do not see structured fields | Log the token as a field: green | fixed in 5b81fbb |
+| Q3 | minor | same | No administrator adds a card in a test | Owner only: green | fixed in 5b81fbb |
+| Q4 | minor | same | The worker half of "no transaction during the call" cannot fail | Call inside a transaction: green | fixed in 5b81fbb |
+| Q5 | minor | same | A provider error at the start is not tested | Remove the `try` | fixed in 5b81fbb |
+| Q6 | minor | `card-notice.tsx` | The refresh, its end and the slow text have no unit test | Delete the refresh: green | fixed in 04ffca6 |
+| Q7 | minor | `/card/test` | 404 with a real gateway is not tested | Change the condition: green | fixed in 5b81fbb |
 
 Verdict: changes needed.
 
@@ -163,11 +163,84 @@ Verdict: changes needed.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| U1 | major | `billing-screen.tsx` banner | It says "replace the card" whatever the failure was: no card, or missing invoice details | A suspended salon with no billing details | |
-| U2 | major | `card-notice.tsx`, `PaymentAlert` | "Card saved" stands over "the charge did not go through, replace the card", and stays after the new card was charged | Replace a declined card, do not reload | |
-| U3 | minor | `card-return.ts` | Back after a save, then a card: "too much time passed" | On the test page | |
-| U4 | minor | `attempt_state` | An old address says a replaced card is the one charged | Open it after a replacement | |
-| U5 | minor | consent text | "We keep only the last four digits and the expiry" leaves out the sealed token | Read it | |
-| U6 | minor | `card-notice.tsx` | Notices that arrive with the page may not be announced | Screen reader (not tried) | |
+| U1 | major | `billing-screen.tsx` banner | It says "replace the card" whatever the failure was: no card, or missing invoice details | A suspended salon with no billing details | fixed in 04ffca6 |
+| U2 | major | `card-notice.tsx`, `PaymentAlert` | "Card saved" stands over "the charge did not go through, replace the card", and stays after the new card was charged | Replace a declined card, do not reload | fixed in 04ffca6 |
+| U3 | minor | `card-return.ts` | Back after a save, then a card: "too much time passed" | On the test page | fixed in 04ffca6 |
+| U4 | minor | `attempt_state` | An old address says a replaced card is the one charged | Open it after a replacement | fixed in 5b81fbb |
+| U5 | minor | consent text | "We keep only the last four digits and the expiry" leaves out the sealed token | Read it | fixed in 04ffca6 |
+| U6 | minor | `card-notice.tsx` | Notices that arrive with the page may not be announced | Screen reader (not tried) | fixed in 04ffca6 |
 
 Verdict: changes needed. `make start` gives the API the test gateway (seen in the running process).
+
+The orchestrator read the fix diff against each finding. S1 differs from the reviewer's remedy: `enqueue_once` would need a grant, so an audit
+event under a lock lets each attempt queue one job ever.
+
+## Verification — written by `verifier` (full track only)
+
+2026-12-31 on 04ffca6. The real app (`make demo-salon`, `make start`, 127.0.0.1:3000 and 8010), Chromium through Playwright, new test
+accounts, `psql` on the local database for what was written. Screenshots: `/mnt/project-files/T460/`. Statements: `make billing-close`
+was not used (day 31); a trial subscription starting 2026-11-01 was inserted by SQL and the running worker's own tick closed November
+and December.
+
+AC 1: met. New business, `cards []`; "הוספת כרטיס", tick, "כרטיס שעובד": "הכרטיס נשמר", tile "•••• 4242 | תוקף: 12/2030", row `...|active|4242|12|2030`. No script.
+
+AC 2: met. 4242 replaced by the declined card: `b8c54ec8|replaced|4242`, `27f7ca74|active|0002`; the charges of the statements closed after that are
+`0|1|failed|0002` and `1|1|failed|0002`. After replacing again: `0|2|succeeded|4242`, `1|2|succeeded|4242`; no charge on a replaced card after its replacement.
+
+AC 3: met. Declined: "הכרטיס לא אושר. ננסה שוב ב־2 בינו׳ 2027", subscription `past_due`. A working card: both statements `paid` 2.6 s after
+"saved", page not reloaded; `0|3|succeeded|...|4242`, `1|3|succeeded|...|4242`, subscription `active`. No script.
+
+AC 4: met. Click without the tick: URL stays `/billing/card`, box unchecked, audit `[]`; Enter on the unticked box the same. API `{}`, version
+`2025-01-01`, `true`: each `422 validation_error`, nothing written. With it: `billing_card.consent_given {"version": "2026-12-31"}`,
+10 attempts, 10 events, one per attempt id; a double click on "continue" wrote one.
+
+AC 5: met. API restarted with `APP_ENV=local` and no `PAYMENTS_DEMO`: button "עדכון אמצעי תשלום / בקרוב" (`disabled=true`, English the same), no
+link to `/card`; `/card` lands on "חיוב"; `/test-card` 404; `POST card/setup` and `card/finish` `503 unavailable`; `card/test` 404; the web's test form
+POST 404; cards unchanged. `PAYMENTS_DEMO=1` with `APP_ENV` empty or `production`: settings refuse ("needs APP_ENV=local set explicitly").
+
+AC 6: met. 2194 requests, their addresses, redirects and bodies: no demo token, setup reference or card-length number (form body: `business={id}&outcome=...`).
+Cookie `billing-card-setup`: HttpOnly, SameSite=Lax, not in `document.cookie`; value = language, business id, sealed attempt. `start.log` (API, worker,
+web): no `demo-approve/decline/insufficient`, no `demo-setup-`, no sealed attempt. Job payload: `reference, attempt_id, started_at` (reference
+`demo-setup-approve`), 0 jobs hold a token. Audit payloads: `version`, `provider, replaced`, `code`, `{}`; 0 hits. Card rows: `key_id, nonce, ciphertext`; 0 of 14 show the token.
+
+AC 7: met. Operator and viewer: all five card routes `403`; another business's owner all `404`; signed out all `401`. Screens: operator and viewer `/card`
+lands on "חיוב" with no button, `/test-card` 404; other owner 404 "הדף לא נמצא"; signed out goes to sign-in. With the owner's attempt cookie planted,
+none finished: cards, billing audit count (24) and card jobs (20) unchanged. An administrator added a card through the screen.
+
+AC 8: met. Administrator with the owner's attempt, the attempt under another business, one altered character: `{"status":"invalid"}`; a truly expired
+attempt (sealed with the machine's key, expiry one minute ago): `{"status":"expired"}`. Screen: "עבר יותר מדי זמן / לא נשמר כרטיס" and "לא הצלחנו
+לזהות את הבקשה / לא נשמר כרטיס", English for expired too; nothing saved. Too late / lost job / overtaken need 40 minutes or a killed job: not
+reached live, covered by `pytest tests/integration/test_billing_card_setup.py -k "lost_or_late or overtaken or older_attempt or ..."`: 9 passed.
+
+AC 9: met. Cancel (he, en, 375, 1280, keyboard): "ביטלתם", cards unchanged, cookie removed. Provider knows of no setup: "לא הצלחנו לשמור את
+הכרטיס / שום דבר לא השתנה", `{"code": "not_found"}`, active card unchanged. Two returns at once and a third: one job, one card, one `saved` event.
+Returned again after a newer card: "נשמר בינתיים כרטיס אחר", 0 cards added.
+
+AC 10: met. Card step and test page in he (rtl) and en (ltr) at 375 and 1280: page overflow 0. Keyboard: Tab to the box, Space, Tab, Enter; test
+page Tab order works, declined, no funds, cancel, and Enter on cancel works, both languages. Also seen: "saving", after about a minute
+"זה לוקח יותר מהרגיל" (worker stopped); API not answering at the return: load error, cookie kept, then a retry link that saved the card; "חיוב"
+load error with "נסו שוב". English at phone width was checked (the build log had not). No screen reader.
+
+Beyond the brief: signed out on the test page, the choice goes to sign-in and back to the test page with nothing saved; choosing again saves
+(signed out on the return itself: finished after sign-in). Two tabs: the first tab's choice saved its card; the second then said "הבקשה הזו כבר
+לא פתוחה", nothing more saved. Browser Back after a save and choosing again: same message, nothing saved.
+
+Small things, none against a criterion: a second tab started before the first finished is the one the cookie holds, so the first tab's choice
+finishes the second tab's attempt (the card saved is the one that was pressed); an operator's hand-made POST of the test form lands on
+`?card=unavailable`; a Next dev "1 Issue" badge seen after screenshots was a `caret-color` hydration mismatch that Playwright itself causes.
+
+Definition of done. CI on 04ffca6: `verify` and all ten `gate` legs `success`. The attempt's
+30 and 10 minutes, the refresh and the form's size are constants, not settings; the orchestrator keeps them so, as the calendar's own
+`ATTEMPT_MINUTES` (`integrations/connections.py`): protocol limits, nothing to tune for a business. `scripts/start.sh` is read by the merging thread. Schema and AI
+lines do not apply.
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request 229. An owner or administrator adds and replaces the card on "חיוב"; an unpaid statement is then tried on it. No migration, no model call; spend 0.
+- Only on a local stack, on a marked test page. With no provider the button stays "בקרוב".
+- A real provider still needs: the owner's choice and account, an adapter behind `PaymentPort`, its keys, a public address, and the list in
+  `tasks/BEFORE_PILOT.md` (T457), first the random value that ties the return to the browser that started.
+- A statement that failed ten times is never charged again, new card or not; the screens say so and an operator has no way out yet (same list).
+- The Hebrew is a draft (inbox T460-2). Not tried: a real phone, a screen reader.
