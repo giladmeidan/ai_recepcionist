@@ -44,7 +44,7 @@ A business that uses our diary (ADR-046) books a named person, or whoever is fre
 
 1. Start as above. On "חיבורים" press "מעבר ליומן שלנו"; on "צוות" add people, the treatments each does and weekly
    hours; on "הגדרת התורים" add a question or two. A treatment needs a length in the published version.
-2. "הגדרות מזכירה" shows "היומן שלנו". In the playground start a new chat. Owners, administrators and operators can
+2. "הגדרות המזכירה" shows "היומן שלנו". In the playground start a new chat. Owners, administrators and operators can
    book; for a viewer she takes a message.
 
 | You write | What should happen |
