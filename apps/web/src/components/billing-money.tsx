@@ -1,10 +1,18 @@
 import type * as React from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { Alert, Badge, Button, cn, type BadgeTone } from "@aibos/ui";
-import type { CardView, LineView, PaymentView, PreviewView, StatementView } from "../api/billing";
+import type {
+  CardAdding,
+  CardView,
+  LineView,
+  PaymentView,
+  PreviewView,
+  StatementView,
+} from "../api/billing";
 import { CalendarIcon, CardIcon, DocumentIcon, DownloadIcon, PencilIcon } from "./billing-icons";
 import { CARRY_FORWARD_REASON, METRIC_LABELS, day, lastDayBefore } from "./billing-labels";
 import { BillingCard, CardHead } from "./billing-parts";
+import { CardButton, type CardAction } from "./card-button";
 
 // The money of "חיוב" (T455), for the owner and an administrator: what the current period would cost now (a
 // preview: computed, never stored, nothing charged) and the closed statements (written once, never changed).
@@ -14,14 +22,22 @@ import { BillingCard, CardHead } from "./billing-parts";
 //   preview     ok with null: no subscription yet; ok with a value; `unavailable`: the API's `billing_not_rateable`
 //               (a price the catalog lost: the card says what to do); `error`: the read failed.
 //   statements  ok (maybe empty) or `error`.
-//   card        ok with null (none saved yet), ok with the card (its last four and expiry, never a token) or `error`.
+//   card        ok with null (none saved yet), ok with the card (its last four and expiry, never a token) or `error`;
+//               with it, whether a card can be added here at all (T460).
 //               Each statement also says where its payment stands (T457), read from its charges.
 export type Money = {
   preview:
     { status: "ok"; preview: PreviewView | null } | { status: "unavailable" } | { status: "error" };
   statements: { status: "ok"; statements: StatementView[] } | { status: "error" };
-  card: { status: "ok"; card: CardView | null } | { status: "error" };
+  card: { status: "ok"; card: CardView | null; adding: CardAdding } | { status: "error" };
 };
+
+// What can be done about the card on this screen (T460): nothing where it could not be read, or with no payment
+// provider (then the screen says to contact us, as before).
+export function cardAction(money: Money | null | undefined): CardAction | null {
+  if (money?.card.status !== "ok" || money.card.adding === "unavailable") return null;
+  return money.card.card === null ? "add" : "replace";
+}
 
 const PAYMENT_TONES: Record<PaymentView["state"], BadgeTone> = {
   paid: "success",
@@ -304,12 +320,14 @@ export function ChargeCard({ money, timeZone }: { money: Money; timeZone: string
   );
 }
 
-// The card on file (T457): its last four and expiry, never a token or the provider's name. It cannot be added
-// or changed on the screen yet: the button is there, disabled, and the note says how to do it today.
-export function PaymentMethodCard({ money }: { money: Money }) {
+// The card on file (T457): its last four and expiry, never a token or the provider's name. Where a card can be added
+// (T460) the button leads to the consent step; with no payment provider it is there, disabled, and the note says how
+// to do it today.
+export function PaymentMethodCard({ money, businessId }: { money: Money; businessId: string }) {
   const { t } = useMoneyFormat();
   const state = money.card;
   const saved = state.status === "ok" && state.card !== null;
+  const action = cardAction(money);
   const body = () => {
     if (state.status === "error") {
       return (
@@ -371,8 +389,14 @@ export function PaymentMethodCard({ money }: { money: Money }) {
       {body()}
       <p className="text-small text-muted-foreground">{t("card.lead")}</p>
       <div className="mt-auto flex flex-col gap-2">
-        <SoonAction icon={<PencilIcon />} label={t(saved ? "card.update" : "card.add")} />
-        <p className="text-caption text-muted-foreground">{t("card.addNote")}</p>
+        {action !== null ? (
+          <CardButton action={action} businessId={businessId} />
+        ) : (
+          <>
+            <SoonAction icon={<PencilIcon />} label={t(saved ? "card.update" : "card.add")} />
+            <p className="text-caption text-muted-foreground">{t("card.addNote")}</p>
+          </>
+        )}
       </div>
     </BillingCard>
   );
@@ -520,7 +544,7 @@ export function StatementsCard({ money, timeZone }: { money: Money; timeZone: st
 }
 
 // What needs the owner's attention, at the top of the page (T457 review): the worst payment problem among the closed statements, with
-// its cause, the next try and what the owner can do on this build (the card cannot be added on the screen yet, so: contact us, or
+// its cause, the next try and what the owner can do (replace the card, or where that is not possible here, contact us; or
 // fill in the invoice details on this page). The per-statement lines below are the history. Several problems: the worst one is
 // told, the rest are counted. Nothing renders when every statement is paid, ready or waiting.
 const ATTENTION = ["exhausted", "refused", "retrying", "held"] as const;
@@ -532,7 +556,15 @@ const ALERT_TONES: Record<Attention, "danger" | "warning"> = {
   held: "warning",
 };
 
-export function PaymentAlert({ money, timeZone }: { money: Money; timeZone: string }) {
+export function PaymentAlert({
+  money,
+  timeZone,
+  businessId,
+}: {
+  money: Money;
+  timeZone: string;
+  businessId: string;
+}) {
   const t = useTranslations("Billing.money");
   const labels = useTranslations("Billing");
   const format = useFormatter();
@@ -573,7 +605,11 @@ export function PaymentAlert({ money, timeZone }: { money: Money; timeZone: stri
     if (state === "exhausted") return t("payment.alert.exhausted", { range, reason: reasonText });
     return t(`payment.alert.${state}`, { range });
   })();
-  // What the owner can do: a card problem is ours to fix for now, missing invoice details are theirs to fill in.
+  // A card problem: the owner replaces the card where that is possible here, else it is ours to fix. Missing invoice
+  // details are theirs to fill in.
+  const cardProblem =
+    state !== "refused" && state !== "held" && payment.reason !== "billing_details_missing";
+  const action = cardProblem ? cardAction(money) : null;
   const next = (() => {
     if (state === "refused" || state === "held") return null;
     if (payment.reason === "billing_details_missing") {
@@ -588,13 +624,14 @@ export function PaymentAlert({ money, timeZone }: { money: Money; timeZone: stri
         },
       );
     }
-    return t("payment.alert.nextCard");
+    return t(action === null ? "payment.alert.nextCard" : "payment.alert.nextCardHere");
   })();
   return (
     <Alert
       tone={ALERT_TONES[state]}
       title={t(`payment.alert.title.${state}`)}
       data-payment-alert={state}
+      actions={action !== null && <CardButton action={action} businessId={businessId} />}
     >
       <p>{what}</p>
       {next !== null && <p data-payment-next>{next}</p>}

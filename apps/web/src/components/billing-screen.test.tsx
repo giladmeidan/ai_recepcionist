@@ -373,7 +373,7 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
     const money = (over: Partial<Money> = {}): Money => ({
       preview: { status: "ok", preview: PREVIEW },
       statements: { status: "ok", statements: [STATEMENT] },
-      card: { status: "ok", card: CARD },
+      card: { status: "ok", card: CARD, adding: "unavailable" },
       ...over,
     });
     const shown = (preview: PreviewView): Money["preview"] => ({ status: "ok", preview });
@@ -536,7 +536,12 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
       expect(out).toContain('data-card-last-four="4242"');
       expect(out).toContain(esc(m.money.card.title));
       expect(out).not.toContain("demo");
-      const none = draw({}, ACCOUNT, "owner", money({ card: { status: "ok", card: null } }));
+      const none = draw(
+        {},
+        ACCOUNT,
+        "owner",
+        money({ card: { status: "ok", card: null, adding: "unavailable" } }),
+      );
       expect(none).toContain("data-card-none");
       expect(none).toContain(esc(m.money.card.none));
       const failed = draw({}, ACCOUNT, "owner", money({ card: { status: "error" } }));
@@ -641,12 +646,12 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
 
     it("no card saved is the cause, with the way to get one, and a waiting statement says why it was not charged", () => {
       const failed = withPayment(PAYMENT({ reason: "no_payment_method" }), {
-        card: { status: "ok", card: null },
+        card: { status: "ok", card: null, adding: "unavailable" },
       });
       expect(failed).toContain(esc(m.money.payment.reasons.no_payment_method));
       expect(failed).toContain(esc(m.money.payment.alert.nextCard));
       const waiting = withPayment(PAYMENT({ state: "waiting", reason: null, next_try_at: null }), {
-        card: { status: "ok", card: null },
+        card: { status: "ok", card: null, adding: "unavailable" },
       });
       expect(waiting).toContain(esc(m.money.payment.waitingNoCard));
       expect(waiting).not.toContain("data-payment-alert");
@@ -733,7 +738,12 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
     });
 
     it("the trial strip says a card is needed when none is saved, and that there is nothing to do when one is", () => {
-      const none = draw({}, ACCOUNT, "owner", money({ card: { status: "ok", card: null } }));
+      const none = draw(
+        {},
+        ACCOUNT,
+        "owner",
+        money({ card: { status: "ok", card: null, adding: "unavailable" } }),
+      );
       expect(none).toContain('data-trial-action="card"');
       expect(none).toContain(esc(m.trial.needCard));
       const saved = draw({}, ACCOUNT, "owner", money());
@@ -842,5 +852,121 @@ describe.each(["he", "en"] as const)("the billing screen in %s", (locale) => {
         expect(out).not.toContain(esc(m.account.saved));
       },
     );
+  });
+  // T460: with a payment provider (or the demo's test page) the card is added and replaced from this screen.
+  describe("where a card can be added", () => {
+    const CARD = {
+      provider: "demo",
+      last_four: "4242",
+      expiry_month: 3,
+      expiry_year: 2030,
+      added_at: "2027-02-01T00:00:00Z",
+    };
+    const money = (
+      card: typeof CARD | null,
+      adding: "unavailable" | "test" = "test",
+      reason: string | null = null,
+      status: "ok" | "none" = reason === null ? "none" : "ok",
+    ): Money => ({
+      preview: { status: "ok", preview: null },
+      statements: {
+        status: "ok",
+        statements:
+          status === "none"
+            ? []
+            : [
+                {
+                  id: "8a8a8a8a-8a8a-4a8a-8a8a-8a8a8a8a8a8a",
+                  period_number: 1,
+                  period: TRIAL.period,
+                  created_at: "2027-01-16T01:00:00Z",
+                  currency: "ILS",
+                  net_minor: 10000,
+                  vat_minor: 1800,
+                  gross_minor: 11800,
+                  vat_basis_points: 1800,
+                  carry_forward_minor: 0,
+                  lines: [],
+                  limits_exceeded: [],
+                  trial_end_day: null,
+                  payment: {
+                    state: "retrying",
+                    reason,
+                    next_try_at: null,
+                    paid_at: null,
+                    document_number: null,
+                    attempts: 1,
+                  },
+                },
+              ],
+      },
+      card: { status: "ok", card, adding },
+    });
+    const link = (action: "add" | "replace") =>
+      new RegExp(`<a data-card-action="${action}"[^>]*href="[^"]*/billing/card"`);
+
+    it("the card's tile leads to the consent step, to add or to replace", () => {
+      const none = draw({}, ACCOUNT, "owner", money(null));
+      expect(none).toMatch(link("add"));
+      expect(none).not.toContain(esc(m.money.card.addNote));
+      const saved = draw({}, ACCOUNT, "owner", money(CARD));
+      expect(saved).toMatch(link("replace"));
+      expect(saved).toContain(esc(m.money.card.replace));
+    });
+
+    it("with no payment provider there is no way in, and the screen says to contact us", () => {
+      const out = draw(
+        { subscription: { ...TRIAL, status: "past_due" } },
+        ACCOUNT,
+        "owner",
+        money(CARD, "unavailable", "declined"),
+      );
+      expect(out).not.toContain("data-card-action");
+      expect(out).toContain(esc(m.money.card.addNote));
+      expect(out).toContain(esc(m.money.payment.alert.nextCard));
+      expect(out).toContain(esc(m.subscription.next.past_due));
+    });
+
+    it.each(["past_due", "suspended"] as const)(
+      "%s: the banner and the alert offer to replace the card, and say nothing of contacting us",
+      (status) => {
+        const out = draw(
+          { subscription: { ...TRIAL, status } },
+          ACCOUNT,
+          "owner",
+          money(CARD, "test", "declined"),
+        );
+        // The banner, the alert and the card's tile.
+        expect(out.match(/data-card-action="replace"/g)).toHaveLength(3);
+        expect(out).toContain(esc(m.subscription.nextWithCard[status]));
+        expect(out).toContain(esc(m.money.payment.alert.nextCardHere));
+        expect(out).not.toContain(esc(m.subscription.next[status]));
+        expect(out).not.toContain(esc(m.money.payment.alert.nextCard));
+      },
+    );
+
+    it("a charge stopped by missing invoice details asks for those, not for a card", () => {
+      const out = draw({}, ACCOUNT, "owner", money(CARD, "test", "billing_details_missing"));
+      expect(out.match(/data-card-action/g)).toHaveLength(1);
+      expect(out).not.toContain(esc(m.money.payment.alert.nextCardHere));
+    });
+
+    it("a trial with no card says nothing is charged yet and offers to add one", () => {
+      const out = draw({}, ACCOUNT, "owner", money(null));
+      expect(out).toContain(esc(m.trial.needCardHere));
+      expect(out).not.toContain(esc(m.trial.needCard));
+      // The trial's card and the card's tile.
+      expect(out.match(/data-card-action="add"/g)).toHaveLength(2);
+    });
+
+    it("someone without the money gets no way to the card", () => {
+      const out = draw(
+        { subscription: { ...TRIAL, status: "past_due" }, can_edit_account: false },
+        null,
+        "operator",
+        null,
+      );
+      expect(out).not.toContain("data-card-action");
+    });
   });
 });

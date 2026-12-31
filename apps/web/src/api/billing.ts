@@ -18,6 +18,11 @@ export type StatementsView = Schemas["StatementsView"];
 export type LineView = Schemas["LineView"];
 export type PaymentView = Schemas["PaymentView"];
 export type CardView = Schemas["CardView"];
+// Whether a card can be added here (T460): not at all, at the payment provider, or on the app's marked test page.
+export type CardAdding = Schemas["CardResponse"]["adding"];
+export type ConsentVersion = Schemas["CardSetupRequest"]["consent_version"];
+export type CardSetupState = Schemas["CardSetupState"]["state"];
+export type TestCardOutcome = Schemas["TestCardRequest"]["outcome"];
 
 const STATUSES: readonly string[] = [
   "trialing",
@@ -161,10 +166,13 @@ function paymentOk(payment: unknown): boolean {
   );
 }
 
+const ADDING: readonly string[] = ["unavailable", "provider", "test"] satisfies CardAdding[];
+
 // `card` is null until one is saved. Never a token: the API has none to give.
-function toCard(body: unknown): { card: CardView | null } | null {
-  if (!isRecord(body) || !("card" in body)) return null;
-  if (body.card === null) return { card: null };
+function toCard(body: unknown): { card: CardView | null; adding: CardAdding } | null {
+  if (!isRecord(body) || !("card" in body) || !ADDING.includes(body.adding as string)) return null;
+  const adding = body.adding as CardAdding;
+  if (body.card === null) return { card: null, adding };
   const card = body.card;
   if (
     !isRecord(card) ||
@@ -175,7 +183,7 @@ function toCard(body: unknown): { card: CardView | null } | null {
   ) {
     return null;
   }
-  return { card: card as CardView };
+  return { card: card as CardView, adding };
 }
 
 function toStatements(body: unknown): StatementsView | null {
@@ -230,13 +238,112 @@ export async function readBillingStatements(
   return result.status === "ok" ? { status: "ok", view: result.value } : result;
 }
 
-// The card on file (T457): its last four digits and expiry, or null. Owner and administrator only.
+// The card on file (T457): its last four digits and expiry, or null, and whether one can be added here (T460).
+// Owner and administrator only.
 export async function readBillingCard(
   accessToken: string,
   businessId: string,
   options: Options = {},
-): Promise<{ status: "ok"; card: CardView | null } | ReadFailure> {
+): Promise<{ status: "ok"; card: CardView | null; adding: CardAdding } | ReadFailure> {
   if (!UUID_PATTERN.test(businessId)) return { status: "error" };
   const result = await read(`${base(businessId)}/card`, accessToken, options, toCard);
-  return result.status === "ok" ? { status: "ok", card: result.value.card } : result;
+  return result.status === "ok" ? { status: "ok", ...result.value } : result;
+}
+
+export type CardFinished =
+  { status: "saving"; attemptId: string } | { status: "expired" | "invalid" };
+export type TestCardChosen =
+  { status: "chosen"; attempt: string } | { status: "expired" | "invalid" };
+
+// `expired` and `invalid`, the two ways an attempt is refused.
+const refusal = (status: unknown): { status: "expired" | "invalid" } | null =>
+  status === "expired" || status === "invalid" ? { status } : null;
+
+// The owner adds or replaces the card (T460). The attempt is sealed by the API: it travels in request bodies (and
+// the web's httpOnly cookie), never in an address.
+async function post<T>(
+  accessToken: string,
+  businessId: string,
+  tail: string,
+  body: unknown,
+  options: Options,
+  parse: (answer: Record<string, unknown>) => T | null,
+): Promise<{ status: "ok"; value: T } | WriteFailure> {
+  if (!UUID_PATTERN.test(businessId)) return { status: "error" };
+  const route = `${base(businessId)}/card/${tail}`;
+  const result = await send("POST", route, accessToken, options, 200, body);
+  if (result.status === "refused") return { status: "error" };
+  if (result.status !== "ok") return result;
+  const value = isRecord(result.body) ? parse(result.body) : null;
+  return value === null ? { status: "error" } : { status: "ok", value };
+}
+
+export function startCardSetup(
+  accessToken: string,
+  businessId: string,
+  consentVersion: ConsentVersion,
+  options: Options = {},
+) {
+  return post(
+    accessToken,
+    businessId,
+    "setup",
+    { consent_version: consentVersion },
+    options,
+    ({ redirect_url, attempt, test_page }) =>
+      typeof redirect_url === "string" &&
+      typeof attempt === "string" &&
+      typeof test_page === "boolean"
+        ? { redirectUrl: redirect_url, attempt, testPage: test_page }
+        : null,
+  );
+}
+
+// `saving`: the card is being looked up at the provider. `expired` or `invalid`: nothing was saved.
+export function finishCardSetup(
+  accessToken: string,
+  businessId: string,
+  attempt: string,
+  options: Options = {},
+) {
+  return post<CardFinished>(accessToken, businessId, "finish", { attempt }, options, (body) =>
+    body.status === "saving" &&
+    typeof body.attempt_id === "string" &&
+    UUID_PATTERN.test(body.attempt_id)
+      ? { status: "saving", attemptId: body.attempt_id }
+      : refusal(body.status),
+  );
+}
+
+// The demo's test page only: the outcome chosen there, sealed into a new attempt.
+export function chooseTestCard(
+  accessToken: string,
+  businessId: string,
+  attempt: string,
+  outcome: TestCardOutcome,
+  options: Options = {},
+) {
+  const sent = { attempt, outcome };
+  return post<TestCardChosen>(accessToken, businessId, "test", sent, options, (body) =>
+    body.status === "chosen" && typeof body.attempt === "string"
+      ? { status: "chosen", attempt: body.attempt }
+      : refusal(body.status),
+  );
+}
+
+// Where one attempt stands.
+export async function readCardSetupState(
+  accessToken: string,
+  businessId: string,
+  attemptId: string,
+  options: Options = {},
+): Promise<{ status: "ok"; state: CardSetupState } | ReadFailure> {
+  if (!UUID_PATTERN.test(businessId) || !UUID_PATTERN.test(attemptId)) return { status: "error" };
+  const route = `${base(businessId)}/card/setup/${attemptId}`;
+  const result = await read(route, accessToken, options, (body) =>
+    isRecord(body) && (body.state === "saved" || body.state === "failed" || body.state === "saving")
+      ? (body.state as CardSetupState)
+      : null,
+  );
+  return result.status === "ok" ? { status: "ok", state: result.value } : result;
 }
