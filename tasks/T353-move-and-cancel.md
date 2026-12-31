@@ -157,7 +157,7 @@ done and open questions.
 - A change's yes is an allowlist ("תבטלי" alone counts; "כן אני מבטלת" does not) and needs a summary she was sent. A mark is kept before the write, so a repeated turn only reads.
 - False-claim guard: its excuses are word lists; after an action of the turn the claiming sentence is dropped, not the reply. The diary is asked about appointments not ahead (5 at most a turn).
 - Also: an emoji-only yes to a diary booking crashed (also on `main`); `scripts/whatsapp_evals.py` (Guarded) reports "delivered" for every receptionist. "היום" with no weekday is still not read by the booking-word guard (as on `main`).
-- Merge base rerun: Google/v1 0 differ. `lint`, `typecheck`, `imports`, `contract-check` 0; `make test` 8736 passed, 2 skipped; `make tenant-isolation` 2287 passed; `llm-replay` 35, 1 skipped; integration, 54 chat, tool, diary and job-role files: 1932 passed, 7 skipped.
+- Merge base rerun: Google/v1 0 differ. `lint`, `typecheck`, `imports`, `contract-check` 0; `make test` 8736 passed, 2 skipped; `make tenant-isolation` 2287 passed; `llm-replay` 35, 1 skipped; integration, 55 chat, tool, diary and job-role files: 1932 passed, 7 skipped.
 
 ---
 
