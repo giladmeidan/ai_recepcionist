@@ -384,6 +384,21 @@
             "title": "More",
             "type": "boolean"
           },
+          "partial_days": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "date",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partial Days"
+          },
           "people": {
             "anyOf": [
               {

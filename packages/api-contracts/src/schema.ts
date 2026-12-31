@@ -2114,6 +2114,8 @@ export interface components {
              * @default false
              */
             more: boolean;
+            /** Partial Days */
+            partial_days?: string[] | null;
             /** People */
             people?: components["schemas"]["ReadPerson"][] | null;
             /** Service */
