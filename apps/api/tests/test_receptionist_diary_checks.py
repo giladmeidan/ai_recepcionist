@@ -2,6 +2,8 @@
 says something was saved (`loop.says_saved`), that the customer has said yes
 (`turn.said_yes_to`), and what a reply has wrong (`loop.DiaryLooks.wrong_with`)."""
 
+import asyncio
+import time
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -28,7 +30,7 @@ from aibos_api.modules.receptionist.turn import (
     known_bookings,
     said_yes_to,
 )
-from aibos_api.modules.tools.contracts import BookingSummary, LookedTime
+from aibos_api.modules.tools.contracts import BookingSummary, LookedTime, ToolOutcome
 
 from tests.support.booking_world import HAIRCUT, TUESDAY, document
 
@@ -192,6 +194,12 @@ CARD = (
         ("רשמתי את הרגישות. תודה.", "תודה."),
         ("נועה פנויה ב-11:00.\nתודה.", "תודה."),
         ("תודה. @ משהו.", "תודה."),
+        # A denial beside an offer, a time in words, a booking that stands.
+        ("דנה לא פנויה ב-10:00, היא פנויה ב-17:00.", ""),
+        ("אפשר גם בארבע וחצי אצל מיכל. תודה.", "תודה."),
+        ("התור מאושר. תודה.", "תודה."),
+        ("שיניתי לנועה. הכל מוכן!", ""),
+        ("You are all set.", ""),
         ("לקבוע תספורת אישה ביום שלישי 1.6 בשעה 10:00 אצל נועה?", ""),
         ("", ""),
         ("א" * 2100, ""),
@@ -233,6 +241,7 @@ def test_a_summary_needs_no_words_of_hers_and_goes_after_no_booking() -> None:
         ("מה אורך השיער שלך?", "יש רגישות לצבע או לחומרים?"),
         ("מה אורך השיער? ויש רגישות לחומרים או לצבע?", ""),
         ("How long is your hair, and any allergies?", ""),
+        ("Is that OK?", ""),  # may be the question, in other words
         ("The time is free.", "מה אורך השיער?\nיש רגישות לצבע או לחומרים?"),
     ],
 )
@@ -243,6 +252,80 @@ def test_a_question_of_the_salons_is_never_left_out(said: str, added: str) -> No
     assert done.text == (f"{said}\n{added}" if added else said)
     state.to_ask = ()
     assert state.complete(answer(said)).output.text == said
+
+
+def test_an_english_question_left_out_of_an_english_reply_is_added() -> None:
+    state = looks(None)
+    state.to_ask = ("Any allergies to hair dye?",)
+    done = state.complete(answer("What is your last name?")).output
+    assert done.text == "What is your last name?\nAny allergies to hair dye?"
+
+
+@pytest.mark.parametrize(
+    ("text", "choices", "told"),
+    [
+        # As if the summary came by itself (the review before paid run 10).
+        ("תודה תמר, נועה פנויה ביום שלישי 1.6 בשעה 10:00.", [], True),
+        ("תודה תמר, נועה פנויה. לקבוע את התור?", [], True),
+        ("תודה תמר.", [], True),
+        ("נועה פנויה ב-10:00. על איזה שם לקבוע?", [], False),
+        ("איזו שעה נוחה?", ["10:00", "11:00"], False),
+        ("יש 10:00 או 11:00.", [], False),
+        ("כמה זמן נמשך התור שהיה לך?", [], False),
+    ],
+)
+def test_an_answer_with_no_summary_and_no_question_is_told(
+    text: str, choices: list[str], told: bool
+) -> None:
+    state = looks(None)
+    eleven = LookedTime(HAIRCUT, TEN.replace(hour=11), LOOKED.person_id, "נועה")
+    state.looked.append(eleven)
+    output = TurnOutput(outcome="clarify", text=text, choices=choices, facts=[])
+    said = state.wrong_with(Answer(output), set(), set())
+    assert (said is not None and "call propose_booking now" in said) is told
+    if told:  # not where she called for it, or a message was saved in this chat
+        assert (
+            looks(None).wrong_with(Answer(output), set(), {"propose_booking"}) is None
+        )
+    if text == "תודה תמר.":
+        assert looks(None, saved=True).wrong_with(Answer(output), set(), set()) is None
+
+
+def outcome(code: str | None = None, **more: Any) -> ToolOutcome:
+    return ToolOutcome(
+        status="succeeded" if code is None else "refused",
+        content="{}",
+        is_error=code is not None,
+        tool="propose_booking",
+        version=2,
+        error_code=code,
+        **more,
+    )
+
+
+def test_a_second_call_never_takes_the_first_summary_or_a_question_away() -> None:
+    state = looks(None)
+    state.content_of(outcome("question_not_asked", to_ask=("מה אורך השיער?",)))
+    state.content_of(outcome("time_not_offered"))
+    assert state.to_ask == ("מה אורך השיער?",)
+    alone = state.only_questions()
+    assert alone is not None and alone.output.text.strip() == "מה אורך השיער?"
+    first = summary()
+    assert state.content_of(outcome(summary=first)) == "{}"
+    assert "only one booking" in state.content_of(outcome(summary=summary()))
+    state.content_of(outcome("time_not_offered"))
+    assert state.summary is first and not state.to_ask
+
+
+def test_a_ready_reply_is_not_lost_to_the_turns_deadline() -> None:
+    async def left(spent: float) -> float:
+        state = looks(None)
+        state.began = time.monotonic() - spent
+        return state.round_ends() - asyncio.get_running_loop().time()
+
+    assert asyncio.run(left(5)) == pytest.approx(35, abs=1)
+    assert asyncio.run(left(60)) == pytest.approx(20, abs=1)
+    assert asyncio.run(left(85)) < 0  # sent at once
 
 
 def test_the_appointment_the_customer_has_is_not_asked_for_again() -> None:

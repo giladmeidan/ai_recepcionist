@@ -44,6 +44,7 @@ from aibos_api.modules.tools.booking import (
     _existing_booking,
     _invalid_fields,
     _not_named_by_her,
+    _Plan,
     _plan,
 )
 from aibos_api.modules.tools.common import as_data, bounded
@@ -68,6 +69,7 @@ from aibos_api.modules.tools.diary_booking import (
     DiaryCreateBookingInput,
     DiaryProposeBookingInput,
     diary_hints,
+    diary_standing,
 )
 from aibos_api.modules.tools.service import refuse, succeeded_count
 from aibos_api.modules.tools.validation import display_phone, is_unsafe_character
@@ -182,12 +184,18 @@ def holds_summary(reply: str) -> bool:
     return any(words["ask"] in lines for words in _TEXTS.values())
 
 
-def is_asked(question: str, replies: Iterable[str]) -> bool:
+def is_asked(
+    question: str, replies: Iterable[str], *, others: Iterable[str] = ()
+) -> bool:
     """Did one of her replies ask this question of the salon's: is there a sentence
-    that asks and holds at least half of the words the question is about?"""
+    that asks and holds at least half of the words the question is about, and two where
+    there are two? `others`: the salon's other questions, whose words tell nothing of
+    this one ("what colour is your hair", "how long is your hair")."""
     words = _words(normalised(question))
-    topic = [w for w in words if len(w) >= _TOPIC_WORD] or words
-    need = math.ceil(len(topic) / 2)
+    shared = {w for q in others if q != question for w in _words(normalised(q))}
+    own = [w for w in words if w not in shared] or words
+    topic = [w for w in own if len(w) >= _TOPIC_WORD] or own
+    need = max(min(len(topic), 2), math.ceil(len(topic) / 2))
     return any(
         sum(_has_word(said, w, reply=True) for w in topic) >= need
         for reply in replies
@@ -198,12 +206,17 @@ def is_asked(question: str, replies: Iterable[str]) -> bool:
 
 
 async def _told_before(session: AsyncSession, context: ToolContext) -> bool:
-    """Was a call of an earlier turn of this chat refused for an unasked question?"""
+    """Was a call of an earlier turn of this chat refused for an unasked question, and
+    did that turn end with a reply? The turn puts the question in its reply; one that
+    failed asked nothing."""
     found = await session.execute(
         sql(
-            "select 1 from public.tool_invocations where business_id = :b "
-            "and conversation_id = :c and tool = :t and error_code = :e "
-            "and turn < :turn limit 1"
+            "select 1 from public.tool_invocations i where i.business_id = :b "
+            "and i.conversation_id = :c and i.tool = :t and i.error_code = :e "
+            "and i.turn < :turn and exists (select 1 from "
+            "public.conversation_events r where r.business_id = i.business_id "
+            "and r.conversation_id = i.conversation_id and r.turn = i.turn "
+            "and r.kind = 'reply') limit 1"
         ),
         {
             "b": context.business_id,
@@ -260,6 +273,40 @@ async def execute_diary_proposal(
     """Run one call of `propose_booking` on our own diary. It writes nothing but a
     refusal's row. The free time itself is not looked up again: only a time a look of
     this chat returned is taken, and `create_booking` checks it at the write."""
+    try:
+        return await _propose(scope, context, given, enter)
+    except _AlreadyMade as made:
+        plan = made.plan
+    # The row alone does not say that the appointment still stands: the desk may have
+    # cancelled or moved it. The diary is read with no transaction open.
+    assert plan.diary is not None and plan.start is not None and plan.end is not None
+    code = await diary_standing(
+        plan.diary, plan.event_id, plan.start, plan.end, CALENDAR_CALL_SECONDS
+    )
+    async with scope() as session:
+        if enter is not None:
+            await enter(session)
+        return await refuse(
+            session,
+            context,
+            DIARY_PROPOSE_BOOKING,
+            code or "already_booked",
+            hints=diary_hints(context),
+        )
+
+
+class _AlreadyMade(Exception):
+    """This chat made this very booking before."""
+
+    def __init__(self, plan: _Plan) -> None:
+        super().__init__()
+        self.plan = plan
+
+
+async def _propose(
+    scope: Scope, context: ToolContext, given: object, enter: Enter | None
+) -> ToolOutcome:
+    """`execute_diary_proposal`; raises `_AlreadyMade` with nothing written."""
     tool, hints = DIARY_PROPOSE_BOOKING, diary_hints(context)
     calendar = context.calendar
     assert knows_people(calendar)
@@ -321,8 +368,11 @@ async def execute_diary_proposal(
         else:
             if plan.held is None:  # the guard takes the newest message as its yes
                 return await no("already_agreed")
+        assert plan.start is not None and context.now is not None
+        if plan.start <= context.now:  # looked for in time, asked for too late
+            return await no("time_not_offered")
         if await _existing_booking(session, context, plan) is not None:
-            return await no("already_booked")
+            raise _AlreadyMade(plan)
         if await succeeded_count(session, context, CREATE_BOOKING.name, this_turn=True):
             return await no("one_booking_at_a_time")
         if (
@@ -333,7 +383,7 @@ async def execute_diary_proposal(
         unasked = [
             q
             for q in questions
-            if not is_asked(q, (r for _, r in context.replies_after))
+            if not is_asked(q, (r for _, r in context.replies_after), others=questions)
         ]
         if unasked and not await _told_before(session, context):
             refused = await no(QUESTION_NOT_ASKED, {"questions": unasked})
@@ -385,5 +435,6 @@ _ACCEPTED = (
     "system adds the summary, its question and a yes and a no under your reply. Now "
     "write the reply: at most one or two short sentences with what the customer still "
     "needs to hear (an answer to something they asked; that the person they asked for "
-    'is not free), or only a word such as תודה. No details, no question, no choices."}'
+    "is not free, that person named without אצל or with: דנה תפוסה בשעה הזו), or only "
+    'a short thanks in their language. No details, no question, no choices."}'
 )

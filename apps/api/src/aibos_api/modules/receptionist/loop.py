@@ -139,6 +139,7 @@ from aibos_api.modules.receptionist.diary_sentences import (
     NO_MORE_LOOKS,
     NOT_LOOKED_FOR,
     NOTHING_SAVED,
+    ONE_SUMMARY,
     REPEATED_LOOK,
     SHOW_IT_AGAIN,
 )
@@ -182,6 +183,7 @@ from aibos_api.modules.tools import (
     execute_diary_proposal,
     execute_simple_tool,
     knows_people,
+    leaves_it_open,
     looked_times,
     reads_back,
     unlooked_time,
@@ -194,6 +196,9 @@ MAX_MODEL_CALLS = 4
 # Past this much of a turn a read-back is not sent back for the name: half the turn's
 # deadline (`turn.TURN_DEADLINE_SECONDS`), and what follows gets less than the rest of
 # it, so that the reply in hand still goes out.
+# A reply must be there this long after the turn began, a little before its deadline:
+# a summary that is ready, or a reply in hand, still goes out.
+REPLY_BY_SECONDS = 80.0
 ASK_AGAIN_SECONDS = 45.0
 NAME_ROUND_SECONDS = 35.0
 # A reply that asks for more tool calls than this gets the rest refused (review S6): one
@@ -925,6 +930,12 @@ def _assistant(response: LLMResponse, *, with_tools: bool) -> Message:
     return Message(role="assistant", content=tuple(blocks))
 
 
+# The guard's refusals of `create_booking`: the customer has not agreed to it yet.
+_NO_YES = frozenset({"not_confirmed", "not_a_yes", "read_back_incomplete"})
+# Tools that change nothing.
+_LOOK_ONLY = frozenset({"check_availability", DIARY_PROPOSE_BOOKING.name})
+
+
 @dataclass
 class DiaryLooks:
     """What code knows of a turn on our own diary (T352): what its looks returned, so
@@ -946,15 +957,28 @@ class DiaryLooks:
     held: Answer | None = None  # the last of them
     acted: bool = False  # after that she used a tool that does something
     open_summary: bool = False  # her last reply asked, and this message is no yes
+    unread: bool = False  # the guard refused a booking of this turn: no yes to it
     summary: BookingSummary | None = None
     to_ask: tuple[str, ...] = ()
     approval: bool = False  # a tool of this turn said the salon approves it itself
     began: float = field(default_factory=time.monotonic)
 
+    def round_ends(self) -> float:
+        """When the model's next answer is waited for no longer (the loop's clock)."""
+        left = self.began + REPLY_BY_SECONDS - time.monotonic()
+        return asyncio.get_running_loop().time() + min(NAME_ROUND_SECONDS, left)
+
     def content_of(self, outcome: ToolOutcome) -> str:
         self.approval = self.approval or outcome.error_code == "approval_needed"
         if outcome.tool == DIARY_PROPOSE_BOOKING.name:
-            self.summary, self.to_ask = outcome.summary, outcome.to_ask
+            if outcome.summary is not None:
+                if self.summary is not None:
+                    return ONE_SUMMARY
+                self.summary, self.to_ask = outcome.summary, ()
+            # A later refusal for something else does not make the question asked.
+            self.to_ask = outcome.to_ask or self.to_ask
+        elif outcome.error_code in _NO_YES:
+            self.unread = True
         self.looked += looked_times(r for r in (outcome.read, outcome.offered) if r)
         if outcome.read is None or outcome.is_error:
             return outcome.content
@@ -985,6 +1009,13 @@ class DiaryLooks:
         if said is not None and done:
             output = output.model_copy(update={"outcome": said.outcome})
         return Answer(output, held_back=held)
+
+    def only_questions(self) -> Answer | None:
+        """The salon's questions that had to be asked, when she gave no reply."""
+        if not self.to_ask:
+            return None
+        none = TurnOutput(outcome="clarify", text="", choices=[], facts=[])
+        return Answer(with_questions(none, self.to_ask), held_back=self.rounds)
 
     def complete(self, answer: Answer) -> Answer:
         """`answer`, with the salon's questions that had to be asked and it left out."""
@@ -1031,13 +1062,20 @@ class DiaryLooks:
             choices = answer.output.choices
             salon = (*names.values(), document.business.name)
             hers = told_to_book or UNCONFIRMED in tried
+            # Neither asked for the summary nor made a try that ended otherwise.
+            silent = DIARY_PROPOSE_BOOKING.name not in tried and (
+                "create_booking" not in tried or self.unread
+            )
             if not hers and reads_back(text, choices, looked, today=today, own=salon):
                 found["summary"] = CALL_PROPOSE
-            elif self.open_summary and not tried & {
-                "create_booking",
-                DIARY_PROPOSE_BOOKING.name,
-            }:
+            elif self.open_summary and silent:
                 found["open"] = SHOW_IT_AGAIN
+            elif (
+                silent
+                and not (hers or self.approval or self.saved)
+                and leaves_it_open(text, choices, looked)
+            ):
+                found["summary"] = CALL_PROPOSE
             if not self.approval:
                 unlooked = unlooked_time(
                     text,
@@ -1235,6 +1273,11 @@ async def converse(
         ready = looks and looks.summed_up(None, confirmed, tried, looks.rounds)
         if ready:
             return ready
+        # Nor do the salon's questions, where nothing may have happened since.
+        if looks and looks.held is None and tried <= _LOOK_ONLY:
+            asks = looks.only_questions()
+            if asks:
+                return asks
         # Asking for the name again must not cost the customer a reply that was good
         # enough to send: that one goes out, and the guard judges the yes to it. Not
         # after she tried to book or to take a message: it may have happened.
@@ -1327,7 +1370,7 @@ async def _converse(
             if looks is not None and looks.summary is not None:
                 if last:  # no step is left for words of hers
                     raise TooManySteps
-                limit.reschedule(asyncio.get_running_loop().time() + NAME_ROUND_SECONDS)
+                limit.reschedule(looks.round_ends())
             continue
         output = response.parsed
         if looks is not None:
@@ -1346,17 +1389,15 @@ async def _converse(
         if asked_again is None:
             rounds = 0 if looks is None else looks.rounds
             answer = Answer(output, held_back=held_back + rounds)
-            wrong = (
-                None
-                if looks is None or last
-                else looks.wrong_with(answer, confirmed, tried)
-            )
+            if looks is None:
+                return answer
+            wrong = None if last else looks.wrong_with(answer, confirmed, tried)
             if wrong is None:
-                return answer if looks is None else looks.complete(answer)
+                return looks.complete(answer)
             # Once: what comes back is sent, and the guard judges the yes to it.
             messages.append(_assistant(response, with_tools=False))
             messages.append(Message(role="user", content=wrong))
-            limit.reschedule(asyncio.get_running_loop().time() + NAME_ROUND_SECONDS)
+            limit.reschedule(looks.round_ends())
             continue
         if last or held_back:
             # Still not usable after the one correction (or no call left to ask with):
@@ -1373,7 +1414,8 @@ async def _converse(
                 raise UnconfirmedAction
             _words_record(WORDS_KEPT, turn, claim)
             rounds = 0 if looks is None else looks.rounds
-            return Answer(output, held_back=held_back + rounds)
+            answer = Answer(output, held_back=held_back + rounds)
+            return answer if looks is None else looks.complete(answer)
         held_back = True
         claim = unbacked_words(output, confirmed, known, tried)
         if claim is not None and not (

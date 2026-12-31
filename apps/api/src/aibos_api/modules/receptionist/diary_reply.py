@@ -17,15 +17,19 @@ from aibos_api.modules.tools import (
     CARD_ANSWERS,
     BookingSummary,
     is_asked,
+    offers_a_time,
     summary_text,
-    times_named,
 )
 
 # A sentence's end with the space behind it, or a line's.
 _SENTENCES = re.compile(r"(?<=[.!?\u061f])\s+|\n+")
-_DENIES = re.compile(
-    r"(?<![א-ת])ו?(?:לא|אין|אינו|אינה|ה?תפוס(?:ה|ים|ות)?|נתפסה?)(?![א-ת])"
-    r"|\b(?:no|not|taken|unavailable)\b|n[’']t\b",
+# Something done, or a booking that stands, right above "shall I book it?". Wider than
+# `unbacked_claim` and `says_saved`: a sentence dropped here costs nothing.
+_DONE = re.compile(
+    r"(?<![א-ת])[וש]?(?:שיניתי|שינינו|עדכנתי|עדכנו|העברתי|העברנו|החלפתי|החלפנו|קבעתי|קבענו"
+    r"|סידרתי|סידרנו|ביטלתי|ביטלנו|שריינתי|שריינו|ה?מאושרת?|אושרה?|שמורה?|ה?מוכ(?:ן|נה))(?![א-ת])"
+    r"|\b(?:all set|confirmed|done|(?:I|we)(?:[’']ve|\s+have)?\s+"
+    r"(?:changed|updated|moved|switched|booked|reserved|passed))\b",
     re.IGNORECASE,
 )
 
@@ -46,7 +50,8 @@ def summary_reply(
             not sentence.strip()
             or has_question(sentence)
             or claims(sentence)
-            or (times_named(sentence) and not _DENIES.search(sentence))
+            or _DONE.search(sentence)
+            or offers_a_time(sentence)
         ):
             continue
         longer = "\n\n".join([" ".join([*kept, sentence.strip()]), asks])
@@ -60,14 +65,22 @@ def summary_reply(
     )
 
 
+def _hebrew(text: str) -> bool:
+    return re.search("[א-ת]", text) is not None
+
+
 def with_questions(said: TurnOutput, questions: Sequence[str]) -> TurnOutput:
     """The reply with each of the salon's questions it left out added at its end. One in
     another language than the question cannot be compared: there the salon's words are
     added only where she asked nothing at all."""
     text = shown_text(said.text)
-    if not re.search("[א-ת]", text) and has_question(text):
-        return said
-    left = [q for q in questions if not is_asked(q, [text])]
+    asks = has_question(text)
+    left = [
+        q
+        for q in questions
+        if not is_asked(q, [text], others=questions)
+        and not (asks and _hebrew(q) and not _hebrew(text))
+    ]
     if not left:
         return said
     added = "\n".join(q if has_question(q) else f"{q.rstrip(' .:')}?" for q in left)

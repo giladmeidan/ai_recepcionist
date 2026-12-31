@@ -74,6 +74,7 @@ from aibos_api.modules.tools.common import (
 )
 from aibos_api.modules.tools.confirmation import _has_word, _run_at, _words, normalised
 from aibos_api.modules.tools.contracts import (
+    MAX_NAME_CHARS,
     PERMISSION_BOOK,
     BookedResult,
     CalendarTool,
@@ -143,7 +144,10 @@ _RIGHT_PERSON = (
 _NEXT = (
     "This look booked nothing. Do not call create_booking now, unless your previous "
     "message "
-    "read back this exact booking and the customer's newest message says yes to it."
+    "read back this exact booking and the customer's newest message says yes to it. "
+    "If the time the customer wants is here and you have their name, call "
+    "propose_booking now (first ask any question of the salon's not asked yet): "
+    "without that call they see no summary and nothing can be booked."
 )
 _CHANGED = "booking_changed"
 
@@ -216,6 +220,17 @@ class DiaryAnswerInput(BaseModel):
 class DiaryProposeBookingInput(CreateBookingInput):
     """The input of `propose_booking` on a diary. Field descriptions are prompt text."""
 
+    name: Annotated[
+        Text,
+        Field(
+            min_length=1,
+            max_length=MAX_NAME_CHARS,
+            description=(
+                "The customer's name as they wrote it in this chat. Never a "
+                "placeholder: if they gave none, ask for it and do not call this."
+            ),
+        ),
+    ]
     person: Annotated[
         Text,
         Field(
@@ -405,6 +420,21 @@ DIARY_HINTS: Mapping[str, str] = {
         "booking (the parts are listed in `missing`), so the customer has not agreed "
         "to all of it. Do not call create_booking again in this message. "
         f"{_PROPOSE}"
+    ),
+    "not_a_yes": (
+        "Nothing was booked by this call: the customer's message is not a plain yes "
+        "to your summary (it may be a question, a change, a no or a doubt, or an "
+        "earlier message you never answered). Do not call create_booking again in "
+        "this message. If they said no, ask what to change. If they changed the day, "
+        "the time, the service or the person, call check_availability for it first. "
+        f"If they still want a booking: {_PROPOSE} In your reply answer what they "
+        "actually said."
+    ),
+    "existing_booking": (
+        "Nothing was booked by this call: this customer already has the booking "
+        "listed here, made in an earlier chat, and it was not named in this chat. Do "
+        "not call create_booking again in this message. If they mean an additional "
+        f"booking: {_PROPOSE} The summary names the booking they have."
     ),
     "already_agreed": (
         "The customer has just said yes to exactly this booking. Do not ask again: "

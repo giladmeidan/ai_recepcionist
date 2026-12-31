@@ -31,7 +31,10 @@ BOOKING_ON_DIARY = (
     "all five and asks for the yes, call propose_booking. Call it in the same answer "
     "in which the time, the name (and the phone, unless it is known) are there and "
     "every question of the salon's was asked. The system then adds the summary, who "
-    "will do it, its question and a yes and a no under your reply. So never write a "
+    "will do it, its question and a yes and a no under your reply. Only that call "
+    "adds it: without propose_booking in this answer the customer sees no summary and "
+    "nothing can be booked. This replaces the read-back that rule 6 and "
+    "<contact_phone> speak of. So never write a "
     "booking's details together, and never ask whether to book, in your own words."
 )
 
@@ -46,16 +49,28 @@ REPEATED_LOOK = (
     "answer the customer now; look at another day or person only if they need it."
 )
 
-# She read a booking back, or asked whether to book, in her own words: code writes that
-# message (`tools.diary_summary`), and she only says that it is wanted.
+# She read a booking back, or asked whether to book, in her own words; or she answered
+# as if the summary came by itself. Code writes that message (`tools.diary_summary`),
+# and only when she calls for it.
 CALL_PROPOSE = (
-    "Our system check. Your reply reads a booking back or asks whether to book it, and "
-    "that message is the system's to write. If the customer's name (and phone, where "
-    "it is not known) and the time are there, call propose_booking now with them. If "
-    "something is missing, or a question of the salon's was not asked yet, ask only "
-    "for that. If you meant something else (to offer times or a message, or to speak "
+    "Our system check. The message that sums a booking up and asks whether to book it "
+    "is the system's to write, and it is added only when you call propose_booking: "
+    "with this reply the customer gets no summary and cannot book. If the time the "
+    "customer wants and their name (and phone, where it is not known) are there, call "
+    "propose_booking now with them. If something is missing, or a question of the "
+    "salon's was not asked yet, ask for that instead of asking whether to book, and "
+    "keep everything else your reply told the customer (who is not on the team, who "
+    "is free). If you meant something else (to offer times or a message, or to speak "
     "of a booking the customer has), send the same reply again. Reply again with the "
     "same JSON format."
+)
+
+# A second summary in one turn (a mother and her daughter): one yes books one.
+ONE_SUMMARY = (
+    "Not shown: only one booking can be summed up in a message, and the summary of the "
+    "one you called for first is the one the customer will see. Do not call "
+    "propose_booking again now. After the customer has answered it, go on with the "
+    "next one."
 )
 
 # The customer answered the summary with neither a yes nor a no ("let's skip that
@@ -64,7 +79,8 @@ SHOW_IT_AGAIN = (
     "Our system check. Your last message ended with the summary of a booking, and the "
     "customer's newest message is not read as a yes to it. If they still want that "
     "booking, or a changed one, call propose_booking now: a yes counts only right "
-    "after the summary. If they declined, or you must ask or tell them something else "
+    "after the summary. Skipping a question of the salon's is not a no to the "
+    "booking. If they declined, or you must ask or tell them something else "
     "first, send the same reply again. Reply again with the same JSON format."
 )
 

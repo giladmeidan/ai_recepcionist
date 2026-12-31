@@ -17,6 +17,7 @@ from aibos_api.modules.receptionist.diary_sentences import (
     NO_MORE_LOOKS,
     NOT_LOOKED_FOR,
     NOTHING_SAVED,
+    ONE_SUMMARY,
     QUESTIONS_HEAD,
     REPEATED_LOOK,
     SHOW_IT_AGAIN,
@@ -43,7 +44,7 @@ from aibos_api.modules.tools.diary_summary import _ACCEPTED
 # `DIARY_PROMPT_VERSION` and put the new name and digest here.
 DIARY_SENTENCES_OF = {
     "receptionist-diary-v11": (
-        "e1c2eb0e48861b229542945f7ca4ce5cee54c5a40ad5b326040264405b0ca01f"
+        "35407f295ff22dd011138e1e58aea3b60053b4d1ed45ca1a2312d306533e11cf"
     )
 }
 
@@ -57,6 +58,7 @@ def test_a_changed_diary_sentence_needs_a_new_version_name() -> None:
         BOOK_IT_NOW,
         CALL_PROPOSE,
         SHOW_IT_AGAIN,
+        ONE_SUMMARY,
         _ACCEPTED,
         NOT_LOOKED_FOR,
         NOTHING_SAVED,

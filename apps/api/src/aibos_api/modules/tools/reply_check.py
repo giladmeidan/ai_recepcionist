@@ -107,6 +107,29 @@ def reads_back(
     )
 
 
+def leaves_it_open(
+    reply: str, choices: Iterable[str], looked: Sequence[LookedTime]
+) -> bool:
+    """Free times are known, and a reply asks whether to book with no time beside it, or
+    asks nothing at all ("Michal is free on Tuesday at 10:00."), as if the summary came
+    by itself? Not one that offers several times, or asks for the name."""
+    text, labels = html.unescape(reply), list(choices)
+    if not looked or _ASKS_THE_NAME.search(text) or len(_offered(text, labels)) > 1:
+        return False
+    if _QUESTION.search(text):
+        return not times_named(text) and _means_to_book(_BEFORE_IT.sub(" ", text))
+    return not labels
+
+
+def offers_a_time(sentence: str) -> bool:
+    """May a sentence offer a time, in digits or words? One that says a single time is
+    taken does not. Read widely: it only decides what stands above a summary."""
+    found = [(c, named_times(c, 12)) for c in _CLAUSE.split(sentence.replace("’", "'"))]
+    if len({t for _, times in found for t in times}) > 1:
+        return True
+    return any(times and not _NOT.search(c) for c, times in found)
+
+
 # A clause says one thing of a time: "10:00 is taken, shall I book 10:30?" is two.
 _CLAUSE = re.compile(
     r"(?<=[?؟!])|[,;](?=\s)|\.(?=\s|$)|\n|\s(?=(?:אבל|אך|but)\s)", re.IGNORECASE
@@ -206,4 +229,4 @@ def unlooked_time(
     return None
 
 
-__all__ = ["reads_back", "unlooked_time"]
+__all__ = ["leaves_it_open", "offers_a_time", "reads_back", "unlooked_time"]

@@ -188,3 +188,13 @@ def test_when_a_question_of_the_salons_counts_as_asked(
 ) -> None:
     assert is_asked(question, [reply]) is asked
     assert is_asked(question, []) is False
+
+
+def test_two_questions_of_the_salons_that_sound_alike_are_two() -> None:
+    long, colour = "מה אורך השיער?", "מה צבע השיער?"
+    for one, other in ((long, colour), (colour, long)):
+        assert is_asked(one, [one], others=(long, colour)) is True
+        assert is_asked(other, [one], others=(long, colour)) is False
+    assert is_asked(long, ["תור לתספורת או לצביעת השיער?"]) is False
+    first, second = "יש רגישות לחומרים?", "יש רגישות לריחות?"
+    assert is_asked(second, [first], others=(first, second)) is False

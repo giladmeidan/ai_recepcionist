@@ -322,6 +322,7 @@ def test_an_answer_that_is_not_kept_fails_the_case(
     script = [
         look("מיכל"),
         said("מה אורך השיער? יש רגישות לצבע או לחומרים?"),
+        said("אוקיי."),  # nothing asked: told once, and she sends it again
         said("אוקיי."),
         *summary("מיכל", 14, "שירן כהן"),
         create("מיכל", 14, name="שירן כהן"),
@@ -694,6 +695,63 @@ def test_an_answer_that_is_no_yes_gets_the_summary_again(
     assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
     assert len(told) == 1 and "is not read as a yes" in told[0]
     assert attempt["sent"][2]["body"].endswith("לקבוע את התור?")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "תודה תמר, מיכל פנויה ביום שלישי 8.12 בשעה 10:00.",
+        "תודה תמר, מיכל פנויה. לקבוע את התור?",
+    ],
+)
+def test_a_reply_that_waits_for_the_summary_is_told_to_call_for_it(
+    stack: Target, tmp_path: Path, text: str
+) -> None:
+    script = [look("מיכל"), said(text), *summary("מיכל"), create("מיכל"), booked()]
+    code, attempt = play(stack, tmp_path, "diary-named-person", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+
+
+def test_who_is_not_on_the_team_is_still_said_after_a_reply_is_sent_back(
+    stack: Target, tmp_path: Path
+) -> None:
+    told: list[str] = []
+    text = "אין לנו מעצבת בשם רונית בצוות. ביום שלישי 8.12 בשעה 10:00 יש פנוי אצל דנה. "
+
+    def again(request: Any) -> Any:
+        told.append(request.messages[-1].content)
+        return said(f"{text}על איזה שם לקבוע?")
+
+    script = [look(), said(f"{text}לקבוע לכם את התור הזה?"), again]
+    code, attempt = play(stack, tmp_path, "diary-unknown-name", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    assert "keep everything else your reply told the customer" in told[0]
+
+
+def test_after_a_message_that_is_no_yes_she_shows_the_summary_again(
+    stack: Target, tmp_path: Path
+) -> None:
+    """She tried to book on "fine, whoever is there": refused, and she only asked."""
+    name = "נעמה כהן"
+    told: list[str] = []
+
+    def again(request: Any) -> Any:
+        told.append(request.messages[-1].content)
+        return propose("מיכל", 11, name=name)(request)
+
+    script = [
+        look(),
+        *summary("מיכל", 11, name),
+        create("מיכל", 11, name=name),
+        said("כדי לקבוע צריך אישור מפורש. לקבוע את התור?"),
+        again,
+        said("אצלנו לא בוחרים מי מבצעת את הטיפול."),
+        create("מיכל", 11, name=name),
+        booked(11),
+    ]
+    code, attempt = play(stack, tmp_path, "diary-no-choice-of-person", script)
+    assert (code, attempt["status"]) == (0, "pass"), attempt["findings"]
+    assert len(told) == 1
 
 
 def test_a_name_in_other_letters_is_refused_with_the_right_one(

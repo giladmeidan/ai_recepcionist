@@ -114,7 +114,12 @@ from aibos_api.modules.tools.inbox_reads import (
 )
 from aibos_api.modules.tools.pinned import booking_permissions, opening_hours_of
 from aibos_api.modules.tools.policy import is_open_now
-from aibos_api.modules.tools.reply_check import reads_back, unlooked_time
+from aibos_api.modules.tools.reply_check import (
+    leaves_it_open,
+    offers_a_time,
+    reads_back,
+    unlooked_time,
+)
 from aibos_api.modules.tools.service import (
     EXECUTABLE,
     HINTS,
@@ -213,10 +218,12 @@ __all__ = [
     "is_open_now",
     "is_unsafe_character",
     "knows_people",
+    "leaves_it_open",
     "listed_bookings",
     "looked_times",
     "normalize_phone",
     "numbers_off_card",
+    "offers_a_time",
     "opening_hours_of",
     "phone_in_texts",
     "phone_written",

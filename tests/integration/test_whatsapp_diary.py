@@ -507,6 +507,30 @@ async def test_a_summary_of_what_no_look_returned_is_refused(salon: Salon) -> No
     assert "פרטי התור" not in salon.bodies()[-1]
 
 
+async def test_the_questions_reach_the_customer_without_words_of_hers(
+    salon: Salon,
+) -> None:
+    await salon.turn(ASKS, look("דנה"), *[propose("דנה")] * 4)
+    assert salon.bodies()[-1] == "\n".join(QUESTIONS)
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+async def test_a_booking_asked_for_again_is_told_as_the_diary_has_it(
+    salon: Salon, cancelled: bool
+) -> None:
+    await salon.read_back("נועה")
+    await salon.turn("כן", create("נועה"), booked())
+    if cancelled:
+        salon.target.sql(
+            "update public.diary_appointments set status = 'cancelled' "
+            f"where business_id = '{salon.business}'"
+        )
+    await salon.turn(ASKS, propose("נועה"), said("בודקת עם הצוות. לכתוב הודעה?"))
+    code = "booking_changed" if cancelled else "already_booked"
+    assert salon.refusals() == [code]
+    assert "פרטי התור" not in salon.bodies()[-1]
+
+
 # --- criterion 6: the answers ---------------------------------------------------------
 
 
