@@ -20,8 +20,11 @@ hold because the thread follows them, and only GitHub enforces: no push to `main
 
 ## Yes and questions, between machines
 
-- **A yes counts in the conversation the owner typed it in**, and that one does the step itself (`standing-answers.md`). So the thread that needs a yes asks for it, and the owner
-  answers in that thread. The coordinator only says which thread is waiting; it never passes a yes on.
+- **A yes counts in the conversation the owner typed it in**, and that one does the step itself (`standing-answers.md`). The thread that needs a yes asks for it there.
+  **The coordinator may pass one on** (owner, 2026-12-31): a yes the owner typed in the project chat, when it is clear which request it answers. It attaches
+  the owner's own message to the thread, and it counts there as typed there. Not clear: it asks. A coordinator's sentence that the owner agreed is not a yes.
+- **A sensitive yes is never passed on;** the owner types it in the thread itself: deleting data, spending beyond the agreed budgets, a secret or a new account, and
+  anything that weakens security or a check.
 - **A question** goes into the inbox file on the thread's own branch (`flow.py ask`), pushed, and is asked in the thread. The thread writes the answer into the file.
 - Each thread has a clone of its own, so `make flow`, `make inbox`, `flow.py wait` and the slot do not see another thread's notes, questions or answers. What they
   see of the others is the open pull requests. A change to the checks that waits for its reader is therefore also said in the project.
@@ -45,7 +48,9 @@ EVERY THREAD
 
 YOU, THE COORDINATOR
 - Run at most two threads that build at the same time, never two that touch the same files.
-- Tell me which threads wait for me, and for what. I answer in the thread itself. Never pass my yes on to a thread.
+- Tell me which threads wait for me, and for what. I answer in the thread itself or in the project chat. When I type a yes in the project chat and it is clear which request it answers, attach my message to that thread. It counts there as my typed yes. If it is not clear, ask me.
+- Never pass on a yes to something sensitive: deleting data, spending beyond the agreed budgets, a secret or a new account, or anything that weakens security or a check. Those I answer in the thread itself.
+- I encourage independent work: what these rules already settle is not a question for me. Everything under ASK ME FIRST still is.
 - Check on every open pull request. Green CI and still open after 15 minutes, red twice, or a quiet thread: wake it or tell me.
 - Keep HANDOFF.md true, one page, by pull request, at the end of a stretch of work.
 
@@ -54,7 +59,7 @@ CHANGES TO THE CHECKS AND RULES
 - The thread that built such a change never merges it. Another thread reads the whole diff, and merges it only if no check gets weaker and no rule looser.
 - The very first one is read and merged in my desktop app instead: tell me its number and leave it.
 
-ASK ME FIRST, ALWAYS (I type my yes in the thread that does it, and only that thread acts on it)
+ASK ME FIRST, ALWAYS (I type my yes in the thread that does it, or, unless it is sensitive, in the project chat; only the thread it answers acts on it)
 - Anything that deletes data, spends real money, uses a model other than Haiku, opens an account, or needs a secret.
 - Anything that makes security or a check weaker, or merges with a quality mark that is not met.
 - A change of scope, and starting any task tagged owner, paid, schema or security: show me the goal, the scope and the acceptance criteria.
