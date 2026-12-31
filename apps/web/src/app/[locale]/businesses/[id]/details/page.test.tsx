@@ -24,6 +24,8 @@ const api = vi.hoisted(() => ({
   readBrain: vi.fn(),
   readLiveVersion: vi.fn(),
 }));
+const snapshotsApi = vi.hoisted(() => ({ readPublishView: vi.fn() }));
+vi.mock("../../../../../api/snapshots", () => snapshotsApi);
 vi.mock("../../../../../api/businesses", () => ({ getBusiness: api.getBusiness }));
 vi.mock("../../../../../api/brain", () => api);
 const reviewApi = vi.hoisted(() => ({ readProposals: vi.fn(), countWaiting: vi.fn() }));
@@ -75,6 +77,11 @@ const shows = (
   api.getBusiness.mockResolvedValue({ status: "ok", business: view({ role, time_zone }) });
   api.readBrain.mockResolvedValue({ status: "ok", brain: read });
   api.readLiveVersion.mockResolvedValue({ status: "ok", live });
+  // A change waits to be published.
+  snapshotsApi.readPublishView.mockResolvedValue({
+    status: "ok",
+    view: { live, unchanged: false, changes: live === null ? null : { rows: [{}] } },
+  });
 };
 // What was suggested and changed, or that it cannot be read.
 const reviews = (over: object | null) =>
@@ -153,9 +160,19 @@ describe.each(["he", "en"] as const)("the details landing page in %s", (locale) 
     // 22:30 UTC is 7:30 of the next day in Tokyo. The page's own zone is Jerusalem, where it is 0:30.
     shows("owner", brain(), { version: 7, created_at: "2026-12-03T22:30:00Z" }, "Asia/Tokyo");
     const out = await draw(locale);
-    expect(out).toContain(esc(m.Details.draftLive.replace("{version}", "7")));
+    expect(out).toContain(esc(m.Details.draftWaiting.replace("{version}", "7")));
     expect(out).toContain(m.Publish.liveVersion.replace("{version}", "7"));
     expect(out).toMatch(/4[^<]*2026[^<]*\s0?7:30/);
+  });
+
+  it("the publish view cannot be read: the page is whole, and the banner claims no waiting change", async () => {
+    shows("owner", brain(), { version: 7, created_at: "2026-12-03T22:30:00Z" });
+    snapshotsApi.readPublishView.mockResolvedValue({ status: "error" });
+    const out = await draw(locale);
+    expect(out).toContain(m.Details.title);
+    expect(out).toContain(esc(m.Details.draftLive.replace("{version}", "7")));
+    expect(out).not.toContain(esc(m.Details.draftWaiting.replace("{version}", "7")));
+    expect(out).not.toContain(`>${esc(m.Details.draftLink)}</a>`);
   });
 
   // Criterion 19: what each role is drawn. The API decides.

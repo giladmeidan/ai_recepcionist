@@ -24,6 +24,8 @@ const api = vi.hoisted(() => ({
   readBrain: vi.fn(),
   readLiveVersion: vi.fn(),
 }));
+const snapshotsApi = vi.hoisted(() => ({ readPublishView: vi.fn() }));
+vi.mock("../../../../../../api/snapshots", () => snapshotsApi);
 vi.mock("../../../../../../api/businesses", () => ({ getBusiness: api.getBusiness }));
 vi.mock("../../../../../../api/brain", () => api);
 const form = vi.hoisted(() => ({ state: { status: "idle" } as unknown }));
@@ -61,6 +63,7 @@ const shows = (role: string, brain = BRAIN) => {
   api.getBusiness.mockResolvedValue({ status: "ok", business: view({ role }) });
   api.readBrain.mockResolvedValue({ status: "ok", brain });
   api.readLiveVersion.mockResolvedValue({ status: "ok", live: null });
+  snapshotsApi.readPublishView.mockResolvedValue({ status: "error" });
 };
 const notFound = expect.objectContaining({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
 // One control of the form: its tag, with what is inside it.

@@ -1,6 +1,7 @@
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { Alert, Badge, buttonVariants, Card, cn, PageHeader, TabLink, TabsList } from "@aibos/ui";
 import type { Brain, LiveVersion } from "../api/brain";
+import type { PublishView } from "../api/snapshots";
 import type { BusinessView } from "../api/businesses";
 import {
   conflictCount,
@@ -162,6 +163,7 @@ export function DetailsOverview({
   business,
   brain,
   live,
+  publish,
   review,
   approved,
   view,
@@ -171,6 +173,8 @@ export function DetailsOverview({
   business: BusinessView;
   brain: Brain;
   live: LiveVersion | null;
+  // For the banner; null when it could not be read.
+  publish: PublishView | null;
   // Null when it could not be read: the facts are shown all the same.
   review: Review | null;
   // A suggestion was just approved on its own page.
@@ -209,7 +213,7 @@ export function DetailsOverview({
         />
         <VersionBar business={business} live={live} />
       </div>
-      <DraftBanner live={live} />
+      <DraftBanner businessId={business.id} live={live} view={publish} />
       <Stats page={page} stats={stats} />
       <Tabs
         page={page}

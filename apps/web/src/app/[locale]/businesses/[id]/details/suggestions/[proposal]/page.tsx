@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { hasLocale } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import { parseBusinessId as parseId } from "../../../../../../../business/id";
-import { businessParams, loadDetails, loadReview } from "../../../../../../../business/load";
+import { businessParams, loadBrainPage, loadReview } from "../../../../../../../business/load";
 import { suggestionPath } from "../../../../../../../business/sections";
 import { setOf } from "../../../../../../../business/suggestions";
 import { DetailsLoadError } from "../../../../../../../components/details-load-error";
@@ -27,7 +27,7 @@ export default async function SuggestionPage({ params }: Props) {
   const { locale, id } = await businessParams(params);
   const proposalId = parseId((await params).proposal);
   if (proposalId === null) notFound();
-  const [details, review] = await Promise.all([loadDetails(locale, id), loadReview(locale, id)]);
+  const [details, review] = await Promise.all([loadBrainPage(locale, id), loadReview(locale, id)]);
   if (details.status === "error" || review === null) {
     const t = await getTranslations({ locale, namespace: "Suggestions" });
     const path = suggestionPath(id, proposalId);

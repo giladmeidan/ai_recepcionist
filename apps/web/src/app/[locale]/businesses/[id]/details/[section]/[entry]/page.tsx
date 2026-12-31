@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { storedValues } from "../../../../../../../business/details-forms";
 import { parseBusinessId as parseId } from "../../../../../../../business/id";
-import { loadDetails } from "../../../../../../../business/load";
+import { loadBrainPage } from "../../../../../../../business/load";
 import {
   listParams,
   sectionMetadata,
@@ -24,7 +24,7 @@ export default async function EntryPage({
   const { locale, id, section, form } = await listParams(params);
   const entryId = parseId((await params).entry);
   if (entryId === null) notFound();
-  const details = await loadDetails(locale, id);
+  const details = await loadBrainPage(locale, id);
   if (details.status === "error") {
     const title = await sectionTitle(locale, section);
     const path = `${detailsPath(id, section)}/${entryId}`;

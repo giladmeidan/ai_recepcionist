@@ -1,4 +1,4 @@
-import { loadDetails } from "../../../../../../business/load";
+import { loadBrainPage } from "../../../../../../business/load";
 import { rememberedChange } from "../../../../../../business/saved-change";
 import {
   sectionMetadata,
@@ -18,7 +18,7 @@ export default async function SectionPage({ params }: { params: SectionParams })
   const { locale, id, section } = await sectionParams(params);
   // The preferences have a screen of their own (T211): what was bookmarked or linked before comes there.
   if (section === "preferences") return redirect({ href: receptionistPath(id), locale });
-  const details = await loadDetails(locale, id);
+  const details = await loadBrainPage(locale, id);
   if (details.status === "error") {
     const title = await sectionTitle(locale, section);
     return <DetailsLoadError locale={locale} title={title} path={detailsPath(id, section)} />;

@@ -20,9 +20,23 @@ const noSidewaysScroll = async (page: Page, where: string) => {
   expect(overflow, `sideways scroll of ${where}`).toBe(0);
 };
 
+// The newest run of a business made not to have ended (one scenario more than has a result), its results passed or
+// failed; and then to end. Set in the database: the real run is the worker's, with a model.
+const runGoesOn = (id: string, passed: boolean) =>
+  runBusinessSql(
+    `update public.simulation_runs set scenario_count = scenario_count + 1 where business_id = '${id}'; ` +
+      `update public.simulation_results set passed = ${passed} where business_id = '${id}'`,
+  );
+const runEnds = (id: string) =>
+  runBusinessSql(
+    `update public.simulation_runs set scenario_count = scenario_count - 1 where business_id = '${id}'`,
+  );
+
 test("publish: the gates, the first version, the changes, a draft that changed, and the restore", async ({
   page,
 }) => {
+  // Two running simulations are waited for on top of the journey, at 3 seconds a read.
+  test.setTimeout(90_000);
   const id = await newBusiness(page, "publish");
   const api = `/v1/businesses/${id}`;
   const publishUrl = `${webUrl}/businesses/${id}/publish`;
@@ -104,8 +118,27 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
   // No WhatsApp number is connected, so its gate (T318) passes.
   await expect(gate("whatsapp")).toHaveAttribute("data-passed", "true");
   await expect(approve).toBeDisabled();
+  // While a simulation runs, the condition says so, not that it failed; the open page shows its end by itself
+  // (T363), here a failed one and then a passed one. The mark on the page proves it was not loaded again.
+  const badge = (name: string) => gate("simulation").getByText(name, { exact: true });
+  const said = page.getByRole("status").filter({ hasText: he("Simulation.finished") });
+  const stillThisPage = () => page.evaluate(() => "t363" in window);
   simulateDraft(id);
-  await page.reload();
+  for (const passed of [false, true]) {
+    runGoesOn(id, passed);
+    await page.reload();
+    await expect(badge(he("Publish.gates.running"))).toBeVisible();
+    await expect(badge(he("Publish.gates.failed"))).toHaveCount(0);
+    await expect(gate("simulation")).toContainText(
+      he("Publish.gates.simulation.items.simulation_running"),
+    );
+    await expect(said).toHaveCount(0);
+    await page.evaluate(() => Object.assign(window, { t363: true }));
+    runEnds(id);
+    await expect(said).toBeVisible({ timeout: 10_000 });
+    await expect(badge(he(passed ? "Publish.gates.passed" : "Publish.gates.failed"))).toBeVisible();
+    expect(await stillThisPage()).toBe(true);
+  }
   await expect(main).toContainText(he("Publish.gates.summary", { passed: "7", total: "7" }));
   await expect(page.locator('[data-passed="false"]')).toHaveCount(0);
   await expect(submit(1)).toBeDisabled();
@@ -118,12 +151,18 @@ test("publish: the gates, the first version, the changes, a draft that changed, 
   await page.keyboard.press("Enter");
   await expect(result).toHaveText(he("Publish.result.done", { version: "1" }));
 
-  // Published: the live version is the new one, nothing is left to publish, the history says who, and the try-out
-  // link is there.
+  // Published: the live version is the new one, what was said has the focus of the button that left, and with
+  // nothing left to publish (T363) there is one line and no condition, change, box or button. The history says who,
+  // and the try-out link is there.
+  await expect(
+    result.filter({ hasText: he("Publish.result.done", { version: "1" }) }),
+  ).toBeFocused();
   await expect(main).toContainText(he("Publish.liveVersion", { version: "1" }));
-  await expect(main).toContainText(he("Publish.action.nothing"));
+  await expect(main).toContainText(he("Publish.nothingWaiting", { version: "1" }));
+  await expect(page.locator("[data-gate]")).toHaveCount(0);
+  await expect(page.locator('section[aria-labelledby="publish-changes"]')).toHaveCount(0);
   await expect(confirm).toHaveCount(0);
-  await expect(submit(2)).toBeDisabled();
+  await expect(submit(2)).toHaveCount(0);
   const history = page.locator('section[aria-labelledby="publish-history"]');
   await expect(history.locator('tr[data-version="1"]')).toContainText(he("Publish.history.you"));
   await expect(history.getByRole("button")).toHaveCount(0);
