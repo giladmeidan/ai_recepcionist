@@ -1,4 +1,5 @@
 import { buttonVariants } from "@aibos/ui";
+import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
 import type { Overview } from "../api/overview";
 import type { DashboardData } from "../business/overview-load";
@@ -21,6 +22,8 @@ describe("setupProgress: the step of the four the session is at, and the one aft
     expect(setupProgress(state as OnboardingState)).toEqual({ step, total: 4, next });
   });
 });
+
+const METRICS = ["customers", "bookings", "handoffs", "unanswered"] as const;
 
 const CHAT = "55555555-5555-4555-8555-555555555555";
 
@@ -89,15 +92,60 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
     expect(out).toContain(locale === "he" ? "יום חמישי, 31 בדצמבר" : "Thursday, December 31");
   });
 
-  it("keeps the facts in one quiet line at the foot, the time zone left to right", () => {
+  it("keeps the facts in one quiet line at the foot, Israel's time zone by its name", () => {
     const out = draw({}, { role: "viewer" });
     const facts = /<dl\b.*<\/dl>/s.exec(out)![0];
-    expect(facts).toContain('<bdi dir="ltr">Asia/Jerusalem</bdi>');
+    expect(facts).toContain(esc(m.CreateBusiness.timeZoneIsrael));
+    expect(facts).not.toContain("Asia/Jerusalem");
     for (const text of [d.timeZone, d.category, d.role, m.Categories.hair_salon]) {
       expect(facts).toContain(esc(text));
     }
     expect(facts).toContain(esc(m.Businesses.roleViewer));
     expect(out.indexOf("<dl")).toBeGreaterThan(out.lastIndexOf("<section"));
+  });
+
+  it("another time zone keeps its IANA name, left to right", () => {
+    expect(draw({}, { time_zone: "Europe/London" })).toContain(
+      '<bdi dir="ltr">Europe/London</bdi>',
+    );
+  });
+
+  // ---- before the first publish ---------------------------------------------------------------------------------
+
+  const fresh = (over: Partial<DashboardData> = {}) => ({ published: false as const, ...over });
+
+  it("a business never published draws the setup and the status, with one next step", () => {
+    const out = draw(fresh({ setup: "discovery" }));
+    expect(out).toContain(esc(d.setupTitle));
+    expect(card(out, d.status.notPublished)).not.toContain("<a ");
+    expect(out).not.toContain(esc(d.waiting.title));
+    expect(out).not.toContain(esc(d.today.title));
+    expect(out).not.toContain(esc(d.week.title));
+  });
+
+  it("a viewer, who gets no setup button, keeps the status's link", () => {
+    const out = draw(fresh({ setup: "discovery" }), { role: "viewer" });
+    expect(card(out, d.status.notPublished)).toContain(at("/publish"));
+  });
+
+  it.each([
+    [{ waiting: { rows: [row()], total: 1 } }],
+    [{ waiting: null }],
+    [{ suggestions: 2 }],
+    [{ suggestions: null }],
+    [{ unpublished: null }],
+  ])("never published, %j: what waits is drawn", (over) => {
+    expect(draw(fresh(over))).toContain(esc(d.waiting.title));
+  });
+
+  it.each([
+    ["own", { items: [], total: 1, tomorrow: 0 }, true],
+    ["own", null, true],
+    ["own", { items: [], total: 0, tomorrow: 2 }, false],
+    ["google", { items: [], total: 1, tomorrow: 0 }, false],
+  ] as const)("never published, diary %s with %j: today's card %s", (calendar, today, drawn) => {
+    const out = draw(fresh({ calendar, today }));
+    expect(out.includes(esc(d.today.title))).toBe(drawn);
   });
 
   // ---- the setup ------------------------------------------------------------------------------------------------
@@ -113,6 +161,7 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
     );
     expect(primary).toHaveLength(1);
     expect(primary[0]![0]).toContain(at(`/${to}`));
+    expect(card(out, d.status.notPublished)).not.toContain("<a ");
     expect(out).toContain(`>${esc(d[words])}</a>`);
     expect(out.indexOf(esc(d[words]))).toBeLessThan(out.indexOf(esc(d.status.notPublished)));
   });
@@ -160,7 +209,8 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
   it.each([
     [{}, "live", null],
     [{ whatsapp: "simulator" }, "live", null],
-    [{ published: false }, "notPublished", "/publish"],
+    // The setup card above gives the next step.
+    [{ published: false }, "notPublished", null],
     [{ whatsapp: "not_connected" }, "whatsappNone", "/integrations"],
     [{ whatsapp: "needs_reconnect" }, "whatsappReconnect", "/integrations"],
     [{ whatsapp: null }, "unknown", null],
@@ -304,10 +354,54 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
     expect(out).not.toContain(esc(d.today.none));
   });
 
+  it.each(["google_none", "google_reconnect"] as const)(
+    "%s: no way to Google's calendar, one line that she cannot book, linked to the connections",
+    (calendar) => {
+      const today = { items: [booking], total: 1, tomorrow: 0 };
+      const out = card(draw({ calendar, today }), d.today.title);
+      expect(out).not.toContain("calendar.google.com");
+      expect(out).not.toContain(esc(d.today.openGoogle));
+      expect(out).toContain(esc(d.today.noCalendar));
+      expect(out).toContain(at("/integrations"));
+      // What she already booked still shows.
+      expect(out).toContain('<bdi dir="ltr">10:00</bdi>');
+    },
+  );
+
+  it("a calendar that could not be read: neither the way to Google nor that she cannot book", () => {
+    const out = card(draw({ calendar: null }), d.today.title);
+    expect(out).not.toContain("calendar.google.com");
+    expect(out).not.toContain(esc(d.today.noCalendar));
+    expect(out).not.toContain(at("/integrations"));
+  });
+
   // ---- the last 7 days ------------------------------------------------------------------------------------------
 
   const tile = (out: string, metric: string) =>
     new RegExp(`<li data-metric="${metric}".*?</li>`, "s").exec(out)?.[0] ?? "";
+
+  // "The week before", as the catalogue says it for that number.
+  const before = (metric: (typeof METRICS)[number], count: number) => {
+    const t = createTranslator({ locale, messages: m, namespace: "Dashboard.week" });
+    return esc(t(`metrics.${metric}.previous`, { count }));
+  };
+
+  it.each(METRICS)("%s: the week before reads right for none, one, two and many", (metric) => {
+    const said = [0, 1, 2, 27].map((count) => {
+      const previous = { ...OVERVIEW.previous!, [metric]: count };
+      const out = tile(draw({ overview: { ...OVERVIEW, previous } }), metric);
+      expect(out).toContain(before(metric, count));
+      return before(metric, count);
+    });
+    if (locale === "he") {
+      // One and two are words, and none is not "0".
+      expect(said.slice(0, 3).join(" ")).not.toMatch(/\d/);
+      expect(new Set(said).size).toBe(4);
+    } else {
+      expect(said[0]).toBe("None the week before");
+    }
+    expect(said[3]).toContain("27");
+  });
 
   it.each([
     ["customers", "34", "27", "+26%", "up", 'data-tone="brand"', "26"],
@@ -319,7 +413,7 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
     (metric, count, previous, signed, direction, tone, percent) => {
       const out = tile(draw(), metric);
       expect(out).toContain(`>${count}</span>`);
-      expect(out).toContain(esc(filled(d.week.previous, { count: previous })));
+      expect(out).toContain(before(metric, Number(previous)));
       expect(out).toContain(`<bdi dir="ltr" aria-hidden="true">${signed}</bdi>`);
       expect(out).toContain(tone);
       expect(out).toContain(`data-change="${direction}"`);
@@ -342,11 +436,11 @@ describe.each(["he", "en"] as const)("BusinessDashboard in %s", (locale) => {
     const small = draw({
       overview: { ...OVERVIEW, previous: { ...OVERVIEW.previous!, customers: 4 } },
     });
-    expect(tile(small, "customers")).toContain(esc(filled(d.week.previous, { count: "4" })));
+    expect(tile(small, "customers")).toContain(before("customers", 4));
     expect(tile(small, "customers")).not.toContain("%");
     const none = tile(draw({ overview: { ...OVERVIEW, previous: null } }), "customers");
     expect(none).not.toContain("%");
-    expect(none).not.toContain(esc(d.week.previous.split("{count}")[1]!.trim()));
+    expect(none).not.toContain(before("customers", 27));
   });
 
   it("links the unanswered questions to the inbox's filter", () => {

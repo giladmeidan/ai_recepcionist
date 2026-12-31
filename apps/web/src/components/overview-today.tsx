@@ -2,8 +2,8 @@ import { useId } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Card } from "@aibos/ui";
 import { clockOf } from "../business/diary-time";
-import type { TodayList } from "../business/overview";
-import { diaryPath } from "../business/sections";
+import type { CalendarState, TodayList } from "../business/overview";
+import { diaryPath, integrationsPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { Times } from "./diary-text";
 import { LINK } from "./overview-parts";
@@ -11,24 +11,29 @@ import { LINK } from "./overview-parts";
 const GOOGLE_CALENDAR = "https://calendar.google.com/calendar/";
 
 // "התורים היום" (T366): the diary's booked appointments with our diary; with Google only what she booked, said so, with
-// the way to Google. A customer's name is text in `<bdi>`.
+// the way to Google, or, with no calendar connected, that she cannot book and the way to the connections. A customer's
+// name is text in `<bdi>`.
 export function OverviewToday({
   businessId,
   timeZone,
   today,
-  own,
+  calendar,
 }: {
   businessId: string;
   timeZone: string;
   // Null: could not be read.
   today: TodayList | null;
-  own: boolean;
+  // Null: could not be read, so neither Google's link nor "cannot book" is claimed.
+  calendar: CalendarState | null;
 }) {
   const t = useTranslations("Dashboard.today");
+  const status = useTranslations("Dashboard.status");
   const locale = useLocale();
   const headingId = useId();
   const more = today === null ? 0 : today.total - today.items.length;
   const link = `inline-flex min-h-11 items-center text-sm ${LINK}`;
+  const own = calendar === "own";
+  const unconnected = calendar === "google_none" || calendar === "google_reconnect";
 
   return (
     <section aria-labelledby={headingId}>
@@ -69,13 +74,25 @@ export function OverviewToday({
             )}
             <div className="border-t px-5 py-3.5 text-small text-muted-foreground">
               {more > 0 && <p>{t("more", { count: more })}</p>}
-              {!own && <p>{t("onlyHers")}</p>}
+              {!own && calendar !== "google_none" && <p>{t("onlyHers")}</p>}
               <p>{t("tomorrow", { count: today.tomorrow })}</p>
-              {own ? (
+              {unconnected && (
+                <p>
+                  {t("noCalendar")}{" "}
+                  <a
+                    href={getPathname({ href: integrationsPath(businessId), locale })}
+                    className={link}
+                  >
+                    {status("toConnections")}
+                  </a>
+                </p>
+              )}
+              {own && (
                 <a href={getPathname({ href: diaryPath(businessId), locale })} className={link}>
                   {t("openDiary")}
                 </a>
-              ) : (
+              )}
+              {calendar === "google" && (
                 <a
                   href={GOOGLE_CALENDAR}
                   target="_blank"

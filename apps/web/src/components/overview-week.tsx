@@ -133,7 +133,9 @@ export function OverviewWeek({
                       {percent !== null && <Change metric={metric} percent={percent} />}
                     </p>
                     {previous !== null && (
-                      <p className="text-small">{t("previous", { count: previous })}</p>
+                      <p className="text-small">
+                        {t(`metrics.${metric}.previous`, { count: previous })}
+                      </p>
                     )}
                     <p className="text-small text-muted-foreground">
                       {t(`metrics.${metric}.text`)}

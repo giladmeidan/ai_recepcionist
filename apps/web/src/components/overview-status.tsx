@@ -16,15 +16,19 @@ export function OverviewStatus({
   published,
   whatsapp,
   calendar,
+  linked,
 }: {
   businessId: string;
+  // False while the setup card above already gives the next step.
+  linked: boolean;
 } & Pick<DashboardData, "published" | "whatsapp" | "calendar">) {
   const t = useTranslations("Dashboard");
   const locale = useLocale();
   const headingId = useId();
   const status = secretaryStatus(published === null ? null : published !== false, whatsapp);
-  const fix =
-    status === "notPublished"
+  const fix = !linked
+    ? null
+    : status === "notPublished"
       ? { path: publishPath(businessId), words: "toPublish" as const }
       : status === "whatsappNone" || status === "whatsappReconnect"
         ? { path: integrationsPath(businessId), words: "toConnections" as const }

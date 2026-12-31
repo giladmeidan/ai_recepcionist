@@ -2,6 +2,7 @@ import { useId } from "react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { Badge, Card } from "@aibos/ui";
 import type { InboxRow } from "../api/conversations";
+import { nothingWaiting } from "../business/overview";
 import type { DashboardData } from "../business/overview-load";
 import { detailsPath, publishPath } from "../business/sections";
 import { conversationsPath } from "../conversations/params";
@@ -79,8 +80,7 @@ export function OverviewWaiting({
   const locale = useLocale();
   const headingId = useId();
   const href = (path: string) => getPathname({ href: path, locale });
-  const nothing =
-    waiting?.total === 0 && (!decides || (suggestions === 0 && unpublished === false));
+  const nothing = nothingWaiting({ waiting, suggestions, unpublished }, decides);
 
   return (
     <section aria-labelledby={headingId}>

@@ -255,32 +255,36 @@
       "more": "{count, plural, one {One more appointment today.} other {# more appointments today.}}",
       "onlyHers": "Only appointments the receptionist booked. A change made in Google Calendar is not seen here.",
       "openGoogle": "Open Google Calendar",
-      "openDiary": "Open the diary"
+      "openDiary": "Open the diary",
+      "noCalendar": "The receptionist cannot book until a calendar is connected."
     },
     "week": {
       "title": "The last 7 days",
       "unknown": "We couldn't load the numbers of the last 7 days.",
       "noChats": "Nobody has written to you on WhatsApp yet. When they do, the numbers will show here.",
-      "previous": "{count} the week before",
       "up": "Up {percent}% on the week before",
       "down": "Down {percent}% on the week before",
       "same": "No change from the week before",
       "metrics": {
         "customers": {
           "title": "Customers who wrote",
-          "text": "Different people who sent a WhatsApp message"
+          "text": "Different people who sent a WhatsApp message",
+          "previous": "{count, plural, =0 {None the week before} other {# the week before}}"
         },
         "bookings": {
           "title": "Appointments she booked",
-          "text": "Booked in the chat, without you"
+          "text": "Booked in the chat, without you",
+          "previous": "{count, plural, =0 {None the week before} other {# the week before}}"
         },
         "handoffs": {
           "title": "Chats passed to you",
-          "text": "The customer asked for a person, or she passed it on"
+          "text": "The customer asked for a person, or she passed it on",
+          "previous": "{count, plural, =0 {None the week before} other {# the week before}}"
         },
         "unanswered": {
           "title": "Questions left unanswered",
-          "text": "The receptionist did not know the answer."
+          "text": "The receptionist did not know the answer.",
+          "previous": "{count, plural, =0 {None the week before} other {# the week before}}"
         }
       },
       "seeUnanswered": "See what was asked",

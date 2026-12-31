@@ -43,6 +43,24 @@ export function calendarState(
   return card.status === "connected" ? "google" : "google_reconnect";
 }
 
+// ---- what waits -------------------------------------------------------------------------------------------------
+
+// "Nothing waits" only when every read came and said so: a null is never nothing. Suggestions and unpublished changes
+// count only for who decides on them.
+export function nothingWaiting(
+  data: {
+    waiting: { total: number } | null;
+    suggestions: number | null;
+    unpublished: { version: number } | false | null;
+  },
+  decides: boolean,
+): boolean {
+  return (
+    data.waiting?.total === 0 &&
+    (!decides || (data.suggestions === 0 && data.unpublished === false))
+  );
+}
+
 // ---- the last 7 days --------------------------------------------------------------------------------------------
 
 // A change from fewer than this is noise ("+200%" for one more customer): the two numbers alone.
