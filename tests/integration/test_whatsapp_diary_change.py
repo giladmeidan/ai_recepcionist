@@ -238,6 +238,28 @@ async def asked_to_move(salon: Salon, hour: int = 12, text: str = "להזיז?")
 # --- criterion 1: moving and cancelling ----------------------------------------------
 
 
+async def test_what_she_claims_beside_the_call_is_not_under_the_summary(
+    salon: Salon,
+) -> None:
+    """Review Q3. After a booking of the same turn her done words are kept, so only
+    the change guard keeps this one out."""
+    await books(salon)
+    await salon.turn(
+        "תבטלי ותקבעי לי במקום ביום שלישי ב-10:00",
+        look(13),
+        *wrote(read_back(10, 13, "נועה", CUSTOMER)),
+    )
+    words = "נקבע: יום שלישי 13.1 בשעה 10:00.\nביטלתי את התור הקודם."
+    await salon.turn(
+        "כן",
+        asking(create_call(10, 13, "נועה", CUSTOMER), change_call("cancel", 1)),
+        said(words, outcome="booked"),
+    )
+    assert "נקבע: יום שלישי 13.1" in last(salon) and "ביטלתי" not in last(salon)
+    assert last(salon).endswith("לבטל את התור?")
+    assert stands(salon) == ["12 10 נועה booked", "13 10 נועה booked"]
+
+
 async def test_she_shows_a_move_and_the_yes_makes_it_with_no_model_call(
     salon: Salon,
 ) -> None:
@@ -891,6 +913,35 @@ async def test_after_the_desk_cancels_she_is_told_and_the_same_time_books_again(
     await books(salon)
     assert sorted(stands(salon)) == ["12 10 נועה booked", "12 10 נועה cancelled"]
     assert salon.total("bookings") == 2
+
+
+async def test_in_a_later_chat_what_the_desk_cancelled_is_not_listed(
+    salon: Salon,
+) -> None:
+    await books(salon)
+    a_day_later(salon)
+    salon.now = NOW
+    desk(salon, "status = 'cancelled'")
+    await salon.turn("מתי התור שלי?", said("אין כרגע תור.", outcome="answered"))
+    assert len(salon.chats()) == 2
+    assert "<earlier_bookings>" not in told(salon)
+    assert "2037-01-12 10:00" not in told(salon)
+
+
+async def test_an_appointment_heard_of_in_an_earlier_chat_is_said_to_be_gone(
+    salon: Salon,
+) -> None:
+    await books(salon)
+    a_day_later(salon)
+    salon.now = NOW
+    await salon.turn("מתי התור שלי?", said("ביום שני.", outcome="answered"))
+    assert len(salon.chats()) == 2 and APPOINTMENT_GONE not in told(salon)
+    desk(salon, "status = 'cancelled'")
+    await salon.turn("ועדיין?", said("אבדוק.", outcome="answered"))
+    assert APPOINTMENT_GONE in told(salon)
+    # Not listed beside it from what this chat read before the desk's change.
+    assert "<earlier_bookings>" not in told(salon)
+    assert "2037-01-12 10:00" not in told(salon)
 
 
 async def test_after_her_own_cancellation_the_same_time_books_again(

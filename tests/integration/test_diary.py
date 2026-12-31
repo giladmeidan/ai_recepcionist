@@ -2097,6 +2097,31 @@ async def test_a_move_may_overlap_the_appointment_s_own_old_time(
     assert new and salon.stored() == ["12 10:15 נועה booked moved"]
 
 
+async def test_the_times_for_a_desk_move_are_for_the_appointment_s_own_length(
+    salon: Salon,
+) -> None:
+    """T353 review Q5: the treatment takes 60 minutes, this appointment 90."""
+    noa = salon.noa
+    await salon.rules(step_minutes=15, gap_minutes=10)
+    made = await salon.diary.book(noa, ahead("10:00"), duration_minutes=90)
+    await salon.diary.book(noa, ahead("13:00"))
+    found = await salon.diary.ok(
+        "GET",
+        "/free-times",
+        service_id=str(salon.diary.cut),
+        first_day="2037-01-12",
+        last_day="2037-01-12",
+        for_customer=False,
+        moving=made["id"],
+    )
+    assert found["duration_minutes"] == 90
+    starts = (
+        await salon.diary.free(date(2037, 1, 12), for_customer=False, moving=made["id"])
+    )[noa]
+    # 11:15 ends at 12:45, ten minutes before the next one; 11:30 would not.
+    assert "11:15" in starts and "11:30" not in starts
+
+
 async def answered(change: Any, done: str) -> str:
     """`done`, or the code of the diary's refusal."""
     try:

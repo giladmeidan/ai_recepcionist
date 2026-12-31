@@ -958,6 +958,28 @@ async def test_a_stop_before_the_records_heals_on_the_next_yes(
 
 
 @pytest.mark.parametrize("change", ["move", "cancel"])
+async def test_a_change_whose_reply_cannot_be_kept_still_keeps_its_row(
+    salon: Salon, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    """Review Q6: the diary has the change and the turn was closed meanwhile, so the
+    chat's transaction fails; the row is kept alone."""
+    chat = await proposed(salon, change)
+    keep = chat.leave
+
+    async def closed(session: AsyncSession, outcome: ToolOutcome) -> None:
+        if outcome.action is not None:
+            raise RuntimeError("the turn was closed")
+        await keep(session, outcome)
+
+    await chat.says("כן")
+    with monkeypatch.context() as broken:
+        broken.setattr(chat, "leave", closed)
+        with pytest.raises(RuntimeError):
+            await chat.confirm()
+    assert (salon.stored(), salon.written()) == (after(change), 1)
+
+
+@pytest.mark.parametrize("change", ["move", "cancel"])
 async def test_a_redelivered_yes_never_writes_again_after_the_desk_undid_it(
     salon: Salon, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
