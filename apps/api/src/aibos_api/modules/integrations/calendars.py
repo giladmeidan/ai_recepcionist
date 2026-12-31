@@ -20,12 +20,19 @@ machine cannot use (no key, no client), is NO calendar, never the demo one (she 
 message: criterion 9); a caller who may not write to it (`writer=False`: an operator or
 a viewer in the playground, ADR-030 S3) gets no calendar either. Only a business with no
 connection falls back to the demo calendar (when `CALENDAR_DEMO` is on) or none.
+
+T352: OUR OWN DIARY IS ASKED FIRST. With `diaries` (`Diaries`, handed in by the app and
+the worker: this module may not import `diary`), `prepare` reads the business's mode
+every turn. A business whose mode is `own` gets its diary, or, for a caller who may not
+write to it, no calendar: never Google and never the demo one. A mode that cannot be
+read raises, and the turn goes on with no calendar. Any other business is as above.
 """
 
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime
+from typing import Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,6 +54,7 @@ from aibos_api.modules.integrations.demo_calendar import (
 
 __all__ = [
     "CalendarDirectory",
+    "Diaries",
     "FollowingCalendar",
     "Loader",
     "Maker",
@@ -57,6 +65,19 @@ __all__ = [
 type Maker = Callable[[uuid.UUID], CalendarPort | None]
 # The events a business's booking rows say exist (the caller reads them in its scope).
 type Loader = Callable[[], Awaitable[Iterable[CalendarEvent]]]
+
+
+class Diaries(Protocol):
+    """Our own diary, as the directory asks it (`diary.calendar_adapter.OwnDiaries`).
+    Both calls stay inside the caller's Row-Level Security."""
+
+    async def in_use(self, session: AsyncSession, business_id: uuid.UUID) -> bool:
+        """Is this business's mode `own`?"""
+        ...
+
+    def calendar(self, scope: Scope, business_id: uuid.UUID) -> CalendarPort:
+        """Its diary, which opens a short transaction of `scope` for each call."""
+        ...
 
 
 class FollowingCalendar:
@@ -132,9 +153,16 @@ class CalendarDirectory:
     business gets the same one every time. `google`, when given, is asked first, per
     turn (see the module docstring)."""
 
-    def __init__(self, make: Maker, *, google: GoogleCalendars | None = None) -> None:
+    def __init__(
+        self,
+        make: Maker,
+        *,
+        google: GoogleCalendars | None = None,
+        diaries: Diaries | None = None,
+    ) -> None:
         self._make = make
         self._google = google
+        self._diaries = diaries
         self._calendars: dict[uuid.UUID, CalendarPort | None] = {}
         self._locks: dict[uuid.UUID, asyncio.Lock] = {}
 
@@ -156,10 +184,19 @@ class CalendarDirectory:
         *,
         scope: Scope | None = None,
         writer: bool = True,
+        diary_writer: bool | None = None,
     ) -> CalendarPort | None:
-        """The business's calendar for one turn. With `google` and a `scope`, its
-        Google connection decides first; else the calendar without a connection, seeded
-        from its booking rows if it keeps its events in memory."""
+        """The business's calendar for one turn. With a `scope`, our own diary is asked
+        first (mode `own`: the diary, or none for a caller who may not write to it,
+        `diary_writer`, by default `writer`), then, with `google`, its Google
+        connection; else the calendar without a connection, seeded from its booking
+        rows if it keeps its events in memory."""
+        if self._diaries is not None and scope is not None:
+            async with scope() as session:
+                own = await self._diaries.in_use(session, business_id)
+            if own:
+                may = writer if diary_writer is None else diary_writer
+                return self._diaries.calendar(scope, business_id) if may else None
         if self._google is not None and scope is not None:
             found = await self._google.lookup(scope, business_id, writer=writer)
             if found.kind == "connected":
@@ -178,10 +215,14 @@ class CalendarDirectory:
 
     async def provider_of(self, session: AsyncSession, business_id: uuid.UUID) -> str:
         """What the settings line shows (`GET /brain`'s `calendar`), read in the
-        caller's session: `google` or `needs_reconnect` for a Google connection, else
-        the provider of the calendar without one (`demo`), else `none`. A connected
-        business on a machine that cannot use Google (no key or no client) is `none`:
-        its turns get no calendar there, never the demo one (review R5)."""
+        caller's session: `diary` for a business whose mode is `own`; `google` or
+        `needs_reconnect` for a Google connection, else the provider of the calendar
+        without one (`demo`), else `none`. A connected business on a machine that cannot
+        use Google (no key or no client) is `none`: its turns get no calendar there,
+        never the demo one (review R5)."""
+        diaries = self._diaries
+        if diaries is not None and await diaries.in_use(session, business_id):
+            return "diary"
         if self._google is not None:
             status = await self._google.status(session, business_id)
             if status == "needs_reconnect":
@@ -202,10 +243,13 @@ def demo_directory(
     clock: Callable[[], datetime],
     *,
     google: GoogleCalendars | None = None,
+    diaries: Diaries | None = None,
 ) -> CalendarDirectory:
     """Each business gets a demo calendar of its own when `settings` turned the demo on
     (`build_demo_calendar` answers none otherwise); with `google`, a business's Google
-    connection comes first."""
+    connection comes first, and with `diaries` our own diary before both."""
     return CalendarDirectory(
-        lambda _business: build_demo_calendar(settings, clock), google=google
+        lambda _business: build_demo_calendar(settings, clock),
+        google=google,
+        diaries=diaries,
     )

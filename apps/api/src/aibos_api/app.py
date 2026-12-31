@@ -47,6 +47,7 @@ from aibos_api.modules.channels.whatsapp_connect import (
     WhatsappConnections,
     WhatsappGateReader,
 )
+from aibos_api.modules.diary.calendar_adapter import OwnDiaries
 from aibos_api.modules.diary.router import router as diary_router
 from aibos_api.modules.diary.router import shared_router as diary_shared_router
 from aibos_api.modules.identity.router import router as identity_router
@@ -245,17 +246,23 @@ def create_app(
     app.state.graph_http = graph_http
     app.state.whatsapp = WhatsappConnections.from_settings(settings, graph_http)
     # The calendar behind booking (T301), one for each business (review S1): what the
-    # caller handed over for every business (a test), else per turn the business's
-    # Google connection (T303), else the local demo calendar, a separate one per
-    # business, when `CALENDAR_DEMO` is on (`Settings` already refused it outside an
-    # explicit `APP_ENV=local`), else none: booking is off and she takes a message.
+    # caller handed over for every business (a test), else per turn our own diary for a
+    # business whose mode is `own` (T352), else the business's Google connection (T303),
+    # else the local demo calendar, a separate one per business, when `CALENDAR_DEMO` is
+    # on (`Settings` already refused it outside an explicit `APP_ENV=local`), else none:
+    # booking is off and she takes a message.
     app.state.calendars = (
         calendars
         if calendars is not None
         else (
             same_calendar_for_all(calendar)
             if calendar is not None
-            else demo_directory(settings, app.state.clock, google=app.state.google)
+            else demo_directory(
+                settings,
+                app.state.clock,
+                google=app.state.google,
+                diaries=OwnDiaries(as_job=False),
+            )
         )
     )
     # Fetches nothing until the first token, so the app starts while Auth is down.

@@ -12,7 +12,13 @@ the read of a returning customer's bookings and their read-back from the calenda
 module never imports `receptionist`.
 """
 
-from aibos_api.modules.integrations.calendar_port import CalendarEvent, CalendarPort
+from aibos_api.modules.integrations.calendar_port import (
+    CalendarError,
+    CalendarEvent,
+    CalendarPort,
+    PeopleRules,
+    knows_people,
+)
 from aibos_api.modules.integrations.calendars import CalendarDirectory
 from aibos_api.modules.integrations.zones import business_zone
 from aibos_api.modules.tools.booking import (
@@ -132,6 +138,7 @@ __all__ = [
     "BookingCheck",
     "BookingRecord",
     "CalendarDirectory",
+    "CalendarError",
     "CalendarEvent",
     "CalendarPort",
     "CaptureLeadInput",
@@ -150,6 +157,7 @@ __all__ = [
     "LeadRecord",
     "LookedTime",
     "MessageTakenRecord",
+    "PeopleRules",
     "Proposal",
     "ProposeBookingInput",
     "Proposed",
@@ -183,6 +191,7 @@ __all__ = [
     "handed_off_sql",
     "is_open_now",
     "is_unsafe_character",
+    "knows_people",
     "listed_bookings",
     "looked_times",
     "normalize_phone",

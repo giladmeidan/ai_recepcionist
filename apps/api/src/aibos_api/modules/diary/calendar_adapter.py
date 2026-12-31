@@ -38,7 +38,9 @@ from aibos_api.modules.diary.models import (
     AppointmentStatus,
     AppointmentView,
     CustomerBooking,
+    Mode,
 )
+from aibos_api.modules.diary.store import read_settings
 from aibos_api.modules.identity.businesses import business_zone
 from aibos_api.modules.integrations.calendar_port import (
     BusyInterval,
@@ -57,7 +59,7 @@ from aibos_api.modules.integrations.calendar_port import (
     TreatmentAsk,
 )
 
-__all__ = ["DiaryCalendar", "request_key_of"]
+__all__ = ["DiaryCalendar", "OwnDiaries", "request_key_of"]
 
 logger = logging.getLogger(__name__)
 
@@ -236,6 +238,24 @@ class DiaryCalendar:
             logger.warning("diary call failed: %s", type(error).__name__)
             raise CalendarError(CalendarCode.UNAVAILABLE) from None
         return result
+
+
+class OwnDiaries:
+    """The diaries as `CalendarDirectory` asks them (`integrations.calendars.Diaries`):
+    `as_job` for the worker's job principal, not for a member (the playground)."""
+
+    def __init__(self, *, as_job: bool) -> None:
+        self._as_job = as_job
+
+    async def in_use(self, session: AsyncSession, business_id: uuid.UUID) -> bool:
+        return (await read_settings(session, business_id)).mode is Mode.OWN
+
+    def calendar(
+        self,
+        scope: Callable[[], AbstractAsyncContextManager[AsyncSession]],
+        business_id: uuid.UUID,
+    ) -> DiaryCalendar:
+        return DiaryCalendar(scope, business_id, as_job=self._as_job)
 
 
 def _treatment(ask: TreatmentAsk) -> Treatment:

@@ -11,9 +11,10 @@ settings it loaded; a handler never reads settings itself):
   (`WHATSAPP_CONTACT_*`, `WHATSAPP_REPLY_MAX_PARTS`, `WHATSAPP_DUPLICATE_*`), built into
   one `ProtectionLimits` (`limits_from_settings`): a change takes effect at the next
   start;
-- the business calendars: per turn, the business's Google Calendar connection, read and
-  opened under the job principal (T303: the worker refreshes its own access token, and
-  marks the connection `needs_reconnect` itself when Google says `invalid_grant`), else
+- the business calendars: per turn, our own diary for a business whose mode is `own`
+  (T352, under the job principal), else the business's Google Calendar connection, read
+  and opened under the job principal (T303: the worker refreshes its own access token,
+  and marks the connection `needs_reconnect` itself at `invalid_grant`), else
   the SAME local demo calendar the API has when `CALENDAR_DEMO` is on
   (`demo_directory`), so a slot booked here is busy in the playground and the reverse
   (each read takes in the `bookings` rows, `FollowingCalendar`). Google is reached
@@ -69,6 +70,7 @@ from aibos_api.modules.channels.fake_graph import FakeGraph
 from aibos_api.modules.channels.jobs import turn_lock_name
 from aibos_api.modules.channels.protect import ProtectionLimits, limits_from_settings
 from aibos_api.modules.channels.turn import TurnDeps, run_whatsapp_turn
+from aibos_api.modules.diary.calendar_adapter import OwnDiaries
 from aibos_api.modules.integrations.calendar_port import CalendarEvent, CalendarPort
 from aibos_api.modules.integrations.calendars import CalendarDirectory, demo_directory
 from aibos_api.modules.integrations.connections import GoogleCalendars, Scope
@@ -110,8 +112,9 @@ async def business_calendar(
     calendars: CalendarDirectory, side: Scope, business_id: uuid.UUID
 ) -> CalendarPort | None:
     """The business's calendar for one WhatsApp turn, read under the job principal's
-    side transactions (`side`): its Google connection when connected (the job may write
-    to it), else the demo calendar seeded from its booking rows, else none."""
+    side transactions (`side`): our own diary when the business books in it (T352), its
+    Google connection when connected (the job may write to it), else the demo calendar
+    seeded from its booking rows, else none."""
 
     async def load() -> list[CalendarEvent]:
         async with side() as session:
@@ -189,7 +192,9 @@ def configure(
     made = WhatsappConfig(
         limits=limits_from_settings(settings),
         quiet_gap_seconds=settings.whatsapp_quiet_gap_seconds,
-        calendars=demo_directory(settings, _utc_now, google=google),
+        calendars=demo_directory(
+            settings, _utc_now, google=google, diaries=OwnDiaries(as_job=True)
+        ),
         messaging=messaging,
         graph=graph_factory(settings, graph_http),
         keyring=CredentialKeyring.from_setting(settings.connection_credentials_key),
