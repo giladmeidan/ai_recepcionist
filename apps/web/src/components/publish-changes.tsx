@@ -13,7 +13,7 @@ const KIND_TONE = { added: "success", removed: "danger", changed: "warning" } as
 // (`price.kind`), worded by its catalogue name (`price_kind`).
 const CODED = ["is_closed", "price_kind", "price_currency", "reply_length"];
 const BRACKET = /^([^[]+)\[(.+?)\](?:\.(.+))?$/;
-// The receptionist's configuration (T301, schema version 2) is worded as its own screen words it ("הגדרות מזכירה"),
+// The receptionist's configuration (T301, schema version 2) is worded as its own screen words it ("הגדרות המזכירה"),
 // so the owner sees the same names: the switch labels, the rule conditions and actions, "as usual / message only".
 const SWITCHES: Record<string, string> = {
   take_message: "message.label",
