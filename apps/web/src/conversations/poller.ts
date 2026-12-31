@@ -40,6 +40,19 @@ export type Poller = {
 
 type Deps = { fetch?: typeof fetch; page?: Document; Channel?: ChannelMaker };
 
+// Calls `stop` when sign-out is pressed in this tab or another one; the returned function stops listening.
+export function onSignOut(stop: () => void, deps: Omit<Deps, "fetch"> = {}): () => void {
+  const page = deps.page ?? document;
+  const Channel = "Channel" in deps ? deps.Channel : globalThis.BroadcastChannel;
+  page.addEventListener(SIGN_OUT, stop);
+  const channel = Channel === undefined ? null : new Channel(SIGN_OUT);
+  if (channel !== null) channel.onmessage = stop;
+  return () => {
+    page.removeEventListener(SIGN_OUT, stop);
+    channel?.close();
+  };
+}
+
 const count = (body: unknown): number | null => {
   const waiting = (body as { waiting?: unknown } | null)?.waiting;
   return typeof waiting === "number" && Number.isInteger(waiting) && waiting >= 0 ? waiting : null;
@@ -47,7 +60,6 @@ const count = (body: unknown): number | null => {
 
 export function pollWaiting(poll: WaitingPoll, deps: Deps = {}): Poller {
   const page = deps.page ?? document;
-  const Channel = "Channel" in deps ? deps.Channel : globalThis.BroadcastChannel;
   let inFlight: AbortController | null = null;
   let stopped = false;
 
@@ -84,9 +96,7 @@ export function pollWaiting(poll: WaitingPoll, deps: Deps = {}): Poller {
   };
   const timer = setInterval(() => void ask(), poll.intervalMs);
   page.addEventListener("visibilitychange", onVisible);
-  page.addEventListener(SIGN_OUT, stop);
-  const channel = Channel === undefined ? null : new Channel(SIGN_OUT);
-  if (channel !== null) channel.onmessage = stop;
+  const forgetSignOut = onSignOut(stop, deps);
 
   function stop() {
     if (stopped) return;
@@ -94,8 +104,7 @@ export function pollWaiting(poll: WaitingPoll, deps: Deps = {}): Poller {
     clearInterval(timer);
     inFlight?.abort();
     page.removeEventListener("visibilitychange", onVisible);
-    page.removeEventListener(SIGN_OUT, stop);
-    channel?.close();
+    forgetSignOut();
   }
   return { ask, stop };
 }
