@@ -6,7 +6,7 @@ track: full
 tags: ui, security
 depends: T360
 touches: `apps/web`, `apps/api` (channels, tools: reads), `packages/api-contracts`, `tests`
-status: building
+status: review
 lane: project thread
 branch: task/T366-today-page
 pr:
