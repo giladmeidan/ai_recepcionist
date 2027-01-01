@@ -11,11 +11,12 @@ import re
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 from aibos_api import app as app_module
 from aibos_api.app import create_app
-from aibos_api.core import rate_limit
+from aibos_api.core import db, rate_limit
 from aibos_api.core import turns as runner_module
 from aibos_api.core.errors import install_error_handlers
 from aibos_api.core.settings import Settings
@@ -25,6 +26,7 @@ from aibos_api.modules.llm import (
     PlatformSpendGate,
     ScriptedLLM,
     _claude,
+    platform_cap,
 )
 from aibos_api.modules.llm.runner import CallRunner
 from aibos_api.modules.receptionist.deps import LLMDep, process_llm
@@ -80,6 +82,26 @@ def test_the_real_process_builds_one_port_bounded_by_the_platform_cap_and_no_bud
     )
     with pytest.raises(LookupError):
         _ = built.budget
+
+
+def test_the_api_s_spend_gate_opens_at_most_what_its_setting_says(
+    monkeypatch: pytest.MonkeyPatch, make_settings: Callable[..., Settings]
+) -> None:
+    """T383: the third pool of a copy of the API."""
+    asked: list[int | None] = []
+    real = db.create_engine
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        asked.append(kwargs.get("connections"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(platform_cap, "create_engine", spy)
+    no_key = LLMSettings(anthropic_api_key=None)
+    process_llm(
+        make_settings(llm_platform_daily_cap_usd=5, api_spend_gate_connections=3),
+        no_key,
+    )
+    assert asked == [3]
 
 
 def test_the_real_process_does_not_start_without_a_platform_cap_outside_local(

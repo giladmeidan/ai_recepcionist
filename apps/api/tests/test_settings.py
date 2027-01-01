@@ -83,6 +83,9 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "log_level",
         "database_url",
         "worker_database_url",
+        "api_database_connections",
+        "api_spend_gate_connections",
+        "api_webhook_connections",
         "supabase_url",
         "calendar_demo",
         "whatsapp_webhook_enabled",
@@ -252,6 +255,25 @@ def test_the_worker_s_jobs_at_once_are_bounded_settings(
         for bad in (low - 1, high + 1):
             with pytest.raises(ValidationError, match=name):
                 make_settings(**{name: bad, "worker_turns_per_business": 1})
+        assert f"# {name.upper()}={default}" in example
+
+
+def test_the_api_s_pools_are_bounded_settings(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """T383 (design 9): 12, 2 and 4 connections for one copy, inside their bounds."""
+    example = (ENV_FILE.parent / ".env.example").read_text(encoding="utf-8")
+    for name, default, low, high in (
+        ("api_database_connections", 12, 2, 100),
+        ("api_spend_gate_connections", 2, 1, 20),
+        ("api_webhook_connections", 4, 1, 50),
+    ):
+        assert getattr(make_settings(), name) == default
+        for good in (low, high):
+            assert getattr(make_settings(**{name: good}), name) == good
+        for bad in (low - 1, high + 1):
+            with pytest.raises(ValidationError, match=name):
+                make_settings(**{name: bad})
         assert f"# {name.upper()}={default}" in example
 
 

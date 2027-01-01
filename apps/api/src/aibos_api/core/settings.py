@@ -167,6 +167,14 @@ class Settings(BaseSettings):
     # worker, the webhook door) refuses, by `worker_engine_url`. A set value is checked
     # like DATABASE_URL, with a text that never holds it.
     worker_database_url: SecretStr = Field(default=SecretStr(""))
+    # T383: the most database connections one copy of the API opens, with no overflow:
+    # its requests and turns, its reads of the platform's spend, and the webhook's
+    # door. Every copy and worker shares `max_connections`: the sum is in
+    # docs/runbooks/job-queue.md, and was measured by `tests/load/two_copies.py`.
+    # Read by the API at start.
+    api_database_connections: int = Field(default=12, ge=2, le=100)
+    api_spend_gate_connections: int = Field(default=2, ge=1, le=20)
+    api_webhook_connections: int = Field(default=4, ge=1, le=50)
     # Required, for the same reason. The address of Supabase Auth, which the API uses to
     # check access tokens. It is not a secret and holds no key (invariant 3).
     supabase_url: str = Field(default="", validate_default=True)

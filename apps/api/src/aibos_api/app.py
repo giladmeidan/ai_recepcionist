@@ -98,7 +98,10 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # the door below, on the worker's login, and holds nothing of the API's login.
     engine: AsyncEngine | None = None
     if not app.state.webhook_only:
-        engine = create_engine(app.state.settings)
+        engine = create_engine(
+            app.state.settings,
+            connections=app.state.settings.api_database_connections,
+        )
         app.state.engine = engine
         app.state.session_factory = create_session_factory(engine)
     # T043 (ADR-044 decision 2): the webhook door is the one part of the API that opens
@@ -116,7 +119,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             app.state.webhook_door is None
             and app.state.settings.whatsapp_webhook_enabled
         ):
-            door_engine = create_engine(app.state.settings, login="worker")
+            door_engine = create_engine(
+                app.state.settings,
+                login="worker",
+                connections=app.state.settings.api_webhook_connections,
+            )
             # The webhook's two doors on the door's own engine (T315, ADR-032):
             # nothing connects until a webhook arrives.
             app.state.webhook_door = DatabaseDoor(door_engine)
