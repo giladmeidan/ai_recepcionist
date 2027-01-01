@@ -122,8 +122,12 @@ describe.each(["he", "en"] as const)("the uploaded documents in %s", (locale) =>
   });
 
   const status = (upload: Upload | null, over = false) =>
-    html(locale, <UploadStatus upload={upload} over={over} onRetry={() => {}} />);
-  const named = '<bdi class="inline-block max-w-full font-medium wrap-anywhere">salon.pdf</bdi>';
+    html(
+      locale,
+      <UploadStatus upload={upload} over={over} signInHref="/sign-in" onRetry={() => {}} />,
+    );
+  // In the upload's sentences the name flows with the words: a box of its own would leave the "…" alone on a line.
+  const named = '<bdi class="font-medium wrap-anywhere">salon.pdf</bdi>';
   // Every live region of the block, with what it says.
   const live = (out: string) =>
     [...out.matchAll(/<(p|div) role="status"[^>]*>(.*?)<\/\1>/g)].map((found) =>
@@ -161,12 +165,37 @@ describe.each(["he", "en"] as const)("the uploaded documents in %s", (locale) =>
     expect(status(null)).not.toContain("progressbar");
   });
 
+  it("a name longer than a line fills the line it starts on, so no end of it is left alone below", () => {
+    const name = "salon_price_list_and_cancellation_policy_2027.pdf";
+    const out = status({ phase: "sending", name, percent: 1, source: null });
+    expect(out).toContain(`<bdi class="font-medium break-all">${name}</bdi>`);
+  });
+
   it("uploaded: said while the reading goes on, and not after its row says how it ended", () => {
     const done: Upload = { phase: "done", name: "salon.pdf", source: one({ status: "queued" }) };
     const out = status(done);
     expect(out).toContain(named);
     expect(live(out)[0]).toBe(filled(d.uploaded, { name: "salon.pdf" }));
     expect(live(status(done, true))).toEqual(["", ""]);
+  });
+
+  it("read and refused: why and what to do stay in the card, as an alert, with the file's name", () => {
+    const done: Upload = { phase: "done", name: "salon.pdf", source: one({ status: "queued" }) };
+    const out = html(
+      locale,
+      <UploadStatus
+        upload={done}
+        over
+        failure="refusal.fileNoText"
+        signInHref="/sign-in"
+        onRetry={() => {}}
+      />,
+    );
+    const alert = /<p role="alert"[^>]*>(.*?)<\/p>/.exec(out)![1]!;
+    expect(alert).toContain(named);
+    expect(alert).toContain(esc(d.refusal.fileNoText));
+    expect(out).not.toContain("<button");
+    expect(live(out)).toEqual(["", ""]);
   });
 
   it("refused: why, as an alert, with nothing to try again", () => {
@@ -177,16 +206,22 @@ describe.each(["he", "en"] as const)("the uploaded documents in %s", (locale) =>
   });
 
   it.each([
-    ["lost", () => d.interrupted.lost],
-    ["failed", () => d.interrupted.failed],
-    ["unstarted", () => d.interrupted.unstarted],
-    ["unavailable", () => d.refusal.unavailable],
-  ] as const)("stopped (%s): why, as an alert, and a way to try again", (why, words) => {
+    ["lost", () => d.interrupted.lost, () => d.tryUpload],
+    ["failed", () => d.interrupted.failed, () => d.tryUpload],
+    ["unavailable", () => d.refusal.unavailable, () => d.tryUpload],
+    // Only "finished" is sent again: the button does not say the file goes up again.
+    ["unstarted", () => d.interrupted.unstarted, () => d.retry],
+    ["signedOut", () => d.interrupted.signedOut, () => d.retry],
+  ] as const)("stopped (%s): why, as an alert, and a way to try again", (why, words, button) => {
     const out = status({ phase: "interrupted", name: "salon.pdf", why, source: null });
     const alert = /<p role="alert"[^>]*>(.*?)<\/p>/.exec(out)![1]!;
-    expect(text(alert).replaceAll("|", "")).toBe(filled(words(), { name: "salon.pdf" }));
-    expect(out).toContain(`>${esc(d.tryUpload)}</button>`);
+    expect(text(alert).replaceAll("|", "")).toBe(
+      filled(words().replace(/<\/?link>/g, ""), { name: "salon.pdf" }),
+    );
+    expect(out).toContain(`>${esc(button())}</button>`);
     expect(out).not.toContain("progressbar");
+    // Signed out: the way back in opens in a new tab, so the file stays with this one.
+    if (why === "signedOut") expect(alert).toMatch(/<a href="\/sign-in" target="_blank"/);
   });
 
   it("each failure of a file's source is said in its row, with the limits filled in", () => {
@@ -198,6 +233,27 @@ describe.each(["he", "en"] as const)("the uploaded documents in %s", (locale) =>
     expect(failed("storage_unavailable")).toContain(esc(d.failure.storageUnavailable));
     expect(failed("file_too_large")).toContain(esc(d.refusal.fileTooLarge.replace("{size}", "10")));
     expect(draw(locale, [one({ status: "uploading" })])).toContain(esc(d.notFinished));
+  });
+
+  it("a file not yet read, or refused, has no page count to show", () => {
+    const zero = locale === "he" ? "0 עמודים" : "0 pages";
+    for (const status of ["uploading", "queued", "reading", "failed", "stalled"] as const) {
+      const out = text(draw(locale, [one({ status, pages: 0 })], false));
+      expect(out, status).not.toContain(zero);
+      expect(out, status).toContain("PDF");
+      expect(out, status).not.toContain(" · |");
+    }
+    expect(text(draw(locale, [one({ pages: 2 })]))).toContain(
+      locale === "he" ? "שני עמודים" : "2 pages",
+    );
+  });
+
+  it("an upload that stands still says what to do next", () => {
+    const out = draw(locale, [one({ status: "uploading" })]);
+    expect(out).toContain(esc(d.notFinished));
+    expect(d.notFinished).toMatch(
+      locale === "he" ? /אפשר להעלות את הקובץ שוב/ : /upload the file again/i,
+    );
   });
 
   it("an owner has the upload and its hint; a viewer has the list and the reason", () => {

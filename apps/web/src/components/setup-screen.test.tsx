@@ -1146,6 +1146,23 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(out).toContain(esc(sources));
   });
 
+  it("the sources recap does not count an upload still on its way, or lost, as a source that was read", () => {
+    const uploading = source({
+      id: "77777777-7777-4777-8777-777777777777",
+      kind: "file",
+      name: "prices.pdf",
+      address: null,
+      status: "uploading",
+      finished_at: null,
+    });
+    const on = { session: session({ state: "discovery", chapter: "business", has_sources: true }) };
+    const only = draw(locale, { ...on, sources: [uploading] });
+    expect(only).not.toContain('data-recap="sources"');
+    const both = draw(locale, { ...on, sources: [source(), uploading] });
+    expect(both).toContain('data-recap="sources"');
+    expect(both).toContain(esc(locale === "he" ? "מקור אחד נקרא" : "1 source read"));
+  });
+
   it("the passed ones are marked on the last chapter, and each fix opens the chapter with its question", () => {
     const item = {
       id: "location.email",

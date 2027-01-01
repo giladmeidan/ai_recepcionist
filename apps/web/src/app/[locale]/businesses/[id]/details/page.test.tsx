@@ -506,7 +506,8 @@ describe("the tabs", () => {
     [
       .../<ul aria-label="המוח העסקי במספרים".*?<\/ul>/s
         .exec(out)![0]
-        .matchAll(/<a href="([^"]*)"[^>]*>(.*?)<\/a>/g),
+        // The router's link writes its class before the address.
+        .matchAll(/<a [^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/g),
     ].map((link) => [link[1], plain(link[2]!).replace(/\|+/g, "|")]);
 
   it.each([

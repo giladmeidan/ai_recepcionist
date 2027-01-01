@@ -73,6 +73,13 @@ export function failureOf(code: string | null): FailureWords {
     : "failure.internalError";
 }
 
+// Why the reading of this file's source refused it, or failed; null while it has not, or it ended another way. The
+// upload's own card keeps saying it (T378): the row that says it may be off the screen.
+export function readingFailure(id: string, sources: readonly SourceView[]): FailureWords | null {
+  const row = sources.find((one) => one.id === id);
+  return row?.status === "failed" ? failureOf(row.failure_code) : null;
+}
+
 // A reading is going on. A stalled one is not: nothing moves it.
 export const isActive = (source: Pick<SourceView, "status">): boolean =>
   source.status === "queued" || source.status === "reading";

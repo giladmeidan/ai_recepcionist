@@ -16,8 +16,9 @@ import type { SourceView } from "./view";
 // never in what the screen is given, never in a log, a message or an address of ours.
 
 // Why an upload stopped in a way that trying again may fix. `lost`: no answer; `failed`: storage did not take the
-// file; `unavailable`: our server cannot take it now; `unstarted`: the file is there, "finished" did not get through.
-export type Interrupted = "lost" | "failed" | "unavailable" | "unstarted";
+// file; `unavailable`: our server cannot take it now; `unstarted`: the file is there, "finished" did not get through;
+// `signedOut`: the file is there, "finished" was refused because the sign-in ran out (it works after signing in).
+export type Interrupted = "lost" | "failed" | "unavailable" | "unstarted" | "signedOut";
 
 // What the screen is given. `source` is the row as our server last said it, once it exists.
 export type Upload =
@@ -29,6 +30,11 @@ export type Upload =
 
 // Our own two routes, with the locale already on them (`paths.ts`).
 export type UploadPaths = { start: string; finished: (sourceId: string) => string };
+
+// Stopped because the sign-in ran out. Until it is tried again the screens ask for no list: signed out, asking leaves for
+// the sign-in page, and the words and the button would go with it.
+export const signedOutMidway = (upload: Upload | null): boolean =>
+  upload?.phase === "interrupted" && upload.why === "signedOut";
 
 type Page = Pick<Window, "addEventListener" | "removeEventListener">;
 export type UploadDeps = {
@@ -45,8 +51,9 @@ export type Uploader = {
   start(businessId: string, file: File, paths: UploadPaths): void;
   // An interrupted one goes on from the step that did not work.
   retry(businessId: string): void;
-  // Forgets a refusal, once the screen that showed it is left.
-  dismiss(businessId: string): void;
+  // Forgets a refusal, once the screen that showed it is left. `readFailed`: the source whose reading that screen said
+  // was refused; its finished upload is forgotten the same way.
+  dismiss(businessId: string, readFailed?: string): void;
 };
 
 // A connection that has moved nothing for this long is taken as lost.
@@ -224,6 +231,10 @@ export function createUploader(deps: UploadDeps = {}): Uploader {
       jobs.delete(businessId);
       return publish(businessId, { phase: "done", name, source: taken });
     }
+    // The file is there, so this is not a refusal of it: "finished" is sent again once the person has signed in.
+    if (answer.kind === "error" && answer.code === "unauthenticated") {
+      return interrupted("signedOut");
+    }
     return answer.kind === "lost" ||
       UNAVAILABLE.includes(answer.code) ||
       answer.code === "internal_error"
@@ -266,8 +277,12 @@ export function createUploader(deps: UploadDeps = {}): Uploader {
       });
       void run(businessId, job, upload.source);
     },
-    dismiss(businessId) {
-      if (shown.get(businessId)?.phase !== "refused") return;
+    dismiss(businessId, readFailed) {
+      const upload = shown.get(businessId);
+      const over =
+        upload?.phase === "refused" ||
+        (upload?.phase === "done" && upload.source.id === readFailed);
+      if (!over) return;
       jobs.delete(businessId);
       publish(businessId, null);
     },

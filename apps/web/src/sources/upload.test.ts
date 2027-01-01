@@ -328,6 +328,29 @@ describe("what did not work, and trying again", () => {
     expect(w.state()).toMatchObject({ phase: "done" });
   });
 
+  it("finished answers 401: the file is there, so only finished is sent again once signed in", async () => {
+    const signedOut = () => refused(401, "unauthenticated");
+    const w = world([started(), signedOut(), signedOut(), finished()]);
+    w.uploader.start(BUSINESS, file(), PATHS);
+    await settle();
+    w.puts[0]!.answer(200);
+    await settle();
+    expect(w.state()).toMatchObject({ phase: "interrupted", why: "signedOut" });
+    w.uploader.retry(BUSINESS);
+    await settle();
+    expect(w.state()).toMatchObject({ phase: "interrupted", why: "signedOut" });
+    w.uploader.retry(BUSINESS);
+    await settle();
+    expect(w.puts).toHaveLength(1);
+    expect(w.calls.map(({ url }) => url)).toEqual([
+      PATHS.start,
+      PATHS.finished(ID),
+      PATHS.finished(ID),
+      PATHS.finished(ID),
+    ]);
+    expect(w.state()).toMatchObject({ phase: "done" });
+  });
+
   it.each([
     [refused(429, "upload_limit"), { phase: "refused", code: "upload_limit" }],
     [refused(401, "unauthenticated"), { phase: "refused", code: "unauthenticated" }],
@@ -369,5 +392,18 @@ describe("what did not work, and trying again", () => {
     await settle();
     w.uploader.dismiss(BUSINESS);
     expect(w.state()).toMatchObject({ phase: "interrupted" });
+  });
+
+  it("an upload whose reading was refused is dropped too, once the screen that showed why is left", async () => {
+    const w = world([started(), finished()]);
+    w.uploader.start(BUSINESS, file(), PATHS);
+    await settle();
+    w.puts[0]!.answer(200);
+    await settle();
+    w.uploader.dismiss(BUSINESS);
+    w.uploader.dismiss(BUSINESS, "another-source");
+    expect(w.state()).toMatchObject({ phase: "done" });
+    w.uploader.dismiss(BUSINESS, ID);
+    expect(w.state()).toBeNull();
   });
 });

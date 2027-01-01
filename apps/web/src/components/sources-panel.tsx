@@ -13,11 +13,11 @@ import {
   EmptyState,
 } from "@aibos/ui";
 import { detailsPath } from "../business/sections";
-import { getPathname } from "../i18n/navigation";
+import { getPathname, Link } from "../i18n/navigation";
 import { addWebsiteAction, readSourcesAction } from "../sources/actions";
 import { ACCEPT, DAILY_UPLOAD_CAP, LIMIT_VALUES } from "../sources/limits";
 import { finishedPath, uploadsPath } from "../sources/paths";
-import { uploader, type Upload } from "../sources/upload";
+import { signedOutMidway, uploader, type Upload } from "../sources/upload";
 import { watchSources } from "../sources/watch";
 import {
   canReadAgain,
@@ -27,6 +27,7 @@ import {
   isToday,
   isWebsite,
   notAdded,
+  readingFailure,
   readingOver,
   refusalOfUpload,
   refusalOfWebsite,
@@ -34,6 +35,7 @@ import {
   websiteFailureOf,
   withSource,
   withUploaded,
+  type FailureWords,
   type SourceView,
   type WebsiteRefusal,
 } from "../sources/view";
@@ -69,6 +71,19 @@ function form(locale: string, businessId: string): FormData {
 const nameOf = (text: React.ReactNode) => (
   <bdi className="inline-block max-w-full font-medium wrap-anywhere">{text}</bdi>
 );
+
+// The name inside an upload's sentence is not a unit: a file name longer than the line, boxed, takes whole lines and
+// leaves the "…" after it alone on the next one (T378). It flows with the words; one too long for a phone's line also
+// fills the line it starts on, or its last letters would stand alone under it.
+const LONG_NAME = 24;
+const flowing = (name: string) =>
+  function Name(text: React.ReactNode) {
+    return (
+      <bdi className={cn("font-medium", name.length > LONG_NAME ? "break-all" : "wrap-anywhere")}>
+        {text}
+      </bdi>
+    );
+  };
 
 // What pressing "read again" on a row came to: it is going out, or it was refused (nothing was started).
 export type Again =
@@ -145,8 +160,13 @@ export function SourceRow({
           <p className="text-small text-muted-foreground">
             {website && w("type")}
             {!website && type !== null && <bdi dir="ltr">{t(`types.${type}`)}</bdi>}
-            {(website || type !== null) && " · "}
-            {t("pages", { count: source.pages })}
+            {/* A file not yet read, or refused, has no pages to count (T378). */}
+            {source.pages > 0 && (
+              <>
+                {(website || type !== null) && " · "}
+                {t("pages", { count: source.pages })}
+              </>
+            )}
             {read !== null && ` · ${read}`}
           </p>
         </div>
@@ -158,9 +178,12 @@ export function SourceRow({
         ))}
       </ul>
       {source.status === "done" && source.suggested_count > 0 && (
-        <a href={reviewHref} className={cn(buttonVariants({ variant: "secondary" }), "self-start")}>
+        <Link
+          href={reviewHref}
+          className={cn(buttonVariants({ variant: "secondary" }), "self-start")}
+        >
           {t("found.review")}
-        </a>
+        </Link>
       )}
       {onReadAgain !== undefined && canReadAgain(source) && (
         <>
@@ -207,32 +230,58 @@ function FileIcon() {
 // A screen reader hears it through two live regions that are always here: the first says the file's name when it
 // starts and when it is done, the second says each quarter passed, so the moving percentage is never read out.
 // A refusal or a stop is an alert that the caller may focus. The file's name is in a direction of its own (a rich tag
-// `file`, and the value `name` it holds: they must not share a key).
+// `file`, and the value `name` it holds: they must not share a key). Signed out, the way back in opens in a new tab: the
+// file waits in this one. A file the reading then refused keeps its reason here (`failure`), as an alert too.
 export function UploadStatus({
   upload,
   over,
+  failure = null,
+  signInHref,
   onRetry,
   alertRef,
 }: {
   upload: Upload | null;
   // The uploaded source is done, failed or stuck in the list: the row says the rest, and the line goes.
   over: boolean;
+  failure?: FailureWords | null;
+  signInHref: string;
   onRetry: () => void;
   alertRef?: React.Ref<HTMLParagraphElement>;
 }) {
   const t = useTranslations("Documents");
   const named = (key: "uploading" | "uploaded", name: string) =>
-    t.rich(key, { name, file: nameOf });
+    t.rich(key, { name, file: flowing(name) });
   const sending = upload?.phase === "sending" ? upload : null;
   const quarter = sending === null ? 0 : Math.floor(sending.percent / 25) * 25;
   const problem =
-    upload?.phase === "refused"
-      ? t(`refusal.${refusalOfUpload(upload.code)}`, LIMIT_VALUES)
-      : upload?.phase !== "interrupted"
-        ? null
-        : upload.why === "unavailable"
-          ? t("refusal.unavailable")
-          : t.rich(`interrupted.${upload.why}`, { name: upload.name, file: nameOf });
+    upload?.phase === "done" && failure !== null ? (
+      <>
+        <span className="block">{flowing(upload.name)(upload.name)}</span>
+        {t(failure, LIMIT_VALUES)}
+      </>
+    ) : upload?.phase === "refused" ? (
+      t(`refusal.${refusalOfUpload(upload.code)}`, LIMIT_VALUES)
+    ) : upload?.phase !== "interrupted" ? null : upload.why === "unavailable" ? (
+      t("refusal.unavailable")
+    ) : (
+      t.rich(`interrupted.${upload.why}`, {
+        name: upload.name,
+        file: flowing(upload.name),
+        link: (text) => (
+          <a
+            href={signInHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium underline underline-offset-4"
+          >
+            {text}
+          </a>
+        ),
+      })
+    );
+  // Only "finished" is left to send: the button does not say the file goes up again.
+  const stored =
+    upload?.phase === "interrupted" && (upload.why === "unstarted" || upload.why === "signedOut");
   return (
     <>
       <p role="status" className="text-small text-muted-foreground wrap-anywhere">
@@ -274,7 +323,7 @@ export function UploadStatus({
       )}
       {upload?.phase === "interrupted" && (
         <Button type="button" variant="secondary" className="self-start" onClick={onRetry}>
-          {t("tryUpload")}
+          {t(stored ? "retry" : "tryUpload")}
         </Button>
       )}
     </>
@@ -290,6 +339,7 @@ export function SourcesPanel({
   website = "",
   onChange,
   foldList = false,
+  keepsRefusal = false,
 }: {
   businessId: string;
   // The list as the server read it; null when it could not be read.
@@ -307,6 +357,8 @@ export function SourcesPanel({
   // Fold the list, closed, under its title and count (T221: the setup's sources step, where the chat says what each
   // reading found; on a phone the rows would push the chat ~1,600 px down). What the rows do is the same inside.
   foldList?: boolean;
+  // The screen around this list shows a refusal too, and forgets it itself (the setup's other steps, T378).
+  keepsRefusal?: boolean;
 }) {
   const t = useTranslations("Documents");
   const w = useTranslations("Website");
@@ -327,8 +379,12 @@ export function SourcesPanel({
   const alert = useRef<HTMLParagraphElement>(null);
   const busy = upload?.phase === "sending";
   // Also while a file is being sent: a list read before the upload started must not lose its row for good.
-  const polling = busy || (sources ?? []).some(isPending);
-  const reviewHref = getPathname({ href: detailsPath(businessId), locale });
+  const polling = !signedOutMidway(upload) && (busy || (sources ?? []).some(isPending));
+  const reviewHref = detailsPath(businessId);
+  const signInHref = getPathname({
+    href: { pathname: "/sign-in", query: { next: detailsPath(businessId) } },
+    locale,
+  });
 
   // A refusal or a stop takes the focus, so a person who used the keyboard hears it. One that was already there when
   // this screen was opened does not: the person is doing something else by now.
@@ -338,8 +394,21 @@ export function SourcesPanel({
     seen.current = upload;
     if (upload?.phase === "refused" || upload?.phase === "interrupted") alert.current?.focus();
   }, [upload]);
+  // What the reading of this tab's upload refused, if it did.
+  const failure = upload?.phase === "done" ? readingFailure(upload.source.id, sources ?? []) : null;
+  const saidFailed = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    saidFailed.current = failure !== null ? upload?.source?.id : undefined;
+  });
   // A refusal is over once the screen that showed it is left.
-  useEffect(() => () => uploader.dismiss(businessId), [businessId]);
+  useEffect(
+    () => () => {
+      if (!keepsRefusal || saidFailed.current !== undefined) {
+        uploader.dismiss(businessId, saidFailed.current);
+      }
+    },
+    [businessId, keepsRefusal],
+  );
 
   // The row of the upload, as soon as the server made it and again once it is queued (state taken in the render that
   // sees it, as the setup screen does with its announcements).
@@ -483,6 +552,8 @@ export function SourcesPanel({
         <UploadStatus
           upload={upload}
           over={upload?.phase === "done" && readingOver(upload.source.id, sources ?? [])}
+          failure={failure}
+          signInHref={signInHref}
           onRetry={tryAgain}
           alertRef={alert}
         />

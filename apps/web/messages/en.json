@@ -1760,7 +1760,8 @@
     "interrupted": {
       "lost": "The connection dropped, and <file>{name}</file> did not finish uploading.",
       "failed": "<file>{name}</file> could not be uploaded.",
-      "unstarted": "<file>{name}</file> was uploaded, but reading it has not started yet."
+      "unstarted": "<file>{name}</file> was uploaded, but reading it has not started yet.",
+      "signedOut": "<file>{name}</file> was uploaded, but you were signed out, so reading it has not started yet. <link>Sign in again in a new tab</link>, come back here and try again."
     },
     "tryUpload": "Try the upload again",
     "listLabel": "Documents and websites that were read",
@@ -1785,7 +1786,7 @@
     },
     "stalled": "Reading got stuck. Upload the file again to start it over.",
     "reading": "The setup agent is reading the document. You can carry on, and the list updates by itself.",
-    "notFinished": "The upload has not finished yet.",
+    "notFinished": "The upload has not finished yet. If it isn't moving, upload the file again.",
     "queued": "The document is waiting for its turn.",
     "found": {
       "new": "{count, plural, one {1 new suggestion} other {# new suggestions}}",
