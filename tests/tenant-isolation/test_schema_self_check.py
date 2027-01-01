@@ -835,8 +835,10 @@ RETENTION_SIGS: dict[str, str | tuple[str, ...]] = {
     "private.retention_chats(uuid, jsonb, text, uuid[], integer)": (),
     "private.retention_taken(uuid, uuid[])": (),
     "private.retention_messages(uuid, jsonb, integer)": (),
+    "private.retention_base(uuid)": (),
     "private.retention_simulations(uuid, jsonb, integer)": (),
     "private.retention_snapshots(uuid, jsonb, text)": (),
+    "private.retention_diary_links(uuid)": (),
     "private.retention_appointments(uuid, jsonb, integer)": (),
     "private.retention_contacts(uuid, jsonb, uuid[], integer)": (),
     "private.retention_suggestions(uuid, jsonb, integer)": (),
@@ -848,10 +850,31 @@ RETENTION_SIGS: dict[str, str | tuple[str, ...]] = {
     "private.retention_hold_identities(uuid, uuid)": (),
     "private.retention_drop_contacts(uuid, uuid[])": (),
     "private.retention_add(uuid, text, integer)": (),
-    "private.erase_customer(uuid, uuid, text)": (),
+    "private.erase_customer(uuid, uuid, text, boolean)": (),
 }
 # The switch and the last look at each salon: the owner's alone, as the watch's tables.
 RETENTION_TABLES = frozenset({"private.retention_switch", "private.retention_runs"})
+# T384 review S2: of a source a user updates what reading it again writes, never when
+# it was sent or that its file is gone. Expected where `job["retention"]`.
+RETENTION_COLUMN_GRANTS: dict[str, ColumnGrant] = {
+    "public.knowledge_sources": ColumnGrant(
+        None,
+        (),
+        (
+            "dropped_count",
+            "failure_code",
+            "finished_at",
+            "known_count",
+            "over_cap_count",
+            "rejected_before_count",
+            "started_at",
+            "status",
+            "suggested_count",
+            "suggested_kinds",
+            "updated_at",
+        ),
+    ),
+}
 TOLERATED_SCHEMA = re.compile(r"^aibos_jobs_test_[0-9a-f]{32}$")
 SETTING_ROLES = ("aibos_api", "aibos_worker", "aibos_queue", "aibos_job")
 JOB_ROLE = "aibos_job"
@@ -2293,8 +2316,11 @@ def tenant_findings(
         **rel,
         "column_acl": [e for e in rel["column_acl"] if e[1] != job_role],
     }
-    if name in COLUMN_GRANT_TABLES:
-        found += column_grant_findings(users, COLUMN_GRANT_TABLES[name])
+    granted = COLUMN_GRANT_TABLES | (
+        RETENTION_COLUMN_GRANTS if job.get("retention") else {}
+    )
+    if name in granted:
+        found += column_grant_findings(users, granted[name])
     elif users["column_acl"]:
         columns = sorted({entry[0] for entry in users["column_acl"]})
         found.append(f"{name}: column-level grants on {', '.join(columns)} [T4]")
@@ -3472,8 +3498,11 @@ JOB_PLANTS: dict[str, tuple[str, str | tuple[str, ...]]] = {
         "private.retention_switch: a role other than postgres holds a privilege [T4]",
     ),
     "retention: erasing one customer given to the job role": (
-        "grant execute on function private.erase_customer(uuid, uuid, text) to {job};",
-        "private.erase_customer(uuid, uuid, text): ACL is",
+        (
+            "grant execute on function "
+            "private.erase_customer(uuid, uuid, text, boolean) to {job};"
+        ),
+        "private.erase_customer(uuid, uuid, text, boolean): ACL is",
     ),
     "retention: a salon's deletion given to the worker": (
         (

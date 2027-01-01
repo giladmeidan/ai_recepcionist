@@ -1,14 +1,19 @@
 """The clean-up beside the app (T384): a customer's message that arrives while hers
 go, a draft pinned while old ones go, a save in the Brain, an undo after the history
-went, and the queue's real path from the tick to the job. THROWAWAY ONLY."""
+went, rows that somebody holds or changes at that moment, and the queue's real path
+from the tick to the job. THROWAWAY ONLY."""
 
 import asyncio
 import json
 import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 from aibos_api.core import retention_store
+from aibos_api.core.errors import AppError
 from aibos_api.core.jobs.port import JobId, execute_job
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.core.settings import Settings
@@ -17,15 +22,20 @@ from aibos_api.modules.channels.store import store_message
 from aibos_api.modules.channels.updates import InboundMessage
 from aibos_api.modules.proposals import owner
 from aibos_api.modules.receptionist import start_conversation
-from aibos_api.modules.snapshots.service import hold_snapshots, store_draft
+from aibos_api.modules.snapshots.service import (
+    hold_snapshots,
+    store_draft,
+    take_publish_lock,
+)
 from aibos_api.modules.sources.service import queue_again
 from aibos_workers import worker
 from aibos_workers.retention import RETENTION_CLEAN
 
 from tests.integration.test_businesses import Target, settings_for
+from tests.integration.test_large_tables import connection
 from tests.integration.test_retention import Rig, principal_db, rig, world
 from tests.integration.test_snapshots import fill
-from tests.support.retention_world import DAYS, Customer, Salon, ago
+from tests.support.retention_world import DAYS, Customer, Salon, World, ago
 from tests.support.throwaway_db import JobPrincipal
 
 __all__ = ["principal_db", "rig", "world"]
@@ -121,6 +131,156 @@ async def test_runs_beside_messages_of_the_same_customers_never_fail_or_lose_one
     assert world.count("public.conversations") == 0
 
 
+# A row in use, and a row that changes while it is being locked ------------------------
+
+
+def old_chat(world: World, salon: Salon) -> uuid.UUID:
+    return world.chat(salon, world.customer(salon, days=1), days=500)
+
+
+def old_run(world: World, salon: Salon) -> uuid.UUID:
+    """The older of two that are due, beside the one that is kept."""
+    first, _, _ = [world.simulation(salon, salon.live, days=d) for d in (300, 200, 9)]
+    return first
+
+
+def old_customer(world: World, salon: Salon) -> uuid.UUID:
+    return world.customer(salon).id
+
+
+def old_booking(world: World, salon: Salon) -> uuid.UUID:
+    return world.booking(salon, ended=800)
+
+
+def old_appointment(world: World, salon: Salon) -> uuid.UUID:
+    return world.diary(salon, ended=800)
+
+
+IN_USE: dict[str, tuple[str, Callable[[World, Salon], uuid.UUID], int]] = {
+    "conversations": ("chats", old_chat, 1),
+    "simulation_runs": ("simulations", old_run, 2),
+    "bookings": ("appointments", old_booking, 1),
+    "diary_appointments": ("appointments", old_appointment, 1),
+    "contacts": ("contacts", old_customer, 1),
+}
+
+
+@pytest.mark.parametrize("table", IN_USE)
+async def test_a_row_that_somebody_holds_is_passed_over_without_waiting(
+    table: str, rig: Rig
+) -> None:
+    """Of simulations, the newer one stays with the older that is held: a failed test
+    must not go while one before it that passed is left."""
+    world, (kind, make, due) = rig.world, IN_USE[table]
+    salon = world.salon()
+    held = make(world, salon)
+    world.switch()
+    with connection(world.database) as busy:
+        busy.execute(
+            f"select from public.{table} where id = '{held}' for update".encode()
+        )
+        async with asyncio.timeout(5):
+            assert await rig.delete(salon, kind) == 0
+    assert await rig.delete(salon, kind) == due
+
+
+async def test_a_finished_job_that_somebody_holds_is_passed_over(rig: Rig) -> None:
+    world = rig.world
+    held, _ = [world.job(status="succeeded", days=40) for _ in range(2)]
+    world.switch()
+    with connection(world.database) as busy:
+        busy.execute(
+            "select from procrastinate.procrastinate_jobs where id = %s for update",
+            (held,),
+        )
+        async with asyncio.timeout(5), rig.worker() as s, s.begin():
+            look = await retention_store.finished_jobs(s, DAYS, 10)
+    assert look is not None and look.jobs == 1
+
+
+PAUSE = 384
+
+
+@contextmanager
+def paused_after(world: World, function: str) -> Iterator[None]:
+    """`function` (what is due of a kind) finds what it finds, then waits while
+    somebody holds the advisory lock `PAUSE`."""
+    name, real = f"private.{function}", f"{function}_real"
+    about = f"from pg_catalog.pg_proc where oid = '{name}'::regproc"
+    takes = world.sql(f"select pg_get_function_arguments(oid) {about}")[0]
+    gives = world.sql(f"select pg_get_function_result(oid) {about}")[0]
+    given = world.sql(
+        "select string_agg('$' || n, ', ' order by n) "
+        f"from (select generate_series(1, pronargs) as n {about}) a"
+    )[0]
+    world.sql(
+        f"alter function {name} rename to {real}; "
+        f"create function {name}({takes}) returns {gives} language plpgsql as "
+        f"$$ begin return query select * from private.{real}({given}); "
+        f"perform pg_catalog.pg_advisory_xact_lock({PAUSE}); end $$"
+    )
+    try:
+        yield
+    finally:
+        world.sql(
+            f"drop function {name}; alter function private.{real} rename to {function}"
+        )
+
+
+def says_more(world: World, salon: Salon, chat: uuid.UUID) -> None:
+    world.event(salon, chat, 3, days=0, turn=2, sources=[])
+
+
+def one_more_result(world: World, salon: Salon, run: uuid.UUID) -> None:
+    world.sql(
+        "update public.simulation_results set created_at = now() "
+        f"where run_id = '{run}'"
+    )
+
+
+def is_blocked(world: World, salon: Salon, customer: uuid.UUID) -> None:
+    world.block(salon, Customer(customer, None, ""), closed=False)
+
+
+def is_moved(world: World, salon: Salon, appointment: uuid.UUID) -> None:
+    world.sql(
+        "update public.diary_appointments set starts_at = now(), "
+        f"ends_at = now() + interval '1 hour' where id = '{appointment}'"
+    )
+
+
+@pytest.mark.parametrize(
+    ("table", "function", "change"),
+    [
+        ("conversations", "retention_chats", says_more),
+        ("simulation_runs", "retention_simulations", one_more_result),
+        ("contacts", "retention_contacts", is_blocked),
+        ("diary_appointments", "retention_appointments", is_moved),
+    ],
+)
+async def test_what_changed_since_it_was_found_old_stays(
+    table: str,
+    function: str,
+    change: Callable[[World, Salon, uuid.UUID], None],
+    rig: Rig,
+) -> None:
+    world, (kind, make, _) = rig.world, IN_USE[table]
+    salon = world.salon()
+    found = make(world, salon)
+    world.switch()
+    with paused_after(world, function), connection(world.database) as holder:
+        holder.execute("select pg_advisory_lock(%s)", (PAUSE,))
+        going = asyncio.ensure_future(rig.delete(salon, kind))
+        async with asyncio.timeout(20):
+            while not world.count("pg_locks", f"objid = {PAUSE} and not granted"):
+                assert not going.done()
+                await asyncio.sleep(0.02)
+        change(world, salon, found)
+        holder.execute("select pg_advisory_unlock(%s)", (PAUSE,))
+        assert await going == 0
+    assert world.count(f"public.{table}", f"id = '{found}'") == 1
+
+
 # A snapshot that is being pinned ------------------------------------------------------
 
 
@@ -170,6 +330,43 @@ async def test_an_old_draft_that_a_practice_chat_asks_for_as_it_goes_is_made_aga
         f"select snapshot_id from public.conversations where id = '{conversation}'"
     )
     assert pinned != str(old.snapshot_id)
+
+
+async def test_no_version_goes_while_somebody_publishes(rig: Rig) -> None:
+    world = rig.world
+    salon = world.salon()
+    world.go_live(salon, world.version(salon, 2, days=400))
+    world.switch()
+    async with rig.member() as session:
+        await take_publish_lock(session, salon.business)
+        async with asyncio.timeout(5):
+            assert await rig.delete(salon, "versions") == 0
+    assert await rig.delete(salon, "versions") == 1
+
+
+async def test_an_old_version_that_a_practice_chat_asks_for_as_it_goes_is_not_found(
+    rig: Rig,
+) -> None:
+    """And not an error of the database: the chat waits, then looks for it."""
+    world = rig.world
+    salon = world.salon()
+    world.go_live(salon, world.version(salon, 2, days=400))
+    world.switch()
+
+    async def chat() -> Any:
+        async with rig.member() as session:
+            return await start_conversation(
+                session, salon.business, channel="playground", version=1
+            )
+
+    async with rig.scope(salon.business) as session:
+        assert await retention_store.delete(session, "versions", DAYS, 10) == 1
+        starting = asyncio.ensure_future(chat())
+        done, _ = await asyncio.wait({starting}, timeout=0.5)
+        assert not done
+    with pytest.raises(AppError) as refused:
+        await starting
+    assert refused.value.status_code == 404
 
 
 # The Brain ----------------------------------------------------------------------------

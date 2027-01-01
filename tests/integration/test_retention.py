@@ -23,7 +23,8 @@ from aibos_api.modules.audit.service import AuditAction
 from aibos_api.modules.channels import inbox_reads, overview_reads
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.llm import spend
-from aibos_api.modules.simulation.short import SHORT_PREFIX
+from aibos_api.modules.simulation import service as simulation_service
+from aibos_api.modules.simulation.short import SHORT_MARK
 from aibos_api.modules.tools import contact_bookings, diary_change
 from aibos_workers import retention
 from aibos_workers.retention import RETENTION_CLEAN, STEPS, handle_retention_clean
@@ -32,7 +33,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.integration.test_businesses import AuthUsers, settings_for, worker_engine
-from tests.support.retention_world import DAYS, KINDS, Salon, World
+from tests.support.retention_world import DAYS, HASH_LIVE, KINDS, Salon, World
 from tests.support.throwaway_db import (
     JobPrincipal,
     throwaway_database_with_principal,
@@ -347,10 +348,18 @@ def everything(world: World) -> Salon:
         f"source_id, recorded_at) values ('{salon.business}', 'chat.contact', 1, "
         f"'contact', '{gone.id}', now() - interval '800 days')"
     )
+    world.bill(salon, days=900)
     return salon
 
 
-NEVER_DELETED = ("audit_events", "usage_events")
+NEVER_DELETED = (
+    "audit_events",
+    "usage_events",
+    "billing_subscriptions",
+    "billing_statements",
+    "billing_statement_lines",
+    "billing_charges",
+)
 
 
 async def reads(rig: Rig, salon: Salon) -> tuple[Any, ...]:
@@ -393,7 +402,7 @@ async def test_what_goes_is_what_was_counted_and_the_other_salon_keeps_every_row
     assert world.counts(salon) == {}
     after = rows(world, salon)
     for table in NEVER_DELETED:
-        assert after[table] == before[table], table
+        assert before[table] and after[table] == before[table], table
     # A model call keeps its row and its cost; only the chat's id is gone.
     costs = "select sum(cost_usd), count(*) from public.llm_calls where business_id = "
     assert world.sql(f"{costs}'{salon.business}'") == world.sql(
@@ -647,6 +656,62 @@ async def test_which_versions_stay(rig: Rig) -> None:
     ]
 
 
+async def test_a_version_that_was_live_twice_counts_from_the_last_time(
+    rig: Rig,
+) -> None:
+    """Version 2 was replaced 800 days ago, came back, and was replaced last winter."""
+    world = rig.world
+    salon = world.salon()
+    second = world.version(salon, 2, days=900)
+    third = world.version(salon, 3, days=800)
+    world.moved(salon, second, days=200, action="snapshot.rolled_back")
+    world.moved(salon, third, days=100, action="snapshot.rolled_back")
+    world.go_live(salon, third)
+    assert await cleaned(rig, salon) == {"versions": 1}
+    assert world.sql("select version from public.snapshots order by 1") == ["2", "3"]
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"passed": (True, False)},
+        {"unsafe": True},
+        {"passed": (True,) * 9, "scenarios": 10},
+        {"short": True},
+    ],
+    ids=["below the mark", "unsafe", "not finished", "short"],
+)
+async def test_what_a_short_test_builds_on_stays_with_its_chats(
+    other: dict[str, Any], rig: Rig
+) -> None:
+    """Version 1 is the base: the full test of the newer version 2 is not one that
+    opens the gate. The newest run is of a draft nobody published."""
+    world = rig.world
+    salon = world.salon()
+    draft = world.snapshot(salon, days=700, content=HASH_LIVE)  # published as 1
+    world.simulation(salon, draft, days=700)  # made again since
+    base = world.simulation(salon, draft, days=600)
+    old_prompt = world.simulation(salon, draft, days=590, prompt="p0")
+    second = world.version(salon, 2, days=500)
+    world.simulation(salon, second, days=450, **other)
+    world.go_live(salon, world.version(salon, 3, days=400))
+    newest = world.simulation(salon, world.snapshot(salon, days=300), days=300)
+    assert world.counts(salon).get("versions") == (None if "short" in other else 1)
+    await cleaned(rig, salon)
+    kept = set(world.sql("select id from public.simulation_runs"))
+    assert {str(base), str(old_prompt), str(newest)} <= kept
+    assert len(kept) == (4 if "short" in other else 3)
+    assert str(salon.live) in world.sql("select id from public.snapshots")
+    assert (
+        world.count(
+            "public.simulation_results r join public.conversations c "
+            "on c.id = r.conversation_id",
+            f"r.run_id = '{base}'",
+        )
+        == 2
+    )
+
+
 async def test_a_version_replaced_by_a_recent_rollback_is_not_old(rig: Rig) -> None:
     """Version 2 was made 900 days ago and replaced last month: kept."""
     world = rig.world
@@ -695,7 +760,14 @@ async def test_an_older_run_waits_for_nothing_but_a_newer_one_waits_for_it(
 
 def test_the_short_mark_and_the_log_s_word_are_the_app_s(world: World) -> None:
     for function, words in (
-        ("private.retention_simulations", ["'-short-'"]),
+        ("private.retention_simulations", [f"'{SHORT_MARK}'"]),
+        (
+            "private.retention_base",
+            [
+                f"'{SHORT_MARK}'",
+                f"r.scenario_count * {round(simulation_service.MARK * 100)} ",
+            ],
+        ),
         ("private.erase_customer", [f"'{AuditAction.CUSTOMER_ERASED}'"]),
         (
             "private.retention_snapshots",
@@ -711,7 +783,6 @@ def test_the_short_mark_and_the_log_s_word_are_the_app_s(world: World) -> None:
         )
         for word in words:
             assert word in body
-    assert SHORT_PREFIX.endswith("-short-v")
 
 
 async def test_a_simulation_s_chat_with_no_result_is_practice(rig: Rig) -> None:
@@ -736,6 +807,90 @@ async def test_an_approved_suggestion_of_a_fact_that_lives_stays(rig: Rig) -> No
     world.suggestion(salon, status="proposed", decided=None, created=7, entry=gone)
     world.suggestion(salon, status="superseded", decided=2000)
     assert world.counts(salon) == {}
+
+
+async def test_the_history_of_every_kind_of_fact_that_lives_stays(rig: Rig) -> None:
+    world = rig.world
+    salon = world.salon()
+    facts = {
+        "hours": ("business_hours (weekday, is_closed,", "6, true,"),
+        "employee": ("employees (name,", "'Dana',"),
+        "faq": ("faqs (question, answer,", "'Parking?', 'Yes',"),
+        "policy": ("policies (topic, statement,", "'pets', 'No dogs',"),
+    }
+    for kind, (table, values) in facts.items():
+        entry = uuid.uuid4()
+        world.sql(
+            f"insert into public.{table} id, business_id) values "
+            f"({values} '{entry}', '{salon.business}')"
+        )
+        world.suggestion(
+            salon, status="superseded", decided=900, entry=entry, kind=kind
+        )
+    assert world.counts(salon) == {}
+
+
+async def test_an_old_suggestion_that_still_waits_stays_whatever_its_fact(
+    rig: Rig,
+) -> None:
+    world = rig.world
+    salon, gone = world.salon(), uuid.uuid4()
+    world.suggestion(salon, status="approved", decided=900, entry=gone)
+    waits = world.suggestion(
+        salon, status="proposed", decided=None, created=800, entry=gone
+    )
+    assert await cleaned(rig, salon) == {"suggestions": 1}
+    assert world.sql("select id from public.proposals") == [str(waits)]
+
+
+async def test_a_kept_simulation_keeps_its_bookings_however_old(rig: Rig) -> None:
+    world = rig.world
+    salon = world.salon()
+    world.simulation(salon, salon.live, days=800)
+    assert await cleaned(rig, salon) == {}
+    assert world.count("public.bookings", "simulated") == 2
+
+
+async def test_a_member_cannot_make_a_young_file_old_or_say_it_is_gone(
+    rig: Rig,
+) -> None:
+    """They may write what the app writes as them (reading a file again), and the day
+    it was sent is not of it."""
+    world = rig.world
+    salon = world.salon()
+    world.file(salon, days=10)
+    table = "update public.knowledge_sources set"
+    async with rig.member() as session:
+        await session.execute(
+            text(f"{table} finished_at = now() - interval '900 days'")
+        )
+    assert world.counts(salon) == {}
+    for column, value in (
+        ("file_deleted_at", "now()"),
+        ("created_at", "now() - interval '900 days'"),
+    ):
+        with pytest.raises(DBAPIError) as refused:
+            async with rig.member() as session:
+                await session.execute(text(f"{table} {column} = {value}"))
+        assert getattr(refused.value.orig, "sqlstate", None) == "42501", column
+    may = world.sql(
+        "select column_name from information_schema.column_privileges "
+        "where table_name = 'knowledge_sources' and grantee = 'authenticated' "
+        "and privilege_type = 'UPDATE' order by 1"
+    )
+    assert may == [
+        "dropped_count",
+        "failure_code",
+        "finished_at",
+        "known_count",
+        "over_cap_count",
+        "rejected_before_count",
+        "started_at",
+        "status",
+        "suggested_count",
+        "suggested_kinds",
+        "updated_at",
+    ]
 
 
 async def test_only_an_uploaded_file_that_was_read_is_old(rig: Rig) -> None:
@@ -773,7 +928,7 @@ async def test_finished_jobs_go_by_their_last_event_and_no_other(rig: Rig) -> No
         world.job(status=status, days=31)
         for status in ("succeeded", "failed", "cancelled", "aborted")
     ]
-    world.job(status="succeeded", days=29)
+    world.job(status="succeeded", days=40, last=29)
     for status in ("todo", "doing", "aborting"):
         world.job(status=status, days=400)
 

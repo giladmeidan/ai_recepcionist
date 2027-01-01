@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from aibos_api.core.retention_settings import RetentionSettings
+from aibos_api.modules.diary.calendar_adapter import request_key_of
 
 from tests.support.throwaway_db import psql
 
@@ -366,8 +367,12 @@ class World:
         status: str = "booked",
         made: float | None = None,
         answer: str = "yes",
+        by_staff: bool = False,
     ) -> uuid.UUID:
+        """A row of our diary: the receptionist's (its key is made from an event id, so
+        of version 5), or one that staff added on the screen."""
         appointment = uuid.uuid4()
+        key = uuid.uuid4() if by_staff else request_key_of(appointment.hex)
         answers = json.dumps([{"question": "Long hair?", "answer": answer}])
         self.sql(
             "insert into public.diary_appointments (id, business_id, staff_id, "
@@ -376,7 +381,7 @@ class World:
             f"('{appointment}', '{salon.business}', '{salon.staff}', "
             f"'{uuid.uuid4()}', 'Cut', {ago(ended)} - interval '30 minutes', "
             f"{ago(ended)}, {text_of(name)}, '{phone}', '{status}', "
-            f"'{uuid.uuid4()}', {ago(ended + 7 if made is None else made)}, "
+            f"'{key}', {ago(ended + 7 if made is None else made)}, "
             f"{text_of(answers)}::jsonb)"
         )
         return appointment
@@ -394,9 +399,11 @@ class World:
         short: bool = False,
         prompt: str = "p1",
         result_days: float | None = None,
+        unsafe: bool = False,
     ) -> uuid.UUID:
         """A run with a chat, a booking and a lead for each result it has."""
         run = uuid.uuid4()
+        checks = '[{"code": "x", "passed": false, "safety": true}]' if unsafe else "[]"
         self.sql(
             "insert into public.simulation_runs (id, business_id, snapshot_id, mode, "
             "scenario_count, generator_version, prompt_version, clock_at, started_by, "
@@ -414,7 +421,7 @@ class World:
                 "insert into public.simulation_results (business_id, run_id, "
                 "scenario_key, ordinal, kind, conversation_id, passed, checks, "
                 f"created_at) values ('{salon.business}', '{run}', 's{number}', "
-                f"{number}, 'booking', '{chat}', {ok}, '[]', "
+                f"{number}, 'booking', '{chat}', {ok}, '{checks}', "
                 f"{ago(days if result_days is None else result_days)})"
             )
         return run
@@ -427,6 +434,7 @@ class World:
         decided: float | None,
         entry: uuid.UUID | None = None,
         created: float | None = None,
+        kind: str = "service",
     ) -> uuid.UUID:
         """A service suggested by the interview (the owner's own save where it was
         undone), decided `decided` days ago."""
@@ -438,7 +446,7 @@ class World:
             "insert into public.proposals (id, business_id, kind, entry_id, status, "
             "source, suggested, change_id, after, created_at, decided_by, decided_at) "
             "values "
-            f"('{made}', '{salon.business}', 'service', {id_of(entry)}, '{status}', "
+            f"('{made}', '{salon.business}', '{kind}', {id_of(entry)}, '{status}', "
             f"'{'owner' if owners else 'interview'}', "
             f"{'null' if owners else text_of(json.dumps({'name': 'Cut'}))}::jsonb, "
             f"{id_of(uuid.uuid4() if owners else None)}, "
@@ -475,8 +483,34 @@ class World:
         )
         return made
 
-    def job(self, *, status: str, days: float) -> int:
-        """A job of the queue whose last event is `days` old."""
+    def bill(self, salon: Salon, *, days: float) -> None:
+        """A closed period with a line, paid by a charge."""
+        sub, bill, b = uuid.uuid4(), uuid.uuid4(), salon.business
+        first, end = f"({ago(days + 30)})::date", f"({ago(days)})::date"
+        self.sql(
+            "insert into public.billing_subscriptions (id, business_id, status, cycle, "
+            f"anchor_date, catalog_version) values ('{sub}', '{b}', 'active', "
+            f"'monthly', {first}, 1); "
+            "insert into public.billing_statements (id, business_id, subscription_id, "
+            "period_number, period_first_day, period_end_day, period_days, "
+            "period_start, period_end, catalog_version, currency, net_minor, "
+            "vat_minor, gross_minor, vat_basis_points, carry_forward_minor, usage, "
+            f"fingerprint, created_at) values ('{bill}', '{b}', '{sub}', 1, {first}, "
+            f"{end}, {end} - {first}, {ago(days + 30)}, {ago(days)}, 1, 'ILS', 100, "
+            f"18, 118, 1800, 0, '{{}}', '{'0' * 64}', {ago(days)}); "
+            "insert into public.billing_statement_lines (business_id, statement_id, "
+            "position, kind, price_id, quantity, amount_minor, currency, created_at) "
+            f"values ('{b}', '{bill}', 1, 'base', 'plan.basic.monthly.ils.v1', 1, 100, "
+            f"'ILS', {ago(days)}); "
+            "insert into public.billing_charges (business_id, statement_id, attempt, "
+            "idempotency_key, amount_minor, currency, status, provider_reference, "
+            f"document_number, settled_at, created_at) values ('{b}', '{bill}', 1, "
+            f"'{bill}:1', 118, 'ILS', 'succeeded', 'r', 'd', {ago(days)}, {ago(days)})"
+        )
+
+    def job(self, *, status: str, days: float, last: float | None = None) -> int:
+        """A finished job of the queue: its events are `days` old, and the last one
+        `last`."""
         made = self.sql(
             "insert into procrastinate.procrastinate_jobs (queue_name, task_name, "
             "args) values ('background', 'aibos.job', '{}') returning id"
@@ -485,6 +519,9 @@ class World:
             f"update procrastinate.procrastinate_jobs set status = '{status}' "
             f"where id = {made}; "
             "update procrastinate.procrastinate_events "
-            f"set at = {ago(days)} where job_id = {made}"
+            f"set at = {ago(days)} where job_id = {made}; "
+            "update procrastinate.procrastinate_events "
+            f"set at = {ago(days if last is None else last)} where id = (select "
+            f"max(id) from procrastinate.procrastinate_events where job_id = {made})"
         )
         return int(made)

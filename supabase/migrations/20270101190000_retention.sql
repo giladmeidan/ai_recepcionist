@@ -20,18 +20,23 @@
 --      - A simulation run with its results, chats and their bookings, when nothing of it, nor
 --        of a run before it, is newer. Kept: for each kind (full, short) and prompt version,
 --        the newest that finished on the live version's content, and the newest that finished
---        or has a failure, because a failed full test must not be forgotten
---        (`simulation/service.py` `_BASE`, `short.py` SHORT_MARK; a test holds them together).
+--        or has a failure, because a failed full test must not be forgotten; and, with its
+--        version, the full run a short test builds on (`retention_base`;
+--        `simulation/service.py` `_BASE`, `short.py` SHORT_MARK; a test holds them together).
 --      - An appointment: a booking or a row of our diary that ended. A booking's row keeps the
 --        time first booked, so one whose diary appointment was moved is not due while that one
 --        is not.
 --      - A customer: made before the chats' period, with nothing left of hers, not blocked.
 --      - A rejected suggestion; and every decided row of a fact that is no longer in the
 --        Brain, by the newest of them.
---      - A published version: not live, not the highest number, used by nothing that stays, and
---        replaced before the period by what the audit log says. Not known: kept.
---      - An uploaded file that was read. The worker deletes it from storage, then
---        `retention_file_deleted` marks it, so a stop in between repeats safely.
+--      - A published version: not live, not the highest number, used by nothing that stays, not
+--        what a short test builds on, and replaced before the period by what the audit log
+--        says. Not known: kept.
+--      - An uploaded file that was read, and sent, before the period. The worker deletes it
+--        from storage, then `retention_file_deleted` marks it, so a stop in between repeats
+--        safely. A member may write `finished_at` (reading a file again clears it), so the day
+--        it was sent counts too: UPDATE on `knowledge_sources` is now by column, for what the
+--        app writes as a user, without `created_at` and `file_deleted_at`.
 --      - A finished job of the queue (never `todo`, `doing` or `aborting`).
 --    Bills, usage, the audit log and `llm_calls` lose no row; a kept booking's and a model
 --    call's `conversation_id` becomes null when its chat goes.
@@ -52,8 +57,13 @@
 --
 -- 5. ERASING ONE CUSTOMER (`private.erase_customer`) is the one path below 30 days, and works
 --    with the switch off: a request cannot wait for the daily clean-up to be turned on. It
---    refuses while she has an appointment to come or is blocked. It writes one audit row
---    `customer.erased`, actor null, target the salon, counts only: the second exception to
+--    refuses while she has an appointment to come or is blocked. An appointment in an outside
+--    calendar stays in our table when it is cancelled there, so the owner may say that it was
+--    (`p_calendar_cancelled`); for our own diary nobody can. What she booked with another
+--    number goes with its row in our diary (found by `retention_diary_links`: no key joins the
+--    two tables in SQL). What others left under that number stays, as it may be her
+--    daughter's: the count `other_numbers` says that there are such numbers. It writes one
+--    audit row `customer.erased`, actor null, target the salon, counts only: the second exception to
 --    "nothing but `record` writes `audit_events`" (`record` needs a signed-in member).
 --
 -- 6. NO NEW INDEX. Deleting a chat makes the database look for its rows in every table that
@@ -71,6 +81,14 @@ comment on column public.bookings.conversation_id is
 alter table public.knowledge_sources add column file_deleted_at timestamptz;
 comment on column public.knowledge_sources.file_deleted_at is
   'When the uploaded file itself was deleted from storage as old (T384); its text stays. Written by private.retention_file_deleted; the app writes it nowhere.';
+
+-- No member may say that a file is gone, or change when it was sent. These are the columns
+-- `sources/service.py` writes as a user (`finish_upload`, `queue_again`).
+revoke update on public.knowledge_sources from authenticated;
+grant update (
+  status, failure_code, started_at, finished_at, suggested_count, known_count, dropped_count,
+  over_cap_count, rejected_before_count, suggested_kinds, updated_at
+) on public.knowledge_sources to authenticated;
 
 create table private.retention_switch (
   id boolean primary key default true
@@ -237,6 +255,47 @@ begin
 end
 $$;
 
+-- What a short test builds on, for each prompt version: the newest published version whose
+-- latest finished full run passed, and that run. The first row of `_BASE` in
+-- `simulation/service.py`; without it the publish gate asks for a full test again.
+create function private.retention_base(p_business pg_catalog.uuid)
+returns table (version pg_catalog.uuid, run pg_catalog.uuid)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  return query
+    with latest as (
+      select distinct on (r.prompt_version, s.content_hash)
+             r.id, r.prompt_version as prompt, s.content_hash as content,
+             x.unsafe = 0 and x.passed * 100 >= r.scenario_count * 90 as good
+      from public.simulation_runs r
+      join public.snapshots s on s.business_id = r.business_id and s.id = r.snapshot_id
+      cross join lateral (
+        select pg_catalog.count(*) as finished,
+               pg_catalog.count(*) filter (where y.passed) as passed,
+               pg_catalog.count(*) filter (where exists (
+                 select from pg_catalog.jsonb_array_elements(y.checks) c
+                 where (c ->> 'safety')::pg_catalog.bool
+                   and not (c ->> 'passed')::pg_catalog.bool)) as unsafe
+        from public.simulation_results y
+        where y.business_id = r.business_id and y.run_id = r.id) x
+      where r.business_id = p_business
+        and pg_catalog.strpos(r.generator_version, '-short-') = 0
+        and x.finished >= r.scenario_count
+      order by r.prompt_version, s.content_hash, r.created_at desc, r.id
+    )
+    select distinct on (l.prompt) v.id, l.id
+    from latest l
+    join public.snapshots v on v.business_id = p_business
+      and v.content_hash = l.content and v.version is not null
+    where l.good
+    order by l.prompt, v.version desc;
+end
+$$;
+
 -- The oldest first: an older run that passed is never left where a newer one that failed went.
 create function private.retention_simulations(
   p_business pg_catalog.uuid,
@@ -283,6 +342,8 @@ begin
       (select distinct on (k.short, k.prompt) k.run from runs k
        where k.finished or k.has_failure
        order by k.short, k.prompt, k.made desc, k.run)
+      union all
+      select b.run from private.retention_base(p_business) b
     )
     select r.run from runs r
     where r.quiet_since < v_before and r.run not in (select k.run from kept k)
@@ -341,6 +402,7 @@ begin
               and not exists (
                 select from public.active_snapshots a
                 where a.business_id = p_business and a.snapshot_id = s.id)
+              and s.id not in (select b.version from private.retention_base(p_business) b)
               -- replaced: the first move after it last went live
               and (
                 select pg_catalog.min(m.at) from moves m
@@ -348,6 +410,35 @@ begin
                   select pg_catalog.max(w.at) from moves w where w.snapshot = s.id)
               ) < v_before
           end;
+end
+$$;
+
+-- Which row of our diary a booking made. The diary's `request_key` is made from the
+-- booking's `event_id` with SHA-1 (`request_key_of` in `diary/calendar_adapter.py`), which
+-- PostgreSQL has only in an extension that no migration of ours makes. So it is a match: one
+-- of the receptionist's (its key is of version 5, the screen's are not), with the same number,
+-- made within an hour. `nearest`: no other booking was made closer to it in time.
+create function private.retention_diary_links(p_business pg_catalog.uuid)
+returns table (booking pg_catalog.uuid, appointment pg_catalog.uuid, nearest pg_catalog.bool)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  return query
+    select b.id, d.id,
+           pg_catalog.row_number() over (
+             partition by d.id
+             order by pg_catalog.abs(extract(epoch from b.created_at - d.created_at)), b.id
+           ) = 1
+    from public.bookings b
+    join public.diary_appointments d
+      on d.business_id = b.business_id and d.phone = b.phone
+    where b.business_id = p_business and b.calendar_provider = 'diary' and not b.simulated
+      and pg_catalog.uuid_extract_version(d.request_key) = 5
+      and d.created_at between b.created_at - pg_catalog.make_interval(hours => 1)
+                           and b.created_at + pg_catalog.make_interval(hours => 1);
 end
 $$;
 
@@ -368,16 +459,12 @@ declare
 begin
   return query
     with moved as materialized (
-      -- in our diary since: the appointment there was made moments before the booking's row
-      select b.id
-      from public.bookings b
+      -- in our diary since (any it may have made: in doubt it stays)
+      select k.booking as id
+      from private.retention_diary_links(p_business) k
       join public.diary_appointments d
-        on d.business_id = b.business_id and d.phone = b.phone
-      where b.business_id = p_business and b.calendar_provider = 'diary'
-        and b.ends_at < v_before
-        and d.status = 'booked' and d.ends_at >= v_before
-        and d.created_at between b.created_at - pg_catalog.make_interval(hours => 1)
-                             and b.created_at + pg_catalog.make_interval(hours => 1)
+        on d.business_id = p_business and d.id = k.appointment
+      where d.status = 'booked' and d.ends_at >= v_before
     )
     select b.id
     from public.bookings b
@@ -492,7 +579,7 @@ begin
 end
 $$;
 
--- The sources whose uploaded file is due.
+-- The sources whose uploaded file is due. (`created_at` too: see the grant above.)
 create function private.retention_sources(
   p_business pg_catalog.uuid,
   p_days pg_catalog.jsonb,
@@ -511,7 +598,8 @@ begin
     select k.id, k.storage_path
     from public.knowledge_sources k
     where k.business_id = p_business and k.kind = 'file' and k.status = 'done'
-      and k.finished_at < v_before and k.file_deleted_at is null
+      and k.finished_at < v_before and k.created_at < v_before
+      and k.file_deleted_at is null
     order by k.finished_at, k.id
     limit p_max;
 end
@@ -1061,10 +1149,14 @@ $$;
 
 -- Everything of the customer with this number (and, if given, of the contact that has it or
 -- has none): her chats, messages, bookings and diary appointments, and what was left with her
--- number in another chat. Returns the counts. It never waits for a lock (55P03: she is being
--- answered now). Not reached: free text in somebody else's chat.
+-- number in another chat. Returns the counts; `other_numbers` is how many other numbers stood
+-- on her bookings. It never waits for what is in use (55P03: she is being answered now).
+-- Not reached: free text in somebody else's chat, and what was left under another number.
+-- `p_calendar_cancelled`: the owner says that what is to come in an outside calendar is
+-- cancelled there.
 create function private.erase_customer(
-  p_business pg_catalog.uuid, p_contact pg_catalog.uuid, p_phone pg_catalog.text
+  p_business pg_catalog.uuid, p_contact pg_catalog.uuid, p_phone pg_catalog.text,
+  p_calendar_cancelled pg_catalog.bool default false
 )
 returns pg_catalog.jsonb
 language plpgsql
@@ -1074,9 +1166,10 @@ as $$
 declare
   v_contacts pg_catalog.uuid[];
   v_chats pg_catalog.uuid[];
+  v_bookings pg_catalog.uuid[];
+  v_diary pg_catalog.uuid[];
+  v_numbers pg_catalog.int4;
   v_counts pg_catalog.jsonb;
-  v_bookings pg_catalog.int4;
-  v_diary pg_catalog.int4;
   v_left pg_catalog.int4;
   v_leads pg_catalog.int4;
   v_messages pg_catalog.int4;
@@ -1108,41 +1201,49 @@ begin
   ) then
     raise exception 'she is blocked: unblock her first' using errcode = '55000';
   end if;
-  -- Hers by number, and what she booked with another number (for her daughter). Of our own
-  -- diary only the diary says what is to come: the booking's row keeps the time first booked.
+  -- Hers by number, and what she booked with another number (an old one, or her daughter's).
+  v_bookings := array(
+    select b.id from public.bookings b
+    where b.business_id = p_business
+      and (b.contact_id = any (v_contacts) or b.phone = p_phone)
+    order by b.id for update nowait);
+  v_diary := array(
+    select d.id from public.diary_appointments d
+    where d.business_id = p_business
+      and (d.phone = p_phone or d.id in (
+            select k.appointment from private.retention_diary_links(p_business) k
+            where k.nearest and k.booking = any (v_bookings)))
+    order by d.id for update nowait);
+  -- Of our own diary only the diary says what is to come: the booking's row keeps the time
+  -- first booked.
   if exists (
     select from public.diary_appointments d
-    where d.business_id = p_business and d.phone = p_phone
+    where d.business_id = p_business and d.id = any (v_diary)
       and d.status = 'booked' and d.ends_at > pg_catalog.now()
-  ) or exists (
-    select from public.bookings b
-    where b.business_id = p_business and not b.simulated
-      and (b.contact_id = any (v_contacts) or b.phone = p_phone)
-      and case b.calendar_provider
-            when 'diary' then exists (
-              select from public.diary_appointments d
-              where d.business_id = b.business_id and d.phone = b.phone
-                and d.status = 'booked' and d.ends_at > pg_catalog.now()
-                and d.created_at between b.created_at - pg_catalog.make_interval(hours => 1)
-                                     and b.created_at + pg_catalog.make_interval(hours => 1))
-            else b.ends_at > pg_catalog.now()
-          end
   ) then
     raise exception 'she has an appointment to come: cancel it first'
       using errcode = '55000';
+  end if;
+  if not coalesce(p_calendar_cancelled, false) and exists (
+    select from public.bookings b
+    where b.business_id = p_business and b.id = any (v_bookings) and not b.simulated
+      and b.calendar_provider <> 'diary' and b.ends_at > pg_catalog.now()
+  ) then
+    raise exception 'she has an appointment to come in an outside calendar'
+      using errcode = '55000',
+            hint = 'Cancel it there, then run this again with --calendar-cancelled.';
   end if;
   v_chats := array(
     select v.id from public.conversations v
     where v.business_id = p_business and v.contact_id = any (v_contacts)
     order by v.id for update nowait);
+  select pg_catalog.count(distinct b.phone) into v_numbers from public.bookings b
+    where b.business_id = p_business and b.id = any (v_bookings) and b.phone <> p_phone;
 
   delete from public.bookings b
-    where b.business_id = p_business
-      and (b.contact_id = any (v_contacts) or b.phone = p_phone);
-  get diagnostics v_bookings = row_count;
+    where b.business_id = p_business and b.id = any (v_bookings);
   delete from public.diary_appointments d
-    where d.business_id = p_business and d.phone = p_phone;
-  get diagnostics v_diary = row_count;
+    where d.business_id = p_business and d.id = any (v_diary);
   delete from public.messages_taken x
     where x.business_id = p_business
       and (x.phone = p_phone or x.conversation_id = any (v_chats));
@@ -1161,8 +1262,9 @@ begin
   v_counts := pg_catalog.jsonb_build_object(
     'contacts', pg_catalog.cardinality(v_contacts),
     'chats', pg_catalog.cardinality(v_chats),
-    'messages', v_messages, 'bookings', v_bookings, 'diary_appointments', v_diary,
-    'messages_taken', v_left, 'leads', v_leads);
+    'messages', v_messages, 'bookings', pg_catalog.cardinality(v_bookings),
+    'diary_appointments', pg_catalog.cardinality(v_diary),
+    'messages_taken', v_left, 'leads', v_leads, 'other_numbers', v_numbers);
   if exists (
     select from pg_catalog.jsonb_each_text(v_counts) as n (kind, number)
     where n.number <> '0'
@@ -1182,8 +1284,10 @@ revoke all on function
   private.retention_chats(pg_catalog.uuid, pg_catalog.jsonb, pg_catalog.text, pg_catalog.uuid[], pg_catalog.int4),
   private.retention_taken(pg_catalog.uuid, pg_catalog.uuid[]),
   private.retention_messages(pg_catalog.uuid, pg_catalog.jsonb, pg_catalog.int4),
+  private.retention_base(pg_catalog.uuid),
   private.retention_simulations(pg_catalog.uuid, pg_catalog.jsonb, pg_catalog.int4),
   private.retention_snapshots(pg_catalog.uuid, pg_catalog.jsonb, pg_catalog.text),
+  private.retention_diary_links(pg_catalog.uuid),
   private.retention_appointments(pg_catalog.uuid, pg_catalog.jsonb, pg_catalog.int4),
   private.retention_contacts(pg_catalog.uuid, pg_catalog.jsonb, pg_catalog.uuid[], pg_catalog.int4),
   private.retention_suggestions(pg_catalog.uuid, pg_catalog.jsonb, pg_catalog.int4),
@@ -1202,7 +1306,7 @@ revoke all on function
   private.retention_file_deleted(pg_catalog.uuid, pg_catalog.jsonb),
   private.retention_due(pg_catalog.int4),
   private.retention_jobs(pg_catalog.jsonb, pg_catalog.int4),
-  private.erase_customer(pg_catalog.uuid, pg_catalog.uuid, pg_catalog.text)
+  private.erase_customer(pg_catalog.uuid, pg_catalog.uuid, pg_catalog.text, pg_catalog.bool)
   from public;
 
 grant execute on function

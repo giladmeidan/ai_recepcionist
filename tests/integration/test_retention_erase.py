@@ -10,6 +10,7 @@ from typing import Any
 import psycopg
 import pytest
 
+from tests.integration.test_large_tables import connection
 from tests.integration.test_retention import principal_db, rows, sizes, world
 from tests.support.retention_world import Customer, Salon, World, ago, id_of
 from tests.support.throwaway_db import JobPrincipal, login_connection
@@ -26,11 +27,12 @@ def erase(
     salon: Salon,
     phone: str = PHONE,
     contact: uuid.UUID | None = None,
+    calendar_cancelled: bool = False,
 ) -> dict[str, int]:
     """What went: only the kinds that are not 0."""
     (found,) = world.sql(
         f"select private.erase_customer('{salon.business}', {id_of(contact)}, "
-        f"'{phone}')"
+        f"'{phone}'{', true' if calendar_cancelled else ''})"
     )
     counts: dict[str, int] = json.loads(found)
     return {kind: number for kind, number in counts.items() if number}
@@ -61,6 +63,7 @@ def her(world: World, salon: Salon) -> Customer:
     made = world.chat(salon, customer, days=300, words=WORDS, name=NAME)
     world.chat(salon, customer, days=0.1, words=WORDS, name=NAME)
     world.booking(salon, customer=customer, chat=made, ended=290, name=NAME)
+    world.booking(salon, phone=PHONE, ended=280, name=NAME)  # of no contact
     world.diary(salon, ended=20, phone=PHONE, name=NAME, answer=WORDS)
     world.diary(
         salon, ended=-5, phone=PHONE, name=NAME, answer=WORDS, status="cancelled"
@@ -104,7 +107,7 @@ def test_nothing_of_her_is_left_in_any_column_and_the_log_says_only_how_much(
         "contacts": 1,
         "chats": 2,
         "messages": 9,
-        "bookings": 1,
+        "bookings": 2,
         "diary_appointments": 2,
         "messages_taken": 3,
         "leads": 3,
@@ -161,6 +164,88 @@ def test_a_customer_with_no_number_is_erased_by_her_id_and_a_wrong_one_is_refuse
     assert erase(world, salon, PHONE, customer.id)["chats"] == 1
     assert holding(world, WORDS, customer.user_id) == set()
     assert world.sql("select id from public.contacts") == [str(other.id)]
+
+
+OTHER = "+972507777123"
+
+
+@pytest.mark.parametrize("has_number", [True, False])
+def test_what_she_booked_with_another_number_goes_and_is_said(
+    has_number: bool, world: World
+) -> None:
+    """She changed her number, or WhatsApp gave none and she typed two."""
+    salon = world.salon()
+    customer = world.customer(salon, phone=PHONE if has_number else None)
+    chat = world.chat(salon, customer, days=30, words=WORDS, name=NAME, phone=OTHER)
+    world.booking(
+        salon,
+        customer=customer,
+        chat=chat,
+        phone=OTHER,
+        ended=20,
+        made=30,
+        name=NAME,
+        provider="diary",
+    )
+    world.diary(salon, phone=OTHER, ended=20, made=30, name=NAME, answer=WORDS)
+    # Left in a friend's chat with that number: hers, or her daughter's, who knows.
+    friend = world.chat(salon, world.customer(salon), days=9, name=NAME, phone=OTHER)
+    went = erase(world, salon, PHONE, customer.id)
+    assert (went["bookings"], went["diary_appointments"]) == (1, 1)
+    assert went["other_numbers"] == 1
+    needles = (NAME, PHONE[1:], OTHER[1:], WORDS, customer.user_id, str(customer.id))
+    assert holding(world, *needles) == {"public.leads", "public.messages_taken"}
+    # It was hers: once more, with that number.
+    again = erase(world, salon, OTHER)
+    assert again == {"leads": 1, "messages_taken": 1}
+    assert holding(world, *needles) == set()
+    assert world.sql("select id from public.conversations") == [str(friend)]
+
+
+def test_an_appointment_with_that_number_that_she_did_not_book_stays(
+    world: World,
+) -> None:
+    """Her daughter's own, two minutes later, and one that staff added."""
+    salon = world.salon()
+    hers, daughter = world.customer(salon, phone=PHONE), world.customer(salon)
+    minute, kept = 1 / 1440, []
+    for customer, made in ((hers, 3.0), (daughter, 3.0 - 2 * minute)):
+        world.booking(
+            salon,
+            customer=customer,
+            chat=world.chat(salon, customer, days=3),
+            phone=OTHER,
+            ended=1,
+            made=made - minute / 60,
+            provider="diary",
+        )
+        kept.append(world.diary(salon, phone=OTHER, ended=1 + len(kept), made=made))
+    kept.append(world.diary(salon, phone=OTHER, ended=-9, made=3.0, by_staff=True))
+    assert erase(world, salon)["diary_appointments"] == 1
+    assert set(world.sql("select id from public.diary_appointments")) == {
+        str(appointment) for appointment in kept[1:]
+    }
+    assert world.count("public.bookings", f"contact_id = '{daughter.id}'") == 1
+
+
+def test_an_appointment_that_was_cancelled_in_an_outside_calendar_is_hers_to_say(
+    world: World,
+) -> None:
+    """Nothing tells us that it was. Of our own diary we know, so it stays refused."""
+    salon = world.salon()
+    customer = world.customer(salon, phone=PHONE)
+    chat = world.chat(salon, customer, days=3)
+    world.booking(salon, customer=customer, chat=chat, ended=-20, made=3)
+    refused(world, salon, "55000")
+    with pytest.raises(AssertionError, match="outside calendar(.|\n)*--calendar-canc"):
+        erase(world, salon)
+    ours = world.diary(salon, phone=PHONE, ended=-5, made=2)
+    refused(world, salon, "55000", PHONE, None, True)
+    world.sql(
+        f"update public.diary_appointments set status = 'cancelled' where id = '{ours}'"
+    )
+    assert erase(world, salon, calendar_cancelled=True)["bookings"] == 1
+    assert world.count("public.bookings") == 0
 
 
 def test_two_contacts_with_her_number_both_go(world: World) -> None:
@@ -243,6 +328,16 @@ def test_it_never_waits_for_a_customer_who_is_being_answered(
         )
         refused(world, salon, "55P03")
         busy.rollback()
+    world.booking(salon, phone=PHONE, ended=9)
+    world.diary(salon, phone=PHONE, ended=9)
+    for table in ("contacts", "conversations", "bookings", "diary_appointments"):
+        with connection(world.database) as busy:
+            busy.execute(f"select from public.{table} for update".encode())
+            with pytest.raises(AssertionError, match="could not obtain lock"):
+                world.sql(
+                    "set lock_timeout = '2s'; select private.erase_customer("
+                    f"'{salon.business}', null, '{PHONE}')"
+                )
     assert erase(world, salon)["contacts"] == 1
 
 
