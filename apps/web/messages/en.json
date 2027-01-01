@@ -972,6 +972,8 @@
     "versionLabel": "Version for the next chat",
     "versionLive": "Version {version} (live)",
     "versionOld": "Version {version}",
+    "versionDraft": "Draft",
+    "draftHelp": "The draft is the details as they are now, including those not published yet. Customers don't see it.",
     "versionsTruncated": "Only the latest versions are listed.",
     "versionHelp": "A chat stays on the version you pick, even after a new one is published.",
     "starting": "Starting the chat…",
@@ -995,6 +997,9 @@
     "startError": {
       "not_published": "No version has been published yet, so a chat can't be started.",
       "not_found": "The version you picked wasn't found. Pick another one.",
+      "forbidden": "Only an owner or administrator can try the draft.",
+      "draft_not_ready": "A chat on the draft can't start yet:",
+      "too_many": "Too many attempts. Try again in a few minutes.",
       "unavailable": "The service is unavailable right now. Try again in a moment.",
       "error": "We couldn't start a chat. Try again."
     },
@@ -1125,8 +1130,12 @@
       "no": "No"
     },
     "newChatOn": "New chat on version {version}",
+    "newChatOnDraft": "New chat on the draft",
     "chatOnLive": "Chat on version {version} (live)",
-    "chatOnOld": "Chat on version {version} (not the live one)"
+    "chatOnOld": "Chat on version {version} (not the live one)",
+    "chatOnDraft": "Chat on the draft",
+    "chatOnDraftHelp": "This chat answers from the details as they were when it started. After a change, start a new chat.",
+    "draftSame": "The draft was the same as version {version}, so this chat is on that version."
   },
   "Setup": {
     "pageTitle": "Setup agent – AI Business OS",

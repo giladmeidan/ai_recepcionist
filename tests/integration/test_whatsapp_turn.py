@@ -28,6 +28,7 @@ import httpx
 import pytest
 from aibos_api.app import create_app
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
+from aibos_api.core.errors import AppError
 from aibos_api.core.jobs.business import business_scope
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.core.settings import Settings
@@ -63,7 +64,14 @@ from aibos_api.modules.receptionist import (
     start_conversation,
 )
 from aibos_api.modules.receptionist import whatsapp_texts as texts
-from aibos_api.modules.receptionist.conversations import greeting_of
+from aibos_api.modules.receptionist.conversations import (
+    BegunTurn,
+    begin_turn_as_job,
+    greeting_of,
+    greeting_to_send,
+)
+from aibos_api.modules.receptionist.turn import finish_turn
+from aibos_api.modules.snapshots.document import canonical_text, content_hash_of
 from aibos_api.modules.tools import booked_events
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -1216,3 +1224,111 @@ async def test_no_customer_text_or_phone_reaches_a_log_line_or_an_audit_payload(
         assert PRIVATE_TEXT not in kept
         assert "1234567" not in kept and "050" not in kept
     assert caplog.records  # the turn did log something: the test looked at real lines
+
+
+# --- a stored draft never reaches a customer (T368) -----------------------------------
+
+
+def plant_draft(chat: Chat, **options: Any) -> str:
+    """A stored draft (a snapshot row with no version), as `postgres`; its id."""
+    typed = document(**options)
+    written = canonical_text(typed.model_dump(mode="json"))
+    made = str(uuid.uuid4())
+    chat.target.sql(
+        "insert into public.snapshots (id, business_id, schema_version, document, "
+        "content_hash, size_chars, published_by) values "
+        f"('{made}', '{chat.business}', {typed.schema_version}, "
+        f"$doc${written}$doc$::jsonb, '{content_hash_of(written)}', {len(written)}, "
+        f"'{chat.user}')"
+    )
+    return made
+
+
+@pytest.mark.parametrize("live", [True, False])
+async def test_a_customer_s_new_chat_is_never_on_a_stored_draft(
+    live: bool,
+    throwaway: Target,
+    auth_users: AuthUsers,
+    engine: AsyncEngine,
+    built: tuple[str, JobPrincipal],
+) -> None:
+    """Criterion 5."""
+    chat = Chat(throwaway, auth_users, engine, built[1].role, live=live)
+    draft = plant_draft(chat, greeting="ברוכים הבאים לטיוטה")  # newer than the live one
+    chat.inbound("שלום")
+    chat.model.queue.append(said("שלום, נעים להכיר"))
+    await chat.run()
+    pinned = chat.table(
+        "select s.version::text from public.conversations c join public.snapshots s "
+        "on s.business_id = c.business_id and s.id = c.snapshot_id "
+        f"where c.business_id = '{chat.business}'"
+    )
+    assert pinned == (["1"] if live else [])
+    assert chat.asked() == (1 if live else 0)
+    assert not any("לטיוטה" in body for body in chat.received())
+    assert draft
+
+
+async def test_a_whatsapp_chat_planted_on_a_draft_is_never_answered(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    engine: AsyncEngine,
+    built: tuple[str, JobPrincipal],
+) -> None:
+    """Criterion 6: the database cannot refuse such a row, so code does, at the
+    greeting, at the claim and at the turn."""
+    chat = Chat(throwaway, auth_users, engine, built[1].role)
+    draft = plant_draft(chat, greeting="ברוכים הבאים לטיוטה")
+    (planted,) = throwaway.sql(
+        "insert into public.conversations (business_id, snapshot_id, channel, "
+        f"contact_id) values ('{chat.business}', '{draft}', 'whatsapp', "
+        f"'{chat.contact}') returning id"
+    )
+    conversation = uuid.UUID(planted)
+    chat.inbound("שלום")
+    with pytest.raises(AppError) as refused:
+        await chat.run()
+    assert refused.value.status_code == 404
+    for read in (greeting_to_send, begin_turn_as_job):
+        async with chat.scope(chat.business) as session:
+            with pytest.raises(AppError) as refused:
+                if read is greeting_to_send:
+                    await greeting_to_send(session, chat.business, conversation)
+                else:
+                    await begin_turn_as_job(
+                        session,
+                        chat.business,
+                        Inbound(
+                            conversation_id=conversation,
+                            channel="whatsapp",
+                            message_key=uuid.uuid4(),
+                            text="שלום",
+                        ),
+                    )
+            assert refused.value.status_code == 404
+    assert chat.asked() == 0 and chat.port.sent == [] and chat.events() == []
+
+    # A turn claimed some other way: the turn's own read refuses it too.
+    throwaway.sql(
+        "insert into public.conversation_events (business_id, conversation_id, seq, "
+        f"turn, kind, payload, message_key) values ('{chat.business}', "
+        f"'{conversation}', 1, 1, 'customer_message', '{{\"text\": \"x\"}}'::jsonb, "
+        "gen_random_uuid())"
+    )
+    begun = BegunTurn(
+        business_id=chat.business,
+        conversation_id=conversation,
+        turn=1,
+        snapshot_id=uuid.UUID(draft),
+        channel="whatsapp",
+        text="x",
+        contact_phone=None,
+        contact_name=None,
+    )
+    ended = await finish_turn(
+        lambda: chat.scope.side(chat.business),
+        chat.model.runner(),
+        begun,
+        as_job=True,
+    )
+    assert ended.state == "failed" and chat.asked() == 0 and chat.port.sent == []
