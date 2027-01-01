@@ -138,6 +138,9 @@ Results: unit 123 passed; integration 445 passed (files that use the two chats o
 Measured, of 97: before 93 used; 15,15,15 again 97 used, 15 practice and 9 WhatsApp turns failed; 12,2,4 76 used (21 free), nothing failed, longest wait 0.5 s; by the pools 87.
 The script also fails on a failed turn (its job still succeeds) and on any logged warning. `.env.example` no longer says the request limits count per process.
 Results: unit (settings, db, wiring, limits, flow) 368 passed; lint, typecheck, imports clean. No whole stage run (step 5). `--connections` asks for other sizes; new scenarios join `SCENARIOS`.
+**Step 5 (two copies under load).** The script's `limits`, `places` (`kill -9`), `writes`, `web`; ADR-050, notes in ADR-039 and 047, security, overview, runbook, `BEFORE_PILOT`. Criterion 8: T323's two-gates test, cited.
+Results (`tasks/evidence/T383/`): 120/120/20/30 then 429, also after restarts; 5 run, 1 busy; killed copy's places free 120.0 s after; a save +3.4 ms median; 76 connections of 97; web signed in, saved, chatted.
+`balancer.py` could send one connection to the dead copy twice; fixed. Publish and draft-start waits (600 s) are aged, not waited. `make e2e` 147 passed, 5 skipped, no 429; lint, typecheck, imports, contract-check clean; no `make test`/integration stage here.
 
 ---
 
