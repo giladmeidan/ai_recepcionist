@@ -208,7 +208,8 @@ def test_an_appointment_with_that_number_that_she_did_not_book_stays(
     """Her daughter's own, two minutes later, and one that staff added."""
     salon = world.salon()
     hers, daughter = world.customer(salon, phone=PHONE), world.customer(salon)
-    minute, kept = 1 / 1440, []
+    minute = 1 / 1440
+    kept: list[uuid.UUID] = []
     for customer, made in ((hers, 3.0), (daughter, 3.0 - 2 * minute)):
         world.booking(
             salon,

@@ -1,0 +1,94 @@
+T384 verifier, d24bd6a, 2027-01-01. A throwaway database, the real worker process (python -m aibos_workers --lane background), the real file storage.
+Left out of each part: grep -vE 'UV_NATIVE|^Database: user|^Days kept|^Not reached|^Erasing is|^It is FOR|^The worker deletes by|^this computer|^$'
+== p1
+real storage PUT 200
+real storage PUT 200
+$ retention.py report 
+Deleting old data is OFF: the worker only counts.
+  25896de8-bb9e-4f83-a202-d961f49b1252: chats 6000, contacts 6000, messages 180000
+  535cb29d-60cc-4b7f-9879-75b757e47e3e: chats 3, files 2, drafts 3, contacts 3, messages 7, practice 2, versions 1, simulations 2, suggestions 4, appointments 3
+  a8429fcf-e47b-4766-8bf6-675296c62fbc: chats 2, files 1, drafts 2, contacts 3, messages 5, practice 1, versions 1, simulations 1, suggestions 2, appointments 2
+Due now: chats 6005, contacts 6006, messages 180012, files 3, drafts 5, practice 3, versions 2, simulations 3, suggestions 6, appointments 5; finished jobs 1.
+Salons with nothing due: 0.
+exit 0
+after report: every table unchanged
+worker exit 0
+switch OFF, a worker's pass: tables changed: ['public.audit_events', 'public.billing_subscriptions']
+['25896de8-bb9e-4f83-a202-d961f49b1252|count|{"chats": 6000, "files": 0, "drafts": 0, "contacts": 6000, "messages": 180000, "practice": 0, "versions": 0, "simulations": 0, "suggestions": 0, "appointments": 0}', '535cb29d-60cc-4b7f-9879-75b757e47e3e|count|{"chats": 3, "files": 2, "drafts": 3, "contacts": 3, "messages": 7, "practice": 2, "versions": 1, "simulations": 2, "suggestions": 4, "appointments": 3}', 'a8429fcf-e47b-4766-8bf6-675296c62fbc|count|{"chats": 2, "files": 1, "drafts": 2, "contacts": 3, "messages": 5, "practice": 1, "versions": 1, "simulations": 1, "suggestions": 2, "appointments": 2}', 'queue|count|{"jobs": 1}']
+old/young finished jobs still there: 2
+$ retention.py on   # typed: yes
+Deleting old data is OFF: the worker only counts.
+  25896de8-bb9e-4f83-a202-d961f49b1252: chats 6000, contacts 6000, messages 180000
+  535cb29d-60cc-4b7f-9879-75b757e47e3e: chats 3, files 2, drafts 3, contacts 3, messages 7, practice 2, versions 1, simulations 2, suggestions 4, appointments 3
+  a8429fcf-e47b-4766-8bf6-675296c62fbc: chats 2, files 1, drafts 2, contacts 3, messages 5, practice 1, versions 1, simulations 1, suggestions 2, appointments 2
+Due now: chats 6005, contacts 6006, messages 180012, files 3, drafts 5, practice 3, versions 2, simulations 3, suggestions 6, appointments 5; finished jobs 1.
+Salons with nothing due: 0.
+Turning it on deletes this, and what becomes due later, in 127.0.0.1/<db>.
+To turn it on, type 127.0.0.1/<db>: Stopped: It was not turned on.
+exit 1
+switch rows 0
+$ retention.py on   # typed: 127.0.0.1/postgres
+Deleting old data is OFF: the worker only counts.
+  25896de8-bb9e-4f83-a202-d961f49b1252: chats 6000, contacts 6000, messages 180000
+  535cb29d-60cc-4b7f-9879-75b757e47e3e: chats 3, files 2, drafts 3, contacts 3, messages 7, practice 2, versions 1, simulations 2, suggestions 4, appointments 3
+  a8429fcf-e47b-4766-8bf6-675296c62fbc: chats 2, files 1, drafts 2, contacts 3, messages 5, practice 1, versions 1, simulations 1, suggestions 2, appointments 2
+Due now: chats 6005, contacts 6006, messages 180012, files 3, drafts 5, practice 3, versions 2, simulations 3, suggestions 6, appointments 5; finished jobs 1.
+Salons with nothing due: 0.
+Turning it on deletes this, and what becomes due later, in 127.0.0.1/<db>.
+To turn it on, type 127.0.0.1/<db>: Stopped: It was not turned on.
+exit 1
+switch rows 0
+== p2
+rows the billing tick touched during the OFF pass: ['billing_period.close_failed|2'] ['active|2']
+$ retention.py on   # typed: 127.0.0.1/t384v_1798839261_04535d60
+Deleting old data is OFF: the worker only counts.
+  25896de8-bb9e-4f83-a202-d961f49b1252: chats 6000, contacts 6000, messages 180000
+  535cb29d-60cc-4b7f-9879-75b757e47e3e: chats 3, files 2, drafts 3, contacts 3, messages 7, practice 2, versions 1, simulations 2, suggestions 4, appointments 3
+  a8429fcf-e47b-4766-8bf6-675296c62fbc: chats 2, files 1, drafts 2, contacts 3, messages 5, practice 1, versions 1, simulations 1, suggestions 2, appointments 2
+Due now: chats 6005, contacts 6006, messages 180012, files 3, drafts 5, practice 3, versions 2, simulations 3, suggestions 6, appointments 5; finished jobs 1.
+Salons with nothing due: 0.
+Turning it on deletes this, and what becomes due later, in 127.0.0.1/<db>.
+To turn it on, type 127.0.0.1/<db>: Deleting old data is ON. To stop it: scripts/retention.py off
+exit 0
+switch rows 1
+KILLED (SIGKILL) mid-run. large salon: chats left|half deleted = 4400|0 ['delete|t|{"chats": 1600, "messages": 48000}']
+run of a8429fcf ['delete|t|{"chats": 2, "files": 1, "drafts": 2, "contacts": 3, "messages": 5, "practice": 1, "versions": 1, "simulations": 1, "suggestions": 2, "appointments": 2}']
+run of 535cb29d ['delete|t|{"chats": 3, "files": 2, "drafts": 3, "contacts": 3, "messages": 7, "practice": 2, "versions": 1, "simulations": 2, "suggestions": 4, "appointments": 3}']
+worker started again: went on after 66 s
+$ retention.py off 
+Deleting old data is OFF. What was deleted does not come back.
+exit 0
+after off: chats left 3000 then 4 s later 3000 | left|half = 3000|0
+erase/clean log: ['old data: switched off during a run']
+worker exit 0
+== p3: one day too old, one day too young
+  bookings: 1 one day too old, left 0; 1 one day too young, missing 0
+  contacts: 3 one day too old, left 0; 3 one day too young, missing 0
+  conversations: 2 one day too old, left 0; 2 one day too young, missing 0
+  diary_appointments: 1 one day too old, left 0; 1 one day too young, missing 0
+  knowledge_sources: 1 one day too old, left 1; 1 one day too young, missing 0
+  proposals: 2 one day too old, left 0; 2 one day too young, missing 0
+  simulation_runs: 1 one day too old, left 0; 1 one day too young, missing 0
+  snapshots: 3 one day too old, left 0; 4 one day too young, missing 0
+  finished jobs: old left False young left True
+  file marks (due|marked): ['f|f', 't|t']
+  real storage, old file: StorageMissing
+  real storage, young file: 10 bytes
+AC7 kept: coming Google booking True True ; coming diary True ; chat waiting, last word 3 h ago True ; blocked True
+large salon after the cut, off, on: chats 0 messages 0 events 0 customers 0
+== p4: billing subscriptions ended first, so the billing tick has nothing to close
+$ retention.py on   # typed: 127.0.0.1/t384v_1798839261_04535d60
+Deleting old data is OFF: the worker only counts.
+Due now: chats 36, files 24, drafts 36, contacts 36, messages 84, practice 24, versions 12, simulations 24, suggestions 48, appointments 36; finished jobs 0.
+Salons with nothing due: 5.
+Turning it on deletes this, and what becomes due later, in 127.0.0.1/<db>.
+To turn it on, type 127.0.0.1/<db>: Deleting old data is ON. To stop it: scripts/retention.py off
+exit 0
+run of D ['delete|{"chats": 3, "files": 2, "drafts": 3, "contacts": 3, "messages": 7, "practice": 2, "versions": 1, "simulations": 2, "suggestions": 4, "appointments": 3}']
+AC6 billing, usage, log: changed tables = [] ; compared: 10 with rows: 6
+AC6 llm_calls: same ids, costs, purposes, times: True ; overview same: True ; inbox waiting same: True ; spent in 24 h: ['0.17', '0.17'] -> ['0.17', '0.17']
+AC3 the other salon (not due today): changed tables = [] of 56
+worker exit 0
+$ retention.py off 
+Deleting old data is OFF. What was deleted does not come back.
+exit 0

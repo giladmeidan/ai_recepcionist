@@ -141,6 +141,7 @@ def test_another_database_is_opened_by_its_owner_s_address_alone_and_encrypted(
         {"RETENTION_ADMIN_DATABASE_URL": f"{REMOTE}?sslmode=disable"},
         {"RETENTION_ADMIN_DATABASE_URL": f"{REMOTE}?sslmode=prefer"},
         {"RETENTION_ADMIN_DATABASE_URL": "db.example.com"},
+        {"RETENTION_ADMIN_DATABASE_URL": " "},
         {"RETENTION_ADMIN_DATABASE_URL": "postgresql://o:p@[::1/x"},
         {"RETENTION_ADMIN_DATABASE_URL": "https://o:p@db.example.com/x"},
         {"PGHOSTADDR": "10.0.0.9"},

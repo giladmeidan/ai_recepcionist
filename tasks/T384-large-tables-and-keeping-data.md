@@ -232,3 +232,26 @@ Verdict: changes needed.
 
 Every named mutant now dies (39 tried). **C5 kept as a match:** the key is a SHA-1, which PostgreSQL has only in an extension that no migration of ours makes. The match is stricter now (only rows the receptionist made, and for erasing
 only the booking nearest in time). Left of S2: a member can still delay a file's deletion, and a file sent over 90 days ago and read again lately can be due. GitGuardian's finding is an invented password in `test_retention_script.py`, not a secret.
+
+## Verification
+
+Run by the verifier at d24bd6a, 2027-01-01, with invented data on throwaway databases: `scripts/retention.py` by its owner's address, and the real worker process (`python -m aibos_workers --lane background`). Outputs: `tasks/evidence/T384/verify-*.txt`.
+
+AC 1: pass: `report`, then a worker's pass with the switch off, over three salons (6,005 old chats, 180,012 messages): every table the same but two (the billing tick wrote that my invented bill could not be closed; no row went), its counts equal the report's. `on` with "yes" and with another database's name: "It was not turned on", exit 1. After the right answer the counts of what went equal the report's in both salons that ran whole (chats 2, files 1, drafts 2, contacts 3, messages 5, ...).
+AC 2: pass: 11 kinds, each one day too old and one day too young: every old one went, every young one stayed (`left 0`, `missing 0`); the old file was gone from the real storage (`StorageMissing`), the young one there (`10 bytes`), and only the old one's row was marked.
+AC 3: pass: while one salon was cleaned, another with the same old data kept all 56 tables the same. As the job of X: X's rows went, Y's did not. Periods of 1, 29 and 29.99 days: `22023` for all nine kinds. Of 27 functions the job role may call 5, the worker's login 2, every other role 0; erase, switch and a plain delete: `42501` for each login.
+AC 4: pass: the worker was killed (SIGKILL) with 1,600 of 6,000 chats gone: 4,400 left, 0 half deleted. Started again, it went on after 66 s. `off` during the run: 3,000 left, the same 4 s later, 0 half deleted. `on` again: 0 chats, messages, events and customers left.
+AC 5: pass: `python -m tests.load.retention`, 300,000 old messages deleted in 46 s: a message stored 95% under 17.9 ms (20.9 without), the inbox opened 95% under 24.2 ms (30.5 without).
+AC 6: pass: before and after a worker's deletion: billing tables, usage and log `changed tables = []`; model calls keep ids, costs and times; "סקירה", the waiting count and the spend of 24 hours are the same.
+AC 7: pass: stayed with a chat 800 days old: a customer with a coming Google booking, one with a coming diary appointment, a chat whose last word was 3 hours ago; also a blocked customer.
+AC 8: pass: `erase`, then a search of all 644 columns of 66 tables for name, number (also as she wrote it), words and WhatsApp id: `NOTHING`, for a past customer, a coming diary appointment (refused until cancelled, also with `--calendar-cancelled`), a coming Google booking (refused, then with the flag), a changed number (erased again with the old one), no number (`--contact`). The same number at another salon stayed. The log: `nobody|customer.erased|business` and counts.
+AC 9: pass: `python -m tests.load.large_index`, 300,000 rows: a write waited up to 247 ms beside a plain build, 4 ms beside a concurrent one. A build whose connection was cut: `check_indexes.py` named it, exit 1; after the runbook's repair exit 0. The narrowed test passes a lone statement and fails four other uses.
+Also tried: a period of 7 or 29 days stops the worker and the script with a clear line; `report` on the shared stack says the migration is missing and changes nothing.
+Limits: a killed run is counted as a failed job and raises the `job_failed` alert; the migration has been on throwaway databases only, and a fresh `supabase db reset` with a `concurrently` file was not tried, as none exists.
+
+## Outcome — written by the orchestrator
+
+- Pull request: #254. After the verification: a missing type in one test (it stopped six CI legs), and an empty `RETENTION_ADMIN_DATABASE_URL` is now refused.
+- Deletion is off. Turning it on, for any database, needs a new yes of the owner.
+- Added to `BEFORE_PILOT.md`: turning it on, a real file storage, a screen for erasing, yearly billing against 365 days.
+- Docs, rules or skills changed because of what we learned: ADR-053 (replaces ADR-018 point 7), `.claude/rules/database.md`, the `db-migration` skill, `large-tables.md`, `keeping-data.md`.

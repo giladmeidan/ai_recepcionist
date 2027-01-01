@@ -93,6 +93,8 @@ def owner_of(environ: Mapping[str, str], settings: Callable[[], Settings]) -> Ow
     if moved:
         raise Stopped(f"{moved[0]} is set: it could send the connection elsewhere.")
     given = environ.get(ADDRESS)
+    if given is not None and not given.strip():
+        raise Stopped(f"{ADDRESS} is set and empty.")
     return _named(given) if given else _local(settings())
 
 
