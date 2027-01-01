@@ -505,7 +505,6 @@ async def ask_gift_terms(
 async def suggest_diary_gift_terms(
     business_id: uuid.UUID,
     answer: Annotated[GiftSuggestionAnswer, Depends(ask_gift_terms, scope="function")],
-    session: UserSessionDep,
 ) -> GiftSuggestionAnswer:
     """The AI's suggestion, on a press: one call at most, nothing saved; none with
     little data. Owner or administrator only."""
