@@ -242,7 +242,7 @@ test("שיחות: a paused chat first and marked, a reply and its status, giving
 test('שיחות: a chat the receptionist failed on says why, waits in "ממתינות" and is counted in the badge', async ({
   page,
 }) => {
-  const id = await newBusiness(page, "conversations");
+  const id = await newBusiness(page, "failedchat");
   const api = `/v1/businesses/${id}`;
   await callApi(page, "POST", `${api}/brain/services`, {
     name: "תספורת אישה",
