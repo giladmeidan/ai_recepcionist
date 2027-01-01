@@ -626,15 +626,27 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   thousand businesses. The T453 note about reconciling the ledger with bookings and parts is done as a count in the close's
   audit event; the usage cap and abuse exclusion stay with T457.
 
-- **T457** `billing` · *the first real payment adapter, the owner's card route (T401), the first real operator*
+- **T457** `billing` · *the first real payment adapter, the first real operator*
 
   The charge (ADR-041) is built on the fake; left for later on purpose. Refunds are not built: they need an idempotency
   key and a `find_refund` before the first caller. An unknown charge of a subscription canceled meanwhile is never looked up
   (the lookup excludes canceled subscriptions); the demo gateway forgets its charges at a worker restart. The tax
   document's wording is a placeholder (price ids and "overage:<metric>", no Hebrew): the real adapter writes it. The hold's
   rule (overage above base and proration) is an invented threshold; the owner kept it for now (2026-12-17) and revisits it with `make billing-shadow` over real traffic; give the operator a screen
-  to release (today `make billing-collect ARGS=--release`). The "contact us" line names no channel: the owner's channel is email (2026-12-17); the screens' real contact or card-replacement path is built before deployment. A card is saved only by a local script until the provider's
-  hosted page has a public return address. No index on `billing_subscriptions.next_collect_at`. The settle margin of the close (T455)
+  to release (today `make billing-collect ARGS=--release`). The owner adds or replaces the card on "חיוב" (T460), with only the local demo's marked test page behind it. Where no card can be added
+  (every setup with no payment provider) the screens still say "contact us" and name no channel: the owner's channel is email
+  (2026-12-17); give it before deployment. A real adapter still needs: the terms of the automatic charge in the consent step (a new
+  wording version, `card_setup.CardConsent`), a check of the provider's card page (redirect or frame; a frame needs its host in the CSP),
+  its notifications, `BILLING_CARD_RETURN_URL` on a public https host (and `Secure` on the web's attempt cookie; refuse a loopback or
+  `http` return address outside `APP_ENV=local`), and what its "cancel"
+  returns (today a setup nobody finished ends as failed). The return
+  address takes any visit with the cookie, so a link from another site during a setup finishes it early and it fails (nothing is saved
+  or charged), and a provider page relayed to someone else is not stopped: put a random value of our own in the return address, seal it
+  in the attempt and require it at finish; then add that path to the dev request log's ignore pattern (`apps/web/next.config.ts`) and
+  keep the return GET only. Neither starting nor finishing a setup is rate limited (each start calls the provider and writes an audit
+  event; owner and administrator only; one attempt queues one job). A statement that used all ten attempts (`MAX_ATTEMPTS`, the check on
+  `billing_charges`) is never tried again, not on a new card, and the screen says to contact us: there is no operator way out, so give
+  one (a higher cap by migration, or marking it settled or waived). No index on `billing_subscriptions.next_collect_at`. The settle margin of the close (T455)
   matters more now that a statement is charged. Whoever adds a cancel path must first settle or flag the open charges (a
   `pending` or `unknown` row of a subscription being canceled is never looked up again) and decide what happens to a
   statement still owed.

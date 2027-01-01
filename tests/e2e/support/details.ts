@@ -6,9 +6,9 @@ import { he } from "./messages";
 import { webUrl } from "./ports";
 
 // Signs up a new owner and makes their business through the API (the create form has its own tests).
-export async function newBusiness(page: Page, user: string): Promise<string> {
+export async function newBusiness(page: Page, user: string, password?: string): Promise<string> {
   await page.goto("/sign-up");
-  await signUp(page, emailOf(user));
+  await signUp(page, emailOf(user), password);
   await expect(page).toHaveURL(`${webUrl}/businesses`);
   const { id } = await callApi<{ id: string }>(page, "POST", "/v1/businesses", {
     name: `מספרת פרטים ${runTag()}`,

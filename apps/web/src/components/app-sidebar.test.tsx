@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { catalogues, esc, html, ID, view } from "../test-support/businesses";
 import { AppSidebar } from "./app-sidebar";
+import { NavigationContext, PageColumn } from "./business-navigation";
 
 // The address in the browser, with the locale: what Next's own `usePathname` gives.
 const at = vi.hoisted(() => ({ path: "/" }));
@@ -325,40 +326,77 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
 
 describe.each(["he", "en"] as const)("the badge of who waits, in %s (T360)", (locale) => {
   const m = catalogues[locale];
-  const draw = (chats?: { waiting: number | null }) => {
+  const draw = (chats: number | null, decides = true) => {
     at.path = `/businesses/${ID}`;
-    return html(locale, <AppSidebar business={business} city={null} chats={chats} />);
+    return html(
+      locale,
+      <AppSidebar business={business} city={null} decides={decides} chats={chats} />,
+    );
   };
   const conversations = (out: string) =>
     new RegExp(`<a [^>]*href="[^"]*/conversations"[\\s\\S]*?</a>`).exec(out)![0];
 
   it("is on the conversations entry, with words for a screen reader and 99+ for many", () => {
-    const one = conversations(draw({ waiting: 1 }));
+    const one = conversations(draw(1));
     expect(one).toContain('<span aria-hidden="true" dir="ltr">1</span>');
     expect(one).toContain(
       `<span class="sr-only">${esc(m.Sidebar.waitingChats.match(/one \{([^}]*)\}/)![1]!.replace("#", "1"))}</span>`,
     );
-    expect(conversations(draw({ waiting: 120 }))).toContain(
-      '<span aria-hidden="true" dir="ltr">99+</span>',
-    );
+    expect(conversations(draw(120))).toContain('<span aria-hidden="true" dir="ltr">99+</span>');
   });
 
   // A phone shows the menu closed and no tab title.
   it("is on the closed menu button too, with the same words", () => {
     const button = (out: string) =>
       /<button[^>]*aria-expanded="false"[\s\S]*?<\/button>/.exec(out)![0];
-    const three = button(draw({ waiting: 3 }));
+    const three = button(draw(3));
     expect(three).toContain('<span aria-hidden="true" dir="ltr">3</span>');
     expect(three).toContain(
       `<span class="sr-only">${esc(m.Sidebar.waitingChats.match(/other \{([^}]*)\}/)![1]!.replace("#", "3"))}</span>`,
     );
-    expect(button(draw({ waiting: 0 }))).not.toContain("sr-only");
-    expect(button(draw())).not.toContain("sr-only");
+    expect(button(draw(0))).not.toContain("sr-only");
+    expect(button(draw(3, false))).not.toContain("sr-only");
   });
 
   it("is not drawn for none, for a number that is not known, or for who gets no badge", () => {
-    for (const chats of [{ waiting: 0 }, { waiting: null }, undefined]) {
-      expect(conversations(draw(chats))).not.toContain("sr-only");
+    for (const out of [draw(0), draw(null), draw(3, false)]) {
+      expect(conversations(out)).not.toContain("sr-only");
     }
+  });
+});
+
+// T371: the page on its way is the current one before the address changes. The move itself is checked in a browser
+// (tests/e2e/menu-navigation.spec.ts).
+describe("while another page is on its way", () => {
+  const during = (pending: string | null) => {
+    at.path = `/businesses/${ID}/details`;
+    return html(
+      "he",
+      <NavigationContext.Provider value={{ pending, go: () => undefined }}>
+        <AppSidebar business={business} city={null} />
+        <PageColumn>
+          <main>old page</main>
+        </PageColumn>
+      </NavigationContext.Provider>,
+    );
+  };
+  const current = (out: string) =>
+    [...out.matchAll(/<a\b[^>]*aria-current[^>]*>/g)].map(
+      ([tag]) => /href="([^"]*)"/.exec(tag)![1],
+    );
+
+  it("marks its row, hides the old page and says it is loading", () => {
+    const out = during(`/businesses/${ID}/publish`);
+    expect(current(out)).toEqual([`/businesses/${ID}/publish`]);
+    expect(out).toContain(`<p role="status" class="sr-only">${catalogues.he.Loading.label}</p>`);
+    expect(out).toMatch(/<div class="[^"]*\binvisible\b[^"]*"><div data-slot="page-loading"/);
+    expect(out).toContain("<main>old page</main>");
+  });
+
+  it("shows the page and no loading state when none is", () => {
+    const out = during(null);
+    expect(current(out)).toEqual([`/businesses/${ID}/details`]);
+    expect(out).not.toContain('role="status"');
+    expect(out).toMatch(/<div class="(?:(?!invisible)[^"])*"><main>old page/);
   });
 });
