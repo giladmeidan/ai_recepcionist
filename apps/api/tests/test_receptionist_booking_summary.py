@@ -36,6 +36,7 @@ from aibos_api.modules.tools import (
 )
 from aibos_api.modules.tools.booking_summary import (
     _ACCEPTED,
+    NOT_CHECKED_RULE,
     SUMMED_HINTS,
 )
 from aibos_api.modules.tools.diary_summary import readable
@@ -59,7 +60,7 @@ def sent(**given: Any) -> prompt.Prompt:
 # (`PROMPT_VERSION`), bump `BOOKING_PROMPT_VERSION` and put the new digest here.
 SENTENCES_OF = {
     "receptionist-v12": (
-        "259e268e6661957c28b50211f780bd15c6fccf134ac572f5bfcb9235fb5105db"
+        "1818ab050b2a5d99257936cbddd463207fddfff2984db6e464a6479c03e674d0"
     )
 }
 
@@ -68,7 +69,7 @@ def test_a_changed_sentence_needs_a_new_version_name() -> None:
     parts = [prompt.PROMPT_VERSION, RULE_6_HEAD, RULE_6B, BOOKING_ON_SUMMED]
     shown = describe_summed_booking_tools(summary_shown=True)
     parts += [f"{t.name} {t.description}" for t in shown]
-    parts += [BOOK_IT_NOW, CALL_PROPOSE, SHOW_IT_AGAIN, _ACCEPTED]
+    parts += [BOOK_IT_NOW, CALL_PROPOSE, SHOW_IT_AGAIN, _ACCEPTED, NOT_CHECKED_RULE]
     parts += [f"{code} {hint}" for code, hint in sorted(SUMMED_HINTS.items())]
     digest = hashlib.sha256("\n".join(parts).encode()).hexdigest()
     assert digest == SENTENCES_OF[BOOKING_PROMPT_VERSION]
@@ -104,6 +105,13 @@ def test_a_turn_that_cannot_book_sends_v11(given: dict[str, Any]) -> None:
     assert made.version == prompt.PROMPT_VERSION
     assert made.system[0].text == prompt.RULES
     assert not {"propose_booking", "create_booking"} & {t.name for t in made.tools}
+
+
+def test_the_looks_result_says_when_a_missing_name_is_no_reason_to_refuse() -> None:
+    """In scope 5 (B2): where she reads the times. A line that says who does it, or who
+    is away, still decides."""
+    assert "is no reason to refuse" in " ".join(NOT_CHECKED_RULE.split())
+    assert "who is away, go by it" in NOT_CHECKED_RULE
 
 
 # --- the summary ----------------------------------------------------------------------

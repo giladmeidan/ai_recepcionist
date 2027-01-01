@@ -914,6 +914,7 @@ def _slots_outcome(
     found: list[datetime.datetime],
     first: datetime.date,
     last: datetime.date,
+    not_checked: str = NOT_CHECKED,
 ) -> ToolOutcome:
     """The free starts for the model, and `read`: what was asked (the service and the
     days, as the salon's own) and what came back, for the chat to keep (T301 eval
@@ -927,7 +928,7 @@ def _slots_outcome(
         slots=slots,
         weekdays=_weekdays(slots),
         more=len(found) > len(kept),
-        not_checked=NOT_CHECKED,
+        not_checked=not_checked,
         team=_team(plan.document),
     )
     return ToolOutcome(
@@ -993,6 +994,7 @@ async def execute_calendar_tool(
     agreement: Agreement = READ_BACK,
     gone: frozenset[str] = frozenset(),
     own_hints: Mapping[str, str] | None = None,
+    not_checked: str = NOT_CHECKED,
 ) -> ToolOutcome:
     """Run one call of `check_availability` or `create_booking`: the three steps of the
     module docstring. `name` must be one of `CALENDAR_TOOLS` (the diary's shapes are
@@ -1000,8 +1002,8 @@ async def execute_calendar_tool(
     the start of each transaction (it may raise to stop the call: nothing is written);
     `leave(session, outcome)` runs at the end of the one that wrote a success.
     `agreement` is how a booking's yes is read; `confirm_booking` (T344) and
-    `booking_summary` (T386) pass one. `own_hints` are the latter's words for what code
-    refuses before the calendar.
+    `booking_summary` (T386) pass one. `own_hints` and `not_checked` are the latter's
+    words for what code refuses before the calendar, and for what a look left unchecked.
     `gone` is this function's own, for its second pass (T353): the keys whose
     appointment the diary no longer has where it was booked."""
     tool = CALENDAR_TOOLS[name]
@@ -1120,7 +1122,7 @@ async def execute_calendar_tool(
             horizon = plan.today + datetime.timedelta(days=HORIZON_DAYS)
             last = min(parsed.to_date or parsed.from_date, horizon)
             found = await _free_starts(plan, parsed.from_date, last)
-            outcome = _slots_outcome(plan, found, parsed.from_date, last)
+            outcome = _slots_outcome(plan, found, parsed.from_date, last, not_checked)
         else:
             outcome = await diary_look(
                 plan.diary, tool, parsed, plan.zone, CALENDAR_CALL_SECONDS

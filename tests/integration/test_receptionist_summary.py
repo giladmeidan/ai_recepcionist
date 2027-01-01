@@ -10,6 +10,7 @@ from aibos_api.modules.integrations.calendar_port import CalendarCode
 from aibos_api.modules.llm import ProviderTimeout, ToolCall, scripted_reply
 from aibos_api.modules.receptionist.booking_sentences import BOOKING_PROMPT_VERSION
 from aibos_api.modules.receptionist.models import ChoicesPart, TurnView
+from aibos_api.modules.tools.booking_summary import NOT_CHECKED_RULE
 
 from tests.integration.test_receptionist_booking import (  # noqa: F401
     NAME,
@@ -252,6 +253,22 @@ async def test_her_own_read_back_is_turned_into_the_summary(
 
 
 LOOK = {"service_id": str(HAIRCUT), "from_date": TUESDAY.isoformat()}
+
+
+async def test_her_look_says_a_treatment_no_line_names_is_still_offered(
+    world: World,  # noqa: F811
+) -> None:
+    """In scope 5 (B2): she refused a free time because no team line named the
+    treatment. The recorded chat of the second receptionist pins that hers is as it
+    was."""
+    conversation = await world.start()
+    world.model.queue += [
+        asking(ToolCall(id="l", name="check_availability", input=LOOK)),
+        replying("יש בשלישי ב-10:00. איך קוראים לך?"),
+    ]
+    await world.say(conversation, "תספורת אישה בשלישי?")
+    found = last_result(world)
+    assert TEN in found["slots"] and found["not_checked"] == NOT_CHECKED_RULE
 
 
 # --- criterion 6: what she is shown, and what `propose_booking` refuses ---------------

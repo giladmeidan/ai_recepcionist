@@ -34,6 +34,7 @@ from aibos_api.modules.tools.booking import (
     CHECK_AVAILABILITY,
     CREATE_BOOKING,
     MAX_BOOKINGS_PER_CHAT,
+    NOT_CHECKED,
     READ_BACK,
     Agreement,
     Enter,
@@ -184,6 +185,14 @@ SUMMED_HINTS: Mapping[str, str] = {
         "cannot book it in this chat and offer to take a message."
     ),
 }
+# What a look says it did not check, for v1 here. The second receptionist's look says
+# `booking.NOT_CHECKED`. The last two sentences are rule 11's, where she reads the
+# times: in a paid run she refused a treatment because no line named it.
+NOT_CHECKED_RULE = (
+    f"{NOT_CHECKED} Where a line says who does this treatment, or who is away, go by "
+    "it. Where no line names this treatment, or there is no team here, that is no "
+    "reason to refuse: offer these times."
+)
 
 
 def describe_summed_booking_tools(*, summary_shown: bool) -> list[ToolDescription]:
@@ -297,6 +306,7 @@ async def execute_summed_tool(
         leave=leave,
         agreement=agreement,
         own_hints=SUMMED_HINTS,
+        not_checked=NOT_CHECKED_RULE,
     )
 
 
