@@ -33,6 +33,8 @@ from pydantic import SecretStr, ValidationError
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from tests.support.throwaway_db import OPEN_DATABASES, psql
+
 CONNECT_SECONDS = 3
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -127,6 +129,22 @@ def api_login_holds_nothing_but_authenticated(stack_is_up: None) -> Iterator[Non
         f"this run left aibos_api holding {after}: a fixture committed a grant to a "
         "real role (role|grantor)"
     )
+
+
+# T383: a database before the migration (`real` until its merge window) is left alone.
+_NO_COUNTS = (
+    "do $$ begin if to_regclass('private.limit_uses') is not null then "
+    "delete from private.limit_uses; end if; end $$"
+)
+
+
+@pytest.fixture(autouse=True)
+def no_limit_is_used_yet(stack_is_up: None) -> None:
+    """T383: the per-user limits are counted in the database, so a count outlives the
+    app that made it, and the run's two users are shared by every test. Each test starts
+    with nothing counted, on the shared database and on every throwaway one."""
+    for database in ("postgres", *OPEN_DATABASES):
+        psql(database, _NO_COUNTS)
 
 
 @pytest.fixture

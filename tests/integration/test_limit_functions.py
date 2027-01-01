@@ -12,7 +12,7 @@ THROWAWAY ONLY: the fixtures of `test_businesses.py`."""
 
 import asyncio
 import uuid
-from collections.abc import AsyncIterator, Coroutine, Iterator
+from collections.abc import AsyncIterator, Coroutine
 from typing import Any
 
 import psycopg
@@ -50,13 +50,6 @@ async def factory(throwaway: Target) -> AsyncIterator[SessionFactory]:  # noqa: 
         yield create_session_factory(engine)
     finally:
         await engine.dispose()
-
-
-@pytest.fixture(autouse=True)
-def no_rows(throwaway: Target) -> Iterator[None]:  # noqa: F811
-    throwaway.sql("delete from private.limit_uses")
-    yield
-    throwaway.sql("delete from private.limit_uses")
 
 
 @pytest.fixture
