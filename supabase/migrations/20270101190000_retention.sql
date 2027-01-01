@@ -681,6 +681,10 @@ begin
   if p_max is null or p_max < 1 or p_max > 5000 then
     raise exception 'the number is not between 1 and 5000' using errcode = '22023';
   end if;
+  -- (here, because a query that finds nothing may never ask for its period)
+  perform private.retention_since(p_days, k.kind)
+    from pg_catalog.unnest(array[
+      'chats', 'practice', 'appointments', 'suggestions', 'versions']) as k (kind);
   case p_kind
   when 'chats', 'practice' then
     v_ids := array(
@@ -964,6 +968,7 @@ declare
   v_business pg_catalog.uuid := private.retention_salon(true);
   v_marked pg_catalog.bool;
 begin
+  perform private.retention_since(p_days, 'files');
   update public.knowledge_sources k set file_deleted_at = pg_catalog.now()
     where k.business_id = v_business and k.id = p_source
       and k.id in (select h.id from private.retention_sources(v_business, p_days) h);
