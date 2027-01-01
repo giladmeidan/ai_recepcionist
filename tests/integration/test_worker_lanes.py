@@ -52,6 +52,10 @@ from aibos_api.modules.channels.jobs import (
     WhatsappTurnPayload,
     turn_lock_name,
 )
+from aibos_api.modules.integrations.calendar_port import (
+    CalendarCapabilities,
+    CalendarEvent,
+)
 from aibos_api.modules.integrations.calendars import same_calendar_for_all
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.llm import (
@@ -1036,6 +1040,30 @@ async def test_a_turn_put_off_lets_another_customer_of_its_place_go_first(
     assert town.jobs() == ["todo", "succeeded"]
 
 
+class LikeGoogle(FakeCalendar):
+    """Google's calendar as far as two bookings at once go: a call takes a moment, and
+    it makes an event over another one. Only our own claim stands between them."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            capabilities=CalendarCapabilities(provider="google", refuses_overlap=False)
+        )
+
+    async def create_event(
+        self,
+        *,
+        event_id: str,
+        start: datetime,
+        end: datetime,
+        summary: str,
+        description: str | None = None,
+    ) -> CalendarEvent:
+        await asyncio.sleep(0.05)
+        made = CalendarEvent(event_id, start, end, summary, description or "")
+        self.events[event_id] = made
+        return made
+
+
 async def test_two_customers_who_confirm_one_hour_together_get_one_booking(
     town: Town, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1072,6 +1100,9 @@ async def test_two_customers_who_confirm_one_hour_together_get_one_booking(
         )
 
     Receptionist(monkeypatch, say)
+    calendar = LikeGoogle()
+    (config,) = whatsapp._config
+    whatsapp._config[:] = [replace(config, calendars=same_calendar_for_all(calendar))]
     async with town.serve(Lane.CUSTOMERS, (TURN,)):
         await town.write([one, two], "אפשר תספורת אישה ביום שלישי בעשר?")
         await until(lambda: len(town.messaging.sent) == 2)
@@ -1081,8 +1112,9 @@ async def test_two_customers_who_confirm_one_hour_together_get_one_booking(
         await town.idle()
     assert sorted(results) == ["booked", "slot_taken"]
     assert town.sql("select count(*) from public.bookings") == ["1"]
-    last = sorted(town.replies_to(customer)[-1][:9] for customer in (one, two))
-    assert last == sorted(["התור נקבע: שלישי"[:9], "השעה הזאת כבר"[:9]])
+    assert len(calendar.events) == 1
+    told = {town.replies_to(customer)[-1].split()[0] for customer in (one, two)}
+    assert told == {"התור", "השעה"}
 
 
 # What is left behind: a lost write, an older worker's jobs ----------------------------
