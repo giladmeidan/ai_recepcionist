@@ -3120,7 +3120,8 @@
         "cannot_answer": "The receptionist couldn't answer",
         "other": "Another reason",
         "contact_limit": "The customer reached the message limit",
-        "owner_took_over": "You took over the conversation"
+        "owner_took_over": "You took over the conversation",
+        "receptionist_failed": "A technical problem stopped the receptionist"
       },
       "noHandoff": "The conversation wasn't handed to the team.",
       "messagesTaken": "Messages taken",

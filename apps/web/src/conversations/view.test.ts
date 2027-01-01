@@ -194,6 +194,7 @@ describe("the transcript", () => {
     expect(kindWord("sticker")).toBe("other");
     expect(kindWord(null)).toBe("other");
     expect(reasonWord("owner_took_over")).toBe("owner_took_over");
+    expect(reasonWord("receptionist_failed")).toBe("receptionist_failed");
     expect(reasonWord("from_the_future")).toBe("other");
   });
 });

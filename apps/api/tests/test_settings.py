@@ -106,6 +106,9 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "whatsapp_duplicate_window_seconds",
         "whatsapp_duplicate_min_chars",
         "whatsapp_duplicate_repeats",
+        "whatsapp_retry_first_seconds",
+        "whatsapp_retry_max_gap_seconds",
+        "whatsapp_retry_for_seconds",
         "inbox_page_size",
         "inbox_detail_limit",
         "inbox_bookings_limit",
@@ -162,6 +165,31 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "worker_customer_jobs",
         "worker_background_jobs",
         "worker_turns_per_business",
+        # T381: the alert mail, the watch and the health address.
+        "alert_smtp_host",
+        "alert_smtp_port",
+        "alert_smtp_user",
+        "alert_smtp_password",
+        "alert_mail_from",
+        "alert_mail_to",
+        "alert_smtp_tls",
+        "alert_smtp_timeout_seconds",
+        "watch_beat_seconds",
+        "watch_interval_seconds",
+        "watch_lane_silent_seconds",
+        "watch_look_stale_seconds",
+        "watch_unanswered_seconds",
+        "watch_model_window_seconds",
+        "watch_model_min_failures",
+        "watch_model_failure_share",
+        "watch_model_quiet_seconds",
+        "watch_spend_near_share",
+        "watch_job_failed_window_seconds",
+        "watch_reminder_seconds",
+        "watch_pickup_max",
+        "watch_pickup_limit_per_tick",
+        "health_service_key",
+        "health_service_cache_seconds",
     }
     assert "sentinel" not in repr(settings)
 
@@ -262,6 +290,25 @@ def test_one_business_may_never_hold_all_the_customers_jobs(
     make_settings(worker_turns_per_business=3, worker_customer_jobs=4)
     with pytest.raises(ValidationError, match="WORKER_TURNS_PER_BUSINESS is not below"):
         make_settings(worker_turns_per_business=3, worker_customer_jobs=3)
+
+
+def test_the_retry_of_a_failed_turn_is_bounded_settings(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """T381: 30 seconds, up to 8 minutes, for one hour."""
+    example = (ENV_FILE.parent / ".env.example").read_text(encoding="utf-8")
+    for name, default, low, high in (
+        ("whatsapp_retry_first_seconds", 30, 5, 300),
+        ("whatsapp_retry_max_gap_seconds", 480, 30, 1800),
+        ("whatsapp_retry_for_seconds", 3600, 0, 14400),
+    ):
+        assert getattr(make_settings(), name) == default
+        for good in (low, high):
+            assert getattr(make_settings(**{name: good}), name) == good
+        for bad in (low - 1, high + 1):
+            with pytest.raises(ValidationError, match=name):
+                make_settings(**{name: bad})
+        assert f"# {name.upper()}={default}" in example
 
 
 def test_env_example_lists_every_contact_limit() -> None:

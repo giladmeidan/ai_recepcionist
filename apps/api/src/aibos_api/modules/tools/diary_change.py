@@ -604,12 +604,17 @@ async def hold_message(
 
 
 async def _held_before(session: AsyncSession, context: ToolContext) -> bool:
-    """Was a message held in an earlier turn of this chat?"""
+    """Was a message held in an earlier turn of this chat? A turn that failed and is
+    tried again (T381) told nobody anything, so its refusal is none."""
     found = await session.execute(
         text(
-            "select exists (select 1 from public.tool_invocations where "
-            "business_id = :business and conversation_id = :conversation "
-            "and turn < :turn and error_code = 'message_not_asked')"
+            "select exists (select 1 from public.tool_invocations i where "
+            "i.business_id = :business and i.conversation_id = :conversation "
+            "and i.turn < :turn and i.error_code = 'message_not_asked' "
+            "and not exists (select 1 from public.conversation_events e "
+            "where e.business_id = i.business_id "
+            "and e.conversation_id = i.conversation_id and e.turn = i.turn "
+            "and e.kind = 'turn_failed' and e.payload ->> 'retry' = 'true'))"
         ),
         {
             "business": context.business_id,

@@ -163,6 +163,7 @@ from aibos_api.modules.tools.service import (
     describe_tools,
     execute,
     record_code_handoff,
+    turn_wrote,
 )
 from aibos_api.modules.tools.usage_reads import confirmed_booking_keys
 from aibos_api.modules.tools.validation import (
@@ -304,6 +305,7 @@ __all__ = [
     "summary_text",
     "team_names",
     "times_named",
+    "turn_wrote",
     "unchanged_text",
     "unlooked_time",
     "upcoming_bookings",

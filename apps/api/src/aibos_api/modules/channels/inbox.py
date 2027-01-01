@@ -9,7 +9,9 @@ by its fixed apology, never by asking again. TWO exceptions, both turns that sto
 answer and said nothing: a turn that ended `interrupted` (a crash, a restart: nobody
 answered, and the customer must not be left waiting, so the next turn takes its messages
 again), unless it is the record of messages that arrived after the 24-hour window, which
-ended `interrupted` with `skipped` set on purpose (they are taken, once). A THIRD,
+ended `interrupted` with `skipped` set on purpose (they are taken, once). AND (T381) a
+turn that failed and is tried again (`retry`, `faults.py`): the next try takes its
+messages. A THIRD,
 T321's: what the contact wrote before her latest unblock was held while she was blocked
 (or was waiting when the block was placed) and is never answered late
 (`channels.blocks`). Only the last 30 days are looked at.
@@ -77,8 +79,9 @@ NOT_TAKEN_SQL: Final = (
     "and not exists (select 1 from public.conversation_events x "
     "where x.business_id = e.business_id "
     "and x.conversation_id = e.conversation_id and x.turn = e.turn "
-    "and x.kind = 'turn_failed' and x.payload ->> 'code' = 'interrupted' "
-    "and x.payload ->> 'skipped' is null))"
+    "and x.kind = 'turn_failed' and (x.payload ->> 'retry' = 'true' "
+    "or (x.payload ->> 'code' = 'interrupted' "
+    "and x.payload ->> 'skipped' is null))))"
 )
 
 

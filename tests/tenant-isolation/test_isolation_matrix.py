@@ -84,6 +84,7 @@ from pydantic.fields import FieldInfo
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from starlette.routing import WebSocketRoute
+from starlette.testclient import TestClient
 
 from tests.integration.test_businesses import (
     AuthUser,
@@ -2382,6 +2383,15 @@ OTHER_CASES: dict[str, str] = {
         ),
         "test_b_naming_a_s_ids_in_a_draft_is_answered_as_a_random_id",
     ),
+    # T381: the outside monitor's address takes no id; any method but a read is as if
+    # there were no address.
+    **dict.fromkeys(
+        (
+            f"{method} /health/service"
+            for method in ("CONNECT", "DELETE", "PATCH", "POST", "PUT", "TRACE")
+        ),
+        "test_b_finds_no_monitor_s_address_by_another_method",
+    ),
 }
 
 
@@ -2503,6 +2513,21 @@ def route_walk_failures(
             )
         ],
     ]
+
+
+def test_b_finds_no_monitor_s_address_by_another_method(settings: Settings) -> None:
+    # It answers as a path that is not there: it reads nothing, so nothing of A's.
+    places = [p for p in OTHER_CASES if p.endswith(" /health/service")]
+    assert len(places) == 6
+    with TestClient(create_app(settings)) as client:
+        for place in places:
+            method, path = place.split()
+            answer = client.request(method, path)
+            absent = client.request(method, "/health/nothing-here")
+            assert answer.status_code == absent.status_code == 404, place
+            for said in (one := answer.json(), other := absent.json()):
+                said.get("error", said).pop("request_id", None)
+            assert one == other, place
 
 
 def test_every_place_an_id_can_come_in_has_a_case(settings: Settings) -> None:

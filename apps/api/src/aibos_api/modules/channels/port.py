@@ -6,6 +6,11 @@ of the channel are `MessagingCapabilities`, data the renderer reads, never owner
 settings (ADR-031 decision 5). An adapter refuses a message over them with
 `BAD_REQUEST`; it never cuts one.
 
+TWO REFUSALS ARE NAMED (T381), because no later send can pass until a person acts:
+`TOKEN_REFUSED` (the business's token is not accepted, or does not open here) and
+`ACCOUNT_REFUSED` (its account or number is restricted, disabled, unregistered or
+unpaid). Nothing reached the customer, as with `REFUSED`.
+
 A SEND IS AT MOST ONCE (ADR-031 decision 4). The provider takes no idempotency key and
 says nothing of a timed-out call, so the port raises `MessagingError` with a code that
 says what is known: `REFUSED` (a definite refusal: nothing reached the customer) or
@@ -43,6 +48,8 @@ __all__ = [
 
 class MessagingCode(StrEnum):
     REFUSED = "refused"  # the provider said no: nothing was sent
+    TOKEN_REFUSED = "token_refused"  # nothing was sent, and nothing will be
+    ACCOUNT_REFUSED = "account_refused"  # the same, for the account or the number
     UNKNOWN = "unknown"  # no answer, or an error that may have sent it: never resend
     BAD_REQUEST = "bad_request"  # over the channel's limits: nothing was sent
 
