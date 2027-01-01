@@ -139,6 +139,9 @@ the gift's language, number words and Hebrew link endings refused; tests of the 
 docs, runbook, BEFORE_PILOT. A Hebrew gift with a longer Latin brand name is dropped; on a later day demo-gift adds that day's two only. Also
 `tests/integration/test_evals.py` loads `gift_evals`. Ran: unit `1490`, integration `203` and `519`, isolation `921` and `184 passed`; imports
 `27 kept`; a second `make demo-gift` wrote nothing. **Not done:** the paid run.
+**After the first paid run** (2027-01-01, no paid call): `diary-gift-v2`, `visits` and `gift` only; the card shows the
+plain box's sentences; a gift at every visit is dropped. "חלה לשישי", "מסכה שקל לשטוף" and "a gel take off" are still
+dropped. Ran: `553 passed` (gift integration, routes, guards), web `6433`, gift browser `1`; `make test` one timing test red, green alone.
 
 ---
 
