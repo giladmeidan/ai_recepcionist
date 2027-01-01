@@ -1,9 +1,9 @@
 """The sentences a WhatsApp customer reads that code writes, in one file for the
 owner, beside `texts.py` (T315). THESE ARE DRAFTS (the brief's list, Q5): the wording
 is ours and the owner reviews it before the pilot. Each has `he` and `en`; `fixed`
-picks by the customer's own letters (`language.reply_language`), Hebrew when in doubt.
-A customer who writes in another language gets the English line, never a Hebrew one by
-mistake.
+picks by the customer's own letters (`language.reply_language`) among the languages the
+salon answers in, Hebrew when in doubt (T386: a salon that answers only in Hebrew says
+these in Hebrew too).
 
 They are fixed on purpose: a failure, a day's spend cap and a voice note are answered
 without asking the model, so the words cannot be anything else.
@@ -92,10 +92,10 @@ WINDOW_CLOSED_MARKER: Final = (
 _CODES = ("he", "en")
 
 
-def language_of(customer_texts: Sequence[str]) -> str:
-    """`he` or `en`, from the customer's letters."""
-    return "en" if reply_language(customer_texts, _CODES) == "English" else "he"
-
-
-def fixed(table: dict[str, str], customer_texts: Sequence[str]) -> str:
-    return table[language_of(customer_texts)]
+def language_of(
+    customer_texts: Sequence[str], allowed: Sequence[str] | None = None
+) -> str:
+    """`he` or `en`, from the customer's letters. `allowed`: the salon's languages,
+    None where nobody could read them (then the letters alone decide)."""
+    codes = [c for c in _CODES if allowed is None or c in allowed]
+    return "en" if reply_language(customer_texts, codes) == "English" else "he"

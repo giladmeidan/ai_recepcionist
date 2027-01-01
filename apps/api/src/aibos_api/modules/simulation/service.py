@@ -55,6 +55,7 @@ from aibos_api.modules.receptionist import (
     SimulationTranscript,
     read_simulation_chat,
 )
+from aibos_api.modules.receptionist.conversations import languages_of
 from aibos_api.modules.simulation.jobs import (
     SIMULATION_SCENARIO,
     ScenarioPayload,
@@ -600,11 +601,11 @@ async def get_scenario(
             transcript = await read_simulation_chat(
                 session, business_id, result.conversation_id
             )
-    shown = (
-        render_transcript(transcript.turns)
-        if transcript is not None and detail.run.mode == "whatsapp"
-        else None
-    )
+    shown: list[WhatsappMessage] | None = None
+    if transcript is not None and detail.run.mode == "whatsapp":
+        (run,) = await _runs(session, business_id, run_id=run_id)
+        draft = await get_pinned_snapshot(session, business_id, run.snapshot_id)
+        shown = render_transcript(transcript.turns, languages_of(draft.document))
     return ScenarioDetail(
         run=detail.run,
         scenario=status,

@@ -98,6 +98,7 @@ from tests.support.booking_world import (
     at,
     document,
 )
+from tests.support.salon_languages import answers_in
 from tests.support.throwaway_db import JobPrincipal
 
 pytestmark = pytest.mark.anyio
@@ -810,9 +811,57 @@ async def test_a_failed_turn_is_one_apology_and_never_repeated(chat: Chat) -> No
 
 
 async def test_with_no_model_in_the_process_the_turn_ends_honestly(chat: Chat) -> None:
+    answers_in(chat.target, chat.business, "he", "en")
     chat.inbound("hello there")
     await chat.run(llm=None)
-    assert chat.bodies() == [texts.FAILURE["en"]]  # in the customer's language
+    (told,) = chat.bodies()  # behind the salon's greeting
+    assert told.endswith(f"\n\n{texts.FAILURE['en']}")  # in the customer's language
+
+
+@pytest.mark.parametrize("languages", [("he",), ("he", "en")], ids=",".join)
+async def test_code_s_own_lines_are_in_a_language_the_salon_speaks(
+    chat: Chat, languages: tuple[str, ...]
+) -> None:
+    """T386 criterion 1: an English customer. The list's button, the line for a voice
+    note alone and beside a text, and the apology."""
+    answers_in(chat.target, chat.business, *languages)
+    line = languages[-1]
+    chat.inbound("Hello, which time is free?")
+    choices = ["09:00", "10:00", "11:00", "12:00"]
+    offered = {"outcome": "clarify", "text": "📅", "choices": choices, "facts": []}
+    chat.model.queue.append(scripted_reply(json.dumps(offered, ensure_ascii=False)))
+    await chat.run()
+    (sent,) = chat.port.sent
+    message = sent.message
+    assert isinstance(message, ListMessage)
+    assert message.button_text == texts.LIST_BUTTON[line]
+    chat.inbound(None, kind="audio")
+    await chat.run()
+    assert chat.bodies()[-1] == texts.NON_TEXT[line]
+    chat.inbound("I can wait")
+    chat.inbound(None, kind="audio")
+    chat.model.queue.append(said("👍"))
+    await chat.run()
+    assert chat.bodies()[-1] == texts.NON_TEXT[line]
+    chat.inbound("And now?")
+    await chat.run(llm=None)
+    assert chat.bodies()[-1] == texts.FAILURE[line]
+
+
+async def test_a_version_nobody_can_read_leaves_the_line_to_the_customer_s_letters(
+    chat: Chat,
+) -> None:
+    chat.inbound("hello there")
+    chat.model.queue.append(said("👍"))
+    await chat.run()
+    chat.table(
+        "alter table public.snapshots disable trigger user; "
+        "update public.snapshots set content_hash = repeat('0', 64); "
+        "alter table public.snapshots enable trigger user"
+    )
+    chat.inbound(None, kind="audio")
+    await chat.run()
+    assert chat.bodies()[-1] == texts.NON_TEXT["en"]
 
 
 @pytest.mark.parametrize(
