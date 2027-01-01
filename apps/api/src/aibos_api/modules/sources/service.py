@@ -148,10 +148,12 @@ async def register_upload(
 async def finish_upload(
     session: AsyncSession, business_id: uuid.UUID, source_id: uuid.UUID
 ) -> tuple[SourceView, bool] | None:
-    """Move an `uploading` file to `queued`, however long ago it started. Returns the
-    source and whether this call moved it (the caller then queues its job, in the same
-    transaction), or None when the business has no file of this id. Two calls at once:
-    the second waits for the first's row and then finds it `queued`."""
+    """Move an `uploading` file to `queued`, however long ago it started, with a
+    `knowledge_source.upload_finished` event of who did it (never `queued_again`, which
+    the daily cap counts). Returns the source and whether this call moved it (the caller
+    then queues its job, in the same transaction), or None when the business has no file
+    of this id. Two calls at once: the second waits for the first's row and then finds
+    it `queued`."""
     where = {"business_id": business_id, "id": source_id}
     moved = (
         await session.execute(
@@ -163,7 +165,15 @@ async def finish_upload(
             where,
         )
     ).one_or_none() is not None
-    if not moved:
+    if moved:
+        await record(
+            session,
+            business_id=business_id,
+            action=AuditAction.KNOWLEDGE_SOURCE_UPLOAD_FINISHED,
+            target_type=AuditTarget.KNOWLEDGE_SOURCE,
+            target_id=source_id,
+        )
+    else:
         found = await session.execute(
             text(
                 "select 1 from public.knowledge_sources "

@@ -385,6 +385,30 @@ async def test_finished_sent_twice_is_one_job(
     assert len(stack.jobs()) == 1
 
 
+FINISHED = "knowledge_source.upload_finished|{}"
+
+
+async def test_finished_writes_who_queued_the_reading_once(
+    stack: Stack, throwaway: Target, auth_users: AuthUsers, salon: uuid.UUID
+) -> None:
+    """Review S2: "finished" starts a reading that is paid for, so the person who sent
+    it is in the audit trail, once, however often it is sent."""
+    owner, other = auth_users[0], auth_users[1]
+    throwaway.sql(
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{salon}', '{other.id}', 'administrator')"
+    )
+    source = await started(stack, salon, owner)
+    for who in (other, owner, other):
+        assert (await stack.finished(salon, who, source)).status_code == 200
+    assert stack.events(salon)[1:] == [FINISHED]
+    assert throwaway.sql(
+        "select actor_user_id::text || '|' || target_id::text from "
+        f"public.audit_events where business_id = '{salon}' "
+        "and action = 'knowledge_source.upload_finished'"
+    ) == [f"{other.id}|{source}"]
+
+
 @asynccontextmanager
 async def holding(target: Target, sql: str) -> AsyncIterator[Callable[[int], Any]]:
     """A transaction of the test's own that ran `sql` and keeps its locks until the
@@ -477,7 +501,7 @@ async def test_finished_late_leaves_a_source_the_worker_moved_as_it_is(
     )
     response = await stack.finished(salon, owner, source)
     assert (response.status_code, response.json()["status"]) == (200, status)
-    assert stack.jobs() == []
+    assert stack.jobs() == [] and FINISHED not in stack.events(salon)
 
 
 async def test_finished_for_no_upload_of_this_business_is_404(
@@ -508,6 +532,7 @@ async def test_a_queue_that_is_down_is_503_and_finished_can_be_sent_again(
         response = await stack.finished(salon, owner, source)
         assert code_of(response) == (503, "unavailable")
         assert stack.row(source) == "uploading"  # the move went with the job
+        assert FINISHED not in stack.events(salon)  # and so did its event
     async with serving(throwaway) as stack:
         assert (await stack.finished(salon, owner, source)).status_code == 200
         assert len(stack.jobs()) == 1
@@ -771,6 +796,20 @@ def seed_todays_uploads(target: Target, business: uuid.UUID, count: int) -> None
         "(array[null,'file_too_large','duplicate','upload_missing',null])[g % 5 + 1], "
         f"'{TODAY}' from generate_series(1, {count}) g"
     )
+
+
+async def test_finished_is_not_counted_against_the_daily_cap(
+    throwaway: Target, salon: uuid.UUID, owner: AuthUser
+) -> None:
+    seed_todays_uploads(throwaway, salon, 48)
+    async with serving(throwaway, clock=lambda: NOW) as stack:
+        source = await started(stack, salon, owner)  # the 49th
+        assert (await stack.finished(salon, owner, source)).status_code == 200
+        throwaway.sql(  # the events are the database's time; put them on the day
+            f"update public.audit_events set created_at = '{TODAY}' "
+            f"where business_id = '{salon}'"
+        )
+        assert (await stack.start(salon, owner)).status_code == 201  # the 50th
 
 
 async def test_the_51st_start_of_a_day_is_429_whatever_became_of_the_50(
