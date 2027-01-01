@@ -638,11 +638,8 @@ async def _run(
     # T455: the billing tick's lookup is the one call that runs on the login itself (no
     # job role): its own engine on the worker login (T043), which refuses a login that
     # can bypass RLS like the scope's, built here because only this file builds one.
-    # T381: the watch runs on it too, with connections of its own in the count, so a
-    # tick of another loop never makes it wait.
-    lookup_engine = db.create_engine(
-        settings, login="worker", connections=limits.ticks + limits.watch
-    )
+    # T381: the watch runs on it too; every step of it and of the ticks is short.
+    lookup_engine = db.create_engine(settings, login="worker", connections=limits.ticks)
     async with open_business_scope(
         settings, job_role=job_role, connections=limits.jobs
     ) as scope:

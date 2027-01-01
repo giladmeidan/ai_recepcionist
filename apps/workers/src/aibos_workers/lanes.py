@@ -82,10 +82,10 @@ HANDLERS: tuple[Binding[Any], ...] = (
 # The spend gate reads one short sum before a turn or a part of a reading, so calls that
 # start together take the two in turn for a few milliseconds each (measured:
 # `docs/runbooks/job-queue.md`); the ticks' two loops (billing, the calendar reconciler)
-# each run one short lookup; the watch (T381) has two loops too, its look and its mails.
+# each run one short lookup. The watch (T381) shares the ticks' two in every serving
+# process: its look and its mails take one each, a step at a time.
 GATE_CONNECTIONS = 2
 TICK_CONNECTIONS = 2
-WATCH_CONNECTIONS = 2
 
 
 class StartupRefused(JobError):
@@ -118,8 +118,7 @@ class Connections:
 
     jobs: int  # the attempts and their side transactions
     gate: int = GATE_CONNECTIONS
-    ticks: int = TICK_CONNECTIONS  # opened only where a tick runs
-    watch: int = WATCH_CONNECTIONS  # on the ticks' engine: every serving process
+    ticks: int = TICK_CONNECTIONS  # the ticks' and the watch's
 
 
 def connections(settings: Settings, lane: Lane | None) -> Connections:

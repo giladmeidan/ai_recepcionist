@@ -962,9 +962,9 @@ async def test_eight_customers_are_answered_at_once_and_never_four_of_one_salon(
     assert turns.most_of[salons[0][0].business] == 3
     assert max(turns.most_of.values()) == 3
     assert town.jobs("status, attempts") == ["succeeded|1"] * 24
-    # The runbook's sum: 18 for the jobs, 7 and 1 for the queue; the test's engine
-    # seeds on one or two more.
-    assert max(opened) <= 18 + 7 + 1 + 2, max(opened)
+    # The runbook's sum: 18 for the jobs, 7 and 1 for the queue, and 2 for the watch
+    # (T381); the test's engine seeds on one or two more.
+    assert max(opened) <= 18 + 7 + 1 + 2 + 2, max(opened)
 
 
 async def test_fifty_customers_of_one_salon_keep_no_other_salon_waiting(

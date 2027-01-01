@@ -66,7 +66,7 @@ def test_the_jobs_and_the_connections_of_the_brief_s_table(
     settings = settings_with()
     assert lanes.jobs_at_once(settings, lane) == jobs
     found = lanes.connections(settings, lane)
-    assert (found.jobs, found.gate, found.ticks, found.watch) == (for_jobs, 2, 2, 2)
+    assert (found.jobs, found.gate, found.ticks) == (for_jobs, 2, 2)
 
 
 class _Engine:
@@ -145,7 +145,7 @@ async def test_a_process_runs_its_lane_s_jobs_and_ticks_and_knows_them_all(
         "at_once": jobs,
         "runs": names(lane),
         "for_jobs": {CUSTOMERS: 12, BACKGROUND: 14, BOTH: 24}[lane],
-        "for_ticks": 4,  # two for the ticks and two for the watch
+        "for_ticks": 2,  # the ticks' and the watch's
         # T381: every serving process keeps the watch, whatever its lane.
         "ticks": {"watch"}
         | (set() if lane is CUSTOMERS else {"billing", "calendar reconcile"}),
