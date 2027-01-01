@@ -125,6 +125,10 @@ Needed: yes (`schema`, `security`). Given on: 2027-01-01, 08:43 UTC, "Yes, build
 What was built · decisions and deviations from the brief · commands run and their result lines · not
 done and open questions.
 
+- Step 1: `StoragePort` (sign, size, read, delete), fake, S3 adapter, settings per key pair, contract on fake, Versity and Garage (13 passed).
+- The old `put` protocol is now `RelayStoragePort` until step 5 (`app.py`, `router.py`); `core/logs.py` drops botocore and urllib3 below WARNING.
+- Nothing of the machine's AWS configuration is read. Storage tests fail, never skip, without Docker or an image. Not tried: CI, a Mac, an image pull.
+
 ---
 
 ## Review — one round
