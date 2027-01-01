@@ -85,7 +85,7 @@ Found on the way: `make flow` says READY for a moment after a push, before the n
 | 14 | T366, with the menu of T371 | Full, Amber (`security`) | Yes | Once: the page and its new read | Under 1 min | One red CI leg, passed on a re-run; its thread says a busy port |
 | 15 | T365 | Fast, Green; beside T353 | Yes | No | Under 1 min | Nothing red. Two CI runs cancelled by its own later pushes |
 | 16 | T372 | Fast, Guarded (a change to the checks) | **No, by the rule:** a thread that did not build it read and merged it | Once: the yes to the cap, which came before the task | 1 min | It was first a pull request with no task (#223); `flow.py land` refused that, so the same change went through CI again |
-| 17 | T460 | Full, Amber (`security`) | **No:** another thread merged it | Once: the scope | 2 min | Nothing red |
+| 17 | T460 | Full, Guarded (`security`; it changed `scripts/start.sh`) | **No, by the rule:** another thread merged it | Once: the scope | 2 min | Nothing red |
 | 18 | T371, its rest | Full, Amber | Yes | No | Under 1 min | Nothing red |
 | 19 | T364 | Full, Amber (`ai`), paid runs | Yes | Once: the scope | 1 min | One red CI round, a type error in its own test; one leg re-run. Its paid runs were done on the Mac (0.0941 USD) |
 | 20 | T367 | Full, Amber (`security`) | Yes | Once: the scope | 1 min | One red CI round, a type error in a test |
