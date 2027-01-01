@@ -26,10 +26,12 @@ class Probe:
     def __init__(self) -> None:
         self.parts: list[str] = []
         self.error: Exception | None = None
-        self.asked: list[int] = []
+        self.asked: list[tuple[int, int]] = []
 
-    async def __call__(self, factory: Any, lane_silent_seconds: int) -> list[str]:
-        self.asked.append(lane_silent_seconds)
+    async def __call__(
+        self, factory: Any, lane_silent_seconds: int, look_stale_seconds: int
+    ) -> list[str]:
+        self.asked.append((lane_silent_seconds, look_stale_seconds))
         if self.error is not None:
             raise self.error
         return list(self.parts)
@@ -97,11 +99,42 @@ def test_without_the_key_it_is_as_if_there_were_no_such_address(
     assert probe.asked == []
 
 
+@pytest.mark.parametrize(
+    "method", ["CONNECT", "DELETE", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"]
+)
+@pytest.mark.parametrize(("configured", "given"), [("", None), (SENT, SENT)])
+def test_another_method_is_as_if_there_were_no_such_address(
+    method: str, configured: str, given: str | None, client: Client, probe: Probe
+) -> None:
+    asking, _ = client(configured)
+    headers = {} if given is None else {"X-Health-Key": given}
+    answer = asking.request(method, PATH, headers=headers)
+    absent = asking.request(method, "/health/nothing-here", headers=headers)
+    assert answer.status_code == absent.status_code == 404
+    assert without_request_id(answer.json()) == without_request_id(absent.json())
+    assert "allow" not in answer.headers
+    assert probe.asked == []
+
+
+def test_head_answers_as_get_does_and_only_with_the_key(
+    client: Client, probe: Probe
+) -> None:
+    asking, clock = client()
+    assert asking.head(PATH).status_code == 404
+    assert probe.asked == []
+    with_key = {"X-Health-Key": SENT}
+    assert asking.head(PATH, headers=with_key).status_code == 200
+    probe.parts = ["watch_stale"]
+    clock.now += timedelta(seconds=11)
+    assert asking.head(PATH, headers=with_key).status_code == 503
+
+
 def test_everything_ok_is_200_and_one_word(client: Client, probe: Probe) -> None:
     asking, _ = client()
     answer = ask(asking)
     assert (answer.status_code, answer.json()) == (200, {"status": "ok"})
-    assert probe.asked == [120]  # WATCH_LANE_SILENT_SECONDS
+    # WATCH_LANE_SILENT_SECONDS and WATCH_LOOK_STALE_SECONDS
+    assert probe.asked == [(120, 300)]
 
 
 def test_a_part_that_is_not_ok_is_503_with_its_name_and_nothing_else(

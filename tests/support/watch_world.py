@@ -87,7 +87,7 @@ class World:
         age: int = 360,
         sent: int | None = None,
         handled: str = "turn",
-        body: str = PLANTED_TEXT,
+        body: str = f"{PLANTED_TEXT} {PLANTED_SK}",
     ) -> str:
         """One inbound message received `age` seconds ago (sent `sent` seconds ago by
         the provider's clock, the same when not said)."""
@@ -181,10 +181,28 @@ class World:
             f"now() + interval '{delay} seconds')"
         )
 
-    def llm(self, salon: Salon, outcome: str, *, age: int = 30, times: int = 1) -> None:
+    def failed_job(self, task: str, *, attempts: int, args: str = "{}") -> None:
+        """A job of `task` that failed for good just now."""
+        self.sql(
+            "with job as (insert into procrastinate.procrastinate_jobs (queue_name, "
+            "task_name, args, status, attempts) values ('background', "
+            f"'{task}', '{args}', 'failed', {attempts}) returning id) "
+            "insert into procrastinate.procrastinate_events (job_id, type) "
+            "select id, 'failed' from job"
+        )
+
+    def llm(
+        self,
+        salon: Salon,
+        outcome: str,
+        *,
+        age: int = 30,
+        times: int = 1,
+        cost: float = 0,
+    ) -> None:
         row = (
             f"('{salon.business}', 'anthropic', 'claude-haiku-5-5', 'p1', 'reply', "
-            f"0, 0, 0, 0, 0, 1, '{outcome}', now() - interval '{age} seconds')"
+            f"0, 0, 0, 0, {cost}, 1, '{outcome}', now() - interval '{age} seconds')"
         )
         self.sql(
             "insert into public.llm_calls (business_id, provider, requested_model, "

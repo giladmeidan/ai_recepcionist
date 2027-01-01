@@ -434,11 +434,15 @@ class Settings(BaseSettings):
     # `none` (clear text) only to this machine: the local mailbox.
     alert_smtp_tls: Literal["starttls", "tls", "none"] = "starttls"
     alert_smtp_timeout_seconds: int = Field(default=10, ge=1, le=30)
-    # How often each worker process looks; how long a lane, a message and the model may
-    # be silent or failing before it is an alert; how often an open one is repeated; and
-    # how often a waiting message gets its job again.
-    watch_interval_seconds: int = Field(default=60, ge=1, le=300)
+    # How often each worker process says it is alive, and how often it looks; how long a
+    # lane, a message and the model may be silent or failing before it is an alert (and
+    # the watch itself without a complete look); how often an open one is repeated; and
+    # how often a waiting message gets its job again. A dead lane is told within
+    # `watch_lane_silent_seconds` plus one look: under 3 minutes by default.
+    watch_beat_seconds: int = Field(default=15, ge=1, le=60)
+    watch_interval_seconds: int = Field(default=30, ge=1, le=300)
     watch_lane_silent_seconds: int = Field(default=120, ge=30, le=3600)
+    watch_look_stale_seconds: int = Field(default=300, ge=60, le=3600)
     watch_unanswered_seconds: int = Field(default=300, ge=60, le=3600)
     watch_model_window_seconds: int = Field(default=600, ge=60, le=3600)
     watch_model_min_failures: int = Field(default=3, ge=1, le=1000)
@@ -486,10 +490,15 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _check_watch(self) -> Self:
-        if self.watch_lane_silent_seconds < 2 * self.watch_interval_seconds:
+        if self.watch_lane_silent_seconds < 2 * self.watch_beat_seconds:
             raise ValueError(
-                "WATCH_LANE_SILENT_SECONDS is below two of WATCH_INTERVAL_SECONDS, so "
-                "a healthy lane would be called silent."
+                "WATCH_LANE_SILENT_SECONDS is below two of WATCH_BEAT_SECONDS, so a "
+                "healthy lane would be called silent."
+            )
+        if self.watch_look_stale_seconds < 2 * self.watch_interval_seconds:
+            raise ValueError(
+                "WATCH_LOOK_STALE_SECONDS is below two of WATCH_INTERVAL_SECONDS, so a "
+                "healthy watch would be called stale."
             )
         if self.watch_model_quiet_seconds < self.watch_model_window_seconds:
             raise ValueError(

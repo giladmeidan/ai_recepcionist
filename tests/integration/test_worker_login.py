@@ -802,11 +802,13 @@ def test_the_worker_login_holds_exactly_the_grants_of_the_design(
                     "claim_mail",
                     "close",
                     "incidents",
+                    "look_age",
                     "mail_done",
                     "numbers",
                     "open",
                     "pickup",
                     "remind",
+                    "waiting",
                 )
             ],
             "schema private USAGE",

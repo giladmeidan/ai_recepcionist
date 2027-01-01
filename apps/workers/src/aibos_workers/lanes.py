@@ -83,7 +83,7 @@ HANDLERS: tuple[Binding[Any], ...] = (
 # start together take the two in turn for a few milliseconds each (measured:
 # `docs/runbooks/job-queue.md`); the ticks' two loops (billing, the calendar reconciler)
 # each run one short lookup. The watch (T381) shares the ticks' two in every serving
-# process: its look and its mails take one each, a step at a time.
+# process: its look, its mails and its beat take one each, a step at a time.
 GATE_CONNECTIONS = 2
 TICK_CONNECTIONS = 2
 

@@ -802,16 +802,18 @@ CLAIMS_DUE_SIG = "private.calendar_claims_due(integer, integer, integer)"
 # message, which no role but the owner calls. Expected where `job["watch"]`.
 WATCH_SIGS: dict[str, str | tuple[str, ...]] = {
     "private.watch_unanswered(integer)": (),
+    "private.watch_waiting(integer)": "aibos_worker",
     "private.watch_beat(text[])": "aibos_worker",
-    "private.watch_numbers(integer, integer, integer, integer)": "aibos_worker",
+    "private.watch_look_age()": "aibos_worker",
+    "private.watch_numbers(integer, integer, integer)": "aibos_worker",
     "private.watch_pickup(integer, integer, integer)": "aibos_worker",
     "private.watch_incidents()": "aibos_worker",
-    "private.watch_open(text, uuid, uuid, integer)": "aibos_worker",
+    "private.watch_open(text, uuid, uuid, integer, integer)": "aibos_worker",
     "private.watch_close(text, uuid)": "aibos_worker",
     "private.watch_remind(integer)": "aibos_worker",
-    "private.watch_claim_mail(integer, integer)": "aibos_worker",
-    "private.watch_mail_done(uuid, text, boolean)": "aibos_worker",
-    "private.service_health(integer)": "aibos_api",
+    "private.watch_claim_mail(integer)": "aibos_worker",
+    "private.watch_mail_done(uuid[], text, boolean)": "aibos_worker",
+    "private.service_health(integer, integer)": "aibos_api",
 }
 # Its three tables, in `private` so no role reaches them: not tenant tables (no policy,
 # no grant at all), whatever ids they hold (`watch_table_findings`).
@@ -3389,8 +3391,11 @@ JOB_PLANTS: dict[str, tuple[str, str | tuple[str, ...]]] = {
         "private.watch_incidents: a role other than postgres holds a privilege [T4]",
     ),
     "watch: the health function given to the worker": (
-        "grant execute on function private.service_health(integer) to {worker};",
-        "private.service_health(integer): ACL is",
+        (
+            "grant execute on function private.service_health(integer, integer) "
+            "to {worker};"
+        ),
+        "private.service_health(integer, integer): ACL is",
     ),
     "job: UPDATE of a connection's status": (
         "grant update (status) on public.channel_connections to {job};",

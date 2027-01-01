@@ -34,7 +34,9 @@ ALERT_KINDS = (
     "model_failing",
     "spend_cap_reached",
     "connection_refused",
+    "turn_job_failed",
     "job_failed",
+    "watch_stale",
 )
 RUNBOOK = "docs/runbooks/alerts.md"
 

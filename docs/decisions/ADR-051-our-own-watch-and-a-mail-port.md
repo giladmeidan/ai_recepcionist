@@ -13,13 +13,20 @@ user and no job may read (ADR-020, ADR-044).
 
 ## Decision
 
-- **Every serving worker process keeps the watch**, whatever its lane, once a minute. Each writes its lane's sign of
-  life; one at a time decides, under a transaction lock; the database allows one open incident per kind and connection.
-  So no new process, no scheduler, and each lane watches the other.
+- **Every serving worker process keeps the watch**, whatever its lane. It says its lane is alive on a loop of its own
+  (every 15 s, and at a clean stop) and looks every 30 s; one at a time decides, under a transaction lock; the database
+  allows one open incident per kind and connection. So no new process, no scheduler, and each lane watches the other. A
+  deploy under 2 minutes raises nothing; a dead lane is told within 3 minutes.
 - **Tables in `private`, reached only by bounded `SECURITY DEFINER` functions**: the worker's login for the watch, the
   API's login for one health function that answers part names only. They hold codes, ids, counts and times.
 - **One incident per fault**, not per customer, with a start, a reminder every 6 hours and an end. What counts as an
-  unanswered message is the worker's own "not taken" rule; the same function finds whom to queue again, at most 3 times.
+  unanswered message is the worker's own "not taken" rule (a test holds the two copies together); the same function
+  finds whom to queue again, at most 3 times.
+- **Each read fails by itself.** The waiting messages and the other numbers have their own time limit and savepoint;
+  the pick-up runs after either failed. With no complete look for 5 minutes, that is an incident of its own
+  (`watch_stale`), and the health address says it from the last look's time.
+- **A customer's turn that failed for good is its own kind**, so another job's open incident does not hide it. A file
+  or website reading that fails by design is the owner's to see, not the operator's.
 - **`AlertPort`** with a fake and an SMTP adapter on the standard library. The log line with a fixed name comes first and
   always; the mail is owed in the incident's row and sent by a loop of its own, so a dead mail server delays nothing.
 - **`GET /health/service`**, behind a key and absent without it, for a monitor outside: the one thing that can speak when
@@ -37,10 +44,13 @@ Good:
 Bad:
 
 - A watch inside what it watches is silent when all of it is down: an outside monitor is still needed, and none is set up.
-- Each worker process adds short queries every minute; the read of waiting messages grows with the day's messages
-  (about 0.12 s for 10,000 on a laptop). It shares the ticks' two connections; the database has 1 left over.
-- A member of a business may insert its own `llm_calls` rows (they are logged in her session), so one could raise a
-  false `model_failing`. It tells the operator only, and nothing else acts on it.
+- Each worker process adds short queries every 15 and 30 s. The read of waiting messages grows with the day's messages
+  and turns (on a laptop: 0.2 to 0.5 s for 60,000 messages of 3 contacts with 1,000 turns each; 0.3 s for 30,000 of
+  10,000 contacts); past its 8 s it fails and `watch_stale` says so. It shares the ticks' two connections; the database
+  has 1 left over.
+- A member of a business may insert its own `llm_calls` rows (her session logs her calls), so rows of hers could raise
+  a false `model_failing`, or her `ok` rows hide a real one. Neither is reachable today: the Data API is off, so no path
+  of the product lets her write a row by hand. Nothing but the alert acts on the count.
 - Mail is one more thing that can fail quietly: `alert mail failed` is only a log line.
 
 ## Alternatives considered

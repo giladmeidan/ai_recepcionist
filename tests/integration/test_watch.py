@@ -4,12 +4,18 @@ watch, and the job role's two "last check" columns. On a throwaway database with
 migration; rows are aged, nothing waits."""
 
 import threading
+import time
 import uuid
 from collections.abc import Iterator
 from typing import Any
 
 import psycopg
 import pytest
+from aibos_api.core.jobs.port import JobDefinition
+from aibos_api.modules.channels.inbox import NOT_TAKEN_SQL
+from aibos_api.modules.channels.jobs import WHATSAPP_TURN
+from aibos_api.modules.simulation.jobs import SIMULATION_SCENARIO
+from aibos_api.modules.sources.jobs import EXTRACT, READ_WEBSITE
 
 from tests.integration.test_businesses import AuthUsers
 from tests.integration.test_queue_schema import set_job_business_sql
@@ -20,23 +26,23 @@ from tests.support.throwaway_db import (
 )
 from tests.support.watch_world import PLANTED, Salon, World
 
-NUMBERS = "select private.watch_numbers(300, 3600, 600, 3600)"
-UNANSWERED = (
-    "select (private.watch_numbers(300, 3600, 600, 3600) -> 'unanswered') ->> 'count'"
-)
+NUMBERS = "select private.watch_numbers(3600, 600, 3600)"
+UNANSWERED = "select private.watch_waiting(300)"
 PICKUP = "select contact_id from private.watch_pickup(300, 3, 100)"
 WORKER_CALLS = (
-    "select private.watch_beat(array['customers'])",
+    "select private.watch_beat(array['customers', 'background', 'look'])",
+    "select private.watch_look_age()",
+    UNANSWERED,
     NUMBERS,
     PICKUP,
     "select * from private.watch_incidents()",
-    "select private.watch_open('job_failed', null, null, 1)",
+    "select private.watch_open('job_failed', null, null, 1, 21600)",
     "select * from private.watch_close('job_failed', null)",
     "select * from private.watch_remind(21600)",
-    "select * from private.watch_claim_mail(300, 10)",
-    f"select private.watch_mail_done('{uuid.uuid4()}', 'started', true)",
+    "select * from private.watch_claim_mail(300)",
+    f"select private.watch_mail_done(array['{uuid.uuid4()}']::uuid[], 'started', true)",
 )
-HEALTH = "select private.service_health(120)"
+HEALTH = "select private.service_health(120, 300)"
 TABLES = ("watch_beats", "watch_incidents", "watch_pickups")
 
 
@@ -128,25 +134,43 @@ def test_a_job_and_a_signed_in_user_may_call_none_of_them(
                 refused(connection, statement, "42501")
 
 
+SOME_ID = uuid.UUID(int=1)
+
+
 @pytest.mark.parametrize(
     "statement",
     [
         "select private.watch_beat(array['everything'])",
         "select private.watch_beat(array[]::text[])",
         "select private.watch_beat(null)",
-        "select private.watch_numbers(0, 3600, 600, 3600)",
-        "select private.watch_numbers(300, 100000, 600, 3600)",
-        "select private.watch_numbers(300, 3600, 7200, 7200)",
-        "select private.watch_numbers(300, 3600, 600, 60)",
-        "select private.watch_numbers(300, 3600, null, 3600)",
+        "select private.watch_waiting(0)",
+        "select private.watch_waiting(null)",
+        "select private.watch_numbers(30, 600, 3600)",
+        "select private.watch_numbers(100000, 600, 3600)",
+        "select private.watch_numbers(3600, 7200, 7200)",
+        "select private.watch_numbers(3600, 600, 60)",
+        "select private.watch_numbers(3600, null, 3600)",
         "select * from private.watch_pickup(0, 3, 100)",
         "select * from private.watch_pickup(300, 11, 100)",
         "select * from private.watch_pickup(300, 3, 100000)",
+        "select private.watch_open('anything', null, null, 1, 21600)",
+        "select private.watch_open(null, null, null, 1, 21600)",
+        "select private.watch_open('job_failed', null, null, -1, 21600)",
+        "select private.watch_open('job_failed', null, null, null, 21600)",
+        "select private.watch_open('job_failed', null, null, 1, 1)",
+        f"select private.watch_open('job_failed', '{SOME_ID}', '{SOME_ID}', 1, 21600)",
+        "select private.watch_open('connection_refused', null, null, 1, 21600)",
+        f"select private.watch_open('connection_refused', null, '{SOME_ID}', 1, 21600)",
+        "select * from private.watch_close('anything', null)",
+        f"select * from private.watch_close('job_failed', '{SOME_ID}')",
+        "select * from private.watch_close('connection_refused', null)",
         "select * from private.watch_remind(1)",
-        "select * from private.watch_claim_mail(1, 10)",
-        "select * from private.watch_claim_mail(300, 101)",
+        "select * from private.watch_claim_mail(1)",
         "select private.watch_mail_done(null, 'started', true)",
-        "select private.service_health(1)",
+        "select private.watch_mail_done(array[]::uuid[], 'started', true)",
+        f"select private.watch_mail_done(array['{SOME_ID}']::uuid[], 'sometime', true)",
+        "select private.service_health(1, 300)",
+        "select private.service_health(120, 1)",
     ],
 )
 def test_an_argument_out_of_range_is_refused(
@@ -172,9 +196,7 @@ def test_a_message_nobody_answered_for_five_minutes_is_counted(
 ) -> None:
     salon, contact, _ = waiting(world)
     world.message(salon, contact, age=60)  # not waiting long enough
-    numbers = one(worker, NUMBERS)["unanswered"]
-    assert (numbers["count"], numbers["contacts"]) == (1, 1)
-    assert 355 <= float(numbers["oldest_seconds"]) <= 500
+    assert unanswered(worker) == 1
 
 
 def _blocked(world: World) -> None:
@@ -302,6 +324,161 @@ def test_a_chat_given_back_or_gone_quiet_is_waiting_again(
     world.handoff(salon, chat)
     world.message(salon, contact)
     assert unanswered(worker) == 1
+
+
+def test_the_watch_and_the_worker_agree_on_which_messages_no_turn_took(
+    world: World,
+) -> None:
+    """The SQL of the watch is a copy of `inbox.NOT_TAKEN_SQL` in another shape (once
+    per contact, not once per message): on the same rows they answer the same."""
+    salon = world.salon()
+    expected: set[str] = set()
+
+    def chat(*turns: dict[str, Any] | str | None) -> str:
+        """A contact's message and the turns that took it, in one chat; "answered" or
+        the payload of `turn_failed`."""
+        contact = world.customer(salon)
+        wamid = world.message(salon, contact)
+        conversation = world.conversation(salon, contact)
+        for number, end in enumerate(turns, 1):
+            failed = None if end == "answered" else end
+            assert failed is None or isinstance(failed, dict)
+            world.turn(salon, conversation, [wamid], failed=failed, turn=number)
+        return wamid
+
+    interrupted = {"code": "interrupted"}
+    retried = {"code": "unavailable", "retry": True}
+    expected.add(chat())
+    chat("answered")
+    chat({"code": "unavailable"})
+    chat({"code": "unavailable", "retry": False})
+    expected.add(chat(retried))
+    expected.add(chat(interrupted))
+    chat({"code": "interrupted", "skipped": True})
+    chat(retried, "answered")
+    chat(interrupted, "answered")
+    chat(retried, {"code": "internal_error"})
+    expected.add(chat(retried, interrupted))
+
+    # Answered in one chat of hers, interrupted in another.
+    contact = world.customer(salon)
+    wamid = world.message(salon, contact)
+    for failed in (interrupted, None):
+        world.turn(salon, world.conversation(salon, contact), [wamid], failed=failed)
+    # Another contact's turn names her message: it took nothing of hers.
+    contact = world.customer(salon)
+    expected.add(wamid := world.message(salon, contact))
+    world.turn(salon, world.conversation(salon, world.customer(salon)), [wamid])
+    # Two of her messages, one taken.
+    contact = world.customer(salon)
+    taken, left = world.message(salon, contact), world.message(salon, contact)
+    expected.add(left)
+    world.turn(salon, world.conversation(salon, contact), [taken])
+    # A payload a member could write: a lone value, and no list at all.
+    for sources, answers in (("to_jsonb('{}'::text)", False), ("'7'::jsonb", True)):
+        contact = world.customer(salon)
+        wamid = world.message(salon, contact)
+        if answers:
+            expected.add(wamid)
+        world.turn(salon, world.conversation(salon, contact), [wamid])
+        world.sql(
+            "update public.conversation_events set payload = jsonb_build_object("
+            f"'sources', {sources.format(wamid)}) where kind = 'customer_message' "
+            f"and payload -> 'sources' ? '{wamid}'"
+        )
+
+    worker_says = world.sql(
+        "select m.provider_message_id from public.channel_messages m "
+        f"where m.direction = 'inbound' and {NOT_TAKEN_SQL}"
+    )
+    watch_says = world.sql(
+        "select m.provider_message_id from private.watch_unanswered(300) u "
+        "join public.channel_messages m on m.id = u.message_id"
+    )
+    assert set(watch_says) == set(worker_says) == expected
+    assert len(watch_says) == len(expected)
+
+
+def a_long_history(world: World, contacts: int, messages: int, turns: int) -> None:
+    """`contacts` with `messages` of the last day each, all but the first hundred of
+    each taken by one of her `turns`."""
+    salon = world.salon()
+    per_turn = messages // turns
+    for _ in range(contacts):
+        contact = world.customer(salon)
+        chat = world.conversation(salon, contact, age=80_000)
+        world.sql(
+            "insert into public.channel_messages (business_id, connection_id, "
+            "contact_id, direction, provider_message_id, kind, handled_as, body, "
+            f"provider_timestamp, received_at) select '{salon.business}', "
+            f"'{salon.connection}', '{contact}', 'inbound', 'w.{contact}.' || g, "
+            "'text', 'turn', 'x', now() - make_interval(secs => 400 + g * 3), "
+            f"now() - make_interval(secs => 400 + g * 3) from "
+            f"generate_series(1, {messages}) g"
+        )
+        world.sql(
+            "insert into public.conversation_events (business_id, conversation_id, "
+            "seq, turn, kind, payload, message_key, created_at) "
+            f"select '{salon.business}', '{chat}', t * 2 - 1, t, 'customer_message', "
+            "jsonb_build_object('sources', (select coalesce(jsonb_agg('w."
+            f"{contact}.' || g), '[]') from generate_series((t - 1) * {per_turn} + 1, "
+            f"t * {per_turn}) g where g > 100), 'text', 'x'), gen_random_uuid(), "
+            f"now() - interval '200 seconds' from generate_series(1, {turns}) t; "
+            "insert into public.conversation_events (business_id, conversation_id, "
+            f"seq, turn, kind, payload, created_at) select '{salon.business}', "
+            f"'{chat}', t * 2, t, 'reply', '{{\"text\": \"x\"}}', "
+            f"now() - interval '200 seconds' from generate_series(1, {turns}) t"
+        )
+
+
+@pytest.mark.parametrize("analysed", [False, True])
+def test_the_read_of_who_waits_grows_with_the_day_not_with_its_square(
+    analysed: bool, world: World, worker: psycopg.Connection[Any]
+) -> None:
+    a_long_history(world, contacts=3, messages=20_000, turns=1_000)
+    if analysed:
+        world.sql("analyze public.channel_messages, public.conversation_events")
+    for statement, answer in (
+        (UNANSWERED, 300),
+        (PICKUP.replace("contact_id", "count(*)"), 3),
+    ):
+        started = time.monotonic()
+        assert one(worker, statement) == answer
+        took = time.monotonic() - started
+        print(f"{statement.split('(')[0]} analysed={analysed}: {took:.2f} s")
+        # Measured well under a second; the watch gives a read 8 s.
+        assert took < 4, statement
+
+
+def test_the_read_of_who_waits_grows_with_the_contacts_not_with_their_square(
+    world: World, worker: psycopg.Connection[Any]
+) -> None:
+    """Ten thousand contacts, on tables the planner has no statistics of yet: a plan
+    that joins one contact's rows to every contact's takes many seconds here."""
+    salon = world.salon()
+    b, each = salon.business, "generate_series(1, 10000) g"
+    world.sql(
+        "insert into public.contacts (id, business_id, phone, phone_verified) "
+        f"select md5('c' || g)::uuid, '{b}', '+9725' || lpad(g::text, 8, '0'), true "
+        f"from {each}; "
+        "insert into public.conversations (id, business_id, snapshot_id, channel, "
+        f"contact_id) select md5('v' || g)::uuid, '{b}', '{salon.snapshot}', "
+        f"'whatsapp', md5('c' || g)::uuid from {each}; "
+        "insert into public.channel_messages (business_id, connection_id, contact_id, "
+        "direction, provider_message_id, kind, handled_as, body, provider_timestamp, "
+        f"received_at) select '{b}', '{salon.connection}', md5('c' || g)::uuid, "
+        "'inbound', 'w.' || g || '.' || m, 'text', 'turn', 'x', "
+        "now() - make_interval(secs => 400 + g), "
+        f"now() - make_interval(secs => 400 + g) from {each}, generate_series(1, 2) m; "
+        "insert into public.conversation_events (business_id, conversation_id, seq, "
+        f"turn, kind, payload, message_key) select '{b}', md5('v' || g)::uuid, 1, 1, "
+        "'customer_message', jsonb_build_object('sources', "
+        "jsonb_build_array('w.' || g || '.1')), gen_random_uuid() "
+        f"from {each}"
+    )
+    started = time.monotonic()
+    assert unanswered(worker) == 10_000
+    assert time.monotonic() - started < 4
 
 
 # Picking up ---------------------------------------------------------------------------
@@ -433,6 +610,12 @@ def test_a_refused_key_is_counted_and_a_later_answer_says_so(
     assert one(worker, NUMBERS)["model"]["ok_since_auth_failure"]
 
 
+def failed(worker: psycopg.Connection[Any]) -> tuple[int, int]:
+    """(customers' turns, other jobs) that failed for good."""
+    numbers = one(worker, NUMBERS)
+    return numbers["turn_jobs_failed"], numbers["jobs_failed"]
+
+
 def test_a_job_that_failed_for_good_in_the_last_hour_is_counted(
     world: World, worker: psycopg.Connection[Any]
 ) -> None:
@@ -440,16 +623,48 @@ def test_a_job_that_failed_for_good_in_the_last_hour_is_counted(
     contact = world.customer(salon)
     world.job(salon, contact, status="failed")
     (job,) = world.sql("select id from procrastinate.procrastinate_jobs")
-    assert one(worker, NUMBERS)["jobs_failed"] == 0  # no event says when
+    assert failed(worker) == (0, 0)  # no event says when
     world.sql(
         "insert into procrastinate.procrastinate_events (job_id, type, at) values "
         f"({job}, 'failed', now()), ({job}, 'failed', now())"
     )
-    assert one(worker, NUMBERS)["jobs_failed"] == 1
+    assert failed(worker) == (0, 1)
     world.sql(
         "update procrastinate.procrastinate_events set at = now() - interval '2 hours'"
     )
-    assert one(worker, NUMBERS)["jobs_failed"] == 0
+    assert failed(worker) == (0, 0)
+
+
+def test_a_customer_s_turn_is_counted_apart_from_every_other_job(
+    world: World, worker: psycopg.Connection[Any]
+) -> None:
+    world.failed_job(WHATSAPP_TURN.name, attempts=1)  # also one given up at once
+    assert failed(worker) == (1, 0)
+    world.failed_job("billing.collect", attempts=1)
+    assert failed(worker) == (1, 1)
+
+
+@pytest.mark.parametrize(
+    "job", [EXTRACT, READ_WEBSITE, SIMULATION_SCENARIO], ids=lambda job: job.name
+)
+def test_a_reading_or_a_simulation_counts_only_when_it_used_up_its_attempts(
+    job: JobDefinition[Any], world: World, worker: psycopg.Connection[Any]
+) -> None:
+    world.failed_job(job.name, attempts=job.max_attempts - 1)
+    assert failed(worker) == (0, 0)  # given up by its handler: by design
+    world.failed_job(job.name, attempts=job.max_attempts)
+    assert failed(worker) == (0, 1)  # it ran out: a crash
+
+
+def test_a_job_with_junk_for_arguments_stops_no_read(
+    world: World, worker: psycopg.Connection[Any]
+) -> None:
+    world.failed_job(
+        READ_WEBSITE.name,
+        attempts=2,
+        args='{"business_id": "junk", "payload": {"source_id": 7}}',
+    )
+    assert failed(worker) == (0, 1)
 
 
 def test_only_a_real_active_connection_that_was_refused_is_listed(
@@ -492,7 +707,41 @@ def test_the_numbers_hold_no_name_phone_text_or_key(
 
 def opened(connection: psycopg.Connection[Any], kind: str, count: int = 1) -> bool:
     return bool(
-        one(connection, f"select private.watch_open('{kind}', null, null, {count})")
+        one(
+            connection,
+            f"select private.watch_open('{kind}', null, null, {count}, 21600)",
+        )
+    )
+
+
+def refused_again(connection: psycopg.Connection[Any], salon: Salon) -> bool:
+    return bool(
+        one(
+            connection,
+            "select private.watch_open('connection_refused', "
+            f"'{salon.business}', '{salon.connection}', 1, 21600)",
+        )
+    )
+
+
+def fine_again(
+    connection: psycopg.Connection[Any], salon: Salon
+) -> list[tuple[Any, ...]]:
+    return every(
+        connection,
+        "select * from private.watch_close("
+        f"'connection_refused', '{salon.connection}')",
+    )
+
+
+CLAIM = "select ids, phase, kind, count from private.watch_claim_mail(300)"
+
+
+def sent(
+    connection: psycopg.Connection[Any], ids: list[uuid.UUID], phase: str, ok: bool
+) -> None:
+    connection.execute(
+        "select private.watch_mail_done(%s::uuid[], %s, %s)", (ids, phase, ok)
     )
 
 
@@ -547,20 +796,18 @@ def test_a_reminder_is_due_once_in_its_time(
 def test_a_mail_is_owed_until_it_is_sent_and_leased_to_one_sender(
     world: World, worker: psycopg.Connection[Any]
 ) -> None:
-    claim = "select id, phase from private.watch_claim_mail(300, 10)"
     assert opened(worker, "job_failed")
-    ((incident, phase),) = every(worker, claim)
-    assert phase == "started"
-    assert every(worker, claim) == []  # leased
-    done = f"select private.watch_mail_done('{incident}', 'started', %s)"
-    worker.execute(done % "false")  # the server was down: owed again
-    assert every(worker, claim) == [(incident, "started")]
+    ((ids, phase, kind, count),) = every(worker, CLAIM)
+    assert (phase, kind, count) == ("started", "job_failed", 1)
+    assert every(worker, CLAIM) == []  # leased
+    sent(worker, ids, "started", False)  # the server was down: owed again
+    assert [row[:2] for row in every(worker, CLAIM)] == [(ids, "started")]
     # It ended while the start was being sent: the end is still owed.
     worker.execute("select * from private.watch_close('job_failed', null)")
-    worker.execute(done % "true")
-    assert every(worker, claim) == [(incident, "ended")]
-    worker.execute(f"select private.watch_mail_done('{incident}', 'ended', true)")
-    assert every(worker, claim) == []
+    sent(worker, ids, "started", True)
+    assert [row[:2] for row in every(worker, CLAIM)] == [(ids, "ended")]
+    sent(worker, ids, "ended", True)
+    assert every(worker, CLAIM) == []
 
 
 def test_a_mail_a_day_old_is_not_sent(
@@ -570,7 +817,56 @@ def test_a_mail_a_day_old_is_not_sent(
     world.sql(
         "update private.watch_incidents set last_alerted_at = now() - interval '2 days'"
     )
-    assert every(worker, "select * from private.watch_claim_mail(300, 10)") == []
+    assert every(worker, CLAIM) == []
+
+
+def test_refused_connections_are_one_mail_and_the_platform_s_faults_go_first(
+    world: World, worker: psycopg.Connection[Any]
+) -> None:
+    salons = [world.salon(simulated=False) for _ in range(3)]
+    for salon in salons:
+        assert refused_again(worker, salon)
+    assert opened(worker, "job_failed")  # the newest of all, and first out
+    ((_, _, kind, _),) = every(worker, CLAIM)
+    assert kind == "job_failed"
+    ((ids, phase, kind, count),) = every(worker, CLAIM)
+    assert (phase, kind, count, len(ids)) == ("started", "connection_refused", 3, 3)
+    assert every(worker, CLAIM) == []
+    sent(worker, ids, "started", True)
+    assert every(worker, CLAIM) == []
+
+
+def test_a_connection_refused_again_within_the_reminder_time_is_not_told_again(
+    world: World, worker: psycopg.Connection[Any]
+) -> None:
+    salon = world.salon(simulated=False)
+    assert refused_again(worker, salon)
+    ((ids, _, _, _),) = every(worker, CLAIM)
+    sent(worker, ids, "started", True)
+    assert len(fine_again(worker, salon)) == 1
+    ((ids, _, _, _),) = every(worker, CLAIM)
+    sent(worker, ids, "ended", True)
+    for _flap in range(3):
+        assert not refused_again(worker, salon)  # kept, not told
+        assert every(worker, CLAIM) == []
+        assert fine_again(worker, salon) == []  # nor its end
+        assert every(worker, CLAIM) == []
+    # Still refused when the reminder is due: told, and its end too.
+    assert not refused_again(worker, salon)
+    world.sql(
+        "update private.watch_incidents "
+        "set last_alerted_at = last_alerted_at - interval '7 hours'"
+    )
+    remind = "select kind from private.watch_remind(21600)"
+    assert every(worker, remind) == [("connection_refused",)]
+    assert [row[1] for row in every(worker, CLAIM)] == ["reminder"]
+    assert len(fine_again(worker, salon)) == 1
+    # Long after, it is a new fault.
+    world.sql(
+        "update private.watch_incidents "
+        "set last_alerted_at = last_alerted_at - interval '7 hours'"
+    )
+    assert refused_again(worker, salon)
 
 
 # The address an outside monitor asks --------------------------------------------------
@@ -584,15 +880,18 @@ def test_the_health_parts_are_names_only(
     def parts() -> list[str]:
         return [row[0] for row in every(api, HEALTH)]
 
-    assert parts() == ["background_lane_silent", "customers_lane_silent"]
-    worker.execute("select private.watch_beat(array['customers', 'background'])")
+    assert parts() == [
+        "background_lane_silent",
+        "customers_lane_silent",
+        "watch_stale",
+    ]
+    worker.execute(
+        "select private.watch_beat(array['customers', 'background', 'look'])"
+    )
     assert parts() == []
     salon = world.salon(simulated=False)
     assert opened(worker, "model_failing")
-    worker.execute(
-        "select private.watch_open('connection_refused', "
-        f"'{salon.business}', '{salon.connection}', 1)"
-    )
+    assert refused_again(worker, salon)
     # A salon's own refused token does not turn the service red.
     assert parts() == ["model_failing"]
     world.sql(
@@ -602,6 +901,14 @@ def test_the_health_parts_are_names_only(
     assert parts() == ["customers_lane_silent", "model_failing"]
     worker.execute("select * from private.watch_close('model_failing', null)")
     assert parts() == ["customers_lane_silent"]
+    # Both lanes beat and nothing is open, but nobody has looked for five minutes.
+    worker.execute("select private.watch_beat(array['customers'])")
+    world.sql(
+        "update private.watch_beats set beat_at = now() - interval '6 minutes' "
+        "where lane = 'look'"
+    )
+    assert parts() == ["watch_stale"]
+    assert float(one(worker, "select private.watch_look_age()")) > 350
 
 
 # The job role marks its own business's connection -------------------------------------
