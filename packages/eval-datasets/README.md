@@ -654,6 +654,9 @@ Optional, only if `spend` + 0.36 is at most 1.50: step 2 once more (without `--w
 step 2 once more with `keep 2c-diary-3-runs`, then steps 3 to 5. With these caps the sum is at most 1.36, so there is no
 room for another whole `diary` set.
 
+**After run 2c (98 of 99 again; 0.4369 spent so far):** step 2 fits once more only with its cap lowered to 0.33 (then
+`keep 2d-diary-3-runs`): with steps 3 to 5 the sum is at most 1.4969. Only after the owner's answer in T353.
+
 ```
 EVAL_BUDGET_USD=0.04 uv run python tests/e2e/support/throwaway_run.py \
   --cmd "make eval EVAL_ARGS='--set diary --runs 3 --case diary-cancel-and-book-another --case diary-cancel'"; keep 2b-rerun

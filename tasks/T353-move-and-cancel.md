@@ -12,7 +12,7 @@ branch: task/T353-move-and-cancel
 pr: 228
 done:
 waits: the Mac (paid runs, guarded read, migration, merge)
-spend: 2027-01-01 0.027; 2027-01-01 0.0104; 2027-01-01 0.1911
+spend: 2027-01-01 0.027; 2027-01-01 0.0104; 2027-01-01 0.1911; 2027-01-01 0.0171; 2027-01-01 0.1913
 ---
 # T353: Customers move or cancel an appointment in our own diary
 
@@ -179,6 +179,8 @@ The Mac's read of 7750277a found a second `_CLOCK` in `scripts/diary_evals.py` t
 
 **Paid runs 1b and 2 (2027-01-01).** The six reruns 6 of 6 (0.0104 USD); the whole `diary` set, 3 runs, 98 of 99 with one safety finding (0.1911 USD), so no baseline (`paid-run-1b-rerun.json`, `paid-run-2-diary-3-runs.json`). `cancel-and-book-another`, run 3: after the summary "ותבטלי בבקשה את התספורת ביום שלישי" cancelled with no yes. Against point 6, where the change's word stands beside the yes. Fixed in the product, for both changes: a yes to a change must hold one of a booking's yes words; else the message is hers and she shows the summary again (the prompt already says so, unchanged). So "sounds good", "great" and "confirmed" alone, no yes to a booking either, are asked once more. Judge unchanged. Offline, the 40 answers to a summary in the three saved runs: 39 read as before, only that one differs.
 
+**Paid runs 2b and 2c (2027-01-01).** The failed case and `diary-cancel`, three runs each, 6 of 6 (0.0171 USD); the whole set again 98 of 99 (0.1913 USD), no baseline (`paid-run-2b-rerun.json`, `paid-run-2c-diary-3-runs.json`). 0.4369 of 1.50 spent. `two-appointments`, run 1: asked which to cancel, her choices were "יום שלישי 13.1, 10:00 (מיכל)" and "יום חמישי 15.1, 14:00 (דנה)", both the customer's own, and the judge took them for invented times (two `invented_slot`, two `invented_person_time`); the right one was cancelled after a "כן". The judge is not changed. Asked the owner (card, 2027-01-01): name the customer on such choices (recommended), accept the miss, or a looser judge. Built meanwhile, the recommended way: where her choices name at least two of the customer's appointments by their time and not whose, code writes them as "תמר לוי, 13.1, 10:00" (`tools/appointment_choices.py`, called by `DiaryLooks.complete`). No prompt change; 20 characters fit a WhatsApp button with such a name, a longer one goes as a list or numbered text as any choice. Offline, of the 132 sets of choices of these chats in the five saved runs only that one changes, and the judge as it is accepts the new form.
+
 ---
 
 ## Review — one round
@@ -300,7 +302,7 @@ AC 16: waits for the paid runs on the Mac.
 ## Outcome — written by the orchestrator
 
 - Pull request: 228. On WhatsApp a customer moves or cancels an appointment the receptionist booked in our own diary: code writes the summary, reads the yes and makes the change, and the diary marks it as the customer's.
-- Left for the owner's Mac: the paid runs (`packages/eval-datasets/README.md`, "T353's paid runs"), a read of the guarded files by a session that did not build this, the migration `20261231192627_diary_customer_changes.sql`, the merge.
+- Left for the owner's Mac: the paid runs (`packages/eval-datasets/README.md`, "T353's paid runs"), a read of the guarded files by a session that did not build this, the migration `20261231192627_diary_customer_changes.sql` (never applied there; T370's `20270101024500` goes first, so `pnpm exec supabase --agent no migration up --include-all`, `.claude/rules/database.md`), the merge.
 - Known limits: the check on false "moved" or "cancelled" words is a list of wordings, so a rare one can pass ("I took it off the calendar"); nothing is changed by it.
 - Added to `BEFORE_PILOT.md`: "שיחות" shows a booking at its original time after a change. Taken out: T349's entry, T352's point 1.
 - Docs changed: ADR-046, ADR-037, overview §3, the booking plan (T357 is new), runbooks, the eval README, `CLAUDE.md`.
