@@ -24,7 +24,7 @@ never cached across sends, and appears in no log line, no exception text and no 
 code: every failure leaves as a `MessagingError` that holds a code and nothing else,
 raised `from None` so no chained exception can carry a header. A connection with no
 token that opens (none sealed, a wrong key, a moved row, none on this machine) sends
-nothing and is a definite refusal.
+nothing and is `TOKEN_REFUSED`.
 
 WHAT IT KNOWS OF A FAILURE (ADR-031 decision 4: AT MOST ONCE, never resent). Meta says
 to build error handling on `error.code`, and documents no HTTP status for a send error,
@@ -34,7 +34,10 @@ tables below:
 - 2xx whose body names a message id: `SendResult`. A 2xx without one is unreadable:
   `UNKNOWN`.
 - a code of the REFUSED table (token, permission, parameter, recipient, window, rate,
-  account and payment errors): `REFUSED`, nothing reached the customer;
+  account and payment errors): nothing reached the customer. A token or permission
+  code (`TOKEN_REFUSED_CODES`, the set the connect check reads) is `TOKEN_REFUSED`; a
+  restricted or disabled account, an unregistered number or a payment
+  (`ACCOUNT_REFUSED_CODES`) is `ACCOUNT_REFUSED`; every other one `REFUSED`;
 - a code of the UNKNOWN table (Meta's "unknown error" and "service temporarily
   unavailable"): `UNKNOWN`, Meta may have accepted it, even on a 4xx;
 - a code that is in neither table, or no readable code: a 4xx is `REFUSED`, anything
@@ -75,6 +78,7 @@ from aibos_api.modules.channels.port import (
 from aibos_api.modules.channels.signature import verify_signature
 
 __all__ = [
+    "ACCOUNT_REFUSED_CODES",
     "GRAPH_HOST",
     "NUMBER_NOT_FOUND_CODES",
     "REFUSED_CODES",
@@ -135,6 +139,12 @@ REFUSED_CODES: Final = frozenset(
 )
 # "Unknown error" and "service temporarily unavailable": Meta may have accepted it.
 UNKNOWN_CODES: Final = frozenset({1, 2, 131000, 131016, 133004})
+# What a read of a number and a send answer for a token Meta does not accept (190; 10
+# and 200-299 the permission).
+TOKEN_REFUSED_CODES: Final = frozenset({190, 10, *range(200, 300)})
+# The account or the number: 368 and 131031 restricted or disabled, 133010 the number
+# is not registered, 131042 payment.
+ACCOUNT_REFUSED_CODES: Final = frozenset({368, 131031, 133010, 131042})
 
 _NUMBER_ID: Final = re.compile(r"[0-9]{1,32}")
 # A token is printable ASCII with no space: anything else cannot be a header value, and
@@ -232,6 +242,10 @@ def outcome_of(response: httpx.Response) -> SendResult:
     code = _error_code(response)
     if code in UNKNOWN_CODES:
         raise MessagingError(MessagingCode.UNKNOWN)
+    if code in TOKEN_REFUSED_CODES:
+        raise MessagingError(MessagingCode.TOKEN_REFUSED)
+    if code in ACCOUNT_REFUSED_CODES:
+        raise MessagingError(MessagingCode.ACCOUNT_REFUSED)
     if code in REFUSED_CODES:
         raise MessagingError(MessagingCode.REFUSED)
     # No code, or one Meta's tables do not name: the class decides.
@@ -378,7 +392,7 @@ class GraphMessaging:
         secret = await self._token_source()
         token = None if secret is None else secret.get_secret_value()
         if token is None or not _TOKEN.fullmatch(token):
-            raise MessagingError(MessagingCode.REFUSED)
+            raise MessagingError(MessagingCode.TOKEN_REFUSED)
         body = send_body(message, to=to, phone=phone)
         url = f"{GRAPH_HOST}/{self._version}/{account_id}/messages"
         try:
@@ -412,11 +426,9 @@ class GraphMessaging:
 
 # --- the read of a number: the proof at connect, and "בדיקת חיבור" ------------------
 
-# What Meta's read of `<number id>` answers for a token it does not accept (190; 10 and
-# 200-299 the permission) and for a number the token cannot reach (100, subcode 33: one
-# code cannot tell "no such number" from "no permission": forum threads only, see the
-# reference).
-TOKEN_REFUSED_CODES: Final = frozenset({190, 10, *range(200, 300)})
+# What Meta's read of `<number id>` answers for a number the token cannot reach (100,
+# subcode 33: one code cannot tell "no such number" from "no permission": forum threads
+# only, see the reference). A token it does not accept: `TOKEN_REFUSED_CODES` above.
 NUMBER_NOT_FOUND_CODES: Final = frozenset({100})
 _DISPLAY_MAX: Final = 32  # the columns' own bounds (`channel_connections` checks)
 _NAME_MAX: Final = 256

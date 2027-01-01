@@ -34,6 +34,11 @@ the port's own two plus `read_booking`; a taken or no longer allowed time is
 `SLOT_TAKEN` (nothing written), and a refusal of the business's own rules is
 `PeopleRefused`, a code.
 
+A CUSTOMER'S MOVE OR CANCELLATION (T353) is named by the booking's event id, never by an
+id of the calendar's. WHOSE it is, is the caller's to decide: it hands over only the
+event ids of the chat's own contact. `move` and `cancel` take the person and start the
+customer was shown, and write only if the appointment still stands there.
+
 NO TRANSACTION IS OPEN DURING A CALL. The caller holds no database transaction and no
 conversation lock while it awaits a port (ADR-030, T301): a port call can take seconds
 and the real one is a network call.
@@ -59,6 +64,7 @@ __all__ = [
     "CalendarEvent",
     "CalendarPort",
     "EventState",
+    "OwnAppointment",
     "PeopleCalendarPort",
     "PeopleCode",
     "PeopleLook",
@@ -172,6 +178,10 @@ class PeopleCode(StrEnum):
     APPROVAL_NEEDED = "approval_needed"  # the business approves this booking itself
     NOT_BOOKABLE = "not_bookable"  # no length, deleted, or nobody active does it
     TIME_ZONE = "time_zone_differs"  # the published and the live zone differ
+    # A change only. No such appointment of the receptionist's: one answer for all.
+    NOT_CHANGEABLE = "not_changeable"
+    TOO_LATE = "too_late"  # past the business's limit before the start
+    CHANGED = "appointment_changed"  # no longer booked where it was shown
 
 
 class PeopleRefused(Exception):
@@ -244,13 +254,30 @@ class PersonAnswer:
 @dataclass(frozen=True)
 class PersonBooking:
     """An appointment as the calendar has it NOW. `booked` is False when it was
-    cancelled (or marked as not come)."""
+    cancelled (or marked as not come). `customer_change` is "moved" or "cancelled" when
+    the customer did that and the business has not changed it since."""
 
     event_id: str
     start: datetime
     end: datetime
     person_id: uuid.UUID
     booked: bool
+    customer_change: str | None = None
+
+
+@dataclass(frozen=True)
+class OwnAppointment:
+    """A booked appointment that is still ahead, at its time now. `changeable`: the
+    customer may move or cancel it here now."""
+
+    event_id: str
+    start: datetime
+    end: datetime
+    person_id: uuid.UUID
+    person_name: str
+    service_id: uuid.UUID
+    service_name: str
+    changeable: bool
 
 
 class CalendarPort(Protocol):
@@ -320,9 +347,13 @@ class PeopleCalendarPort(CalendarPort, Protocol):
         *,
         now: datetime,
         verified_phone: str | None,
+        moving: str | None = None,
     ) -> PeopleLook:
         """Each person's free starts from `first_day` to `last_day`, by every rule of a
-        customer's booking. Raises `PeopleRefused` or `CalendarError`."""
+        customer's booking. `moving` is the event id of an appointment to move: its own
+        time counts as free, the times are for its own length (`ask.duration_minutes`
+        is not used), and where it stands now is not offered. Raises `PeopleRefused` or
+        `CalendarError`."""
         ...
 
     async def book(
@@ -349,6 +380,45 @@ class PeopleCalendarPort(CalendarPort, Protocol):
     async def read_booking(self, event_id: str) -> PersonBooking | None:
         """The appointment this event id made, whatever its status, or None. Raises
         `CalendarError`."""
+        ...
+
+    async def upcoming(
+        self, event_ids: Sequence[str], *, now: datetime
+    ) -> tuple[OwnAppointment, ...]:
+        """Which of the appointments these event ids made are booked and ahead,
+        earliest first. Raises `CalendarError`."""
+        ...
+
+    async def move(
+        self,
+        ask: TreatmentAsk,
+        *,
+        event_id: str,
+        shown_person_id: uuid.UUID,
+        shown_start: datetime,
+        person_id: uuid.UUID,
+        start: datetime,
+        now: datetime,
+        verified_phone: str | None,
+    ) -> PersonBooking:
+        """Move the appointment of `event_id` from where it was shown to `person_id` at
+        `start`, keeping its treatment and length, and return only once it is stored. A
+        move made already is returned again and writes nothing. Raises `PeopleRefused`,
+        or `CalendarError`: `SLOT_TAKEN` (not free for this person), `BAD_REQUEST`,
+        `TIMEOUT` or `UNAVAILABLE` (unknown: read it back, never write again). Except
+        for the unknown ones, nothing was written."""
+        ...
+
+    async def cancel(
+        self,
+        *,
+        event_id: str,
+        shown_person_id: uuid.UUID,
+        shown_start: datetime,
+        now: datetime,
+    ) -> PersonBooking:
+        """Cancel the appointment of `event_id` if it stands where it was shown; as
+        `move` for what is returned and raised."""
         ...
 
 

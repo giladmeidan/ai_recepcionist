@@ -201,9 +201,9 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
         ("id", "blocked_at", "blocked_by", "source"),
         ("unblocked_at", "unblocked_by"),
     ),
-    # T347 (ADR-046): INSERT is table-level (the keys start with `business_id`); an
-    # update never moves a row to another business, and an appointment's customer,
-    # treatment and request key never change.
+    # T347 (ADR-046): INSERT is table-level (the keys start with `business_id`; but see
+    # the appointments, T353); an update never moves a row to another business, and an
+    # appointment's customer, treatment and request key never change.
     "public.diary_settings": ColumnGrant(
         None,
         (),
@@ -224,8 +224,34 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
     "public.diary_staff": ColumnGrant(
         None, (), ("employee_id", "is_active", "name", "updated_at")
     ),
+    # T353: INSERT names its columns, so that no member says `by_receptionist` or
+    # `customer_change` of a new row; a change at the desk clears `customer_change`.
     "public.diary_appointments": ColumnGrant(
-        None, (), ("ends_at", "staff_id", "starts_at", "status", "updated_at")
+        (
+            "answers",
+            "business_id",
+            "created_at",
+            "customer_name",
+            "ends_at",
+            "id",
+            "phone",
+            "request_key",
+            "service_id",
+            "service_name",
+            "staff_id",
+            "starts_at",
+            "status",
+            "updated_at",
+        ),
+        ("by_receptionist", "customer_change"),
+        (
+            "customer_change",
+            "ends_at",
+            "staff_id",
+            "starts_at",
+            "status",
+            "updated_at",
+        ),
     ),
     # T351: the draft's row never moves to another business.
     "public.diary_drafts": ColumnGrant(
@@ -771,6 +797,29 @@ COLLECT_SIG = "private.billing_collect_due(integer)"
 # with claims to reconcile or sweep, executable by the worker's login only. Expected
 # where `job["claims_sweep"]` (the migration is applied); allowed nowhere else.
 CLAIMS_DUE_SIG = "private.calendar_claims_due(integer, integer, integer)"
+# T381 (ADR-051): the watch. Across businesses, so definer functions: the worker's login
+# alone, except the health one (the API's login alone) and the definition of a waiting
+# message, which no role but the owner calls. Expected where `job["watch"]`.
+WATCH_SIGS: dict[str, str | tuple[str, ...]] = {
+    "private.watch_unanswered(integer)": (),
+    "private.watch_waiting(integer)": "aibos_worker",
+    "private.watch_beat(text[])": "aibos_worker",
+    "private.watch_look_age()": "aibos_worker",
+    "private.watch_numbers(integer, integer, integer)": "aibos_worker",
+    "private.watch_pickup(integer, integer, integer)": "aibos_worker",
+    "private.watch_incidents()": "aibos_worker",
+    "private.watch_open(text, uuid, uuid, integer, integer)": "aibos_worker",
+    "private.watch_close(text, uuid)": "aibos_worker",
+    "private.watch_remind(integer)": "aibos_worker",
+    "private.watch_claim_mail(integer)": "aibos_worker",
+    "private.watch_mail_done(uuid[], text, boolean)": "aibos_worker",
+    "private.service_health(integer, integer)": "aibos_api",
+}
+# Its three tables, in `private` so no role reaches them: not tenant tables (no policy,
+# no grant at all), whatever ids they hold (`watch_table_findings`).
+WATCH_TABLES = frozenset(
+    {"private.watch_beats", "private.watch_incidents", "private.watch_pickups"}
+)
 TOLERATED_SCHEMA = re.compile(r"^aibos_jobs_test_[0-9a-f]{32}$")
 SETTING_ROLES = ("aibos_api", "aibos_worker", "aibos_queue", "aibos_job")
 JOB_ROLE = "aibos_job"
@@ -938,6 +987,7 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
             "characters",
             "dropped_count",
             "failure_code",
+            "file_type",
             "finished_at",
             "known_count",
             "over_cap_count",
@@ -945,6 +995,8 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
             "pages_not_read",
             "pages_without_text",
             "rejected_before_count",
+            "sha256",
+            "size_bytes",
             "started_at",
             "status",
             "suggested_count",
@@ -952,10 +1004,17 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
             "updated_at",
         )
     },
-    # T207 (owner, 2026-12-07, question 2): a website's pages. No `page_number`, no `id`
-    # and no `created_at`: the job names five columns and the server makes the rest.
+    # T207 (owner, 2026-12-07, question 2): a website's pages. No `id` and no
+    # `created_at`: the server makes them. T378 adds `page_number`, a file's page.
     "public.documents": {
-        "INSERT": ("business_id", "page_url", "position", "source_id", "text")
+        "INSERT": (
+            "business_id",
+            "page_number",
+            "page_url",
+            "position",
+            "source_id",
+            "text",
+        )
     },
     "public.proposals": {
         "INSERT": (
@@ -978,6 +1037,11 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "public.llm_calls": {"INSERT": LLM_CALL_INSERT_COLUMNS},
     "public.audit_events": {"INSERT": AUDIT_INSERT_COLUMNS},
+    # T381 (the owner's yes of 2027-01-01): what a refused send found out about the
+    # connection. Never its status, account id or business.
+    "public.channel_connections": {
+        "UPDATE": ("last_check_code", "last_checked_at", "updated_at")
+    },
     # T315 (owner, 2026-12-11): the provider's id and the delivery status of a message
     # she sent, and the phone of a contact learnt later. Nothing else of either row
     # changes.
@@ -1144,6 +1208,16 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
             "staff_id",
             "starts_at",
         ),
+        # T353 (the owner's "yes" of 2026-12-31): the customer's move or cancel, only
+        # by the narrowed policy of `JOB_NARROWED`.
+        "UPDATE": (
+            "customer_change",
+            "ends_at",
+            "staff_id",
+            "starts_at",
+            "status",
+            "updated_at",
+        ),
     },
 }
 # Required only where `job["channels"]` (T315's migration is applied), allowed on
@@ -1151,6 +1225,8 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
 T315_COLUMN_KEYS = frozenset(
     {("public.channel_messages", "UPDATE"), ("public.contacts", "UPDATE")}
 )
+# The same for T381's (required only where `job["watch"]`).
+T381_COLUMN_KEYS = frozenset({("public.channel_connections", "UPDATE")})
 # The same for T303's (required only where `job["integrations"]`).
 T303_COLUMN_KEYS = frozenset(
     {
@@ -1189,6 +1265,8 @@ T457_COLUMN_KEYS = frozenset(
 )
 # The same for T352's (required only where `job["diary"]`).
 T352_COLUMN_KEYS = frozenset({("public.diary_appointments", "INSERT")})
+# The same for T353's (required only where `job["diary_changes"]`).
+T353_COLUMN_KEYS = frozenset({("public.diary_appointments", "UPDATE")})
 # What T455's migration added to a list above: required only where `job["statements"]`,
 # allowed on every database.
 T455_JOB_COLUMNS: dict[tuple[str, str], tuple[str, ...]] = {
@@ -1215,6 +1293,12 @@ T207_JOB_COLUMNS: dict[tuple[str, str], tuple[str, ...]] = {
         "source_id",
         "text",
     ),
+}
+# T378 (owner, 2027-01-01): the worker writes what it measured of a file, and now writes
+# a file's pages too. Required only where `job["uploads"]`, allowed on every database.
+T378_JOB_COLUMNS: dict[tuple[str, str], tuple[str, ...]] = {
+    ("public.knowledge_sources", "UPDATE"): ("file_type", "sha256", "size_bytes"),
+    ("public.documents", "INSERT"): ("page_number",),
 }
 # The one shape of a job policy's expression, as `pg_get_expr` prints it (`id` on the
 # root, `business_id` elsewhere).
@@ -1295,6 +1379,22 @@ JOB_NARROWED: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
         "w",
         f"({_JOB} AND (status = ANY (ARRAY['pending'::text, 'unknown'::text])))",
         _JOB,
+    ),
+    # T353: the worker changes only an appointment the receptionist booked that is
+    # still booked and ahead by the database's clock, and only to a marked move or a
+    # marked cancellation.
+    ("public.diary_appointments", "diary_appointments_update_job"): (
+        "w",
+        (
+            f"({_JOB} AND by_receptionist AND (status = 'booked'::text) AND "
+            "(starts_at > now()))"
+        ),
+        (
+            f"({_JOB} AND by_receptionist AND (starts_at > now()) AND "
+            "(((status = 'booked'::text) AND (customer_change = 'moved'::text)) OR "
+            "((status = 'cancelled'::text) AND "
+            "(customer_change = 'cancelled'::text))))"
+        ),
     ),
 }
 # What the same policy is on a database before T043's migrations (`real` until the
@@ -1399,6 +1499,7 @@ select jsonb_build_object(
       is not null,
     'sources', to_regclass('public.knowledge_sources') is not null,
     'channels', to_regclass('public.channel_connections') is not null,
+    'watch', to_regclass('private.watch_incidents') is not null,
     'spend', to_regprocedure(
       'private.platform_llm_spend(integer, numeric)') is not null,
     'integrations', to_regclass('public.integrations') is not null,
@@ -1417,9 +1518,15 @@ select jsonb_build_object(
     'diary', exists (
       select from pg_attribute where attrelid = to_regclass('public.diary_appointments')
         and attname = 'answers' and not attisdropped),
+    'diary_changes', exists (
+      select from pg_attribute where attrelid = to_regclass('public.diary_appointments')
+        and attname = 'by_receptionist' and not attisdropped),
     'websites', exists (
       select from pg_attribute where attrelid = to_regclass('public.knowledge_sources')
-        and attname = 'address' and not attisdropped)
+        and attname = 'address' and not attisdropped),
+    'uploads', exists (
+      select from pg_index where indpred is not null
+        and indexrelid = to_regclass('public.knowledge_sources_sha256_key'))
   ),
   'schemas', (
     select coalesce(jsonb_agg(jsonb_build_object(
@@ -1637,7 +1744,9 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "applied": False,
         "sources": False,
         "websites": False,
+        "uploads": False,
         "channels": False,
+        "watch": False,
         "spend": False,
         "integrations": False,
         "simulation": False,
@@ -1650,6 +1759,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "claims_sweep": False,
         "lanes": False,
         "diary": False,
+        "diary_changes": False,
         "worker": False,
     }
 
@@ -1706,6 +1816,8 @@ def wanted_definers(job: Mapping[str, Any]) -> dict[str, str | tuple[str, ...]]:
         wanted[LANE_ENQUEUE_ONCE_SIG] = "job"
     if worker:
         wanted[TOKEN_SIG] = "job"
+    if job.get("watch"):
+        wanted.update(WATCH_SIGS)
     return wanted
 
 
@@ -1783,6 +1895,22 @@ def managed_findings(facts: Facts, target_name: str) -> list[str]:
     return found
 
 
+def watch_table_findings(rel: Mapping[str, Any]) -> list[str]:
+    """T381: a table of the watch is the owner's alone: row security forced with no
+    policy, and no privilege of any other role, whole or by column."""
+    name = qualified(rel)
+    found: list[str] = []
+    if not (rel["rls"] and rel["force"]):
+        found.append(f"{name}: row security is not forced [T1]")
+    if rel["owner"] != OWNER or rel["owner_members"]:
+        found.append(f"{name}: a role other than {OWNER} can act as its owner [T2]")
+    if rel["policies"] or rel["triggers"]:
+        found.append(f"{name}: has a policy or a trigger [T5]")
+    if {e[0] for e in rel["acl"]} - {OWNER} or rel["column_acl"]:
+        found.append(f"{name}: a role other than {OWNER} holds a privilege [T4]")
+    return found
+
+
 def classify(facts: Facts) -> Classified:
     tenant: list[dict[str, Any]] = []
     queue: list[dict[str, Any]] = []
@@ -1792,7 +1920,9 @@ def classify(facts: Facts) -> Classified:
         name = qualified(rel)
         if rel["schema"] in SUPABASE_MANAGED:
             continue  # managed_findings
-        if rel["kind"] == "S":
+        if job_of(facts).get("watch") and name in WATCH_TABLES:
+            findings += watch_table_findings(rel)
+        elif rel["kind"] == "S":
             sequences.append(rel)
         elif rel["kind"] != "r":
             findings.append(
@@ -1913,12 +2043,21 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
                 | T455_COLUMN_KEYS
                 | T457_COLUMN_KEYS
                 | T352_COLUMN_KEYS
+                | T353_COLUMN_KEYS
+                | T381_COLUMN_KEYS
             ):
                 continue
             later = (
-                ()
-                if job.get("websites")
-                else T207_JOB_COLUMNS.get((name, privilege), ())
+                *(
+                    ()
+                    if job.get("websites")
+                    else T207_JOB_COLUMNS.get((name, privilege), ())
+                ),
+                *(
+                    ()
+                    if job.get("uploads")
+                    else T378_JOB_COLUMNS.get((name, privilege), ())
+                ),
             )
             missing = sorted(set(wanted) - set(later) - held.get(privilege, set()))
             if missing:
@@ -1933,6 +2072,8 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
         ("statements", T455_COLUMN_KEYS),
         ("payments", T457_COLUMN_KEYS),
         ("diary", T352_COLUMN_KEYS),
+        ("diary_changes", T353_COLUMN_KEYS),
+        ("watch", T381_COLUMN_KEYS),
     ):
         if not (job["applied"] and job.get(flag)):
             continue
@@ -2342,7 +2483,9 @@ def function_findings(facts: Facts) -> list[str]:
                 f"{sig}: private holds only is_business_member and job_business_id [F3]"
             )
     for rel in facts["relations"]:
-        if rel["schema"] == "private":
+        if rel["schema"] == "private" and not (
+            job.get("watch") and qualified(rel) in WATCH_TABLES
+        ):
             found.append(f"{qualified(rel)}: private holds no relation [F3]")
     # functions elsewhere in procrastinate are covered by rule Q
     return found
@@ -2708,6 +2851,8 @@ def test_public_and_private_hold_no_other_function(
         expected.add(CLAIMS_DUE_SIG)
     if facts["job"].get("worker"):
         expected.add(TOKEN_SIG)  # T043: the job role's sealed-token read
+    if facts["job"].get("watch"):
+        expected |= set(WATCH_SIGS)
     assert {sig for s, sig in found if s == "private"} == expected
     assert [f for f in function_findings(facts) if "[F3]" in f] == []
 
@@ -3267,6 +3412,24 @@ JOB_PLANTS: dict[str, tuple[str, str | tuple[str, ...]]] = {
     "worker login: SELECT on businesses": (
         "grant select on public.businesses to {login};",
         "public.businesses: {login} holds SELECT [T4]",
+    ),
+    "watch: a table granted to the worker": (
+        "grant select on private.watch_incidents to {worker};",
+        "private.watch_incidents: a role other than postgres holds a privilege [T4]",
+    ),
+    "watch: the health function given to the worker": (
+        (
+            "grant execute on function private.service_health(integer, integer) "
+            "to {worker};"
+        ),
+        "private.service_health(integer, integer): ACL is",
+    ),
+    "job: UPDATE of a connection's status": (
+        "grant update (status) on public.channel_connections to {job};",
+        (
+            "public.channel_connections: the job role {job} holds UPDATE on column(s) "
+            "status, which JOB_COLUMN_GRANTS does not list [T4r]"
+        ),
     ),
     "job: SELECT on businesses revoked": (
         "revoke select on public.businesses from {job};",
@@ -4109,6 +4272,7 @@ def job_facts(
     applied: bool = True,
     sources: bool = False,
     websites: bool = False,
+    uploads: bool = False,
     channels: bool = False,
     worker: bool = False,
 ) -> dict[str, Any]:
@@ -4118,6 +4282,7 @@ def job_facts(
         "applied": applied,
         "sources": sources,
         "websites": websites,
+        "uploads": uploads,
         "channels": channels,
         "worker": worker,
     }
@@ -4184,8 +4349,8 @@ def test_t4r_requires_t207s_columns_only_where_its_migration_is_applied() -> Non
         return job_column_findings(relation, facts)
 
     assert found([]) == []
-    # `page_number` is not the job's: a job writes a website's pages, never a file's.
-    assert "page_number" in found([["page_number", "aibos_job", "INSERT", False]])[0]
+    # A page's `id` is the server's.
+    assert "id" in found([["id", "aibos_job", "INSERT", False]])[0]
     assert (
         "UPDATE on column(s) text" in found([["text", "aibos_job", "UPDATE", False]])[0]
     )
@@ -4195,6 +4360,22 @@ def test_t4r_requires_t207s_columns_only_where_its_migration_is_applied() -> Non
         for f in job_column_findings(bare, job_facts(sources=True, websites=True))
     )
     assert job_column_findings(bare, job_facts(sources=True, websites=False)) == []
+
+
+def test_t4r_requires_t378s_columns_only_where_its_migration_is_applied() -> None:
+    """T378: a file's page number is listed and required only where the hash is unique
+    among live sources only."""
+    listed = JOB_COLUMN_GRANTS["public.documents"]["INSERT"]
+    entries = [
+        [column, "aibos_job", "INSERT", False]
+        for column in listed
+        if column != "page_number"
+    ]
+    relation = doctored_relation(name="documents", column_acl=entries)
+    without = job_facts(sources=True, websites=True)
+    applied = job_facts(sources=True, websites=True, uploads=True)
+    assert job_column_findings(relation, without) == []
+    assert "page_number" in job_column_findings(relation, applied)[0]
 
 
 def test_t5_pins_the_narrowed_job_policies_of_proposals_literally() -> None:

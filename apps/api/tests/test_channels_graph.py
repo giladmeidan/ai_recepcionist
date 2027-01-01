@@ -260,7 +260,7 @@ async def test_a_connection_whose_token_does_not_open_sends_nothing(
     graph, port = world(token=token)
     with pytest.raises(MessagingError) as caught:
         await port.send_text(NUMBER, BSUID, TextMessage("x"))
-    assert caught.value.code is MessagingCode.REFUSED
+    assert caught.value.code is MessagingCode.TOKEN_REFUSED
     assert graph.calls == []
 
 
@@ -305,7 +305,7 @@ async def test_a_token_the_provider_refuses_is_a_refusal_with_no_secret_in_it(
     )
     with pytest.raises(MessagingError) as caught:
         await port.send_text(NUMBER, BSUID, TextMessage("x"), phone=PHONE)
-    assert caught.value.code is MessagingCode.REFUSED
+    assert caught.value.code is MessagingCode.TOKEN_REFUSED
     assert graph.sent == []
     _no_secret_anywhere(caught.value, caplog)
 
@@ -334,8 +334,8 @@ def refused(error: MessagingError) -> bool:
 @pytest.mark.parametrize(
     ("kind", "code"),
     [
-        ("token", MessagingCode.REFUSED),
-        ("permission", MessagingCode.REFUSED),
+        ("token", MessagingCode.TOKEN_REFUSED),
+        ("permission", MessagingCode.TOKEN_REFUSED),
         ("parameter", MessagingCode.REFUSED),
         ("recipient_not_allowed", MessagingCode.REFUSED),
         ("window", MessagingCode.REFUSED),
@@ -397,7 +397,29 @@ def test_a_code_of_the_refused_table_is_refused_whatever_the_status(
 ) -> None:
     with pytest.raises(MessagingError) as caught:
         outcome_of(response(status, meta(code)))
-    assert caught.value.code is MessagingCode.REFUSED
+    assert caught.value.code in {
+        MessagingCode.REFUSED,
+        MessagingCode.TOKEN_REFUSED,
+        MessagingCode.ACCOUNT_REFUSED,
+    }
+
+
+@pytest.mark.parametrize(
+    ("codes", "expected"),
+    [
+        ((190, 10, 200, 299), MessagingCode.TOKEN_REFUSED),
+        ((368, 131031, 133010, 131042), MessagingCode.ACCOUNT_REFUSED),
+        # one recipient, the window, the rate, a parameter: the next send may pass
+        ((100, 131030, 131047, 131056, 130429, 131005), MessagingCode.REFUSED),
+    ],
+)
+def test_the_token_s_and_the_account_s_refusals_are_named(
+    codes: tuple[int, ...], expected: MessagingCode
+) -> None:
+    for code in codes:
+        with pytest.raises(MessagingError) as caught:
+            outcome_of(response(400, meta(code)))
+        assert caught.value.code is expected, code
 
 
 @pytest.mark.parametrize("code", sorted(UNKNOWN_CODES))

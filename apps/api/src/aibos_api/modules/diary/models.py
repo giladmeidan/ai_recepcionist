@@ -47,6 +47,14 @@ class AppointmentStatus(StrEnum):
     NO_SHOW = "no_show"
 
 
+class CustomerChange(StrEnum):
+    """What the customer themself did to an appointment through the receptionist
+    (T353). A change at the desk clears it."""
+
+    MOVED = "moved"
+    CANCELLED = "cancelled"
+
+
 class Reason(StrEnum):
     """Why a time is not free for this person and treatment, apart from another
     appointment (which nobody can override)."""
@@ -226,6 +234,8 @@ class AppointmentView(_Model):
     status: AppointmentStatus
     # Empty for one that was made by hand, or where the salon asks nothing.
     answers: list[AppointmentAnswer]
+    # Null: the customer did not change it, or the desk has since.
+    customer_change: CustomerChange | None
 
 
 class AppointmentList(_Model):

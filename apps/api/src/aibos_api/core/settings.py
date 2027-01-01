@@ -235,6 +235,14 @@ class Settings(BaseSettings):
     whatsapp_duplicate_window_seconds: float = Field(default=600.0, ge=0, le=3600)
     whatsapp_duplicate_min_chars: int = Field(default=20, ge=1, le=1000)
     whatsapp_duplicate_repeats: int = Field(default=2, ge=1, le=10)
+    # T381: a WhatsApp turn that met a passing fault of the model (down, slow, busy,
+    # our key refused) is tried again by the worker: after `..._first_seconds`, then
+    # twice as long each time up to `..._max_gap_seconds`, until `..._for_seconds`
+    # after the first failure; then a person is asked (0: at once). Read by the worker
+    # when it starts.
+    whatsapp_retry_first_seconds: float = Field(default=30.0, ge=5, le=300)
+    whatsapp_retry_max_gap_seconds: float = Field(default=480.0, ge=30, le=1800)
+    whatsapp_retry_for_seconds: float = Field(default=3600.0, ge=0, le=14400)
     # T309 (ADR-042): how many customers one page of "שיחות" lists (one row per
     # customer;
     # the next page is a cursor). 10 to 100; read by the API at each request.
@@ -414,6 +422,92 @@ class Settings(BaseSettings):
     # T303: a fake Google in the API process for the e2e test. On with anything but an
     # explicit `APP_ENV=local` and the settings do not load (as CALENDAR_DEMO).
     google_calendar_fake: bool = False
+    # --- T381 (ADR-051): alerts to the operator, the watch and the health address ---
+    # The mail server. An empty host: mail is off and an alert is the log line only. The
+    # password is a secret of the server's `.env`, never printed.
+    alert_smtp_host: str = ""
+    alert_smtp_port: int = Field(default=587, ge=1, le=65535)
+    alert_smtp_user: str = ""
+    alert_smtp_password: SecretStr = SecretStr("")
+    alert_mail_from: str = ""
+    alert_mail_to: str = ""
+    # `none` (clear text) only to this machine: the local mailbox.
+    alert_smtp_tls: Literal["starttls", "tls", "none"] = "starttls"
+    alert_smtp_timeout_seconds: int = Field(default=10, ge=1, le=30)
+    # How often each worker process says it is alive, and how often it looks; how long a
+    # lane, a message and the model may be silent or failing before it is an alert (and
+    # the watch itself without a complete look); how often an open one is repeated; and
+    # how often a waiting message gets its job again. A dead lane is told within
+    # `watch_lane_silent_seconds` plus one look: under 3 minutes by default.
+    watch_beat_seconds: int = Field(default=15, ge=1, le=60)
+    watch_interval_seconds: int = Field(default=30, ge=1, le=300)
+    watch_lane_silent_seconds: int = Field(default=120, ge=30, le=3600)
+    watch_look_stale_seconds: int = Field(default=300, ge=60, le=3600)
+    watch_unanswered_seconds: int = Field(default=300, ge=60, le=3600)
+    watch_model_window_seconds: int = Field(default=600, ge=60, le=3600)
+    watch_model_min_failures: int = Field(default=3, ge=1, le=1000)
+    watch_model_failure_share: float = Field(default=0.5, gt=0, le=1)
+    watch_model_quiet_seconds: int = Field(default=3600, ge=60, le=86400)
+    watch_spend_near_share: float = Field(default=0.9, gt=0, le=1)
+    watch_job_failed_window_seconds: int = Field(default=3600, ge=60, le=86400)
+    watch_reminder_seconds: int = Field(default=21600, ge=600, le=86400)
+    watch_pickup_max: int = Field(default=3, ge=1, le=10)
+    watch_pickup_limit_per_tick: int = Field(default=100, ge=1, le=1000)
+    # `GET /health/service` for an outside monitor: absent unless the key is set, and
+    # then asked for in the `X-Health-Key` header. Its answer is kept this long.
+    health_service_key: SecretStr = SecretStr("")
+    health_service_cache_seconds: int = Field(default=10, ge=1, le=60)
+
+    @model_validator(mode="after")
+    def _check_alert_mail(self) -> Self:
+        given = (
+            self.alert_smtp_host,
+            self.alert_smtp_user,
+            self.alert_mail_from,
+            self.alert_mail_to,
+        )
+        if any(not value.isprintable() for value in given):
+            raise ValueError("An ALERT_ setting holds a control character.")
+        if not self.alert_smtp_host:
+            return self
+        if not _is_host(self.alert_smtp_host):
+            raise ValueError("ALERT_SMTP_HOST is not a host name or an IP address.")
+        if not (self.alert_mail_from and self.alert_mail_to):
+            raise ValueError(
+                "ALERT_SMTP_HOST is set, so ALERT_MAIL_FROM and ALERT_MAIL_TO are "
+                "needed too."
+            )
+        if self.alert_smtp_tls == "none" and self.alert_smtp_host not in (
+            "127.0.0.1",
+            "localhost",
+            "::1",
+        ):
+            raise ValueError(
+                "ALERT_SMTP_TLS=none sends in clear text and is for a mail server on "
+                "this machine only: use starttls or tls."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _check_watch(self) -> Self:
+        if self.watch_lane_silent_seconds < 2 * self.watch_beat_seconds:
+            raise ValueError(
+                "WATCH_LANE_SILENT_SECONDS is below two of WATCH_BEAT_SECONDS, so a "
+                "healthy lane would be called silent."
+            )
+        if self.watch_look_stale_seconds < 2 * self.watch_interval_seconds:
+            raise ValueError(
+                "WATCH_LOOK_STALE_SECONDS is below two of WATCH_INTERVAL_SECONDS, so a "
+                "healthy watch would be called stale."
+            )
+        if self.watch_model_quiet_seconds < self.watch_model_window_seconds:
+            raise ValueError(
+                "WATCH_MODEL_QUIET_SECONDS is below WATCH_MODEL_WINDOW_SECONDS."
+            )
+        key = self.health_service_key.get_secret_value()
+        if key and len(key) < 16:
+            raise ValueError("HEALTH_SERVICE_KEY needs at least 16 characters.")
+        return self
 
     @model_validator(mode="after")
     def _check_whatsapp_webhook(self) -> Self:

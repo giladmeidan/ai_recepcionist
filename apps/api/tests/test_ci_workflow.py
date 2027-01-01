@@ -49,6 +49,7 @@ assert _spec is not None and _spec.loader is not None
 guard: Any = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(guard)
 CI_IMAGES = REPO_ROOT / "scripts" / "ci-images.sh"
+STORAGE_IMAGES = REPO_ROOT / "scripts" / "storage-images.txt"
 MAKEFILE = REPO_ROOT / "Makefile"
 VERIFY_SH = REPO_ROOT / "scripts" / "verify.sh"
 INTEGRATION_DIR = "tests/integration"
@@ -448,6 +449,9 @@ def test_the_writer_runs_only_on_trusted_triggers_of_main_and_saves_what_ci_read
     # pull_request_target or a workflow_run may not be a trigger of the writer
     assert set(on) == {"push", "workflow_dispatch", "schedule"}
     assert on["push"]["branches"] == ["main"]
+    assert {"scripts/storage-images.txt", "scripts/storage.sh"} <= set(
+        on["push"]["paths"]
+    )
     assert on["schedule"], "a weekly run keeps the entry from the 7-day eviction"
     assert set(triggers(WORKFLOW)) == {"pull_request", "workflow_dispatch"}
 
@@ -482,6 +486,7 @@ case "$1" in
   load) exit "${FAKE_LOAD_RC:-0}" ;;
   image) for i in $FAKE_PRESENT; do [ "$i" = "$3" ] && exit 0; done; exit 1 ;;
   ps) printf '%s\n' $FAKE_RUNNING ;;
+  pull) case " $FAKE_NO_PULL " in *" $3 "*) echo refused >&2; exit 1 ;; esac ;;
   save) : > "$3" ;;
 esac
 """
@@ -572,18 +577,101 @@ def test_save_takes_the_images_of_this_projects_containers(
         {**fake_docker, "FAKE_RUNNING": " ".join(IMAGES)}, "save", str(out)
     )
     assert done.returncode == 0, done.stderr
-    assert (out / "images.txt").read_text().split() == sorted(IMAGES)
+    wanted = sorted(IMAGES) + [local_tag(refs[0]) for refs in storage_images().values()]
+    assert (out / "images.txt").read_text().split() == wanted
     log = Path(fake_docker["FAKE_LOG"]).read_text()
     assert "--filter label=com.supabase.cli.project=ai_recepcionist" in log
-    assert f"save -o {out}/images.tar {' '.join(sorted(IMAGES))}" in log
+    assert f"save -o {out}/images.tar {' '.join(wanted)}" in log
+    # Neither S3 server was here: each is pulled from its first source, then tagged.
+    for refs in storage_images().values():
+        assert f"pull -q {refs[0]}" in log
+        assert f"tag {refs[0]} {local_tag(refs[0])}" in log
     nothing = ci_images(fake_docker, "save", str(tmp_path / "none"))
     assert nothing.returncode != 0
     assert "run make up first" in nothing.stderr
 
 
-def key_of(root: Path, config: str, version: str) -> dict[str, str]:
+def storage_images() -> dict[str, list[str]]:
+    """scripts/storage-images.txt: each image's name and references."""
+    lines = STORAGE_IMAGES.read_text().splitlines()
+    return {
+        words[0]: words[1:]
+        for words in (line.split() for line in lines)
+        if words and words[0] != "#"
+    }
+
+
+def local_tag(reference: str) -> str:
+    return f"aibos-storage-image:sha256-{reference.split('@sha256:')[1]}"
+
+
+def test_every_storage_image_is_pinned_by_one_full_digest() -> None:
+    found = storage_images()
+    assert list(found) == ["local", "second"]
+    for references in found.values():
+        digests = set()
+        for reference in references:
+            match = re.fullmatch(
+                r"[a-z.]+(/[a-z-]+){2}@sha256:([0-9a-f]{64})", reference
+            )
+            assert match, reference
+            digests.add(match[2])
+        assert len(digests) == 1, "the sources of one image must be the same image"
+
+
+def test_save_tries_the_second_source_and_keeps_an_image_already_here(
+    tmp_path: Path, fake_docker: dict[str, str]
+) -> None:
+    (first, other), (second,) = storage_images().values()
+    env = {**fake_docker, "FAKE_RUNNING": " ".join(IMAGES)}
+    done = ci_images(
+        {**env, "FAKE_NO_PULL": first, "FAKE_PRESENT": second},
+        "save",
+        str(tmp_path / "out"),
+    )
+    assert done.returncode == 0, done.stderr
+    log = Path(fake_docker["FAKE_LOG"]).read_text()
+    assert f"pull -q {other}" in log and f"pull -q {second}" not in log
+    assert f"tag {other} {local_tag(first)}" in log
+    refused = ci_images(
+        {**env, "FAKE_NO_PULL": f"{first} {other}"}, "save", str(tmp_path / "no")
+    )
+    assert (
+        refused.returncode != 0 and "could not pull the local image" in refused.stderr
+    )
+
+
+def test_what_save_tags_is_what_make_up_finds_after_a_load(
+    fake_docker: dict[str, str],
+) -> None:
+    """A load need not keep a digest, so `make up` then has the tag only."""
+    for name, references in storage_images().items():
+        # The tag and every source name one digest, so a server made from one is kept.
+        script = f"""
+            . scripts/storage.sh
+            storage_image_present {name}
+            for i in {" ".join(references)} {local_tag(references[0])}; do
+                echo " $(storage_image_digest $i)"
+            done
+        """
+        found = subprocess.run(
+            ["sh", "-c", script],
+            cwd=REPO_ROOT,
+            env={**fake_docker, "FAKE_PRESENT": local_tag(references[0])},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        tag, *digests = found.stdout.split()
+        assert tag == local_tag(references[0]), found.stderr
+        assert set(digests) == {tag.split("sha256-")[1]}
+
+
+def key_of(root: Path, config: str, version: str, images: str = "") -> dict[str, str]:
     (root / "supabase").mkdir(parents=True, exist_ok=True)
     (root / "supabase" / "config.jsonc").write_text(config)
+    (root / "scripts").mkdir(exist_ok=True)
+    (root / "scripts" / "storage-images.txt").write_text(images)
     package = root / "node_modules" / "supabase"
     package.mkdir(parents=True, exist_ok=True)
     (package / "package.json").write_text(
@@ -606,6 +694,9 @@ def test_the_key_names_the_cli_version_and_changes_with_the_config(
     edited = key_of(tmp_path, '{"studio": {}}', "3.4.0")
     assert edited["prefix"] == first["prefix"] and edited["key"] != first["key"]
     assert key_of(tmp_path, "{}", "3.6.0")["prefix"] != first["prefix"]
+    # Another S3 server image: a new entry, which still restores the Supabase images.
+    other = key_of(tmp_path, "{}", "3.4.0", "local x@sha256:1\n")
+    assert other["prefix"] == first["prefix"] and other["key"] != first["key"]
     (tmp_path / "node_modules" / "supabase" / "package.json").unlink()
     missing = ci_images({"PATH": os.environ["PATH"]}, "key", cwd=tmp_path)
     assert missing.returncode != 0

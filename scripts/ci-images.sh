@@ -5,10 +5,13 @@
 #
 #   key        prints `key=...` and `prefix=...` for $GITHUB_OUTPUT. The key names the Supabase CLI
 #              version (it pins every image tag) and a hash of supabase/config.jsonc (it decides which
-#              services start), so a CLI bump or a service switched on makes a new entry. A pull
-#              request restores the exact key or, failing that, the newest entry of the same CLI.
+#              services start) and scripts/storage-images.txt (the S3 servers, T378), so a CLI bump, a
+#              service switched on or another digest makes a new entry. A pull request restores the
+#              exact key or, failing that, the newest entry of the same CLI.
 #   save DIR   `docker save` of the images of this project's running containers (the list comes
-#              from Docker after `make up`, not typed by hand) into DIR/images.tar, with DIR/images.txt.
+#              from Docker after `make up`, not typed by hand) and of every image of
+#              scripts/storage-images.txt (pulled if missing), each of those under its local tag
+#              (a load need not keep a digest), into DIR/images.tar, with DIR/images.txt.
 #              Run only by .github/workflows/ci-images.yml, on main.
 #   load DIR   `docker load` of DIR/images.tar. Never fails: a miss or a bad archive prints why and
 #              exits 0, and `make up` pulls what is missing, as before T241. The CLI pulls an image
@@ -24,16 +27,21 @@ die() {
   exit 1
 }
 
+# The list of the S3 servers' images and how their local tags are named (defines only).
+. "$(dirname "$0")/storage.sh"
+
+# Of standard input.
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" | cut -d' ' -f1
+    sha256sum | cut -d' ' -f1
   else
-    shasum -a 256 "$1" | cut -d' ' -f1
+    shasum -a 256 | cut -d' ' -f1
   fi
 }
 
 cmd_key() {
   [ -f "$CONFIG" ] || die "no $CONFIG (run from the repo root)"
+  [ -f "$STORAGE_IMAGES_FILE" ] || die "no $STORAGE_IMAGES_FILE (run from the repo root)"
   [ -f "$CLI_PACKAGE" ] || die "no $CLI_PACKAGE (run make setup first)"
   version=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$CLI_PACKAGE" | head -1)
   case $version in
@@ -43,7 +51,7 @@ cmd_key() {
   # so a changed save never reaches the cache under the old one (T241 review).
   prefix="supabase-images-v1-$(uname -s)-$(uname -m)-cli$version-"
   echo "prefix=$prefix"
-  echo "key=$prefix$(sha256 "$CONFIG" | cut -c1-16)"
+  echo "key=$prefix$(cat "$CONFIG" "$STORAGE_IMAGES_FILE" | sha256 | cut -c1-16)"
 }
 
 cmd_save() {
@@ -55,6 +63,20 @@ cmd_save() {
     die "docker ps failed"
   count=$(grep -c . "$dir/images.txt")
   [ "$count" -gt 0 ] || die "no running container of project $project: run make up first"
+  names=$(storage_image_names)
+  [ -n "$names" ] || die "no image in $STORAGE_IMAGES_FILE"
+  TMP=$dir
+  for name in $names; do
+    if ! ref=$(storage_image_present "$name"); then
+      ref=$(storage_image_pull "$name") ||
+        die "could not pull the $name image of $STORAGE_IMAGES_FILE: $(tail -n 1 "$dir/storage-pull")"
+    fi
+    tag=$(storage_image_tag "$(storage_image_refs "$name" | head -n 1)")
+    [ "$ref" = "$tag" ] || docker tag "$ref" "$tag" || die "docker tag of the $name image failed"
+    echo "$tag" >>"$dir/images.txt"
+  done
+  rm -f "$dir/storage-pull"
+  count=$(grep -c . "$dir/images.txt")
   # One argument per line of the list; the names come from Docker itself.
   # shellcheck disable=SC2046
   docker save -o "$dir/images.tar" $(cat "$dir/images.txt") || die "docker save failed"

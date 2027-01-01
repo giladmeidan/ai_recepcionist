@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useReducer, useRef, useState } from "react";
+import { useEffect, useId, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Alert, Button, Card, Dialog } from "@aibos/ui";
 import { streamEvents } from "../chat/client";
@@ -59,7 +59,15 @@ import {
   type OpenQuestion,
 } from "../setup/view";
 import { countsAsSource } from "../setup/view";
-import { heardOf, isActive, type SourceView } from "../sources/view";
+import { listForm, signedOutMidway, uploader } from "../sources/upload";
+import {
+  heardOf,
+  isActive,
+  isPending,
+  readingOver,
+  withUploaded,
+  type SourceView,
+} from "../sources/view";
 import { watchSources } from "../sources/watch";
 import { ChatBar, ChatComposer, ChatNote, ChatProblem } from "./chat-parts";
 import {
@@ -75,7 +83,7 @@ import { ChapterNote, RefusalText, UndoButton } from "./setup-chapter-parts";
 import { ChapterPanel } from "./setup-panel";
 import { SetupAnswer } from "./setup-answer";
 import { SourceBubble } from "./source-bubble";
-import { SourcesPanel } from "./sources-panel";
+import { SourcesPanel, UploadStatus } from "./sources-panel";
 import {
   AgentBubble,
   CatalogQuestion,
@@ -305,9 +313,25 @@ export function SetupScreen(props: SetupScreenProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A document or website read while the owner is on another step: the bubble comes when it ends, and a screen reader
-  // hears it. (On the sources step the list does this itself and tells `setSources`.)
-  const reading = (sources ?? []).some(isActive);
+  // A file of this tab whose upload is still going when the owner moves on: its row is the list's too, so its end is
+  // heard here, and the other steps show how far it got, why it stopped, and the way to try again.
+  const upload = useSyncExternalStore(
+    uploader.subscribe,
+    () => uploader.get(businessId),
+    () => null,
+  );
+  const sent = upload?.source ?? null;
+  const uploadCard = useRef<HTMLLIElement>(null);
+  // A refusal is kept over the moves between the steps, until the setup is left.
+  useEffect(() => () => uploader.dismiss(businessId), [businessId]);
+  const [taken, setTaken] = useState<SourceView | null>(null);
+  if (taken !== sent) {
+    setTaken(sent);
+    if (sent !== null) setSources((list) => withUploaded(list ?? [], sent));
+  }
+  // A document or website on its way while the owner is on another step: the bubble comes when it ends, and a screen
+  // reader hears it. (On the sources step the list does this itself and tells `setSources`.)
+  const reading = !signedOutMidway(upload) && (sources ?? []).some(isPending);
   const onSourcesStep = session.state === "sources";
   const heardSources = useRef<SourceView[] | null>(sources);
   useEffect(() => {
@@ -317,7 +341,8 @@ export function SetupScreen(props: SetupScreenProps) {
     if (!reading || onSourcesStep) return;
     return watchSources({
       read: async () => {
-        const result = await readSourcesAction(form(locale, businessId)).catch(() => null);
+        const read = listForm(locale, businessId, uploader.get(businessId));
+        const result = await readSourcesAction(read).catch(() => null);
         return result !== null && result.status === "ok" ? result.sources : null;
       },
       known: () => heardSources.current,
@@ -658,6 +683,8 @@ export function SetupScreen(props: SetupScreenProps) {
   const onSources = session.state === "sources";
   const hasSource = sourcesAnswer("continue", sources) === true;
   const alertBySources = alertWhere === "sources";
+  // Once it is uploaded and its reading has ended, the chat's own bubble says how.
+  const uploadOver = upload?.phase === "done" && readingOver(upload.source.id, sources ?? []);
   const open = state.pending === null ? openBubble(state.turns, question, redrawn) : null;
   // The question stands but nothing on the screen shows it (the last reply asked nothing): no panel under that reply, no
   // "לא עכשיו" for a question the owner cannot see.
@@ -786,7 +813,10 @@ export function SetupScreen(props: SetupScreenProps) {
   // many were read and how many details wait for approval.
   function recapSummary(one: Chapter): React.ReactNode {
     if (one === "sources") {
-      const read = (sources ?? []).filter(countsAsSource).length;
+      // One still being uploaded, or lost on the way, was not read (T378).
+      const read = (sources ?? []).filter(
+        (source) => countsAsSource(source) && source.status !== "uploading",
+      ).length;
       if (read === 0) return null;
       return waitingCount === null
         ? chapterWords("recap.sourcesOnly", { n: read })
@@ -960,6 +990,7 @@ export function SetupScreen(props: SetupScreenProps) {
                   website={props.website}
                   onChange={setSources}
                   foldList
+                  keepsRefusal
                 />
                 {writes && (
                   <div className="flex flex-wrap gap-2">
@@ -1031,6 +1062,24 @@ export function SetupScreen(props: SetupScreenProps) {
                 >
                   {moving ? chapterWords("end.continuing") : chapterWords("end.continue")}
                 </Button>
+              </li>
+            )}
+            {!onSources && upload !== null && !uploadOver && (
+              <li
+                ref={uploadCard}
+                data-upload=""
+                tabIndex={-1}
+                className="flex flex-col gap-2 rounded-xl border p-4"
+              >
+                <UploadStatus
+                  upload={upload}
+                  over={false}
+                  signInHref={signInHref}
+                  onRetry={() => {
+                    uploader.retry(businessId);
+                    uploadCard.current?.focus(); // the button that was pressed is gone
+                  }}
+                />
               </li>
             )}
           </ol>

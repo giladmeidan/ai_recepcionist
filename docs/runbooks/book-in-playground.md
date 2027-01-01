@@ -55,8 +55,8 @@ A business that uses our diary (ADR-046) books a named person, or whoever is fre
 | "כן" | the appointment is in "יומן"; its window shows each question with your answer or "לא נענתה" |
 
 An answer you skip does not stop the booking. With "אישור שלכם לפני קביעה" set to every appointment she offers no times
-and takes a message; the playground has no verified number, so "רק לתור ראשון" does the same. She cannot move or cancel
-(T353). With `RECEPTIONIST_V2=1` she takes a message. A simulation never writes to the diary.
+and takes a message; the playground has no verified number, so "רק לתור ראשון" does the same. She cannot move or cancel in the
+playground, which has no customer number: try that in the WhatsApp window (`whatsapp-simulator.md`, T353). With `RECEPTIONIST_V2=1` she takes a message. A simulation never writes to the diary.
 
 ## What was written
 

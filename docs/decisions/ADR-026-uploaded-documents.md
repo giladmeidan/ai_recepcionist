@@ -11,6 +11,8 @@ T207, 7 December 2026 (ADR-027): a website is a second kind of source read by th
 
 T043, 18 December 2026 (ADR-044), decision 4's residual, "accepted until T043", is answered by ADR-020's note of the same date: the API login can no longer become the job role. The job role's grants of this ADR are unchanged; the residual that stays is the worker login's (ADR-044 D6).
 
+T378, 1 January 2027 (ADR-049): decision 5 is replaced: originals go from the browser to any S3-compatible storage by a signed address, and the policy on `storage.objects` is dropped. Of decision 6, the parse pool, the one upload in flight per business, the second `require_role` and "the same bytes again cost nothing" are replaced; the 50 new sources a day stay and count every started upload. Decision 4's grants gain what ADR-049 decision 4 names, and decision 7's Storage adapter is gone.
+
 ## Context
 
 The owner uploads business documents (PDF, DOCX, TXT, CSV with a text layer) and finds suggestions with the file,

@@ -13,7 +13,7 @@ import {
 } from "../api/diary";
 import { redirectToSignIn } from "../auth/session";
 import { openAction, type ActionContext } from "./action-context";
-import { freeChoices, isDay, startsThatFit, type FreeChoice } from "./diary-day";
+import { freeChoices, isDay, type FreeChoice } from "./diary-day";
 import { parseBusinessId } from "./id";
 import { diaryPath } from "./sections";
 
@@ -91,6 +91,9 @@ export async function freeTimesAction(
   if (context.status !== "ok") return context;
   const serviceId = parseBusinessId(form.get("service_id"));
   const staffId = parseBusinessId(form.get("staff_id"));
+  // Set for a move: the appointment, and the start to leave out (where it stands now, with this person).
+  const moving = parseBusinessId(form.get("moving"));
+  const skip = Date.parse(text(form, "skip"));
   const day = text(form, "day");
   const [from, to] = [new Date(text(form, "from")), new Date(text(form, "to"))];
   if (serviceId === null || !isDay(day) || !(from < to)) return { status: "error" };
@@ -98,6 +101,7 @@ export async function freeTimesAction(
     serviceId,
     day,
     staffId,
+    ...(moving === null ? {} : { moving }),
   });
   if (read.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
   if (read.status === "not_found") {
@@ -114,13 +118,10 @@ export async function freeTimesAction(
     if (day.status !== "ok") return { status: "unavailable" };
     booked = day.entries;
   }
-  // A move says the appointment's own length, which the treatment's may be shorter than by now.
-  const length = Number(text(form, "length_minutes"));
-  const span = read.minutes;
-  const free =
-    length > 0 && span !== null
-      ? read.free.map((one) => ({ ...one, starts: startsThatFit(one.starts, span, length) }))
-      : read.free;
+  const free = read.free.map((one) => ({
+    ...one,
+    starts: one.starts.filter((start) => Date.parse(start) !== skip),
+  }));
   const order = free.map((one) => one.staff_id);
   return { status: "times", times: freeChoices(free, booked, order) };
 }

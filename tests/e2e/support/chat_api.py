@@ -105,10 +105,11 @@ specialties and notes, numbered as the request numbers them:
     N שעות            (in the policy) cancelling until N hours before
     anything else     nothing
 
-The uploaded documents (T206): Storage is `FakeStorage` and the queue is the real one;
-`e2e_worker.py` is the worker with a scripted reading, and (T306) with a scripted
-receptionist for the simulation's scenarios; the API's queue knows
-`simulation.scenario` so that a run can be started.
+The uploaded documents (T206, T378): the file storage is `make up`'s own server, with
+the API's key pair from the root `.env` (the browser puts a file straight there), and
+the queue is the real one; `e2e_worker.py` is the worker, with the worker's pair, a
+scripted reading of documents and (T306) a scripted receptionist for the simulation's
+scenarios; the API's queue knows `simulation.scenario` so that a run can be started.
 
 T360: `POST /__e2e/fail-once?path=...[&filter=...]` makes the next GET of that path
 (with that `filter`) answer 503, once, so a spec can break one read of a redraw.
@@ -127,7 +128,8 @@ from zoneinfo import ZoneInfo
 from aibos_api.app import create_app
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.core.settings import load_settings
-from aibos_api.core.storage import FakeStorage
+from aibos_api.core.storage_s3 import s3_storage
+from aibos_api.core.storage_settings import load_upload_storage_settings
 from aibos_api.modules.billing.jobs import CARD_JOBS
 from aibos_api.modules.channels.jobs import CHANNEL_JOBS
 from aibos_api.modules.integrations.calendars import CalendarDirectory
@@ -764,13 +766,14 @@ class _Model(CallRunner):
 def build_app() -> FastAPI:
     # `load_settings()` is what the real process reads for the database and Auth; it
     # holds no model key. Given settings, `create_app` wires only what it is handed:
-    # the scripted model, Storage in memory (the run needs no bucket) and the real job
-    # queue, which `e2e_worker.py` drains with a scripted model of its own (T206).
+    # the scripted model, `make up`'s own file storage (the browser's `PUT` needs a real
+    # server) and the real job queue, which `e2e_worker.py` drains with a scripted model
+    # of its own (T206).
     settings = load_settings()
     app = create_app(
         settings,
         llm=_Model(),
-        storage=FakeStorage(),
+        storage=s3_storage(load_upload_storage_settings()),
         jobs=ProcrastinateJobQueue(
             settings, (*SOURCE_JOBS, *CHANNEL_JOBS, *SIMULATION_JOBS, *CARD_JOBS)
         ),

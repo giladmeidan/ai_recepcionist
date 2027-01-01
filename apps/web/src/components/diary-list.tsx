@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { Badge } from "@aibos/ui";
 import type { AppointmentView, StaffView } from "../api/diary";
 import { clockOf } from "../business/diary-time";
+import { useCustomerMark } from "./diary-text";
 
 // Appointments as rows, by time: the day below `md`, and the cancelled ones at every width.
 export function AppointmentRows({
@@ -18,6 +19,7 @@ export function AppointmentRows({
   onOpen: (appointment: AppointmentView) => void;
 }) {
   const t = useTranslations("Diary.day");
+  const markOf = useCustomerMark();
   return (
     <ul className="flex flex-col gap-2">
       {appointments.map((one) => (
@@ -41,6 +43,7 @@ export function AppointmentRows({
               </span>
             </span>
             {one.status === "no_show" && <Badge tone="warning">{t("noShow")}</Badge>}
+            {one.customer_change !== null && <Badge tone="brand">{markOf(one)}</Badge>}
           </button>
         </li>
       ))}

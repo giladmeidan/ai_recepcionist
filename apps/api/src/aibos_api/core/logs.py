@@ -9,7 +9,17 @@ from aibos_api.core.correlation import current_request_id
 
 _UVICORN = ("uvicorn", "uvicorn.error", "uvicorn.access")
 # `extra={"fields": {...}}` adds keys to the line but can never replace these.
-_NOISY = ("httpx", "httpcore", "httpx2", "httpcore2", "anthropic")
+_NOISY = (
+    "httpx",
+    "httpcore",
+    "httpx2",
+    "httpcore2",
+    "anthropic",
+    # T378: the signing library of `core/storage_s3.py` and its HTTP client log signed
+    # addresses, signatures and key ids at DEBUG.
+    "botocore",
+    "urllib3",
+)
 _CORE_KEYS = frozenset({"ts", "level", "logger", "message", "request_id", "exception"})
 
 
@@ -35,7 +45,7 @@ class JsonFormatter(logging.Formatter):
 
 
 class _QuietLibraries(logging.Filter):
-    """Drops records below WARNING from the HTTP clients and the model SDK, whatever the
+    """Drops records below WARNING from the HTTP clients and the SDKs, whatever the
     logger's own level is. Their loggers' levels can be raised after `configure_logging`
     (the SDK does it when it is imported with `ANTHROPIC_LOG=debug`), and that SDK logs
     whole request bodies, customer messages included, at DEBUG (T104)."""

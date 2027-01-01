@@ -107,6 +107,81 @@ def test_what_may_wait_for_something_has_a_time_limit() -> None:
         assert re.fullmatch(r"\S*limited \d+ ", before), f"no limit on: {call}"
 
 
+def shell_function(name: str) -> str:
+    text = SCRIPT.read_text()
+    found = re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", text, re.MULTILINE | re.DOTALL)
+    assert found, name
+    return found[0]
+
+
+def pull_images(tmp_path: Path, refused: str) -> tuple[str, str]:
+    """The script's `pull_images` with a `docker` that has what it has pulled and cannot
+    pull a source that holds `refused`: what it printed, and docker's calls."""
+    docker = tmp_path / "docker"
+    docker.write_text(
+        "#!/bin/sh\n"
+        'echo "$*" >>"$LOG"\n'
+        'case "$1 $2" in\n'
+        '  "image inspect") grep -qx -- "$3" "$LOG.have" ;;\n'
+        '  "pull -q") case "$3" in *"$REFUSED"*) exit 1 ;; esac\n'
+        '    echo "$3" >>"$LOG.have" ;;\n'
+        '  tag*) echo "$3" >>"$LOG.have" ;;\n'
+        "esac\n"
+    )
+    docker.chmod(0o755)
+    (tmp_path / "log.have").touch()
+    images = re.search(
+        r"^IMAGES='\n.*?^'$", SCRIPT.read_text(), re.MULTILINE | re.DOTALL
+    )
+    assert images
+    source = "\n".join(
+        [
+            images[0],
+            f"TMP={tmp_path}\nSTORAGE_IMAGES=scripts/storage-images.txt",
+            'limited() { shift; "$@"; }',
+            'ok() { echo "ok $2"; }\nbad() { echo "FAIL $2"; }',
+            'last_line() { tail -n 1 "$1" 2>/dev/null; }',
+            shell_function("pull_images"),
+        ]
+    )
+    done = subprocess.run(
+        ["sh", "-c", f"{source}\npull_images"],
+        cwd=REPO_ROOT,
+        env={
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "LOG": str(tmp_path / "log"),
+            "REFUSED": refused,
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout, (tmp_path / "log").read_text()
+
+
+def storage_references() -> list[list[str]]:
+    lines = (REPO_ROOT / "scripts" / "storage-images.txt").read_text().splitlines()
+    return [line.split()[1:] for line in lines if re.match(r"[a-z]", line)]
+
+
+def test_the_s3_servers_of_the_one_list_are_pulled_too(tmp_path: Path) -> None:
+    out, calls = pull_images(tmp_path, "no-such-source")
+    (local, _), (second,) = storage_references()
+    assert f"pull -q {local}" in calls and f"pull -q {second}" in calls
+    assert f"ok {local}" in out and f"ok {second}" in out and "FAIL" not in out
+    assert out.count("ok ") == len(pinned()) + len(storage_references())
+
+
+def test_a_source_that_refuses_is_followed_by_the_next_one(tmp_path: Path) -> None:
+    (first, other), (second,) = storage_references()
+    out, calls = pull_images(tmp_path, "ghcr.io")
+    assert f"pull -q {first}" in calls and f"pull -q {other}" in calls
+    assert f"ok {other}" in out and "FAIL" not in out
+    (tmp_path / "none").mkdir()
+    out, _ = pull_images(tmp_path / "none", "versity")
+    assert "FAIL local (S3 server)" in out and f"ok {second}" in out
+
+
 def test_the_script_refuses_to_run_outside_a_cloud_machine(tmp_path: Path) -> None:
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_REMOTE"}
     done = subprocess.run(
