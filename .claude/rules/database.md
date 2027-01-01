@@ -58,7 +58,8 @@ Follow the `db-migration` skill for every change here.
 - Apply migrations to the shared local stack with `supabase migration up`, never a reset. A
   migration from a branch whose timestamp is older than one already applied needs
   `supabase migration up --include-all`. A fresh-database proof is the pull request's CI run.
-- One migration-writing task at a time across the whole project.
+- Several tasks may write a migration at the same time, on different tables. They are applied and merged one at a time. What counts as
+  different, and who compares: `docs/process/workflow.md`, "Working in parallel", rule 2.
 - `audit_events` is written only through `aibos_api.modules.audit.record`; no module writes it
   with its own SQL. A payload holds codes, ids, counts and flags only; `record`'s format check does
   not keep out phone numbers, names or tokens, so the caller's reviewer checks what goes in (T010).
