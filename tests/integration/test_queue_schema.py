@@ -62,6 +62,7 @@ from tests.integration.test_job_queue import (
     switch_names,
 )
 from tests.support.migration_window import real_database, t379_applied
+from tests.support.throwaway_db import is_lone_concurrent_index, normalize_sql
 
 pytestmark = pytest.mark.anyio
 
@@ -307,19 +308,24 @@ def test_the_two_queue_migrations_are_new_and_in_order() -> None:
     assert role[0] < schema_[0]  # the grants in the schema file need the role
 
 
-# AC 5: no CONCURRENTLY in any migration ---------------------------------------------
+# AC 5, narrowed by T384: CONCURRENTLY only as a migration of its own ---------------
 
 
-def test_no_migration_uses_concurrently() -> None:
-    offenders = [
-        path.name
+def test_concurrently_is_only_ever_a_migration_of_its_own() -> None:
+    sqls = {
+        path.name: path.read_text(encoding="utf-8")
         for path in sorted(MIGRATIONS.glob("*.sql"))
-        if "concurrently" in path.read_text(encoding="utf-8").lower()
+    }
+    offenders = [
+        name
+        for name, sql in sqls.items()
+        if "concurrently" in normalize_sql(sql) and not is_lone_concurrent_index(sql)
     ]
     assert offenders == [], (
-        f"{offenders}: each Supabase CLI migration file runs in its own transaction, "
-        "and CREATE/DROP INDEX with the concurrent option cannot run in one "
-        "(supabase/cli#2898). Write the plain form: a short lock on the queue table."
+        f"{offenders}: a migration file of several statements runs in one transaction, "
+        "where CREATE/DROP INDEX CONCURRENTLY fails (supabase/cli#2898). The word is "
+        "allowed only when the whole file is one such statement "
+        "(docs/runbooks/large-tables.md); otherwise write the plain form."
     )
 
 
