@@ -165,6 +165,12 @@ describe.each(["he", "en"] as const)("the uploaded documents in %s", (locale) =>
     expect(status(null)).not.toContain("progressbar");
   });
 
+  it("a name longer than a line fills the line it starts on, so no end of it is left alone below", () => {
+    const name = "salon_price_list_and_cancellation_policy_2027.pdf";
+    const out = status({ phase: "sending", name, percent: 1, source: null });
+    expect(out).toContain(`<bdi class="font-medium break-all">${name}</bdi>`);
+  });
+
   it("uploaded: said while the reading goes on, and not after its row says how it ended", () => {
     const done: Upload = { phase: "done", name: "salon.pdf", source: one({ status: "queued" }) };
     const out = status(done);

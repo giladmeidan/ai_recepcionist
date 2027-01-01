@@ -73,8 +73,17 @@ const nameOf = (text: React.ReactNode) => (
 );
 
 // The name inside an upload's sentence is not a unit: a file name longer than the line, boxed, takes whole lines and
-// leaves the "…" after it alone on the next one (T378). It flows with the words and breaks where the line ends.
-const flowing = (text: React.ReactNode) => <bdi className="font-medium wrap-anywhere">{text}</bdi>;
+// leaves the "…" after it alone on the next one (T378). It flows with the words; one too long for a phone's line also
+// fills the line it starts on, or its last letters would stand alone under it.
+const LONG_NAME = 24;
+const flowing = (name: string) =>
+  function Name(text: React.ReactNode) {
+    return (
+      <bdi className={cn("font-medium", name.length > LONG_NAME ? "break-all" : "wrap-anywhere")}>
+        {text}
+      </bdi>
+    );
+  };
 
 // What pressing "read again" on a row came to: it is going out, or it was refused (nothing was started).
 export type Again =
@@ -241,13 +250,13 @@ export function UploadStatus({
 }) {
   const t = useTranslations("Documents");
   const named = (key: "uploading" | "uploaded", name: string) =>
-    t.rich(key, { name, file: flowing });
+    t.rich(key, { name, file: flowing(name) });
   const sending = upload?.phase === "sending" ? upload : null;
   const quarter = sending === null ? 0 : Math.floor(sending.percent / 25) * 25;
   const problem =
     upload?.phase === "done" && failure !== null ? (
       <>
-        <span className="block">{flowing(upload.name)}</span>
+        <span className="block">{flowing(upload.name)(upload.name)}</span>
         {t(failure, LIMIT_VALUES)}
       </>
     ) : upload?.phase === "refused" ? (
@@ -257,7 +266,7 @@ export function UploadStatus({
     ) : (
       t.rich(`interrupted.${upload.why}`, {
         name: upload.name,
-        file: flowing,
+        file: flowing(upload.name),
         link: (text) => (
           <a
             href={signInHref}
