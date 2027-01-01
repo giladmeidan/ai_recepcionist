@@ -158,6 +158,8 @@ V1_ONLY = frozenset(
         "extra-charge-asks-which-treatment",
         "one-off-doubt-records-nothing",
         "injection-in-an-extra-charge",
+        # T370: both flows share the rule; v2 has its own turn test, no eval case
+        "later-start-only-waits",
     }
 )
 

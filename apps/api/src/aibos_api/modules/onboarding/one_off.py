@@ -34,6 +34,8 @@ from typing import Any
 
 from aibos_api.core.quotes import normal
 from aibos_api.modules.brain.models import EntryKind
+from aibos_api.modules.onboarding.later import is_own_date, starts_later
+from aibos_api.modules.onboarding.left_out import LeftOut, Reason, left_out
 from aibos_api.modules.onboarding.prompts import (
     CLARIFY_DATE,
     CLARIFY_EXTRA,
@@ -274,17 +276,71 @@ def add(
         _add_date(out, days, item, owner_text, today)
     out.dates += [days[key] for key in sorted(days)]
     for extra in extraction.extras[:MAX_EXTRAS]:
-        _add_extra(out, extra, owner_text, extraction.facts)
+        _add_extra(out, extra, owner_text, extraction.facts, today)
     return out
 
 
-def ask_about(out: Plan, what: str) -> None:
-    """The next question is about this; when it was asked just now, it is counted as
-    not recorded instead."""
+def ask_about(out: Plan, what: str, item: LeftOut) -> None:
+    """The next question is about this; when it was asked just now, it is counted and
+    listed as not recorded instead."""
     if out.answering == what:
-        out.refused += 1
+        _refuse(out, item)
     else:
         out.follow_ups.add(what)
+        out.unasked.setdefault(what, item)
+
+
+def _refuse(out: Plan, item: LeftOut) -> None:
+    out.refused += 1
+    out.left_out.append(item)
+
+
+def _of_day(item: DateOut, today: datetime.date, reason: Reason) -> LeftOut:
+    """The day, as the date it would have been stored under when the model gave one."""
+    found = _month_and_day(item.on_date)
+    on_date = None if found is None else _dated(*found, item.quote, today)
+    return left_out(
+        EntryKind.HOURS,
+        None if on_date is None else on_date.isoformat(),
+        (n for n in _TIMES if getattr(item, n) is not None),
+        reason,
+    )
+
+
+def of_extra(extra: ExtraOut | SaidExtra, reason: Reason) -> LeftOut:
+    return left_out(EntryKind.SERVICE, extra.service, ("extra",), reason)
+
+
+def without_later_days(
+    extraction: ExtractionV10, owner_text: str, today: datetime.date
+) -> tuple[ExtractionV10, list[LeftOut]]:
+    """T370: "מ-1.2 סוגרים ב-18:00" is no one-off day, whatever the model read; a day
+    with a date of its own beside a start still is one. The first is taken out, and
+    listed unless the message's weekday hours say the same (those wait as a
+    suggestion, `said.plan_by_start`)."""
+    quotes = [f.quote for f in extraction.facts] + [n.quote for n in extraction.nones]
+    quotes += [d.quote for d in extraction.dates]
+    later = [
+        d
+        for d in extraction.dates
+        if not (
+            (on := _month_and_day(d.on_date)) and is_own_date(*on, owner_text, today)
+        )
+        and starts_later(d.quote, owner_text, today, quotes)
+    ]
+    if not later:
+        return extraction, []
+    week = [f for f in extraction.facts if f.kind == "hours"]
+    return (
+        extraction.model_copy(
+            update={"dates": [d for d in extraction.dates if d not in later]}
+        ),
+        [
+            _of_day(d, today, "later")
+            for d in later
+            if not any(_overlap(f.quote, d.quote) for f in week)
+        ],
+    )
 
 
 def _add_date(
@@ -294,22 +350,26 @@ def _add_date(
     owner_text: str,
     today: datetime.date,
 ) -> None:
+    unclear = _of_day(item, today, "unclear")
     if item.hedged or is_hedged(item.quote, owner_text):
         out.hedged += 1
+        out.left_out.append(_of_day(item, today, "unsure"))
         return
     if _PAST.search(normal(item.quote)):
-        out.refused += 1
+        _refuse(out, unclear)
         return
     found = _month_and_day(item.on_date)
     message = normal(owner_text)
     if found is None or not numbers.date_shown(*found, message):
-        ask_about(out, CLARIFY_DATE)  # no date was said, whatever the model gave
+        ask_about(
+            out, CLARIFY_DATE, unclear
+        )  # no date was said, whatever the model gave
         return
     month, day = found
     try:
         times = {n: clock_of(v) for n in _TIMES if (v := getattr(item, n))}
     except Unreadable:
-        out.refused += 1
+        _refuse(out, unclear)
         return
     quote, whole = _in_message(item.quote, owner_text)
     said = numbers.without_date(month, quote)
@@ -319,11 +379,11 @@ def _add_date(
         or (item.is_closed and (times or _HOUR.search(said)))
         or (not item.is_closed and not times)
     ):
-        ask_about(out, CLARIFY_DATE)
+        ask_about(out, CLARIFY_DATE, unclear)
         return
     on_date = _dated(month, day, quote, today)
     if on_date is None or (item.is_closed and _NOT_CLOSED.search(quote.lower())):
-        out.refused += 1
+        _refuse(out, unclear)
         return
     fields: dict[str, Any] = {"on_date": on_date.isoformat()}
     fields |= {"is_closed": True} if item.is_closed else times
@@ -336,7 +396,7 @@ def _add_date(
         if item.is_closed or ("opens_at" in times and "closes_at" in times):
             out.inferred.append(InferredFact(EntryKind.HOURS, fields))
         else:  # "סוגרים ב-2": half a day is no suggestion, so which hours?
-            ask_about(out, CLARIFY_DATE)
+            ask_about(out, CLARIFY_DATE, unclear)
         return
     key = fields["on_date"]
     earlier = days.get(key)
@@ -389,10 +449,15 @@ def _dated(
 
 
 def _add_extra(
-    out: Plan, extra: ExtraOut, owner_text: str, facts: Sequence[FactOut]
+    out: Plan,
+    extra: ExtraOut,
+    owner_text: str,
+    facts: Sequence[FactOut],
+    today: datetime.date,
 ) -> None:
     if extra.hedged or is_hedged(extra.quote, owner_text):
         out.hedged += 1
+        out.left_out.append(of_extra(extra, "unsure"))
         return
     words = normal(extra.quote).strip(" .,;:!")
     lowered = words.lower()
@@ -413,12 +478,12 @@ def _add_extra(
         or not words
         or len(words) > MAX_EXTRA_CHARS
     ):
-        out.refused += 1
+        _refuse(out, of_extra(extra, "unclear"))
         return
     _, whole = _in_message(extra.quote, owner_text)
     stated = numbers.integers(words) if asked or not named else _SUM.search(lowered)
     if not whole or not stated:
-        ask_about(out, CLARIFY_EXTRA)  # how much?
+        ask_about(out, CLARIFY_EXTRA, of_extra(extra, "unclear"))  # how much?
         return
     words = _from_the_charge(words, extra.service) if named else _LEAD + words
     out.extras.append(
@@ -427,7 +492,9 @@ def _add_extra(
             extra.service,
             words,
             extra.quote.strip(),
-            bool(_when(words, extra.service or "")) if asked else named,
+            # One that starts later only waits (T370).
+            (bool(_when(words, extra.service or "")) if asked else named)
+            and not starts_later(extra.quote, owner_text, today),
         )
     )
 

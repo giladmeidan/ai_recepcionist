@@ -289,6 +289,34 @@ def _one_offs(text: str) -> list[dict[str, object]]:
     return [{**day, "on_date": "02-14", "opens_at": opens, "closes_at": closes}]
 
 
+def _after_publishing(text: str) -> list[dict[str, object]]:
+    """T370: a day's new hours, the same from next month, and a price she is not sure
+    of."""
+    facts: list[dict[str, object]] = []
+    day = re.search(r"(?:מעכשיו|מהחודש הבא) בשישי 9-12", text)
+    if day is not None:
+        hours = _fact(
+            "hours",
+            day.group(0),
+            weekday="friday",
+            is_closed="false",
+            opens_at="09:00",
+            closes_at="12:00",
+        )
+        facts.append(hours)
+    unsure = re.search(r"פן נראה לי (\d+)", text)
+    if unsure is not None:
+        price = _fact(
+            "service",
+            unsure.group(0),
+            name="פן",
+            price_kind="fixed",
+            price_amount=unsure.group(1),
+        )
+        facts.append({**price, "hedged": True})
+    return facts
+
+
 def _extraction(text: str, *, v9: bool = False) -> Reply:
     facts: list[dict[str, object]] = []
     nones: list[dict[str, object]] = []
@@ -315,6 +343,7 @@ def _extraction(text: str, *, v9: bool = False) -> Reply:
                 price_amount=price.group(1),
             )
         )
+    facts += _after_publishing(text)
     body: dict[str, object] = {"facts": facts, "nones": nones}
     if v9:  # `interview-extract-v9` also returns what the owner sets aside (T234)
         body["like_days"] = []  # ... and the days said to be like another (T236)

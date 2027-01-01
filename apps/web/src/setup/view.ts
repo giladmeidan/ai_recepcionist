@@ -2,6 +2,7 @@ import type { components } from "@aibos/api-contracts";
 import { endedAt, saidOf, type SourceView } from "../sources/view";
 import { CHAPTER_GROUPS, chapterOf, isAsking, type Chapter } from "./chapters";
 import type { InterviewTurn } from "./state";
+import type { LiveVersion } from "../api/brain";
 
 // What the setup screen draws from what the API stored (T203): pure, so every rule of the screen is a unit test.
 // Nothing here reads the model's words to say what was recorded (decision 3): the echo is built from the turn's
@@ -13,6 +14,7 @@ export type OnboardingStatus = Schemas["OnboardingStatus"];
 export type RecordedChange = Schemas["RecordedChange"];
 export type RecordedNone = Schemas["RecordedNone"];
 export type EntryKind = Schemas["ReviewKind"];
+export type LeftOut = Schemas["LeftOut"];
 export type OpenQuestion = Schemas["OpenQuestion"];
 export type PanelView = Schemas["PanelView"];
 export type ChapterMoveView = Schemas["ChapterMoveView"];
@@ -242,9 +244,33 @@ export function changesOf(turn: InterviewTurn): ChangeEcho[] {
   return out;
 }
 
-// Did the turn record anything the echo shows?
-export const recordedAnything = (turn: InterviewTurn): boolean =>
-  turn.changes.length > 0 || turn.nones.length > 0 || turn.suggestions > 0 || turn.refused > 0;
+// The screen's own line under a turn that no reply follows (T370): by what the rows say, never the model's words.
+// `recorded`: customers see it only after the next publish; `published`: it was there before the live version was made;
+// `ownerPublishes`: the same for who may not publish; `waiting`: only suggestions, and `waitingLater` when what was
+// written says it starts later; `nothing`. Null: a turn that asked or failed, and one whose every change was undone.
+export type ClosingLine =
+  "recorded" | "ownerPublishes" | "published" | "waiting" | "waitingLater" | "nothing";
+
+export function closingLine(
+  turn: InterviewTurn,
+  live: LiveVersion | null,
+  publishes: boolean,
+): ClosingLine | null {
+  if (turn.state !== "replied" || turn.fallback !== CHAPTER_DONE) return null;
+  const written = [...changesOf(turn), ...turn.nones];
+  if (written.some((one) => !one.undone)) {
+    const before = live !== null && turn.at && Date.parse(turn.at) <= Date.parse(live.created_at);
+    if (before) return "published";
+    return publishes ? "recorded" : "ownerPublishes";
+  }
+  if (turn.suggestions > 0) return turn.suggestions_later ? "waitingLater" : "waiting";
+  return written.length > 0 ? null : "nothing";
+}
+
+// Where the owner may always write, also when nothing is asked (T370): the last two chapters, and once a version is
+// live every chapter but the sources. Before the first publish a chapter that asks decides by its question.
+export const alwaysOpen = (chapter: Chapter, live: LiveVersion | null): boolean =>
+  chapter === "review" || chapter === "ready" || (live !== null && chapter !== "sources");
 
 // The meter's colour: done, partly done, nothing yet.
 export function groupTone(done: number, total: number): "done" | "partial" | "empty" {

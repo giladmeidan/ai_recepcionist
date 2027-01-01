@@ -219,6 +219,22 @@ async def test_a_day_like_the_one_this_message_changed_copies_the_new_hours(
     assert waiting["fields"] == {"weekday": FRIDAY} | times("09:00", "17:00")
 
 
+async def test_a_day_that_changes_later_is_not_copied_as_it_is_now(
+    rig: V2Rig,
+) -> None:
+    """T370: Thursday's new hours only wait; Friday gets neither them nor today's."""
+    week(rig)
+    message = "מהחודש הבא חמישי 9 עד 17, ושישי כמו חמישי"
+    said = hours_fact("חמישי 9 עד 17", "thursday", opens_at="9", closes_at="17")
+    turn = await rig.turn(
+        message, named(like("ושישי כמו חמישי"), facts=[said]), says("בסדר.")
+    )
+    assert turn.changes == [] and turn.suggestions == 1 and turn.suggestions_later
+    (waiting,) = suggestions(rig)
+    assert waiting["fields"] == {"weekday": THURSDAY} | times("09:00", "17:00")
+    assert (await day(rig, THURSDAY))[2] == "19:00"
+
+
 # --- criteria 3 and 7: not certain, nothing written, counted --------------------------
 
 

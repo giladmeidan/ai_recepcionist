@@ -149,10 +149,13 @@ same component (`apps/web/src/components/chat-parts.tsx`). Differences, each dec
   said is recorded, and what the agent only inferred is a count with a link to "מוח עסקי".
 - **The question:** "למה אני שואל" under each question, from the catalog, and "לא עכשיו" as a quiet button in the message row
   beside "שליחה" (disabled while a turn runs; not in "עוד כמה פרטים", where "ממשיכים" shows under the question instead). A step
-  that asks nothing (בדיקה, פרסום, or a chapter with nothing left) has no open question, no "לא עכשיו" and no message box.
+  that asks nothing (בדיקה, פרסום, or a chapter with nothing left) has no open question and no "לא עכשיו". בדיקה and פרסום have the
+  message box all the same, and once a version is live so has every chapter but מקורות (T370; no design draws it, the owner reviews
+  the look): an answer there gets one line in the agent's bubble, written by the screen from what was stored, and once live the
+  chat of פרסום stands above its cards. What was not recorded is a list in the echo: name, fields, reason, link.
   **v2 only (T237, `SETUP_AGENT_V2=1`):** a chapter with nothing left ends with a reply of the agent that answers and asks nothing, and
   the end card keeps the message box under it (no "לא עכשיו", no answer panel: nothing is open), so the owner may keep typing; the
-  agent answers and asks nothing until "ממשיכים". After v1's `chapter_done` (no text) there is still no message box. The screen draws a
+  agent answers and asks nothing until "ממשיכים". After v1's `chapter_done` (no text) there is no message box before the first publish. The screen draws a
   question of another chapter, when the conversation leads there, as any question. No new text or layout beyond the box.
 - **The panel (T224, smaller):** from 1024 px it stands beside the chat and shows the current chapter only: "בפרק הזה" with
   its count and bar (cobalt when the chapter is complete, amber otherwise), its missing items (critical first, each with

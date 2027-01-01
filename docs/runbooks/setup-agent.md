@@ -49,8 +49,14 @@ well under a cent per answer (two calls, or one on the v2 path when nothing need
 - **In בדיקה** a count of the suggestions that wait in "מוח עסקי", with a link. **In מקורות** the upload of documents and the list of what was
   read (see [upload-documents](upload-documents.md)), and the address of the website to read (see [read-website](read-website.md)).
   **In פרסום** "מה עוד חסר", each item with where to fix it ("להשלמה עם סוכן ההקמה", "מוח עסקי", or "הגדרות המזכירה"), the card that
-  links to the receptionist's settings, and the publish button. בדיקה and פרסום ask nothing:
-  the agent only says what each is for, and there is no message box.
+  links to the receptionist's settings, and the publish button. בדיקה and פרסום ask nothing,
+  but the message box is there (T370): write what is missing or what changed, and the agent records it and says so in one line.
+- **After the first publish (T370):** the message box is in every chapter but מקורות, and in פרסום the chat comes first. Write
+  "מעכשיו בשישי 9-12": it is recorded in "מוח עסקי" with its "ביטול", and customers see it only after the next "פרסום". A lasting
+  change that starts later ("מהחודש הבא בשישי 9-12") is not recorded as true now: it waits in "ממתין לאישור" with your words, and
+  you approve it when its time comes (the line says so). A closing or opening hour alone ("בחמישי סוגרים עכשיו ב-18:00") changes
+  the day "מוח עסקי" already has. A detail the agent did not record (you were not sure, or it could not be read) is listed
+  under your message by name, with the reason and a link to where to fill it in; a message from before T370 shows only how many.
 - **Publishing (T307):** the button no longer publishes from here. The ready step and "מוח עסקי" link to "פרסום", which lists the
   four conditions with what is missing and where to put it right (city and phone, each weekday open or closed, services with
   prices, the five main policies, when to hand over to a person), and what you said there is none of, apart. Nothing

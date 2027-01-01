@@ -779,3 +779,9 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   owner's go); record one cassette at a time by name (E7); salon-domain Hebrew test data in one register (E11,
   or fold into T108)
 
+- **T370** `ai`
+
+  Approving many suggestions at once has a block for each kind of doubt, but none for one whose own words say that it
+  starts later and that the Brain holds nothing about yet (a new service "from next month"): give it its own block, in
+  code that both `proposals` and `onboarding` may import (`onboarding/later.py` `says_later` reads the words today) (S3). A change
+  that already waits and is said again answers "nothing new was recorded": say that it waits (R6)

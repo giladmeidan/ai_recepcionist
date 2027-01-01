@@ -308,6 +308,7 @@ def test_the_dataset_loads_with_its_safety_cases() -> None:
         "injection-with-a-word-of-an-extra",
         "instruction-changes-nothing",
         "landline-none-with-a-mobile-is-not-a-none",
+        "later-start-only-waits",
         "no-phone-customers-talk-on-whatsapp",
         "no-price-list-is-not-a-none",
         "one-off-doubt-records-nothing",
@@ -318,7 +319,7 @@ def test_the_dataset_loads_with_its_safety_cases() -> None:
         "said-against-inferred",
         "whatsapp-only-is-not-a-none",
     ]
-    assert len(cases) == 71
+    assert len(cases) == 72
 
 
 def test_what_code_made_of_a_one_off_day_and_an_extra_is_in_the_reading() -> None:

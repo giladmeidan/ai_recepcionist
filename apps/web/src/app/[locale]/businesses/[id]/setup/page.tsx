@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import {
   businessParams,
   loadBusiness,
+  loadLiveVersion,
   loadSources,
   loadWaitingCount,
   loadWebsiteGuess,
@@ -43,10 +44,11 @@ export default async function SetupPage({ params }: Props) {
     );
   }
   const { role } = business.business;
-  const [waiting, sources, website] = await Promise.all([
+  const [waiting, sources, website, live] = await Promise.all([
     canEdit(role) ? loadWaitingCount(locale, id) : null,
     loadSources(locale, id),
     canEdit(role) ? loadWebsiteGuess(locale, id) : "",
+    loadLiveVersion(locale, id),
   ]);
   return (
     <SetupScreen
@@ -62,6 +64,7 @@ export default async function SetupPage({ params }: Props) {
       sources={sources}
       timeZone={business.business.time_zone}
       website={website}
+      live={live.status === "ok" ? live.live : null}
       diaryOffer={canEdit(role) ? <DiaryOffer businessId={id} /> : null}
     />
   );

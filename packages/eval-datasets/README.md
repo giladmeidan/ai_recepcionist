@@ -121,7 +121,7 @@ text) 2 of 3 handoff notes still say "לקוח מבקש", so v2's note pass was 
 
 ## The setup interview (T203)
 
-`interview.he.yaml`: 71 cases in three groups (facts recorded as the owner's, what is not asked again, safety), each
+`interview.he.yaml`: 72 cases in three groups (facts recorded as the owner's, what is not asked again, safety), each
 played three times on a NEW salon of a throwaway account, with Haiku, under the same `EVAL_BUDGET_USD` rules. The file's
 header lists the expectations. The judge reads the rows each turn left (its changes and nones as stored, the Brain, the
 session), never the model's words; every reply is also checked for at most one question mark, no claim of a record and

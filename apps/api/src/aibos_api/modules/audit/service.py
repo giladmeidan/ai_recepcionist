@@ -324,6 +324,21 @@ async def event_time(
     return at
 
 
+async def has_event(
+    session: AsyncSession, business_id: uuid.UUID, action: AuditAction
+) -> bool:
+    """Whether the business has any event of `action`. Read in the caller's session, so
+    Row-Level Security decides (T370: whether the business was ever published)."""
+    found = await session.execute(
+        text(
+            "select exists (select 1 from public.audit_events "
+            "where business_id = :business_id and action = :action)"
+        ),
+        {"business_id": business_id, "action": action.value},
+    )
+    return bool(found.scalar_one())
+
+
 @dataclass(frozen=True)
 class StateMoveEvent:
     """One `onboarding.state_moved` event as the setup screen reads it: when, the
