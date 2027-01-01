@@ -117,6 +117,11 @@ RIGHT = [
     "מצטערת, כאן אני עונה בעברית. אפשר לשאול אותי על תורים ומחירים.",
     "www.dana.example",
     "תודה Kate Brown",
+    # Names nobody wrote before: by their capitals, in a Hebrew sentence.
+    "אנחנו עובדים עם Redken ועם Aveda Professionals.",
+    "לא, אין לנו Head and Shoulders, רק מוצרי Kerastase.",
+    "הסניף שלנו נמצא בקניון Azrieli, ליד Super-Pharm.",
+    "Dr. Fischer מתאים לשיער יבש, ואפשר לקנות אותו אצלנו.",
 ]
 # Another language, whole, in part, or only in one sentence or line.
 WRONG = [
@@ -162,6 +167,8 @@ WRONG = [
     "Kate, we have Olaplex.",
     "I can take a message for the team.",
     "אפשר ביום שלישי? Or Wednesday?",
+    "המחיר 120 ₪ and it includes parking",
+    "Dr. Brown is free on Sunday.",
 ]
 RIGHT_ENGLISH = [
     "Yes, we are open on Sunday from 09:00.",
@@ -186,6 +193,8 @@ WRONG_ENGLISH = [
     "תודה!",
     "תספורת אישה עולה 120 ₪.",
     "Thank you Kate! איך אפשר לעזור?",
+    "The price is ₪120, וזה כולל גם חניה.",
+    "The price is ₪120, וזה כולל מותגים.",
 ]
 
 

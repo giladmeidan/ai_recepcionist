@@ -7,19 +7,20 @@ then sends a fixed line (`language_lines.py`).
 
 WHAT MAY STAND IN ANOTHER ALPHABET. A Hebrew reply may hold "Olaplex", "Dana", an
 address, a URL, a price; an English one the Hebrew names of services, people and
-streets. A word is a NAME when it is one of the salon's own (its name, its services,
-its team, its address), a word the salon writes in the other alphabet inside a text of
-its own ("אנחנו עובדים עם Olaplex"), or the customer's own name. Words of a whole
-text in the other language (an English FAQ) and the customer's other words explain a
-word only inside a sentence that is otherwise in the right language. A function word, a
-weekday or a greeting (`_COMMON_WORDS`) is explained by nothing but a whole name that
-holds it ("The Beauty Room"): a customer who wrote "are you open on Sunday" has not made
-"we are open on Sunday" Hebrew.
+streets. A word is a NAME when it is one of the salon's own (its name, its services, its
+team, its address), a word the salon writes in the other alphabet inside a text of its
+own ("אנחנו עובדים עם Olaplex"), or the customer's own name. Words of a whole text in
+the other language (an English FAQ) and the customer's other words explain a word only
+inside a sentence that is otherwise in the right language, and so does a capital letter:
+a brand the salon did not write is a name too ("Redken"). A function word, a weekday or
+a greeting (`_COMMON_WORDS`) is explained by nothing but a whole name that holds it
+("The Beauty Room"): a customer who wrote "are you open on Sunday" has not made "we are
+open on Sunday" Hebrew.
 
 WHAT IS WRONG. A sentence, a line or a choice with no letter of the right alphabet and
 one word that is no name; or a mixed sentence with three unexplained words, or with as
-many of them as words of the right language. A single stray word passes: it is no reply
-in another language.
+many of them as words of the right language; beside two of them a word only quoted
+counts as well. A single stray word passes: it is no reply in another language.
 
 LIMIT. Only alphabets are told apart: French for English is not seen."""
 
@@ -43,8 +44,12 @@ _ADDRESSES = re.compile(
     r"\b(?:/\S*)?",
     re.IGNORECASE,
 )
-# A sentence's end with the space behind it, or a line's.
-_SEGMENT = re.compile(r"(?<=[.!?\u061f\u2026])\s+|\n+")
+# A sentence's end with the space behind it, or a line's. "Dr. Brown" ends none.
+_SEGMENT = re.compile(
+    r"(?<=[.!?\u061f\u2026])(?<!\bDr\.)(?<!\bMr\.)(?<!\bMs\.)(?<!\bMrs\.)(?<!\bSt\.)\s+"
+    r"|\n+"
+)
+_CAPITALISED = re.compile(r"\b[A-Z\u00c0-\u00de][^\W\d_]*")
 # A word in one alphabet ("הwella" is two), in the plain form.
 _LETTERS = {
     "HEBREW": r"\u05d0-\u05ea",
@@ -164,9 +169,11 @@ class _Words:
                 if self.foreign(word):
                     self.names.add(word)
 
-    def unexplained(self, words: Sequence[str]) -> tuple[int, int]:
+    def unexplained(
+        self, words: Sequence[str], capitalised: set[str]
+    ) -> tuple[int, int]:
         """Of a segment's words of another alphabet that are no name: how many nothing
-        explains, and how many are only a text's or the customer's."""
+        explains, and how many are only a text's, the customer's or `capitalised`."""
         hard = soft = at = 0
         while at < len(words):
             longest = 0
@@ -182,7 +189,9 @@ class _Words:
             at += 1
             if _in(word, self.names) or _in(word, _EVERYWHERE):
                 continue
-            if word not in _COMMON_WORDS and _in(word, self.texts):
+            if word not in _COMMON_WORDS and (
+                word in capitalised or _in(word, self.texts)
+            ):
                 soft += 1
             else:
                 hard += 1
@@ -216,17 +225,19 @@ class Tongue:
 
     def _segment_is_wrong(self, segment: str, *, growing: bool = False) -> bool:
         """`growing`: more of it may follow, so what is not explained yet waits."""
-        words = _runs(_plain(_ADDRESSES.sub(" ", segment)))
+        kept = _ADDRESSES.sub(" ", segment)
+        words = _runs(_plain(kept))
         foreign = [w for w in words if self.words.foreign(w)]
         if not foreign:
             return False
-        hard, soft = self.words.unexplained(foreign)
+        capitalised = set(_runs(_plain(" ".join(_CAPITALISED.findall(kept)))))
+        hard, soft = self.words.unexplained(foreign, capitalised)
         right = len(words) - len(foreign)
         if growing:
             return hard + soft > 0 or right == 0
         if right == 0:
             return hard + soft > 0
-        if soft > _QUOTED_WORDS and soft > right:
+        if hard > 1 or (soft > _QUOTED_WORDS and soft > right):
             hard += soft
         # A lone prefix letter ("ב-Wella") is no word of a sentence.
         whole = sum(len(w) > 1 for w in words if not self.words.foreign(w))
