@@ -33,8 +33,8 @@
 --    answer them now: a blocked contact and what she wrote before her unblock; a connection
 --    that is not active; a business with no published version; a chat that waits for a person
 --    (handed off, not given back, active in the last day); a message older than WhatsApp's 24
---    hours; and a message no turn has seen yet whose job is put off and not overdue (the
---    per-customer limit making her wait). A message being retried in an outage counts.
+--    hours; and a message no turn has seen yet whose job was put off by over half a
+--    minute and is not overdue (the per-customer limit making her wait). A message being retried in an outage counts.
 --
 -- 4. THE INDEX on `procrastinate.procrastinate_events (at) where type = 'failed'`: the watch
 --    asks every minute for the jobs that failed in the last hour, and the events table holds
@@ -188,14 +188,19 @@ begin
                  where e.business_id = chat.business_id and e.conversation_id = chat.id),
                 chat.created_at)
               > pg_catalog.now() - pg_catalog.make_interval(hours => 24))
-      -- the limit makes her wait: never seen by a turn, and her job is put off
+      -- the limit makes her wait: never seen by a turn, and her job was put off on
+      -- purpose (set to run well after it was queued, unlike one queued to run now)
       and not (
         exists (
           select from procrastinate.procrastinate_jobs j
           where j.status = 'todo'
             and j.queueing_lock = m.business_id::pg_catalog.text || ':whatsapp_turn:'
                                   || m.contact_id::pg_catalog.text
-            and j.scheduled_at > pg_catalog.now() - pg_catalog.make_interval(secs => 60))
+            and j.scheduled_at > pg_catalog.now() - pg_catalog.make_interval(secs => 60)
+            and j.scheduled_at > (
+              select pg_catalog.min(e.at) from procrastinate.procrastinate_events e
+              where e.job_id = j.id and e.type = 'deferred')
+              + pg_catalog.make_interval(secs => 30))
         and not exists (
           select from public.conversations v
           join public.conversation_events e

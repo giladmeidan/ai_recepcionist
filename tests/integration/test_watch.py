@@ -251,6 +251,14 @@ def test_a_job_that_is_due_and_not_running_does_not_hide_the_message(
     assert unanswered(worker) == 1
 
 
+def test_a_job_queued_to_run_now_does_not_hide_the_message(
+    world: World, worker: psycopg.Connection[Any]
+) -> None:
+    salon, contact, _ = waiting(world)
+    world.job(salon, contact)  # as the pick-up queues it
+    assert unanswered(worker) == 1
+
+
 @pytest.mark.parametrize(
     ("failed", "counted"),
     [
