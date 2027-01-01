@@ -6,7 +6,7 @@ track: full
 tags: ai, schema, security, ui
 depends: T353, T379, T380
 touches: `apps/api` (`channels`, a little of `receptionist` and `core`), `apps/workers`, a migration, the words of one handoff reason in `apps/web`, runbook, an ADR
-status: review
+status: verifying
 lane: project thread
 branch: task/T381-no-silent-failures
 pr: 248
@@ -139,3 +139,78 @@ Two builders side by side: A1 to A3 and B; the migration, A4 and C. Started on t
 ---
 
 ## Review — one round
+
+All five read 723bc54, once.
+
+### Code: `reviewer` (changes needed, now made)
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| C1 | major | `diary_change.py` `_held_before` | A refusal of a failed try held the same message on its retry | fixed in 938c7f4 |
+| C2 | major | the watch, `job_failed` | Raised by a website or a file that cannot be read | fixed in 1c83d7d |
+| C3 | major | `watch.py`, the lane beat | A beat once a minute: a deploy could raise a false alarm | fixed in 1c83d7d |
+| C4 | minor | `channels/turn.py` | After the holding line, a failure of another kind left neither an answer nor a person | fixed in 9f36273 |
+| C5 | minor | the credentials key | A wrong key raised a mail per connection (grouped now); an empty key raises none (before the pilot) | fixed in 1c83d7d |
+| C6 | minor | `alerts`, the mail lease | Several mails on one lease could be sent twice | fixed in 1c83d7d |
+| C7 | minor | `conversations.spec.ts` | The promised browser test was missing | fixed in 1693a23 |
+| C8 | minor | `channels/turn.py` | `refused` was kept from one round to the next | fixed in 9f36273 |
+
+### Security: `security-reviewer` (changes needed, now made)
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| S1 | major | the watch, `job_failed` | The same as C2 | fixed in 1c83d7d |
+| S2 | major | `watch_unanswered` | Its cost had no bound and could stop the whole look (now 0.2 to 0.5 s on the same data, each read with its own limit) | fixed in 1c83d7d |
+| S3 | minor | `start.sh`, the API and the listener | They are given the mail password and the health key | before pilot |
+| S4 | minor | the watch | One mail for each refused connection | fixed in 1c83d7d |
+| S5 | minor | `/health/service` | Another method answered 405, so the address showed itself | fixed in 1c83d7d |
+| S6 | note | ADR-051, the runbook | A member can raise a false model alert; only the operator is told | fixed in 1ed6297 |
+| S7 | note | the watch | Small bounds and words | fixed in 1c83d7d |
+
+### Tests: `qa-reviewer` (changes needed, now made)
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| Q1 | blocker | CI, `checks` | A `delete` in the migration made the list of red migrations wrong (the delete is gone, the test is untouched) | fixed in 1c83d7d |
+| Q2 | major | `test_whatsapp_retry.py` | No test with a real deadline that cuts a call | fixed in 9f36273 |
+| Q3 | major | `test_whatsapp_retry_yes.py` | No test for a write whose result is unknown | fixed in 9f36273 |
+| Q4 | minor | the same | No test for a tapped move or cancellation | fixed in 9f36273 |
+| Q5 | minor | `worker.py` | Nothing proved that the worker starts the watch | fixed in 1c83d7d |
+| Q6 | minor | the retry tests | Taking over and the 24 hours were not tested | fixed in 9f36273 |
+| Q7 | minor | the watch tests | The pick-up was not tested to its end | fixed in 1c83d7d |
+| Q8 | minor | `conversations.spec.ts` | The same as C7 | fixed in 1693a23 |
+| Q9 | note | `channels/turn.py` | A write, then a failure that is not tried again: now a person | fixed in 9f36273 |
+| Q10 | note | the tests | Three small gaps | fixed in 9f36273 |
+
+### Screens: `ux-reviewer` (changes needed, now made)
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| U1 | major | "שיחות" | A chat that waited for a retry was marked "נענתה" | fixed in 9f36273 |
+| U2 | major | "שיחות" | A reply that WhatsApp refused looked sent | fixed in 9f36273 |
+| U3 | major | "שיחות" | Nothing said to reconnect first | fixed in 9f36273 |
+| U4 | minor | the transcript | The fixed lines are not shown in it | before pilot |
+| U5 | minor | `messages/en.json` | The English reason was unclear | fixed in 9f36273 |
+| U6 | note | the Hebrew reason | Another wording, in the inbox (T381-2) | note |
+| U7 | note | the English screen | The summary is stored in Hebrew, like the others | note |
+
+### Her answers: `eval-engineer` (changes needed, now made)
+
+No cassette or prompt pin was edited; a working turn sends the same request. An hour's outage costs about 0.15 to 0.25 USD a chat at most, inside the caps.
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| E1 | major | `diary_change.py` | The same as C1 | fixed in 938c7f4 |
+| E2 | major | `channels/turn.py` | The same as C4, for a cap met between the tries | fixed in 9f36273 |
+| E3 | minor | the spend | A call cut by the deadline is counted at its full reservation | before pilot |
+| E4 | minor | `test_whatsapp_retry_requests.py` | Nothing held that a retry asks the model the same | fixed in 9f36273 |
+
+**After the fixes, limits that stay:** a fault of ours that fails every reading of files, storage down included, raises no alert, only the owners see it; a look is now every 30 s and a beat every 15 s (the brief says once a minute); a chat that already waits for a person gets a second row with the refusal; an existing expectation changed on purpose: `test_over_the_cap_the_next_try_asks_no_model`.
+
+---
+
+## Verification
+
+---
+
+## Outcome
