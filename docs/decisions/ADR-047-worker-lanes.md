@@ -24,18 +24,33 @@ queue has one order and no fairness between businesses. No hosting vendor is ass
    1 background job of one business.
 4. **Fairness is a lock the database writes:** `<business>:<lane>:<place>`, one running job per lock. A turn's place is
    its contact's id modulo the 3, so two turns of one contact never run together. Code never passes a lock.
+   **All processes must share one `WORKER_TURNS_PER_BUSINESS`:** whoever queues a turn chooses its place with its own
+   value (the API for a webhook, the worker for a turn that comes back). While two values differ, the highest is the real
+   limit, whatever the worker's says, and two turns of one contact can start together; her open turn still keeps the
+   second one waiting.
 5. **The database checks lane, priority and place** against fixed lists in `aibos_enqueue_v3` (API and job role) and
    `aibos_enqueue_v4` (job role; one waiting job, a delay). v1 and v2 stay until no running process uses them.
 6. **Every process knows every job and runs its lane's.** Each sweeps dead workers' jobs of both lanes, frees a job whose
    end could not be written, and moves its lane's jobs that older code left in `default`.
 7. **Pools are sized from the number of jobs** (`lanes.connections`); the sum is in `docs/runbooks/job-queue.md`.
 
-**How far a spend cap can be passed.** A cap is read before a turn starts and a started turn is finished.
+**How far a spend cap can be passed.** A cap is read before a turn starts and a started turn is finished. A turn is up
+to 4 model calls (`MAX_MODEL_CALLS`), 5 on our own diary; with the second receptionist (`RECEPTIONIST_V2`, a local trial,
+off) up to `RECEPTIONIST_V2_MAX_CALLS`, 6 by default and 8 at the most.
 
-- A business's cap: by at most `WORKER_TURNS_PER_BUSINESS` running turns (3; it was 1), also with more worker
-  processes, because the places are the database's. A turn is at most 4 model calls, 5 on our own diary.
-- The platform's cap (ADR-039): each process counts its own calls in flight and cannot see the others', so by what the
-  other processes have in flight at that moment. There is one more such process now.
+- A business's cap: by all the calls of its running turns, at most `WORKER_TURNS_PER_BUSINESS` of them (3; it was 1), also
+  with more worker processes, because the places are the database's. With different values, the highest counts.
+- The platform's cap (ADR-039) is passed by two things together, because its gate refuses only the call that opens a turn
+  and counts only its own process's calls in flight: what the **other** processes have in flight at that moment, and the
+  later calls of **every** turn that runs, in the same process too. So at most all the calls of what runs:
+
+  | Process | Runs at once | Calls, at most |
+  |---|---|---|
+  | `customers` | 8 turns (it was 1) | 8 × 4 = 32: 8 first ones the others cannot see, 24 later ones (40 on our own diary) |
+  | `background` | 2 jobs | 2 × 4 = 8 of two simulated turns (the parts of a reading each ask the gate: 3 at a time, 6) |
+  | The API | 20 turns (`MAX_RUNNING_TURNS`) | 20 × 4 = 80 (100 on our own diary), and its single calls in flight |
+
+  A further process of any kind adds its own row; `WORKER_CUSTOMER_JOBS` moves the first.
 
 ## Consequences
 
@@ -54,6 +69,11 @@ Bad:
   second customer is told that the hour is taken.
 - A killed process keeps its jobs' places for up to about 90 s, until the other lane's sweep. One whose loop stands still
   for 30 s is taken for dead and its job runs twice (at least once, as in ADR-016).
+- **The background lane's order is strict, and all businesses share its 2 places.** While many readings wait, other
+  businesses' billing, calendar clean-up and simulations wait behind them. Customers' answers do not
+  (`tasks/BEFORE_PILOT.md`).
+- A card is saved before what waits, not before what runs: a business has one background place, so a card added while the
+  same business's file is being read waits for that reading to end, even with the second slot free.
 - At the most, the worker and the API together leave 3 of Postgres's 97 connections free (T383 covers the API's 45).
 
 ## Alternatives considered
