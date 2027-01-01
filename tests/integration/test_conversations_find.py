@@ -213,6 +213,14 @@ async def test_a_customer_beyond_the_first_page_is_found_by_name_and_number(
     assert await found(api, "a 6543") == []
 
 
+async def test_the_words_of_her_last_message_are_found_in_any_case(api: Api) -> None:
+    s = Seeder(api)
+    _, hers = customer(s, TARGET_PHONE, "Hello THERE, any Time today?")
+
+    for query in ("there", "HELLO", "hello THeRe", "any time"):
+        assert await found(api, query) == [hers], query
+
+
 async def test_a_number_she_left_finds_her(api: Api) -> None:
     s = Seeder(api)
     _, by_message = customer(s, None)
