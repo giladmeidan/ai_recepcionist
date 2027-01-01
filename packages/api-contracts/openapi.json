@@ -11687,7 +11687,9 @@
           "hours_without_booking",
           "no_full_pass",
           "change_cannot_be_tried",
-          "full_run_on_this_draft"
+          "full_run_on_this_draft",
+          "last_full_run_failed",
+          "closed_now"
         ],
         "title": "Why",
         "type": "string"

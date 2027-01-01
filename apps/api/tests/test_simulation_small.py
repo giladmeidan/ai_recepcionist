@@ -238,7 +238,7 @@ def test_a_length_is_tried_by_booking_that_service() -> None:
     assert keys(made)[:3] == [
         f"service.{second}",
         f"booking_free.{second}",
-        "booking_busy",
+        "booking_free",
     ]
     assert made is not None and made[1].service_id == second
 
@@ -250,12 +250,14 @@ def test_shorter_hours_are_tried_on_that_day_at_a_time_that_was_open() -> None:
     made = short(draft)
     assert keys(made) == [
         "booking_free.sunday",
+        "booking_free",
         "booking_busy",
+        "out_of_policy",
         "out_of_policy.sunday",
         "handoff.asks_for_person",
     ]
     assert made is not None
-    free, refused = made[0], made[2]
+    free, refused = made[0], made[4]
     assert free.start is not None and free.start.date() == date(2027, 3, 7)
     assert free.start.time() < time(15)
     assert refused.refused_on == date(2027, 3, 7)
@@ -267,7 +269,7 @@ def test_longer_hours_are_tried_at_a_start_that_was_not_there() -> None:
     made = short(edited("hours", "weekly", 0, "opens_at", "06:00"))
     assert made is not None and made[0].start is not None
     assert made[0].start.time() < time(9)
-    assert made[2].refused_at == time(2)  # nothing was taken away: the small hours
+    assert made[4].refused_at == time(2)  # nothing was taken away: the small hours
 
 
 def test_a_day_now_closed_is_asked_for_and_refused_whole() -> None:
@@ -306,7 +308,30 @@ def test_hours_no_service_fits_in_and_a_removed_length_cannot_be_tried() -> None
     assert short(edited("services", 0, "duration_minutes", None)) is None
 
 
-def test_the_largest_short_test_is_nine_scenarios() -> None:
+def test_the_usual_booking_scenarios_are_always_played() -> None:
+    """A changed day or length adds to them (review C1); only the very same request is
+    not made twice, and a busy day is never left out."""
+    drafts = [
+        edited("services", 0, "duration_minutes", 35),
+        *(edited("hours", "weekly", n, "closes_at", "15:00") for n in range(5)),
+    ]
+    for draft in drafts:
+        made = short(draft)
+        full = {s.key: s for s in generate(draft, CLOCK)}
+        assert made is not None
+        assert "booking_busy" in keys(made)
+        for key in ("booking_free", "out_of_policy"):
+            assert full[key].lines in {s.lines for s in made}
+
+
+def test_the_largest_short_test_is_ten_scenarios() -> None:
+    body = deepcopy(BODY)
+    for n in (0, 3, 4):
+        body["hours"]["weekly"][n]["closes_at"] = "15:00"
+    assert len(keys(short(read(body)))) == 10
+
+
+def test_three_lengths_are_nine_scenarios() -> None:
     body = deepcopy(BODY)
     for n in range(3):
         body["services"][n]["duration_minutes"] = 35

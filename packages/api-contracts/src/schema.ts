@@ -6722,7 +6722,7 @@ export interface components {
          *     `small.NotSmall`'s.
          * @enum {string}
          */
-        Why: "nothing_changed" | "too_many_changes" | "other_detail_changed" | "hours_without_booking" | "no_full_pass" | "change_cannot_be_tried" | "full_run_on_this_draft";
+        Why: "nothing_changed" | "too_many_changes" | "other_detail_changed" | "hours_without_booking" | "no_full_pass" | "change_cannot_be_tried" | "full_run_on_this_draft" | "last_full_run_failed" | "closed_now";
     };
     responses: never;
     parameters: never;

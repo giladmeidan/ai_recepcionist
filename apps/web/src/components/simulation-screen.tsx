@@ -17,6 +17,8 @@ import {
   ScenarioList,
   ScenarioPanel,
 } from "./simulation-parts";
+import { NotTested, SHORT_RUN, ShortTestCard, useWhyNotShort } from "./short-test";
+import { shortToShow, whyOfRefusal } from "../simulation/short";
 import { SubmitButton } from "./submit-button";
 
 // The simulation screen (T306, the design's Simulation): the header with "run all scenarios" (as text or as WhatsApp
@@ -59,7 +61,17 @@ function Blockers({ codes }: { codes: string[] }) {
 function Refusal({ state, businessId }: { state: StartState; businessId: string }) {
   const t = useTranslations("Simulation");
   const locale = useLocale();
+  const why = useWhyNotShort();
   if (state.status === "refused") {
+    // The short test run again from its results: why it may not (T369).
+    const short = state.code === "simulation_not_ready" ? whyOfRefusal(state.blockers) : null;
+    if (short !== null) {
+      return (
+        <Alert tone="warning" role="alert">
+          {why(short)}
+        </Alert>
+      );
+    }
     return (
       <Alert tone="warning" role="alert">
         {t(`refusal.${state.code}`)}
@@ -161,6 +173,13 @@ export function SimulationScreen(props: SimulationScreenProps) {
   const canRun = overview.can_run;
   const ready = overview.draft.ready;
   const stale = run !== null && !run.matches_draft;
+  // T369: the short test, when the draft is a small change; why not, when it is not. Said only when it tells something:
+  // not when this draft was already tested (`shortToShow`), nor before anything was ever run.
+  const short = overview.short ?? null;
+  const offered = short !== null && short.why_not == null;
+  const shortCard = shortToShow(overview);
+  const card = shortCard?.why_not === "no_full_pass" && run === null ? null : shortCard;
+  const wasShort = run?.scope === "short";
   // With no result for this draft, the next step is to run, not to publish. A run that could not be read is not
   // "never run", and whoever cannot run has no other step to be offered.
   const runFirst = canRun && (stale || (run === null && !detailError));
@@ -180,9 +199,11 @@ export function SimulationScreen(props: SimulationScreenProps) {
       {rerun ? (
         <>
           <input type="hidden" name="mode" value={mode} />
+          {/* Running a short test again is the short test again, while the draft may have one. */}
+          {wasShort && offered && <input type="hidden" name="scope" value={SHORT_RUN.scope} />}
           <SubmitButton
             variant="secondary"
-            label={t("rerun")}
+            label={t(wasShort && offered ? "short.rerun" : "rerun")}
             pendingLabel={t("rerunning")}
             disabled={going || !ready}
           />
@@ -199,7 +220,7 @@ export function SimulationScreen(props: SimulationScreenProps) {
             ]}
           />
           <SubmitButton
-            variant={runFirst ? "primary" : "secondary"}
+            variant={runFirst && !offered ? "primary" : "secondary"}
             label={t("run")}
             pendingLabel={t("running")}
             disabled={going || !ready}
@@ -278,6 +299,17 @@ export function SimulationScreen(props: SimulationScreenProps) {
         </Alert>
       )}
 
+      {card !== null && (
+        <ShortTestCard businessId={businessId} short={card} canRun={canRun} going={going} />
+      )}
+      {wasShort && (
+        <Alert tone="info" title={t("short.wasTitle")}>
+          {t("short.wasText")}
+          {/* The offer above says it already. */}
+          {!(card !== null && card.why_not == null) && <NotTested done />}
+        </Alert>
+      )}
+
       <Counters run={run} scenarios={overview.scenarios.length} mark={overview.mark} />
 
       {detail === null && !detailError && (
@@ -314,6 +346,7 @@ export function SimulationScreen(props: SimulationScreenProps) {
               className="min-w-0 outline-offset-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto"
             >
               <ScenarioPanel
+                businessId={businessId}
                 detail={scenario}
                 status={status}
                 timeZone={timeZone}

@@ -522,10 +522,11 @@ def generate_short(
 ) -> list[Scenario] | None:
     """The scenarios of a short test, or None when this change cannot be tried (then the
     full test is needed). From the full test's own: the price question of each changed
-    service, a booking on a day that is busy all day, a person asked for when the draft
-    has that rule, and a booking and a refused request. With booking on,
+    service, a person asked for when the draft has that rule and, when booking is on, a
+    booking, a busy day and a refused request, always. With booking on, besides them:
 
-    - a service whose length changed is booked itself (`booking_free.<id>`);
+    - a service whose length changed is booked itself (`booking_free.<id>`; with booking
+      off nothing she does uses a length, and only its price question is asked);
     - a day whose hours changed is asked for itself: a booking on it when it is open
       (`booking_free.<day>`, at a start the base did not offer when there is one), and a
       time she must refuse (`out_of_policy.<day>`: the last start that was offered
@@ -555,11 +556,16 @@ def generate_short(
                 return None
             bookings += tried[0]
             refusals.append(tried[1])
-    usual = [full[key] for key in ("booking_free",) if key in full]
-    usual_refusal = [full[key] for key in ("out_of_policy",) if key in full]
-    made += bookings or usual
-    made += [full[key] for key in ("booking_busy",) if key in full]
-    made += refusals or usual_refusal
+    # The usual three are always there, but the same request is not made twice (the
+    # busy day is asked for in the same words, and is always another scenario).
+    made += bookings
+    said = {s.lines for s in (*bookings, *refusals)}
+    made += [
+        full[key]
+        for key in ("booking_free", "booking_busy", "out_of_policy")
+        if key in full and (key == "booking_busy" or full[key].lines not in said)
+    ]
+    made += refusals
     person = full.get(f"handoff.{HandoffCondition.ASKS_FOR_PERSON.value}")
     made += [] if person is None else [person]
     return [replace(s, ordinal=n) for n, s in enumerate(made, start=1)]

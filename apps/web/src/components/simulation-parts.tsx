@@ -4,6 +4,7 @@ import type { RunSummary, ScenarioDetail, ScenarioInfo, ScenarioStatus } from ".
 import { scenarioPath } from "../simulation/choose";
 import { Link } from "../i18n/navigation";
 import { SimulationTranscript } from "./simulation-transcript";
+import { detailLink } from "../simulation/detail-link";
 import { useCheckWords, useScenarioTitle, type CheckLike } from "./simulation-words";
 
 // The pieces of the simulation screen (T306, after the design's Simulation.dc.html, cut down to what exists: no voice, no
@@ -84,7 +85,11 @@ export function Counters({
           value={counts === null ? dash : format.number(counts.running)}
           tone={counts !== null && counts.running > 0 ? "warning" : undefined}
         />
-        <Tile label={t("mark")} value={format.number(mark, { style: "percent" })} />
+        {/* A short test (T369) passes only when all of it does. */}
+        <Tile
+          label={t("mark")}
+          value={format.number(run?.scope === "short" ? 1 : mark, { style: "percent" })}
+        />
         <Tile label={t("scenarios")} value={format.number(counts?.total ?? scenarios)} />
       </dl>
     </section>
@@ -314,13 +319,41 @@ function WhyBox({ failed }: { failed: CheckLike[] }) {
   );
 }
 
+// The link from a result to the detail it is about (T369).
+function AboutLink({
+  businessId,
+  scenario,
+  current,
+}: {
+  businessId: string;
+  scenario: string;
+  current: boolean;
+}) {
+  const t = useTranslations("Simulation.about");
+  const link = detailLink(businessId, scenario, current);
+  if (link === null) return null;
+  return (
+    <p className="mt-1 text-sm">
+      <Link
+        href={link.href}
+        data-about={link.about}
+        className="inline-flex min-h-11 items-center text-brand underline"
+      >
+        {t(link.about)}
+      </Link>
+    </p>
+  );
+}
+
 // The chosen scenario: what it ran on, the chat, the checks, and the way to run again.
 export function ScenarioPanel({
+  businessId,
   detail,
   status,
   timeZone,
   rerun,
 }: {
+  businessId: string;
   // Null: the scenario has no result in this run yet.
   detail: ScenarioDetail | null;
   status: ScenarioStatus;
@@ -370,6 +403,11 @@ export function ScenarioPanel({
             })}
           </p>
         )}
+        <AboutLink
+          businessId={businessId}
+          scenario={status.key}
+          current={run?.matches_draft ?? false}
+        />
       </Card>
       {detail === null ? (
         <Card className="flex flex-col gap-2">

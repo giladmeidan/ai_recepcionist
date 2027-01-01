@@ -77,6 +77,8 @@ from aibos_api.modules.snapshots.service import (
     get_pinned_snapshot,
     store_draft,
 )
+from aibos_api.modules.tools.contracts import ToolRefusal
+from aibos_api.modules.tools.policy import outside_hours_refusal
 
 __all__ = [
     "MARK",
@@ -192,6 +194,8 @@ class Why(StrEnum):
     NO_FULL_PASS = "no_full_pass"
     NOT_TESTABLE = "change_cannot_be_tried"
     FULL_RUN_DECIDES = "full_run_on_this_draft"
+    LAST_FULL_FAILED = "last_full_run_failed"
+    CLOSED_NOW = "closed_now"
 
 
 class ShortTest(_Model):
@@ -265,16 +269,23 @@ _FULL = " and strpos(r.generator_version, :short_mark) = 0"
 # The base of a short test: the newest published version whose latest finished full run
 # on this prompt passed as the gate asks. A run is a version's by the content: it was
 # made on the draft's row, and publishing wrote another row with the same hash.
+# `last_passed` is about the newest full run of the business, on any snapshot: one that
+# did not pass leaves no base, so a small edit never makes a failed full run forgotten
+# (review S1). A run that stopped halfway with a failure is one too (S2). Always a row.
 _BASE = text(
-    "with full_runs as (" + _RUNS + _FULL + " and r.prompt_version = :prompt "
-    "and x.finished >= r.scenario_count), "
+    "with full_runs as (" + _RUNS + _FULL + " and r.prompt_version = :prompt), "
+    "newest as (select * from full_runs where is_finished or finished > passed "
+    "order by created_at desc, id limit 1), "
     "latest as (select distinct on (content_hash) * from full_runs "
-    "order by content_hash, created_at desc, id) "
+    "where is_finished order by content_hash, created_at desc, id) "
+    "select b.id, b.version, coalesce((select n.is_finished and n.safety_failed = 0 "
+    "and n.passed * 100 >= n.scenario_count * :mark from newest n), true) "
+    "as last_passed from (select 1) one left join lateral ("
     "select p.id, p.version from latest l join public.snapshots p "
     "on p.business_id = :b and p.content_hash = l.content_hash "
     "and p.version is not null "
     "where l.safety_failed = 0 and l.passed * 100 >= l.scenario_count * :mark "
-    "order by p.version desc limit 1"
+    "order by p.version desc limit 1) b on true"
 )
 
 
@@ -554,7 +565,8 @@ class ShortOffer:
 
 async def _base(
     session: AsyncSession, business_id: uuid.UUID, prompt_version: str
-) -> tuple[uuid.UUID, int] | None:
+) -> tuple[uuid.UUID, int] | Why:
+    """The version a small change is counted from now, or why there is none."""
     row = (
         await session.execute(
             _BASE,
@@ -566,8 +578,10 @@ async def _base(
                 "mark": round(MARK * 100),
             },
         )
-    ).one_or_none()
-    return None if row is None else (row.id, row.version)
+    ).one()
+    if not row.last_passed:
+        return Why.LAST_FULL_FAILED
+    return Why.NO_FULL_PASS if row.id is None else (row.id, row.version)
 
 
 async def short_offer(
@@ -583,25 +597,34 @@ async def short_offer(
     play at this clock? Any member."""
     await require_role(session, business_id, READERS)
     base = await _base(session, business_id, prompt_version)
-    if base is None:
-        return ShortOffer(Why.NO_FULL_PASS)
+    decided = bool(
+        await _runs(
+            session,
+            business_id,
+            content_hash=content_hash,
+            prompt_version=prompt_version,
+            finished_only=True,
+            scope="full",
+        )
+    )
+    if isinstance(base, Why):
+        return ShortOffer(Why.FULL_RUN_DECIDES if decided else base)
     row, version = base
     before = (await get_pinned_snapshot(session, business_id, row)).document
     change = small_change(before, document)
+    if decided and change is not NotSmall.NOTHING_CHANGED:
+        return ShortOffer(Why.FULL_RUN_DECIDES, version)
     if isinstance(change, NotSmall):
         return ShortOffer(Why(change.value), version)
-    if await _runs(
-        session,
-        business_id,
-        content_hash=content_hash,
-        prompt_version=prompt_version,
-        finished_only=True,
-        scope="full",
-    ):
-        return ShortOffer(Why.FULL_RUN_DECIDES, version)
     made = generate_short(before, document, change, clock)
     if made is None:
         return ShortOffer(Why.NOT_TESTABLE, version)
+    if any(s.kind == "booking_free" for s in made):
+        # "Only a message while closed": she would refuse every booking, and rightly.
+        try:
+            outside_hours_refusal(document, clock)
+        except ToolRefusal:
+            return ShortOffer(Why.CLOSED_NOW, version)
     return ShortOffer(None, version, tuple(made))
 
 
@@ -691,7 +714,7 @@ class RunsReader:
             return []
         run = latest[0]
         base = await _base(session, business_id, self.prompt_version)
-        if base is None or base[1] != base_version_of(run.generator_version):
+        if isinstance(base, Why) or base[1] != base_version_of(run.generator_version):
             return []
         made = await _scenarios_of(session, business_id, run)
         if made is None:

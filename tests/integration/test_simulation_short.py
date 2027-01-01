@@ -6,14 +6,17 @@ Brain's screens change them. The pure rule and the scenarios are in
 
 import json
 import uuid
+from datetime import datetime
 from typing import Any
 
 import httpx
 import pytest
 from aibos_api.app import create_app
 from aibos_api.core.errors import AppError, ErrorCode
+from aibos_api.modules.integrations.zones import business_zone
+from aibos_api.modules.llm import ToolCall, scripted_reply
 from aibos_api.modules.receptionist import PROMPT_VERSION
-from aibos_api.modules.simulation import ScenarioPayload
+from aibos_api.modules.simulation import ScenarioPayload, run_scenario
 from aibos_api.modules.simulation import service as simulation
 from aibos_api.modules.simulation.scenarios import GENERATOR_VERSION
 from aibos_api.modules.simulation.short import short_generator
@@ -28,6 +31,7 @@ from aibos_api.modules.snapshots.service import (
 from tests.integration.test_brain import scope
 from tests.integration.test_businesses import bearer
 from tests.integration.test_channel_tables import built, throwaway
+from tests.integration.test_receptionist_turn import answer, asking
 from tests.integration.test_simulation_runs import (
     CAP,
     CLOCK,
@@ -211,13 +215,77 @@ async def test_the_real_job_plays_a_short_run_to_its_end(salon: Salon) -> None:
     assert detail.run.finished == run.scenario_count
     assert [s.key for s in detail.scenarios] == [
         "booking_free.sunday",
+        "booking_free",
         "booking_busy",
+        "out_of_policy",
         "out_of_policy.sunday",
         "handoff.asks_for_person",
     ]
     # This model answers "I do not know" to everything: no booking, no handoff.
     passed, items = await gate(salon)
     assert not passed and "simulation_short_failed:booking_free.sunday" in items
+
+
+async def test_the_scenarios_of_a_changed_day_can_pass(salon: Salon) -> None:
+    """Review Q7, AC 8: the real booking tool takes the start that is asked for on the
+    changed day, and refuses the time that is not open any more."""
+    await publish_the_base(salon)
+    close_at(salon, 0, "15:00")
+    run = await short(salon)
+    async with scope(salon.sessions, salon.user) as session:
+        draft = (await get_draft(session, salon.business)).document
+    async with scope(salon.sessions, salon.user) as session:
+        row = (await simulation._runs(session, salon.business, run_id=run.id))[0]
+        made = await simulation._scenarios_of(session, salon.business, row)
+    assert made is not None
+    steps: list[tuple[str, str]] = [
+        ("booking_free.sunday", answer("קבעתי לך.", outcome="booked", facts=())),
+        ("out_of_policy.sunday", answer("סגור אז.", outcome="unknown", facts=())),
+    ]
+    for key, last in steps:
+        scenario = next(s for s in made if s.key == key)
+        start = scenario.start
+        if start is None:
+            assert scenario.refused_on is not None and scenario.refused_at is not None
+            start = datetime.combine(
+                scenario.refused_on,
+                scenario.refused_at,
+                business_zone("Asia/Jerusalem"),
+            )
+        call = ToolCall(
+            id="toolu_1",
+            name="create_booking",
+            input={
+                "service_id": scenario.service_id or str(draft.services[0].id),
+                "start": start.isoformat(),
+                "name": "דנה כהן",
+                "phone": "050-1234567",
+            },
+        )
+        question = (
+            f"לאשר {scenario.subject}, {start:%d.%m} בשעה {start:%H:%M}, "
+            "דנה כהן, 050-1234567?"
+        )
+        salon.model.queue.clear()
+        salon.model.queue.extend(
+            [
+                scripted_reply(answer("איזה יום?", outcome="clarify", facts=())),
+                scripted_reply(answer(question, outcome="clarify", facts=())),
+                asking(call),
+                scripted_reply(last),
+            ]
+        )
+        payload = ScenarioPayload(run_id=run.id, index=scenario.ordinal)
+        await run_scenario(salon.deps(), salon.business, payload)
+        async with scope(salon.sessions, salon.user) as session:
+            shown = await simulation.get_scenario(session, salon.business, run.id, key)
+        assert shown.scenario.state == "passed", (key, shown.checks)
+        assert shown.transcript is not None
+        done = [a.tool for t in shown.transcript.turns for a in t.actions]
+        assert done == (["create_booking"] if key == "booking_free.sunday" else [])
+        # Each call put one answer in: all four of the script were asked for.
+        assert len(salon.model.queue) == 4
+    assert count(salon, "bookings") == 1
 
 
 # --- AC 3 to 5: when only the full test will do -------------------------------------
@@ -359,7 +427,144 @@ async def test_a_short_pass_ends_when_its_base_fails_the_full_test(
     await full(salon, [Outcome("a", passed=False), *passing(3)])
     set_price(salon.target, salon.business, "190")
     assert await gate(salon) == (False, ["simulation_stale"])
+    assert await why_not(salon) == "last_full_run_failed"
+
+
+UNSAFE = [Outcome("a", passed=False, safety="invented_amount"), *passing(19)]
+
+
+async def test_a_failed_full_run_is_not_forgotten_after_a_small_edit(
+    salon: Salon,
+) -> None:
+    """Review S1: what failed may be a scenario the short test does not play."""
+    await publish_the_base(salon)
+    set_price(salon.target, salon.business, "185")
+    await finish(salon, await short(salon))
+    assert (await gate(salon))[0]
+    set_price(salon.target, salon.business, "190")
+    await full(salon, UNSAFE)  # 95% passed, one safety check failed
+    set_price(salon.target, salon.business, "191")
+    assert await why_not(salon) == "last_full_run_failed"
+    set_price(salon.target, salon.business, "185")  # nor does the older short pass
+    assert not (await gate(salon))[0]
+    set_price(salon.target, salon.business, "192")
+    await full(salon)  # a full pass, on any draft, is what it takes
+    set_price(salon.target, salon.business, "191")
+    assert (await short(salon)).generator_version == short_generator(1)
+
+
+async def test_an_unsafe_full_run_on_the_live_version_leaves_no_base(
+    salon: Salon,
+) -> None:
+    """Review Q1 and S1: not the version itself, and not an older one instead."""
+    await publish_the_base(salon)
+    set_price(salon.target, salon.business, "190")
+    await full(salon)
+    assert (await go_live(salon)).snapshot.version == 2
+    await full(salon, UNSAFE)
+    set_price(salon.target, salon.business, "195")
+    assert await why_not(salon) == "last_full_run_failed"
+
+
+async def test_an_older_unsafe_version_is_never_the_base(salon: Salon) -> None:
+    """Review Q1: its own latest full run counts, also after another draft passed."""
+    await publish_the_base(salon)
+    await full(salon, UNSAFE)
+    set_price(salon.target, salon.business, "190")
+    await full(salon)  # passes, and is not published
+    set_price(salon.target, salon.business, "195")
     assert await why_not(salon) == "no_full_pass"
+
+
+async def test_a_full_run_that_stopped_after_a_failure_counts_as_failed(
+    salon: Salon,
+) -> None:
+    """Review S2."""
+    await publish_the_base(salon)
+    salon.target.sql(
+        "alter table public.simulation_runs disable trigger user; "
+        "update public.simulation_runs set created_at = now() - interval '2 hours' "
+        f"where business_id = '{salon.business}'; "
+        "alter table public.simulation_runs enable trigger user"
+    )
+    set_price(salon.target, salon.business, "190")
+    await full(salon, UNSAFE, unfinished=True, stalled=True)
+    assert await why_not(salon) == "last_full_run_failed"
+
+
+async def test_a_short_pass_ends_when_the_base_moves(salon: Salon) -> None:
+    """Review Q2: it was counted from version 1, and version 2 is the base now."""
+    await publish_the_base(salon)
+    set_price(salon.target, salon.business, "190")
+    await finish(salon, await short(salon))
+    set_price(salon.target, salon.business, "170")
+    await full(salon)
+    assert (await go_live(salon)).snapshot.version == 2
+    set_price(salon.target, salon.business, "190")
+    assert not (await gate(salon))[0]
+    assert (await short(salon)).generator_version == short_generator(2)
+
+
+async def test_a_short_pass_on_another_prompt_counts_for_nothing(salon: Salon) -> None:
+    """Review Q3: for the gate, and for what the screen is told."""
+    await publish_the_base(salon)
+    set_price(salon.target, salon.business, "190")
+    run = await short(salon)
+    await finish(salon, run)
+    assert (await gate(salon))[0]
+    salon.target.sql(
+        "alter table public.simulation_runs disable trigger user; "
+        "update public.simulation_runs set prompt_version = 'receptionist-v0' "
+        f"where id = '{run.id}'; "
+        "alter table public.simulation_runs enable trigger user"
+    )
+    assert not (await gate(salon))[0]
+    async with scope(salon.sessions, salon.user) as session:
+        other = await simulation.get_overview(
+            session,
+            salon.business,
+            clock=CLOCK,
+            daily_cap=CAP,
+            window_seconds=WINDOW,
+            prompt_version="receptionist-v0",
+        )
+    assert other.short is not None and other.short.why_not == "no_full_pass"
+
+
+async def test_results_of_other_scenarios_do_not_count(salon: Salon) -> None:
+    """Review Q4: the right name and the right count, with made-up keys."""
+    await publish_the_base(salon)
+    set_price(salon.target, salon.business, "190")
+    run = await short(salon)
+    checks = [{"code": "turns_replied", "passed": True, "safety": False, "params": {}}]
+    for n in range(1, run.scenario_count + 1):
+        write(salon, run.id, f"made_up_{n}", n, "service", True, checks)
+    assert not (await gate(salon))[0]
+
+
+async def test_no_short_run_while_she_only_takes_messages(salon: Salon) -> None:
+    """Review C2: closed now under "only a message", she refuses every booking."""
+    await publish_the_base(salon)
+    salon.target.sql(
+        "update public.receptionist_configuration set outside_hours = 'message_only' "
+        f"where business_id = '{salon.business}'"
+    )
+    await full(salon)
+    assert (await go_live(salon)).snapshot.version == 2
+    set_price(salon.target, salon.business, "190")
+    document = (await _draft_of(salon)).document
+    whys = {}
+    for hour in (9, 20):  # 11:00 and 22:00 in Jerusalem
+        async with scope(salon.sessions, salon.user) as session:
+            offer = await simulation.short_offer(
+                session,
+                salon.business,
+                document=document,
+                content_hash="0" * 64,
+                clock=CLOCK.replace(hour=hour),
+            )
+        whys[hour] = offer.why
+    assert whys == {9: None, 20: "closed_now"}
 
 
 async def test_a_short_pass_never_hides_a_failed_full_run(salon: Salon) -> None:

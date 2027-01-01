@@ -261,12 +261,12 @@ export const loadBannerView = cache((locale: AppLocale, id: string) =>
   }),
 );
 
-// The latest simulation on the draft, which "פרסום" follows while its condition says one is running (T363). Null is
-// none, or could not be read: the page is then as it was read, until a reload.
-export const loadRunOnDraft = cache((locale: AppLocale, id: string) =>
+// The simulations of the draft, for "פרסום": the latest one, which it follows while its condition says one is running
+// (T363), and whether a short test will do (T369). Null: could not be read, and the page is as it was read, until a reload.
+export const loadSimulationOverview = cache((locale: AppLocale, id: string) =>
   optional(locale, id, async ({ accessToken }) => {
     const result = await readOverview(accessToken, id);
-    return result.status === "ok" ? (result.overview.latest_on_draft?.id ?? null) : null;
+    return result.status === "ok" ? result.overview : null;
   }),
 );
 
