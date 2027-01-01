@@ -93,7 +93,8 @@ cloud has none there: the script says so and prints the command that makes one (
 
 What fails, and passes in CI:
 
-1. `publish.spec.ts` and `suggestions.spec.ts`: the 30 s limit of a test. Both pass with one worker (23 s and 25 s), so there is little room.
+1. `publish.spec.ts` and `suggestions.spec.ts`: the 30 s limit of a test. Both pass with one worker (23 s and 25 s), so there is little room. Since T376 the second is
+   two tests of about 8 s each (the old one took 12.9 s on that machine).
 2. `documents.spec.ts:101`: the file dialog does not always open. It is the machine's browser: on a bare page with one button, 23 of 160 presses of Enter
    opened nothing and 160 of 160 mouse clicks worked, with our Playwright and with the machine's own. No workaround; CI covers it.
 

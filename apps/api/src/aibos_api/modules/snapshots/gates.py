@@ -40,6 +40,10 @@ one check and one line of `GATES`.
   `simulation_running` (the newest run on this draft has not finished),
   `simulation_below_mark:<passed>/<total>` and `simulation_safety_failed:<scenario key>`
   (one for each scenario; keys are codes). A rollback is never gated.
+  A SHORT run (T369: a small change since a version that passed the full test) counts
+  only when the reader says it stands for this draft, and then EVERY scenario of it must
+  have passed: `simulation_short_failed:<scenario key>` for each that did not (one that
+  failed a safety check is named as that).
 - `whatsapp` (T318): the business's own WhatsApp number (not the simulator's) was
   checked and its token or number was refused, so no customer message could be
   answered. Fails only then; no number, only the simulator's, or a healthy one passes.
@@ -84,6 +88,7 @@ SIMULATION_STALE = "simulation_stale"
 SIMULATION_RUNNING = "simulation_running"
 SIMULATION_BELOW_MARK = "simulation_below_mark"
 SIMULATION_SAFETY_FAILED = "simulation_safety_failed"
+SIMULATION_SHORT_FAILED = "simulation_short_failed"
 # The share of a run's scenarios that must have passed (the product plan's 90%).
 SIMULATION_MARK = 0.90
 
@@ -123,7 +128,8 @@ class SimulationStanding:
     is on a row of this hash. `running`: the newest run on this hash has not finished
     and is not stalled. `finished`: a run on this hash has finished; the rest describe
     the latest finished one: `passed` of `total` scenarios, and `safety_failed`, the
-    keys of those in which a safety check failed."""
+    keys of those in which a safety check failed. `short`: that run is the short test of
+    a small change, and `failed` are the keys of its scenarios that did not pass."""
 
     any_run: bool = False
     on_draft: bool = False
@@ -132,6 +138,8 @@ class SimulationStanding:
     passed: int = 0
     total: int = 0
     safety_failed: tuple[str, ...] = ()
+    short: bool = False
+    failed: tuple[str, ...] = ()
 
 
 class SimulationReader(Protocol):
@@ -297,7 +305,16 @@ def _simulation(inputs: GateInputs) -> GateResult:
         items.append(SIMULATION_STALE if stale else SIMULATION_MISSING)
     else:
         # Integer arithmetic: 9 of 10 is the mark, 8 of 9 (0.888...) is not.
-        if standing.total <= 0 or standing.passed * 100 < standing.total * round(
+        if standing.short:
+            items.extend(
+                f"{SIMULATION_SHORT_FAILED}:{key}"
+                for key in standing.failed
+                if key not in standing.safety_failed
+            )
+            named = standing.failed or standing.safety_failed
+            if standing.total <= 0 or (standing.passed != standing.total and not named):
+                items.append(SIMULATION_MISSING)
+        elif standing.total <= 0 or standing.passed * 100 < standing.total * round(
             SIMULATION_MARK * 100
         ):
             items.append(f"{SIMULATION_BELOW_MARK}:{standing.passed}/{standing.total}")
