@@ -1,6 +1,7 @@
 "use client";
 
 import { useFormatter, useTranslations } from "next-intl";
+import { cn } from "@aibos/ui";
 import type { AppointmentView } from "../api/diary";
 import { clockOf, localDay } from "../business/diary-time";
 import { formatPhone } from "../business/phone-format";
@@ -52,11 +53,22 @@ export function Times({ from, to }: { from: string; to: string }) {
 // A number as the diary stores it ("+972501234567"), for reading.
 export const readPhone = (phone: string) => formatPhone(phone.replace(/^\+/, ""));
 
-export function PhoneLink({ phone, children }: { phone: string; children?: React.ReactNode }) {
+export function PhoneLink({
+  phone,
+  children,
+  className,
+}: {
+  phone: string;
+  children?: React.ReactNode;
+  className?: string;
+}) {
   return (
     <a
       href={`tel:${phone}`}
-      className="inline-flex min-h-11 items-center gap-1 font-medium text-brand underline underline-offset-2 hover:text-brand-hover md:min-h-0"
+      className={cn(
+        "inline-flex min-h-11 items-center gap-1 font-medium text-brand underline underline-offset-2 hover:text-brand-hover md:min-h-0",
+        className,
+      )}
     >
       {children}
       <bdi dir="ltr">{readPhone(phone)}</bdi>

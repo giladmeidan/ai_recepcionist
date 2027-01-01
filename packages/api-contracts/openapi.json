@@ -2990,6 +2990,7 @@
           "already_paused",
           "chat_over",
           "contact_blocked",
+          "no_phone",
           "request_too_large",
           "rate_limited",
           "business_limit_reached",
@@ -3984,6 +3985,17 @@
             "title": "Cost Usd",
             "type": "number"
           },
+          "customer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Name"
+          },
           "handoffs": {
             "items": {
               "$ref": "#/components/schemas/HandoffView"
@@ -4111,6 +4123,7 @@
         "required": [
           "conversation_id",
           "contact_id",
+          "customer_name",
           "phone_last4",
           "started_at",
           "version",
@@ -4195,6 +4208,17 @@
           "counts": {
             "$ref": "#/components/schemas/InboxCounts"
           },
+          "customer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Name"
+          },
           "last_message_at": {
             "format": "date-time",
             "title": "Last Message At",
@@ -4261,6 +4285,7 @@
         "required": [
           "contact_id",
           "conversation_id",
+          "customer_name",
           "phone_last4",
           "started_at",
           "last_message_at",
@@ -4908,7 +4933,18 @@
             "type": "string"
           },
           "phone": {
-            "title": "Phone",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "phone_last4": {
+            "title": "Phone Last4",
             "type": "string"
           },
           "service_name": {
@@ -4927,6 +4963,7 @@
           "id",
           "customer_name",
           "phone",
+          "phone_last4",
           "service_name",
           "note",
           "created_at"
@@ -5363,7 +5400,18 @@
             "type": "string"
           },
           "phone": {
-            "title": "Phone",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "phone_last4": {
+            "title": "Phone Last4",
             "type": "string"
           }
         },
@@ -5371,6 +5419,7 @@
           "id",
           "customer_name",
           "phone",
+          "phone_last4",
           "message",
           "created_at"
         ],
@@ -6435,6 +6484,21 @@
           "end"
         ],
         "title": "PeriodView",
+        "type": "object"
+      },
+      "PhoneView": {
+        "additionalProperties": false,
+        "description": "The customer's WhatsApp number, E.164.",
+        "properties": {
+          "phone": {
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone"
+        ],
+        "title": "PhoneView",
         "type": "object"
       },
       "Policies": {
@@ -7922,6 +7986,46 @@
           "cost_usd"
         ],
         "title": "ScenarioStatus",
+        "type": "object"
+      },
+      "SearchRequest": {
+        "additionalProperties": false,
+        "description": "`query` is trimmed, 1 to 100 characters, and read as plain text. `filter` and\n`cursor` are the list's.",
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "filter": {
+            "default": "all",
+            "enum": [
+              "all",
+              "paused",
+              "unanswered",
+              "blocked"
+            ],
+            "title": "Filter",
+            "type": "string"
+          },
+          "query": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "SearchRequest",
         "type": "object"
       },
       "SendMessageRequest": {
@@ -15831,6 +15935,105 @@
         ]
       }
     },
+    "/v1/businesses/{business_id}/conversations/search": {
+      "post": {
+        "description": "The customers of the list that `query` matches, in the list's order, pages and\nfilters; `totals` are the unfiltered ones. It matches a name she gave (part of a\nword, any case), the words of her last message, and, when it is only digits,\nspaces and `+ - ( )`, her WhatsApp number or a number she left: any run of digits\nfor an owner or an administrator (`050...`, `+972...` or `972...`), at most four\ndigits against the last four for anyone else. `%` and `_` mean themselves. A POST,\nso that the words reach no address and no log. Any member.",
+        "operationId": "search_conversations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Search Conversations",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
     "/v1/businesses/{business_id}/conversations/{conversation_id}": {
       "get": {
         "description": "The chat: its turns with the reply, the facts and actions of each, or the failure\ncode, and whether a turn is running.",
@@ -16281,6 +16484,115 @@
         "summary": "Send Chat Message",
         "tags": [
           "receptionist"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/conversations/{conversation_id}/phone": {
+      "post": {
+        "description": "The full WhatsApp number of this chat's customer. Each number answered is\nrecorded (`contact.phone_viewed`, ids only) in the same transaction. Owner or\nadministrator only.",
+        "operationId": "reveal_customer_phone",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "not_found: no such WhatsApp chat of this business for the caller; no_phone: the customer has no phone number."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reveal Customer Phone",
+        "tags": [
+          "conversations"
         ]
       }
     },

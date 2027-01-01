@@ -24,8 +24,10 @@ vi.mock("../conversations/actions", () => ({
 
 import { CHAT_REFUSAL_OF } from "../chat/failure";
 import type { InboxDetail, InboxPage, InboxRow } from "../api/conversations";
+import type { Reveal } from "../conversations/reveal";
 import { NON_TEXT_MARKER, WINDOW_CLOSED_MARKER } from "../conversations/view";
-import { rowMatches } from "./conversations-parts";
+import { CustomerNumber } from "./conversations-number";
+import { SearchStatus, type Found } from "./conversations-search";
 import { ConversationsScreen, type ConversationsScreenProps } from "./conversations-screen";
 
 const CHAT = "55555555-5555-4555-8555-555555555555";
@@ -55,6 +57,7 @@ const row = (over: Record<string, unknown> = {}): InboxRow =>
     paused: true,
     blocked: false,
     phone_last4: "2231",
+    customer_name: null,
     started_at: "2026-12-17T10:00:00Z",
     ...over,
   }) as InboxRow;
@@ -132,6 +135,7 @@ const detail = (over: Record<string, unknown> = {}): InboxDetail =>
     outcome: "paused",
     paused: true,
     phone_last4: "2231",
+    customer_name: null,
     resumed: false,
     staff_replies: [],
     started_at: "2026-12-17T10:00:00Z",
@@ -226,8 +230,10 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
     expect(out).toContain(`href="${prefix(locale)}/businesses/${ID}/conversations?chat=${CHAT}"`);
     expect(out).toContain(`${esc(t.list.waitingBadge)}</span>`);
     expect(out).toContain("•••-2231");
-    expect(out).toContain(
-      `<span class="sr-only">${esc(t.detail.title)} </span><bdi dir="ltr" class="tabular-nums">•••-2231</bdi>`,
+    expect(out).toMatch(
+      new RegExp(
+        `<span class="sr-only">${esc(t.detail.title)} </span><span class="[^"]*"><span class="[^"]*"><bdi dir="ltr" class="tabular-nums">•••-2231</bdi>`,
+      ),
     );
     expect(out).toContain("יש מישהו שיכול לענות לי?");
     // The filters: three tabs with their counts, the one shown current.
@@ -437,6 +443,7 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
               id: "m1",
               customer_name: "דנה",
               phone: "0541234567",
+              phone_last4: "4567",
               message: "תחזרו אליי",
               created_at: "2026-12-17T10:02:00Z",
             },
@@ -446,6 +453,7 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
               id: "l1",
               customer_name: "רוני",
               phone: "0527654321",
+              phone_last4: "4321",
               service_name: "תספורת",
               note: "מעוניינת בתור",
               created_at: "2026-12-17T10:02:00Z",
@@ -714,6 +722,7 @@ describe.each(LOCALES)("the screen of שיחות in %s", (locale) => {
               id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
               customer_name: "דנה לוי",
               phone: "050-0000000",
+              phone_last4: "0000",
               service_name: "תספורת",
               note: "רוצה לשמוע מחיר",
               created_at: "2026-12-17T10:02:30Z",
@@ -902,7 +911,9 @@ describe.each(LOCALES)("שיחות on a phone in %s (T362)", (locale) => {
     expect(bar(out)).toContain(esc(t.detail.back));
     expect(bar(out)).toMatch(/<a [^>]*class="[^"]*min-h-11/);
     // The heading says who it is; the bar says it again for the eye only.
-    expect(bar(out)).toMatch(/<span aria-hidden="true"[^>]*><bdi[^>]*>•••-2231<\/bdi><\/span>/);
+    expect(bar(out)).toMatch(
+      /<span aria-hidden="true"[^>]*><span[^>]*><span[^>]*><bdi[^>]*>•••-2231<\/bdi>/,
+    );
   });
 
   it("a chat that is gone or cannot be read has the way back, and names no one", () => {
@@ -939,22 +950,169 @@ describe.each(LOCALES)("שיחות on a phone in %s (T362)", (locale) => {
   });
 });
 
-describe("the list's search over its page (T325)", () => {
-  const one = (over: Record<string, unknown>) =>
-    ({
-      phone_last4: "4567",
-      last_message_preview: "היי, רציתי לשאול לגבי המחירים",
-      ...over,
-    }) as InboxRow;
-  it("matches the digits of her number, the words of her last message, and everything when empty", () => {
-    expect(rowMatches(one({}), "")).toBe(true);
-    expect(rowMatches(one({}), "  ")).toBe(true);
-    expect(rowMatches(one({}), "4567")).toBe(true);
-    expect(rowMatches(one({}), "•••-45")).toBe(true);
-    expect(rowMatches(one({}), "1234")).toBe(false);
-    expect(rowMatches(one({}), "המחירים")).toBe(true);
-    expect(rowMatches(one({ last_message_preview: "Hello THERE" }), "there")).toBe(true);
-    expect(rowMatches(one({ phone_last4: null, last_message_preview: null }), "4")).toBe(false);
+// ---- T367: the name, and the search over every customer ---------------------------------------------------------------
+
+describe.each(LOCALES)("the name and the search on שיחות in %s (T367)", (locale) => {
+  const t = catalogues[locale].Conversations;
+  const named = () =>
+    props({
+      page: page([row({ customer_name: "<b>דנה</b> בדיקה" })]),
+      detail: detail({ customer_name: "<b>דנה</b> בדיקה" }),
+    });
+
+  it("shows the newest name beside the masked number in the row, the chat's header and the phone's bar, cut before the number", () => {
+    const out = draw(locale, named());
+    const name = esc("<b>דנה</b> בדיקה");
+    const shown = new RegExp(
+      `data-customer-name="true" class="min-w-0 truncate[^"]*">${name}</span><span class="shrink-0[^"]*"><bdi[^>]*>•••-2231`,
+      "g",
+    );
+    expect(out.match(shown)).toHaveLength(3);
+    expect(out).not.toContain("<b>");
+    // No name given: the masked number alone.
+    expect(draw(locale, props())).not.toContain("data-customer-name");
+  });
+
+  it("has the search box whenever the business has customers, whatever this page holds, and none for a business with none", () => {
+    const empty = (totals: Record<string, number>) =>
+      draw(
+        locale,
+        props({
+          page: page([], {
+            totals: { contacts: 0, waiting: 0, unanswered: 0, blocked: 0, ...totals },
+          }),
+          chosen: null,
+          detail: null,
+        }),
+      );
+    expect(empty({ contacts: 30 })).toContain('role="search"');
+    expect(empty({ blocked: 1 })).toContain('role="search"');
+    expect(empty({})).not.toContain('role="search"');
+  });
+
+  const status = (
+    found: Found | null,
+    filter: "all" | "paused" = "all",
+    blocked = 0,
+    lastFourOnly = false,
+  ) =>
+    html(
+      locale,
+      <SearchStatus
+        businessId={ID}
+        found={found}
+        filter={filter}
+        blocked={blocked}
+        lastFourOnly={lastFourOnly}
+      />,
+    );
+  const found = (over: Partial<Found> = {}): Found => ({
+    status: "found",
+    rows: [],
+    next: null,
+    more: "idle",
+    ...over,
+  });
+
+  it("tells who may search the last four digits only that a longer number finds nobody", () => {
+    const hint = esc(t.list.searchLastFour);
+    expect(status(found(), "all", 0, true)).toContain(hint);
+    // Words can still match the digits: the line stands beside the count too.
+    expect(status(found({ rows: [row()] }), "paused", 0, true)).toContain(hint);
+    expect(status(found({ status: "searching" }), "all", 0, true)).not.toContain(hint);
+    expect(status(found())).not.toContain(hint);
+  });
+
+  it("says in one status region what the search came to: how many, nothing (naming the tab), blocked ones, or that it could not", () => {
+    expect(status(null)).toMatch(/^<div role="status"[^>]*><\/div>$/);
+    expect(status(found({ status: "searching" }))).toContain(esc(t.list.searching));
+    expect(status(found({ rows: [row(), row({ contact_id: "x" })] }))).toContain(
+      locale === "he" ? "נמצאו 2 לקוחות" : "2 customers found",
+    );
+    expect(status(found({ rows: [row()], next: "c" }))).toContain(
+      esc(locale === "he" ? "מוצג לקוח אחד, ויש עוד" : "One customer shown, and there are more"),
+    );
+    expect(status(found())).toContain(esc(t.list.searchEmpty));
+    expect(status(found())).not.toContain(esc(t.list.searchBlockedHint));
+    expect(status(found(), "all", 2)).toContain(esc(t.list.searchBlockedHint));
+    const waiting = status(found(), "paused", 2);
+    expect(waiting).toContain(esc(t.list.searchEmptyIn.replace("{tab}", t.list.paused)));
+    expect(waiting).not.toContain(esc(t.list.searchBlockedHint));
+    expect(status(found({ status: "failed" }))).toContain(esc(t.list.searchFailed));
+    const ended = status(found({ status: "signedOut" }));
+    expect(ended).toContain(esc(t.signedOut));
+    expect(ended).toContain(`href="${prefix(locale)}/businesses/${ID}/conversations"`);
+    expect(status(found({ rows: [row()], more: "failed" }))).toContain(
+      esc(t.list.searchMoreFailed),
+    );
+  });
+});
+
+describe.each(LOCALES)("the full number on שיחות in %s (T367)", (locale) => {
+  const t = catalogues[locale].Conversations;
+  const header = (out: string) => /<header[^>]*>([\s\S]*?)<\/header>/.exec(out)![1]!;
+  const show = `>${esc(t.phone.show)}</button>`;
+
+  it("offers an owner or an administrator the button in the chat's header and in the details, and others none", () => {
+    const out = draw(locale, props());
+    expect(header(out)).toContain(show);
+    // The header, the details panel and (closed) nothing else: the dialog draws its own only when open.
+    expect(out.split(show)).toHaveLength(3);
+    expect(out).not.toContain("tel:");
+    expect(draw(locale, props({ manage: false }))).not.toContain(esc(t.phone.show));
+    const none = draw(locale, props({ detail: detail({ phone_last4: null }) }));
+    expect(none).not.toContain(esc(t.phone.show));
+    expect(none).toContain(esc(t.list.noNumber));
+  });
+
+  const number = (reveal: Reveal) =>
+    html(locale, <CustomerNumber number={{ reveal, ask: vi.fn() }} />);
+
+  it("becomes a link that calls her, and says when it could not", () => {
+    const shown = number({ status: "shown", phone: "+972500000123" });
+    expect(shown).toMatch(
+      /<a href="tel:\+972500000123"[^>]*><bdi dir="ltr">\+972 50-000-0123<\/bdi>/,
+    );
+    expect(shown).not.toContain(show);
+    // As tall as the buttons beside it at every width, not the diary's inline link from 768 px.
+    expect(shown).toMatch(/<a href="tel:[^"]*" class="[^"]*\bmin-h-11\b[^"]*\bmd:min-h-11\b/);
+    expect(shown).not.toContain("md:min-h-0");
+    expect(number({ status: "asking" })).toMatch(/<button [^>]*aria-disabled="true"/);
+    const failed = number({ status: "failed" });
+    expect(failed).toContain(show);
+    expect(failed).toMatch(new RegExp(`<div role="status"[^>]*>${esc(t.phone.failed)}</div>`));
+    expect(number({ status: "forbidden" })).toContain(esc(t.phone.forbidden));
+    const none = number({ status: "no_phone" });
+    expect(none).not.toContain(show);
+    expect(none).toContain(esc(t.list.noNumber));
+    // The live region is there before anything is said in it.
+    expect(number({ status: "hidden" })).toMatch(/<div role="status"[^>]*><\/div>/);
+  });
+
+  it("calls a number she left only where the API sent it whole, else shows its last four", () => {
+    const left = (phone: string | null) => ({
+      id: "m1",
+      customer_name: "דנה",
+      phone,
+      phone_last4: "0456",
+      message: "תחזרו אליי",
+      created_at: "2026-12-17T10:02:00Z",
+    });
+    const drawn = (phone: string | null) =>
+      draw(
+        locale,
+        props({
+          detail: detail({
+            messages_taken: [left(phone)],
+            leads: [{ ...left(phone), id: "l1", service_name: null, note: "" }],
+          }),
+        }),
+      );
+    // Twice each: the message and the lead, in the details panel.
+    expect(drawn("+972500000456").match(/<a href="tel:\+972500000456"/g)).toHaveLength(2);
+    const masked = drawn(null);
+    expect(masked).not.toContain("tel:");
+    expect(masked.match(/•••-0456/g)).toHaveLength(2);
   });
 });
 

@@ -57,3 +57,27 @@ rest; the cursor carries the rank) follow it. The pause rule itself and what the
 `GET /[locale]/businesses/[id]/conversations/waiting` (a count and nothing else, the user's own session) from one poller
 (`apps/web/src/conversations/poller.ts`), which stops, in every tab, when sign-out is pressed. Polling, not a push channel: one owner, one
 screen; revisit with messages outside the app (T407) or if the reads cost too much.
+
+## Note, 2026-12-31 (T367: find a customer and call her)
+
+- **The name** in the list and the chat is the newest one she gave, by the row's time, over her WhatsApp chats' bookings
+  (never a simulated one), messages taken and leads. It is her words, not a verified name.
+- **Search** is `POST /v1/businesses/{id}/conversations/search`: the list's one statement with one more condition, so its
+  order, cursor, filters and blocked rule hold (a blocked contact is found under "חסומים" only). Any member. A POST, so
+  the words reach no address and no access log. It matches any name she gave, the words of her last message, and, for a
+  query of digits, spaces and `+ - ( )` only, numbers: anywhere for an owner or an administrator (`050...` too); for
+  anyone else at most four digits against the last four of her WhatsApp number or of a number she left. Only ASCII digits
+  are a number. No index: measured on 2,000 contacts, see the task's build log.
+- **Her full WhatsApp number** is in no list, search or chat response, for any role. An owner or an administrator opens
+  it with `POST .../conversations/{chat}/phone`, and each opening writes `contact.phone_viewed` (ids only) in the same
+  transaction (T367-1).
+- **The exception is our own diary** (T349, not changed here): `GET .../appointments` gives every member, a viewer
+  included, each appointment's full `phone`, which for a WhatsApp booking is her number, and nothing records it. Open for
+  the owner to decide (`tasks/BEFORE_PILOT.md`, "Who may read chats").
+- **A number she left** in a message or a lead goes whole to an owner or an administrator, as `phone_last4` only to
+  others. One that IS her WhatsApp number (what the tools store on WhatsApp) is sent whole to nobody: the phone route
+  opens it, so that the chat never holds it.
+- **The record is of openings, not of everything a manager can learn.** A digit search is not recorded, and by many
+  searches (one digit added at a time) an owner or an administrator can work out a customer's whole number with no
+  `contact.phone_viewed` event. Neither the search nor the phone route has a per-user limit yet (BEFORE_PILOT).
+- Free text (a chat line, a message's words, a handoff's summary, a name) is read as written, by every member.

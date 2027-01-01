@@ -110,6 +110,8 @@ class ErrorCode(StrEnum):
     # T321 (ADR-043): the customer is blocked, so nobody writes to her from "שיחות"
     # (reply and take-over; 409, nothing written). Giving the chat back still works.
     CONTACT_BLOCKED = "contact_blocked"
+    # T367: the chat's customer has no phone number to open (404).
+    NO_PHONE = "no_phone"
     # T051: request limits. The body is over the cap (413, before any parsing); one
     # account used up its quota (429, with `Retry-After`); one account has the most
     # businesses it may create (409). Nothing was written for any of them.

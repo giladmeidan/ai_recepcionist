@@ -147,7 +147,19 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 - **Who may read chats** `security` `owner` · *before real customers write in, or before WS-6, whichever is first*
 
-  Decide again who may read `messages_taken`, `handoffs` and chats: today every member, a viewer included (T105)
+  Decide again who may read `messages_taken`, `handoffs` and chats: today every member, a viewer included (T105).
+  Decided (T367-1): full phone numbers are an owner's or an administrator's (hers is opened one at a time and recorded);
+  an operator and a viewer see the last four. The exception is our own diary (T349): every member, a viewer included,
+  sees the full numbers of appointments, and nothing records it. Still open: that, who reads the chats, names and
+  messages at all, and numbers a person typed inside free text, which every member reads
+
+- **A per-user limit on the search and the phone route** `security` · *before a business has an administrator other than
+  its owner, and before real customers write in*
+
+  `POST .../conversations/search` and `POST .../conversations/{chat}/phone` have none (T367 review S1): an owner or an
+  administrator can work out a number by many searches with no `contact.phone_viewed` event, or open every number one
+  after another, and each search costs the database up to about a second, for any member. A window per user, as
+  `diary_write_limit`
 
 - **T040** `security` · *the next Supabase CLI upgrade*
 
