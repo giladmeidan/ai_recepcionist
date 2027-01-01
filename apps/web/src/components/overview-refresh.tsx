@@ -28,7 +28,6 @@ export function OverviewRefresh({
       pollWaiting({
         url: waitingUrl,
         intervalMs: OVERVIEW_REFRESH_MS,
-        whileHidden: false,
         onWaiting: () => {
           setProblem(null);
           router.refresh();

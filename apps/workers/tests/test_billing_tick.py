@@ -149,6 +149,9 @@ class _Queue:
     async def recover_stalled_jobs(self) -> StalledSweep:
         return StalledSweep()
 
+    async def move_old_jobs(self) -> int:
+        return 0
+
     async def run_worker(self, handlers: Any, scope: Any, **kwargs: Any) -> None:
         if kwargs["wait"]:
             await asyncio.sleep(0.2)
@@ -158,7 +161,7 @@ def _for_the_worker(engine: Any) -> Any:
     """`db.create_engine` as the worker calls it: the billing lookup is built on the
     worker's own login (T043), never the API's."""
 
-    def create(settings: Any, *, login: str = "api") -> Any:
+    def create(settings: Any, *, login: str = "api", connections: int) -> Any:
         assert login == "worker"
         return engine
 
@@ -166,7 +169,9 @@ def _for_the_worker(engine: Any) -> Any:
 
 
 @asynccontextmanager
-async def _scope(settings: Any, *, job_role: str) -> AsyncIterator[Any]:
+async def _scope(
+    settings: Any, *, job_role: str, connections: int
+) -> AsyncIterator[Any]:
     yield object()
 
 

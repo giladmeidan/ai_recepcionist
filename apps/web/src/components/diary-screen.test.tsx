@@ -58,6 +58,7 @@ const appointment = (over: Partial<AppointmentView> = {}): AppointmentView => ({
   phone: "+972501234567",
   status: "booked",
   answers: [],
+  customer_change: null,
   ...over,
 });
 const OFF = {
@@ -201,6 +202,90 @@ describe.each(["he", "en"] as const)("the diary in %s", (locale) => {
     expect(controls(dialog({ status: "no_show" }))).toEqual([0, 0, 0, 1]);
     expect(controls(dialog({ status: "cancelled" }))).toEqual([0, 0, 0, 0]);
     expect(controls(dialog({}, false))).toEqual([0, 0, 0, 0]);
+  });
+
+  it("says that the customer moved or cancelled: on the day, its list and the window", () => {
+    const out = draw({
+      appointments: [
+        appointment({ customer_change: "moved" }),
+        appointment({ id: "a2", status: "cancelled", customer_change: "cancelled" }),
+      ],
+    });
+    const grid = /data-grid.*data-phone/s.exec(out)![0];
+    expect(grid).toMatch(new RegExp(`aria-label="[^"]*${esc(m.day.movedByCustomer)}"`));
+    const list = /data-list.*?<\/section>/s.exec(out)![0];
+    expect(list).toContain(esc(m.day.movedByCustomer));
+    const cancelled = /<details[^>]*data-cancelled.*?<\/details>/s.exec(out)![0];
+    expect(cancelled).toContain(esc(m.day.cancelledByCustomer));
+
+    expect(dialog({ customer_change: "moved" })).toContain(esc(m.appointment.customerMoved));
+    const gone = dialog({ status: "cancelled", customer_change: "cancelled" });
+    expect(gone).toContain(esc(m.appointment.customerCancelled));
+    expect(gone).not.toContain(esc(m.appointment.wasCancelled));
+  });
+
+  // One appointment's button in the grid, as drawn: its name for a screen reader and what is inside it.
+  const entry = (out: string) =>
+    /<button[^>]*aria-label="([^"]*)"[^>]*data-appointment="[^"]*"[^>]*>(.*?)<\/button>/s.exec(
+      /data-grid.*data-phone/s.exec(out)![0],
+    )!;
+  const seen = (markup: string) => markup.replace(/<[^>]*>/g, "");
+
+  it("keeps the name first, and the mark on a line of its own where an hour leaves room", () => {
+    const [, said, inside] = entry(
+      draw({
+        appointments: [appointment({ customer_change: "moved", ends_at: "2027-01-05T09:00:00Z" })],
+      }),
+    );
+    expect(said).toContain(esc(m.day.movedByCustomer));
+    expect(seen(inside!).startsWith("דנה לוי")).toBe(true);
+    expect(inside).toMatch(new RegExp(`data-mark="line"[^>]*>${esc(m.day.movedByCustomer)}<`));
+  });
+
+  it.each([
+    ["15 minutes", "2027-01-05T08:15:00Z"],
+    ["30 minutes", "2027-01-05T08:30:00Z"],
+  ])("never lets the mark or a no-show push the name out of %s", (_, ends) => {
+    const [, said, inside] = entry(
+      draw({
+        appointments: [appointment({ customer_change: "moved", status: "no_show", ends_at: ends })],
+      }),
+    );
+    // All of it for a screen reader, the short word for the eye, after the name.
+    expect(said).toContain(esc(m.day.movedByCustomer));
+    expect(seen(inside!).startsWith("דנה לוי")).toBe(true);
+    expect(inside).toMatch(/<span class="[^"]*shrink-0[^"]*"><bdi>דנה לוי<\/bdi><\/span>/);
+    expect(inside).toMatch(new RegExp(`data-mark="short"[^>]*>[^<]*${esc(m.day.movedShort)}<`));
+    expect(seen(inside!)).toContain(esc(m.day.noShow));
+    expect(inside).not.toContain(esc(m.day.movedByCustomer));
+  });
+
+  it("says on the closed list that a customer cancelled, and only then", () => {
+    const summary = (over: Partial<AppointmentView>[]) =>
+      /<details[^>]*data-cancelled[^>]*>\s*<summary[^>]*>(.*?)<\/summary>/s.exec(
+        draw({
+          appointments: over.map((one, i) =>
+            appointment({ id: `c${i}`, status: "cancelled", ...one }),
+          ),
+        }),
+      )![1]!;
+    const told = summary([{ customer_change: "cancelled" }, {}]);
+    expect(told).toContain(esc(m.day.cancelled.replace("{count}", "2")));
+    expect(told).toContain("data-by-customer");
+    expect(seen(told)).toContain(locale === "he" ? "מצד הלקוח" : "by the customer");
+    // Moved by the customer and cancelled by the desk since is not theirs.
+    expect(summary([{}])).not.toContain("data-by-customer");
+  });
+
+  it("says nothing of the customer where the desk was the last to change it", () => {
+    const out = draw({
+      appointments: [appointment(), appointment({ id: "a2", status: "cancelled" })],
+    });
+    for (const words of [m.day.movedByCustomer, m.day.cancelledByCustomer]) {
+      expect(out).not.toContain(esc(words));
+    }
+    expect(dialog()).not.toContain(esc(m.appointment.customerMoved));
+    expect(dialog({ status: "cancelled" })).toContain(esc(m.appointment.wasCancelled));
   });
 
   it("shows each salon question with the customer's words as text, or that it was not answered", () => {

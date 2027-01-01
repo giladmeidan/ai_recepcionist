@@ -300,6 +300,16 @@
             "title": "Answers",
             "type": "array"
           },
+          "customer_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomerChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "customer_name": {
             "title": "Customer Name",
             "type": "string"
@@ -351,7 +361,8 @@
           "customer_name",
           "phone",
           "status",
-          "answers"
+          "answers",
+          "customer_change"
         ],
         "title": "AppointmentView",
         "type": "object"
@@ -1804,6 +1815,7 @@
       },
       "ConversationStart": {
         "additionalProperties": false,
+        "description": "`version` None: the chat is on a stored draft (T368).",
         "properties": {
           "channel": {
             "enum": [
@@ -1824,8 +1836,15 @@
             "type": "string"
           },
           "version": {
-            "title": "Version",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
@@ -1875,8 +1894,15 @@
             "type": "array"
           },
           "version": {
-            "title": "Version",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
@@ -1914,6 +1940,15 @@
         ],
         "title": "CreateBusinessRequest",
         "type": "object"
+      },
+      "CustomerChange": {
+        "description": "What the customer themself did to an appointment through the receptionist\n(T353). A change at the desk clears it.",
+        "enum": [
+          "moved",
+          "cancelled"
+        ],
+        "title": "CustomerChange",
+        "type": "string"
       },
       "DateKind": {
         "description": "What `source_date` is: the document's own date, or the day it was read.",
@@ -2940,6 +2975,7 @@
           "proposal_incomplete",
           "publish_refused",
           "not_published",
+          "draft_not_ready",
           "turn_in_progress",
           "conversation_full",
           "model_unavailable",
@@ -7800,6 +7836,14 @@
             "title": "Scenario Count",
             "type": "integer"
           },
+          "scope": {
+            "enum": [
+              "full",
+              "short"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
           "started_by_you": {
             "title": "Started By You",
             "type": "boolean"
@@ -7828,6 +7872,7 @@
         "required": [
           "id",
           "mode",
+          "scope",
           "state",
           "version",
           "content_hash",
@@ -8334,6 +8379,63 @@
         "title": "Shift",
         "type": "object"
       },
+      "ShortTest": {
+        "additionalProperties": false,
+        "description": "The short test of this draft (T369): `why_not` says why only the full test will\ndo (None: a short one may start), `base_version` is the version the change is\ncounted from, and `scenarios` are what a short test would play. `team_note`: a\nchanged day is tried while the team has notes, which she reads and code does not, so\nshe may rightly refuse (T385). `opening_hours`: the time is by these alone;\n`diary`: it is by the diary, which the notes may contradict.",
+        "properties": {
+          "base_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Version"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/ScenarioInfo"
+            },
+            "title": "Scenarios",
+            "type": "array"
+          },
+          "team_note": {
+            "anyOf": [
+              {
+                "enum": [
+                  "opening_hours",
+                  "diary"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Note"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Why"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "why_not",
+          "base_version",
+          "scenarios",
+          "team_note"
+        ],
+        "title": "ShortTest",
+        "type": "object"
+      },
       "Similar": {
         "additionalProperties": false,
         "description": "What a suggestion's name is near (T209): an entry of the Brain or another waiting\nsuggestion, by its id and its name. Only a service or an employee has any.",
@@ -8366,6 +8468,7 @@
       },
       "SimulationOverview": {
         "additionalProperties": false,
+        "description": "`nobody_works` (T387): the business books in our own diary and nobody of its\nteam works at any time the full test could ask for, so its booking scenario asks as\nit would with no team, and she may rightly refuse it. `team_notes`: on our diary,\nthe draft has notes about the team, which she answers by and which may disagree\nwith the diary that chooses the time.",
         "properties": {
           "can_run": {
             "title": "Can Run",
@@ -8402,6 +8505,10 @@
             "title": "Mark",
             "type": "number"
           },
+          "nobody_works": {
+            "title": "Nobody Works",
+            "type": "boolean"
+          },
           "scenarios": {
             "items": {
               "$ref": "#/components/schemas/ScenarioInfo"
@@ -8409,15 +8516,32 @@
             "title": "Scenarios",
             "type": "array"
           },
+          "short": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShortTest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "spent_today_usd": {
             "title": "Spent Today Usd",
             "type": "number"
+          },
+          "team_notes": {
+            "title": "Team Notes",
+            "type": "boolean"
           }
         },
         "required": [
           "draft",
           "mark",
           "scenarios",
+          "nobody_works",
+          "team_notes",
+          "short",
           "latest_on_draft",
           "latest",
           "can_run",
@@ -9028,8 +9152,13 @@
       },
       "StartConversationRequest": {
         "additionalProperties": false,
-        "description": "`version` None means the live one.",
+        "description": "`version` None means the live one. `draft` asks for the Brain as it is now\n(T368: owner or administrator), and then no version may be named.",
         "properties": {
+          "draft": {
+            "default": false,
+            "title": "Draft",
+            "type": "boolean"
+          },
           "version": {
             "anyOf": [
               {
@@ -9049,6 +9178,7 @@
       },
       "StartRun": {
         "additionalProperties": false,
+        "description": "`scope` short is the short test of a small change (T369).",
         "properties": {
           "mode": {
             "enum": [
@@ -9056,6 +9186,15 @@
               "whatsapp"
             ],
             "title": "Mode",
+            "type": "string"
+          },
+          "scope": {
+            "default": "full",
+            "enum": [
+              "full",
+              "short"
+            ],
+            "title": "Scope",
             "type": "string"
           }
         },
@@ -9800,6 +9939,21 @@
           "included"
         ],
         "title": "UsageLine",
+        "type": "object"
+      },
+      "WaitingChats": {
+        "additionalProperties": false,
+        "description": "How many customers wait for a person: `totals.waiting` of the list.",
+        "properties": {
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "waiting"
+        ],
+        "title": "WaitingChats",
         "type": "object"
       },
       "WaitingCount": {
@@ -11585,6 +11739,24 @@
         ],
         "title": "WhatsappView",
         "type": "object"
+      },
+      "Why": {
+        "description": "Why a draft cannot have a short test. Codes, never Brain text; the first four are\n`small.NotSmall`'s.",
+        "enum": [
+          "nothing_changed",
+          "too_many_changes",
+          "other_detail_changed",
+          "hours_without_booking",
+          "no_full_pass",
+          "change_cannot_be_tried",
+          "full_run_on_this_draft",
+          "last_full_run_failed",
+          "closed_now",
+          "full_run_going",
+          "nobody_works_then"
+        ],
+        "title": "Why",
+        "type": "string"
       }
     },
     "securitySchemes": {
@@ -15835,7 +16007,7 @@
                 }
               }
             },
-            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+            "description": "auth_unavailable or database_unavailable; unavailable: this user is reading too many lists at the same moment."
           },
           "default": {
             "content": {
@@ -15859,7 +16031,7 @@
         ]
       },
       "post": {
-        "description": "Start a chat with the receptionist, on the live version or on `version`.",
+        "description": "Start a chat with the receptionist: on the live version, on `version`, or on the\ndraft. Starts on the draft are limited per account (429).",
         "operationId": "start_chat",
         "parameters": [
           {
@@ -15911,6 +16083,16 @@
             },
             "description": "No valid access token."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -15929,7 +16111,7 @@
                 }
               }
             },
-            "description": "error.code is not_published: nothing is live to chat with."
+            "description": "error.code is not_published: nothing is live to chat with. Or, for a draft, draft_not_ready: one detail per reason."
           },
           "422": {
             "content": {
@@ -15940,6 +16122,16 @@
               }
             },
             "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
           },
           "503": {
             "content": {
@@ -16048,7 +16240,7 @@
                 }
               }
             },
-            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+            "description": "auth_unavailable or database_unavailable; unavailable: this user is reading too many lists at the same moment."
           },
           "default": {
             "content": {
@@ -16067,6 +16259,95 @@
           }
         ],
         "summary": "Search Conversations",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/conversations/waiting/count": {
+      "get": {
+        "description": "How many customers wait for a person: the list's `totals.waiting`, and nothing\nelse. Any member.",
+        "operationId": "count_waiting_conversations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingChats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Count Waiting Conversations",
         "tags": [
           "conversations"
         ]
@@ -18708,7 +18989,7 @@
     },
     "/v1/businesses/{business_id}/diary/free-times": {
       "get": {
-        "description": "The free starts of every active person who does the treatment, for at most 14\nlocal days. Empty for a treatment with no length. Any member.",
+        "description": "The free starts of every active person who does the treatment, for at most 14\nlocal days. Empty for a treatment with no length, unless an appointment is being\nmoved. Any member.",
         "operationId": "list_diary_free_times",
         "parameters": [
           {
@@ -18778,6 +19059,25 @@
               "description": "True: the shortest notice and the last bookable day hold, as for a customer. False: for the desk, only the past is left out.",
               "title": "For Customer",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "The appointment being moved: its own time counts as free, and the times are for its own length.",
+            "in": "query",
+            "name": "moving",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The appointment being moved: its own time counts as free, and the times are for its own length.",
+              "title": "Moving"
             }
           }
         ],
@@ -23354,7 +23654,7 @@
     },
     "/v1/businesses/{business_id}/simulation": {
       "get": {
-        "description": "What the simulation screen opens with: the draft's hash and whether it can be\nplayed, the scenarios it would be played with, the latest run on this draft and the\nlatest run at all, and what the day's simulations have cost against the cap. Any\nmember.",
+        "description": "What the simulation screen opens with: the draft's hash and whether it can be\nplayed, the scenarios it would be played with, whether a short test will do (T369),\nthe latest run on this draft and the latest run at all, and what the day's\nsimulations have cost against the cap. Any member.",
         "operationId": "get_simulation",
         "parameters": [
           {
@@ -23516,7 +23816,7 @@
                 }
               }
             },
-            "description": "simulation_running: a run of this business has not finished; or simulation_not_ready: the draft cannot be played (one detail per reason of the `document` gate)."
+            "description": "simulation_running: a run of this business has not finished; or simulation_not_ready: the draft cannot be played (one detail per reason of the `document` gate), or a short test was asked for where only the full one will do (one detail at `short`, its type the reason)."
           },
           "422": {
             "content": {

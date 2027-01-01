@@ -36,12 +36,18 @@ ONLY under `blocked`: she is out of `all`, `paused` and `unanswered` and of thei
 totals, so a spammer never climbs the list; `totals.blocked` counts her. `totals`
 counts the unfiltered list of the others.
 
-SEARCH (T367) is the same statement with one more condition, so its order, cursor,
-filters and blocked rule are the list's: a blocked contact is found only under
-`blocked`. It matches, over every contact: a name she gave (any of them), the words of
-her last message, and digits (`number_terms`) in her WhatsApp number or a number she
-left. The words arrive in a body, are bound as values and compared as plain text, and
-are never logged.
+HOW IT IS READ (T380), so that a business with many customers opens as fast as one with
+few: first WHO is on the page (`_find`), then the counts, the cost, the name and the
+last message of those customers only. The whole list walks the newest messages in an
+index and stops when the page is full; a filter looks at the customers it may hold. The
+numbers of `totals`, and the badge's (`count_waiting`), are counts of their own.
+
+SEARCH (T367) finds its page among all the customers of the filter with one more
+condition, so its order, cursor, filters and blocked rule are the list's: a blocked
+contact is found only under `blocked`. It matches, over every contact: a name she gave
+(any of them), the words of her last message, and digits (`number_terms`) in her
+WhatsApp number or a number she left. The words arrive in a body, are bound as values
+and compared as plain text, and are never logged.
 
 NUMBERS. Her WhatsApp number is never sent whole in the list, a search or a chat, to
 any role: its last four digits only (`phone_reveal` opens it, and records that). A
@@ -57,12 +63,12 @@ import re
 import unicodedata
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Final, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
-from sqlalchemy import Row, text
+from sqlalchemy import Row, TextClause, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
@@ -82,6 +88,7 @@ from aibos_api.modules.tools import (
     chat_tool_counts_sql,
     customer_name_sql,
     given_matches_sql,
+    handed_off_sql,
     number_matches_sql,
     read_chat_handoffs,
     read_chat_leads,
@@ -99,6 +106,8 @@ __all__ = [
     "InboxRow",
     "NumberTerms",
     "SearchRequest",
+    "WaitingChats",
+    "count_waiting",
     "decode_cursor",
     "encode_cursor",
     "number_terms",
@@ -173,6 +182,12 @@ class InboxTotals(_Model):
     waiting: int  # paused and not answered yet
     unanswered: int  # contacts with a question she could not answer
     blocked: int
+
+
+class WaitingChats(_Model):
+    """How many customers wait for a person: `totals.waiting` of the list."""
+
+    waiting: int
 
 
 class InboxPage(_Model):
@@ -457,10 +472,12 @@ def decode_cursor(value: str) -> Cursor:
         at = datetime.fromisoformat(found[1])
         if at.tzinfo is None:
             raise CursorError("zone")
+        # In UTC: Python reads offsets that Postgres refuses (`+23:00`).
+        at = at.astimezone(UTC)
         return Cursor(rank=int(found[0]), at=at, contact_id=uuid.UUID(found[2]))
     except CursorError:
         raise
-    except (ValueError, binascii.Error, UnicodeDecodeError, TypeError):
+    except (ValueError, OverflowError, binascii.Error, TypeError):
         raise CursorError("cursor") from None
 
 
@@ -507,65 +524,229 @@ _STATS = (
     "from public.conversations c "
     "where c.business_id = :b and c.channel = 'whatsapp' and c.contact_id is not null"
 )
-_CONTACT_ROWS = (
-    f"with stats as ({_STATS}), "
-    "total as (select contact_id, count(*)::int as chats, "
-    "sum(handoffs)::int as handoffs, sum(bookings)::int as bookings, "
-    "sum(messages)::int as messages, sum(leads)::int as leads, "
-    "sum(unanswered)::int as unanswered, sum(failed_turns)::int as failed_turns, "
-    "sum(refused_tools)::int as refused_tools, sum(cost) as cost "
-    "from stats group by contact_id), "
-    "latest as (select n.contact_id, n.chat_id, n.started_at, "
-    "(n.handoffs > 0 and not n.resumed and n.idle <= :idle) as paused, "
-    "n.handoffs as n_handoffs, n.bookings as n_bookings, n.messages as n_messages, "
-    "n.leads as n_leads, n.unanswered as n_unanswered, "
-    "n.failed_turns + n.refused_tools as n_failures, "
-    f"{staff_answered_sql(':b', 'n.chat_id', 'n.contact_id')} as answered, "
-    "t.chats, t.handoffs, t.bookings, t.messages, t.leads, t.unanswered, "
-    "t.failed_turns, t.refused_tools, t.cost, k.phone, "
-    f"{open_block_sql(':b', 'n.contact_id')} as blocked, "
-    "l.kind as last_kind, l.body as last_body, "
-    "coalesce(l.received_at, n.started_at) as last_at "
-    "from stats n join total t on t.contact_id = n.contact_id "
-    "join public.contacts k on k.business_id = :b and k.id = n.contact_id "
-    "left join lateral (select m.kind, m.body, m.received_at "
-    "from public.channel_messages m where m.business_id = :b "
-    "and m.contact_id = n.contact_id and m.direction = 'inbound' "
-    "and m.handled_as in ('turn', 'fixed_reply') "
-    "order by m.received_at desc, m.provider_timestamp desc limit 1) l on true "
-    "where n.rn = 1), "
-    "rows as (select r.*, case when r.paused and not r.answered and not r.blocked "
-    "then 2 when r.paused then 1 else 0 end as rank from latest r) "
+# The contacts whose newest chat is PAUSED, one row each, found from what happened in
+# the last day (a chat quiet for longer is not paused): the business's whole history is
+# not read. A chat with no event at all is as old as its start. A contact with a chat is
+# a WhatsApp customer (`conversations_contact_channel_check`).
+_IN_A_DAY = f"created_at >= now() - interval '{IDLE_SECONDS} seconds'"
+_PAUSED_ROWS = (
+    "recent as materialized ("
+    "select e.conversation_id as id from public.conversation_events e "
+    f"where e.business_id = :b and e.{_IN_A_DAY} "
+    "union select c.id from public.conversations c "
+    f"where c.business_id = :b and c.contact_id is not null and c.{_IN_A_DAY} "
+    "and not exists (select 1 from public.conversation_events e "
+    "where e.business_id = :b and e.conversation_id = c.id)), "
+    "paused as materialized (select q.*, case when q.answered or q.blocked then 1 "
+    "else 2 end as rank from (select c.contact_id, "
+    f"{staff_answered_sql(':b', 'c.id', 'c.contact_id')} as answered, "
+    f"{open_block_sql(':b', 'c.contact_id')} as blocked "
+    # `limit 1`: each chat is read by its key, never all of them for a few.
+    "from recent x cross join lateral (select n.* from public.conversations n "
+    "where n.business_id = :b and n.id = x.id limit 1) c "
+    "where c.channel = 'whatsapp' and c.contact_id is not null "
+    f"and {handed_off_sql(':b', 'c.id')} "
+    "and not exists (select 1 from public.conversation_resumes r "
+    "where r.business_id = :b and r.conversation_id = c.id) "
+    "and c.id = (select n.id from public.conversations n "
+    "where n.business_id = :b and n.contact_id = c.contact_id "
+    "order by n.created_at desc, n.id desc limit 1)) q)"
 )
+# The open blocks, and the contacts with a question she could not answer (an index holds
+# those replies alone: its condition is the one written here).
+_BLOCKED_ROWS = (
+    "blocked as materialized (select k.contact_id from public.contact_blocks k "
+    "where k.business_id = :b and k.unblocked_at is null "
+    "and exists (select 1 from public.conversations c "
+    "where c.business_id = :b and c.contact_id = k.contact_id))"
+)
+_UNKNOWN_CONTACTS = (
+    "select distinct c.contact_id from public.conversation_events x "
+    "join public.conversations c on c.business_id = :b and c.id = x.conversation_id "
+    f"where x.business_id = :b{_UNKNOWN} "
+    "and c.channel = 'whatsapp' and c.contact_id is not null"
+)
+
+
+def _answerable(alias: str) -> str:
+    """A message of the business a turn answers: an index holds these alone."""
+    return (
+        f"{alias}.business_id = :b and {alias}.direction = 'inbound' "
+        f"and {alias}.handled_as in ('turn', 'fixed_reply')"
+    )
+
+
+def _newest_message(contact: str) -> str:
+    """Her newest such message, for `join lateral`."""
+    return (
+        "(select i.id, i.kind, i.body, i.received_at from public.channel_messages i "
+        f"where {_answerable('i')} and i.contact_id = {contact} "
+        "order by i.received_at desc, i.provider_timestamp desc, i.id desc limit 1)"
+    )
+
+
+_NEWEST_CHAT_AT = (
+    "(select max(c.created_at) from public.conversations c "
+    "where c.business_id = :b and c.contact_id = {contact})"
+)
+# After the cursor; the first page's is above every row (`_page_binds`).
+_AFTER = (
+    "(w.rank, w.last_at, w.contact_id) "
+    "< (:cr, cast(:ct as timestamptz), cast(:cid as uuid))"
+)
+_IN_ORDER = "order by w.rank desc, w.last_at desc, w.contact_id desc limit :n"
+
+# THE WHOLE LIST finds its page without looking at the other customers: the paused ones
+# are few, and the rest is read newest message first, from the index, until the page is
+# full; a message counts when it is its contact's newest. `chat_only` is a contact with
+# a chat and no such message (none in a real chat, which a message starts): her chat's
+# start is her time, so only chats as new as the page's last row are looked at.
+_FIND_ALL = (
+    "walk as materialized (select m.contact_id, m.received_at as last_at "
+    "from public.channel_messages m "
+    f"cross join lateral {_newest_message('m.contact_id')} l "
+    f"where {_answerable('m')} and l.id = m.id "
+    "and (m.received_at, m.contact_id) "
+    "< (cast(:wt as timestamptz), cast(:wid as uuid)) "
+    "and m.contact_id <> all(array(select contact_id from paused)) "
+    "and m.contact_id <> all(array(select contact_id from blocked)) "
+    "and exists (select 1 from public.conversations c "
+    "where c.business_id = :b and c.contact_id = m.contact_id) "
+    "order by m.received_at desc, m.contact_id desc limit :n), "
+    "chat_only as (select c.contact_id, max(c.created_at) as last_at "
+    "from public.conversations c "
+    f"left join lateral {_newest_message('c.contact_id')} l on true "
+    "where c.business_id = :b and l.id is null "
+    "and c.contact_id is not null and c.created_at >= coalesce((select min(last_at) "
+    "from walk having count(*) = :n), '-infinity') "
+    "and not exists (select 1 from paused p where p.contact_id = c.contact_id) "
+    "and not exists (select 1 from blocked k where k.contact_id = c.contact_id) "
+    "group by c.contact_id), "
+    "page as materialized (select * from ("
+    "select p.contact_id, p.rank, coalesce(l.received_at, "
+    f"{_NEWEST_CHAT_AT.format(contact='p.contact_id')}) as last_at "
+    f"from paused p left join lateral {_newest_message('p.contact_id')} l on true "
+    "where not p.blocked "
+    "union all select contact_id, 0, last_at from walk "
+    "union all select contact_id, 0, last_at from chat_only) w "
+    f"where {_AFTER} {_IN_ORDER})"
+)
+# A FILTER OR A SEARCH looks at each customer it may hold: a search at all of them.
+_CANDIDATES: Final[dict[InboxFilter, str]] = {
+    "all": (
+        "select distinct c.contact_id from public.conversations c "
+        "where c.business_id = :b and c.contact_id is not null "
+        "and not exists (select 1 from blocked k where k.contact_id = c.contact_id)"
+    ),
+    "paused": "select contact_id from paused where rank = 2",
+    "unanswered": (
+        f"select u.contact_id from ({_UNKNOWN_CONTACTS}) u where not exists "
+        "(select 1 from blocked k where k.contact_id = u.contact_id)"
+    ),
+    "blocked": "select contact_id from blocked",
+}
 # The search's condition (T367): the words of her last message (its white space as the
-# row shows it), her WhatsApp number, and what she gave. A null `:q` is the plain list.
+# row shows it), her WhatsApp number, and what she gave.
 _MATCHES = (
-    "(cast(:q as text) is null "
-    r"or strpos(lower(regexp_replace(w.last_body, '\s+', ' ', 'g')), "
+    r"(strpos(lower(regexp_replace(w.last_body, '\s+', ' ', 'g')), "
     "lower(cast(:q as text))) > 0 "
     f"or {number_matches_sql('w.phone')} "
     f"or {given_matches_sql(':b', 'w.contact_id')})"
 )
-# The name is read for the page's rows only.
-_PAGE = text(
-    _CONTACT_ROWS
-    + f"select p.*, {customer_name_sql(':b', 'p.contact_id')} as customer_name from ("
-    "select * from rows w "
-    "where ((:filter = 'blocked' and blocked) or (not blocked and "
-    "(:filter = 'all' or (:filter = 'paused' and rank = 2) "
-    "or (:filter = 'unanswered' and unanswered > 0)))) "
-    f"and {_MATCHES} "
-    "and (cast(:cr as integer) is null or (rank, last_at, contact_id) "
-    "< (cast(:cr as integer), cast(:ct as timestamptz), cast(:cid as uuid))) "
-    "order by rank desc, last_at desc, contact_id desc limit :n"
-    ") p order by p.rank desc, p.last_at desc, p.contact_id desc"
+
+
+def _find(filter_: InboxFilter, *, search: bool) -> str:
+    if filter_ == "all" and not search:
+        return _FIND_ALL
+    return (
+        "page as materialized (select w.contact_id, w.rank, w.last_at from ("
+        "select t.contact_id, k.phone, l.body as last_body, "
+        "coalesce(p.rank, 0) as rank, coalesce(l.received_at, "
+        f"{_NEWEST_CHAT_AT.format(contact='t.contact_id')}) as last_at "
+        f"from ({_CANDIDATES[filter_]}) t "
+        "join public.contacts k on k.business_id = :b and k.id = t.contact_id "
+        "left join paused p on p.contact_id = t.contact_id "
+        f"left join lateral {_newest_message('t.contact_id')} l on true) w "
+        f"where {_AFTER}{f' and {_MATCHES}' if search else ''} {_IN_ORDER})"
+    )
+
+
+# The list's four numbers, one row; they are the unfiltered list's, whatever is asked.
+# One pass over the chats counts the contacts and those with an unanswered question.
+_TOTALS = (
+    "totals as (select a.all_contacts, a.all_unanswered, "
+    "(select count(*) from paused where rank = 2)::int as all_waiting, "
+    "(select count(*) from blocked)::int as all_blocked from ("
+    "select count(*)::int as all_contacts, "
+    "(count(*) filter (where u.unknown))::int as all_unanswered from ("
+    "select c.contact_id, bool_or(x.conversation_id is not null) as unknown "
+    "from public.conversations c left join (select distinct x.conversation_id "
+    f"from public.conversation_events x where x.business_id = :b{_UNKNOWN}) x "
+    "on x.conversation_id = c.id "
+    "where c.business_id = :b and c.channel = 'whatsapp' "
+    "and c.contact_id is not null group by c.contact_id) u "
+    "where not exists (select 1 from blocked k where k.contact_id = u.contact_id)) a)"
 )
-_TOTALS = text(
-    _CONTACT_ROWS + "select (count(*) filter (where not blocked))::int as contacts, "
-    "(count(*) filter (where rank = 2))::int as waiting, "
-    "(count(*) filter (where unanswered > 0 and not blocked))::int as unanswered, "
-    "(count(*) filter (where blocked))::int as blocked from rows"
+
+
+def _page_sql(filter_: InboxFilter, *, search: bool) -> TextClause:
+    """One page and the four numbers: who is on it (`page`), then the counts, the cost,
+    the name and the last message of those customers only. The numbers are on every row,
+    and on the one row (its `contact_id` null) of a page with nobody on it."""
+    return text(
+        f"with {_PAUSED_ROWS}, {_BLOCKED_ROWS}, {_find(filter_, search=search)}, "
+        f"{_TOTALS}, stats as ({_STATS} "
+        "and c.contact_id = any(array(select contact_id from page))), "
+        "total as (select contact_id, count(*)::int as chats, "
+        "sum(handoffs)::int as handoffs, sum(bookings)::int as bookings, "
+        "sum(messages)::int as messages, sum(leads)::int as leads, "
+        "sum(unanswered)::int as unanswered, sum(failed_turns)::int as failed_turns, "
+        "sum(refused_tools)::int as refused_tools, sum(cost) as cost "
+        "from stats group by contact_id), "
+        # Materialized, so that a name is looked for once per customer.
+        "names as materialized (select contact_id, "
+        f"{customer_name_sql(':b', 'page.contact_id')} as customer_name from page), "
+        "listed as (select g.contact_id, g.rank, g.last_at, n.chat_id, n.started_at, "
+        "g.rank > 0 as paused, coalesce(p.answered, false) as answered, "
+        "n.handoffs as n_handoffs, n.bookings as n_bookings, "
+        "n.messages as n_messages, n.leads as n_leads, n.unanswered as n_unanswered, "
+        "n.failed_turns + n.refused_tools as n_failures, "
+        "t.chats, t.handoffs, t.bookings, t.messages, t.leads, t.unanswered, "
+        "t.failed_turns, t.refused_tools, t.cost, k.phone, "
+        "exists (select 1 from blocked o where o.contact_id = g.contact_id) "
+        "as blocked, l.kind as last_kind, l.body as last_body, y.customer_name "
+        "from page g join stats n on n.contact_id = g.contact_id and n.rn = 1 "
+        "join names y on y.contact_id = g.contact_id "
+        "join total t on t.contact_id = g.contact_id "
+        "join public.contacts k on k.business_id = :b and k.id = g.contact_id "
+        "left join paused p on p.contact_id = g.contact_id "
+        f"left join lateral {_newest_message('g.contact_id')} l on true) "
+        "select * from totals left join listed on true "
+        "order by rank desc, last_at desc, contact_id desc"
+    )
+
+
+_PAGES: Final = {
+    (f, search): _page_sql(f, search=search)
+    for f in _CANDIDATES
+    for search in (False, True)
+}
+_WAITING = text(
+    f"with {_PAUSED_ROWS} select count(*)::int as waiting from paused where rank = 2"
 )
+# Above every row: a page's first bind values. The uuid is the largest one.
+_TOP: Final = ("infinity", str(uuid.UUID(int=2**128 - 1)))
+
+
+def _page_binds(after: Cursor | None) -> dict[str, Any]:
+    """The cursor for the page (`c*`), and for the walk of the customers of rank 0
+    (`w*`), which starts at its top while the cursor is still among the paused."""
+    at, contact = _TOP
+    if after is not None:
+        at, contact = after.at.isoformat(), str(after.contact_id)
+    rank = _RANKS[-1] + 1 if after is None else after.rank
+    walk_at, walk_contact = (at, contact) if rank == 0 else _TOP
+    return {"cr": rank, "ct": at, "cid": contact, "wt": walk_at, "wid": walk_contact}
 
 
 def _last4(phone: str | None) -> str | None:
@@ -600,25 +781,22 @@ async def read_page(
             after = decode_cursor(cursor)
         except CursorError:
             raise _bad_cursor("query" if query is None else "body") from None
-    base = {"b": business_id, "idle": IDLE_SECONDS, "quiet": list(_QUIET_CODES)}
-    found = list(
-        await session.execute(
-            _PAGE,
-            {
-                **base,
-                "filter": filter_,
-                "q": query,
-                "full": terms.full,
-                "local": terms.local,
-                "tail": terms.tail,
-                "cr": None if after is None else after.rank,
-                "ct": None if after is None else after.at,
-                "cid": None if after is None else str(after.contact_id),
-                "n": page_size + 1,
-            },
-        )
-    )
-    totals = (await session.execute(_TOTALS, base)).one()
+    binds: dict[str, Any] = {
+        "b": business_id,
+        "quiet": list(_QUIET_CODES),
+        "n": page_size + 1,
+    }
+    if query is not None:
+        binds |= {
+            "q": query,
+            "full": terms.full,
+            "local": terms.local,
+            "tail": terms.tail,
+        }
+    statement = _PAGES[filter_, query is not None]
+    answer = list(await session.execute(statement, {**binds, **_page_binds(after)}))
+    totals = answer[0]
+    found = [r for r in answer if r.contact_id is not None]
     shown = found[:page_size]
     rows = [_row(r) for r in shown]
     more = len(found) > page_size
@@ -630,12 +808,20 @@ async def read_page(
             else None
         ),
         totals=InboxTotals(
-            contacts=totals.contacts,
-            waiting=totals.waiting,
-            unanswered=totals.unanswered,
-            blocked=totals.blocked,
+            contacts=totals.all_contacts,
+            waiting=totals.all_waiting,
+            unanswered=totals.all_unanswered,
+            blocked=totals.all_blocked,
         ),
     )
+
+
+async def count_waiting(session: AsyncSession, business_id: uuid.UUID) -> WaitingChats:
+    """The badge's number (T380), with no page, no name and no cost read. Any member; a
+    stranger or another business's id is 404."""
+    await require_role(session, business_id, READERS)
+    found = await session.execute(_WAITING, {"b": business_id})
+    return WaitingChats(waiting=found.scalar_one())
 
 
 def _row(r: Row[Any]) -> InboxRow:

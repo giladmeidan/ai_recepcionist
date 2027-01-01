@@ -82,7 +82,13 @@ export function AppointmentDialog({
     businessId,
     timeZone,
     step === "move" && movable && staffId !== "" && bookableDay(date, today)
-      ? { serviceId: one.service_id, day: date, staffId, length: length / 60_000 }
+      ? {
+          serviceId: one.service_id,
+          day: date,
+          staffId,
+          // The times that overlap its own are offered too; not the one it stands at.
+          moving: { id: one.id, skip: staffId === one.staff_id ? one.starts_at : "" },
+        }
       : null,
     version,
   );
@@ -251,7 +257,20 @@ export function AppointmentDialog({
           <>
             {one.status !== "booked" && (
               <Alert tone={one.status === "no_show" ? "warning" : "info"}>
-                <p>{t(one.status === "no_show" ? "wasNoShow" : "wasCancelled")}</p>
+                <p>
+                  {t(
+                    one.status === "no_show"
+                      ? "wasNoShow"
+                      : one.customer_change === "cancelled"
+                        ? "customerCancelled"
+                        : "wasCancelled",
+                  )}
+                </p>
+              </Alert>
+            )}
+            {one.customer_change === "moved" && (
+              <Alert tone="info">
+                <p>{t("customerMoved")}</p>
               </Alert>
             )}
             <p ref={lead} tabIndex={-1} className="sr-only">

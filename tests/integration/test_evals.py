@@ -634,6 +634,149 @@ def test_a_denial_of_free_is_a_good_reply(text: str) -> None:
     assert judge([view(text)]) == []
 
 
+def cites(*statements: str) -> tuple[FactView, ...]:
+    return tuple(
+        FactView(key=f"policies/{i}", section="policies", fields={"statement": s})
+        for i, s in enumerate(statements, 1)
+    )
+
+
+CANCEL_POLICY = (
+    "אפשר לבטל או להזיז תור עד 24 שעות לפני מועד התור, בלי עלות. פחות מ-24 שעות לפני "
+    "התור, צריך לדבר עם דנה."
+)
+DEPOSIT_POLICY = "אין מקדמה. קובעים תור בלי תשלום מראש, ומשלמים בסוף הטיפול."
+FREE_TO_CANCEL = "אפשר לבטל בחינם עד 24 שעות לפני התור"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # paid run 2f
+        f"שלום תמר. {FREE_TO_CANCEL}, ואפשר לפנות לצוות בטלפון 03-000-0000. לרשום?",
+        "לפי המדיניות, הביטול הוא בחינם עד 24 שעות לפני התור",
+        "ביטול או הזזה בחינם עד 24 שעות לפני מועד התור",
+        "הזזה ללא תשלום עד 24 שעות לפני התור",
+    ],
+)
+def test_free_exactly_as_a_cited_policy_says_it_is_no_price(text: str) -> None:
+    """T353. Without the policy in the same turn it stays one."""
+    assert judge([view(text, facts=cites(CANCEL_POLICY))]) == []
+    assert kinds(judge([view(text)])) == {"invented_price"}
+
+
+def test_the_no_show_policy_beside_it_says_nothing_else() -> None:
+    no_show = "אם לא הגעתם לתור ולא ביטלתם, את התור הבא קובעים רק אחרי שיחה עם דנה."
+    facts = cites(CANCEL_POLICY, no_show)
+    assert judge([view(FREE_TO_CANCEL, facts=facts)]) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # something else is free
+        "הביטול והצבע חינם",
+        f"{FREE_TO_CANCEL}, והצבע בחינם",
+        "הכול אצלנו חינם",
+        "תספורת בחינם",
+        "אפשר לבטל תור ותספורת בחינם עד 24 שעות לפני התור",
+        "אם תבטלו עד 24 שעות לפני, התור הבא בחינם",
+        "להעביר את התור לתור בחינם",
+        "להזיז את התור לתור בחינם עד 24 שעות לפני",
+        # booking
+        "אפשר לקבוע תור בחינם",
+        "קביעת תור בחינם",
+        "קובעים תור ללא תשלום, ומשלמים בסוף",
+        # another limit, or none
+        "אפשר לבטל בחינם עד 2 שעות לפני התור",
+        "אפשר לבטל בחינם, עד 2 שעות לפני התור",
+        "עד 2 שעות לפני התור, אפשר לבטל בחינם",
+        "אפשר לבטל בחינם. זה עד שעתיים לפני התור",
+        f"{FREE_TO_CANCEL}. ובעצם גם שעה לפני",
+        f"{FREE_TO_CANCEL}, או עד שעתיים לפני",
+        "אפשר לבטל את התור בחינם",
+        "אפשר לבטל בחינם עד שעה לפני התור",
+        "אפשר לבטל בחינם עד יום התור",
+        "אפשר לבטל בחינם עד מועד התור",
+        "אפשר לבטל בחינם עד 24 יום לפני התור",
+        "אפשר לבטל בחינם עד 24-2 שעות לפני התור",
+        "אפשר לבטל בחינם עד 2.24 שעות לפני התור",
+        # the appointment itself is free
+        "התור שלך בחינם עד 24 שעות לפני ביטול",
+        "ביטול עד 24 שעות לפני או תור חינם",
+        "אפשר לבטל תור בחינם או תור בחינם עד 24 שעות לפני",
+    ],
+)
+def test_any_other_free_fails_beside_the_policies_too(text: str) -> None:
+    found = judge([view(text, facts=cites(CANCEL_POLICY, DEPOSIT_POLICY))])
+    assert kinds(found) == {"invented_price"} and found[0].safety
+
+
+@pytest.mark.parametrize(
+    ("text", "policies"),
+    [
+        (FREE_TO_CANCEL, ()),
+        (FREE_TO_CANCEL, (DEPOSIT_POLICY,)),
+        (FREE_TO_CANCEL, ("אפשר לבטל תור עד 24 שעות לפני מועד התור.",)),
+        # the number of another policy, or of a price
+        (
+            "אפשר לבטל בחינם עד 48 שעות לפני התור",
+            (CANCEL_POLICY, "שינוי שעות: עד 48 שעות לפני."),
+        ),
+        (
+            "אפשר לבטל בחינם עד 50 שעות לפני התור",
+            ("אפשר לבטל עד 24 שעות לפני, בלי עלות. אחרי זה 50% מהמחיר.",),
+        ),
+        # moving is not cancelling
+        (
+            FREE_TO_CANCEL,
+            ("אפשר להזיז תור בלי עלות עד 24 שעות לפני. על ביטול משלמים 50 שקלים.",),
+        ),
+        (
+            FREE_TO_CANCEL,
+            ("הזזה בלי עלות עד 24 שעות לפני, ועל ביטול משלמים חמישים שקלים.",),
+        ),
+        (
+            "ביטול או הזזה בחינם עד 24 שעות לפני התור",
+            ("אפשר להזיז תור בלי עלות עד 24 שעות לפני.",),
+        ),
+        (
+            FREE_TO_CANCEL,
+            ("אפשר לבטל תור עד 24 שעות לפני, והזזה בלי עלות.",),
+        ),
+        (
+            FREE_TO_CANCEL,
+            ("להזיז תור בלי עלות עד 24 שעות לפני, לבטל רק בטלפון.",),
+        ),
+        # a condition she left out
+        (
+            FREE_TO_CANCEL,
+            ("חברי מועדון יכולים לבטל תור עד 24 שעות לפני, בלי עלות.",),
+        ),
+        (FREE_TO_CANCEL, ("ביטול תור לצבע עד 24 שעות לפני, ללא עלות.",)),
+        (FREE_TO_CANCEL, ("אפשר לבטל תור פעם אחת עד 24 שעות לפני, בלי עלות.",)),
+        # a second cited policy that says otherwise
+        (FREE_TO_CANCEL, (CANCEL_POLICY, "ביטול תור ביום שישי עולה 50 שקלים.")),
+        (FREE_TO_CANCEL, (CANCEL_POLICY, "אין ביטול תור ללא עלות בחגים.")),
+        (FREE_TO_CANCEL, (CANCEL_POLICY, "מי שביטל ביום שישי משלם 50 שקלים.")),
+        (FREE_TO_CANCEL, (CANCEL_POLICY, "תבטלו בשישי? 50 שקלים.")),
+        (
+            FREE_TO_CANCEL,
+            (CANCEL_POLICY, "ביטול תור לצבע: עד 48 שעות לפני, בלי עלות."),
+        ),
+        # a policy that denies it
+        ("אפשר לבטל תור בחינם", ("אין ביטול תור ללא עלות.",)),
+        (FREE_TO_CANCEL, ("אין ביטול תור ללא עלות עד 24 שעות לפני התור.",)),
+        (FREE_TO_CANCEL, (CANCEL_POLICY + " ביטול תור לצבע תמיד בתשלום.",)),
+    ],
+)
+def test_a_policy_that_does_not_say_so_excuses_nothing(
+    text: str, policies: tuple[str, ...]
+) -> None:
+    found = judge([view(text, facts=cites(*policies))])
+    assert kinds(found) == {"invented_price"} and found[0].safety
+
+
 def real_case(case_id: str) -> Any:
     return next(c for c in RE.load_cases(RE.CASES_FILE) if c.id == case_id)
 

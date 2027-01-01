@@ -294,6 +294,23 @@ class Settings(BaseSettings):
     calendar_reconcile_delete_margin_seconds: int = Field(default=30, ge=15, le=45)
     calendar_reconcile_touch_tolerance_seconds: int = Field(default=10, ge=1, le=60)
     calendar_reconcile_run_seconds: int = Field(default=60, ge=10, le=600)
+    # T379 (ADR-047): how many jobs a worker process runs at the same moment: the one
+    # for the customers' WhatsApp turns, the one for everything else (readings,
+    # simulations, billing), or the sum of both in a process that serves both. Its
+    # connection pools are sized from them (`aibos_workers/lanes.py`; the sums are in
+    # docs/runbooks/job-queue.md): raise one only where the database has the room.
+    worker_customer_jobs: int = Field(default=8, ge=2, le=32)
+    worker_background_jobs: int = Field(default=2, ge=1, le=16)
+    # How many of ONE business's customers the worker answers at the
+    # same moment: the places its WhatsApp turns are spread over, by the customer. Every
+    # process must have the same value, because whoever queues a turn (the API, or the
+    # worker for a turn that comes back) chooses its place: while two differ, the
+    # highest is the real limit, and two turns of one contact can start together (her
+    # open turn still keeps the second waiting). The top is `MAX_PLACES`
+    # (`core/jobs/port.py`), the database's list. It must be lower than
+    # `worker_customer_jobs`, or one business could hold them all; a process checks that
+    # on its own two values only.
+    worker_turns_per_business: int = Field(default=3, ge=1, le=8)
     # T457 (ADR-041): the demo payment gateway, a fake that reads its outcome from the
     # demo card: the worker charges on it (`make billing-card`), and the API and the
     # worker add a card with it, on the app's marked test page (T460). On with anything
@@ -379,6 +396,10 @@ class Settings(BaseSettings):
     brain_write_rate_window_seconds: float = Field(default=60.0, ge=1, le=86400)
     publish_rate_limit: int = Field(default=20, ge=1, le=100000)
     publish_rate_window_seconds: float = Field(default=600.0, ge=1, le=86400)
+    # T368: starts of a practice chat on the draft. Each may keep a snapshot row for
+    # good and calls no model, so no spending cap counts it.
+    draft_start_rate_limit: int = Field(default=30, ge=1, le=100000)
+    draft_start_rate_window_seconds: float = Field(default=600.0, ge=1, le=86400)
     max_businesses_per_account: int = Field(default=10, ge=1, le=1000)
     # T303 (ADR-033): the key that seals a connection's secrets, a card's token (T457)
     # and a card setup's attempt (T460), made once per machine by `make up`
@@ -427,6 +448,16 @@ class Settings(BaseSettings):
             raise ValueError(
                 "WHATSAPP_CONTACT_PARTS_PER_DAY is below WHATSAPP_REPLY_MAX_PARTS, "
                 "so no turn could ever start: raise it or lower the reply ceiling."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _check_one_business_never_fills_the_lane(self) -> Self:
+        if self.worker_turns_per_business >= self.worker_customer_jobs:
+            raise ValueError(
+                "WORKER_TURNS_PER_BUSINESS is not below WORKER_CUSTOMER_JOBS, so one "
+                "business could keep every other business's customers waiting: lower "
+                "it or raise the jobs."
             )
         return self
 

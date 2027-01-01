@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { catalogues, esc, html } from "../test-support/businesses";
 import { FACT_FIELDS } from "../chat/facts";
-import type { Pending } from "../chat/state";
+import type { Chat, Pending } from "../chat/state";
 import type { TurnView } from "../chat/sse";
 import { Transcript } from "./playground-parts";
 
@@ -45,12 +45,13 @@ const turn = (over: Partial<TurnView> = {}): TurnView => ({
 const draw = (
   locale: "he" | "en",
   turns: TurnView[],
-  over: { pending?: Pending | null; idle?: boolean; live?: boolean } = {},
+  over: { pending?: Pending | null; idle?: boolean; live?: boolean; chat?: Chat } = {},
 ) =>
   html(
     locale,
     <Transcript
-      chat={CHAT}
+      chat={over.chat ?? CHAT}
+      barId="bar"
       live={over.live ?? true}
       turns={turns}
       pending={over.pending ?? null}
@@ -73,9 +74,31 @@ describe.each(["he", "en"] as const)("the transcript in %s", (locale) => {
 
   it("says whether the chat's version is the live one, in words, so a chat on an old version is never mistaken for a live one", () => {
     expect(draw(locale, [], { live: true })).toContain(m.chatOnLive.replace("{version}", "2"));
+    expect(draw(locale, [], { live: true })).not.toContain('data-slot="badge"');
     const old = draw(locale, [], { live: false });
     expect(old).toContain(m.chatOnOld.replace("{version}", "2"));
     expect(old).not.toContain(m.chatOnLive.replace("{version}", "2"));
+  });
+
+  // T368: a draft chat has no version. It is marked, says that a change needs a new chat, and is never "live",
+  // also when nothing is live (both sides of that comparison are then absent).
+  it("marks a draft chat, says a change needs a new chat, and never calls it live", () => {
+    for (const live of [false, true]) {
+      const out = draw(locale, [], { live, chat: { ...CHAT, version: null } });
+      expect(out).toContain(esc(m.chatOnDraft));
+      expect(out).toContain(esc(m.chatOnDraftHelp));
+      // Told apart from a live chat at a glance, not only by its words.
+      expect(out).toMatch(new RegExp(`data-slot="badge"[^>]*>${m.versionDraft}</span>`));
+      expect(out).not.toContain(m.chatOnLive.split("{version}")[0]);
+      expect(out).not.toContain(m.chatOnOld.replace("{version}", ""));
+    }
+  });
+
+  it("says that the draft is the same as the version the chat opened on", () => {
+    const out = draw(locale, [], { chat: { ...CHAT, sameAsDraft: true } });
+    expect(out).toContain(esc(m.draftSame.replace("{version}", "2")));
+    expect(out).toContain(m.chatOnLive.replace("{version}", "2"));
+    expect(draw(locale, [])).not.toContain(esc(m.draftSame.replace("{version}", "2")));
   });
 
   it("renders what the customer and the model wrote as text, never as markup, with dir=auto", () => {

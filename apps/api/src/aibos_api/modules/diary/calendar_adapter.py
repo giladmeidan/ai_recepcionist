@@ -7,7 +7,8 @@ business (`as_job=True`) or a member's (the playground). The caller holds none w
 waits (ADR-030). A result is returned only after its transaction committed.
 
 THE REQUEST KEY IS MADE BY CODE from the event id, which code made from the booking key:
-the same yes again is the same appointment, and `read_booking` finds it.
+the same yes again is the same appointment, and `read_booking` finds it. A move keeps
+both, so a move and a cancellation name the appointment by the event id too (T353).
 
 WHAT IS KNOWN AFTER A FAILURE. A rule's refusal is raised inside the transaction, so
 nothing was written (`SLOT_TAKEN`, `PeopleRefused`, `BAD_REQUEST`). Anything else, a
@@ -27,12 +28,16 @@ from aibos_api.modules.diary.appointments import customer_bounds
 from aibos_api.modules.diary.customer import (
     DiaryRefused,
     Refusal,
+    Standing,
     Treatment,
     appointment_by_key,
     customer_book,
+    customer_cancel,
     customer_look,
+    customer_move,
     customer_rules,
     customer_team,
+    customer_upcoming,
 )
 from aibos_api.modules.diary.models import (
     AppointmentAnswer,
@@ -50,6 +55,7 @@ from aibos_api.modules.integrations.calendar_port import (
     CalendarError,
     CalendarEvent,
     EventState,
+    OwnAppointment,
     PeopleCode,
     PeopleLook,
     PeopleRefused,
@@ -125,6 +131,7 @@ class DiaryCalendar:
         *,
         now: datetime,
         verified_phone: str | None,
+        moving: str | None = None,
     ) -> PeopleLook:
         async def read(session: AsyncSession) -> PeopleLook:
             found = await customer_look(
@@ -136,6 +143,7 @@ class DiaryCalendar:
                 now,
                 verified_phone=verified_phone,
                 as_job=self._as_job,
+                moving=None if moving is None else request_key_of(moving),
             )
             zone = business_zone(ask.time_zone)
             return PeopleLook(
@@ -195,6 +203,90 @@ class DiaryCalendar:
     async def read_booking(self, event_id: str) -> PersonBooking | None:
         made = await self._appointment(event_id)
         return None if made is None else _booking(event_id, made)
+
+    async def upcoming(
+        self, event_ids: Sequence[str], *, now: datetime
+    ) -> tuple[OwnAppointment, ...]:
+        by_key = {request_key_of(event_id): event_id for event_id in event_ids}
+        if not by_key:
+            return ()
+
+        async def read(session: AsyncSession) -> tuple[OwnAppointment, ...]:
+            found = await customer_upcoming(
+                session, self._business_id, list(by_key), now, as_job=self._as_job
+            )
+            return tuple(
+                OwnAppointment(
+                    by_key[a.request_key],
+                    a.starts_at,
+                    a.ends_at,
+                    a.staff_id,
+                    a.person_name,
+                    a.service_id,
+                    a.service_name,
+                    a.changeable,
+                )
+                for a in found
+            )
+
+        return await self._in_transaction(read)
+
+    async def move(
+        self,
+        ask: TreatmentAsk,
+        *,
+        event_id: str,
+        shown_person_id: uuid.UUID,
+        shown_start: datetime,
+        person_id: uuid.UUID,
+        start: datetime,
+        now: datetime,
+        verified_phone: str | None,
+    ) -> PersonBooking:
+        # A time with no offset would be read in this machine's own zone.
+        if shown_start.tzinfo is None or start.tzinfo is None:
+            raise CalendarError(CalendarCode.BAD_REQUEST)
+
+        async def write(session: AsyncSession) -> AppointmentView:
+            moved, _ = await customer_move(
+                session,
+                self._business_id,
+                _treatment(ask),
+                request_key_of(event_id),
+                Standing(shown_person_id, shown_start),
+                person_id,
+                start,
+                now,
+                verified_phone=verified_phone,
+                as_job=self._as_job,
+            )
+            return moved
+
+        return _booking(event_id, await self._in_transaction(write))
+
+    async def cancel(
+        self,
+        *,
+        event_id: str,
+        shown_person_id: uuid.UUID,
+        shown_start: datetime,
+        now: datetime,
+    ) -> PersonBooking:
+        if shown_start.tzinfo is None:
+            raise CalendarError(CalendarCode.BAD_REQUEST)
+
+        async def write(session: AsyncSession) -> AppointmentView:
+            gone, _ = await customer_cancel(
+                session,
+                self._business_id,
+                request_key_of(event_id),
+                Standing(shown_person_id, shown_start),
+                now,
+                as_job=self._as_job,
+            )
+            return gone
+
+        return _booking(event_id, await self._in_transaction(write))
 
     async def get_event(self, event_id: str) -> CalendarEvent | None:
         """A booked appointment only: a cancelled one is gone."""
@@ -282,4 +374,5 @@ def _booking(event_id: str, made: AppointmentView) -> PersonBooking:
         made.ends_at,
         made.staff_id,
         made.status is AppointmentStatus.BOOKED,
+        None if made.customer_change is None else made.customer_change.value,
     )

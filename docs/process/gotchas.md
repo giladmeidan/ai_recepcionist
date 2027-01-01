@@ -55,7 +55,7 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 
 ## Database and migrations
 
-- Migrations go one at a time, and no unmerged migration stays on the shared database.
+- Migrations are applied and merged one at a time, and no unmerged migration stays on the shared database.
 - A new tenant table is registered in `REGISTRY` (`tests/tenant-isolation/conftest.py`). `absent_on` there means
   "must be absent", not "may be": remove it in the change the merge window applies.
 - A migration that creates or alters a role pins its file in `CLUSTER_WIDE_PINS` (`tests/support/throwaway_db.py`).

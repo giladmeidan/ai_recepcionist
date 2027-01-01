@@ -16,6 +16,8 @@ export type ScenarioStatus = Schemas["ScenarioStatus"];
 export type ScenarioInfo = Schemas["ScenarioInfo"];
 export type ScenarioDetail = Schemas["ScenarioDetail"];
 export type RunMode = Schemas["StartRun"]["mode"];
+export type RunScope = NonNullable<Schemas["StartRun"]["scope"]>;
+export type ShortTest = Schemas["ShortTest"];
 
 const KEY_PATTERN = /^[A-Za-z0-9._-]{1,120}$/;
 export const isScenarioKey = (key: unknown): key is string =>
@@ -42,8 +44,11 @@ function toOverview(body: unknown): SimulationOverview | null {
   for (const run of [body.latest_on_draft, body.latest]) {
     if (run != null && !isRun(run)) return null;
   }
+  const short = body.short ?? null;
+  if (short !== null && !(isRecord(short) && Array.isArray(short.scenarios))) return null;
   return {
     ...body,
+    short,
     latest_on_draft: body.latest_on_draft ?? null,
     latest: body.latest ?? null,
   } as SimulationOverview;
@@ -110,7 +115,7 @@ export async function readScenario(
 }
 
 // What a refused start says: the API's code, which the screen words. `blockers` are the reasons of the `document` gate
-// when the draft is not ready.
+// when the draft is not ready, or the one reason a short test (T369) will not do.
 export type StartRefusalCode =
   "simulation_running" | "simulation_cap_reached" | "model_unavailable" | "simulation_not_ready";
 const REFUSALS: readonly string[] = [
@@ -125,16 +130,17 @@ export type StartResult =
   | { status: "refused"; code: StartRefusalCode; blockers: string[] }
   | { status: "forbidden" | "not_found" | "unauthenticated" | "unavailable" | "error" };
 
-// Starts a run of the draft in `mode`. Sent once per click, never retried: a second run would cost again.
+// Starts a run of the draft in `mode`: every scenario, or the short test of a small change. Sent once per click, never retried: a second run would cost again.
 export async function startRun(
   accessToken: string,
   businessId: string,
   mode: RunMode,
+  scope: RunScope = "full",
   options: Options = {},
 ): Promise<StartResult> {
   if (!UUID_PATTERN.test(businessId) || !isMode(mode)) return { status: "error" };
   const route = `${base(businessId)}/runs`;
-  const answer = await apiRequest("POST", route, accessToken, options, { mode });
+  const answer = await apiRequest("POST", route, accessToken, options, { mode, scope });
   if (answer.kind === "none") return { status: "unavailable" };
   if (answer.kind === "redirect") return { status: "error" };
   if (answer.status === 202) {

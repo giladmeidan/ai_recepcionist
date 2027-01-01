@@ -690,7 +690,8 @@ export interface paths {
         put?: never;
         /**
          * Start Chat
-         * @description Start a chat with the receptionist, on the live version or on `version`.
+         * @description Start a chat with the receptionist: on the live version, on `version`, or on the
+         *     draft. Starts on the draft are limited per account (429).
          */
         post: operations["start_chat"];
         delete?: never;
@@ -719,6 +720,27 @@ export interface paths {
          *     so that the words reach no address and no log. Any member.
          */
         post: operations["search_conversations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/conversations/waiting/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count Waiting Conversations
+         * @description How many customers wait for a person: the list's `totals.waiting`, and nothing
+         *     else. Any member.
+         */
+        get: operations["count_waiting_conversations"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1174,7 +1196,8 @@ export interface paths {
         /**
          * List Diary Free Times
          * @description The free starts of every active person who does the treatment, for at most 14
-         *     local days. Empty for a treatment with no length. Any member.
+         *     local days. Empty for a treatment with no length, unless an appointment is being
+         *     moved. Any member.
          */
         get: operations["list_diary_free_times"];
         put?: never;
@@ -1886,9 +1909,9 @@ export interface paths {
         /**
          * Get Simulation
          * @description What the simulation screen opens with: the draft's hash and whether it can be
-         *     played, the scenarios it would be played with, the latest run on this draft and the
-         *     latest run at all, and what the day's simulations have cost against the cap. Any
-         *     member.
+         *     played, the scenarios it would be played with, whether a short test will do (T369),
+         *     the latest run on this draft and the latest run at all, and what the day's
+         *     simulations have cost against the cap. Any member.
          */
         get: operations["get_simulation"];
         put?: never;
@@ -2337,6 +2360,7 @@ export interface components {
         AppointmentView: {
             /** Answers */
             answers: components["schemas"]["AppointmentAnswer"][];
+            customer_change: components["schemas"]["CustomerChange"] | null;
             /** Customer Name */
             customer_name: string;
             /**
@@ -3013,7 +3037,10 @@ export interface components {
             /** Authorization Url */
             authorization_url: string;
         };
-        /** ConversationStart */
+        /**
+         * ConversationStart
+         * @description `version` None: the chat is on a stored draft (T368).
+         */
         ConversationStart: {
             /**
              * Channel
@@ -3028,7 +3055,7 @@ export interface components {
             /** Greeting */
             greeting: string;
             /** Version */
-            version: number;
+            version: number | null;
         };
         /** ConversationView */
         ConversationView: {
@@ -3054,7 +3081,7 @@ export interface components {
             /** Turns */
             turns: components["schemas"]["TurnView"][];
             /** Version */
-            version: number;
+            version: number | null;
         };
         /**
          * CreateBusinessRequest
@@ -3068,6 +3095,13 @@ export interface components {
             /** Time Zone */
             time_zone: string;
         };
+        /**
+         * CustomerChange
+         * @description What the customer themself did to an appointment through the receptionist
+         *     (T353). A change at the desk clears it.
+         * @enum {string}
+         */
+        CustomerChange: "moved" | "cancelled";
         /**
          * DateKind
          * @description What `source_date` is: the document's own date, or the day it was read.
@@ -3426,7 +3460,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "no_phone" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "time_taken" | "time_not_free" | "appointment_state" | "diary_draft_unchecked";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "draft_not_ready" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "no_phone" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "time_taken" | "time_not_free" | "appointment_state" | "diary_draft_unchecked";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -5358,6 +5392,11 @@ export interface components {
             safety_failed: number;
             /** Scenario Count */
             scenario_count: number;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "full" | "short";
             /** Started By You */
             started_by_you: boolean;
             /**
@@ -5534,6 +5573,24 @@ export interface components {
             weekday: number;
         };
         /**
+         * ShortTest
+         * @description The short test of this draft (T369): `why_not` says why only the full test will
+         *     do (None: a short one may start), `base_version` is the version the change is
+         *     counted from, and `scenarios` are what a short test would play. `team_note`: a
+         *     changed day is tried while the team has notes, which she reads and code does not, so
+         *     she may rightly refuse (T385). `opening_hours`: the time is by these alone;
+         *     `diary`: it is by the diary, which the notes may contradict.
+         */
+        ShortTest: {
+            /** Base Version */
+            base_version: number | null;
+            /** Scenarios */
+            scenarios: components["schemas"]["ScenarioInfo"][];
+            /** Team Note */
+            team_note: ("opening_hours" | "diary") | null;
+            why_not: components["schemas"]["Why"] | null;
+        };
+        /**
          * Similar
          * @description What a suggestion's name is near (T209): an entry of the Brain or another waiting
          *     suggestion, by its id and its name. Only a service or an employee has any.
@@ -5552,7 +5609,14 @@ export interface components {
              */
             type: "entry" | "suggestion";
         };
-        /** SimulationOverview */
+        /**
+         * SimulationOverview
+         * @description `nobody_works` (T387): the business books in our own diary and nobody of its
+         *     team works at any time the full test could ask for, so its booking scenario asks as
+         *     it would with no team, and she may rightly refuse it. `team_notes`: on our diary,
+         *     the draft has notes about the team, which she answers by and which may disagree
+         *     with the diary that chooses the time.
+         */
         SimulationOverview: {
             /** Can Run */
             can_run: boolean;
@@ -5563,10 +5627,15 @@ export interface components {
             latest_on_draft: components["schemas"]["RunSummary"] | null;
             /** Mark */
             mark: number;
+            /** Nobody Works */
+            nobody_works: boolean;
             /** Scenarios */
             scenarios: components["schemas"]["ScenarioInfo"][];
+            short: components["schemas"]["ShortTest"] | null;
             /** Spent Today Usd */
             spent_today_usd: number;
+            /** Team Notes */
+            team_notes: boolean;
         };
         /**
          * SimulationTranscript
@@ -5841,19 +5910,34 @@ export interface components {
         };
         /**
          * StartConversationRequest
-         * @description `version` None means the live one.
+         * @description `version` None means the live one. `draft` asks for the Brain as it is now
+         *     (T368: owner or administrator), and then no version may be named.
          */
         StartConversationRequest: {
+            /**
+             * Draft
+             * @default false
+             */
+            draft: boolean;
             /** Version */
             version?: number | null;
         };
-        /** StartRun */
+        /**
+         * StartRun
+         * @description `scope` short is the short test of a small change (T369).
+         */
         StartRun: {
             /**
              * Mode
              * @enum {string}
              */
             mode: "text" | "whatsapp";
+            /**
+             * Scope
+             * @default full
+             * @enum {string}
+             */
+            scope: "full" | "short";
         };
         /**
          * StatementView
@@ -6152,6 +6236,14 @@ export interface components {
             unit: string;
             /** Used */
             used: number;
+        };
+        /**
+         * WaitingChats
+         * @description How many customers wait for a person: `totals.waiting` of the list.
+         */
+        WaitingChats: {
+            /** Waiting */
+            waiting: number;
         };
         /** WaitingCount */
         WaitingCount: {
@@ -6678,6 +6770,13 @@ export interface components {
             simulator: boolean;
             whatsapp: components["schemas"]["WhatsappNumberCard"] | null;
         };
+        /**
+         * Why
+         * @description Why a draft cannot have a short test. Codes, never Brain text; the first four are
+         *     `small.NotSmall`'s.
+         * @enum {string}
+         */
+        Why: "nothing_changed" | "too_many_changes" | "other_detail_changed" | "hours_without_booking" | "no_full_pass" | "change_cannot_be_tried" | "full_run_on_this_draft" | "last_full_run_failed" | "closed_now" | "full_run_going" | "nobody_works_then";
     };
     responses: never;
     parameters: never;
@@ -9855,7 +9954,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            /** @description auth_unavailable or database_unavailable; unavailable: this user is reading too many lists at the same moment. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9908,6 +10007,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description No such business, chat or version, or not the caller's: one answer. */
             404: {
                 headers: {
@@ -9917,7 +10025,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description error.code is not_published: nothing is live to chat with. */
+            /** @description error.code is not_published: nothing is live to chat with. Or, for a draft, draft_not_ready: one detail per reason. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9928,6 +10036,15 @@ export interface operations {
             };
             /** @description The input is not valid. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9977,6 +10094,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InboxPage"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description auth_unavailable or database_unavailable; unavailable: this user is reading too many lists at the same moment. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    count_waiting_conversations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitingChats"];
                 };
             };
             /** @description No valid access token. */
@@ -11929,6 +12113,8 @@ export interface operations {
                 staff_id?: string | null;
                 /** @description True: the shortest notice and the last bookable day hold, as for a customer. False: for the desk, only the past is left out. */
                 for_customer?: boolean;
+                /** @description The appointment being moved: its own time counts as free, and the times are for its own length. */
+                moving?: string | null;
             };
             header?: never;
             path: {
@@ -15267,7 +15453,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description simulation_running: a run of this business has not finished; or simulation_not_ready: the draft cannot be played (one detail per reason of the `document` gate). */
+            /** @description simulation_running: a run of this business has not finished; or simulation_not_ready: the draft cannot be played (one detail per reason of the `document` gate), or a short test was asked for where only the full one will do (one detail at `short`, its type the reason). */
             409: {
                 headers: {
                     [name: string]: unknown;

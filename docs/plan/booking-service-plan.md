@@ -45,7 +45,7 @@ appointment. It may import `identity`, `audit`, `brain` (read) and `integrations
 | `diary_staff_services` | Which treatments each person does |
 | `diary_staff_hours` | Weekday, start and end; a break is the space between two rows |
 | `diary_time_off` | A person, or everyone, blocked from one moment to another |
-| `diary_appointments` | Person, times, treatment id and name, customer name and phone, status (booked, cancelled, no-show), the caller's own key. T352 adds the salon's questions with the answers, and no contact, source or event id column: the `bookings` row holds the contact and the event id, and the key is made from the event id. T353 adds "waiting for approval" |
+| `diary_appointments` | Person, times, treatment id and name, customer name and phone, status (booked, cancelled, no-show), the caller's own key. T352 adds the salon's questions with the answers, and no contact, source or event id column: the `bookings` row holds the contact and the event id, and the key is made from the event id. T357 adds "waiting for approval" |
 
 An exclusion constraint on `diary_appointments` (business, person, time range; booked rows only) is what
 prevents a double booking. `btree_gist` is already installed.
@@ -63,7 +63,8 @@ So the owner's side is built first, in files T344 does not touch, and the recept
 | T350 | Pick a template and adjust it (7, 8) | fast, `ui` | T349 | A |
 | T351 | Finish a setup, get the suggestion and a filled template (2, 3) | full, `ai` `schema` `ui` | T350 | A |
 | T352 | Three customers book three people at the same hour by WhatsApp (12) | full, `ai` `schema` | T347, T344 | B |
-| T353 | A customer moves or cancels; the owner approves a booking (13) | full, `ai` `schema` `security` `ui` | T349, T352 | B |
+| T353 | A customer moves or cancels (13) | full, `ai` `schema` `security` `ui` | T349, T352 | B |
+| T357 | The owner approves a booking; the customer hears of a change at the desk (13) | full, `ai` `schema` `ui` | T353 | B |
 | T354 | Switch a salon with bookings on, then off; the copy to Google (4) | full, `schema` `security` `ui` | T351, T353 | A |
 | T355 | The add-on on the bill, opening only for who has it (1) | full, `owner` `ui`, perhaps `schema` | T354, price | A |
 | T356 | A reminder the day before | full, `paid` `owner` | T353, the pilot | later |
@@ -71,7 +72,7 @@ So the owner's side is built first, in files T344 does not touch, and the recept
 - **Side by side:** lane A (screens, from T348) and lane B (T352) share no files. T353 adds buttons to T349's screen
   and T351 adds a setup step, so these two run side by side only if T353's web part waits for T351. T354 waits for both.
 - **One after another:** T348 to T351 share `messages/he.json`, `messages/en.json` and the sidebar.
-- **One migration at a time:** T347, then T351 and T352 in either order, then T353 and T354. T347 holds only what T347 to T350 use.
+- **One migration at a time** (since 2027-01-01 only for applying and merging; `workflow.md`, "Working in parallel", rule 2)**:** T347, then T351 and T352 in either order, then T353 and T354. T347 holds only what T347 to T350 use.
   T352 needs one because the worker, which answers WhatsApp, may not write here yet; the owner decides that grant.
 - **While T347 is built,** no other booking task can run beside it: they all need its API.
 
@@ -171,17 +172,28 @@ So the owner's side is built first, in files T344 does not touch, and the recept
   is in the task file.
 - **Stops for the owner:** a yes (`schema`: the worker may write appointments); the Mac for the migration and paid evals.
 
-### T353: customers move and cancel, and the owner approves
+### T353: customers move and cancel
 
 - **Goal:** a change does not need a phone call.
 - **Scope:** find upcoming appointments by the contact who writes, never by a typed phone number or name (13); move and
-  cancel after a clear yes; inside the cancel limit, a message to the owner instead. The optional approval (a pending
-  booking holds the time). When the owner changes something, the message to the customer is shown first and sent only
-  inside WhatsApp's 24 hours.
+  cancel after a clear yes, which code reads; only an appointment she booked herself; inside the cancel limit, a message.
+  The diary marks what the customer changed. The brief is in [its task](../../tasks/T353-move-and-cancel.md).
 - **Acceptance criteria:** nobody can see, move or cancel another contact's appointment, also when they give its details;
-  a refused new time keeps the old one; outside the 24 hours the owner is told to call; a stale "yes" changes nothing;
-  with mode `google` nothing changes (she still takes a message).
-- **Files:** `modules/tools/**`, `modules/receptionist/**`, `modules/channels/**`, the diary's appointment components, evals.
+  a refused new time keeps the old one; a stale "yes" changes nothing; with mode `google` nothing changes (she still
+  takes a message).
+- **Files:** `modules/tools/**`, `modules/receptionist/**`, `modules/diary/**`, the diary's components, a migration, evals.
+- **Stops for the owner:** a yes (the worker may change appointments); the Mac for the migration and paid evals.
+
+### T357: the owner approves, and the customer hears of a change
+
+Split from T353 on 31 December (the owner's yes): an approval is worth nothing until the customer hears of it.
+
+- **Goal:** a salon approves a booking itself, and nobody has to phone about a change made at the desk.
+- **Scope:** the optional approval (a pending booking holds the time); when the owner approves, refuses or changes
+  something, the message to the customer is shown first and sent only inside WhatsApp's 24 hours.
+- **Acceptance criteria:** a held time cannot be booked by another; the customer is told "booked" only after the approval;
+  outside the 24 hours the owner is told to call.
+- **Files:** `modules/diary/**`, `modules/channels/**`, `modules/tools/**`, the diary's components, a migration, evals.
 - **Stops for the owner:** a yes; the Mac for a small migration ("waiting for approval") and paid evals.
 
 ### T354: switching on and off, and the copy to Google

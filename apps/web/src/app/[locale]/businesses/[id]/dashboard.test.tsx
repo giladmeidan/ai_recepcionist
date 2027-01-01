@@ -62,11 +62,15 @@ vi.mock("../../../../business/go-live-actions", () => ({
 }));
 const pageApi = vi.hoisted(() => ({
   readInbox: vi.fn(),
+  countWaitingChats: vi.fn(),
   readWhatsapp: vi.fn(),
   readPublishView: vi.fn(),
   readBusinessOverview: vi.fn(),
 }));
-vi.mock("../../../../api/conversations", () => ({ readInbox: pageApi.readInbox }));
+vi.mock("../../../../api/conversations", () => ({
+  readInbox: pageApi.readInbox,
+  countWaitingChats: pageApi.countWaitingChats,
+}));
 vi.mock("../../../../api/whatsapp", () => ({ readWhatsapp: pageApi.readWhatsapp }));
 vi.mock("../../../../api/snapshots", () => ({ readPublishView: pageApi.readPublishView }));
 vi.mock("../../../../api/overview", () => ({
@@ -109,6 +113,7 @@ beforeEach(() => {
   diaryApi.readAppointments.mockReset();
   diaryApi.readAppointments.mockResolvedValue({ status: "ok", entries: [] });
   for (const read of Object.values(pageApi)) read.mockReset();
+  pageApi.countWaitingChats.mockResolvedValue({ status: "ok", waiting: 0 });
   pageApi.readInbox.mockResolvedValue({
     status: "ok",
     page: { rows: [], totals: { waiting: 0 }, next_cursor: null },
@@ -292,6 +297,18 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     expect(proposalsApi.countWaiting.mock.calls).toEqual(
       asks ? [["tok", ID, { timeoutMs: 2000 }]] : [],
     );
+  });
+
+  // T380: the number of customers who wait is there from the first draw, and an unread one breaks nothing.
+  it.each([
+    [{ status: "ok", waiting: 3 }, true],
+    [{ status: "ok", waiting: 0 }, false],
+    [{ status: "error" }, false],
+  ])("layout: waiting chats %j: badge %s", async (count, badge) => {
+    pageApi.countWaitingChats.mockResolvedValue(count);
+    const out = html(locale, await layout(locale, ID));
+    expect(/data-slot="badge"[^>]*>(?:<[^>]*>)*3</.test(out)).toBe(badge);
+    expect(out).toContain("<main>page body</main>");
   });
 
   // T203 owner decision 5: until the setup is READY the dashboard links to the setup agent; a reader (who cannot start or
@@ -522,8 +539,9 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     await page(locale, ID);
     expect(api.getBusiness).toHaveBeenCalledTimes(1);
     expect(brainApi.readBrain).toHaveBeenCalledTimes(1);
-    // The badge and the card of who waits come from one answer (T366).
+    // The card of who waits reads the customers; the badge asks for its number alone (T380).
     expect(pageApi.readInbox).toHaveBeenCalledTimes(1);
+    expect(pageApi.countWaitingChats.mock.calls).toEqual([["tok", ID, { timeoutMs: 2000 }]]);
   });
 
   it.each([

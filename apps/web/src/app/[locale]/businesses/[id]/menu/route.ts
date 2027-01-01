@@ -1,6 +1,6 @@
 import { hasLocale } from "next-intl";
 import { getBusiness } from "../../../../../api/businesses";
-import { readInbox } from "../../../../../api/conversations";
+import { countWaitingChats } from "../../../../../api/conversations";
 import { readDiaryMode } from "../../../../../api/diary";
 import { countWaiting } from "../../../../../api/proposals";
 import { AuthUnavailableError, currentSession, type Session } from "../../../../../auth/session";
@@ -42,12 +42,12 @@ export async function GET(
   const options = { timeoutMs: COUNT_TIMEOUT_MS };
   const [suggestions, chats, diary] = await Promise.all([
     decides ? countWaiting(accessToken, id, options) : null,
-    decides ? readInbox(accessToken, id, { filter: "paused", cursor: null }, options) : null,
+    decides ? countWaitingChats(accessToken, id, options) : null,
     readDiaryMode(accessToken, id, options),
   ]);
   const numbers: MenuNumbers = {
     suggestions: !decides ? 0 : suggestions?.status === "ok" ? suggestions.waiting : null,
-    chats: !decides ? 0 : chats?.status === "ok" ? chats.page.totals.waiting : null,
+    chats: !decides ? 0 : chats?.status === "ok" ? chats.waiting : null,
     diary: diary.status === "ok" ? diary.mode === "own" : null,
   };
   return Response.json(numbers, { headers: { "cache-control": "no-store" } });

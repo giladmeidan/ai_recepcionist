@@ -243,7 +243,7 @@ async def test_a_user_route_enqueues_with_no_queue_or_job_role_for_the_api_login
     stack: Stack, throwaway: Target, salon: uuid.UUID, owner: AuthUser
 ) -> None:
     """T043 criterion 7 (ADR-044): the upload route enqueues the extraction through
-    `aibos_enqueue_v1` with the API's login holding no membership of the queue role
+    `aibos_enqueue_v3` with the API's login holding no membership of the queue role
     or the job role. In CI (mode A) the login is the real `aibos_api`; before the
     window, the fixture's stand-in of it. The same login, on its own connection, is
     refused `SET ROLE` for both roles and may become no role but `authenticated`."""

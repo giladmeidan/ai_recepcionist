@@ -182,9 +182,6 @@ export function DiarySettingsScreen({
           {t("readOnly")}
         </p>
       )}
-      <Alert tone="info" data-not-yet>
-        {t("notYet")}
-      </Alert>
       {/* In the page before it is filled, so a screen reader says what was saved. */}
       <div role="status" className={applied ? undefined : "sr-only"}>
         {applied && <AppliedNote applied={applied} />}

@@ -6,6 +6,8 @@ Accepted, 16 December 2026 (approved with the T323 brief; gate G1 of the product
 
 T043, 18 December 2026 (ADR-044), Decision 2's "executable by `aibos_api` only" is read as "executable by `aibos_api` and `aibos_worker`": the worker builds its platform cap on its own login (`build_platform_gate(login=)`) and calls `private.platform_llm_spend` there, so ADR-044 D5 grants EXECUTE to `aibos_worker` and keeps it for `aibos_api`, which the API's gate uses. The function and the cap are unchanged; nothing is read from a tenant table by either login. Decision text is not edited.
 
+T379, 1 January 2027 (ADR-047): the worker is two processes, so there is one more gate that the others cannot see, and the customers' process runs 8 turns at once instead of 1. The platform's total can pass the cap by what the other processes have in flight and by the later calls of every turn that runs, in the same process too: for the customers' process 8 turns × 4 calls = 32 at most (40 on our own diary); ADR-047 has the other processes. A business's WhatsApp cap can be passed by all the calls of its running turns, at most `WORKER_TURNS_PER_BUSINESS` (3) turns instead of 1, when every process has the same value. Both are tested (`tests/integration/test_worker_lanes.py`).
+
 ## Context
 
 Until T323 the API and the worker each held a lifetime `Budget(LLM_RUN_BUDGET_USD)` in memory: a

@@ -85,6 +85,7 @@ BILLING_CLOSE = JobDefinition(
     payload_model=ClosePayload,
     max_attempts=3,
     retry_wait_seconds=60,
+    priority=10,
 )
 
 
@@ -99,6 +100,7 @@ BILLING_COLLECT = JobDefinition(
     payload_model=CollectPayload,
     max_attempts=3,
     retry_wait_seconds=60,
+    priority=10,
 )
 
 # The process's payment gateway and credentials key, set once at start (like the

@@ -82,6 +82,8 @@ export const REFUSAL_OF: Record<ApiErrorCode | RelayErrorCode, RefusalKind> = {
   receptionist_busy: "overloaded",
   model_unavailable: "modelUnavailable",
   not_published: "notPublished",
+  // T368: a refusal of starting a chat on the draft; a send never meets it.
+  draft_not_ready: "unavailable",
   unauthenticated: "signedOut",
   validation_error: "invalidText",
   bad_request: "invalidText",

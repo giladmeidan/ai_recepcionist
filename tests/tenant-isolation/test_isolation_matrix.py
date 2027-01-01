@@ -1686,7 +1686,52 @@ NOT_PER_TABLE = {
     "test_b_pointing_at_an_id_held_in_a_s_business_is_answered_as_a_random_id",
     # T318: Meta's number id is the one thing a business can name that is another's.
     "test_b_connecting_a_number_a_holds_is_refused_and_writes_nothing_of_a_s",
+    # T353: two columns of one table that no member may name in an insert.
+    "test_no_member_marks_an_appointment_as_hers_or_as_a_customer_s_change",
 }
+
+
+@pytest.mark.parametrize("role", ["owner", "administrator"])
+async def test_no_member_marks_an_appointment_as_hers_or_as_a_customer_s_change(
+    target: Target, factory: SessionFactory, auth_users: AuthUsers, role: str
+) -> None:
+    """T353. `by_receptionist` is what lets the worker's role move or cancel a row, and
+    `customer_change` what tells the desk the customer did: no member names either in
+    an INSERT, so a row of a member's is the desk's. The same insert without them
+    works."""
+    if target.sql(
+        "select count(*) from pg_attribute where attrelid = "
+        "to_regclass('public.diary_appointments') and attname = 'by_receptionist'"
+    ) != ["1"]:
+        pytest.skip(f"T353's migration is not on the {target.name} ({DECLARED_ABSENT})")
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    target.sql(SEED_DIARY.format(business=business_a))
+    target.sql(
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{business_a}', '{user_b.id}', '{role}')"
+    )
+    insert = (
+        "insert into public.diary_appointments (business_id, staff_id, service_id, "
+        "service_name, starts_at, ends_at, customer_name, phone, request_key{columns}) "
+        "values (:id, :id, :id, 'S', now() + interval '40 days', now() + interval "
+        "'40 days 30 minutes', 'N', '+972509999999', gen_random_uuid(){values})"
+    )
+    for user in (user_a, user_b):
+        plain = await trial(
+            factory, user.id, insert.format(columns="", values=""), id=business_a
+        )
+        assert plain == (None, None, 1)
+        for column, value in (
+            ("by_receptionist", "true"),
+            ("by_receptionist", "false"),
+            ("customer_change", "'moved'"),
+            ("customer_change", "null"),
+        ):
+            sql = insert.format(columns=f", {column}", values=f", {value}")
+            forged = await trial(factory, user.id, sql, id=business_a)
+            assert forged.sqlstate == "42501", (column, value)
+            assert "permission denied" in (forged.message or ""), column
 
 
 def test_every_matrix_case_is_parametrized_from_the_registry() -> None:
@@ -2039,6 +2084,8 @@ ROUTE_CASES: dict[str, RouteCase] = {
     # T366: the dashboard's numbers. A plain read with no id of its own.
     f"GET {BUSINESS}/overview": RouteCase(),
     f"GET {BUSINESS}/conversations": RouteCase(200, inbox=True),
+    # T380: how many wait, a number alone.
+    f"GET {BUSINESS}/conversations/waiting/count": RouteCase(200, inbox=True),
     # T367: the search (the words in a body) and the full number of a chat's customer.
     f"POST {BUSINESS}/conversations/search": RouteCase(
         200, {"query": "private"}, inbox=True
@@ -2277,6 +2324,7 @@ OTHER_CASES: dict[str, str] = {
         (
             f"GET {DIARY}/free-times query:service_id",
             f"GET {DIARY}/free-times query:staff_id",
+            f"GET {DIARY}/free-times query:moving",
             f"GET {DIARY}/appointments query:staff_id",
             f"POST {DIARY}/staff body:body.employee_id",
             f"POST {DIARY}/staff body:body.service_ids",
@@ -2819,6 +2867,9 @@ async def test_b_naming_a_s_diary_ids_is_answered_as_a_random_id(
     (visit,) = target.sql(
         f"select id from public.diary_appointments where business_id = '{business_b}'"
     )
+    (their_visit,) = target.sql(
+        f"select id from public.diary_appointments where business_id = '{business_a}'"
+    )
 
     async def call(
         method: str, path: str, body: Any = None, **query: str
@@ -2867,6 +2918,13 @@ async def test_b_naming_a_s_diary_ids_is_answered_as_a_random_id(
     cases: list[tuple[int, str, Callable[[str], Awaitable[tuple[int, Any]]]]] = [
         (404, a["services"], lambda i: free(i, b["staff"])),
         (200, a["staff"], lambda i: free(b["services"], i)),
+        (
+            404,
+            their_visit,
+            lambda i: call(
+                "GET", "/free-times", service_id=b["services"], moving=i, **day
+            ),
+        ),
         (
             200,
             a["staff"],

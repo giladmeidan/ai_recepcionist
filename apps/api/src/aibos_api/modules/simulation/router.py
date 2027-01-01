@@ -45,20 +45,28 @@ def _now(request: Request) -> datetime:
     return clock()
 
 
+def _prompt_version(request: Request) -> str:
+    return service.agent_prompt_version(
+        receptionist_v2=request.app.state.settings.receptionist_v2
+    )
+
+
 @router.get("", responses=BUSINESS_RESPONSES)
 async def get_simulation(
     business_id: UUID, request: Request, session: UserSessionDep
 ) -> SimulationOverview:
     """What the simulation screen opens with: the draft's hash and whether it can be
-    played, the scenarios it would be played with, the latest run on this draft and the
-    latest run at all, and what the day's simulations have cost against the cap. Any
-    member."""
+    played, the scenarios it would be played with, whether a short test will do (T369),
+    the latest run on this draft and the latest run at all, and what the day's
+    simulations have cost against the cap. Any member."""
     return await service.get_overview(
         session,
         business_id,
         clock=_now(request),
         daily_cap=_cap(request),
         window_seconds=_window(request),
+        prompt_version=_prompt_version(request),
+        team=request.app.state.team_hours,
     )
 
 
@@ -73,7 +81,9 @@ async def get_simulation(
             "description": (
                 "simulation_running: a run of this business has not finished; or "
                 "simulation_not_ready: the draft cannot be played (one detail per "
-                "reason of the `document` gate)."
+                "reason of the `document` gate), or a short test was asked for where "
+                "only the full one will do (one detail at `short`, its type the "
+                "reason)."
             ),
         },
         429: {
@@ -99,9 +109,9 @@ async def start_simulation_run(
         clock=_now(request),
         daily_cap=_cap(request),
         window_seconds=_window(request),
-        prompt_version=service.agent_prompt_version(
-            receptionist_v2=request.app.state.settings.receptionist_v2
-        ),
+        prompt_version=_prompt_version(request),
+        team=request.app.state.team_hours,
+        scope=body.scope,
     )
 
 

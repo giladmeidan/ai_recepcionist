@@ -114,16 +114,18 @@ def one_error_line(result: subprocess.CompletedProcess[str]) -> dict[str, object
 # AC 4 ------------------------------------------------------------------------------
 
 
-def test_help_exits_zero_and_lists_the_two_flags() -> None:
+def test_help_exits_zero_and_lists_the_flags() -> None:
     result = run_module("--help")
     assert result.returncode == 0
-    assert "--drain" in result.stdout and "--enqueue-sample" in result.stdout
+    for flag in ("--drain", "--enqueue-sample", "--lane {customers,background,all}"):
+        assert flag in result.stdout
 
 
-def test_an_unknown_flag_exits_two() -> None:
-    result = run_module("--no-such-flag")
+@pytest.mark.parametrize("arguments", [["--no-such-flag"], ["--lane", "default"]])
+def test_an_unknown_flag_or_lane_exits_two(arguments: list[str]) -> None:
+    result = run_module(*arguments)
     assert result.returncode == 2
-    assert "--no-such-flag" in result.stderr
+    assert arguments[-1] in result.stderr
 
 
 @pytest.mark.parametrize(
@@ -671,6 +673,10 @@ def test_serve_passes_the_bound_the_handlers_and_the_mode_to_run_worker(
         order.append("sweep")
         return StalledSweep()
 
+    async def move(self: object) -> int:
+        order.append("move")
+        return 0
+
     async def run_worker(
         self: object, handlers: object, scope: object, **kw: Any
     ) -> None:
@@ -680,6 +686,7 @@ def test_serve_passes_the_bound_the_handlers_and_the_mode_to_run_worker(
     for name in ("preflight", "open", "close"):
         monkeypatch.setattr(ProcrastinateJobQueue, name, nothing)
     monkeypatch.setattr(ProcrastinateJobQueue, "recover_stalled_jobs", sweep)
+    monkeypatch.setattr(ProcrastinateJobQueue, "move_old_jobs", move)
     monkeypatch.setattr(ProcrastinateJobQueue, "run_worker", run_worker)
 
     # T455: a serving worker starts the billing tick; this test has no database for it
@@ -701,8 +708,9 @@ def test_serve_passes_the_bound_the_handlers_and_the_mode_to_run_worker(
     assert seen["shutdown_timeout"] == 3.5
     assert seen["install_signal_handlers"] is True
     assert seen["wait"] is (not drain)
-    # T066: the stalled jobs are put back BEFORE the worker fetches anything.
-    assert order == ["sweep", "run"]
+    # T066: the stalled jobs are put back BEFORE the worker fetches anything; T379: then
+    # the jobs of older code are moved, those just put back too.
+    assert order == ["sweep", "move", "run"]
     assert [r.getMessage() for r in caplog.records] == ["worker stopped"]
     with caplog.at_level(logging.INFO):
         seen["on_ready"]()  # `worker started` is only logged when the hook fires

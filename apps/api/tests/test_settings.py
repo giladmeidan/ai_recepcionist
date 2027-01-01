@@ -8,6 +8,7 @@ from aibos_api import core
 from aibos_api.app import create_app
 from aibos_api.core import settings as settings_module
 from aibos_api.core.health import check_database
+from aibos_api.core.jobs.port import MAX_PLACES
 from aibos_api.core.settings import (
     ENV_FILE,
     Settings,
@@ -155,7 +156,12 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "brain_write_rate_window_seconds",
         "publish_rate_limit",
         "publish_rate_window_seconds",
+        "draft_start_rate_limit",
+        "draft_start_rate_window_seconds",
         "max_businesses_per_account",
+        "worker_customer_jobs",
+        "worker_background_jobs",
+        "worker_turns_per_business",
     }
     assert "sentinel" not in repr(settings)
 
@@ -214,6 +220,48 @@ def test_settings_refuse_a_parts_limit_below_one_reply(
     make_settings(whatsapp_contact_parts_per_day=6, whatsapp_reply_max_parts=6)
     with pytest.raises(ValidationError, match="WHATSAPP_CONTACT_PARTS_PER_DAY"):
         make_settings(whatsapp_contact_parts_per_day=5, whatsapp_reply_max_parts=6)
+
+
+def test_a_business_s_places_stay_inside_the_database_s_list(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """T379: the setting's top is the last place the enqueue functions accept."""
+    assert make_settings().worker_turns_per_business == 3
+    for good in (1, MAX_PLACES):
+        made = make_settings(worker_turns_per_business=good, worker_customer_jobs=32)
+        assert made.worker_turns_per_business == good
+    for bad in (0, MAX_PLACES + 1):
+        with pytest.raises(ValidationError):
+            make_settings(worker_turns_per_business=bad, worker_customer_jobs=32)
+    example = (ENV_FILE.parent / ".env.example").read_text(encoding="utf-8")
+    assert "# WORKER_TURNS_PER_BUSINESS=3" in example
+
+
+def test_the_worker_s_jobs_at_once_are_bounded_settings(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """T379 (design point 9): 8 customers and 2 background jobs, inside their bounds."""
+    example = (ENV_FILE.parent / ".env.example").read_text(encoding="utf-8")
+    for name, default, low, high in (
+        ("worker_customer_jobs", 8, 2, 32),
+        ("worker_background_jobs", 2, 1, 16),
+    ):
+        assert getattr(make_settings(), name) == default
+        for good in (low, high):
+            made = make_settings(**{name: good, "worker_turns_per_business": 1})
+            assert getattr(made, name) == good
+        for bad in (low - 1, high + 1):
+            with pytest.raises(ValidationError, match=name):
+                make_settings(**{name: bad, "worker_turns_per_business": 1})
+        assert f"# {name.upper()}={default}" in example
+
+
+def test_one_business_may_never_hold_all_the_customers_jobs(
+    make_settings: Callable[..., Settings],
+) -> None:
+    make_settings(worker_turns_per_business=3, worker_customer_jobs=4)
+    with pytest.raises(ValidationError, match="WORKER_TURNS_PER_BUSINESS is not below"):
+        make_settings(worker_turns_per_business=3, worker_customer_jobs=3)
 
 
 def test_env_example_lists_every_contact_limit() -> None:

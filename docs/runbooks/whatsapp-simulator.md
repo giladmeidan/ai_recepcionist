@@ -104,6 +104,23 @@ make whatsapp-sim WA_ARGS="--user-id IL.90000000000000000003 --phone 97250000000
 Each asks for that treatment at the same hour and says "כן". "יומן" then shows three appointments at that hour, one for
 each person. A fourth is not offered that hour.
 
+## Move or cancel in our own diary (T353)
+
+Set the demo salon up for the diary as above, with T353's migration on the database (see Start), and book as one
+customer for a day at least two days ahead: a change is allowed until the salon's limit before the appointment (24 hours
+unless "הגדרת התורים" says otherwise). Then, in the same window or after `/newchat`:
+
+1. "מתי התור שלי?": she says it as "יומן" holds it now.
+2. "אפשר להעביר את התור ל<day> בשעה <time>?": a summary with the old time and person and the new ones, and "להעביר את
+   התור?". "כן": "התור הועבר". "יומן" shows it at the new time, marked "הועבר מצד הלקוח".
+3. "אני רוצה לבטל את התור": a summary and "לבטל את התור?". "כן": "התור בוטל". It moves to "תורים שבוטלו", marked "בוטל
+   מצד הלקוח", and the time is free again.
+
+To see that nothing changes: answer "כן, אבל ב-12:00", "כן, אני רוצה את התור" or "לא"; ask to move an appointment you typed into "יומן" yourself
+(she takes a message); write from another `--user-id` and name the first customer's day and time (nothing of it is
+said); ask inside the limit (she takes a message). With "אישור שלכם לפני קביעה" set to every appointment she cancels, and
+takes a message for a move. Each message costs a little (Haiku).
+
 ## A customer who comes back (T324)
 
 A chat ends when it has been quiet for 24 hours, by the database's clock. To be a returning customer without waiting a

@@ -85,6 +85,11 @@ Found on the way: `make flow` says READY for a moment after a push, before the n
 | 14 | T366, with the menu of T371 | Full, Amber (`security`) | Yes | Once: the page and its new read | Under 1 min | One red CI leg, passed on a re-run; its thread says a busy port |
 | 15 | T365 | Fast, Green; beside T353 | Yes | No | Under 1 min | Nothing red. Two CI runs cancelled by its own later pushes |
 | 16 | T372 | Fast, Guarded (a change to the checks) | **No, by the rule:** a thread that did not build it read and merged it | Once: the yes to the cap, which came before the task | 1 min | It was first a pull request with no task (#223); `flow.py land` refused that, so the same change went through CI again |
+| 17 | T460 | Full, Guarded (`security`; it changed `scripts/start.sh`) | **No, by the rule:** another thread merged it | Once: the scope | 2 min | Nothing red |
+| 18 | T371, its rest | Full, Amber | Yes | No | Under 1 min | Nothing red |
+| 19 | T364 | Full, Amber (`ai`), paid runs | Yes | Once: the scope | 1 min | One red CI round, a type error in its own test; one leg re-run. Its paid runs were done on the Mac (0.0941 USD) |
+| 20 | T367 | Full, Amber (`security`) | Yes | Once: the scope | 1 min | One red CI round, a type error in a test |
+| 21 | T370 | Full, Amber, migration | **No:** a session on the owner's Mac merged it, on the owner's yes | Twice: the scope, and 0.25 USD instead of 0.20 for the run after the merge (GitHub's smallest limit) | 74 min: migration and suites on the Mac | One red CI leg: a second test counts the interview cases. Two CI runs cancelled by its own later pushes |
 
 ### The five tasks (30 to 31 December 2026, UTC)
 
@@ -109,7 +114,7 @@ What the trial asked for:
 
 Whether the project stays the coordinator is the owner's to decide, and is not decided yet.
 
-### After the five (31 December 2026, UTC)
+### After the five (31 December 2026 and 1 January 2027, UTC)
 
 In the order they merged. Read as above: GitHub for the merge times and CI, the task files for the spend, the threads' reports for the rest.
 
@@ -125,8 +130,20 @@ In the order they merged. Read as above: GitHub for the merge times and CI, the 
 | T366 | #220 | 16:57 | 19:28 | 2 h 31 min |
 | T365 | #224 | 19:28 | 20:04 | 36 min |
 | T372 | #225, first #223 | 19:33 | 20:21 | 48 min |
+| T460 | #229 | 20:57 (the yes) | 22:42 | 1 h 45 min |
+| T371 | #230 | 22:41 | 23:31 | 50 min |
+| T364 | #231 | 23:32 | 01:09 | 1 h 37 min |
+| T367 | #232 | 00:27 | 03:14 | 2 h 47 min |
+| T370 | #233 | 02:34 | 05:44 | 3 h 10 min |
+| T375 | #235 | 07:47 | 08:00 | 13 min |
+| T377 | #238 | 07:56 (the yes) | 08:08 | 12 min |
+| T368 | #236 | 07:28 (the yes: 22:09 the day before) | 08:40 | 1 h 12 min |
+| T376 | #237 | 08:00 (first commit) | 08:51 | 51 min, 24 of them held for #234 and #236 |
+| T369 | #241 | after 07:47 (the yes: 22:10 the day before) | 09:32 | under 1 h 45 min |
+| T380 | #240 | 08:37 (the yes: 08:36) | 10:51, from the Mac | 2 h 14 min |
+| T385 | #244 | about 09:40, after the try-out on the Mac | 11:28 | about 1 h 48 min; one CI leg re-run: GitHub's checkout timed out before any test |
 
-- **Screens and reads went through alone:** seven of the ten merged themselves within a minute of green CI, and five of those needed the owner for nothing
+- **Screens and reads went through alone:** seven of the first ten merged themselves within a minute of green CI, and five of those needed the owner for nothing
   but the one yes to the whole list of tasks (T360 to T371).
 - **A migration or a paid run needs the Mac and the owner:** T351 and T352 took most of the day, and other finished work waited for them.
 - **A change to the checks, read and merged by a thread that did not build it, now works in the project:** T372 (scripts and their tests) and two changes to the

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   blockContact,
   readChat,
+  countWaitingChats,
   readInbox,
   resumeChat,
   revealPhone,
@@ -25,6 +26,21 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => vi.restoreAllMocks());
+
+describe("countWaitingChats", () => {
+  it("gives the number, and an error for a body with none", async () => {
+    const fetcher = answering(200, { waiting: 3 });
+    expect(await countWaitingChats("tok", ID, options(fetcher))).toEqual({
+      status: "ok",
+      waiting: 3,
+    });
+    expect(fetcher.mock.calls[0]![0]).toBe(
+      `http://127.0.0.1:8046/v1/businesses/${ID}/conversations/waiting/count`,
+    );
+    const bad = answering(200, { waiting: "3" });
+    expect(await countWaitingChats("tok", ID, options(bad))).toEqual({ status: "error" });
+  });
+});
 
 describe("readInbox", () => {
   const ROW = {

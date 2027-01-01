@@ -55,6 +55,7 @@ from aibos_api.core.jobs.port import (
     JobDefinition,
     JobId,
     JobQueueUnavailable,
+    Lane,
 )
 from aibos_api.core.jobs.procrastinate_adapter import (
     JobQueueNotInstalled,
@@ -568,32 +569,47 @@ def test_one_signal_stops_an_idle_worker_with_exit_zero(
     assert workers_in(admin_sql, queue_schema) == 0
 
 
-async def test_the_adapter_passes_the_signal_handlers_the_bound_and_concurrency_one(
-    queue: ProcrastinateJobQueue,
+async def test_the_adapter_passes_the_handlers_the_bound_the_lane_and_the_jobs(
+    settings: Settings,
+    queue_schema: QueueSchema,
     scope_engine: AsyncEngine,
     job_role: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A drained run takes one job at a time whatever the queue was built for (T379):
+    with more the library ends it while a job still waits for its place."""
+    queue = ProcrastinateJobQueue(
+        settings,
+        [PING],
+        schema=queue_schema,
+        queue_role=queue_schema.queue_role,
+        lane=Lane.BACKGROUND,
+        jobs=4,
+    )
     seen: list[dict[str, Any]] = []
     real = procrastinate.App.run_worker_async
 
     async def spy(self: procrastinate.App, **kwargs: Any) -> None:
         seen.append(dict(kwargs))
-        # The real call, but never with real handlers in the test process.
-        await real(self, **{**kwargs, "install_signal_handlers": False})
+        # The real call, but never with real handlers in the test process, nor waiting.
+        await real(self, **{**kwargs, "install_signal_handlers": False, "wait": False})
 
     monkeypatch.setattr(procrastinate.App, "run_worker_async", spy)
-    await queue.run_worker(
-        HANDLERS,
-        business_scope(scope_engine, job_role=job_role),
-        wait=False,
-        install_signal_handlers=True,
-        shutdown_timeout=7.5,
-    )
-    (call,) = seen
-    assert call["install_signal_handlers"] is True
-    assert call["shutdown_graceful_timeout"] == 7.5  # never None: that waits forever
-    assert call["concurrency"] == 1
+    for wait in (False, True):
+        await queue.run_worker(
+            HANDLERS,
+            business_scope(scope_engine, job_role=job_role),
+            wait=wait,
+            install_signal_handlers=True,
+            shutdown_timeout=7.5,
+        )
+    for call in seen:
+        assert call["install_signal_handlers"] is True
+        assert call["shutdown_graceful_timeout"] == 7.5  # None would wait forever
+        assert call["queues"] == ["background"]
+    assert [call["concurrency"] for call in seen] == [1, 4]
+    # Without it a serving worker finds a new job only at the library's 5 s poll.
+    assert [call["listen_notify"] for call in seen] == [False, True]
 
 
 # --- AC 8: a database that never answers ---------------------------------------------
@@ -874,8 +890,11 @@ async def queue_probe(
     payload: ProbePayload,
     *,
     definition: JobDefinition[ProbePayload] = PROBE,
+    business_id: uuid.UUID | None = None,
 ) -> JobId:
-    return await enqueue(engine, queue, definition, payload, business_id=uuid.uuid4())
+    return await enqueue(
+        engine, queue, definition, payload, business_id=business_id or uuid.uuid4()
+    )
 
 
 def messages_of(child: Child) -> list[str]:
@@ -928,9 +947,15 @@ async def test_a_running_job_finishes_on_one_signal_and_nothing_new_is_fetched(
     engine: AsyncEngine,
     admin_sql: AdminSql,
 ) -> None:
+    """The second job is the same business's, so it waits for the first one's place
+    (T379: the process runs more than one job at once) and could start the moment the
+    first ends, which is after the signal."""
     one_second = ProbePayload(mode="sleep", seconds=1)
-    first = await queue_probe(engine, probe_queue, one_second)
-    second = await queue_probe(engine, probe_queue, ProbePayload(mode="sleep"))
+    business = uuid.uuid4()
+    first = await queue_probe(engine, probe_queue, one_second, business_id=business)
+    second = await queue_probe(
+        engine, probe_queue, ProbePayload(mode="sleep"), business_id=business
+    )
     bound = 4.0  # the 1 s job ends well inside it, even on a loaded stack (QA 8)
     child = spawn(
         probe_argv(queue_schema, queue_schema.queue_role, drain=False, bound=bound)

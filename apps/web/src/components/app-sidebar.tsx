@@ -83,8 +83,8 @@ const keep = (last: Shown, next: Shown): Shown => ({
 
 // What the sidebar shows of the business's state. The layout's answer first, and again at each of its draws (each brings a
 // new `draw` object); then, as a move between pages does not draw the layout (T371), the menu's route once after each
-// move; and how many customers wait for a person every 30 seconds, hidden tab or not (T360). What is not known (null)
-// keeps the last one. The tab's title carries the customers too, for as long as the sidebar is drawn.
+// move; and how many customers wait for a person every 30 seconds while the tab is seen (T360, T380). What is not known
+// (null) keeps the last one. The tab's title carries the customers too, for as long as the sidebar is drawn.
 function useShown(
   draw: object,
   drawn: Shown,
@@ -109,7 +109,6 @@ function useShown(
     return pollWaiting({
       url: chatsUrl,
       intervalMs: BADGE_REFRESH_MS,
-      whileHidden: true,
       onWaiting: (chats) => setHeld((last) => ({ ...last, chats })),
     }).stop;
   }, [decides, chatsUrl]);

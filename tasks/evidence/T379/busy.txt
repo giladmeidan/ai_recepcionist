@@ -1,0 +1,14 @@
+$ python -m tests.load.worker_lanes busy    # at f1b3187, 2027-01-01T10:17Z
+cluster snapshot: 0 row(s) left out (roles matching ^t[0-9]{3})
+throwaway fixture: 20261128164213_queue_role.sql left out (the worker login's file supersedes it; its roles exist, mode A)
+throwaway fixture: 20261201144440_job_role.sql left out (the worker login's file supersedes it; its roles exist, mode A)
+Criterion 3: one salon with 50 waiting customers does not delay a customer of
+another salon by more than one turn. A turn's model: 2 s.
+  a customer with nobody else writing: 2.18 s
+  6 customers of 6 other salons, a turn apart: fastest 2.10 s, median 2.12 s, slowest 2.19 s (6 customers)
+  of the busy salon still waiting after the sixth: 32
+  held   the longest delay: 0.01 s (one turn, 2.18 s)
+  the busy salon's own 50: fastest 2.30 s, median 19.64 s, slowest 41.02 s (50 customers)
+  held   its turns at once: 3 (3)
+  took 46 s
+exit 0

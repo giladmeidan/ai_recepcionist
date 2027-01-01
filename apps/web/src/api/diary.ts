@@ -250,14 +250,20 @@ export async function setDiaryMode(
 }
 
 // The free starts of one treatment on one day, as the desk sees them: only the past is left out. `staffId` null:
-// everyone who does it.
+// everyone who does it. `moving` names the appointment being moved: its own time counts as free and the starts are for
+// its own length.
 export async function readFreeTimes(
   accessToken: string,
   businessId: string,
-  { serviceId, day, staffId }: { serviceId: string; day: string; staffId: string | null },
+  {
+    serviceId,
+    day,
+    staffId,
+    moving = null,
+  }: { serviceId: string; day: string; staffId: string | null; moving?: string | null },
   options: Options = {},
 ): Promise<{ status: "ok"; minutes: number | null; free: StaffFreeTimes[] } | ReadFailure> {
-  const ids = [businessId, serviceId, ...(staffId === null ? [] : [staffId])];
+  const ids = [businessId, serviceId, staffId, moving].filter((id) => id !== null);
   if (!ids.every((id) => UUID_PATTERN.test(id))) return { status: "error" };
   const query = new URLSearchParams({
     service_id: serviceId,
@@ -265,6 +271,7 @@ export async function readFreeTimes(
     last_day: day,
     for_customer: "false",
     ...(staffId === null ? {} : { staff_id: staffId }),
+    ...(moving === null ? {} : { moving }),
   });
   const route = `${base(businessId)}/free-times?${query}`;
   // `minutes` is the treatment's length the starts are for; with none, there are no starts.

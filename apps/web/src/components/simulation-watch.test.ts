@@ -6,7 +6,7 @@ import { MISSES_BEFORE_SAYING, POLL_MS } from "../simulation/poll";
 
 vi.mock("../simulation/actions", () => ({ readRunAction: vi.fn() }));
 
-import { followRun } from "./simulation-watch";
+import { endedUnseen, followRun } from "./simulation-watch";
 
 const read = (state: "running" | "finished" | "stalled") => ({
   detail: { run: { state }, scenarios: [] } as unknown as RunDetail,
@@ -53,5 +53,28 @@ describe("followRun", () => {
     await ticks(10);
     expect(next).toHaveBeenCalledTimes(1);
     expect(onEnded).not.toHaveBeenCalled();
+  });
+});
+
+describe("endedUnseen", () => {
+  const run = (id: string, state: "running" | "finished" | "stalled", matches_draft = true) => ({
+    id,
+    state,
+    matches_draft,
+  });
+
+  it("says how a run ended that came and went between two drawings of the page", () => {
+    expect(endedUnseen(null, run("a", "finished"))).toBe("finished");
+    expect(endedUnseen(run("a", "finished"), run("b", "finished"))).toBe("finished");
+    expect(endedUnseen(run("a", "finished"), run("b", "stalled"))).toBe("stalled");
+  });
+
+  it("says nothing of a run already drawn, still running, of another draft, or when none was read before", () => {
+    expect(endedUnseen(run("a", "finished"), run("a", "finished"))).toBeNull();
+    expect(endedUnseen(null, run("a", "running"))).toBeNull();
+    expect(endedUnseen(null, run("a", "finished", false))).toBeNull();
+    expect(endedUnseen(undefined, run("a", "finished"))).toBeNull();
+    expect(endedUnseen(run("a", "finished"), null)).toBeNull();
+    expect(endedUnseen(null, undefined)).toBeNull();
   });
 });

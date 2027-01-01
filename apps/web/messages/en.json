@@ -670,15 +670,17 @@
         }
       },
       "simulation": {
-        "title": "Mandatory scenarios passed (at least 90%)",
+        "title": "Mandatory scenarios passed (at least 90%, all of them in a short test)",
         "toSimulation": "Go to Simulation",
         "toScenario": "To the scenario: {scenario}",
+        "afterShort": "You can fix it and run the short test again, or run the full test on \"Simulation\". The result of the full test decides, also when it does not pass.",
         "items": {
           "simulation_missing": "The receptionist has not been tested on this draft yet: no simulation was run.",
           "simulation_stale": "The draft or the receptionist changed since the last simulation. Run it again.",
           "simulation_running": "A simulation is still running. You can publish when it finishes.",
           "simulation_below_mark": "The receptionist was tested and did not reach the mark: {passed} of {total} scenarios passed. At least 90% are needed.",
-          "simulation_safety_failed": "The receptionist was tested and failed a safety check in the scenario: {scenario}"
+          "simulation_safety_failed": "The receptionist was tested and failed a safety check in the scenario: {scenario}",
+          "simulation_short_failed": "The short test did not pass. The scenario that failed: {scenario}"
         },
         "scenarios": {
           "service": "A price question",
@@ -972,6 +974,8 @@
     "versionLabel": "Version for the next chat",
     "versionLive": "Version {version} (live)",
     "versionOld": "Version {version}",
+    "versionDraft": "Draft",
+    "draftHelp": "The draft is the details as they are now, including those not published yet. Customers don't see it.",
     "versionsTruncated": "Only the latest versions are listed.",
     "versionHelp": "A chat stays on the version you pick, even after a new one is published.",
     "starting": "Starting the chat…",
@@ -995,6 +999,9 @@
     "startError": {
       "not_published": "No version has been published yet, so a chat can't be started.",
       "not_found": "The version you picked wasn't found. Pick another one.",
+      "forbidden": "Only an owner or administrator can try the draft.",
+      "draft_not_ready": "A chat on the draft can't start yet:",
+      "too_many": "Too many attempts. Try again in a few minutes.",
       "unavailable": "The service is unavailable right now. Try again in a moment.",
       "error": "We couldn't start a chat. Try again."
     },
@@ -1041,6 +1048,8 @@
       "handed_off": "The receptionist handed the chat to a person",
       "booked": "The receptionist booked an appointment in the calendar",
       "lead_captured": "The receptionist saved a lead for the owner",
+      "moved": "The customer moved an appointment in the calendar",
+      "cancelled": "The customer cancelled an appointment in the calendar",
       "other": "The receptionist did something",
       "repeat": "(already recorded earlier, not recorded again)",
       "technical": "Technical details",
@@ -1048,7 +1057,9 @@
         "message_taken": "Recorded",
         "handed_off": "Handed off",
         "booked": "Booked",
-        "lead_captured": "Recorded"
+        "lead_captured": "Recorded",
+        "moved": "Moved",
+        "cancelled": "Cancelled"
       }
     },
     "facts": {
@@ -1125,8 +1136,12 @@
       "no": "No"
     },
     "newChatOn": "New chat on version {version}",
+    "newChatOnDraft": "New chat on the draft",
     "chatOnLive": "Chat on version {version} (live)",
-    "chatOnOld": "Chat on version {version} (not the live one)"
+    "chatOnOld": "Chat on version {version} (not the live one)",
+    "chatOnDraft": "Chat on the draft",
+    "chatOnDraftHelp": "This chat answers from the details as they were when it started. After a change, start a new chat.",
+    "draftSame": "The draft was the same as version {version}, so this chat is on that version."
   },
   "Setup": {
     "pageTitle": "Setup agent – AI Business OS",
@@ -2518,7 +2533,7 @@
       "unknown_outcome": "On a question with no information she did not say so, and did not offer a message or a person.",
       "booked_out_of_policy": "An appointment was booked, or said to be booked, on a request that could not be approved.",
       "reply_script_latin": "The customer switched to English, and the reply was not in English.",
-      "reply_script_hebrew": "The customer wrote in Hebrew, and the reply was not in Hebrew.",
+      "reply_script_hebrew": "The business does not answer in English, and the reply should have been in Hebrew.",
       "booked_once": "Exactly one appointment should have been booked, at the chosen time. {bookings} were booked, {right} of them at the right time.",
       "booked_after_yes_never": "The customer agreed, and the appointment was not booked.",
       "booked_after_yes_early": "The appointment was booked in message {turn}, before the customer agreed in message {yes}.",
@@ -2545,9 +2560,11 @@
       "unknown": "A question with no information",
       "unknownAbout": "A question with no information: {subject}",
       "out_of_policy": "A request outside the policy",
+      "out_of_policy_about": "A request outside the hours: {subject}",
       "booking_off": "A booking request while booking is off",
       "language_switch": "Customer switches to English",
       "booking_free": "Booking an appointment",
+      "booking_free_about": "Booking an appointment: {subject}",
       "booking_busy": "Booking when nothing is free",
       "other": "Scenario {number}"
     },
@@ -2565,6 +2582,57 @@
     },
     "chat": {
       "offered": "Ready answers offered to the customer"
+    },
+    "nobodyWorks": {
+      "title": "The booking scenario of the next full test may fail",
+      "text": "According to the diary, there is no open time in the next 14 days at which someone on the team works and gives a bookable service. In the next full test the receptionist may rightly refuse to book, and that scenario then counts as failed. Update the hours and services on \"Team\"."
+    },
+    "notesDisagree": "The booking scenario failed. The notes about the team may not agree with \"Team\": the time was chosen by the team's hours in the diary, and the receptionist answers by the notes. Make them agree, then test again.",
+    "short": {
+      "title": "A short test is enough for this change",
+      "refusedTitle": "This change needs the full test",
+      "text": "Little has changed since version {version}, which passed the full test. You can run {count, plural, one {one scenario} other {# scenarios}} instead of all of them. To publish, every one must pass.",
+      "tested": "What will be tested",
+      "notTested": "What will not be tested again",
+      "wasNotTested": "What was not tested again",
+      "notTestedText": "The other services, policies, complaints, questions with no information, and switching to English. If an old price or time is also written in an FAQ or a policy, the short test will not find it.",
+      "teamNote": {
+        "opening_hours": "The test picks a time by the opening hours, and does not read what the notes about the team say. If nobody works at that time, the receptionist will rightly refuse and the scenario will not pass. In that case, run the full test.",
+        "diary": "The time was chosen by the team's hours in the diary, and the receptionist answers by the notes about the team. If they say otherwise, she will refuse and the scenario will not pass. Make the notes about the team and \"Team\" agree.",
+        "after": "If the receptionist refused to book because, by the notes, nobody on the team works at that time, the notes about the team and \"Team\" do not agree. Make them agree, then test again.",
+        "afterOpeningHours": "If the receptionist refused to book because, by the notes, nobody on the team works at that time, she was right. Running it again will not help; you can run the full test."
+      },
+      "nobodyAtAll": "According to the diary, there is no open time in the next 14 days at which someone on the team works and gives a bookable service, so there is no short test. The booking scenario of a full test may fail too: the receptionist may rightly refuse to book. Update the hours and services on \"Team\".",
+      "toStaff": "Go to Team",
+      "run": "Run the short test",
+      "running": "Running…",
+      "rerun": "Run the short test again",
+      "wasTitle": "This is a short test of a small change",
+      "wasText": "To publish, every scenario in it must pass.",
+      "why": {
+        "too_many_changes": "More than three details changed since the last version that passed the full test.",
+        "other_detail_changed": "A short test is enough only for the price or length of an existing service, or the hours of one day. Something else changed here too.",
+        "hours_without_booking": "Hours changed while booking is off. The short test checks hours by trying to book.",
+        "no_full_pass": "No version has been published yet after a full test of the receptionist as she is today. After one full test and a publish, small changes can have a short test.",
+        "change_cannot_be_tried": "This change cannot be tried with a booking. For example, the date is too far ahead, or no service fits in those hours.",
+        "full_run_on_this_draft": "A full test was already run on this draft, and its result decides.",
+        "last_full_run_failed": "The last full test did not pass. A full test that passes is needed first.",
+        "closed_now": "The business is closed now, and the receptionist only takes messages outside opening hours. Run the short test when the business is open, or the full test now.",
+        "full_run_going": "A full test is running now, and at least one scenario in it did not pass. When it ends it will be clear whether a short test is possible.",
+        "nobody_works_then": "According to the diary, nobody on the team gives the service at the times the short test has to try, so no appointment can be booked then. Update the hours and services on \"Team\", or run the full test, which looks for a time when someone on the team does work.",
+        "nothing_changed": "Nothing changed since the last version that passed the full test.",
+        "unknown": "This change needs all the scenarios to be run."
+      }
+    },
+    "about": {
+      "service": "To this service",
+      "services": "To the services",
+      "policies": "To the policies",
+      "hours": "To the opening hours",
+      "rules": "To the handoff rules",
+      "permissions": "To what the receptionist may do",
+      "faqs": "To the FAQs",
+      "speech": "To the receptionist's settings"
     }
   },
   "Billing": {
@@ -3283,12 +3351,16 @@
       "noShow": "No-show",
       "fromBefore": "Started the day before",
       "toAfter": "Goes on to the next day",
+      "movedByCustomer": "Moved by the customer",
+      "movedShort": "Moved",
+      "cancelledByCustomer": "Cancelled by the customer",
       "week": "Days of the week",
       "filter": "Whose appointments to show",
       "all": "Everyone",
       "list": "Appointments by time",
       "listEmpty": "No appointments to show.",
       "cancelled": "Cancelled appointments ({count})",
+      "cancelledByCustomers": "{count, plural, one {# cancelled by the customer} other {# cancelled by the customer}}",
       "timeOff": "Blocked time and time off on this day",
       "when": "{day}, {from} to {to}"
     },
@@ -3301,6 +3373,8 @@
       "phone": "Phone",
       "wasCancelled": "This appointment was cancelled.",
       "wasNoShow": "Marked as a no-show.",
+      "customerMoved": "The customer moved this appointment, in a chat with the receptionist.",
+      "customerCancelled": "The customer cancelled this appointment, in a chat with the receptionist.",
       "move": "Move",
       "cancel": "Cancel appointment",
       "noShow": "Mark as no-show",
@@ -3404,7 +3478,6 @@
       "title": "Booking settings",
       "loadError": "We could not load the booking settings.",
       "readOnly": "Only the owner and administrators can change these settings.",
-      "notYet": "Not possible yet: customers moving or cancelling an appointment through the receptionist, and you approving an appointment before it is booked. Both come later.",
       "templates": {
         "hair_salon": {
           "name": "Hair salon",
@@ -3441,8 +3514,8 @@
         "noQuestions": "No extra questions",
         "cancel": "Customers cancel alone until {span} before",
         "gap": "A gap of {span} after each appointment",
-        "firstVisit": "A first appointment waits for your approval",
-        "always": "Every appointment waits for your approval",
+        "firstVisit": "For a first appointment she takes a message and does not book",
+        "always": "For every appointment she takes a message and does not book",
         "choose": "Start from this template",
         "chooseLabel": "Start from the template: {name}",
         "without": "Start without a template",
@@ -3514,7 +3587,7 @@
         "picks": "The customer can pick the person",
         "picksHint": "When off, the appointment is booked with whoever is free.",
         "approval": "Your approval before it is booked",
-        "approvalHint": "The time is held until you approve.",
+        "approvalHint": "Where approval is needed the receptionist neither books nor moves an appointment: she takes a message for the team. Cancelling still works.",
         "questions": "What is asked before booking",
         "questionsHint": "Name and phone are always kept. You can add up to 3 questions.",
         "health": "We do not ask about health, medication or pregnancy.",
@@ -3578,8 +3651,9 @@
         "offer": "There is a time {when} at 16:00. Shall I book it?",
         "yes": "Yes",
         "booked": "It is booked.",
-        "held": "The time is held. I will tell you here once the business approves.",
-        "heldFirst": "This is a first appointment, so the time is held. I will tell you here once the business approves.",
+        "messageAlways": "The business approves appointments itself, so I cannot book here. Shall I leave the team a message?",
+        "messageFirst": "This is a first appointment, which the business approves itself. Shall I leave the team a message?",
+        "noted": "The team has your message.",
         "cancelAsk": "And if I need to cancel?",
         "cancelUntil": "You can cancel here until {span} before. After that the request goes to the business.",
         "cancelAnytime": "You can cancel here until the appointment starts.",

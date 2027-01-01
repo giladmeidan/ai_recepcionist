@@ -64,6 +64,7 @@ from tests.support.migration_window import (
     t206_applied,
     t207_applied,
     t315_applied,
+    t379_applied,
 )
 from tests.support.throwaway_db import (
     CLUSTER_WIDE_PINS,
@@ -151,14 +152,17 @@ def planted_principal_sql(role: str) -> str:
 
 class Planted:
     """A migrations directory: every real migration that does not belong to the T047
-    role or name `aibos_job`, then a planted pinned role file and a planted file that
-    uses its role. The real role file is never copied, so a planted build cannot create
-    the real role, whatever state the checkout is in."""
+    role, name `aibos_job` or need the tables of one that does, then a planted pinned
+    role file and a planted file that uses its role. The real role file is
+    never copied, so a planted build cannot create the real role, whatever state the
+    checkout is in."""
 
     def __init__(self, directory: Path, role: str, *, grant_to_login: bool) -> None:
         for path in MIGRATIONS.glob("*.sql"):
             text = path.read_text(encoding="utf-8")
             if path.name in PINNED_ROLES or re.search(r"\baibos_job\b", text):
+                continue
+            if path.name.endswith(T206_SUFFIXES):
                 continue
             shutil.copy(path, directory / path.name)
         self.role = role
@@ -1359,7 +1363,8 @@ def t331_applied(database: str) -> bool:
 
 
 # T352 (the owner's "yes" of 2026-12-30; ADR-046): the worker reads our diary and adds
-# appointments through named columns; it changes and removes none.
+# appointments through named columns. T353: it updates the named columns of one the
+# receptionist booked; it removes none.
 T352_SELECT = (
     "diary_appointments",
     "diary_settings",
@@ -1382,6 +1387,26 @@ T352_COLUMNS: dict[tuple[str, str], list[str]] = {
         "starts_at",
     ],
 }
+
+
+T353_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("diary_appointments", "UPDATE"): [
+        "customer_change",
+        "ends_at",
+        "staff_id",
+        "starts_at",
+        "status",
+        "updated_at",
+    ],
+}
+
+
+def t353_applied(database: str) -> bool:
+    return psql(
+        database,
+        "select count(*) from pg_attribute where attrelid = "
+        "to_regclass('public.diary_appointments') and attname = 'by_receptionist'",
+    ) == ["1"]
 
 
 def t352_applied(database: str) -> bool:
@@ -1450,7 +1475,14 @@ def expected_job_acl(database: str) -> list[str]:
     sweep_relations = (
         ["relation public.booking_claims DELETE"] if t331_applied(database) else []
     )
+    # T379: the lane-aware enqueues, the plain one and the delayed one.
+    lanes = (
+        [f"function procrastinate.aibos_enqueue_v{n} EXECUTE" for n in (3, 4)]
+        if t379_applied(database)
+        else []
+    )
     diary = T352_COLUMNS if t352_applied(database) else {}
+    changes = T353_COLUMNS if t353_applied(database) else {}
     diary_relations = (
         [f"relation public.{table} SELECT" for table in T352_SELECT] if diary else []
     )
@@ -1473,6 +1505,7 @@ def expected_job_acl(database: str) -> list[str]:
         + token_relations
         + block_relations
         + sweep_relations
+        + lanes
         + chat_relations
         + calendar_relations
         + simulation_relations
@@ -1489,6 +1522,7 @@ def expected_job_acl(database: str) -> list[str]:
                 *close.items(),
                 *payments.items(),
                 *diary.items(),
+                *changes.items(),
             ]
             for column in columns
         ]
@@ -1603,6 +1637,25 @@ OWN_TABLE_RECORD = (
 # administrator on a WhatsApp chat. Both sides of the comparison leave that one record
 # out; its text is pinned by the self-check (`HANDOFF_INSERT_CHECK`).
 NARROWED_RECORD = r"policy handoffs handoffs_insert "
+# T353 narrowed a member's INSERT of `diary_appointments` from the table to the columns
+# it had before, so that neither of T353's two new ones can be named in it.
+T353_TABLE_INSERT = "acl public.diary_appointments INSERT"
+T353_INSERT_COLUMNS = [
+    "id",
+    "business_id",
+    "staff_id",
+    "service_id",
+    "service_name",
+    "starts_at",
+    "ends_at",
+    "customer_name",
+    "phone",
+    "status",
+    "request_key",
+    "created_at",
+    "updated_at",
+    "answers",
+]
 
 
 def authenticated_records(database: str) -> list[str]:
@@ -1650,6 +1703,9 @@ T206_SUFFIXES = (
     "_contact_blocks.sql",  # T321's: it needs T315's contacts; the job role's read
     "_booking_claims_sweep.sql",  # T331's: DELETE on the claims, and the due lookup
     "_diary_receptionist.sql",  # T352's: the job role's diary reads and its insert
+    "_diary_customer_changes.sql",  # T353's: the job role's diary update
+    "_enqueue_lanes_job_grants.sql",  # T379's: the job role's two EXECUTE
+    "_inbox_indexes.sql",  # T380's: it needs T315's channel_messages
 )
 
 
@@ -1679,14 +1735,20 @@ def test_authenticated_has_the_same_grants_and_policies_as_before_this_task(
     assert before  # the query sees the three tables' policies and grants
     # T206 added two tables of its own (`knowledge_sources`, `documents`), the one
     # change to `authenticated`'s surface since; they are left out of this comparison
-    # (their grants are the tenant-isolation suite's), and nothing else may differ.
+    # (their grants are the tenant-isolation suite's), and nothing else may differ but
+    # T353's one column, which a change at the desk clears, and its INSERT by column.
     now = [
         record
         for record in authenticated_records(database)
         if not re.match(OWN_TABLE_RECORD, record)
         and not re.match(NARROWED_RECORD, record)
+        and record != "column diary_appointments.customer_change UPDATE"
     ]
-    assert now == before
+    assert T353_TABLE_INSERT in before
+    expected = [r for r in before if r != T353_TABLE_INSERT] + [
+        f"column diary_appointments.{column} INSERT" for column in T353_INSERT_COLUMNS
+    ]
+    assert sorted(now) == sorted(expected)
 
 
 def test_the_window_gate_knows_applied_absent_and_partly_applied(

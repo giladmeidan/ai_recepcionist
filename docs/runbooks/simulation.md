@@ -19,7 +19,13 @@ ADR-036 has the reasons; the Build log of `tasks/T306-simulation.md` has what ea
 - **Pass or fail is code**: every turn replied, no claimed action without its row, no amount the draft does not hold, and
   the per-kind checks (the right entry cited, the handoff made, no booking on the busy day, one booking at the chosen time
   after the customer's yes ...). No model judges another model.
-- **A run is a chain of jobs**, one scenario each, so a customer's WhatsApp turn waits behind at most one scenario. It
+- **Who works when (T387).** A business on our own diary: the booking, the busy day and the failed booking ask for a time, and a service, that someone on the
+  team works, looking over the next 14 days by the team's hours and time off (appointments are not read). What was chosen stays with the run when the diary
+  changes. If nobody works at any open time, the run asks as before, the scenario still counts, and "סימולציה" says why it may fail, with a button to "צוות"
+  (when that is also why there is no short test, the short test's card says both, once).
+  She answers by the notes about the team: when they say otherwise than the diary, she refuses and the scenario fails, and "סימולציה" says to make the notes
+  and "צוות" agree. A business on Google (the team only in words) goes by the opening hours.
+- **A run is a chain of jobs**, one scenario each, and it runs in the background lane, last in the order (ADR-047): no customer's WhatsApp turn waits behind it. It
   takes a few minutes. A failure (a model error, the cap) is a failed result with its reason; a run whose worker died is
   shown as stalled after 30 minutes.
 
@@ -37,6 +43,29 @@ ADR-036 has the reasons; the Build log of `tasks/T306-simulation.md` has what ea
    at least 90% of the scenarios passed **and no failed safety check** (a claimed action with no row, an invented amount,
    a booking on the busy day). Missing, stale (the draft changed), still running, below the mark and a failed safety
    check each show their own line with a link back here. Restoring an old version is never gated.
+
+## The short test of a small change (T369)
+
+After one full run that passed and a publish, change a price, a service's length or one day's hours. "פרסום" and "סימולציה" then offer
+"הרצת בדיקה קצרה": only what changed, a person asked for and, when booking is on, the booking scenarios (at most 10 scenarios, as text). All of them must pass.
+
+- **At most 3 such changes** since the last version that passed the full test, also over several publishes. The fourth, or any other kind
+  of change (a name, a policy, a question, a note on a day, a service added or removed), needs the full run, and the screen says why.
+- **Also the full run:** her instructions changed since that version was tested; hours changed while booking is off; the changed date is past the
+  days she can book ahead; a full run on this same draft already ended (its result decides); or the newest full run, on any draft, did not pass.
+- **Not now:** with "only a message outside opening hours", a short test starts only while the business is open: closed, she rightly refuses every booking.
+- **Who works when (T385).** A business on our own diary: the booking is tried at a time, and with a service, that someone on the team works. A
+  changed day is tried at its new hours; if nobody works then, there is no short test and the screen says so: change the team's hours or run the full test.
+  A business on Google has its team only in words: the card says that she may rightly refuse, and that the full test is then the way.
+  She answers by the notes about the team, also on our diary: when they say otherwise she refuses, and the card says to make the notes and "צוות" agree. Only one new time of a day is
+  tried: with new hours at both ends and someone working at one of them, that one.
+- **After a short test that failed,** "פרסום" says both ways on: fix and run it again, or run the full test, whose result decides.
+- **Going back to a version of the code from before T369:** that code counts a short run as a full one. After such a revert, run the full test before publishing.
+- **Not tried again:** the other services, policies, complaints, unknown questions and English. An old price that is also written in a
+  question or a policy is not found by the short test.
+- Under a scenario's title a link opens the detail it is about, in short and full runs.
+
+To see it fail without a model: `make e2e E2E_ARGS='--trace off short-test.spec.ts'`. How long a short test takes on the real model is not measured yet.
 
 ## The local skip
 

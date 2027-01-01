@@ -1,26 +1,30 @@
 "use server";
 
-import { readChat, startChat } from "../api/chat";
+import { readChat, startChat, type StartOn } from "../api/chat";
 import { redirectToSignIn } from "../auth/session";
 import { openAction } from "../business/action-context";
 import { parseBusinessId } from "../business/id";
 import { playgroundPath } from "./paths";
+import type { Chat } from "./state";
 import type { TurnView } from "./sse";
 
 // The two calls the playground makes from the browser besides the send (which streams, `relay.ts`): starting
 // a chat and reading it again. Both are server actions in the style of the details forms: the form holds
 // `locale` and `business`, the session is checked on the server, and what comes back is plain data.
 export type StartState =
-  | { status: "ok"; chat: { id: string; version: number; greeting: string } }
-  | { status: "not_published" | "not_found" | "unavailable" | "error" };
+  | { status: "ok"; chat: Chat }
+  | { status: "draft_not_ready"; blockers: string[] }
+  | { status: "not_published" | "not_found" | "forbidden" | "too_many" | "unavailable" | "error" };
 
 export type ReadState =
   | { status: "ok"; turns: TurnView[]; running: boolean }
   | { status: "not_found" | "unavailable" | "error" };
 
-// `""` is the live version. Anything but plain digits is refused here: the API would refuse it too.
-function versionOf(value: FormDataEntryValue | null): number | null | "invalid" {
+// `""` is the live version and `"draft"` the draft (T368). Anything else but plain digits is refused here: the API
+// would refuse it too.
+function versionOf(value: FormDataEntryValue | null): StartOn | "invalid" {
   if (value === null || value === "") return null;
+  if (value === "draft") return value;
   if (typeof value !== "string" || !/^[1-9]\d{0,9}$/.test(value)) return "invalid";
   const version = Number(value);
   return version <= 2_147_483_647 ? version : "invalid";
@@ -40,6 +44,8 @@ export async function startChatAction(formData: FormData): Promise<StartState> {
           id: result.chat.conversation_id,
           version: result.chat.version,
           greeting: result.chat.greeting,
+          // The draft was asked for and a published version answered: they are the same.
+          ...(version === "draft" && result.chat.version !== null ? { sameAsDraft: true } : {}),
         },
       };
     case "unauthenticated":

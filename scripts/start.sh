@@ -65,10 +65,11 @@ any_alive() {
 api_pid=
 web_pid=
 worker_pid=
+customers_pid=
 listener_pid=
 stop_servers() {
   trap '' INT TERM HUP
-  pids=$(for root in $api_pid $web_pid $worker_pid $listener_pid; do list_tree "$root"; done)
+  pids=$(for root in $api_pid $web_pid $worker_pid $customers_pid $listener_pid; do list_tree "$root"; done)
   # shellcheck disable=SC2086
   kill $pids 2>/dev/null
   waited=0
@@ -135,8 +136,14 @@ web_pid=$!
 # shellcheck disable=SC2086
 env APP_ENV=local WEBSITE_DEMO_SITES=1 $DEMO_CALENDAR PAYMENTS_DEMO=1 BILLING_TICK_SECONDS=5 $WHATSAPP_ENV \
   BILLING_ENFORCEMENT="${BILLING_ENFORCEMENT:-off}" \
-  uv run --locked --all-packages python -m aibos_workers &
+  uv run --locked --all-packages python -m aibos_workers --lane background &
 worker_pid=$!
+# T379 (ADR-047): the same worker again, for the customers' WhatsApp turns only, so that no answer waits behind a reading.
+# shellcheck disable=SC2086
+env APP_ENV=local WEBSITE_DEMO_SITES=1 $DEMO_CALENDAR PAYMENTS_DEMO=1 BILLING_TICK_SECONDS=5 $WHATSAPP_ENV \
+  BILLING_ENFORCEMENT="${BILLING_ENFORCEMENT:-off}" \
+  uv run --locked --all-packages python -m aibos_workers --lane customers &
+customers_pid=$!
 
 # T318 step 6: the listener the tunnel reaches. The same application, wrapped so that it answers only the WhatsApp webhook
 # (the handshake and the messages) and 404 to every other path; it is the only thing `make whatsapp-tunnel` points at.
@@ -161,9 +168,9 @@ else
   printf 'start: WhatsApp simulator is on; in another terminal:  make whatsapp-sim\n\n'
 fi
 
-# If any of the three (four, live) exits, stop the others and fail.
+# If any of the four (five, live) exits, stop the others and fail.
 while kill -0 "$api_pid" 2>/dev/null && kill -0 "$web_pid" 2>/dev/null \
-  && kill -0 "$worker_pid" 2>/dev/null \
+  && kill -0 "$worker_pid" 2>/dev/null && kill -0 "$customers_pid" 2>/dev/null \
   && { [ -z "$listener_pid" ] || kill -0 "$listener_pid" 2>/dev/null; }; do
   sleep 1
 done
