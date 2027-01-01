@@ -26,13 +26,14 @@ class SaveCardPayload(BaseModel):
     started_at: AwareDatetime
 
 
-# A person is waiting on the screen: short waits, and the third failure ends the
-# attempt as failed (`card_setup.complete_setup`).
+# A person is waiting on the screen: first in the background lane, short waits, and the
+# third failure ends the attempt as failed (`card_setup.complete_setup`).
 SAVE_CARD = JobDefinition(
     name="billing.save_card",
     payload_model=SaveCardPayload,
     max_attempts=3,
     retry_wait_seconds=5,
+    priority=30,
 )
 
 # What a process that only ENQUEUES must know (a queue refuses a job it does not know).

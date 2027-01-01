@@ -61,6 +61,7 @@ from tests.integration.test_job_queue import (
     role_migration_text,
     switch_names,
 )
+from tests.support.migration_window import real_database, t379_applied
 
 pytestmark = pytest.mark.anyio
 
@@ -406,7 +407,7 @@ async def test_every_library_function_pins_its_search_path(
             s=schema,
         )
     pinned = [f"search_path={schema}, pg_temp"]
-    ours = {"aibos_enqueue_v1", "aibos_enqueue_v2"}
+    ours = {f"aibos_enqueue_v{version}" for version in (1, 2, 3, 4)}
     library = {name: config for name, config in functions if name not in ours}
     assert len(library) == 18  # what the 3.12.0 schema installs
     unpinned = sorted(name for name, config in library.items() if config != pinned)
@@ -415,8 +416,8 @@ async def test_every_library_function_pins_its_search_path(
         "resets it): re-run the setup block's pin loop"
     )
     assert dict(functions)["aibos_enqueue_v1"] == ['search_path=""']
-    if "aibos_enqueue_v2" in dict(functions):  # T315's, where its migration is applied
-        assert dict(functions)["aibos_enqueue_v2"] == ['search_path=""']
+    for name in ours & set(dict(functions)):  # each where its migration is applied
+        assert dict(functions)[name] == ['search_path=""'], name
 
 
 # AC 6 and 7: the queue role and the API's membership --------------------------------
@@ -682,6 +683,9 @@ where n.nspname = :s
 """
 TABLE_PRIVILEGES = {"SELECT", "INSERT", "UPDATE", "DELETE"}
 SEQUENCE_PRIVILEGES = {"USAGE", "SELECT"}
+# Ours in the queue's schema: the first versions, and T379's with a lane.
+PLAIN_ENQUEUES = {"aibos_enqueue_v1", "aibos_enqueue_v3"}
+ONCE_ENQUEUES = {"aibos_enqueue_v2", "aibos_enqueue_v4"}
 
 
 def acl_violation(
@@ -694,8 +698,8 @@ def acl_violation(
     job_role: str = "aibos_job",
 ) -> str | None:
     """Why this ACL entry is not allowed, or None. `job_role` is the job role's name
-    (T047): it may hold USAGE on the schema and EXECUTE on `aibos_enqueue_v1`, and
-    nothing else here."""
+    (T047): it may hold USAGE on the schema and EXECUTE on the enqueue functions, and
+    nothing else here. The API's login may hold the plain ones only."""
     if grantee == "postgres":
         return None
     if grantee == "PUBLIC" and kind == "type" and privilege == "USAGE":
@@ -719,9 +723,9 @@ def acl_violation(
             kind == "function"
             and privilege == "EXECUTE"
             and (
-                name == "aibos_enqueue_v1"
-                # T315: the delayed, deduplicated enqueue is the JOB role's alone
-                or (name == "aibos_enqueue_v2" and grantee == job_role)
+                name in PLAIN_ENQUEUES
+                # T315, T379: the delayed, deduplicated ones are the JOB role's alone
+                or (name in ONCE_ENQUEUES and grantee == job_role)
             )
         )
     else:
@@ -763,9 +767,12 @@ async def test_the_acl_allowlist(engine: AsyncEngine, target: Target) -> None:
         e[1] for e in entries if e[2] == target.queue_role and e[0] == "function"
     }
     assert executable == set(library)
-    # The API login can run the one function and nothing else.
+    # The API login can run the two plain enqueues and nothing else.
     api = {(e[0], e[1]) for e in entries if e[2] == target.api_role}
-    assert api == {("schema", schema), ("function", "aibos_enqueue_v1")}
+    plain = {("function", name) for name in PLAIN_ENQUEUES}
+    if target.kind == "real" and not t379_applied(real_database()):
+        plain = {("function", "aibos_enqueue_v1")}
+    assert api == {("schema", schema)} | plain
 
 
 @pytest.mark.parametrize(

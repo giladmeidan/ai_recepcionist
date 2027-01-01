@@ -20,7 +20,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from aibos_api.core.jobs.port import JobDefinition
+from aibos_api.core.jobs.port import JobDefinition, Lane
 
 __all__ = [
     "CHANNEL_JOBS",
@@ -51,11 +51,17 @@ RECOVER_AFTER_SECONDS = 20.0
 # for a crash or a database blip, and it waits LONGER than `RECOVER_AFTER_SECONDS`: a
 # crash between a turn's ending and its send is then repaired by the retry itself, which
 # sends the stored reply once.
+#
+# A customer waits for it, so it has the lane of its own (T379, ADR-047); a business's
+# turns are spread over its places by the customer, so one customer's never overlap.
 WHATSAPP_TURN = JobDefinition(
     name="channels.whatsapp_turn",
     payload_model=WhatsappTurnPayload,
     max_attempts=3,
     retry_wait_seconds=int(RECOVER_AFTER_SECONDS) + 5,
+    lane=Lane.CUSTOMERS,
+    priority=40,
+    spread_by="contact_id",
 )
 
 # What a process that only ENQUEUES channel jobs must know (a queue refuses a job it

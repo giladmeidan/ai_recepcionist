@@ -10,10 +10,10 @@ would pass `LLM_PLATFORM_DAILY_CAP_USD`. So a restart forgets nothing, the API a
 worker see each other's spend, and one business at its own caps cannot stop another: the
 platform cap is the circuit breaker above all of them.
 
-What it can and cannot bound (ADR-039). Each process (the API, the worker; and one more
-for every extra API or worker process) holds its own reservations in flight, which the
-others cannot see, so the total can pass the cap by at most what the other processes had
-in flight when the cap was reached, which assumes one API process and one worker. It
+What it can and cannot bound (ADR-039). Each process (the API and each worker: one for
+the customers and one for the background, T379, ADR-047; and one more for every extra
+one) holds its own reservations in flight, which the others cannot see, so the total can
+pass the cap by at most what the other processes had in flight when it was reached. It
 refuses only the call that OPENS a turn (`LLMRequest.opens_turn`): the later calls of a
 turn that began pass (still reserved, still counted), so a turn is never cut after its
 tool ran. The total can then pass the cap by a turn's rounds times the turns in
@@ -196,11 +196,12 @@ class PlatformSpendGate:
 
 
 def build_platform_gate(
-    settings: Settings, *, login: Login = "api"
+    settings: Settings, *, login: Login = "api", connections: int | None = None
 ) -> PlatformSpendGate:
     """The real process's gate, from its settings, on an engine of its own: the API's
     login by default, `login="worker"` for the worker process (T043, ADR-044: it never
-    uses `DATABASE_URL`; `private.platform_llm_spend` is executable by both). Raises
+    uses `DATABASE_URL`; `private.platform_llm_spend` is executable by both).
+    `connections` is the most that engine may open (`create_engine`). Raises
     `ValueError` (naming `LLM_PLATFORM_DAILY_CAP_USD`) when the cap is not set outside
     an explicit `APP_ENV=local`, or (naming the ceiling's variable) when the ceiling is
     above it: the API and the worker call this at start."""
@@ -208,7 +209,7 @@ def build_platform_gate(
     ceiling = settings.platform_per_business_ceiling_usd()
     return PlatformSpendGate(
         DatabasePlatformSpend(
-            create_engine(settings, login=login),
+            create_engine(settings, login=login, connections=connections),
             per_business_ceiling_usd=ceiling,
             deadline_seconds=settings.llm_spend_read_deadline_seconds,
         ),

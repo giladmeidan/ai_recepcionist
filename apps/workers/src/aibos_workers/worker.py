@@ -1,4 +1,9 @@
-"""The worker process: the job table, `run` and `python -m aibos_workers` (ADR-001).
+"""The worker process: `run` and `python -m aibos_workers` (ADR-001).
+
+`--lane customers` or `--lane background` serves one lane of the queue, `all` (also what
+no flag means) serves both in one process (T379, ADR-047). `lanes.py` says what a lane
+is: its jobs, its set-up, its connections. A customer's answer never waits behind a file
+reading only when the two lanes are two processes.
 
 This calls code from `aibos_api` and holds no business logic. It is the one module of
 `aibos_workers` that may build the database door (`open_business_scope`) and open the
@@ -10,16 +15,16 @@ every engine it builds, the job scope, the queue pool and its LISTEN connection,
 billing lookups and the platform cap, and never uses `DATABASE_URL`; one fixed line, no
 URL). It checks at startup that the database is reachable, that its login cannot bypass
 Row-Level Security nor become `authenticated` (the API's login can) and that the queue
-is installed (`ProcrastinateJobQueue.preflight`), then runs jobs until the first
-SIGINT or SIGTERM (Procrastinate's handlers), waits for the running job up to
-`SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS`, and exits 0. Every failure ends with one JSON line
-of ours at ERROR as the last line, built from our own fixed text or an exception's class
-name (never an exception's text, which can hold a URL), and a non-zero exit code. A
-failure while running (a side task, a lost connection, a login refused at a new
-connection) is the same: exit 1, never `worker stopped` (T053); the library's own lines
-about it come first. Those lines show an exception's class name and `task[id]`, never
-exception text, a traceback or a job's arguments, and Python warnings are logged as
-JSON lines too, not printed on stderr.
+is installed (`ProcrastinateJobQueue.preflight`), then runs jobs until the first SIGINT
+or SIGTERM (Procrastinate's handlers), waits for the running jobs up to
+`SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS`, cancels those still running, and exits 0. Every
+failure ends with one JSON line of ours at ERROR as the last line, built from our own
+fixed text or an exception's class name (never an exception's text, which can hold a
+URL), and a non-zero exit code. A failure while running (a side task, a lost connection,
+a login refused at a new connection) is the same: exit 1, never `worker stopped` (T053);
+the library's own lines about it come first. Those lines show an exception's class name
+and `task[id]`, never exception text, a traceback or a job's arguments, and Python
+warnings are logged as JSON lines too, not printed on stderr.
 
 Exit codes: 0 stopped or drained, 1 any startup or run failure, 130 Ctrl-C that reached
 Python's own handler (during startup, or a second one while stopping), 2 a bad flag.
@@ -43,24 +48,26 @@ from typing import Any
 from uuid import UUID
 
 from aibos_api.core import db
-from aibos_api.core.credentials import CredentialKeyring
 from aibos_api.core.db import UnsafeDatabaseRole
 from aibos_api.core.jobs.business import JOB_ROLE, open_business_scope
-from aibos_api.core.jobs.port import Binding, BusinessScope, JobDefinition, JobError
+from aibos_api.core.jobs.port import (
+    Binding,
+    BusinessScope,
+    JobDefinition,
+    JobError,
+    Lane,
+)
 from aibos_api.core.jobs.procrastinate_adapter import (
     DEFAULT_SCHEMA,
     QUEUE_ROLE,
     SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS,
     STALLED_SWEEP_SECONDS,
-    WORKER_CONCURRENCY,
     ProcrastinateJobQueue,
     install_library_record_policy,
 )
 from aibos_api.core.logs import configure_logging
 from aibos_api.core.settings import Settings, WorkerDatabaseUrlMissing, load_settings
 from aibos_api.modules.billing.charges import collect_due_businesses
-from aibos_api.modules.billing.demo_payments import DemoPayments
-from aibos_api.modules.billing.jobs import SAVE_CARD
 from aibos_api.modules.billing.statements import due_businesses
 from aibos_api.modules.channels import simulator_messaging
 from aibos_api.modules.tools import calendar_due_businesses
@@ -74,36 +81,26 @@ from aibos_workers.billing import (
     ClosePayload,
     CollectPayload,
     TickResult,
-    configure_payments,
     enqueue_due,
-    handle_billing_close,
-    handle_billing_collect,
-    handle_billing_save_card,
     payments_configured,
 )
 from aibos_workers.calendar_reconcile import (
     CALENDAR_RECONCILE,
     CALENDAR_RECONCILE_LOCK,
     ReconcilePayload,
-    handle_calendar_reconcile,
 )
-from aibos_workers.calendar_reconcile import configure as configure_reconcile
 from aibos_workers.calendar_reconcile import enqueue_due as enqueue_reconciles
-from aibos_workers.extract import EXTRACT, configure_llm, handle_extract
-from aibos_workers.sample import PING, PingPayload, handle_ping
-from aibos_workers.simulation import (
-    SIMULATION_SCENARIO,
-    handle_simulation_scenario,
+from aibos_workers.lanes import (
+    HANDLERS,
+    StartupRefused,
+    connections,
+    handlers_of,
+    jobs_at_once,
+    set_up,
 )
-from aibos_workers.simulation import configure as configure_simulation
+from aibos_workers.sample import PING, PingPayload
 from aibos_workers.simulation import use_queue as use_simulation_queue
-from aibos_workers.website import READ_WEBSITE, enable_demo_sites, handle_read_website
-from aibos_workers.whatsapp import (
-    WHATSAPP_TURN,
-    configure,
-    handle_whatsapp_turn,
-    use_queue,
-)
+from aibos_workers.whatsapp import configure, use_queue
 
 __all__ = [
     "DEFINITIONS",
@@ -118,18 +115,6 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-# Each later job adds its binding here; the queues key the table by definition name.
-HANDLERS: tuple[Binding[Any], ...] = (
-    Binding(PING, handle_ping),
-    Binding(EXTRACT, handle_extract),
-    Binding(READ_WEBSITE, handle_read_website),
-    Binding(WHATSAPP_TURN, handle_whatsapp_turn),
-    Binding(SIMULATION_SCENARIO, handle_simulation_scenario),
-    Binding(BILLING_CLOSE, handle_billing_close),
-    Binding(BILLING_COLLECT, handle_billing_collect),
-    Binding(SAVE_CARD, handle_billing_save_card),  # T460: queued by the API
-    Binding(CALENDAR_RECONCILE, handle_calendar_reconcile),  # T331
-)
 DEFINITIONS: tuple[JobDefinition[Any], ...] = tuple(b.definition for b in HANDLERS)
 
 # The business `--enqueue-sample` enqueues for. The sample job touches no table, so it
@@ -147,21 +132,39 @@ _SAMPLE_ONLY_LOCAL = (
 )
 
 
-class StartupRefused(JobError):
-    """The process was asked for something it will not do. The message is fixed text."""
-
-
 @dataclass(frozen=True)
 class Options:
     """What the command line asks for. There is no flag for the schema, the queue role,
-    the handlers or the timeout: production has no test seam."""
+    the handlers or the timeout: production has no test seam. `lane` None is both."""
 
     drain: bool = False
     enqueue_sample: bool = False
+    lane: Lane | None = None
+
+
+async def tidy_queue(queue: ProcrastinateJobQueue) -> None:
+    """Before the worker's first job and every `STALLED_SWEEP_SECONDS`: put back what a
+    dead worker left, then give the jobs older code queued their lane (in this order:
+    one that an older worker left may have to be moved). Neither fails the worker."""
+    await sweep_stalled(queue)
+    await move_old_jobs(queue)
+
+
+async def move_old_jobs(queue: ProcrastinateJobQueue) -> None:
+    """One move of the jobs that older code queued (T379). A failed one is one log line
+    with its class name, like a failed sweep."""
+    try:
+        moved = await queue.move_old_jobs()
+    except Exception as error:  # noqa: BLE001 - only the class goes in the log
+        logger.warning(f"old jobs could not be moved ({type(error).__name__})")
+        return
+    if moved:
+        logger.info("old jobs moved to their lane", extra={"fields": {"moved": moved}})
 
 
 async def sweep_stalled(queue: ProcrastinateJobQueue) -> None:
-    """One sweep for jobs a dead worker left `doing` (T066). A failed sweep is one log
+    """One sweep for jobs a dead worker left `doing`, or whose end could not be written
+    (T066, T379). A failed sweep is one log
     line with its class name, never the worker's end: the next one tries again."""
     try:
         result = await queue.recover_stalled_jobs()
@@ -185,7 +188,7 @@ async def sweep_forever(queue: ProcrastinateJobQueue, interval: float) -> None:
     worker; the first one ran before the worker started)."""
     while True:
         await asyncio.sleep(interval)
-        await sweep_stalled(queue)
+        await tidy_queue(queue)
 
 
 # How long a stopping worker waits for a billing tick in flight before it cancels it.
@@ -365,6 +368,13 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="first enqueue one sample.ping job (local stack only, APP_ENV=local)",
     )
+    parser.add_argument(
+        "--lane",
+        choices=[*(lane.value for lane in Lane), "all"],
+        default="all",
+        help="which jobs to run: customers (WhatsApp answers), background (readings, "
+        "simulations, billing), or all of them in one process (the default)",
+    )
     return parser
 
 
@@ -373,7 +383,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     exit code."""
     parsed = _parser().parse_args(argv)
     return run_process(
-        Options(drain=parsed.drain, enqueue_sample=parsed.enqueue_sample)
+        Options(
+            drain=parsed.drain,
+            enqueue_sample=parsed.enqueue_sample,
+            lane=None if parsed.lane == "all" else Lane(parsed.lane),
+        )
     )
 
 
@@ -416,30 +430,15 @@ def run_process(
             "app_env" in settings.model_fields_set and settings.app_env == "local"
         ):
             raise StartupRefused(_SAMPLE_ONLY_LOCAL)
-        # T207: the invented demo sites, for a local stack that says so; the worker
-        # does not start with them on anywhere else.
-        enable_demo_sites(settings)
-        # T323: no model call without the platform's spend cap (ADR-039): the worker
-        # does not start without `LLM_PLATFORM_DAILY_CAP_USD` outside an explicit local
-        # stack.
-        try:
-            configure_llm(settings)
-        except ValueError as refused:
-            raise StartupRefused(str(refused)) from None
         # T315: the WhatsApp turn's cap, quiet gap, calendars and adapter. The
         # simulator's only with `WHATSAPP_SIM=1` (the settings allow that on a local
         # stack only); Meta's is T318.
-        whatsapp = configure(settings, messaging=simulator_messaging(settings))
-        configure_simulation(settings)  # T306: the day's cap of a run's cost
-        # T331: the calendar reconciler's policy (bounded settings) and the same
-        # calendars a WhatsApp turn reaches (a connected Google calendar, opened under
-        # the job principal).
-        configure_reconcile(settings, whatsapp.calendars)
-        # T457: the payment gateway. Only the local demo's exists before a real adapter
-        # (a later task); with none, nothing is charged and the collection tick is off.
-        configure_payments(
-            DemoPayments() if settings.payments_demo else None,
-            CredentialKeyring.from_setting(settings.connection_credentials_key),
+        set_up(
+            settings,
+            options.lane,
+            whatsapp=lambda: configure(
+                settings, messaging=simulator_messaging(settings)
+            ),
         )
         asyncio.run(
             _serve(
@@ -537,9 +536,18 @@ async def _run(
     billing_interval: float | None = None,
     reconcile_interval: float | None = None,
 ) -> None:
-    definitions = tuple(binding.definition for binding in handlers)
+    # Every definition is known to the queue (any worker sweeps every lane's jobs); only
+    # the lane's own handlers run here.
+    served = handlers_of(options.lane, handlers)
+    limits = connections(settings, options.lane)
     queue = ProcrastinateJobQueue(
-        settings, definitions, schema=schema, queue_role=queue_role, login="worker"
+        settings,
+        [binding.definition for binding in handlers],
+        schema=schema,
+        queue_role=queue_role,
+        login="worker",
+        lane=options.lane,
+        jobs=jobs_at_once(settings, options.lane),
     )
     await queue.preflight()
     use_queue(queue)  # T315: a WhatsApp turn that must wait schedules itself again
@@ -547,8 +555,10 @@ async def _run(
     # T455: the billing tick's lookup is the one call that runs on the login itself (no
     # job role): its own engine on the worker login (T043), which refuses a login that
     # can bypass RLS like the scope's, built here because only this file builds one.
-    lookup_engine = db.create_engine(settings, login="worker")
-    async with open_business_scope(settings, job_role=job_role) as scope:
+    lookup_engine = db.create_engine(settings, login="worker", connections=limits.ticks)
+    async with open_business_scope(
+        settings, job_role=job_role, connections=limits.jobs
+    ) as scope:
         sweeper: asyncio.Future[None] | None = None
         biller: asyncio.Future[None] | None = None
         reconciler: asyncio.Future[None] | None = None
@@ -566,11 +576,11 @@ async def _run(
             # T066: before the worker fetches anything, put back what a dead worker
             # left `doing`; a serving worker then sweeps every `sweep_interval` too (a
             # draining one is done when the queue is).
-            await sweep_stalled(queue)
+            await tidy_queue(queue)
             if not options.drain:
                 sweeper = asyncio.ensure_future(sweep_forever(queue, sweep_interval))
                 factory = db.create_session_factory(lookup_engine)
-                if any(b.definition == BILLING_CLOSE for b in handlers):
+                if any(b.definition == BILLING_CLOSE for b in served):
                     biller = asyncio.ensure_future(
                         tick_forever(
                             lambda: billing_ticks(
@@ -579,7 +589,7 @@ async def _run(
                                 scope,
                                 collect=payments_configured()
                                 and any(
-                                    b.definition == BILLING_COLLECT for b in handlers
+                                    b.definition == BILLING_COLLECT for b in served
                                 ),
                             ),
                             settings.billing_tick_seconds
@@ -588,7 +598,7 @@ async def _run(
                             stop_ticking,
                         )
                     )
-                if any(b.definition == CALENDAR_RECONCILE for b in handlers):
+                if any(b.definition == CALENDAR_RECONCILE for b in served):
                     # T331: a serving worker only (a draining one is done when the queue
                     # is). Its own loop beside billing's, so a slow lookup of one never
                     # delays the other's.
@@ -615,13 +625,17 @@ async def _run(
                     )
             started = {
                 "schema": schema,
-                "jobs": sorted(d.name for d in definitions),
+                "lane": "all" if options.lane is None else options.lane.value,
+                "jobs": sorted(b.definition.name for b in served),
                 "mode": "drain" if options.drain else "serve",
-                "concurrency": WORKER_CONCURRENCY,
+                # A draining run takes one job at a time (`run_worker`).
+                "concurrency": 1
+                if options.drain
+                else jobs_at_once(settings, options.lane),
                 "shutdown_timeout_seconds": shutdown_timeout,
             }
             await queue.run_worker(
-                handlers,
+                served,
                 scope,
                 wait=not options.drain,
                 install_signal_handlers=True,

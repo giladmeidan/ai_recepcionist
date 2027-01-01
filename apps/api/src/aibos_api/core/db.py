@@ -339,17 +339,25 @@ async def check_role_at_startup(engine: AsyncEngine, login: Login = "api") -> No
         )
 
 
-def create_engine(settings: Settings, *, login: Login = "api") -> AsyncEngine:
+def create_engine(
+    settings: Settings, *, login: Login = "api", connections: int | None = None
+) -> AsyncEngine:
     """An engine. `hide_parameters` keeps bound values out of error messages. `login`
     names whose URL it uses: `api` (default) is `DATABASE_URL`; `worker` is
     `WORKER_DATABASE_URL` (T043: raises `WorkerDatabaseUrlMissing` when it is not set),
-    with the stricter connect check of `refuse_bypass_or_user_role`."""
+    with the stricter connect check of `refuse_bypass_or_user_role`. `connections` is
+    the most it may open (a worker sizes it from its jobs, T379); without it the
+    library's default holds, 5 kept and 10 more when they are all in use."""
+    size: dict[str, int] = (
+        {} if connections is None else {"pool_size": connections, "max_overflow": 0}
+    )
     engine = create_async_engine(
         settings.worker_engine_url if login == "worker" else settings.engine_url,
         hide_parameters=True,
         pool_pre_ping=True,  # a connection the server dropped is replaced, not served
         pool_timeout=POOL_TIMEOUT_SECONDS,
         connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS, **_KEEPALIVE_ARGS},
+        **size,
     )
     guard_against_bypass_role(engine, login)
     _filter_psycopg_cancel_warning()

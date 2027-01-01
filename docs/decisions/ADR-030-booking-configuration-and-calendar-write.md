@@ -194,6 +194,9 @@ Bad:
   back another); it does not exclude a run in flight and there is no per-business `lock`, so two runs for one business
   are kept apart only by `WORKER_CONCURRENCY = 1`; two worker processes could overlap, and the worst effect is one
   duplicate `calendar_event.removed` audit event (safety rests on the claim, not on exclusion).
+  *Note, 1 January 2027 (T379, ADR-047): a business now has one background job at a time by a lock in the database, so
+  two runs for one business no longer overlap, however many processes run. "The one worker" above is the background
+  lane, which runs two jobs at once; WhatsApp turns have their own.*
   **How it is proven.** The decisions are unit-tested on the fakes (`apps/api/tests/test_calendar_claims.py`); the SQL,
   the grants and the races (real `create_booking` calls against the reconciler on the real tables and `FakeGoogle`) are
   in `tests/integration/test_google_reconcile.py`, and the job principal's DELETE, the lookup's EXECUTE for the worker's
