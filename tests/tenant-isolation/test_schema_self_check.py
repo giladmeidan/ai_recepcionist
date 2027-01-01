@@ -792,6 +792,8 @@ LIMIT_SIGS = (
     "private.leave_place(uuid)",
 )
 LIMITS_TABLE = "private.limit_uses"
+# Why it may stand without a `business_id`: it holds an id, a kind and a time only.
+LIMITS_COLUMNS = ["id", "kind", "subject_id", "expires_at"]
 # T043 (ADR-044 decision 7): the sealed WhatsApp token of one connection of the business
 # in the job's own scope, executable by the job role only (the marker `job`). Expected
 # where `job["worker"]` (T043's grants file is applied); allowed nowhere else.
@@ -2380,10 +2382,13 @@ def helper_findings(function: Mapping[str, Any], job: Mapping[str, Any]) -> list
 
 
 def limits_table_findings(relation: Mapping[str, Any]) -> list[str]:
-    """F3 for `private.limit_uses` (T383): owned by `postgres`, RLS forced, no policy,
-    no grant of any kind and no trigger. Only its three functions reach it."""
+    """F3 for `private.limit_uses` (T383): these columns and no others, owned by
+    `postgres`, RLS forced, no policy, no grant of any kind and no trigger. Only its
+    three functions reach it."""
     name = qualified(relation)
     found: list[str] = []
+    if relation["columns"] != LIMITS_COLUMNS:
+        found.append(f"{name}: columns are {', '.join(relation['columns'])} [F3]")
     if relation["owner"] != OWNER:
         found.append(f"{name}: owner is {relation['owner']} [F3]")
     if relation["owner_members"]:
@@ -3238,6 +3243,10 @@ PLANTS: dict[str, tuple[str, str]] = {
             "using (true);"
         ),
         "private.limit_uses: has the policy t009_p [F3]",
+    ),
+    "a column more on the limits table": (
+        "alter table private.limit_uses add column note text;",
+        "private.limit_uses: columns are id, kind, subject_id, expires_at, note [F3]",
     ),
     "the limits table not forced": (
         "alter table private.limit_uses no force row level security;",

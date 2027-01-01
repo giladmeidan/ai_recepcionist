@@ -11,15 +11,24 @@ import asyncio
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack
-from typing import Any
+from typing import Annotated, Any
 
 import httpx
 import pytest
 from aibos_api.app import create_app
 from aibos_api.core.db import create_engine, create_session_factory
-from aibos_api.modules.identity.service import UserContext, user_session_scope
-from aibos_api.modules.llm import ScriptedLLM
+from aibos_api.core.errors import AppError, ErrorCode
+from aibos_api.modules.identity.service import (
+    UserContext,
+    get_current_user,
+    get_user_session,
+    user_session_scope,
+)
+from aibos_api.modules.llm import ProviderUnavailable, ScriptedLLM
 from aibos_api.modules.llm.runner import CallRunner
+from fastapi import Depends, Request
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.integration.test_brain_routes import PUBLISH, Salon
 from tests.integration.test_businesses import (  # noqa: F401 - fixtures
@@ -38,6 +47,7 @@ from tests.integration.test_interview import (
     asked,
     extracted,
 )
+from tests.integration.test_limit_functions import admin
 from tests.integration.test_preferences import CASUAL, ROUTE, interview
 from tests.integration.test_preferences import answer as preference
 from tests.integration.test_receptionist_routes import StreamingModel, names, parse
@@ -313,7 +323,19 @@ async def test_five_answers_of_a_salon_run_across_two_copies_and_the_sixth_is_bu
         "select count(*) from public.conversation_events where conversation_id = "
         f"'{chats[n].split('/')[2]}'"
     ) == ["0"]
-    assert len(places(throwaway)) == 5
+    # Each is held for the time limit of an answer, by the database's clock.
+    left = throwaway.sql(
+        "select extract(epoch from expires_at - clock_timestamp()) "
+        "from private.limit_uses where kind = 'turn'"
+    )
+    assert len(left) == 5 and all(100 < float(s) <= 120 for s in left), left
+    # A chat one copy is answering is read through the other (criterion 7).
+    other = (n + 1) % 6
+    view = chats[other].removesuffix("/messages")
+    read = await copies[(other + 1) % 2].client.get(
+        f"/v1/businesses/{salon.id}{view}", headers=bearer(salon.user)
+    )
+    assert read.status_code == 200 and read.json()["running"] is True, read.text
 
     model.release.set()
     answers = await asyncio.gather(*sends)
@@ -371,7 +393,7 @@ async def test_a_place_is_given_back_however_the_answer_ends(
     assert ending(await post(salon, copy, path, message(key=key))) == "done"
     assert places(throwaway) == []
 
-    state.llm = ScriptedLLM([RuntimeError("boom")])
+    state.llm = ScriptedLLM([ProviderUnavailable("boom")])
     assert ending(await post(salon, copy, path, message("עוד"))) == "failed"
     await idle(copy)
     assert places(throwaway) == []
@@ -438,3 +460,170 @@ async def test_a_salon_has_one_suggestion_at_a_time_across_two_copies(
     model.release.set()
     assert (await first).status_code == 200
     assert places(throwaway) == [] and len(model.requests) == 1
+
+
+# --- a count that cannot be made, a send whose request fails, a stop ------------------
+
+
+def location(salon: Salon) -> list[str]:
+    return salon.target.sql(
+        f"select city from public.business_locations where business_id = '{salon.id}'"
+    )
+
+
+async def test_while_the_count_is_locked_elsewhere_it_is_503_and_nothing_is_written(
+    start: Callable[..., Copy],
+    throwaway: Target,  # noqa: F811
+    auth_users: AuthUsers,
+) -> None:
+    """The count waits for the lock of its own user or salon; the database ends the
+    statement after 3 s, and the change is refused, never let through."""
+    model = StreamingModel()
+    copy = start(throwaway, llm=model.runner())
+    salon = live_salon(copy, throwaway, auth_users)
+    path = await chat(salon, copy)
+    before = location(salon)
+    holder = admin(throwaway)
+    try:
+        for key in (f"brain_write:{salon.user.id}", f"turn:{salon.id}"):
+            holder.execute(
+                "select pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                (f"limits:{key}",),
+            )
+        change = await copy.client.put(
+            f"/v1/businesses/{salon.id}/brain/location",
+            json={"city": "c"},
+            headers=bearer(salon.user),
+        )
+        answer = await post(salon, copy, path, message())
+    finally:
+        holder.close()
+    assert refusal(change) == (503, "database_unavailable")
+    assert refusal(answer) == (503, "database_unavailable")
+    assert location(salon) == before and model.requests == []
+    assert throwaway.sql("select count(*) from private.limit_uses") == ["0"]
+    events = "select count(*) from public.conversation_events where conversation_id"
+    assert throwaway.sql(f"{events} = '{path.split('/')[2]}'") == ["0"]
+    assert copy.app.state.turn_runner._held == 0
+
+
+def hold(llm: ScriptedLLM) -> tuple[asyncio.Event, asyncio.Event]:
+    """The setup's scripted model waits: (a call is in, let the calls go)."""
+    entered, release = asyncio.Event(), asyncio.Event()
+    script = llm._script
+    answer = script.send
+
+    async def held(request: Any, model: str) -> Any:
+        entered.set()
+        await release.wait()
+        return await answer(request, model)
+
+    script.send = held  # type: ignore[method-assign]
+    return entered, release
+
+
+def own_session_fails_once(copy: Copy) -> None:
+    """The session of the route itself (`UserSessionDep`) is unavailable, once."""
+    left = [True]
+
+    async def session(
+        request: Request, user: Annotated[UserContext, Depends(get_current_user)]
+    ) -> AsyncIterator[AsyncSession]:
+        if left:
+            left.pop()
+            raise AppError(ErrorCode.DATABASE_UNAVAILABLE, 503, "unavailable")
+        factory = request.app.state.session_factory
+        async with user_session_scope(factory, user) as made:
+            yield made
+
+    copy.app.dependency_overrides[get_user_session] = session
+
+
+def stored(salon: Salon, route: str, path: str) -> list[str]:
+    """The kinds of what the chat holds, in order."""
+    if route == "setup":
+        return salon.target.sql(
+            "select kind from public.onboarding_messages "
+            f"where business_id = '{salon.id}' order by seq"
+        )
+    return salon.target.sql(
+        "select kind from public.conversation_events "
+        f"where conversation_id = '{path.split('/')[2]}' order by seq"
+    )
+
+
+@pytest.mark.parametrize("route", ["practice", "setup"])
+async def test_a_send_whose_own_session_fails_is_answered_once_by_the_same_key(
+    route: str,
+    start: Callable[..., Copy],
+    throwaway: Target,  # noqa: F811
+    auth_users: AuthUsers,
+) -> None:
+    """The answer starts before the route's own session opens, so a 503 from it does
+    not mean that nothing was stored: the page sends the same key again."""
+    copy = start(throwaway)
+    salon = live_salon(copy, throwaway, auth_users)
+    path = MESSAGES if route == "setup" else await chat(salon, copy)
+    state = copy.app.state
+    body = message()
+    if route == "setup":
+        scripted = ScriptedLLM([extracted([PRICE_FACT]), asked()])
+        entered, release = hold(scripted)
+        state.llm = scripted
+    else:
+        model = StreamingModel()
+        model.hold = True
+        entered, release = model.entered, model.release
+        state.llm = model.runner()
+
+    # A key whose send stored nothing (no database at all) is sent as usual later.
+    factory = state.session_factory
+
+    def no_database() -> Any:
+        raise PoolTimeoutError()
+
+    state.session_factory = no_database
+    refused = await post(salon, copy, path, body)
+    assert refusal(refused) == (503, "database_unavailable")
+    state.session_factory = factory
+    assert stored(salon, route, path) == []
+
+    own_session_fails_once(copy)
+    first = await post(salon, copy, path, body)
+    assert refusal(first) == (503, "database_unavailable")
+    await asyncio.wait_for(entered.wait(), 10)
+    early = await post(salon, copy, path, body)
+    assert refusal(early) == (409, "turn_in_progress")
+    release.set()
+    await idle(copy)
+    assert ending(await post(salon, copy, path, body)) == "done"
+
+    wanted = (
+        ["owner_message", "reply"]
+        if route == "setup"
+        else ["customer_message", "reply"]
+    )
+    assert [k for k in stored(salon, route, path) if k in wanted] == wanted
+    assert places(throwaway) == []
+
+
+async def test_a_stop_waits_for_the_place_of_a_cancelled_suggestion(
+    start: Callable[..., Copy],
+    throwaway: Target,  # noqa: F811
+    auth_users: AuthUsers,
+) -> None:
+    """uvicorn cancels the requests still running, then runs the app's shutdown, which
+    disposes of the engine: the place is given back before that."""
+    model = StreamingModel()
+    model.hold = True
+    copy = start(throwaway, llm=model.runner())
+    salon = Salon(copy.client, throwaway, auth_users[0], "owner")
+    interview(salon, CASUAL)
+    async with copy.app.router.lifespan_context(copy.app):
+        press = asyncio.create_task(post(salon, copy, ROUTE, None))
+        await asyncio.wait_for(model.entered.wait(), 10)
+        assert places(throwaway) == ["preferences_suggest"]
+        press.cancel()
+    assert places(throwaway) == []
+    with pytest.raises(asyncio.CancelledError):
+        await press

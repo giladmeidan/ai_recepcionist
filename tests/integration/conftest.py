@@ -134,17 +134,31 @@ def api_login_holds_nothing_but_authenticated(stack_is_up: None) -> Iterator[Non
 # T383: a database before the migration (`real` until its merge window) is left alone.
 _NO_COUNTS = (
     "do $$ begin if to_regclass('private.limit_uses') is not null then "
-    "delete from private.limit_uses; end if; end $$"
+    "delete from private.limit_uses{where}; end if; end $$"
 )
+# The users this process signed up. On the shared database only their counts and their
+# businesses' are removed: another run's, and a running app's, stay.
+_SIGNED_UP: set[uuid.UUID] = set()
+
+
+def _own_counts() -> str:
+    users = f"any('{{{','.join(sorted(map(str, _SIGNED_UP)))}}}'::uuid[])"
+    return _NO_COUNTS.format(
+        where=f" where subject_id = {users} or subject_id in "
+        f"(select id from public.businesses where created_by = {users})"
+    )
 
 
 @pytest.fixture(autouse=True)
 def no_limit_is_used_yet(stack_is_up: None) -> None:
     """T383: the per-user limits are counted in the database, so a count outlives the
     app that made it, and the run's two users are shared by every test. Each test starts
-    with nothing counted, on the shared database and on every throwaway one."""
-    for database in ("postgres", *OPEN_DATABASES):
-        psql(database, _NO_COUNTS)
+    with nothing of theirs counted on the shared database, and nothing at all on every
+    throwaway one."""
+    if _SIGNED_UP:
+        psql("postgres", _own_counts())
+    for database in OPEN_DATABASES:
+        psql(database, _NO_COUNTS.format(where=""))
 
 
 @pytest.fixture
@@ -573,7 +587,9 @@ def sign_up(settings: Settings, email: str) -> AuthUser:
     print(f"token clock skew: {token_skew_seconds(token, now):+.1f} s")
     message = token_clock_skew(token, now)
     assert message is None, message
-    return AuthUser(id=uuid.UUID(body["user"]["id"]), email=email, token=token)
+    user = AuthUser(id=uuid.UUID(body["user"]["id"]), email=email, token=token)
+    _SIGNED_UP.add(user.id)
+    return user
 
 
 @pytest.fixture(scope="session")

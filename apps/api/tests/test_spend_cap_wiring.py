@@ -72,6 +72,7 @@ async def test_the_preferences_press_hands_the_path_its_cap(
     monkeypatch.setattr(preferences, "prepare", prepare)
     request = request_of(odd)
     request.app.state.llm = None
+    request.app.state.limits = SimpleNamespace(store=None)  # `pressing` is stubbed
     steps = aiter(
         setup_router.read_suggestion(uuid4(), request, object(), None)  # type: ignore[arg-type]
     )
