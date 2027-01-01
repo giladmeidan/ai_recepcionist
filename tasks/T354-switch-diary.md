@@ -9,7 +9,7 @@ touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/s
 status: building
 lane: project
 branch: task/T354-switch-diary
-pr:
+pr: 257
 done:
 waits:
 spend:
@@ -122,3 +122,20 @@ Needed: yes (`schema`, `security`, and question 3 changes ADR-046) · Given on: 
 - Changed in step 2's code: an event deleted in Google is listed in `removed` and the press cancels it. An appointment cancelled here whose event nobody touched stays cancelled; before, it came back. One step 2 test expected that and was changed, for the reviewer to judge. `booking_id` is now `id` in the list and the press.
 - Run: `make test` 10181 + 6608 web and packages passed, 2 skipped; `make tenant-isolation` 2329 passed; integration files for diary, google, booking, integrations, job role, receptionist 1075 passed, 4 skipped (the other WhatsApp, worker and simulation files not run: CI); lint, typecheck, imports (27 kept, 0 broken), contract-check green. Taking out the pause's lock, its check at a copy, or the two stay guards made a test fail.
 - NOT done: a real Google account (a 412 on a patch and an all-day event given hours are from the documentation only). Limit for step 4: a deleted event's id cannot be used again, so her booking row may name the old one.
+
+## Review
+
+### Early security read of steps 1 to 3 — `security-reviewer`, at d0ca7e7 (the full panel follows after step 5)
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| S1 | major | `diary/switch_back.py` `_untouched` | An event the owner edited (title, same times) is removed without a word; the same in "stay" for a copy never read back | open |
+| S2 | major | `diary/switch_back.py` `_stands` | A booking event the owner made weekly counts as ours, so the whole series can be removed | open |
+| S3 | major | `diary/switch.py` `stays` | Cancelled here while its event stands in Google: skipped silently, and the hour is sold again | open |
+| S4 | major | `tools/booking.py` | On Google a repeated yes answers "booked" from the row without asking the calendar, after our switch removed or moved the event (on `main` too, when the owner deletes it) | open |
+| S5 | major | `diary/switch.py` `_write_blocks` | A switch with no Google connection deletes the blocks of the earlier move | open |
+| S6 | major | `diary/switch.py`, `diary_copies` | Another Google account looks like "the owner deleted everything", and one press cancels it all | open |
+| S7 | minor | `diary/switch_back.py` | "Stay" does not name a copy whose create was never answered | open |
+| S8 | minor | `tools/switch_reads.py` | The reconciler's claim also counts as a booking in progress (up to 90 seconds, safe side) | accepted |
+| S9 | note | `diary/router.py` | The old mode route goes around the switch | step 4 |
+| S10 | note | `diary/switch_back.py` | After leaving without Google, moved appointments keep their old time there: say so | step 5 |
