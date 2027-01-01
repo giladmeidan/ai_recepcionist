@@ -9,7 +9,7 @@ touches: `supabase/migrations`, `apps/workers` (a clean-up job), `apps/api/src/a
 status: building
 lane: project thread
 branch: task/T384-large-tables-and-keeping-data
-pr: #254
+pr: 254
 done:
 waits: #249 (T383), then #250 (T373) merge first
 spend:
@@ -181,7 +181,49 @@ None new.
 
 **Main taken in after #248** (the squash equals the branch this stood on): 542 affected tests pass, lint and types clean. Docs: ADR-053, two runbooks, the privacy page, rules, overview, `BEFORE_PILOT.md`.
 
-## Review
+## Review — one round
+
+On 9d10cd9. Nothing found that lets the daily clean-up delete another salon's row, a row too young, or one in use; the switch, the grants and the salon boundary held against every attack.
+
+### Code — `reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
+| C1 | major | `erase_customer` | A customer who changed number: her old appointments in our diary keep her name and old number, and the last link to them is deleted | ran: erase by the new number, `diary_appointments` still holds both | open |
+| C2 | major | `erase_customer` | "Cancel it first" cannot be followed for a Google booking: nothing ever changes its row, so erasing refuses until the date passes | ran: a `google` booking in 20 days, 55000 | open |
+| C3 | major | `retention_snapshots`, `retention_simulations` | The full test a short test builds on, and its version, go though the publish gate still reads them (fails safe: a full test is asked for again) | ran: v1 with a full run, v2 live 390 days by a short one; `_base()` says `no_full_pass` after | open |
+| C4 | minor | `tools/usage_reads.py`, `channels/usage_reads.py` | With a period shorter than the billing period, the close compares the ledger with sources partly deleted and still says reconciled | ran the reader: parts 2 to 0. Bills do not change | open |
+| C5 | minor | `retention_appointments` `moved`, `erase_customer` | The diary row is found by a guess (number, within an hour) though `request_key` is made from the booking's `event_id` | read | open |
+| C6 | nit | `keeping-data.md` | Two warnings every 15 minutes before the migration, not one | read | open |
+
+Verdict: changes needed.
+
+### Security — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| S1 | major | `erase_customer`, `NOT_REACHED`, the privacy page | As C1, and also a customer without a number (`--contact`) who booked with another one | ran both | open |
+| S2 | minor | `knowledge_sources` grants | Any member can write `finished_at` and `file_deleted_at` of their own salon, so a young file can be made due, or an old one hidden | ran as a viewer over the API login | open |
+| S3 | minor | `scripts/retention.py on` | The typed host does not tell two databases on one host apart | ran `owner_of` on two addresses | open |
+| S4 | minor | `scripts/check_indexes.py` | Query parts of the address and `PGHOSTADDR` can send it elsewhere while it says "the local database" | ran | open |
+| S5 | nit | `privacy-policy.md` | Does not say that a blocked customer, or one with an appointment to come, is refused | read | open |
+
+Verdict: changes needed.
+
+### Tests — `qa-reviewer` (103 mutants, 70 killed)
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| Q1 | blocker | `test_worker_process.py:525`, `test_job_queue.py:949`, this file | CI red: two lists of handlers lack `retention.clean`; `pr: #254` is not a number | CI on 9d10cd9 | open |
+| Q2 | major | `retention_suggestions` | No test for the history of live hours, employees and FAQs, nor for an old waiting suggestion of a gone fact | 4 mutants survive | open |
+| Q3 | major | `retention_snapshots` | No test of a version that went live twice | first for last: survives | open |
+| Q4 | major | `retention_delete` | No test of the second look after a lock, for any kind | 4 mutants survive | open |
+| Q5 | major | `erase_customer` | No test of a booking with her number and no contact | mutant survives | open |
+| Q6 | minor | `retention_delete`, `erase_customer` | "Waits for nobody" is not tested for rows in use | 5 mutants survive | open |
+| Q7 | minor | `retention_delete` simulations | "All or none" is not tested | mutant survives | open |
+| Q8 | minor | `retention_finished_jobs` | The test gives all events of a job one date | `max` to `min` survives | open |
+| Q9 | minor | `test_retention.py` | No bill or charge is seeded for "bills do not change" | read | open |
+| Q10 | minor | `retention_appointments` | `not b.simulated` is not tested | mutant survives | open |
+| Q11 | nit | versions, `start_conversation` | The publish lock and the hold by version number are not tested | mutants survive; foreign keys stop harm | open |
+
+Verdict: changes needed.
