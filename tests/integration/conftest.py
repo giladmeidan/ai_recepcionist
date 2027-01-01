@@ -19,6 +19,7 @@ import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import httpx
 import jwt
@@ -32,8 +33,9 @@ from dotenv import dotenv_values
 from pydantic import SecretStr, ValidationError
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.pool import Pool
 
-from tests.support.throwaway_db import psql
+from tests.support.throwaway_db import OPEN_DATABASES, psql
 
 CONNECT_SECONDS = 3
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -149,18 +151,28 @@ def _own_counts() -> str:
     )
 
 
+# The databases an engine of this process has used since the counts were last emptied.
+_USED: set[str] = set()
+
+
+@event.listens_for(Pool, "checkout")
+def _note_the_database(_connection: Any, record: Any, _proxy: Any) -> None:
+    _USED.add(record.driver_connection.info.dbname)
+
+
 @pytest.fixture(autouse=True)
-def no_limit_is_used_yet(stack_is_up: None, request: pytest.FixtureRequest) -> None:
+def no_limit_is_used_yet(stack_is_up: None) -> None:
     """T383: the per-user limits are counted in the database, so a count outlives the
     app that made it, and the run's two users are shared by every test. Each test starts
-    with nothing of theirs counted on the shared database, and nothing at all on its own
-    file's throwaway one (`throwaway_db`, open for the whole run). Only that one: most
-    files keep theirs open until the run ends, and a connection to each of them would
-    fill Postgres."""
+    with nothing of theirs counted on the shared database, and nothing at all on a
+    throwaway one. Only the databases used since the last time are emptied: most
+    files keep theirs open until the run ends, and a connection to each would fill
+    Postgres."""
     if _SIGNED_UP:
         psql("postgres", _own_counts())
-    if "throwaway_db" in request.fixturenames:
-        psql(request.getfixturevalue("throwaway_db"), _NO_COUNTS.format(where=""))
+    for database in _USED & OPEN_DATABASES:
+        psql(database, _NO_COUNTS.format(where=""))
+    _USED.clear()
 
 
 @pytest.fixture
