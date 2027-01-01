@@ -9,9 +9,9 @@ touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/s
 status: building
 lane: project
 branch: task/T373-regular-customer-gift
-pr:
+pr: 250
 done:
-waits: T353 to land (it holds the database-change slot)
+waits:
 spend:
 ---
 # T373: A gift for a regular customer
@@ -241,7 +241,122 @@ Verdict: ready.
 
 ## Verification — written by `verifier` (full track only)
 
-Per acceptance criterion: the command or steps, and the output lines that prove it.
+2027-01-01, cloud machine, head `4b9d623c`. No paid call (no key in `.env`; `llm_calls` for `diary_gift_terms` stayed 0).
+**CI on this head is red:** `gate (checks)` fails one unit test, so `verify` fails. See the last entry.
+
+[T] runs, cited below as U, I, X, W:
+
+```
+U $ uv run pytest apps/api/tests/test_diary_gift_{count,terms,read}.py apps/api/tests/test_demo_gift.py apps/api/tests/test_gift_evals.py -q
+212 passed in 1.05s
+I $ uv run pytest tests/integration/test_diary_gift.py tests/integration/test_demo_gift.py -v
+============================= 43 passed in 42.82s ==============================
+X $ uv run pytest tests/tenant-isolation -k 'gift or diary or column_grant or finds_nothing' -q
+273 passed, 2030 deselected in 48.93s
+W $ (cd apps/web && pnpm exec vitest run diary-gift diary/gift diary-screen overview app-sidebar dashboard diary-appointment)
+      Tests  640 passed (640)
+```
+
+[S] runs. E is the browser test (the AI's answer scripted). R is my own Playwright (system Chrome) against `make start` on the demo
+salon after `make demo-gift`, controls reached with Tab and pressed with Enter; lines below are its output.
+
+```
+E $ E2E_SHOTS=/tmp/t373shots make e2e E2E_ARGS='diary-gift.spec.ts --trace off'
+  ✓  1 [chromium] › tests/e2e/diary-gift.spec.ts:95:1 › מתנה ללקוח קבוע: set, due, given, undo, off, and the suggested terms (11.2s)
+```
+
+AC 1: met. U, I (`test_the_due_visit_is_marked_given_once_and_the_next_starts_again`), R:
+```
+w1280 11:00 window: ביקור 3 מתוך 5 give buttons 0
+middle customer tomorrow at 5: ביקור 4 מתוך 5
+w1280 10:00 window: ביקור 5 מתוך 5, מגיעה מתנה חפיפה וקרם עיצוב המתנה ניתנה אם לא נותנים הפעם, המתנה תחכה לביקור הבא.
+tomorrow while not given (due): ביקור 5 מתוך 5, מגיעה מתנה חפיפה וקרם עיצוב אפשר יהיה לסמן שניתנה מהיום של התור. אם לא נותנים הפעם, המתנה תחכה לביקור הבא.
+next visit: ביקור 1 מתוך 5
+```
+AC 2: met. I: `test_a_no_show_or_a_cancel_counts_for_nothing_and_its_undo_returns PASSED`; U: `test_one_marked_away_later_lowers_the_later_counts_only`.
+AC 3: met. U: `test_two_appointments_of_one_phone_on_one_day_are_one_visit`, `test_the_day_is_the_salons_day_around_midnight_and_the_clock_change`; I: `test_a_visit_just_after_midnight_is_counted_on_the_salons_day PASSED`.
+AC 4: met. U: `test_only_an_ended_visit_on_or_after_the_first_day_counts`, the two `moved` tests. Also through the running API (an added past visit, then moved):
+```
+start: today visit: 3
+book 31 Dec 201
+with an extra visit on 31 Dec: today visit: 4
+move to 30 Dec 200
+after the move: today visit: 4
+```
+AC 5: met. I: `test_two_people_who_press_at_once_make_one_mark_and_one_event PASSED`; U: `test_undo_clears_the_day_from_either_and_a_second_undo_changes_nothing`. R, Enter twice, then a second tab that still showed the button:
+```
+after given: המתנה ניתנה חפיפה וקרם עיצוב הספירה מתחילה מחדש מהביקור הבא. ביטול הסימון | posts 1 focus on heading true alert text [""] marks on day 0
+stale tab press: המתנה ניתנה חפיפה וקרם עיצוב הספירה מתחילה מחדש מהביקור הבא. ביטול הסימון alert text [""] marks in db today 1
+after undo: ביקור 5 מתוך 5, מגיעה מתנה חפיפה וקרם עיצוב המתנה ניתנה אם לא נותנים הפעם, המתנה תחכה לביקור הבא.
+```
+AC 6: met. I: `test_given_and_then_a_no_show_is_due_again PASSED` (asserts the undo too).
+AC 7: met. I: `test_a_refused_press_writes_nothing[...]` (7 cases: not_due, off, google, future, cancelled, no_show, before_the_first_day) and `test_another_business_s_appointment_is_not_there`, all PASSED. R: `off: API press 409 {"error":{"code":"appointment_state",...`.
+AC 8: met. X (`test_b_gets_the_same_404_...` for the 5 new routes, 10 PASSED with `-k gift`), I, R with a real viewer, operator and stranger, 390 and 1280:
+```
+viewer 390 window: ביקור 5 מתוך 5, מגיעה מתנה חפיפה וקרם עיצוב אם לא נותנים הפעם, המתנה תחכה לביקור הבא. | give buttons 0
+viewer API press 403
+operator 1280 pressed: המתנה ניתנה חפיפה וקרם עיצוב הספירה מתחילה מחדש מהביקור הבא. ביטול הסימון
+operator API PUT /gift 403
+operator API POST /gift/terms/suggest 403
+stranger GET /gift 404
+stranger PUT /gift 404
+stranger GET /gift/terms 404
+stranger POST /gift/terms/suggest 404
+stranger POST /appointments/<id>/gift 404
+```
+AC 9: met. I: `test_another_business_s_visits_of_the_same_phone_never_count PASSED` (marks, in the middle, totals); the prompt is built from those totals. X (column pins). `has_column_privilege(..,'UPDATE')` in psql: `authenticated|...|t` for the four columns, e.g. `aibos_worker|diary_appointments|gift_given_at|f`; `f` for `aibos_worker`, `aibos_job`, `aibos_api`, `anon` on all four.
+AC 10: met. U: `test_a_new_number_applies_at_once_and_on_again_starts_from_zero`. R (5 to 4, then off and on; "another day" by setting `gift_from` to tomorrow):
+```
+w390 chose 4: true | 29 לקוחות נמצאים באמצע הספירה. המספר החדש יחול על כולם מיד אחרי השמירה. | changed line 1 overflow 0
+middle customer tomorrow at 4: ביקור 4 מתוך 4, מגיעה מתנה חפיפה וקרם עיצוב אפשר יהיה לסמן שניתנה מהיום של התור. אם לא נותנים הפעם, המתנה תחכה לביקור הבא.
+off dialog: לכבות את המתנה? 29 לקוחות נמצאים באמצע הספירה. אם תפעילו שוב, הספירה תתחיל מאפס מאותו יום. המספר והמתנה נשמרים. ביטול כיבוי overflow 0
+on again: today window ביקור 1 מתוך 4 | tomorrow ביקור 2 מתוך 4
+seeded since=tomorrow: today (none) | tomorrow ביקור 1 מתוך 4
+```
+AC 11: met. I: `test_off_or_on_google_no_history_is_read_and_the_day_is_as_before[off]` and `[google] PASSED`. R: `off: day marks 0`, `off: gift box 0 give 0`, `google: diary marks 0 gift box/buttons 0`, and back on our diary `next visit window: ביקור 3 מתוך 5`.
+AC 12: met. U (`test_no_call`), I (`test_with_little_data_the_page_shows_five_and_asks_no_model`, viewer/operator, `[cap]`, `test_one_press_is_one_call_...`) PASSED. R: `llm calls after opening page 0`.
+AC 13: met. I: `test_one_press_is_one_call_with_no_customer_and_no_transaction PASSED` (planted name, phone, dates, ids, gift). After R, `grep -cE 'חפיפה|\+972|050-?[0-9]{7}' start.log` gave `0`, and `select count(*) from audit_events where payload::text ~ 'חפיפה|\+972'` gave `0`.
+AC 14: met. U (`test_one_failure_drops_the_answer`, `test_a_failure_or_a_refused_answer_is_no_suggestion_and_logs_no_text`, ids `timeout, cut, not_json, visits, obeyed_gift, obeyed_reason`); I `[timeout] [bad_answer] [cut] [cap] PASSED`; E shows the "did not suggest" line and keeps the plain card. R, no key: `AI press, no key: shows "none" line; focus on button true llm_calls 0`.
+AC 15: met. U: `test_the_plain_number_and_the_replay_of_a_hand_counted_history`, `test_half_a_year_of_visits_kept_in_3_to_10`, `test_little_data_gives_five`; I: `test_the_plain_terms_come_from_the_history PASSED`.
+AC 16: met.
+```
+$ git diff origin/main...HEAD -- apps/api/tests/llm tests/integration/cassettes 'apps/api/tests/test_receptionist*' 'tests/integration/test_*cassettes.py' | wc -l
+0
+$ git diff --stat origin/main...HEAD -- <the "Out of scope" paths> packages/domain-schemas packages/eval-datasets
+ 3 files changed, 146 insertions(+)          (README.md, gift.he.yaml, gift.thresholds.json)
+$ uv run pytest apps/api/tests/test_receptionist_*prompt*.py apps/api/tests/test_interview_v2_prompts.py -q
+105 passed in 0.47s
+$ uv run pytest tests/integration/test_{receptionist,receptionist_simple,whatsapp,whatsapp_diary,simulation}_cassettes.py -q -rs
+36 passed, 6 skipped in 75.86s (0:01:15)     (the skips are the opt-in recorders)
+```
+AC 17: met. W (`page: a gift due today is marked and said, from the read the page already makes`: the due customer past the six rows is counted). R:
+```
+w390 overview: marks 1 line: היום מגיעה מתנה ללקוח אחד. overflow 0 dir rtl
+after given overview: marks 0 line: (none) overflow 0 dir rtl
+off overview: marks 0 line: (none) overflow 0 dir rtl
+off: menu entry 1
+google overview: marks 0 line: (none) overflow 0 dir rtl
+google: menu entry 0
+phone menu entry visible true links כל העסקים | סקירה | שיחות | יומן | הגדרות המזכירה | שיחת ניסיון | סימולציה | פרסום | סוכן הקמה | מוח עסקי | צוות | הגדרת התורים | מתנה ללקוח קבוע | חיבורים | חיוב | החשבון שלי | English
+```
+AC 18: met. R at 390 and 1280 (page, day, both windows, off dialog; `overflow 0`), keyboard only for menu, windows, give, undo, number, save, off, on; English page and window at both widths (`h1 A gift for a regular customer dir ltr`, `window: Visit 5 of 5, a gift is due`). Loading: API frozen (SIGSTOP), the page showed the skeleton. Empty: little data (E). Errors: API frozen past its deadline showed `לא הצלחנו לטעון את פרטי העסק. נסו שוב`; AI none; `gift_off` in the window (E). `page errors 0`. Pictures already in `evidence/T373/`.
+AC 19: waits for the paid run on the Mac
+AC 20: met. I: `test_it_makes_a_gift_due_today_and_one_in_the_middle_and_only_once PASSED` (the first write). `make demo-gift` twice here (the data was written earlier today; `md5` and count of appointments, settings and audit rows unchanged by both):
+```
+Nothing was written: today's appointments are already there.
+  10:00  visit 5 of 5, a gift is due
+  11:00  visit 3 of 5
+The gift page suggests 5 visits from the salon's own diary: 28 gifts on 102 visits in the last 91 days.
+```
+
+Beyond the list: 75 characters typed in the gift field are cut at 60, and Enter there saves; a second tab pressing "given" changes nothing and shows "given".
+
+Definition of done, lines not met:
+- CI green: **not met.** `gate (checks)`: `FAILED apps/api/tests/test_user_routes.py::test_user_routes_every_route_but_health_is_served_through_the_user_scope` (`'POST /v1/businesses/{business_id}/diary/gift/terms/suggest: no get_user_session'`; 1 failed, 10281 passed), the same locally. It came with `fdd04409`, which removed that route's session. Access is still checked (AC 8). The leg stopped there, so its later targets (web tests onward) did not run in CI. The other nine legs, `e2e` among them, passed.
+- `make eval` run and no safety drop (`ai`): waits with AC 19.
+- No hard-coded limit: only the daily cap is a setting. `CALL_SECONDS = 30.0`, `MAX_TOKENS = 4_000`, `TREATMENTS_MOST = 50` (`gift_read.py`) and the 91 days, 10 customers, 365 days (`gift_terms.py`) are constants.
+- Review minors: `reviewer` part 1 #7 (the copied eval runner) is "not fixed", neither in `BEFORE_PILOT.md` nor dropped.
+- Bookkeeping: `done`, `spend` and Outcome are still empty (at landing).
 
 ---
 
