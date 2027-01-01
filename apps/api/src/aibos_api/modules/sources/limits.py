@@ -12,9 +12,9 @@ MAX_NAME_CHARACTERS = 200
 MAX_DOCX_UNPACKED_BYTES = 50 * 1024 * 1024
 MAX_DOCX_PARTS = 1_000
 PARSE_TIMEOUT_SECONDS = 20.0
-# What Storage is told each type is (the bucket's own list in migration
-# `documents_storage`
-# holds exactly these four; a test reads the migration's row and sends one of each).
+# The content type an upload of each type is signed with (T378). The old bucket of
+# originals, in migration `documents_storage`, allows the same four (a test reads its
+# row).
 CONTENT_TYPES = {
     "pdf": "application/pdf",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
