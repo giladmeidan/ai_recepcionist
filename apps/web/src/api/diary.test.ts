@@ -202,6 +202,10 @@ describe("appointments", () => {
       `${BASE}/free-times?${query}`,
       `${BASE}/free-times?${query}&staff_id=${OTHER}`,
     ]);
+    await readFreeTimes(TOKEN, ID, { ...asked, staffId: OTHER, moving: OTHER }, options(fetcher));
+    expect(fetcher.mock.calls[2]![0]).toBe(
+      `${BASE}/free-times?${query}&staff_id=${OTHER}&moving=${OTHER}`,
+    );
   });
 
   it("takes a new appointment (201) and the one the same key made (200) alike", async () => {

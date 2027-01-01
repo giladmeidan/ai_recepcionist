@@ -79,3 +79,18 @@ Bad:
 
 Cancel or reschedule is built (a status column changes what "upcoming" means), a per-contact booking cap (T320) reads the same
 index, or a contact spans channels (ADR-031 decision 3).
+
+## Note, 2026-12-31 (T353: decisions 2, 3 and 5 on our own diary)
+
+For a salon on our own diary (ADR-046) the diary, not the `bookings` row, says what the contact holds. A row keeps the
+time that was booked and is never changed.
+
+- **Decision 2.** Code reads the contact's `diary` bookings that are not simulated, this chat's own included and whatever
+  time the row holds, in the one statement that takes the contact from the conversation row. It then asks the diary which
+  are still booked and ahead: at most 5, numbered for the turn. A typed name, number or time finds nothing.
+- **Decision 3.** The diary is asked on every turn, not once per chat: a cancelled appointment is left out and a moved
+  one is stated at its new time and person, also after its original time has passed.
+- **Decision 5.** What counts as "already booked" is what still stands. After the desk or the customer moved or cancelled
+  an appointment, the same time with the same person can be booked again in the same chat, after a new summary and yes;
+  an old "כן" sent twice books nothing.
+- Google and the demo calendar are unchanged.

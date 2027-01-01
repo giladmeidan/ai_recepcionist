@@ -269,9 +269,19 @@ async def list_diary_free_times(
             )
         ),
     ] = True,
+    moving: Annotated[
+        uuid.UUID | None,
+        Query(
+            description=(
+                "The appointment being moved: its own time counts as free, and the "
+                "times are for its own length."
+            )
+        ),
+    ] = None,
 ) -> FreeTimes:
     """The free starts of every active person who does the treatment, for at most 14
-    local days. Empty for a treatment with no length. Any member."""
+    local days. Empty for a treatment with no length, unless an appointment is being
+    moved. Any member."""
     most = _settings(request).diary_free_days
     if not 0 <= (last_day - first_day).days < most:
         raise invalid("last_day", "range", f"must be 1 to {most} days")
@@ -284,6 +294,7 @@ async def list_diary_free_times(
         _now(request),
         staff_id=staff_id,
         for_customer=for_customer,
+        moving=moving,
     )
 
 
