@@ -71,6 +71,7 @@ from aibos_api.modules.llm import (
 )
 from aibos_api.modules.llm.runner import CallRunner
 from aibos_api.modules.receptionist import whatsapp_texts as texts
+from aibos_api.modules.receptionist.loop import MAX_MODEL_CALLS
 from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
 from aibos_workers import extract, lanes, whatsapp
 from aibos_workers.billing import (
@@ -853,13 +854,15 @@ class Receptionist(Model):
         self,
         monkeypatch: pytest.MonkeyPatch,
         say: Callable[[LLMRequest], Awaitable[Any]],
+        platform: PlatformSpendGate | None = None,
     ) -> None:
         super().__init__()
         self.say = say
         port = CallRunner(
             self,
             default_model="claude-haiku-5-5",
-            budget=Budget(Decimal(100)),
+            budget=Budget(Decimal(100)) if platform is None else None,
+            platform=platform,
             sinks=(),
         )
         monkeypatch.setattr(extract, "_port", [port])
@@ -879,7 +882,8 @@ def line_of(request: LLMRequest) -> str:
 
 def word_of(request: LLMRequest) -> str:
     """The one customer whose words a request holds, anywhere in it."""
-    (word,) = set(WORD.findall(f"{request.system} {request.messages}"))
+    words: set[str] = set(WORD.findall(f"{request.system} {request.messages}"))
+    (word,) = words
     return word
 
 
@@ -1415,6 +1419,62 @@ async def test_the_platform_s_cap_is_passed_by_what_the_other_process_has_in_fli
     finally:
         for gate in (customers, background):
             await _engine_of(gate).dispose()
+
+
+async def test_turns_that_run_pass_the_platform_s_cap_with_their_later_calls_too(
+    town: Town, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Criterion 7, the whole bound (ADR-047): eight customers' first calls are in
+    flight when the background's process, which cannot see them, takes what is left of
+    the cap. Their turns are finished all the same, and by a model that never stops
+    looking at the calendar: `MAX_MODEL_CALLS` each and no more. The ninth customer's
+    turn does not start."""
+    salons = town.salons(3, 3, 2, 1, 1)
+    *eight, ninth = [customer for salon in salons[:4] for customer in salon]
+    settings = town.settings.model_copy(
+        update={
+            "llm_platform_daily_cap_usd": 1.0,
+            "llm_platform_per_business_ceiling_usd": 1.0,
+        }
+    )
+    customers, background = (
+        build_platform_gate(settings, login="worker", connections=2) for _ in range(2)
+    )
+    go = asyncio.Event()
+
+    async def say(request: LLMRequest) -> Any:
+        await asyncio.wait_for(go.wait(), WAIT_SECONDS)
+        look = {"service_id": str(HAIRCUT), "from_date": TUESDAY.isoformat()}
+        return asking(
+            ToolCall(
+                id=f"toolu_{secrets.token_hex(4)}",
+                name="check_availability",
+                input=look,
+            )
+        )
+
+    model = Receptionist(monkeypatch, say, customers)
+    try:
+        async with town.serve(Lane.CUSTOMERS, (TURN,)):
+            await town.write([*eight, ninth], "יש תור ביום שלישי?")
+            await until(lambda: len(model.requests) == 8)
+            taken = await background.acquire(customers.cap)
+            spend(town, salons[4][0].business, str(customers.cap))
+            background.release(taken, customers.cap)
+            go.set()
+            await town.idle()
+    finally:
+        for gate in (customers, background):
+            await _engine_of(gate).dispose()
+    calls = Counter(request.conversation_id for request in model.requests)
+    assert list(calls.values()) == [MAX_MODEL_CALLS] * 8
+    assert all(len(town.replies_to(customer)) == 1 for customer in eight)
+    assert town.replies_to(ninth) == [texts.CAP_REACHED["he"]]
+    (over, one_call) = town.sql(
+        "select sum(cost_usd) - 1.00 from public.llm_calls union all "
+        "select max(cost_usd) from public.llm_calls where cost_usd < 0.9"
+    )
+    assert Decimal(over) == 8 * MAX_MODEL_CALLS * Decimal(one_call) > 0
 
 
 def _engine_of(gate: PlatformSpendGate) -> AsyncEngine:
