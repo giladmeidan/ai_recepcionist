@@ -6,13 +6,13 @@ track: full
 tags: ai ui
 depends: T385
 touches: simulation web
-status: verifying
+status: done
 lane:
 branch: task/T387-full-test-real-times
 pr: 246
-done:
+done: 2027-01-01
 waits:
-spend:
+spend: 2027-01-01 0.00
 ---
 # T387: The full test asks for a time someone on the team works
 
@@ -122,7 +122,7 @@ Fix pass: `make lint`, `typecheck`, `imports`, `contract-check` clean; simulatio
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| Q1 | major | CI, `short-test.spec.ts:55` | Red once on 4410df6, cause not known | not fixed: passes locally, see the Build log |
+| Q1 | major | CI, `short-test.spec.ts:55` | Red once on 4410df6: a run that ended before "פרסום" was drawn again was never said to have ended (also on `main`) | fixed in 0ca1803 |
 | Q2 | minor | `test_simulation_full.py` | A short pass beside an unmakeable full run is not pinned | fixed in 5285b00 |
 | Q3 | nit | same | `nobody_works` with booking off or no open start is not pinned | fixed in 5285b00 |
 
@@ -186,3 +186,15 @@ vitest run simulation publish short: 281 passed
 ```
 
 Definition of done: not seen by me: CI on the latest push, the whole `make e2e` (`short-test.spec.ts` was red once in CI, Q1, cause not known). Still open: the Outcome section, and the status block (`done`, `spend`). `make eval` does not apply: no prompt, schema or tool changed.
+
+---
+
+## Outcome
+
+- The full test of a business on our own diary asks for a time and a service that someone on the team works, and keeps that choice in the run's name. With nobody there
+  in the next 14 days it runs as before, still counts, and the screen says why it may fail. The gate only got stricter.
+- Found on the way, and older: "פרסום" never said "הסימולציה הסתיימה." when a short run ended before the page was drawn again. Reproduced by drawing it 8 s late
+  (red at the same line of `short-test.spec.ts` before the fix, green after), then fixed.
+- Not measured: the real model has not played the new times (no paid run). Her answers follow the team's notes, which may disagree with the diary; the screen says so.
+- Seen in CI, not from this task: `test_worker_lanes.py::test_two_customers_who_confirm_one_hour_together_get_one_booking` is unsteady, also on #242.
+- Still open in `BEFORE_PILOT.md`: a business on Google. Hebrew: T387-2.
