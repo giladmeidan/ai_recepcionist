@@ -658,6 +658,9 @@ room for another whole `diary` set.
 four chats that rest on "offer before you act" or on a no, three runs each, twice (24 chats, about 0.05 together): cap 0.04
 each time, and stop at the first failure (`keep 2f-four-chats-1`, `-2`). Only if all pass: step 2 once more, cap 0.33 (then
 `keep 2g-diary-3-runs`), and steps 3 to 5. With these the sum is at most 1.7914.
+**After run 2f (11 of 12, the judge's own false alarm; 0.6725 spent):** the owner
+said yes to the narrow fix, so the same four chats ONE time (`keep 2g-four-chats`, cap 0.04), then the
+full set (`keep 2h-diary-3-runs`, 0.33) and steps 3 to 5: at most 1.7725.
 
 ```
 EVAL_BUDGET_USD=0.04 uv run python tests/e2e/support/throwaway_run.py \

@@ -684,18 +684,14 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 - **T360** `security` · *before the pilot, or when an inactivity timeout is turned on*
 
-  Security review, S2 and S4. The waiting count of the badge is read with the whole inbox statement, on every business page and every 30 s (the open inbox draws it
-  every 15 s): 759 ms with 2,500 contacts, against 15 to 30 ms with one. Give the route and the badge a count-only read (waiting contacts, no page, no cost sums).
-  The badge also asks in a hidden tab, so polling keeps a session active: if `inactivity_timeout` (`supabase/config.jsonc`, off today) is turned on, an
-  unattended open tab would defeat it.
+  Security review, S4. The badge polls every 30 s, so a page left open and seen keeps a session active (a hidden tab no longer asks, T380): if
+  `inactivity_timeout` (`supabase/config.jsonc`, off today) is turned on, an unattended open tab would defeat it.
 
-- **T366** `ui` · *before the pilot, or when "סקירה" is slow*
+- **T380** `ui` · *when a salon has over 10,000 customers, or searches often*
 
-  `GET /overview` reads a business's messages, chat events, handoffs and bookings by time with no index that fits (`received_at`, `created_at`).
-  Security review, S1: every visible "סקירה" tab draws itself again every 45 s, about 12 API reads a draw, against a pool of 15 connections that all
-  businesses share. Two of the reads grow with history: with 250,000 messages `/overview` took 418 to 678 ms and 4 draws at once answered 503. The cure:
-  the two partial indexes (inbound `channel_messages` by `received_at`, reply `conversation_events` by `created_at`) and T360's count-only read below,
-  which the waiting card can use too.
+  A search in "שיחות" still looks at every customer of the salon (about 0.3 s with 10,000). One user reads three lists or searches at once,
+  but several users of one big salon can still fill the database's 15 connections together, and each API process counts for itself (T383).
+  The numbers over the tabs count all the salon's chats: about 10 ms with 20,000 chats, and growing with them.
 
 - **T369** `ai` · *before the pilot, or when a salon publishes a "from" price*
 

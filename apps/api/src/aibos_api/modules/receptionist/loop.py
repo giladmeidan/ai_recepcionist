@@ -1330,14 +1330,11 @@ class DiaryLooks:
         none = TurnOutput(outcome="clarify", text="", choices=[], facts=[])
         return Answer(with_questions(none, self.to_ask), held_back=self.rounds)
 
-    def message_left(
+    def _left_about(
         self, said: TurnOutput, confirmed: set[str], tried: set[str]
-    ) -> Answer | None:
-        """The reply code writes where the customer asked for a change that cannot be
-        made here and this turn left the team a message (T353, paid run 2d: her own
-        words could be read as a cancellation). Only when that is all the turn did, it
-        is their one appointment, and her reply tells nothing else of the salon than a
-        policy."""
+    ) -> PresentAppointment | None:
+        """Their one appointment, where the customer asked for a change that cannot be
+        made here and all this turn did was to leave the team a message."""
         if (
             not self.can_change
             or confirmed != {"message_taken"}
@@ -1346,16 +1343,39 @@ class DiaryLooks:
             or self.changes.made
             or len(self.world.appointments) != 1
             or self.world.appointments[0].changeable
-            or any(not key.startswith("policies/") for key in said.facts)
             # The message it was left for, and the one before.
             or not asks_for_change(self.customer_texts[-2:])
         ):
             return None
-        (one,) = self.world.appointments
+        return self.world.appointments[0]
+
+    def message_left(
+        self, said: TurnOutput, confirmed: set[str], tried: set[str]
+    ) -> Answer | None:
+        """The reply code writes after such a message (T353, paid run 2d: her own words
+        could be read as a cancellation). Only when hers tells nothing else of the salon
+        than a policy; else hers is checked as any, and `stands_still` ends it."""
+        one = self._left_about(said, confirmed, tried)
+        if one is None or any(not key.startswith("policies/") for key in said.facts):
+            return None
         text = left_text(
             one.start, one.person, one.name, language_of(self.customer_texts)
         )
         return Answer(said.model_copy(update={"text": text, "choices": []}))
+
+    def stands_still(
+        self, answer: Answer, confirmed: set[str], tried: set[str]
+    ) -> Answer:
+        """Her own reply after such a message, ended by code with how the appointment
+        stands (paid run 2f: "it will not take place")."""
+        one = self._left_about(answer.output, confirmed, tried)
+        if one is None:
+            return answer
+        stands = unchanged_text(
+            (one.start, one.person), language_of(self.customer_texts)
+        )
+        text = f"{answer.output.text}\n\n{stands}"
+        return replace(answer, output=answer.output.model_copy(update={"text": text}))
 
     def _maybe_free(self) -> list[LookedTime]:
         """The times of this chat's looks that a choice could offer: not one of an
@@ -1826,7 +1846,7 @@ async def _converse(
                 return answer
             wrong = None if last else looks.wrong_with(answer, confirmed, tried)
             if wrong is None:
-                return looks.complete(answer)
+                return looks.stands_still(looks.complete(answer), confirmed, tried)
             # Once: what comes back is sent, and the guard judges the yes to it.
             messages.append(_assistant(response, with_tools=False))
             messages.append(Message(role="user", content=wrong))
@@ -1867,7 +1887,9 @@ async def _converse(
                 _words_record(WORDS_KEPT, turn, claim)
             rounds = 0 if looks is None else looks.rounds
             answer = Answer(output, held_back=held_back + rounds)
-            return answer if looks is None else looks.complete(answer)
+            if looks is None:
+                return answer
+            return looks.stands_still(looks.complete(answer), confirmed, tried)
         held_back = True
         claim = unbacked_words(output, confirmed, known, tried)
         if claim is not None and not (

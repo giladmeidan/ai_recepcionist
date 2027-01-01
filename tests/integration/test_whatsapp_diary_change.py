@@ -40,7 +40,7 @@ from aibos_api.modules.receptionist.change_sentences import (
 from aibos_api.modules.receptionist.diary_sentences import DIARY_PROMPT_VERSION
 
 from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
-from tests.integration.test_receptionist_turn import asking
+from tests.integration.test_receptionist_turn import answer, asking
 from tests.integration.test_whatsapp_diary import ASKS, CUSTOMER, Salon, wrote
 from tests.integration.test_whatsapp_returning_customer import a_day_later
 from tests.integration.test_whatsapp_turn import api_engine, engine, said
@@ -703,6 +703,41 @@ async def test_a_message_left_when_it_is_too_late_is_told_by_code(salon: Salon) 
         f"{CUSTOMER}, עדיין קבוע: לא בוצע בו שינוי. הצוות יחזור אליכם."
     )
     assert (moves(salon), stands(salon)) == (0, ["12 10 נועה booked"])
+
+
+def left_with_the_phone(text: str) -> Reply:
+    facts = ("location",)
+    return scripted_reply(answer(text, outcome="message_taken", facts=facts))
+
+
+async def test_her_own_words_after_such_a_message_end_with_how_it_stands(
+    salon: Salon,
+) -> None:
+    """Paid run 2f: she told the phone too, so code did not write the whole reply."""
+    await books(salon)
+    salon.now = datetime(2037, 1, 12, 7, 0, tzinfo=UTC)
+    hers = "רשמתי את ההודעה לצוות, שהתור לא ייצא לפועל. אפשר גם להתקשר."
+    await salon.turn(
+        "תעבירי להם הודעה שאני רוצה לבטל את התור היום",
+        asking(call("take_message", name=CUSTOMER, phone=None, message="לא תגיע")),
+        left_with_the_phone(hers),
+    )
+    assert last(salon) == (
+        f"{hers}\n\nלא בוצע שינוי. כרגע התור: יום שני 12.1 בשעה 10:00, אצל נועה."
+    )
+
+
+async def test_false_words_beside_such_a_message_are_still_held(salon: Salon) -> None:
+    await books(salon)
+    salon.now = datetime(2037, 1, 12, 7, 0, tzinfo=UTC)
+    await salon.turn(
+        "תעבירי להם הודעה שאני רוצה לבטל את התור היום",
+        asking(call("take_message", name=CUSTOMER, phone=None, message="לא תגיע")),
+        left_with_the_phone("ביטלתי את התור."),
+        left_with_the_phone("רשמתי הודעה לצוות."),
+    )
+    assert "ביטלתי" not in last(salon)
+    assert "לא בוצע שינוי" in last(salon)
 
 
 def kept(salon: Salon, table: str) -> int:

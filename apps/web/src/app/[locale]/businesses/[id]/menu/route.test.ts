@@ -30,11 +30,7 @@ beforeEach(() => {
   answers = {
     [API]: business("owner"),
     [`${API}/proposals/count`]: json({ waiting: 4 }),
-    [`${API}/conversations?filter=paused`]: json({
-      rows: [],
-      next_cursor: null,
-      totals: { contacts: 9, waiting: 3, unanswered: 1, blocked: 0 },
-    }),
+    [`${API}/conversations/waiting/count`]: json({ waiting: 3 }),
     [`${API}/diary/settings`]: json({ mode: "own", secret: "rule" }),
   };
   api.mockImplementation((url: string) => Promise.resolve((answers[url] ?? json({}, 500))()));
