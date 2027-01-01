@@ -51,6 +51,7 @@ const draw = (
     locale,
     <Transcript
       chat={over.chat ?? CHAT}
+      barId="bar"
       live={over.live ?? true}
       turns={turns}
       pending={over.pending ?? null}
@@ -73,6 +74,7 @@ describe.each(["he", "en"] as const)("the transcript in %s", (locale) => {
 
   it("says whether the chat's version is the live one, in words, so a chat on an old version is never mistaken for a live one", () => {
     expect(draw(locale, [], { live: true })).toContain(m.chatOnLive.replace("{version}", "2"));
+    expect(draw(locale, [], { live: true })).not.toContain('data-slot="badge"');
     const old = draw(locale, [], { live: false });
     expect(old).toContain(m.chatOnOld.replace("{version}", "2"));
     expect(old).not.toContain(m.chatOnLive.replace("{version}", "2"));
@@ -85,6 +87,8 @@ describe.each(["he", "en"] as const)("the transcript in %s", (locale) => {
       const out = draw(locale, [], { live, chat: { ...CHAT, version: null } });
       expect(out).toContain(esc(m.chatOnDraft));
       expect(out).toContain(esc(m.chatOnDraftHelp));
+      // Told apart from a live chat at a glance, not only by its words.
+      expect(out).toMatch(new RegExp(`data-slot="badge"[^>]*>${m.versionDraft}</span>`));
       expect(out).not.toContain(m.chatOnLive.split("{version}")[0]);
       expect(out).not.toContain(m.chatOnOld.replace("{version}", ""));
     }

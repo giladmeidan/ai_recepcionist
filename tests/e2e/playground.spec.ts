@@ -553,6 +553,9 @@ test.describe("playground: the draft", () => {
     await expect(mark).toBeVisible();
     await expect(needsNew).toBeVisible();
     await expect(transcript.locator("ol > li")).toHaveCount(2);
+    // The button beside "start a new chat" opens the draft, not the live version.
+    await expect(picker).toHaveValue("draft");
+    await expect(newChat).toHaveText(t("newChatOnDraft"));
     await transcript.getByText(t("facts.summary", { count: "1" })).click();
     // Tall windows for the pictures: the composer sticks to the bottom and would cover the facts.
     await page.setViewportSize({ width: 1280, height: 1200 });

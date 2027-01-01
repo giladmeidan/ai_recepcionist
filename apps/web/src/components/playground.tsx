@@ -168,9 +168,12 @@ export function Playground({
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<StartProblem | null>(null);
   const liveVersion = versions.find((version) => version.is_live)?.version;
-  // What the NEXT chat will run on ("" is the live version, and the draft is picked when nothing is live). The open
-  // chat has its own, shown above it.
-  const [pick, setPick] = useState(liveVersion === undefined ? "draft" : "");
+  // What the NEXT chat will run on ("" is the live version). The draft is picked when nothing is live, and when the
+  // page opens on a draft chat: its bar says a change needs a new chat, so the button must open one on the draft. The
+  // open chat has its own, shown above it.
+  const [pick, setPick] = useState(
+    liveVersion === undefined || (canTryDraft && initial?.chat.version === null) ? "draft" : "",
+  );
   const composer = useRef<HTMLTextAreaElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -315,6 +318,8 @@ export function Playground({
     locale,
   });
   const hint = `${ids}-hint`;
+  // The chat bar's words describe the composer too, where the focus goes when a chat opens.
+  const bar = `${ids}-bar`;
   const parity = (state.announcement?.n ?? 0) % 2;
   const announce = (slot: 0 | 1) => {
     const said = state.announcement;
@@ -415,6 +420,7 @@ export function Playground({
       ) : (
         <div className="flex flex-col rounded-xl border bg-card shadow-xs">
           <Transcript
+            barId={bar}
             chat={state.chat}
             live={live}
             turns={state.turns}
@@ -428,6 +434,7 @@ export function Playground({
           <ChatComposer
             id={`${ids}-text`}
             hintId={hint}
+            describedBy={bar}
             label={t("composerLabel")}
             hint={t("composerHint")}
             hintWhere="keyboard"

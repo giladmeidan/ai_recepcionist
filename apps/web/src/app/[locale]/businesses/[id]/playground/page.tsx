@@ -33,10 +33,10 @@ export default async function PlaygroundPage({ params, searchParams }: Props) {
   const raw = (await searchParams).chat;
   // Only one plain id counts; anything else in the address is a page with no chat.
   const chatId = typeof raw === "string" ? parseBusinessId(raw) : null;
-  const [business, data] = await Promise.all([
-    loadBusiness(locale, id),
-    loadPlayground(locale, id, chatId),
-  ]);
+  // In this order: a session that ended goes to sign-in from the first read, and `loadPlayground` comes back here,
+  // `loadBusiness` only to the business's first page.
+  const data = await loadPlayground(locale, id, chatId);
+  const business = await loadBusiness(locale, id);
   if (business.status === "error" || data.status === "error") {
     const t = await getTranslations({ locale, namespace: "Playground" });
     // The retry comes back to the chat named in the address, not to an empty page.

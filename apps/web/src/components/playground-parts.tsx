@@ -373,6 +373,7 @@ function PendingBlock({ pending }: { pending: Pending }) {
 }
 
 export function Transcript({
+  barId,
   chat,
   live,
   turns,
@@ -381,6 +382,8 @@ export function Transcript({
   onChoose,
   onTryAgain,
 }: {
+  // The id of the words in the chat's bar.
+  barId: string;
   chat: Chat;
   // The chat's version is the one that is live now.
   live: boolean;
@@ -398,12 +401,18 @@ export function Transcript({
     <section aria-label={t("transcript")} className="flex flex-col">
       <ChatBar>
         {chat.version === null ? (
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-foreground">{t("chatOnDraft")}</p>
+          <div id={barId} className="min-w-0">
+            <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
+              <span>{t("chatOnDraft")}</span>
+              {/* For the eye: the words before it already say it. */}
+              <Badge tone="warning" aria-hidden="true">
+                {t("versionDraft")}
+              </Badge>
+            </p>
             <p className="text-small text-muted-foreground">{t("chatOnDraftHelp")}</p>
           </div>
         ) : (
-          <div className="min-w-0">
+          <div id={barId} className="min-w-0">
             <p className="text-sm font-medium text-foreground">
               {t(live ? "chatOnLive" : "chatOnOld", { version: chat.version })}
             </p>
