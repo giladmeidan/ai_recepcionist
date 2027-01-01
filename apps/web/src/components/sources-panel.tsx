@@ -13,7 +13,7 @@ import {
   EmptyState,
 } from "@aibos/ui";
 import { detailsPath } from "../business/sections";
-import { getPathname } from "../i18n/navigation";
+import { getPathname, Link } from "../i18n/navigation";
 import { addWebsiteAction, readSourcesAction } from "../sources/actions";
 import { ACCEPT, DAILY_UPLOAD_CAP, LIMIT_VALUES } from "../sources/limits";
 import { finishedPath, uploadsPath } from "../sources/paths";
@@ -169,9 +169,12 @@ export function SourceRow({
         ))}
       </ul>
       {source.status === "done" && source.suggested_count > 0 && (
-        <a href={reviewHref} className={cn(buttonVariants({ variant: "secondary" }), "self-start")}>
+        <Link
+          href={reviewHref}
+          className={cn(buttonVariants({ variant: "secondary" }), "self-start")}
+        >
           {t("found.review")}
-        </a>
+        </Link>
       )}
       {onReadAgain !== undefined && canReadAgain(source) && (
         <>
@@ -368,7 +371,7 @@ export function SourcesPanel({
   const busy = upload?.phase === "sending";
   // Also while a file is being sent: a list read before the upload started must not lose its row for good.
   const polling = busy || (sources ?? []).some(isPending);
-  const reviewHref = getPathname({ href: detailsPath(businessId), locale });
+  const reviewHref = detailsPath(businessId);
   const signInHref = getPathname({
     href: { pathname: "/sign-in", query: { next: detailsPath(businessId) } },
     locale,
