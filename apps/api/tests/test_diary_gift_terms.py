@@ -4,6 +4,7 @@ answer (14). No database, no model."""
 
 import uuid
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -130,6 +131,17 @@ def test_the_totals_sent_are_the_ones_the_reason_may_name() -> None:
         "recent_months": 3,
         "visits_in_recent_months": 240,
     }
+
+
+@pytest.mark.parametrize(
+    ("gap", "weeks"),
+    [(35, 5), (34, 5), (36, 5), (33, None), (38, None), (39, None), (41, 6), (1, None)],
+)
+def test_weeks_are_sent_only_when_the_gap_is_about_whole_weeks(
+    gap: int, weeks: int | None
+) -> None:
+    totals = sent_totals(replace(TERMS, gap_days=gap))
+    assert totals.get("median_weeks_between_visits") == weeks
 
 
 def test_a_good_answer_passes() -> None:

@@ -96,7 +96,9 @@ def sent_totals(terms: GiftTerms) -> dict[str, int]:
     }
     if terms.gap_days is not None:
         totals["median_days_between_visits"] = terms.gap_days
-        totals["median_weeks_between_visits"] = math.floor(terms.gap_days / 7 + 0.5)
+        weeks = math.floor(terms.gap_days / 7 + 0.5)
+        if weeks and abs(terms.gap_days - 7 * weeks) <= 1:  # else "weeks" misleads
+            totals["median_weeks_between_visits"] = weeks
     return totals
 
 
