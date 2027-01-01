@@ -6,8 +6,8 @@
 -- in their condition exactly what the reads' SQL says; a read that says it in other words does not
 -- use the index.
 --
--- Building one stops writes to its table until it is ready (no CONCURRENTLY: migrations run in a
--- transaction, and a test forbids it). About a second in all with 320,000 messages.
+-- Building one stops writes to its table until it is ready (the plain form: a migration runs in
+-- a transaction). About a second in all with 320,000 messages.
 
 -- 1. The messages a turn answers, by when they arrived: the list walks it from the newest, and
 --    "סקירה" counts the customers of a week in it.
