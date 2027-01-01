@@ -590,6 +590,8 @@ class Town:
     """The throwaway database with salons on WhatsApp, and the worker processes that
     serve them: `serve` is one process of a lane (the worker's own `_run`)."""
 
+    customer: Callable[[int, uuid.UUID, uuid.UUID], Customer] = Customer
+
     def __init__(
         self,
         database: str,
@@ -625,7 +627,7 @@ class Town:
                 f"'whatsapp_cloud', 'sim.{len(made)}') returning id"
             )
             them = [
-                Customer(number + n, business, uuid.UUID(connection))
+                self.customer(number + n, business, uuid.UUID(connection))
                 for n in range(count)
             ]
             number += count
@@ -995,10 +997,14 @@ async def test_two_customer_processes_answer_every_message_once_and_in_order(
 async def test_the_background_lane_runs_a_card_first_then_readings_then_the_rest(
     town: Town,
 ) -> None:
-    """In scope 4, one job at a time, each of another business. Simulations go last
-    with the task's last step (`test_sample_job.py` pins their priority)."""
+    """In scope 4, one job at a time, each of another business: simulations last."""
     jobs = Watched()
-    kinds: tuple[JobDefinition[Any], ...] = (PING, EXTRACT, SAVE_CARD)
+    kinds: tuple[JobDefinition[Any], ...] = (
+        SIMULATION_SCENARIO,
+        PING,
+        EXTRACT,
+        SAVE_CARD,
+    )
     for job in kinds:
         await town.add(job, VALID[job.name], uuid.uuid4())
     async with town.serve(
@@ -1011,6 +1017,7 @@ async def test_the_background_lane_runs_a_card_first_then_readings_then_the_rest
         "billing.save_card",
         "sources.extract",
         "sample.ping",
+        "simulation.scenario",
     ]
 
 

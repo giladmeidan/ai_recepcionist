@@ -86,12 +86,11 @@ def test_every_job_waits_in_the_lane_and_order_the_design_gives_it() -> None:
         "billing.save_card": ("background", 30),
         "sources.extract": ("background", 20),
         "sources.read_website": ("background", 20),
-        # 0 (simulations last) comes with the task's last step: see the task file.
-        "simulation.scenario": ("background", 20),
         "billing.close_period": ("background", 10),
         "billing.collect": ("background", 10),
         "calendar.reconcile": ("background", 10),
         "sample.ping": ("background", 10),
+        "simulation.scenario": ("background", 0),
     }
     assert [d.name for d in DEFINITIONS if d.spread_by is not None] == [
         "channels.whatsapp_turn"
