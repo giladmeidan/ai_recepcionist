@@ -571,7 +571,8 @@ export function SourcesPanel({
       <div role="status" className="sr-only">
         {announce}
       </div>
-      {pollFailed && sources !== null && (
+      {/* Stopped by the sign-in, the upload's card says why, and has the one button to press. */}
+      {pollFailed && sources !== null && !signedOutMidway(upload) && (
         <Alert
           tone="warning"
           actions={
