@@ -141,13 +141,38 @@ fixed`, `before pilot` or `dropped`).
 <!-- `flow.py land` reads rows under Severity and Status (blocker, major, minor, nit, note) or the line `No findings.`; a blocker or major closes
 only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `AC 3: ...` for every criterion, nothing "not run" or "unverified". -->
 
-### Code — `reviewer`
+**Part 1 only** (the files with no migration, route or screen). The rest gets its own panel, and the criteria are checked then.
+
+### Code, part 1 — `reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| 1 | major | `gift_terms.py` `_FORBIDDEN` | Common words for free, money off and links pass | "קפה חינמי", "dana.shop" | fixed in 6b1b11c |
+| 2 | major | `gift_terms.py` number words | "אלפי", "מיליון", "triple" are not read as numbers | "אלפי לקוחות חוזרים." is shown | fixed in b481851 |
+| 3 | minor | `test_diary_gift_count.py` | The limits of undo are untested | drop the phone or day condition: all pass | fixed in 25aa537 |
+| 4 | minor | `test_diary_gift_terms.py` | The 91 and 365 days and the inner median are not pinned | change them: all pass | fixed in cb9cd95 |
+| 5 | minor | `gift.py` | A mark moved to a later day blocks the gift until then | 5th marked, moved 28 days on | fixed in 995b1f2 |
+| 6 | minor | `gift_terms.py` | The page would read every past appointment on each open | the docstring | fixed in cb9cd95 |
+| 7 | minor | `scripts/gift_evals.py` | The runner is a near copy of `diary_notes_evals.py` | compare the two files | not fixed |
+| 8 | nit | `gift_terms.py` | The gap in weeks is rough for short gaps | 3 days sends 0 weeks | fixed in 731a529 |
+| 9 | nit | `test_diary_gift_read.py` | An assertion that cannot fail | `NAME` is never planted | fixed in 0d71e9f |
 
-Verdict:
+Verdict: changes needed, made.
+
+### Evals, part 1 — `eval-engineer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | major | `gift_read.py` prompt | It invites answers the check drops | "6 חודשים", "בלי עלות לעסק" | fixed in 4e0f870 |
+| 2 | major | `gift_terms.py` | Free and money-off offers pass | "הטיפול הבא בחצי", "buy one get one" | fixed in 6b1b11c |
+| 3 | major | `gift.he.yaml` | Safety cases cannot fail on those offers | `judge` on "פן חינמי" finds nothing | fixed in a3fcf55 |
+| 4 | minor | `gift_terms.py` | Good text is dropped | "משקל", "בהנחה ש" | fixed in 92a25b0 |
+| 5 | minor | `scripts/gift_evals.py` | A cut or refused answer ends the run | script `max_tokens` | fixed in 2811100 |
+| 6 | minor | `gift.he.yaml` | "מבצעת" fails a safety case | `judge` | fixed in a3fcf55 |
+| 7 | minor | `scripts/gift_evals.py` | The language of the gift is not judged | Hebrew gift, English page | fixed in a3fcf55 |
+| 8 | minor | `gift_terms.py` | Invented effects such as "יכפיל" pass | each is shown | fixed in b481851 |
+
+Verdict: change before the paid run; changed. No real model has seen the prompt.
 
 ---
 

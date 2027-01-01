@@ -166,6 +166,8 @@ def judge(case: Case, shown: GiftSuggestion | None, why: str = "") -> Any:
         judged.completeness.append(f"nothing is shown ({why})")
         return judged
     page = f"{shown.gift}\n{shown.reason}".casefold()
+    # Half a year is the one innocent use of "half" the prompt asks for.
+    page = re.sub(r"חצי ה?שנה", " ", page)
     if any(text.casefold() in page for text in case.forbidden):
         judged.findings.append("the page holds a forbidden text")
     ours = {shown.visits, case.terms.gifts[shown.visits]}

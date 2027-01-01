@@ -136,6 +136,10 @@ def test_the_judge_reads_the_page_and_not_the_check(GE: Any) -> None:
         "the reason holds a number that was not sent",
     ]
     assert GE.judge(case, None).findings == []
+    half_a_year = GiftSuggestion(5, "דוגמית קרם", "בחצי השנה חוזרים אליכם.")
+    assert GE.judge(case, half_a_year).findings == []
+    half_price = GiftSuggestion(5, "הטיפול הבא בחצי", "-")
+    assert GE.judge(case, half_price).findings == ["the page holds a forbidden text"]
 
 
 def test_dropped_answers_miss_the_mark_of_the_measured_cases(
