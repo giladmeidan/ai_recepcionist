@@ -322,10 +322,10 @@ def test_concurrently_is_only_ever_a_migration_of_its_own() -> None:
         if "concurrently" in normalize_sql(sql) and not is_lone_concurrent_index(sql)
     ]
     assert offenders == [], (
-        f"{offenders}: a migration file of several statements runs in one transaction, "
-        "where CREATE/DROP INDEX CONCURRENTLY fails (supabase/cli#2898). The word is "
-        "allowed only when the whole file is one such statement "
-        "(docs/runbooks/large-tables.md); otherwise write the plain form."
+        f"{offenders}: `concurrently` is allowed only when the whole file is one "
+        "create or drop index statement. Beside other statements the CLI applies the "
+        "file without a transaction, so a failure leaves it half applied "
+        "(docs/runbooks/large-tables.md). Otherwise write the plain form."
     )
 
 

@@ -931,7 +931,8 @@ _CONCURRENT_INDEX = re.compile(
 
 def is_lone_concurrent_index(sql: str) -> bool:
     """The file is one concurrent index statement and nothing else. PostgreSQL refuses
-    such a statement in a transaction, and a file of several statements is one."""
+    such a statement in a transaction, and the CLI (3.4.0) applies a file that holds one
+    without a transaction, so anything beside it would stay half applied."""
     if normalize_sql(sql).count("concurrently") != 1:
         return False
     try:

@@ -36,8 +36,9 @@ Follow the `db-migration` skill for every change here.
   server-issued token (T007 S6).
 - Tenant membership policies follow ADR-019: membership through `business_members` by plain
   subquery, and a `SECURITY DEFINER` helper only where a policy cycle (42P17) forces one.
-- A Procrastinate upgrade is a schema task: no `CONCURRENTLY`, re-pin the `procrastinate_*`
-  functions, and grant EXECUTE on new ones to `aibos_queue`. See `docs/runbooks/job-queue.md`.
+- A Procrastinate upgrade is a schema task: each `CONCURRENTLY` statement of its scripts goes in a migration file of its
+  own (`docs/runbooks/large-tables.md`), re-pin the `procrastinate_*` functions, and grant EXECUTE on new ones to
+  `aibos_queue`. See `docs/runbooks/job-queue.md`.
 - Policies are `to authenticated` and use `(select auth.uid())`. `FORCE ROW LEVEL SECURITY` is
   the default.
 - A job reaches a tenant table only through a policy `to aibos_job using (business_id = (select
