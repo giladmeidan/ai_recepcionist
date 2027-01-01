@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { callApi } from "./support/api";
-import { ports, webUrl } from "./support/ports";
+import { ports } from "./support/ports";
 import { expectHebrewRtl } from "./support/auth";
 import { en, he } from "./support/messages";
 import { postFromForeignOrigin } from "./support/foreign-origin";
@@ -18,6 +18,7 @@ import {
   t,
 } from "./support/chat";
 import { newBusiness } from "./support/details";
+import { publishDraft } from "./support/publish";
 import { shot } from "./support/shots";
 
 // T105 step 4, the playground: a chat with the receptionist, in a real browser. The API behind it runs with a
@@ -65,7 +66,10 @@ test("playground: start, ask, see the text grow, the facts and the action line, 
   // Nothing started: the empty state, the picker with the live version chosen, and no composer.
   await expect(page.getByText(t("empty"))).toBeVisible();
   await expect(composer).toHaveCount(0);
-  await expect(picker.locator("option")).toHaveText([t("versionLive", { version: "1" })]);
+  await expect(picker.locator("option")).toHaveText([
+    t("versionDraft"),
+    t("versionLive", { version: "1" }),
+  ]);
   // The button says which version it opens.
   await expect(newChat).toHaveText(t("newChatOn", { version: "1" }));
 
@@ -164,6 +168,7 @@ test("playground: start, ask, see the text grow, the facts and the action line, 
   await expect(page.getByText(t("chatOnOld", { version: "1" }))).toBeVisible();
   await expect(page.getByText(t("chatOnLive", { version: "1" }))).toHaveCount(0);
   await expect(picker.locator("option")).toHaveText([
+    t("versionDraft"),
     t("versionLive", { version: "2" }),
     t("versionOld", { version: "1" }),
   ]);
@@ -361,16 +366,11 @@ test("playground: a reload in the middle of a reply shows it once, two submits a
   await other.close();
 });
 
-test("playground: nothing published says what to do, and a chat that is not there offers a new one", async ({
+test("playground: nothing live offers no test chat on the publish card, and a chat that is not there offers a new one", async ({
   page,
 }) => {
   const none = await newBusiness(page, "chatnone");
-  await page.goto(playgroundUrl(none));
-  await expect(page.getByText(t("neverPublished"))).toBeVisible();
-  await expect(chat(page).composer).toHaveCount(0);
-  await expect(chat(page).picker).toHaveCount(0);
-  await page.getByRole("link", { name: t("neverPublishedLink") }).click();
-  await expect(page).toHaveURL(`${webUrl}/businesses/${none}/publish`);
+  await page.goto(`/businesses/${none}/publish`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("Publish.title"));
   // Nothing is live, so the publish card offers no test chat (it would only lead back here).
   await expect(
@@ -392,7 +392,7 @@ test("playground: nothing published says what to do, and a chat that is not ther
     {},
   );
   await page.goto(`${playgroundUrl(none)}?chat=${other.conversation_id}`);
-  await expect(page.getByText(t("neverPublished"))).toBeVisible();
+  await expect(page.getByText(t("chatGone"))).toBeVisible();
   await expect(chat(page).composer).toHaveCount(0);
   await page.goto(`${playgroundUrl(id)}?chat=11111111-1111-4111-8111-111111111111`);
   await expect(page.getByText(t("chatGone"))).toBeVisible();
@@ -496,4 +496,153 @@ test("playground: a booking and a lead, each with its action line, he 390 and 12
   await page.goto(`/en/businesses/${id}/playground?chat=${second}`);
   await expect(page.getByText(en("Playground.actions.lead_captured"))).toBeVisible();
   await shot(page, "playground-lead-en-1280");
+});
+
+// T368: the owner tries a change on the draft before customers get it. The scripted model answers a price question with
+// the price of the snapshot its chat is pinned to, so what a chat says tells which one it is on.
+test.describe("playground: the draft", () => {
+  // Twice the pixels, for the screenshots of the evidence.
+  test.use({ deviceScaleFactor: 2 });
+
+  const price = async (page: Page, amount: RegExp) => {
+    const { transcript } = chat(page);
+    await say(page, "מה המחיר?");
+    await transcript
+      .getByText(t("facts.summary", { count: "1" }))
+      .last()
+      .click();
+    await expect(transcript.locator("dl").last()).toContainText(amount);
+  };
+  const change = (page: Page, id: string, serviceId: string, amount: number) =>
+    callApi(page, "PUT", `/v1/businesses/${id}/brain/services/${serviceId}`, {
+      name: "תספורת אישה",
+      price_kind: "fixed",
+      price_amount: amount,
+      duration_minutes: 45,
+    });
+
+  test("a changed price is tried on the draft, marked as one also after a reload and a publish, with the live chat beside it", async ({
+    page,
+  }) => {
+    const id = await newBusiness(page, "chatdraft");
+    const { serviceId } = await publishSalon(page, id, 120);
+    await change(page, id, serviceId, 140);
+    const { transcript, picker, newChat, composer } = chat(page);
+    const mark = transcript.getByText(t("chatOnDraft"), { exact: true });
+    const needsNew = transcript.getByText(t("chatOnDraftHelp"));
+
+    // The live version stays the choice; the draft is picked and opened with the keyboard.
+    await page.goto(playgroundUrl(id));
+    await expect(picker).toHaveValue("");
+    await expect(newChat).toHaveText(t("newChatOn", { version: "1" }));
+    await picker.focus();
+    await picker.selectOption("draft");
+    await expect(newChat).toHaveText(t("newChatOnDraft"));
+    await expect(page.getByText(t("draftHelp"))).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(newChat).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(composer).toBeFocused();
+    const first = new URL(page.url()).searchParams.get("chat")!;
+    await expect(mark).toBeVisible();
+    await expect(needsNew).toBeVisible();
+    await price(page, /140/);
+
+    // A reload is the same chat, still marked, at 1280 and at 390.
+    await page.reload();
+    await expect(mark).toBeVisible();
+    await expect(needsNew).toBeVisible();
+    await expect(transcript.locator("ol > li")).toHaveCount(2);
+    // The button beside "start a new chat" opens the draft, not the live version.
+    await expect(picker).toHaveValue("draft");
+    await expect(newChat).toHaveText(t("newChatOnDraft"));
+    await transcript.getByText(t("facts.summary", { count: "1" })).click();
+    // Tall windows for the pictures: the composer sticks to the bottom and would cover the facts.
+    await page.setViewportSize({ width: 1280, height: 1200 });
+    await shot(page, "draft-chat-he-1280");
+    await page.setViewportSize({ width: 390, height: 1300 });
+    await expect(mark).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBe(0);
+    await shot(page, "draft-chat-he-390");
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(`/en/businesses/${id}/playground?chat=${first}`);
+    await expect(page.getByText(en("Playground.chatOnDraft"), { exact: true })).toBeVisible();
+    await expect(page.getByText(en("Playground.chatOnDraftHelp"))).toBeVisible();
+    await shot(page, "draft-chat-en-1280");
+
+    // Beside it, a live chat keeps the published price.
+    const live = await page.context().newPage();
+    await live.goto(playgroundUrl(id));
+    await startChat(live);
+    await expect(live.getByText(t("chatOnLive", { version: "1" }))).toBeVisible();
+    await expect(live.getByText(t("chatOnDraft"), { exact: true })).toHaveCount(0);
+    await price(live, /120/);
+    await live.close();
+
+    // Published: the old draft chat is still a draft chat, never "live".
+    await publishDraft(page, id);
+    await page.goto(`${playgroundUrl(id)}?chat=${first}`);
+    await expect(mark).toBeVisible();
+    await expect(page.getByText(t("chatOnLive", { version: "2" }))).toHaveCount(0);
+
+    // Nothing changed since: the draft is version 2, and the page says so.
+    await picker.selectOption("draft");
+    await startChat(page);
+    await expect(page.getByText(t("chatOnLive", { version: "2" }))).toBeVisible();
+    await expect(page.getByText(t("draftSame", { version: "2" }))).toBeVisible();
+    await expect(mark).toHaveCount(0);
+
+    // A later change is in a new draft chat.
+    await change(page, id, serviceId, 160);
+    await picker.selectOption("draft");
+    await startChat(page);
+    await expect(mark).toBeVisible();
+    await price(page, /160/);
+  });
+
+  test("never published: the draft is the choice, a draft that is not ready says what is missing and where, then opens", async ({
+    page,
+  }) => {
+    const id = await newBusiness(page, "chatunpub");
+    const { picker, newChat, composer } = chat(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(playgroundUrl(id));
+    await expect(picker.locator("option")).toHaveText([t("versionDraft")]);
+    await expect(picker).toHaveValue("draft");
+    await expect(newChat).toHaveText(t("newChatOnDraft"));
+
+    await newChat.click();
+    const refusal = page.getByRole("alert").filter({ hasText: t("startError.draft_not_ready") });
+    await expect(refusal).toContainText(he("Publish.gates.document.no_services"));
+    await expect(refusal).toContainText(he("Publish.gates.document.no_weekly_hours"));
+    await expect(
+      refusal.getByRole("link", { name: he("Publish.gates.document.toHours") }),
+    ).toBeVisible();
+    await expect(composer).toHaveCount(0);
+    await expect(page).not.toHaveURL(/chat=/);
+    await shot(page, "draft-not-ready-he-390");
+
+    // The link leads to where it is fixed.
+    await refusal.getByRole("link", { name: he("Publish.gates.document.toServices") }).click();
+    await expect(page).toHaveURL(new RegExp(`/businesses/${id}/details`));
+
+    const base = `/v1/businesses/${id}`;
+    await callApi(page, "POST", `${base}/brain/services`, {
+      name: "תספורת אישה",
+      price_kind: "fixed",
+      price_amount: 120,
+      duration_minutes: 45,
+    });
+    await callApi(page, "PUT", `${base}/brain/weekly-hours`, {
+      days: [{ weekday: 0, is_closed: false, opens_at: "09:00", closes_at: "18:00" }],
+    });
+    await page.goto(playgroundUrl(id));
+    await startChat(page);
+    await expect(page.getByText(t("chatOnDraft"), { exact: true })).toBeVisible();
+    await price(page, /120/);
+  });
 });
