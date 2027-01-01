@@ -70,6 +70,7 @@ builds it from the caller's verified user, a test from a test user.
 """
 
 import asyncio
+import datetime
 import logging
 import uuid
 from collections.abc import Callable, Sequence
@@ -82,12 +83,17 @@ from pydantic_core import from_json
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError
-from aibos_api.modules.audit.service import AuditValue
+from aibos_api.modules.audit.service import AuditAction, AuditValue, has_event
 from aibos_api.modules.brain.catalog import salon_catalog
 from aibos_api.modules.brain.coverage import Status
-from aibos_api.modules.brain.models import Brain, EntryKind
+from aibos_api.modules.brain.models import Brain, EntryKind, ServiceEntry
 from aibos_api.modules.brain.nones import SaidNone, read_nones
-from aibos_api.modules.brain.service import read_brain
+from aibos_api.modules.brain.service import (
+    read_brain,
+    read_entries,
+    take_write_lock,
+)
+from aibos_api.modules.identity.businesses import business_zone, read_time_zone
 from aibos_api.modules.llm import (
     AuthenticationFailed,
     BudgetExceeded,
@@ -106,13 +112,16 @@ from aibos_api.modules.llm import (
     persisting_sinks,
     spent_since,
 )
-from aibos_api.modules.onboarding import messages
+from aibos_api.modules.onboarding import messages, one_off
+from aibos_api.modules.onboarding.chapters import Chapter
 from aibos_api.modules.onboarding.events import InterviewRecorded
 from aibos_api.modules.onboarding.inferred import (
     Blocked,
     suggest_day_copies,
     suggest_inferred,
+    suggest_later,
 )
+from aibos_api.modules.onboarding.left_out import LeftOut, left_out, merged
 from aibos_api.modules.onboarding.messages import (
     BegunTurn,
     Ending,
@@ -123,26 +132,36 @@ from aibos_api.modules.onboarding.messages import (
 from aibos_api.modules.onboarding.panels import Checked, check
 from aibos_api.modules.onboarding.prompts import (
     ASK_PURPOSE,
+    CLARIFY_DATE,
+    CLARIFY_EXTRA,
     EXTRACT_PURPOSE,
+    FOLLOW_UPS,
+    WEEKDAYS,
     Asked,
     Candidate,
-    Extraction,
+    ExtractionV10,
     PanelOut,
     Recorded,
     ask_request,
     extract_request,
 )
-from aibos_api.modules.onboarding.question import prompt_line, read_open_question
+from aibos_api.modules.onboarding.question import (
+    prompt_line,
+    read_open_question,
+    topic_line,
+)
 from aibos_api.modules.onboarding.said import (
     InferredFact,
     Plan,
+    SaidExtra,
     SetAside,
     asks_a_question,
     asks_more_than_one,
     chosen,
     claims_a_record,
     is_off_list,
-    plan,
+    of_said,
+    plan_by_start,
     shown_text,
 )
 from aibos_api.modules.onboarding.sessions import (
@@ -169,6 +188,9 @@ TURN_DEADLINE_SECONDS = 90.0
 INTERVIEW_PURPOSES = (EXTRACT_PURPOSE, ASK_PURPOSE)
 # A reply with this fallback is the turn of a chapter with nothing left to ask.
 CHAPTER_DONE = "chapter_done"
+# A reply with this fallback asks which date or which treatment (`prompts.FOLLOW_UPS`,
+# T364): the screen has the words (`Catalog.clarify.*`), and no model was asked.
+FOLLOW_UP = "follow_up"
 # The reply streamer reads no more than this of the JSON.
 MAX_RAW_CHARS = 8000
 type SessionScope = Callable[[], AbstractAsyncContextManager[AsyncSession]]
@@ -317,6 +339,11 @@ class _Done:
     refused: int = 0
     # Day copies a waiting value stood in the way of (T236 A4, v2 only).
     blocked: tuple[Blocked, ...] = ()
+    # What the next question must ask about, in the owner's place of a catalog question
+    # (T364, v1 only: `prompts.FOLLOW_UPS`).
+    follow_ups: frozenset[str] = frozenset()
+    # Which details were not recorded, and why (T370).
+    left_out: list[LeftOut] = field(default_factory=list)
     # The Brain rows those changes wrote (a week is one change of several rows): what
     # the finished turn lists as `changes`.
     rows: int = 0
@@ -351,14 +378,16 @@ class _Done:
             none_ids=tuple(self.none_ids[:50]),
             suggestion_ids=tuple(self.suggestion_ids[:50]),
             refused=self.refused,
+            left_out=tuple(merged(self.left_out)),
         )
 
 
 async def _context(
     scope: SessionScope, turn: BegunTurn, cap: SpendCap | None
-) -> tuple[Brain, list[SaidNone], str | None]:
-    """The Brain, the nones and the question the owner answers (as `prompt_line`
-    words it), in one short transaction. Raises `TurnClosed` when the turn is not
+) -> tuple[Brain, list[SaidNone], str | None, str | None, datetime.date]:
+    """The Brain, the nones, the question the owner answers (as `prompt_line` words
+    it), the follow-up when that is what was asked (T364), and today in the business's
+    time zone, in one short transaction. Raises `TurnClosed` when the turn is not
     open and `SetupCapReached` when the business's interview spend of the spend window
     has reached the cap: then no model is asked."""
     async with scope() as session:
@@ -371,32 +400,54 @@ async def _context(
             raise SetupCapReached
         brain = await read_brain(session, turn.business_id)
         nones = await read_nones(session, turn.business_id)
+        last = messages.last_reply(rows)
         question = await read_open_question(
-            session, turn.business_id, messages.last_reply(rows), panel=False
+            session, turn.business_id, last, panel=False
         )
-    return brain, nones, prompt_line(question)
+        today = await today_of(session, turn.business_id)
+    asked = None if question is None else question.requirement
+    if question is None and last is not None:
+        asked = last.asked  # a follow-up asked where the chapter has nothing left
+    follow_up = asked if asked in FOLLOW_UPS else None
+    line = prompt_line(question) if follow_up is None else topic_line(follow_up)
+    return brain, nones, line, follow_up, today
+
+
+async def today_of(session: AsyncSession, business_id: uuid.UUID) -> datetime.date:
+    """Today in the business's own time zone."""
+    zone = business_zone(await read_time_zone(session, business_id))
+    return utc_now().astimezone(zone).date()
+
+
+def utc_now() -> datetime.datetime:
+    """The clock a date with no year is read against (a test sets its own)."""
+    return datetime.datetime.now(datetime.UTC)
 
 
 async def _write(scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done) -> None:
     """(d): everything the answer gives, in one transaction under the interview lock,
     and only while the turn is open. `done` is filled only once it committed."""
-    found = _Done(refused=said.refused)
+    found = _Done(refused=said.refused, left_out=list(said.left_out))
     inferred: list[InferredFact] = list(said.inferred)
     async with scope() as session:
         await messages.lock(session, turn.business_id)
         rows = await messages.read_rows(session, turn.business_id)
         if not messages.is_open(rows, turn.turn):
             raise TurnClosed
+        partial_days = said.partial_days or (
+            bool(said.changes) and await _takes_part_days(session, turn.business_id)
+        )
         for change in said.changes:
             result = await owner.say_facts(
                 session,
                 turn.business_id,
                 [SaidFact(f.kind, f.fields, f.quote) for f in change],
-                partial_days=said.partial_days,
+                partial_days=partial_days,
             )
             if result.change_id is not None:
                 found.change_ids.append(result.change_id)
             found.refused += len(result.refused)
+            found.left_out += [of_said(change[i], "unclear") for i in result.refused]
             inferred += [
                 InferredFact(change[i].kind, change[i].fields)
                 for i in result.incomplete
@@ -408,21 +459,42 @@ async def _write(scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done) 
                 )
             except AppError:  # a bad quote, a value the Brain has, a gone entry
                 found.refused += 1
+                found.left_out.append(
+                    left_out(
+                        none.target.kind,
+                        None,
+                        () if none.target.field is None else (none.target.field,),
+                        "unclear",
+                    )
+                )
                 continue
             if written.created:
                 found.none_ids.append(written.none.id)
+        await _write_one_offs(session, turn, said, found, inferred)
         if inferred:
             suggested = await suggest_inferred(
                 session, turn.business_id, inferred, turn.text
             )
             found.suggestion_ids += suggested.added
             found.refused += suggested.refused
+            found.left_out += [of_said(one, "unclear") for one in suggested.left]
+        if said.later:  # T370: after this turn's own facts
+            waiting = await suggest_later(
+                session, turn.business_id, said.later, turn.text
+            )
+            found.suggestion_ids += waiting.added
+            found.refused += waiting.refused
+            found.left_out += [of_said(one, "later") for one in waiting.left]
         if said.day_copies:  # T236: after this turn's own facts
             copied = await suggest_day_copies(
                 session, turn.business_id, said.day_copies, turn.text
             )
             found.suggestion_ids += copied.added
             found.refused += copied.refused
+            found.left_out += [
+                left_out(EntryKind.HOURS, WEEKDAYS[day], (), "unclear")
+                for day in copied.left
+            ]
             found.blocked = copied.blocked
         if said.set_aside:
             found.set_aside = await _set_aside(session, turn, said.set_aside, found)
@@ -434,6 +506,102 @@ async def _write(scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done) 
     done.change_ids, done.none_ids = found.change_ids, found.none_ids
     done.suggestion_ids, done.refused = found.suggestion_ids, found.refused
     done.blocked = found.blocked
+    done.follow_ups = found.follow_ups
+    done.left_out = found.left_out
+
+
+async def _takes_part_days(session: AsyncSession, business_id: uuid.UUID) -> bool:
+    """T370: "בחמישי סוגרים עכשיו ב-18:00" changes a day the Brain has. In the last two
+    chapters, and in every chapter once the business was published, nothing asks for the
+    missing half, so the write completes it. Before that a chapter that asks still
+    asks."""
+    setup = await get_session(session, business_id)
+    return setup.chapter in (Chapter.REVIEW, Chapter.READY) or await has_event(
+        session, business_id, AuditAction.SNAPSHOT_PUBLISHED
+    )
+
+
+async def _write_one_offs(
+    session: AsyncSession,
+    turn: BegunTurn,
+    said: Plan,
+    found: _Done,
+    inferred: list[InferredFact],
+) -> None:
+    """The dated days and the extra charges (T364, `one_off.py`), after this turn's own
+    facts, so a week or a treatment said in the same message is already there. What
+    cannot be stored as it was said is left for the next question to ask."""
+    if not (said.dates or said.extras or said.follow_ups):
+        return
+    refused, listed = said.refused, len(said.left_out)
+    for day in said.dates:
+        result = await owner.say_facts(
+            session,
+            turn.business_id,
+            [SaidFact(day.kind, day.fields, day.quote)],
+            dated_days=True,
+        )
+        if result.change_id is not None:
+            found.change_ids.append(result.change_id)
+        found.refused += len(result.refused) + len(result.incomplete)
+        if result.refused or result.incomplete:
+            found.left_out.append(of_said(day, "unclear"))
+        if result.needs_day:
+            one_off.ask_about(said, CLARIFY_DATE, of_said(day, "unclear"))
+    if said.extras:
+        await take_write_lock(session, turn.business_id)
+    unsure: dict[str, list[SaidExtra]] = {}
+    for extra in said.extras:
+        held = await _descriptions(session, turn.business_id)
+        name = one_off.treatment_of(extra.service, list(held), said.heard)
+        if name is None:
+            one_off.ask_about(said, CLARIFY_EXTRA, one_off.of_extra(extra, "unclear"))
+            continue
+        text, sure = one_off.with_extra(held[name], extra.words, name)
+        if text is None:
+            continue
+        if not (sure and extra.sure):
+            unsure.setdefault(name, []).append(extra)
+            continue
+        result = await owner.say_facts(
+            session,
+            turn.business_id,
+            [
+                SaidFact(
+                    EntryKind.SERVICE, {"name": name, "description": text}, extra.quote
+                )
+            ],
+        )
+        if result.change_id is not None:
+            found.change_ids.append(result.change_id)
+        found.refused += len(result.refused)
+        if result.refused:
+            found.left_out.append(one_off.of_extra(extra, "unclear"))
+    # One suggestion for a treatment, over what was just written: a suggestion is the
+    # whole description, so two would undo each other.
+    held = await _descriptions(session, turn.business_id) if unsure else {}
+    for name, extras in unsure.items():
+        whole = held[name]
+        for extra in extras:
+            whole = one_off.with_extra(whole, extra.words, name)[0] or whole
+        if whole != held[name]:
+            inferred.append(
+                InferredFact(EntryKind.SERVICE, {"name": name, "description": whole})
+            )
+    if len(said.follow_ups) > 1:  # one question is asked; the other is not silent
+        found.refused += len(said.follow_ups) - 1
+        asked = next(f for f in FOLLOW_UPS if f in said.follow_ups)
+        found.left_out += [one for f, one in said.unasked.items() if f != asked]
+    found.refused += said.refused - refused
+    found.left_out += said.left_out[listed:]
+    found.follow_ups = frozenset(said.follow_ups)
+
+
+async def _descriptions(
+    session: AsyncSession, business_id: uuid.UUID
+) -> dict[str, str | None]:
+    services = await read_entries(session, business_id, EntryKind.SERVICE)
+    return {s.name: s.description for s in cast(list[ServiceEntry], services)}
 
 
 async def _set_aside(
@@ -511,6 +679,9 @@ def touched(said: Plan) -> frozenset[str]:
     gave as a fact to suggest, whatever became of it."""
     kinds = {f.kind for change in said.changes for f in change}
     kinds |= {n.target.kind for n in said.nones} | {f.kind for f in said.inferred}
+    kinds |= {f.kind for f in said.dates} | {f.kind for f in said.later}
+    if said.extras:
+        kinds.add(EntryKind.SERVICE)
     return frozenset(GROUP_OF[k] for k in kinds)
 
 
@@ -541,13 +712,29 @@ async def _extract(
     scope: SessionScope, port: SinkBinder, turn: BegunTurn, cap: SpendCap | None
 ) -> Plan:
     """(b) and (c): read and extract; what code makes of it."""
-    brain, nones, last_question = await _context(scope, turn, cap)
+    brain, nones, last_question, follow_up, today = await _context(scope, turn, cap)
     extracted = await port.complete(
         extract_request(
             brain, nones, last_question, turn.text, business_id=turn.business_id
         )
     )
-    return plan(cast(Extraction, extracted.parsed), turn.text, brain)
+    extraction, later_days = one_off.without_later_days(
+        cast(ExtractionV10, extracted.parsed), turn.text, today
+    )
+    facts = one_off.without_one_offs(extraction, turn.text, today, answering=follow_up)
+    said = plan_by_start(
+        extraction.model_copy(update={"facts": facts}), turn.text, brain, today
+    )
+    said.refused += len(later_days)
+    said.left_out += later_days
+    return one_off.add(
+        said,
+        extraction,
+        turn.text,
+        today,
+        answering=follow_up,
+        last_question=last_question,
+    )
 
 
 async def _asking(
@@ -659,6 +846,13 @@ async def finish_turn(
         await _write_whole(scope, turn, said, done)
         if sink is not None:
             await sink.recorded(done.counts())
+        follow_up = next((f for f in FOLLOW_UPS if f in done.follow_ups), None)
+        if follow_up is not None:
+            # T364: which date, or which treatment. The screen has the question's words,
+            # so no model is asked.
+            return await append_ending(
+                scope, turn, done.ending(asked=follow_up, fallback=FOLLOW_UP)
+            )
         async with asyncio.timeout_at(ends_at):
             asking = await _asking(scope, turn, said, done)
     except asyncio.CancelledError:

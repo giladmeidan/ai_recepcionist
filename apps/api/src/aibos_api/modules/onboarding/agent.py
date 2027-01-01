@@ -66,6 +66,7 @@ argument (`test_engine_has_no_salon_words.py`).
 """
 
 import asyncio
+import datetime
 import logging
 import uuid
 from collections.abc import Callable, Sequence
@@ -99,6 +100,7 @@ from aibos_api.modules.onboarding.interview import (
     TurnSink,
     failure_code,
     log_panel,
+    today_of,
     warn,
     write_whole,
 )
@@ -124,7 +126,7 @@ from aibos_api.modules.onboarding.said import (
     hedged_keys,
     is_bare_answer,
     number_keys,
-    plan,
+    plan_by_start,
     row_of,
     set_aside,
     without_echoes,
@@ -188,7 +190,7 @@ def touched(said: Plan, catalog: Catalog) -> frozenset[str]:
     first), by the template's `kind_group`."""
     kinds = {f.kind for change in said.changes for f in change}
     kinds |= {n.target.kind for n in said.nones} | {f.kind for f in said.inferred}
-    kinds |= {c.kind for c in said.day_copies}
+    kinds |= {c.kind for c in said.day_copies} | {f.kind for f in said.later}
     return frozenset(catalog.kind_group[k] for k in kinds if k in catalog.kind_group)
 
 
@@ -228,6 +230,7 @@ class V2Done(Done):
 class _Read:
     brain: Brain
     nones: list[SaidNone]
+    today: datetime.date  # in the business's time zone (T370)
     window: list[context.Exchange]
     # The topic line of the question the owner has in front of them; None when nothing
     # is asked: no question is standing, or the last reply asked none (the screen hides
@@ -274,6 +277,7 @@ async def _read(
             session, turn.business_id, last, panel=False, v2=True
         )
         window = await messages.read_recent(session, turn.business_id, turn.turn)
+        today = await today_of(session, turn.business_id)
     replies = [r for r in rows if r.kind == "reply"]
     # A turn between the last reply and this one ended without a reply (failed, or
     # died): the screen draws the open question again under it (`view.ts`), so the owner
@@ -312,6 +316,7 @@ async def _read(
     return _Read(
         brain,
         nones,
+        today,
         window,
         about if words is None else f"{about}: {words}",
         bare,
@@ -350,7 +355,7 @@ async def _extract(
     # T236: a value the model copied from the Brain is taken out before it is read
     raw = cast(ExtractionV9, extracted.parsed)
     parsed = without_echoes(raw, got.brain)
-    said = plan(parsed, turn.text, got.brain)
+    said = plan_by_start(parsed, turn.text, got.brain, got.today)
     # T236: "this day is like that day": checked here, copied at the write
     add_day_copies(said, parsed.like_days, turn.text, raw.facts)
     # T236 (the owner's Q1): on this path a change of part of a day is completed from

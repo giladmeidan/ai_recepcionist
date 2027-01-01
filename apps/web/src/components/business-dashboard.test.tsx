@@ -41,6 +41,7 @@ const row = (over: object = {}) =>
   ({
     conversation_id: CHAT,
     phone_last4: "4821",
+    customer_name: null,
     last_message_at: "2026-12-31T09:48:00Z",
     last_message_kind: "text",
     last_message_preview: "<b>שלום</b>",

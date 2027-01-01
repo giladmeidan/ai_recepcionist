@@ -57,6 +57,7 @@ from typing import Any
 from uuid import UUID
 
 from aibos_api.core.jobs.port import Binding, JobContext
+from aibos_api.modules.billing.jobs import SAVE_CARD
 from aibos_api.modules.channels.fake import FakeMessaging
 from aibos_api.modules.llm.budget import Budget
 from aibos_api.modules.llm.errors import ModelRefused
@@ -73,6 +74,13 @@ from aibos_api.modules.sources.jobs import (
 from aibos_api.modules.sources.website_job import read_website_source
 from aibos_workers import extract as worker_extract
 from aibos_workers import worker as worker_module
+from aibos_workers.billing import (
+    BILLING_CLOSE,
+    BILLING_COLLECT,
+    handle_billing_close,
+    handle_billing_collect,
+    handle_billing_save_card,
+)
 from aibos_workers.simulation import SIMULATION_SCENARIO, handle_simulation_scenario
 from aibos_workers.website import fetcher_factory
 from aibos_workers.whatsapp import WHATSAPP_TURN, handle_whatsapp_turn
@@ -275,6 +283,12 @@ if __name__ == "__main__":
                 Binding(READ_WEBSITE, _read_website),
                 Binding(SIMULATION_SCENARIO, handle_simulation_scenario),
                 Binding(WHATSAPP_TURN, handle_whatsapp_turn),
+                # T460: the card an owner adds on "חיוב", and its charge (the demo
+                # gateway, `PAYMENTS_DEMO=1`). The collection's tick runs after the
+                # close's, so both are bound.
+                Binding(BILLING_CLOSE, handle_billing_close),
+                Binding(BILLING_COLLECT, handle_billing_collect),
+                Binding(SAVE_CARD, handle_billing_save_card),
             ),
         )
     )

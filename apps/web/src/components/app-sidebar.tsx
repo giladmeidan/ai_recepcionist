@@ -5,9 +5,11 @@ import { useLocale, useTranslations } from "next-intl";
 import { Badge, BrandLogo, Button, cn } from "@aibos/ui";
 import type { BusinessView } from "../api/businesses";
 import { BADGE_REFRESH_MS } from "../conversations/constants";
+import { askMenu } from "../conversations/menu-numbers";
 import { pollWaiting } from "../conversations/poller";
 import { holdTitlePrefix, titlePrefix } from "../conversations/tab-title";
 import { getPathname, Link, usePathname } from "../i18n/navigation";
+import { useBusinessNavigation } from "./business-navigation";
 import { LocaleSwitch } from "./locale-switch";
 import { currentItem, SIDEBAR_GROUPS, SIDEBAR_ITEMS, SignOutIcon } from "./sidebar-items";
 import { SignOutButton } from "./sign-out-button";
@@ -22,8 +24,8 @@ import { TeamIcon } from "./team-icon";
 // order is the order seen, so Tab follows it.
 //
 // A client component for two reasons: the menu's open state, and the current page, which a layout cannot
-// know on the server. The path is also right after a client-side redirect, when the layout is not drawn
-// again.
+// know on the server: a move between pages (T371) and a client-side redirect do not draw the layout again. While a page
+// is on its way its row is already the current one.
 //
 // T216 (the light look): white, a hairline on the end side, as tall as the page from `md`, its content
 // in a window-tall box that is sticky (it scrolls on its own if it is taller; T221). A row is 44 px on a phone (a
@@ -71,60 +73,95 @@ function CountBadge({ count, label }: { count: number; label: string }) {
   );
 }
 
-// How many customers wait for a person (T360): the layout's number first, then the route's every 30 seconds, hidden tab
-// or not; a call that fails keeps the last one. The tab's title carries it too, for as long as the sidebar is drawn.
-function useWaitingChats(url: string, chats: { waiting: number | null } | undefined): number {
-  const [held, setHeld] = useState({ chats, waiting: chats?.waiting ?? null });
-  // Each draw of the layout brings a new object, so its number replaces a polled one even when it is the same as before.
-  if (held.chats !== chats) setHeld({ chats, waiting: chats?.waiting ?? held.waiting });
-  const watching = chats !== undefined;
+type Shown = { waiting: number | null; chats: number | null; diary: boolean | null };
+
+const keep = (last: Shown, next: Shown): Shown => ({
+  waiting: next.waiting ?? last.waiting,
+  chats: next.chats ?? last.chats,
+  diary: next.diary ?? last.diary,
+});
+
+// What the sidebar shows of the business's state. The layout's answer first, and again at each of its draws (each brings a
+// new `draw` object); then, as a move between pages does not draw the layout (T371), the menu's route once after each
+// move; and how many customers wait for a person every 30 seconds, hidden tab or not (T360). What is not known (null)
+// keeps the last one. The tab's title carries the customers too, for as long as the sidebar is drawn.
+function useShown(
+  draw: object,
+  drawn: Shown,
+  { decides, menuUrl, chatsUrl }: { decides: boolean; menuUrl: string; chatsUrl: string },
+): { waiting: number; chats: number; diary: boolean } {
+  const [held, setHeld] = useState({ draw, ...drawn });
+  if (held.draw !== draw) setHeld({ draw, ...keep(held, drawn) });
+
+  const pathname = usePathname();
+  const asked = useRef(pathname);
   useEffect(() => {
-    if (!watching) return;
+    if (asked.current === pathname) return;
+    asked.current = pathname;
+    // A newer draw of the layout, or another move, ends this call: its answer would be the older one.
+    return askMenu(menuUrl, ({ suggestions, chats, diary }) =>
+      setHeld((last) => ({ ...last, ...keep(last, { waiting: suggestions, chats, diary }) })),
+    );
+  }, [pathname, menuUrl, draw]);
+
+  useEffect(() => {
+    if (!decides) return;
     return pollWaiting({
-      url,
+      url: chatsUrl,
       intervalMs: BADGE_REFRESH_MS,
       whileHidden: true,
-      onWaiting: (waiting) => setHeld((last) => ({ ...last, waiting })),
+      onWaiting: (chats) => setHeld((last) => ({ ...last, chats })),
     }).stop;
-  }, [watching, url]);
-  const count = watching ? (held.waiting ?? 0) : 0;
+  }, [decides, chatsUrl]);
+
+  const chats = decides ? (held.chats ?? 0) : 0;
   useEffect(() => {
-    if (count > 0) return holdTitlePrefix(titlePrefix(count));
-  }, [count]);
-  return count;
+    if (chats > 0) return holdTitlePrefix(titlePrefix(chats));
+  }, [chats]);
+  return { waiting: decides ? (held.waiting ?? 0) : 0, chats, diary: held.diary ?? false };
 }
 
 export function AppSidebar({
   business,
   city,
-  waiting = 0,
-  chats,
-  diary = false,
+  decides = true,
+  waiting = null,
+  chats = null,
+  diary = null,
 }: {
   business: Pick<BusinessView, "id" | "name" | "category">;
   // Null when the business has no address yet, or it could not be read.
   city: string | null;
-  // How many suggestions wait for a decision. 0 is also "not known" and "not for this person": no badge.
-  waiting?: number;
-  // The customers who wait for a person (T360). Absent: not for this person, so no badge and nothing is asked. A null
-  // number is "not known".
-  chats?: { waiting: number | null };
-  // The business books in our own diary (T348): its pages are shown. False is also "could not be read".
-  diary?: boolean;
+  // The badges are for who can decide; for anyone else none is drawn and who waits is not asked.
+  decides?: boolean;
+  // How many suggestions wait for a decision, and customers for a person (T360). Null is "not known": no badge.
+  waiting?: number | null;
+  chats?: number | null;
+  // The business books in our own diary (T348): its pages are shown. Null is "could not be read", and they are not.
+  diary?: boolean | null;
 }) {
   const locale = useLocale();
   const t = useTranslations("Sidebar");
   const account = useTranslations("Account");
   const header = useTranslations("Header");
   const categories = useTranslations("Categories");
-  const current = currentItem(usePathname());
+  const pathname = usePathname();
+  const { pending, go } = useBusinessNavigation();
+  const current = currentItem(pending ?? pathname);
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const button = useRef<HTMLButtonElement>(null);
-  const waitingChats = useWaitingChats(
-    getPathname({ href: `/businesses/${business.id}/conversations/waiting`, locale }),
-    chats,
+  const root = `/businesses/${business.id}`;
+  const shown = useShown(
+    business,
+    { waiting, chats, diary },
+    {
+      decides,
+      menuUrl: getPathname({ href: `${root}/menu`, locale }),
+      chatsUrl: getPathname({ href: `${root}/conversations/waiting`, locale }),
+    },
   );
+  const waitingChats = shown.chats;
 
   // While open, Escape anywhere closes it and puts the focus back on the button, so it is not left on a
   // link that is now hidden (or on the page under the scrim).
@@ -145,13 +182,29 @@ export function AppSidebar({
     if (open && next instanceof Node && !event.currentTarget.contains(next)) setOpen(false);
   }
 
-  // One page's row. Plain anchors, so each is a full request and every check runs again: a client-side link between
-  // pages of one business fetches the page but not the layout, so this sidebar would stay as drawn around the page's
-  // new answer or its error state.
+  // A move in the browser (T371). Not to the page one is on: that press loads it whole, so an open chat, a chosen day or a
+  // tab in the address goes back to the start. Next calls this only for a press that navigates here, not for one that
+  // opens a tab.
+  function move(event: { preventDefault: () => void }, path: string) {
+    if (go === null) return;
+    event.preventDefault();
+    if (pending === null && path === pathname)
+      return window.location.assign(getPathname({ href: path, locale }));
+    if (open) {
+      // The pressed link is hidden with the menu.
+      setOpen(false);
+      button.current?.focus();
+    }
+    go(path);
+  }
+
+  // One page's row. Nothing is fetched before the press: a page is a dozen reads, and there are thirteen.
   const row = (item: (typeof SIDEBAR_ITEMS)[number]) => (
     <li key={item.path} className="flex">
-      <a
-        href={getPathname({ href: `/businesses/${business.id}${item.path}`, locale })}
+      <Link
+        href={`${root}${item.path}`}
+        prefetch={false}
+        onNavigate={(event) => move(event, `${root}${item.path}`)}
         aria-current={item === current ? "page" : undefined}
         className={cn(
           ITEM,
@@ -166,16 +219,16 @@ export function AppSidebar({
           />
         )}
         <span>{t(item.label)}</span>
-        {item.path === "/details" && waiting > 0 && (
-          <CountBadge count={waiting} label={t("waiting", { count: waiting })} />
+        {item.path === "/details" && shown.waiting > 0 && (
+          <CountBadge count={shown.waiting} label={t("waiting", { count: shown.waiting })} />
         )}
         {item.path === "/conversations" && waitingChats > 0 && (
           <CountBadge count={waitingChats} label={t("waitingChats", { count: waitingChats })} />
         )}
-      </a>
+      </Link>
     </li>
   );
-  const shown = SIDEBAR_ITEMS.filter((item) => diary || !("diary" in item));
+  const items = SIDEBAR_ITEMS.filter((item) => shown.diary || !("diary" in item));
 
   return (
     <nav
@@ -276,7 +329,7 @@ export function AppSidebar({
           )}
         >
           <ul className="flex flex-col gap-px">
-            {shown.filter((item) => item.group === "daily").map(row)}
+            {items.filter((item) => item.group === "daily").map(row)}
           </ul>
           {SIDEBAR_GROUPS.map(({ group, heading }) => (
             <div key={group} className="flex flex-col gap-1">
@@ -290,7 +343,7 @@ export function AppSidebar({
                 aria-labelledby={`${menuId}-${group}`}
                 className="grid grid-cols-2 gap-x-2 md:flex md:flex-col md:gap-px"
               >
-                {shown.filter((item) => item.group === group).map(row)}
+                {items.filter((item) => item.group === group).map(row)}
               </ul>
             </div>
           ))}

@@ -39,7 +39,7 @@ vi.mock("next/navigation", async (original) => ({
     () => at.path,
   ),
   // The page redraws itself (T366), which needs a router outside Next.
-  useRouter: () => ({ refresh: vi.fn() }),
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
 }));
 const session = vi.hoisted(() => ({ requireUser: vi.fn() }));
 vi.mock("../../../../auth/session", async (original) => ({
@@ -451,6 +451,7 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
           {
             conversation_id: ID,
             phone_last4: "4821",
+            customer_name: null,
             last_message_at: "2026-12-31T09:00:00Z",
             last_message_kind: "text",
             last_message_preview: "שלום",

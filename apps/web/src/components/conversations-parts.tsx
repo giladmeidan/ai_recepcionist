@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import {
   Badge,
@@ -18,6 +18,7 @@ import type {
   StaffReply,
 } from "../api/conversations";
 import { failureWords } from "../chat/failure";
+import { QUERY_MAX_CHARS } from "../conversations/constants";
 import { conversationsPath } from "../conversations/params";
 import {
   deliveryTone,
@@ -25,12 +26,14 @@ import {
   hasNumber,
   isWaiting,
   kindWord,
+  longNumber,
   timeline,
   whatSaid,
   type CountKey,
 } from "../conversations/view";
 import { Link } from "../i18n/navigation";
 import { ChatAction, ChatNote, AgentBubble } from "./chat-parts";
+import { NOT_ANSWERED, SearchStatus, useCustomerSearch } from "./conversations-search";
 import { ActionLine, Bubble, Said } from "./playground-parts";
 
 // The pieces of the screen of "שיחות" (T309, after the design's Calls.dc.html, cut down to what exists: no recording, no
@@ -62,6 +65,27 @@ export function Contact({ last4 }: { last4: string | null }) {
   );
 }
 
+// Who the customer is: the newest name she gave, cut when it is long, beside her masked number, which never is (T367).
+export function Who({ name, last4 }: { name: string | null; last4: string | null }) {
+  return (
+    <span className="flex max-w-full min-w-0 items-baseline gap-2">
+      {name !== null && (
+        <span dir="auto" data-customer-name className="min-w-0 truncate font-semibold">
+          {name}
+        </span>
+      )}
+      <span
+        className={cn(
+          "shrink-0",
+          name === null ? "font-semibold" : "font-normal text-muted-foreground",
+        )}
+      >
+        <Contact last4={last4} />
+      </span>
+    </span>
+  );
+}
+
 export function useWhen() {
   const format = useFormatter();
   return (iso: string, timeZone: string) =>
@@ -85,22 +109,6 @@ export const COUNT_WORDS = [
 ] as const satisfies readonly (readonly [CountKey, string])[];
 
 // ---- the list ---------------------------------------------------------------------------------------------------
-
-// Whether a row answers what was typed in the search: the digits of her number, or words of her last message. Only the
-// rows of this page are searched (the API has no search); the field says so.
-export function rowMatches(row: InboxRow, typed: string): boolean {
-  const query = typed.trim().toLowerCase();
-  if (query === "") return true;
-  const digits = query.replace(/\D/g, "");
-  if (
-    digits !== "" &&
-    digits === query.replace(/[\s•·-]/g, "") &&
-    (row.phone_last4 ?? "").includes(digits)
-  ) {
-    return true;
-  }
-  return (row.last_message_preview ?? "").toLowerCase().includes(query);
-}
 
 function Row({
   businessId,
@@ -137,16 +145,17 @@ function Row({
           current && "bg-accent hover:bg-accent",
         )}
       >
-        <span className="flex flex-wrap items-center gap-2">
-          <span className="shrink-0 font-semibold">
-            <Contact last4={row.phone_last4} />
+        {/* The time keeps the first line; the badge goes under the name when there is no room beside it. */}
+        <span className="flex items-baseline gap-2">
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+            <Who name={row.customer_name} last4={row.phone_last4} />
+            {row.blocked ? (
+              <Badge tone="danger">{t("block.badge")}</Badge>
+            ) : (
+              waiting && <Badge tone="warning">{t("list.waitingBadge")}</Badge>
+            )}
           </span>
-          {row.blocked ? (
-            <Badge tone="danger">{t("block.badge")}</Badge>
-          ) : (
-            waiting && <Badge tone="warning">{t("list.waitingBadge")}</Badge>
-          )}
-          <span className="ms-auto shrink-0 text-small text-muted-foreground">
+          <span data-row-time className="shrink-0 text-small text-muted-foreground">
             <bdi>{when(row.last_message_at, timeZone)}</bdi>
           </span>
         </span>
@@ -185,10 +194,13 @@ export function ConversationList({
   query,
   chosen,
   timeZone,
+  manage,
   hiddenOnPhone,
   ref,
 }: {
   businessId: string;
+  // Who may search a whole number; anyone else, its last four digits.
+  manage: boolean;
   page: InboxPage;
   query: { filter: InboxFilter; cursor: string | null };
   chosen: string | null;
@@ -200,13 +212,32 @@ export function ConversationList({
   const t = useTranslations("Conversations");
   const [typed, setTyped] = useState("");
   const searchId = useId();
+  const { search, more } = useCustomerSearch(businessId, typed, query.filter, page);
+  const searching = typed.trim() !== "";
+  // What was found for these words under this tab; while new words are asked, what the ones before found.
+  const found = !searching
+    ? null
+    : search.status !== "off" && search.filter === query.filter
+      ? search
+      : NOT_ANSWERED;
+  // "עוד לקוחות" goes with the last page, and the focus with it: it goes to the first of the rows that came.
+  const listed = useRef<HTMLUListElement>(null);
+  const moreFrom = useRef<number | null>(null);
+  useEffect(() => {
+    const from = moreFrom.current;
+    if (from === null || search.status === "off" || search.more === "asking") return;
+    moreFrom.current = null;
+    if (search.next === null && document.activeElement === document.body) {
+      listed.current?.querySelectorAll<HTMLElement>("a[data-contact]")[from]?.focus();
+    }
+  }, [search]);
   const tabs: [InboxFilter, number][] = [
     ["all", page.totals.contacts],
     ["paused", page.totals.waiting],
     ["unanswered", page.totals.unanswered],
     ["blocked", page.totals.blocked],
   ];
-  const rows = page.rows.filter((row) => rowMatches(row, typed));
+  const rows = found === null ? page.rows : found.rows;
   // Everyone who wrote is blocked: "הכול" is empty, and says where they went rather than that nobody wrote.
   const onlyBlocked = page.totals.blocked > 0;
   return (
@@ -224,7 +255,7 @@ export function ConversationList({
         <h1 id="conversations-list" className="text-h2">
           {t("title")}
         </h1>
-        {page.rows.length > 0 && (
+        {(page.totals.contacts > 0 || page.totals.blocked > 0 || typed !== "") && (
           <div role="search" className="relative">
             <label htmlFor={searchId} className="sr-only">
               {t("list.search")}
@@ -233,6 +264,7 @@ export function ConversationList({
             <Input
               id={searchId}
               type="search"
+              maxLength={QUERY_MAX_CHARS}
               value={typed}
               onChange={(event) => setTyped(event.target.value)}
               placeholder={t("list.searchPlaceholder")}
@@ -259,7 +291,14 @@ export function ConversationList({
         </TabsList>
       </div>
       <div className="flex min-h-0 flex-1 flex-col p-2 lg:overflow-y-auto">
-        {page.rows.length === 0 ? (
+        <SearchStatus
+          businessId={businessId}
+          found={found}
+          filter={query.filter}
+          blocked={page.totals.blocked}
+          lastFourOnly={!manage && longNumber(typed)}
+        />
+        {found === null && page.rows.length === 0 ? (
           <EmptyState
             titleAs="p"
             title={
@@ -296,8 +335,13 @@ export function ConversationList({
             }
           />
         ) : (
-          <>
-            <ul aria-label={t("list.label")} className="flex list-none flex-col gap-0.5 p-0">
+          rows.length > 0 && (
+            <ul
+              ref={listed}
+              aria-label={t("list.label")}
+              aria-busy={found?.status === "searching" || undefined}
+              className="flex list-none flex-col gap-0.5 p-0"
+            >
               {rows.map((row) => (
                 <Row
                   key={row.contact_id}
@@ -309,12 +353,24 @@ export function ConversationList({
                 />
               ))}
             </ul>
-            <p role="status" className="px-3 py-4 text-sm text-muted-foreground empty:hidden">
-              {rows.length === 0 ? t("list.searchEmpty") : null}
-            </p>
-          </>
+          )
         )}
-        {(page.next_cursor !== null || query.cursor !== null) && (
+        {found !== null && found.next !== null && (
+          <div className="mt-auto flex px-3 pt-2 text-small">
+            <button
+              type="button"
+              aria-disabled={found.more === "asking" || undefined}
+              onClick={() => {
+                moreFrom.current = rows.length;
+                more();
+              }}
+              className="min-h-11 content-center text-primary underline"
+            >
+              {t("list.next")}
+            </button>
+          </div>
+        )}
+        {found === null && (page.next_cursor !== null || query.cursor !== null) && (
           <div className="mt-auto flex flex-wrap gap-4 px-3 pt-2 text-small">
             {query.cursor !== null && (
               <Link

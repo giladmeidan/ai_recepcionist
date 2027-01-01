@@ -125,6 +125,7 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "calendar_reconcile_touch_tolerance_seconds",
         "calendar_reconcile_run_seconds",
         "payments_demo",
+        "billing_card_return_url",
         "billing_enforcement",
         "llm_platform_daily_cap_usd",
         "llm_spend_window_seconds",

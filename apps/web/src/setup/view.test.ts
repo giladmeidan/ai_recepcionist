@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { InterviewTurn } from "./state";
 import type { SourceView } from "../sources/view";
 import {
+  alwaysOpen,
   chatItems,
   CHAPTER_DONE,
   chapterAt,
@@ -19,6 +20,7 @@ import {
   setupCard,
   toComplete,
   changesOf,
+  closingLine,
   nextStep,
   openBubble,
   questionAfter,
@@ -49,7 +51,9 @@ const turn = (over: Partial<InterviewTurn> = {}): InterviewTurn => ({
   changes: [],
   nones: [],
   suggestions: 0,
+  suggestions_later: false,
   refused: 0,
+  left_out: [],
   ...over,
 });
 const CHANGE = "11111111-1111-4111-8111-111111111111";
@@ -61,6 +65,50 @@ describe("the states", () => {
     expect(nextStep("review")).toBe("ready");
     expect(nextStep("ready")).toBeNull();
     expect(nextStep("created")).toBeNull();
+  });
+});
+
+describe("the line under an answer no reply follows (T370)", () => {
+  const change = (undone: boolean) => ({
+    change_id: CHANGE,
+    kind: "service" as const,
+    entry_id: null,
+    after: null,
+    quote: null,
+    undone,
+  });
+  const ended = (over: Partial<InterviewTurn>) =>
+    turn({ reply: null, asked: null, fallback: CHAPTER_DONE, at: "2027-01-01T10:00:00Z", ...over });
+
+  it("is what the rows say: recorded, waiting, nothing; none for an undone one or a question", () => {
+    expect(closingLine(ended({ changes: [change(false)], suggestions: 1 }), null, true)).toBe(
+      "recorded",
+    );
+    expect(closingLine(ended({ changes: [change(false)] }), null, false)).toBe("ownerPublishes");
+    expect(closingLine(ended({ suggestions: 1 }), null, true)).toBe("waiting");
+    expect(closingLine(ended({ suggestions: 1, suggestions_later: true }), null, true)).toBe(
+      "waitingLater",
+    );
+    expect(closingLine(ended({ refused: 1 }), null, true)).toBe("nothing");
+    expect(closingLine(ended({ changes: [change(true)] }), null, true)).toBeNull();
+    expect(closingLine(turn(), null, true)).toBeNull();
+  });
+
+  it("says 'after the publish' only for what came after the live version", () => {
+    const at = (created_at: string) =>
+      closingLine(ended({ changes: [change(false)] }), { version: 1, created_at }, true);
+    expect(at("2027-01-01T09:00:00Z")).toBe("recorded");
+    expect(at("2027-01-01T11:00:00Z")).toBe("published");
+  });
+
+  it("the box: the last two chapters always, the others but the sources once live", () => {
+    const live = { version: 1, created_at: "2027-01-01T09:00:00Z" };
+    const open = (from: typeof live | null) =>
+      (["sources", "business", "later", "review", "ready"] as const).filter((one) =>
+        alwaysOpen(one, from),
+      );
+    expect(open(null)).toEqual(["review", "ready"]);
+    expect(open(live)).toEqual(["business", "later", "review", "ready"]);
   });
 });
 
@@ -215,6 +263,9 @@ describe("the open question", () => {
     expect(endsAfterReply([], [])).toBe(false);
     // the owner moved the setup after it ("ממשיכים", "לפרק הקודם"): that chapter's own card, not this reply's
     expect(endsAfterReply([answered], [move("2026-12-12T10:05:00Z")])).toBe(false);
+    // a follow-up asked where nothing else is left (T364): the box stays, so it can be answered
+    const followUp = turn({ reply: null, asked: "clarify.date", fallback: "follow_up" });
+    expect(endsAfterReply([followUp], [])).toBe(true);
     // a turn made up in memory has no time: it is the newest
     expect(endsAfterReply([{ ...answered, at: null }], [move("2026-12-12T10:05:00Z")])).toBe(true);
   });
@@ -233,6 +284,7 @@ describe("the open question", () => {
     expect(skippable("location.phone", session({ skipped: ["location.phone"] }))).toBe(false);
     expect(skippable("location.street", session())).toBe(true);
     expect(skippable(null, session())).toBe(false);
+    expect(skippable("clarify.date", session())).toBe(false); // no requirement: never put off (T364)
   });
 });
 
