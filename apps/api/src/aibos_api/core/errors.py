@@ -47,6 +47,9 @@ class ErrorCode(StrEnum):
     PUBLISH_REFUSED = "publish_refused"
     # T105: the receptionist's chat.
     NOT_PUBLISHED = "not_published"  # nothing is live to chat with
+    # T368: the draft cannot be tried (409; the details name the `document` gate's
+    # reasons). Nothing was written.
+    DRAFT_NOT_READY = "draft_not_ready"
     TURN_IN_PROGRESS = "turn_in_progress"  # the chat is busy with another message
     CONVERSATION_FULL = "conversation_full"  # the chat has reached its last turn
     MODEL_UNAVAILABLE = "model_unavailable"  # no model is wired into this process

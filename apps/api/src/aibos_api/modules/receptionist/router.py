@@ -1,11 +1,13 @@
 """receptionist's HTTP edge: the chat of the playground (T105 step 3). Only `app.py`
 imports this.
 
-Three routes under `/v1/businesses/{business_id}`; every member role may use them and a
-non-member gets the same 404 as for a missing id:
+Three routes under `/v1/businesses/{business_id}`; every member role may use them (a
+chat on the draft: owner and administrator only, T368) and a non-member gets the same
+404 as for a missing id:
 
-    POST /conversations                          start a chat (201), on the live version
-                                                 or the one named, for good
+    POST /conversations                          start a chat (201), on the live
+                                                 version, the one named or the draft,
+                                                 for good
     GET  /conversations/{conversation_id}        the chat, as a page (re)loads it
     POST /conversations/{conversation_id}/messages
                                                  one turn, answered as an event stream
@@ -41,13 +43,14 @@ from typing import Any
 
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from aibos_api.core.db import is_database_unavailable
 from aibos_api.core.errors import AppError, ErrorCode, ErrorEnvelope
 from aibos_api.core.openapi import (
     AUTH_RESPONSES,
     EVENT_STREAM,
+    ROLE_RESPONSES,
     event_stream_response,
 )
 from aibos_api.core.settings import Settings
@@ -115,7 +118,10 @@ _NOT_FOUND: dict[int | str, dict[str, Any]] = {
 _NOT_PUBLISHED: dict[int | str, dict[str, Any]] = {
     409: {
         "model": ErrorEnvelope,
-        "description": "error.code is not_published: nothing is live to chat with.",
+        "description": (
+            "error.code is not_published: nothing is live to chat with. Or, for a "
+            "draft, draft_not_ready: one detail per reason."
+        ),
     }
 }
 _BUSY: dict[int | str, dict[str, Any]] = {
@@ -145,11 +151,19 @@ _BUSY: dict[int | str, dict[str, Any]] = {
 
 
 class StartConversationRequest(BaseModel):
-    """`version` None means the live one."""
+    """`version` None means the live one. `draft` asks for the Brain as it is now
+    (T368: owner or administrator), and then no version may be named."""
 
     model_config = ConfigDict(extra="forbid")
 
     version: int | None = Field(default=None, ge=1, le=2_147_483_647)
+    draft: bool = False
+
+    @model_validator(mode="after")
+    def _one_or_the_other(self) -> "StartConversationRequest":
+        if self.draft and self.version is not None:
+            raise ValueError("a draft chat names no version")
+        return self
 
 
 class SendMessageRequest(BaseModel):
@@ -166,17 +180,28 @@ class SendMessageRequest(BaseModel):
 @router.post(
     "/conversations",
     status_code=201,
-    responses={**AUTH_RESPONSES, **_NOT_FOUND, **_NOT_PUBLISHED, **_VALIDATION},
+    responses={
+        **AUTH_RESPONSES,
+        **ROLE_RESPONSES,
+        **_NOT_FOUND,
+        **_NOT_PUBLISHED,
+        **_VALIDATION,
+    },
 )
 async def start_chat(
     business_id: uuid.UUID,
     session: UserSessionDep,
     body: StartConversationRequest | None = None,
 ) -> ConversationStart:
-    """Start a chat with the receptionist, on the live version or on `version`."""
-    wanted = None if body is None else body.version
+    """Start a chat with the receptionist: on the live version, on `version`, or on the
+    draft."""
+    wanted = body or StartConversationRequest()
     return await start_conversation(
-        session, business_id, channel="playground", version=wanted
+        session,
+        business_id,
+        channel="playground",
+        version=wanted.version,
+        draft=wanted.draft,
     )
 
 

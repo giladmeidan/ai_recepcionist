@@ -8,8 +8,9 @@ import { apiRequest, logFailure, logRoute, type Options } from "./request";
 // the API checked every field.
 type Schemas = components["schemas"];
 export type VersionChoice = Schemas["SnapshotVersion"];
-export type ChatStart = Schemas["ConversationStart"];
-export type ChatView = Schemas["ConversationView"];
+// `version` is a number here: the guards below refuse a draft chat's null, which this page does not ask for.
+export type ChatStart = Schemas["ConversationStart"] & { version: number };
+export type ChatView = Schemas["ConversationView"] & { version: number };
 
 export type ReadFailure =
   { status: "unauthenticated" } | { status: "not_found" } | { status: "error" };

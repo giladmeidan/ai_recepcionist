@@ -34,15 +34,18 @@ next publish picks the edit up.
 
 A refusal (`PublishRefused`) is a 409 with one detail per reason, and writes nothing.
 
-A DRAFT MAY BE STORED (T306, ADR-036 decision 1). A simulation pins a snapshot row, so
-the draft it plays is stored as one with NO version (`store_draft`): one row per
+A DRAFT MAY BE STORED (T306, ADR-036 decision 1). A simulation, and since T368 a
+practice chat of an owner or administrator, pins a snapshot row, so the draft it plays
+is stored as one with NO version (`store_draft`): one row per
 `(business_id, content_hash)`, reused by every later simulation of the same draft, and
 reusing a published row of that hash when there is one. A draft is never numbered,
-listed, shown in history or the picker, read by the playground, or counted by
-`max(version)` (every reader here filters `version is not null`; only the job's pinned
-read and `get_pinned_snapshot` see one), and the live pointer cannot name one: the
-database refuses it (`snapshots.published_id`, the migration's decision 2). Publishing a
-draft's content later inserts a NEW row with the next number, as always.
+listed, shown in history or the versions of the picker, or counted by `max(version)`
+(every reader here filters `version is not null`; only the job's pinned read and
+`get_pinned_snapshot` see one, and a chat reads those through
+`receptionist.conversations.chat_snapshot`, which says who may), and the live pointer
+cannot name one: the database refuses it (`snapshots.published_id`, the migration's
+decision 2). Publishing a draft's content later inserts a NEW row with the next number,
+as always.
 """
 
 import uuid
@@ -447,8 +450,9 @@ async def get_pinned_snapshot(
     session: AsyncSession, business_id: uuid.UUID, snapshot_id: uuid.UUID
 ) -> PinnedSnapshot:
     """The snapshot a chat pins, published or a stored draft, for a member reading a
-    simulation's transcript. Any member; `not_found` for an id that is nowhere or
-    another business's."""
+    simulation's transcript or a chat. Any member; `not_found` for an id that is
+    nowhere or another business's. A chat's reader adds who may see a draft
+    (`chat_snapshot`)."""
     await require_role(session, business_id, READERS)
     return await _pinned(session, business_id, snapshot_id)
 
@@ -773,9 +777,10 @@ async def get_draft(session: AsyncSession, business_id: uuid.UUID) -> DraftView:
 
 
 async def store_draft(session: AsyncSession, business_id: uuid.UUID) -> StoredDraft:
-    """Compile the Brain as `_draft` does and keep it as a snapshot row a simulation can
-    pin (ADR-036 decision 1), unless a row of this hash is there already: then that row
-    is reused, a published one included. A new row has no version.
+    """Compile the Brain as `_draft` does and keep it as a snapshot row a simulation or
+    a practice chat (T368) can pin (ADR-036 decision 1), unless a row of this hash is
+    there already: then that row is reused, a published one included. A new row has no
+    version.
 
     Owner or administrator (a simulation costs money); `not_found` for anyone else who
     is not a member of the business. Raises `DraftNotReady` with nothing written when
