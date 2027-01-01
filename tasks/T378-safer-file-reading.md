@@ -6,11 +6,11 @@ track: full
 tags: schema security ui
 depends: T206
 touches: `modules/sources`, `core/storage*.py`, `app.py`, `aibos_workers/extract.py`, `apps/web/src/sources`, a migration on `knowledge_sources`, `scripts/stack.sh`, `ci-images`, `cloud-setup.sh`, ADR-049
-status: verifying
+status: done
 lane: project thread
 branch: task/T378-safer-file-reading
 pr: 242
-done:
+done: 2027-01-01
 waits:
 spend:
 ---
@@ -160,7 +160,7 @@ fixed`, `before pilot` or `dropped`).
 <!-- `flow.py land` reads rows under Severity and Status (blocker, major, minor, nit, note) or the line `No findings.`; a blocker or major closes
 only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `AC 3: ...` for every criterion, nothing "not run" or "unverified". -->
 
-### Security, steps 1 to 3 at 24e8bf3: `security-reviewer` (0 blockers, 0 majors; ready)
+### Security, steps 1 to 3 at 24e8bf3: `security-reviewer` (ready)
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
@@ -173,7 +173,7 @@ only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `
 
 All four below read 3ff60f3, once.
 
-### Code: `reviewer` (0 blockers, 2 majors: changes needed)
+### Code: `reviewer` (changes needed, now made)
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
@@ -184,7 +184,7 @@ All four below read 3ff60f3, once.
 | C5 | minor | `test_storage_policies.py` | Tests of the dropped policy are left | fixed in 1e30ff3 |
 | C6 | minor | `limits.py` | An old comment on `CONTENT_TYPES` | fixed in 1e30ff3 |
 
-### Security, steps 4 to 6 and the fixes: `security-reviewer` (0 blockers, 0 majors; ready)
+### Security, steps 4 to 6 and the fixes: `security-reviewer` (ready)
 
 S1 to S4 and S6 are confirmed fixed.
 
@@ -196,7 +196,7 @@ S1 to S4 and S6 are confirmed fixed.
 | S10 | note | `parse_process.py` | The child is the same system user: no wall. In ADR-049 and before the pilot | before pilot |
 | S11 | note | the worker | Readings held the single worker: answered by T379, on main | dropped |
 
-### Tests: `qa-reviewer` (0 blockers, 2 majors: changes needed)
+### Tests: `qa-reviewer` (changes needed, now made)
 
 A test that fails was found for every criterion except the two majors.
 
@@ -209,7 +209,7 @@ A test that fails was found for every criterion except the two majors.
 | Q5 | minor | `intake.py` `_store` | No test for a source that leaves the queue while its first run works | fixed in 908d4a8 |
 | Q6 | minor | `parse_process.py` | No test for the limit on core files | fixed in 908d4a8 |
 
-### Screens: `ux-reviewer` (0 blockers, 2 majors: changes needed)
+### Screens: `ux-reviewer` (changes needed, now made)
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
@@ -222,7 +222,7 @@ A test that fails was found for every criterion except the two majors.
 | U7 | minor | the retry button | "Upload again" although only the last step is sent again | fixed in b54cb5d |
 | U8 | note | `messages/he.json` | Doubts about the Hebrew, for the owner (T378-7) | dropped |
 
-### Second look at the fixes, 645a410 to 7ce8737: `security-reviewer` (0 blockers, 0 majors; ready)
+### Second look at the fixes, 645a410 to 7ce8737: `security-reviewer` (ready)
 
 Every finding above marked fixed is confirmed.
 
