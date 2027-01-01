@@ -1493,6 +1493,20 @@ describe.each(["he", "en"] as const)("the agent's bubbles for what was read, in 
     expect(bubbles(out)).toContain(esc(catalogues[locale].Documents.failure.modelCutOff));
   });
 
+  it("a file that was uploaded before is said as that, not as a file that could not be read", () => {
+    const out = said({
+      kind: "file",
+      name: "x.pdf",
+      status: "failed",
+      failure_code: "duplicate",
+      suggested_count: 0,
+    });
+    expect(bubbles(out)).toContain(locale === "he" ? "כבר קיבלתי בעבר" : "I already had the file");
+    expect(bubbles(out)).not.toContain(
+      esc(locale === "he" ? "לא הצלחתי לקרוא את הקובץ" : "I couldn't read the file"),
+    );
+  });
+
   it("one still being read, or stuck, has no bubble; and the bubbles are the same for a viewer", () => {
     for (const status of ["queued", "reading", "stalled"] as const) {
       expect(bubbles(said({ status, finished_at: null }))).not.toContain("dana-salon.example");

@@ -288,8 +288,8 @@ export function setupCard(state: OnboardingState, writes: boolean): "start" | "c
 }
 
 // The sources step's two buttons (T223): what each tells the API about `has_sources`. A source counts once it was
-// read or is being read; one that failed or stalled gave the agent nothing, so it does not make the owner's "I gave
-// some" true. Null: the list was not read, so "ממשיכים" cannot be decided (the screen waits for the list).
+// read or is on its way (being uploaded or read); one that failed (also an upload that never finished, T378) or stalled
+// gave the agent nothing, so it does not make the owner's "I gave some" true. Null: the list was not read, so "ממשיכים" cannot be decided (the screen waits for the list).
 export const countsAsSource = (source: Pick<SourceView, "status">): boolean =>
   source.status !== "failed" && source.status !== "stalled";
 

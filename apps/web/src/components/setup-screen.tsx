@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useReducer, useRef, useState } from "react";
+import { useEffect, useId, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Alert, Button, Card, Dialog } from "@aibos/ui";
 import { streamEvents } from "../chat/client";
@@ -59,7 +59,8 @@ import {
   type OpenQuestion,
 } from "../setup/view";
 import { countsAsSource } from "../setup/view";
-import { heardOf, isActive, type SourceView } from "../sources/view";
+import { uploader } from "../sources/upload";
+import { heardOf, isActive, isPending, withUploaded, type SourceView } from "../sources/view";
 import { watchSources } from "../sources/watch";
 import { ChatBar, ChatComposer, ChatNote, ChatProblem } from "./chat-parts";
 import {
@@ -305,9 +306,21 @@ export function SetupScreen(props: SetupScreenProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A document or website read while the owner is on another step: the bubble comes when it ends, and a screen reader
-  // hears it. (On the sources step the list does this itself and tells `setSources`.)
-  const reading = (sources ?? []).some(isActive);
+  // A file of this tab whose upload is still going when the owner moves on: its row is the list's too, so its end is
+  // heard here.
+  const sent = useSyncExternalStore(
+    uploader.subscribe,
+    () => uploader.get(businessId)?.source ?? null,
+    () => null,
+  );
+  const [taken, setTaken] = useState<SourceView | null>(null);
+  if (taken !== sent) {
+    setTaken(sent);
+    if (sent !== null) setSources((list) => withUploaded(list ?? [], sent));
+  }
+  // A document or website on its way while the owner is on another step: the bubble comes when it ends, and a screen
+  // reader hears it. (On the sources step the list does this itself and tells `setSources`.)
+  const reading = (sources ?? []).some(isPending);
   const onSourcesStep = session.state === "sources";
   const heardSources = useRef<SourceView[] | null>(sources);
   useEffect(() => {
