@@ -1,0 +1,4 @@
+# The S3 servers of T378, by digest: the one list read by `make up`, CI, scripts/cloud-setup.sh and the tests.
+# One line each: <name> <reference tried first> [<the same digest elsewhere>]. `local` runs in `make up`; `second` is for tests only.
+local ghcr.io/versity/versitygw@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158 docker.io/versity/versitygw@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
+second docker.io/dxflrs/garage@sha256:4c9b34c113e61358466e83fd6e7d66e6d18657ede14b776eb78a93ee8da7cf6a
