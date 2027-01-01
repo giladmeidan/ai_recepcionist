@@ -5604,7 +5604,9 @@ export interface components {
          * SimulationOverview
          * @description `nobody_works` (T387): the business books in our own diary and nobody of its
          *     team works at any time the full test could ask for, so its booking scenario asks as
-         *     it would with no team, and she may rightly refuse it.
+         *     it would with no team, and she may rightly refuse it. `team_notes`: on our diary,
+         *     the draft has notes about the team, which she answers by and which may disagree
+         *     with the diary that chooses the time.
          */
         SimulationOverview: {
             /** Can Run */
@@ -5623,6 +5625,8 @@ export interface components {
             short: components["schemas"]["ShortTest"] | null;
             /** Spent Today Usd */
             spent_today_usd: number;
+            /** Team Notes */
+            team_notes: boolean;
         };
         /**
          * SimulationTranscript

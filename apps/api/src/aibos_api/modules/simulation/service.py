@@ -230,12 +230,15 @@ class ShortTest(_Model):
 class SimulationOverview(_Model):
     """`nobody_works` (T387): the business books in our own diary and nobody of its
     team works at any time the full test could ask for, so its booking scenario asks as
-    it would with no team, and she may rightly refuse it."""
+    it would with no team, and she may rightly refuse it. `team_notes`: on our diary,
+    the draft has notes about the team, which she answers by and which may disagree
+    with the diary that chooses the time."""
 
     draft: DraftInfo
     mark: float
     scenarios: list[ScenarioInfo]
     nobody_works: bool
+    team_notes: bool
     short: ShortTest | None
     latest_on_draft: RunSummary | None
     latest: RunSummary | None
@@ -295,22 +298,27 @@ _FULL = " and strpos(r.generator_version, :short_mark) = 0"
 # made on the draft's row, and publishing wrote another row with the same hash.
 # `last_passed` is about the newest full run of the business, on any snapshot: one that
 # did not pass leaves no base, so a small edit never makes a failed full run forgotten
-# (review S1). A run that stopped halfway with a failure is one too (S2). Always a row.
+# (review S1). A run that stopped halfway with a failure is one too (S2). One row per
+# version that passed, newest first, each with its run's id and name, beside the newest
+# run's; always a row. `_base` leaves out a run that cannot be made again (T387).
 _BASE = text(
     "with full_runs as (" + _RUNS + _FULL + " and r.prompt_version = :prompt), "
     "newest as (select * from full_runs where is_finished or finished > passed "
     "order by created_at desc, id limit 1), "
     "latest as (select distinct on (content_hash) * from full_runs "
     "where is_finished order by content_hash, created_at desc, id) "
-    "select b.id, b.version, coalesce((select n.is_finished and n.safety_failed = 0 "
-    "and n.passed * 100 >= n.scenario_count * :mark from newest n), true) "
-    "as last_passed, coalesce((select not n.is_finished and not n.is_stalled "
-    "from newest n), false) as going from (select 1) one left join lateral ("
-    "select p.id, p.version from latest l join public.snapshots p "
+    "select b.id, b.version, b.run_id, b.run_name, "
+    "n.id as newest_id, n.generator_version as newest_name, "
+    "coalesce(n.is_finished and n.safety_failed = 0 "
+    "and n.passed * 100 >= n.scenario_count * :mark, true) as last_passed, "
+    "coalesce(not n.is_finished and not n.is_stalled, false) as going "
+    "from (select 1) one left join newest n on true left join ("
+    "select p.id, p.version, l.id as run_id, l.generator_version as run_name "
+    "from latest l join public.snapshots p "
     "on p.business_id = :b and p.content_hash = l.content_hash "
     "and p.version is not null "
-    "where l.safety_failed = 0 and l.passed * 100 >= l.scenario_count * :mark "
-    "order by p.version desc limit 1) b on true"
+    "where l.safety_failed = 0 and l.passed * 100 >= l.scenario_count * :mark"
+    ") b on true order by b.version desc nulls last"
 )
 
 
@@ -404,6 +412,10 @@ async def _people(
     )
 
 
+def _team_noted(document: SnapshotDocument) -> bool:
+    return any(e.notes for e in document.employees)
+
+
 def _full_test(
     document: SnapshotDocument,
     clock: datetime,
@@ -458,6 +470,7 @@ async def get_overview(
         mark=MARK,
         scenarios=[_info(s) for s in whole],
         nobody_works=picks is not None and picks.nobody,
+        team_notes=people is not None and _team_noted(draft.document),
         short=None
         if offer is None
         else ShortTest(
@@ -627,11 +640,23 @@ class ShortOffer:
     team_note: TeamNote | None = None
 
 
+async def _stands(
+    session: AsyncSession, business_id: uuid.UUID, run_id: uuid.UUID, name: str
+) -> bool:
+    """A full run whose name holds the team's choice (T387) counts only if its
+    scenarios can be made again: a name is only a claim. Other names are not asked, and
+    cost no read."""
+    if not name.startswith(TEAM_PREFIX):
+        return True
+    (run,) = await _runs(session, business_id, run_id=run_id)
+    return await _scenarios_of(session, business_id, run) is not None
+
+
 async def _base(
     session: AsyncSession, business_id: uuid.UUID, prompt_version: str
 ) -> tuple[uuid.UUID, int] | Why:
     """The version a small change is counted from now, or why there is none."""
-    row = (
+    rows = (
         await session.execute(
             _BASE,
             {
@@ -642,12 +667,23 @@ async def _base(
                 "mark": round(MARK * 100),
             },
         )
-    ).one()
-    if not row.last_passed:
+    ).all()
+    newest = rows[0]
+    if not newest.last_passed or (
+        newest.newest_id is not None
+        and not await _stands(
+            session, business_id, newest.newest_id, newest.newest_name
+        )
+    ):
         # One still running with a failure stops a short test too, and is not yet "the
         # last full test did not pass" (T385).
-        return Why.FULL_RUN_GOING if row.going else Why.LAST_FULL_FAILED
-    return Why.NO_FULL_PASS if row.id is None else (row.id, row.version)
+        return Why.FULL_RUN_GOING if newest.going else Why.LAST_FULL_FAILED
+    for row in rows:
+        if row.id is not None and await _stands(
+            session, business_id, row.run_id, row.run_name
+        ):
+            return (row.id, row.version)
+    return Why.NO_FULL_PASS
 
 
 async def short_offer(
@@ -697,9 +733,7 @@ async def short_offer(
         except ToolRefusal:
             return ShortOffer(Why.CLOSED_NOW, version)
     days = {f"booking_free.{day}" for day in (*change.weekdays, *change.dates)}
-    noted = any(e.notes for e in document.employees) and any(
-        s.key in days for s in made
-    )
+    noted = _team_noted(document) and any(s.key in days for s in made)
     return ShortOffer(
         None,
         version,
@@ -751,10 +785,8 @@ class RunsReader:
         )
         short = False
         running = bool(newest) and not (newest[0].is_finished or newest[0].is_stalled)
-        if (
-            latest
-            and latest[0].generator_version.startswith(TEAM_PREFIX)
-            and await _scenarios_of(session, business_id, latest[0]) is None
+        if latest and not await _stands(
+            session, business_id, latest[0].id, latest[0].generator_version
         ):
             return SimulationStanding(any_run=any_run, on_draft=False, running=running)
         if not latest:

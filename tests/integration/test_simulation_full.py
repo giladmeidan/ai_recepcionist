@@ -46,6 +46,7 @@ from tests.integration.test_simulation_short import (
     own_diary,
     publish_the_base,
     short,
+    why_not,
 )
 from tests.integration.test_snapshots import CUT, set_price
 
@@ -279,3 +280,79 @@ async def test_the_routes_hand_the_team_to_the_full_run(
         made = await http.post(f"{path}/runs", json={"mode": "text"}, headers=headers)
         assert made.status_code == 202, made.text
         assert made.json()["generator_version"].startswith(TEAM_PREFIX)
+
+
+async def test_a_full_run_that_cannot_be_made_again_is_no_base_and_no_passing_run(
+    salon: Salon,
+) -> None:
+    """Review R1: what the gate does not count, a short test is not counted from."""
+    booking_on(salon)
+    own_diary(salon, THURSDAY)
+    first = await start_full(salon)
+    await finish(salon, first)
+    assert (await go_live(salon)).created
+    set_price(salon.target, salon.business, "190")
+    await finish(salon, await short(salon))
+    assert await gate(salon) == (True, [])
+    rename(salon, first, f"{TEAM_PREFIX}30a000")
+    # It is the newest full run, so there is no newest passing one ...
+    assert await why_not(salon) == "last_full_run_failed"
+    assert not (await gate(salon))[0]
+    # ... and with a newer pass on a draft nobody published, it is still no base.
+    set_price(salon.target, salon.business, "200")
+    await full(salon)
+    set_price(salon.target, salon.business, "190")
+    assert await why_not(salon) == "no_full_pass"
+    assert not (await gate(salon))[0]
+    rename(salon, first, first.generator_version)
+    assert await gate(salon) == (True, [])
+
+
+async def test_a_short_pass_does_not_take_the_place_of_such_a_run(
+    salon: Salon,
+) -> None:
+    await publish_the_base(salon)
+    own_diary(salon, THURSDAY)
+    set_price(salon.target, salon.business, "190")
+    await finish(salon, await short(salon))
+    assert await gate(salon) == (True, [])
+    run = await start_full(salon)
+    await finish(salon, run)
+    rename(salon, run, f"{TEAM_PREFIX}30a000")
+    assert not (await gate(salon))[0]
+
+
+@pytest.mark.parametrize("why", ["booking_off", "no_open_start"])
+async def test_nobody_is_missed_where_no_booking_is_asked_for(
+    salon: Salon, why: str
+) -> None:
+    own_diary(salon, SATURDAY)
+    if why == "no_open_start":  # ten hours, in days of eight
+        booking_on(salon)
+        salon.target.sql(
+            "update public.services set duration_minutes = 600 "
+            f"where business_id = '{salon.business}' and duration_minutes > 0"
+        )
+    offered = await overview(salon)
+    assert offered.draft.ready
+    assert "booking_free" not in [s.key for s in offered.scenarios]
+    assert offered.nobody_works is False
+
+
+async def test_the_screen_is_told_of_notes_about_the_team_on_our_diary(
+    salon: Salon,
+) -> None:
+    """Review E2: she answers by the notes, the time is chosen by the diary."""
+    booking_on(salon)
+    own_diary(salon, THURSDAY)
+    assert (await overview(salon)).team_notes is False
+    salon.target.sql(
+        "insert into public.employees (business_id, name, specialties, notes) values "
+        f"('{salon.business}', 'טל', 'פן', 'עובדת בימים א׳ ו-ג׳ עד 16:00')"
+    )
+    assert (await overview(salon)).team_notes is True
+    salon.target.sql(
+        "update public.diary_settings set mode = 'google' "
+        f"where business_id = '{salon.business}'"
+    )
+    assert (await overview(salon)).team_notes is False
