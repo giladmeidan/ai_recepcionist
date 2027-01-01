@@ -169,8 +169,9 @@ class only (4xx definite, 5xx unknown). (`M/support/error-codes`, https://develo
 | 131056 | too many messages to the same recipient in a short time | refused (nothing sent) |
 | 130429, 4, 17, 80007 | throughput or rate limit; "wait and retry" | refused (nothing sent), not retried by us |
 | 1, 2, 131000, 131016, 133004 | unknown error or service temporarily unavailable; "wait and retry" | unknown: Meta may have accepted it, never resent |
-| 131005, 131008, 131009, 131021, 131026, 131037, 131042, 131045, 131048, 131051, 133010 | permission, parameter, number, account or payment errors | refused |
-| 368, 131031 | WABA restricted or disabled | refused |
+| 131005, 131008, 131009, 131021, 131026, 131037, 131045, 131048, 131051 | permission, parameter or recipient errors | refused |
+| 131042, 133010 | payment problem; number not registered | account refused (`account_refused`): the chat goes to a person (T381) |
+| 368, 131031 | WABA restricted or disabled | `account_refused`, the same |
 
 **Reading a number (the proof at connect).** `GET https://graph.facebook.com/<version>/<PHONE_NUMBER_ID>` with the
 Bearer token returns, in Meta's example (written for v15.0): `{"code_verification_status":"VERIFIED","display_phone_number":

@@ -12,6 +12,7 @@ attempts count toward no limit."""
 
 import asyncio
 from dataclasses import replace
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -31,8 +32,11 @@ from aibos_api.modules.llm import (
 )
 from aibos_api.modules.receptionist import whatsapp_texts as texts
 from aibos_api.modules.receptionist.models import MAX_TURNS
+from sqlalchemy.ext.asyncio import AsyncEngine
 
+from tests.integration.test_businesses import AuthUsers, Target
 from tests.integration.test_channel_tables import built, throwaway  # noqa: F401
+from tests.integration.test_conversations_inbox import Api, rows_of
 from tests.integration.test_receptionist_turn import asking
 from tests.integration.test_whatsapp_turn import (  # noqa: F401
     LIMITS,
@@ -447,3 +451,31 @@ async def test_without_the_retry_policy_a_fault_is_as_before(chat: Chat) -> None
     assert report.deferred_seconds is None
     assert endings(chat) == ["model_overloaded"]
     assert chat.bodies() == [texts.FAILURE["he"]]
+
+
+async def test_the_owner_reads_one_answered_turn_not_the_tries(
+    chat: Chat, api_engine: AsyncEngine, auth_users: AuthUsers, throwaway: Target
+) -> None:
+    api = Api(chat, api_engine, auth_users, throwaway)
+    chat.now = datetime.now(UTC)
+    chat.inbound("כמה עולה תספורת?")
+    await fails(chat, 2)
+    (chat_id,) = chat.chats()
+
+    waiting = (await api.call("GET", f"/conversations/{chat_id}/inbox")).json()
+    # what waits for its next try is one failed turn, and no failure of the chat
+    assert [t["state"] for t in waiting["turns"]] == ["failed"]
+    assert waiting["turns"][0]["greeting"] == chat.greeting
+    (row,) = (await rows_of(api))["rows"]
+    assert row["counts"]["failed_turns"] == 0
+
+    chat.model.queue.append(said("120 שקלים"))
+    age(chat, 600)
+    await turn(chat)
+
+    answered = (await api.call("GET", f"/conversations/{chat_id}/inbox")).json()
+    assert [t["state"] for t in answered["turns"]] == ["replied"]
+    assert answered["turns"][0]["customer_text"] == "כמה עולה תספורת?"
+    assert answered["turns"][0]["greeting"] == chat.greeting
+    (row,) = (await rows_of(api))["rows"]
+    assert row["counts"]["failed_turns"] == 0

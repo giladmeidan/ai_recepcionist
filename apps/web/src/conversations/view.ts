@@ -163,6 +163,7 @@ export const HANDOFF_REASONS = [
   "other",
   "contact_limit",
   "owner_took_over",
+  "receptionist_failed",
 ] as const;
 export const reasonWord = (reason: string): (typeof HANDOFF_REASONS)[number] =>
   HANDOFF_REASONS.find((known) => known === reason) ?? "other";

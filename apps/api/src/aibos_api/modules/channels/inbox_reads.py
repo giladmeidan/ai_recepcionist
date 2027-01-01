@@ -20,7 +20,8 @@ COUNTS (per chat, then summed): `handoffs`, `bookings`, `messages_taken` (the to
 takes a message), `leads`, `unanswered` (turns whose reply was the outcome `unknown`: a
 question she could not answer), `failed_turns` (a turn that ended in a failure that
 reached the customer's chat: not the silent records `paused`, `duplicate` and
-`interrupted`) and `refused_tools` (a tool call the code refused). The OUTCOME `failed`
+`interrupted`, and not a try that is repeated, T381) and `refused_tools` (a tool call
+the code refused). The OUTCOME `failed`
 is either of the last two. Cost is the sum of `llm_calls.cost_usd` of the contact's
 chats, in USD.
 
@@ -82,8 +83,14 @@ from aibos_api.modules.channels.chat_state import (
 from aibos_api.modules.channels.inbox import NOT_TAKEN_SQL
 from aibos_api.modules.channels.turn import IDLE_SECONDS, greeting_carried
 from aibos_api.modules.identity.businesses import Role, require_role
-from aibos_api.modules.receptionist import read_events, turn_views
+from aibos_api.modules.receptionist import TurnView, read_events, turn_views
+from aibos_api.modules.receptionist.conversations import (
+    EventRow,
+    message_of,
+    retried_turns,
+)
 from aibos_api.modules.receptionist.models import ActionRecord, FailureCode, StoredReply
+from aibos_api.modules.receptionist.whatsapp_texts import WINDOW_CLOSED_MARKER
 from aibos_api.modules.tools import (
     chat_tool_counts_sql,
     customer_name_sql,
@@ -501,7 +508,10 @@ def _count(table: str, extra: str = "") -> str:
 
 
 _UNKNOWN = " and x.kind = 'reply' and x.payload ->> 'outcome' = 'unknown'"
-_FAILED = " and x.kind = 'turn_failed' and x.payload ->> 'code' <> all(:quiet)"
+_FAILED = (
+    " and x.kind = 'turn_failed' and x.payload ->> 'code' <> all(:quiet) "
+    "and x.payload ->> 'retry' is distinct from 'true'"
+)
 
 # Per chat, one row: the counts, the cost, whether it was given back and how long it has
 # been quiet. `rn` = 1 is the contact's newest chat.
@@ -917,6 +927,39 @@ _REPLIES = text(
 )
 
 
+def _shown_turns(
+    rows: list[EventRow], opened: set[int]
+) -> list[tuple[TurnView, str | None]]:
+    """The chat's turns as the owner reads them, each with the greeting its first
+    message opens with. T381: a try that a later turn took again (and shows) is not
+    listed, so a message answered on its third try is read once; one still waiting for
+    its next try is listed as it is. A greeting that went out with a dropped try goes
+    to the turn that took its messages."""
+    views = turn_views(rows)
+    retried = retried_turns(rows)
+    taken: dict[int, frozenset[str]] = {}
+    for v in views:
+        first = message_of(rows, v.turn)
+        taken[v.turn] = frozenset(
+            () if first is None else first.payload.get("sources", ())
+        )
+    shown: list[tuple[TurnView, str | None]] = []
+    carried: str | None = None
+    for v in views:
+        greeting = greeting_carried(rows, v.turn) if v.turn in opened else None
+        if v.turn in retried and any(
+            later.turn > v.turn
+            and taken[later.turn] >= taken[v.turn]
+            and later.customer_text != WINDOW_CLOSED_MARKER
+            for later in views
+        ):
+            carried = carried or greeting
+            continue
+        shown.append((v, greeting or carried))
+        carried = None
+    return shown
+
+
 async def read_detail(
     session: AsyncSession,
     business_id: uuid.UUID,
@@ -1014,13 +1057,13 @@ async def read_detail(
                 turn=v.turn,
                 at=times[v.turn],
                 customer_text=v.customer_text,
-                greeting=greeting_carried(rows, v.turn) if v.turn in opened else None,
+                greeting=greeting,
                 state=v.state,
                 reply=v.reply,
                 failure_code=v.failure_code,
                 actions=v.actions,
             )
-            for v in turn_views(rows)
+            for v, greeting in _shown_turns(rows, opened)
         ],
         staff_replies=[
             StaffReplyView(
