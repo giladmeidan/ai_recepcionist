@@ -141,6 +141,10 @@ Results: unit (settings, db, wiring, limits, flow) 368 passed; lint, typecheck, 
 **Step 5 (two copies under load).** The script's `limits`, `places` (`kill -9`), `writes`, `web`; ADR-050, notes in ADR-039 and 047, security, overview, runbook, `BEFORE_PILOT`. Criterion 8: T323's two-gates test, cited.
 Results (`tasks/evidence/T383/`): 120/120/20/30 then 429, also after restarts; 5 run, 1 busy; killed copy's places free 120.0 s after; a save +3.4 ms median; 76 connections of 97; web signed in, saved, chatted.
 `balancer.py` could send one connection to the dead copy twice; fixed. Publish and draft-start waits (600 s) are aged, not waited. `make e2e` 147 passed, 5 skipped, no 429; lint, typecheck, imports, contract-check clean; no `make test`/integration stage here.
+**Fix pass.** C1: `database_unavailable` is unclear in the web (same key again). C2: `settle` beside the turns' wait. C3, S3 to S5, Q1 to Q9 done; `each=()` in the load script for mypy.
+C1 limit, as for `api_unreachable`: a press while it still runs gets 409 and drops the key. Q3 checked: a 600 s lease fails the test.
+Results: `make test` Python 10,094 passed, 2 skipped; web 6,307, ui 279, contracts 5; chat, limit, preference and two-copies integration 323 passed; self-check + shared limits 223.
+Lint, typecheck, `mypy tests/integration`, imports clean. Not run: whole integration, e2e, isolation matrix, load scenarios.
 
 ---
 
