@@ -6,7 +6,7 @@ track: full
 tags: security, ui
 depends: T362
 touches: `apps/api` (channels, tools, audit), `packages/api-contracts`, `apps/web`, `tests`
-status: building
+status: review
 lane: project thread
 branch: task/T367-find-and-call
 pr:
