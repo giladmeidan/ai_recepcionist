@@ -128,7 +128,6 @@ For the route: `count`/`press` need every appointment of those phones from `gift
 `press(given=True)` writes `gift_given_at` = now. `suggest` takes no transaction and no role check.
 Ran: diary, eval, settings, guard, CI and import tests `866 passed`; `make lint` 0, `make typecheck` 0, `make imports` `27 kept, 0 broken`. No real
 model has seen the prompt.
-**Not done:** web, demo, `--set gift` in `run_evals.py`, `evals_guard.py`, `evals.yml`, `Makefile`, `CLAUDE.md`, the docs, the paid run.
 
 **Part 2, server (2027-01-01):** migration `20270101160000_diary_gift`, `diary/gift_desk.py` (new beside the listed files), routes, contracts.
 Routes under `.../diary`: `GET|PUT /gift`, `GET /gift/terms`, `POST /gift/terms/suggest`, `POST /appointments/{id}/gift`; the day list carries `gift`.
@@ -143,7 +142,16 @@ Client in new `api/diary-gift.ts`. The AI's answer in that test is scripted in `
 Kit over canvas: the AI and "given" buttons are secondary; the wait says months for the chosen number, not "half a year".
 The menu's expected count in `app-sidebar.test.tsx` went 6 to 7. Wording question: T373-1. Pictures: `evidence/T373/` (`design-*` are the canvas).
 Ran: web `6317 passed`; `diary`, `overview` and `diary-gift` browser tests `5 passed`, then `diary-gift` again `1 passed`; lint,
-typecheck, build 0; imports `27 kept, 0 broken`. **Not done:** demo, `--set gift`, docs, paid run, `make demo-gift` (AC 20).
+typecheck, build 0; imports `27 kept, 0 broken`.
+
+**Part 4 (2027-01-01):** server review fixes (dates held to 2020-2100, the migration edited in place and this machine's two
+constraints replaced; far rows bounded; the gift's own language, number words and Hebrew link endings refused; tests of
+the overlap, red without the lock, 00:30, the year, roles and logs). `make demo-gift`, `--set gift`, docs, runbook, BEFORE_PILOT.
+Readings: a Hebrew gift with a longer Latin brand name is dropped; on a later day demo-gift adds that day's two only.
+Outside the files: `tests/integration/test_evals.py` loads `gift_evals`, as it does each set.
+Ran: unit `1490 passed`; integration `203` and `519 passed`; isolation `921` and matrix diary `184 passed`; lint,
+typecheck 0; imports `27 kept, 0 broken`; contract-check in sync. Second `make demo-gift`: nothing written.
+**Not done:** the paid run.
 
 ---
 
