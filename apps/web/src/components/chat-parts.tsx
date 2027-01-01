@@ -161,6 +161,7 @@ const said = (value: React.ReactNode): boolean => {
 export function ChatComposer({
   id,
   hintId,
+  describedBy,
   label,
   hint,
   // "keyboard": the hint is said only where there is a keyboard, not on a phone or a touch screen.
@@ -180,6 +181,8 @@ export function ChatComposer({
 }: {
   id: string;
   hintId: string;
+  // The id of other words on the page that describe the field too, said before the hint.
+  describedBy?: string;
   label: string;
   hint: string;
   hintWhere?: "always" | "keyboard";
@@ -230,7 +233,7 @@ export function ChatComposer({
             maxLength={maxLength}
             value={value}
             placeholder={placeholder}
-            aria-describedby={hintId}
+            aria-describedby={describedBy ? `${describedBy} ${hintId}` : hintId}
             className="max-h-40 min-h-11 resize-none"
             dir="auto"
             onChange={(event) => onValueChange(event.target.value)}
