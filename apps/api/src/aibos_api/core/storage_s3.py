@@ -45,6 +45,7 @@ from aibos_api.core.storage import (
 )
 from aibos_api.core.storage_settings import (
     ReadStorageSettings,
+    StorageNotConfigured,
     UploadStorageSettings,
     is_loopback,
 )
@@ -128,6 +129,15 @@ class S3Storage:
             key_secret,
             connect_seconds,
             silence_seconds,
+        )
+
+    def check(self) -> None:
+        """Sign once, for nothing (no request is made): the library looks at some of
+        the settings only when it signs."""
+        self._client.generate_presigned_url(
+            "put_object",
+            Params={"Bucket": self._bucket, "Key": "check"},
+            ExpiresIn=1,
         )
 
     async def sign_upload(
@@ -227,11 +237,23 @@ class S3Storage:
 
 
 def s3_storage(settings: UploadStorageSettings | ReadStorageSettings) -> S3Storage:
-    """The adapter for one side's settings (`core/storage_settings.py`)."""
-    return S3Storage(
-        endpoint_url=settings.storage_endpoint_url,
-        region=settings.storage_region,
-        bucket=settings.storage_bucket,
-        key_id=settings.key_id,
-        key_secret=settings.key_secret,
-    )
+    """The adapter for one side's settings (`core/storage_settings.py`). Raises
+    `StorageNotConfigured` where the library will not take them, so a wrong setting is
+    a storage that is not there (503 on an upload, `storage_unavailable` in the
+    worker), never a process that does not start or a request that breaks."""
+    try:
+        storage = S3Storage(
+            endpoint_url=settings.storage_endpoint_url,
+            region=settings.storage_region,
+            bucket=settings.storage_bucket,
+            key_id=settings.key_id,
+            key_secret=settings.key_secret,
+        )
+        storage.check()
+    except Exception as error:  # noqa: BLE001 - whatever the library raises
+        # The class only: its message holds the value.
+        raise StorageNotConfigured(
+            "STORAGE_ENDPOINT_URL, STORAGE_REGION or STORAGE_BUCKET is not one the "
+            f"storage library takes ({type(error).__name__})."
+        ) from None
+    return storage

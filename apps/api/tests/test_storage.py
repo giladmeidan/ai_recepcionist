@@ -15,7 +15,7 @@ from aibos_api.core.storage import (
     StorageMissing,
     StorageUnavailable,
 )
-from aibos_api.core.storage_s3 import S3Storage
+from aibos_api.core.storage_s3 import S3Storage, s3_storage
 from aibos_api.core.storage_settings import (
     StorageNotConfigured,
     load_read_storage_settings,
@@ -154,6 +154,26 @@ def test_any_other_endpoint_is_refused(
         load_read_storage_settings(env_file=None)
     assert "STORAGE_ENDPOINT_URL" in str(caught.value)
     assert "pw-marker" not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("STORAGE_REGION", "not a region"),
+        ("STORAGE_BUCKET", "Not A Bucket"),
+        ("STORAGE_ENDPOINT_URL", "https://not a host"),
+    ],
+)
+def test_a_setting_the_library_rejects_is_no_storage_and_says_no_value(
+    no_storage_env: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    """Review S1: the API starts and answers 503 on an upload, and the worker fails the
+    source `storage_unavailable`: both catch `StorageNotConfigured`."""
+    set_env(no_storage_env, _COMMON, _UPLOAD, {name: value})
+    settings = load_upload_storage_settings(env_file=None)
+    with pytest.raises(StorageNotConfigured) as caught:
+        s3_storage(settings)
+    assert "STORAGE_" in str(caught.value) and value not in str(caught.value)
 
 
 async def test_the_signed_upload_names_one_path_type_size_and_ten_minutes() -> None:
