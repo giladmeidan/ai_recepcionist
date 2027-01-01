@@ -11,7 +11,7 @@ lane: project thread
 branch: task/T383-second-server-copy
 pr:
 done:
-waits: the owner's yes to the scope
+waits: T378 merges first
 spend:
 ---
 # T383: The server can run as two copies with the same limits
@@ -77,4 +77,4 @@ The migration and the merge (standing yes). No paid test.
 2. If a limit cannot be checked, refuse the change? **Yes**; letting it through would switch the limit off exactly when the system is unwell.
 
 ### Owner approval
-Needed: yes (`schema`, `security`). Given on: —
+Needed: yes (`schema`, `security`). Given on: 2027-01-01, 13:15 UTC, "Yes, build it" on the card for this plan, with its recommendations (project thread "Find parts not ready for production").
