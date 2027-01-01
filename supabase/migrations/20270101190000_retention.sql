@@ -42,7 +42,8 @@
 --    nobody but the owner. No role gets a DELETE on any table.
 --
 -- 4. RACES. A row is locked with `skip locked` and looked at again after the lock, so the
---    clean-up never waits for anybody: what is in use goes another day. A new message needs
+--    clean-up waits for nobody who uses a chat or a customer (only, at most, for the mark of
+--    one late delivery report): what is in use goes another day. A new message needs
 --    a key lock on her contact and chat, which that lock excludes. Three advisory locks of
 --    the app are tried, never waited for: an identity's (`receptionist/contacts.py`: a
 --    message that arrives while its contact goes waits, then makes a new one), the Brain's
@@ -69,7 +70,7 @@ comment on column public.bookings.conversation_id is
 
 alter table public.knowledge_sources add column file_deleted_at timestamptz;
 comment on column public.knowledge_sources.file_deleted_at is
-  'When the uploaded file itself was deleted from storage as old (T384); its text stays. Written by private.retention_file_deleted alone.';
+  'When the uploaded file itself was deleted from storage as old (T384); its text stays. Written by private.retention_file_deleted; the app writes it nowhere.';
 
 create table private.retention_switch (
   id boolean primary key default true

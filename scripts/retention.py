@@ -238,7 +238,7 @@ def erase(
 def _refused(error: psycopg.Error) -> str | None:
     """Why the function did not erase her: its own sentences hold no name or number.
     None for any other error, whose text might."""
-    if error.sqlstate == "55P03":
+    if error.sqlstate in ("55P03", "40P01"):
         return "Nothing was erased: she is being answered now. Try again in a minute."
     if error.sqlstate in ("55000", "22023"):
         return f"Nothing was erased: {error.diag.message_primary}."

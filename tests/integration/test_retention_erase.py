@@ -4,6 +4,7 @@ row. THROWAWAY ONLY. Run as the database's owner, as `scripts/retention.py erase
 
 import json
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 import psycopg
@@ -186,7 +187,7 @@ def test_she_is_refused_while_an_appointment_is_to_come_or_she_is_blocked(
     customer = world.customer(salon, phone=PHONE)
     chat = world.chat(salon, customer, days=3)
     daughter = "+972501112222"
-    cases = {
+    cases: dict[str, Callable[[], object]] = {
         "in Google": lambda: world.booking(
             salon, customer=customer, chat=chat, ended=-1, made=3
         ),

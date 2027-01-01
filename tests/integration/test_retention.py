@@ -24,8 +24,10 @@ from aibos_api.modules.channels import inbox_reads, overview_reads
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.llm import spend
 from aibos_api.modules.simulation.short import SHORT_PREFIX
+from aibos_api.modules.tools import contact_bookings, diary_change
 from aibos_workers import retention
 from aibos_workers.retention import RETENTION_CLEAN, STEPS, handle_retention_clean
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -538,6 +540,28 @@ async def test_an_appointment_outlives_its_chat_and_its_customer_stays_with_it(
             session, salon.business, now, list_limit=50, bookings_limit=50
         )
         assert [(b.id, b.conversation_id) for b in detail.bookings] == [(booked, None)]
+
+
+async def test_a_booking_with_no_chat_is_another_chat_s_to_the_receptionist(
+    rig: Rig,
+) -> None:
+    """Her later chat is told of it, and may move it only as one it did not make."""
+    world = rig.world
+    salon = world.salon()
+    customer = world.customer(salon)
+    chat_id = world.chat(salon, customer, days=0.01)
+    world.booking(salon, customer=customer, chat=chat_id, ended=-3, provider="diary")
+    world.sql("update public.bookings set conversation_id = null")
+    async with rig.scope(salon.business) as session:
+        found = await contact_bookings.upcoming_bookings(
+            session, salon.business, chat_id, customer.id, datetime.now(UTC)
+        )
+        own = await session.execute(
+            text(diary_change.OWN_SQL),
+            {"business": salon.business, "conversation": chat_id},
+        )
+        assert len(found.rows) == 1
+        assert [row.own for row in own] == [False]
 
 
 async def test_a_waiting_chat_is_never_due_even_at_the_shortest_period(
