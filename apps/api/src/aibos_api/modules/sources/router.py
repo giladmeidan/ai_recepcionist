@@ -48,7 +48,7 @@ from aibos_api.core.jobs.port import JobQueuePort, JobQueueUnavailable
 from aibos_api.core.jobs.user import enqueue_from_user_transaction
 from aibos_api.core.openapi import BUSINESS_RESPONSES, ROLE_RESPONSES
 from aibos_api.core.storage import (
-    StoragePort,
+    RelayStoragePort,
     StorageRefused,
     StorageUnavailable,
     token_expired,
@@ -270,7 +270,7 @@ async def read_upload(
     after the transaction ended. Raises the refusals."""
     async with _short(scope) as claim:
         await require_role(claim, business_id, service.WRITERS)
-    storage: StoragePort | None = getattr(request.app.state, "storage", None)
+    storage: RelayStoragePort | None = getattr(request.app.state, "storage", None)
     queue: JobQueuePort | None = getattr(request.app.state, "job_queue", None)
     if storage is None or queue is None:
         raise _unavailable()
@@ -288,7 +288,7 @@ async def _read(
     scope: UserScope,
     user_token: str,
     name: str,
-    storage: StoragePort,
+    storage: RelayStoragePort,
 ) -> ReadUpload:
     clock: Callable[[], datetime] = request.app.state.clock
     content_type = request.headers.get("content-type", "").lower()

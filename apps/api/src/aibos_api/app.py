@@ -33,7 +33,7 @@ from aibos_api.core.settings import (
     Settings,
     load_settings,
 )
-from aibos_api.core.storage import StoragePort, SupabaseStorage
+from aibos_api.core.storage import RelayStoragePort, SupabaseStorage
 from aibos_api.core.turns import TurnRunner
 from aibos_api.core.webhook_only import WebhookOnly
 from aibos_api.modules.billing.card_setup import CardSetups
@@ -143,7 +143,7 @@ def create_app(
     settings: Settings | None = None,
     *,
     llm: SinkBinder | None = None,
-    storage: StoragePort | None = None,
+    storage: RelayStoragePort | None = None,
     jobs: JobQueuePort | None = None,
     clock: Callable[[], datetime] | None = None,
     calendar: CalendarPort | None = None,
