@@ -124,6 +124,10 @@ Needed: yes (`schema`). Given on: 2027-01-01, 08:36 UTC, "Yes, build it" on the 
 - Deviations: the load test has a second file, `lane_process.py` (the same process script runs on the old code). Docs outside the list that said "one job at a time": `testing.md`, `simulation.md`, `apps/workers/README.md`. `channels/turn.py`'s docstring still says "one worker"; it must not change here (T353).
 - Run: lanes file 134 and worker process file 45 passed, simulation files 101 passed and 1 skipped, unit files 629 passed; `make lint`, `make typecheck`, `make imports` clean. Seven Ctrl-C tests failed when I ran them with `&` (the shell makes such children ignore Ctrl-C) and passed in the foreground. Not run: `make e2e`, `make integration` whole.
 
+**Fix pass (all findings of the panel).** Words: ADR-047 (the whole platform bound with its table, one shared `WORKER_TURNS_PER_BUSINESS`, two lines under "Bad"), ADR-039's note, the README row, `settings.py`, `.env.example`, the runbook, two points in `BEFORE_PILOT.md`. No behaviour changed.
+- New tests, each seen failing once without what it protects: later calls pass the platform's cap (8 turns × 4 calls, the ninth turn refused); a killed customer who writes again; the places setting at 2 and 5; `--lane customers` by the command line answers two customers; `listen_notify` in the spy test. Criteria 2 and 4 give each customer a word of her own: with two calls sharing one request in `CallRunner` both fail, and the old versions passed.
+- Run: lanes file 139, worker process file 45, settings, jobs and lanes unit files 265 passed; `make lint`, `make typecheck`, `make imports` (27 kept) clean. The load test was not run again (no behaviour changed).
+
 ---
 
 ## Review — one round
