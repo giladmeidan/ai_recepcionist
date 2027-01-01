@@ -3,12 +3,13 @@ routes
 that queue the channel's job live here, in `channels`, because `receptionist` imports no
 channel code.
 
-Any member reads the list and a chat (`inbox_reads`) and the dashboard's numbers
-(`overview_reads`, T366); an owner or an administrator
-writes to a customer, gives a chat back and takes one over (`staff`), blocks a contact
-and lifts the block (`block_actions`, T321). The business is a
-path value the database's membership checks, never trusted: another business's id, a
-playground's or a simulation's chat, and a non-member are all 404."""
+Any member reads the list and a chat and searches them (`inbox_reads`) and reads the
+dashboard's numbers (`overview_reads`, T366); an owner or an administrator opens a
+customer's full number (`phone_reveal`, T367), writes to a customer, gives a chat back
+and takes one over (`staff`), blocks a contact and lifts the block (`block_actions`,
+T321). The business is a path value the database's membership checks, never trusted:
+another business's id, a playground's or a simulation's chat, and a non-member are all
+404."""
 
 import uuid
 from datetime import datetime
@@ -23,6 +24,7 @@ from aibos_api.modules.channels import (
     block_actions,
     inbox_reads,
     overview_reads,
+    phone_reveal,
     staff,
 )
 from aibos_api.modules.channels.block_actions import BlockRequest, BlockResult
@@ -30,9 +32,11 @@ from aibos_api.modules.channels.inbox_reads import (
     InboxDetail,
     InboxFilter,
     InboxPage,
+    SearchRequest,
     StaffReplyView,
 )
 from aibos_api.modules.channels.overview_reads import OverviewView
+from aibos_api.modules.channels.phone_reveal import PhoneView
 from aibos_api.modules.channels.staff import ReplyRequest, ResumeView, TakeOverView
 from aibos_api.modules.identity.service import UserSessionDep
 
@@ -98,6 +102,30 @@ async def list_conversations(
     )
 
 
+@router.post("/conversations/search", responses=BUSINESS_RESPONSES)
+async def search_conversations(
+    business_id: uuid.UUID,
+    body: SearchRequest,
+    request: Request,
+    session: UserSessionDep,
+) -> InboxPage:
+    """The customers of the list that `query` matches, in the list's order, pages and
+    filters; `totals` are the unfiltered ones. It matches a name she gave (part of a
+    word, any case), the words of her last message, and, when it is only digits,
+    spaces and `+ - ( )`, her WhatsApp number or a number she left: any run of digits
+    for an owner or an administrator (`050...`, `+972...` or `972...`), at most four
+    digits against the last four for anyone else. `%` and `_` mean themselves. A POST,
+    so that the words reach no address and no log. Any member."""
+    return await inbox_reads.read_page(
+        session,
+        business_id,
+        page_size=request.app.state.settings.inbox_page_size,
+        filter_=body.filter,
+        cursor=body.cursor,
+        query=body.query,
+    )
+
+
 @router.get("/conversations/{conversation_id}/inbox", responses=BUSINESS_RESPONSES)
 async def get_conversation_inbox(
     business_id: uuid.UUID,
@@ -118,6 +146,34 @@ async def get_conversation_inbox(
         list_limit=settings.inbox_detail_limit,
         bookings_limit=settings.inbox_bookings_limit,
     )
+
+
+@router.post(
+    "/conversations/{conversation_id}/phone",
+    responses={
+        **BUSINESS_RESPONSES,
+        **ROLE_RESPONSES,
+        404: {
+            "model": ErrorEnvelope,
+            "description": (
+                "not_found: no such WhatsApp chat of this business for the caller; "
+                "no_phone: the customer has no phone number."
+            ),
+        },
+    },
+)
+async def reveal_customer_phone(
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    response: Response,
+    session: UserSessionDep,
+) -> PhoneView:
+    """The full WhatsApp number of this chat's customer. Each number answered is
+    recorded (`contact.phone_viewed`, ids only) in the same transaction. Owner or
+    administrator only."""
+    view = await phone_reveal.reveal_phone(session, business_id, conversation_id)
+    response.headers["Cache-Control"] = "no-store"
+    return view
 
 
 @router.post(

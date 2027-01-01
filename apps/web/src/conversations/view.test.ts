@@ -8,6 +8,7 @@ import {
   headerControl,
   pausedShown,
   kindWord,
+  longNumber,
   lastActivity,
   latestHandoff,
   namesGiven,
@@ -23,6 +24,17 @@ import {
   WINDOW_CLOSED_MARKER,
 } from "./view";
 import { conversationsPath, parseQuery } from "./params";
+
+describe("a number only a manager can search (T367)", () => {
+  it.each(["76543", "052-987-6543", "+972 52 987 6543", "(052) 9876543", "\u202a05298\u202c"])(
+    "%s is five digits or more",
+    (typed) => expect(longNumber(typed)).toBe(true),
+  );
+  it.each(["6543", "+ (65) 43", "Noa 76543", "76543.", "", "\u0667\u0666\u0665\u0664\u0663"])(
+    "%s is not",
+    (typed) => expect(longNumber(typed)).toBe(false),
+  );
+});
 
 describe("who sees which control", () => {
   const chat = (over = {}) => ({
@@ -233,6 +245,7 @@ describe("the details panel's readings (T325)", () => {
     bookings: [] as InboxDetail["bookings"],
     messages_taken: [] as InboxDetail["messages_taken"],
     leads: [] as InboxDetail["leads"],
+    customer_name: null as string | null,
     handoffs: [] as InboxDetail["handoffs"],
     other_chats: [] as InboxDetail["other_chats"],
   };
@@ -262,6 +275,9 @@ describe("the details panel's readings (T325)", () => {
     expect(namesGiven(detail)).toEqual(["דנה", "דנה לוי"]);
     expect(servicesNamed(detail)).toEqual(["צבע", "תספורת"]);
     expect(namesGiven(base)).toEqual([]);
+    // The header's name, the newest over all her chats, comes first, even when this chat holds none (T367).
+    expect(namesGiven({ ...base, customer_name: "נועה" })).toEqual(["נועה"]);
+    expect(namesGiven({ ...detail, customer_name: "דנה לוי" })).toEqual(["דנה לוי", "דנה"]);
   });
 
   it("the counts are the list row's when her row is on the page, else what the chat holds", () => {

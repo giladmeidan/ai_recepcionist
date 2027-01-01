@@ -383,8 +383,17 @@ it is not the owner's concern here; "סימולציה" and "שיחת ניסיו�
   the outcome in words, the counts (chats, bookings, messages taken, leads, handoffs, questions without an answer,
   failures); the chosen row on the soft cobalt fill. Those who wait for a person come first, marked
   "ממתינה לך" with an amber edge, then the paused ones the team answered ("עניתם", T360); the filters "הכול", "ממתינות לך" and "שאלה ללא מענה" show their counts; "עוד לקוחות" is a cursor
-  link. The search above the filters looks only through the rows of the page shown (the API has no search); it says so to
-  a screen reader. "נקבע תור" is cobalt, not green.
+  link. "נקבע תור" is cobalt, not green.
+- **The name and the search (T367):** the newest name she gave stands beside the masked number in the row, the chat's
+  header and the phone's bar; a long name is cut, never the number. The box above the filters searches every customer of
+  the chosen tab by a name, her number (all digits for owner and administrator, the last four for others) or her last
+  message, a short pause after typing; the words are in no address. While something is typed the list is the answer, with
+  "עוד לקוחות" as a button; one line says how many, "מחפשים", that nothing was found (naming the tab, and pointing to
+  "חסומים" when someone is blocked) or that it could not search. T360's redraw asks again and keeps the last answer if it
+  cannot. The box is there whenever the business has customers.
+- **Calling her (T367):** owner and administrator have "הצגת המספר" in the chat's header and in the customer fold; it
+  becomes a `tel:` link, held on the screen only until another chat is opened. A number she left in a message or a lead
+  is a `tel:` link for them, and its last four digits for everyone else (and where it is her own WhatsApp number).
 - **On a phone (T362):** one thing at a time: the list, or, once the address names a chat, only the chat (one that is gone
   or could not be read too), under a slim sticky bar with "חזרה לרשימה" and the customer's masked number. The page scrolls,
   not a box in it; the reply box sticks to the foot of the window and is short (the hint is for a screen reader, the
@@ -415,7 +424,7 @@ it is not the owner's concern here; "סימולציה" and "שיחת ניסיו�
 - **States:** a reply that is waiting makes the page draw again every 3 seconds, at most 20 times; empty, filtered-empty,
   error and "the chat is gone" states; the four refusals (`not_paused`, `window_closed`, `already_paused`, `chat_over`) have
   their own words. `he` (RTL) and `en`.
-- Screenshots: `tasks/evidence/T309/conversations-*.png` (T309's two panels) and `tasks/evidence/T325/conversations-*.png`
+- Screenshots: `tasks/evidence/T367/` (the search, the names and the number), `tasks/evidence/T309/conversations-*.png` (T309's two panels) and `tasks/evidence/T325/conversations-*.png`
   (the workspace: he at 1440, 1024 and 375 px with the details dialog, en at 1440 and 375 px). The Hebrew is
   the builder's draft, for the owner to approve (the whole `Conversations` namespace in `apps/web/messages/he.json`).
 - **Blocking a contact (T321, ADR-043; no canvas screen covers it, so it follows this section):** in the customer fold of "פרטי

@@ -133,6 +133,9 @@ class AuditAction(StrEnum):
     # the payload: never a phone, a name or a word she wrote).
     CONTACT_BLOCKED = "contact.blocked"
     CONTACT_UNBLOCKED = "contact.unblocked"
+    # T367: an owner or administrator opened a customer's full number (the chat as the
+    # target, the contact's id in the payload: never a digit of the number).
+    CONTACT_PHONE_VIEWED = "contact.phone_viewed"
     ONBOARDING_STARTED = "onboarding.started"
     ONBOARDING_STATE_MOVED = "onboarding.state_moved"
     ONBOARDING_SOURCES_SAID = "onboarding.sources_said"

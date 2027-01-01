@@ -451,6 +451,7 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
           {
             conversation_id: ID,
             phone_last4: "4821",
+            customer_name: null,
             last_message_at: "2026-12-31T09:00:00Z",
             last_message_kind: "text",
             last_message_preview: "שלום",

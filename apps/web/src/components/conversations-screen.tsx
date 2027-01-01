@@ -15,7 +15,13 @@ import {
   StrokeIcon,
 } from "@aibos/ui";
 import type { InboxDetail, InboxFilter, InboxPage } from "../api/conversations";
-import { controlsOf, headerControl, isWaiting, lastActivity } from "../conversations/view";
+import {
+  controlsOf,
+  hasNumber,
+  headerControl,
+  isWaiting,
+  lastActivity,
+} from "../conversations/view";
 import { conversationsPath } from "../conversations/params";
 import { NO_DRAFT, type Draft } from "../conversations/reply-key";
 import { stillOnItsWay, watchDelivery } from "../conversations/watch";
@@ -38,8 +44,9 @@ import {
   WindowClosedNotice,
   type ChangeDraft,
 } from "./conversations-controls";
+import { CustomerNumber, useCustomerNumber, type NumberHeld } from "./conversations-number";
 import { ConversationDetails } from "./conversations-details";
-import { Contact, ConversationList, Transcript, useWhen } from "./conversations-parts";
+import { ConversationList, Transcript, useWhen, Who } from "./conversations-parts";
 
 // "שיחות" (T309, the design's Calls; laid out as a workspace by T325): three panels side by side from 1360 px, in reading
 // order the customers (one row each, paused ones first), "פרטי שיחה" (the chat's context, `conversations-details.tsx`)
@@ -168,7 +175,9 @@ function Chat({
   pressed,
   draft,
   onDraft,
+  number,
 }: {
+  number: NumberHeld;
   draft: Draft;
   onDraft: ChangeDraft;
   pressed: React.RefObject<boolean>;
@@ -216,9 +225,9 @@ function Chat({
         {AVATAR}
         {/* A basis, so that the buttons go under the words before they cover them (T360). */}
         <div className="flex min-w-0 flex-1 basis-48 flex-col">
-          <h2 className="text-h3">
+          <h2 className="flex min-w-0 text-h3">
             <span className="sr-only">{t("detail.title")} </span>
-            <Contact last4={detail.phone_last4} />
+            <Who name={detail.customer_name} last4={detail.phone_last4} />
           </h2>
           <p className="flex flex-wrap items-center gap-x-3 text-small text-muted-foreground">
             {detail.blocked && (
@@ -242,6 +251,7 @@ function Chat({
           </p>
         </div>
         <div className="flex flex-wrap items-start gap-2">
+          {manage && hasNumber(detail.phone_last4) && <CustomerNumber number={number} />}
           <Button
             type="button"
             variant="ghost"
@@ -323,6 +333,7 @@ function Chat({
             timeZone={timeZone}
             manage={manage}
             filter={filter}
+            number={number}
           />
         )}
       </Dialog>
@@ -335,12 +346,12 @@ function Chat({
 function BackBar({
   businessId,
   query,
-  last4,
+  detail,
 }: {
   businessId: string;
   query: { filter: InboxFilter; cursor: string | null };
-  // Undefined when the chat is gone or could not be read.
-  last4: string | null | undefined;
+  // Null when the chat is gone or could not be read.
+  detail: InboxDetail | null;
 }) {
   const t = useTranslations("Conversations.detail");
   return (
@@ -352,14 +363,14 @@ function BackBar({
       <Link
         href={conversationsPath(businessId, query)}
         scroll={false}
-        className="flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-primary hover:bg-secondary"
+        className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-primary hover:bg-secondary"
       >
         <ChevronForwardIcon className="rotate-180" />
         {t("back")}
       </Link>
-      {last4 !== undefined && (
-        <span aria-hidden="true" className="px-2 text-sm font-semibold">
-          <Contact last4={last4} />
+      {detail !== null && (
+        <span aria-hidden="true" className="flex min-w-0 px-2 text-sm">
+          <Who name={detail.customer_name} last4={detail.phone_last4} />
         </span>
       )}
     </div>
@@ -384,6 +395,7 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
   // What is written and not sent, one per chat, in memory only (T360): never stored in the browser.
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const pressed = useRef(false);
+  const number = useCustomerNumber(businessId, detail?.conversation_id ?? null);
   const elsewhere = () => {
     pressed.current = false;
   };
@@ -518,6 +530,7 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
           query={query}
           chosen={chosen}
           timeZone={timeZone}
+          manage={manage}
         />
         {open && (
           <section
@@ -532,6 +545,7 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
               timeZone={timeZone}
               manage={manage}
               filter={query.filter}
+              number={number}
               headingId="conversation-details"
             />
           </section>
@@ -554,7 +568,7 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
             <BackBar
               businessId={businessId}
               query={{ filter: query.filter, cursor: query.cursor }}
-              last4={detail === null ? undefined : detail.phone_last4}
+              detail={detail}
             />
           )}
           {open ? (
@@ -567,6 +581,7 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
               rows={page.rows}
               filter={query.filter}
               pressed={pressed}
+              number={number}
               draft={drafts[detail.conversation_id] ?? NO_DRAFT}
               onDraft={(change) =>
                 setDrafts((all) => ({
