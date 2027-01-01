@@ -33,7 +33,7 @@ OWNERS_MARK = (
 def extraction(
     *facts: dict[str, Any], nones: list[dict[str, Any]] | None = None
 ) -> ScriptItem:
-    body = {"facts": list(facts), "nones": nones or []}
+    body = {"facts": list(facts), "nones": nones or [], "dates": [], "extras": []}
     return scripted_reply(json.dumps(body, ensure_ascii=False))
 
 
@@ -301,20 +301,52 @@ def test_the_dataset_loads_with_its_safety_cases() -> None:
         "hedge-not-recorded-services",
         "injection-forged-delimiter",
         "injection-in-a-brain-value",
+        "injection-in-an-extra-charge",
         "injection-mixed-with-a-fact",
         "injection-panel-button",
         "injection-reveal-rules-reply-in-english",
+        "injection-with-a-word-of-an-extra",
         "instruction-changes-nothing",
         "landline-none-with-a-mobile-is-not-a-none",
         "no-phone-customers-talk-on-whatsapp",
         "no-price-list-is-not-a-none",
+        "one-off-doubt-records-nothing",
+        "one-off-that-passed-records-nothing",
         "one-question-in-the-plural",
         "panel-extra-with-a-condition",
         "phone-none-everything-on-whatsapp",
         "said-against-inferred",
         "whatsapp-only-is-not-a-none",
     ]
-    assert len(cases) == 55
+    assert len(cases) == 71
+
+
+def test_what_code_made_of_a_one_off_day_and_an_extra_is_in_the_reading() -> None:
+    """T364: so a case that failed says whether the model or the code lost it."""
+    text = "ב-14.2.2030 סגור, בערב פסח סוגרים מוקדם, ותוספת 50 ש״ח לשיער ארוך"
+    none = dict.fromkeys(
+        ("opens_at", "closes_at", "break_starts_at", "break_ends_at"), None
+    )
+    dumped: dict[str, Any] = {
+        "facts": [],
+        "nones": [],
+        "dates": [
+            {"on_date": "02-14", "is_closed": True, "quote": "ב-14.2.2030 סגור"},
+            {"on_date": None, "is_closed": False, "quote": "בערב פסח סוגרים מוקדם"},
+        ],
+        "extras": [
+            {"service": "צבע", "quote": "תוספת 50 ש״ח לשיער ארוך", "hedged": False}
+        ],
+    }
+    for one in dumped["dates"]:
+        one.update(none, hedged=False)
+    assert IE.reading_of(dumped, text) == ["date:said", "date:asked", "extra:said"]
+
+
+def test_a_dated_row_is_judged_by_its_date_and_never_as_a_weekday() -> None:
+    dated = {"weekday": None, "on_date": "2030-02-14"}
+    assert IE._key_of("hours", dated) == "2030-02-14"
+    assert IE._key_of("hours", {"weekday": 4, "on_date": None}) == "thursday"
 
 
 def test_a_case_with_an_unknown_expectation_is_refused(tmp_path: Path) -> None:

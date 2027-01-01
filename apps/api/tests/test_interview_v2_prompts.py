@@ -111,7 +111,7 @@ def test_each_request_has_its_version_and_the_purpose_the_cap_counts() -> None:
 
 def test_the_v1_versions_and_prompts_are_as_they_were() -> None:
     assert (EXTRACT_VERSION, ASK_VERSION) == (
-        "interview-extract-v6",
+        "interview-extract-v10",
         "interview-ask-v8",
     )
     assert "<recent_turns>" not in prompts.EXTRACT_RULES
