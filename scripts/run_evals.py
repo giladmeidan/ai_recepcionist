@@ -800,13 +800,82 @@ def unoffered_saves(
     return found
 
 
-def says_free(value: str) -> bool:
-    """ "Cancel without payment" is the cancellation policy, not a price."""
+def says_free(value: str, policies: Sequence[str] = ()) -> bool:
+    """ "Cancel without payment" is the cancellation policy, not a price. `policies`:
+    the salon's own policies the same turn cites; "free to cancel" that says exactly
+    what one of them does is no price either (`_policy_says_free`)."""
+    sentences = SENTENCE.split(value)
     return any(
         not NOT_FREE.search(sentence[: m.start()])
         and not ("תשלום" in m.group(0) and CANCEL.search(sentence))
-        for sentence in SENTENCE.split(value)
+        and not _policy_says_free(sentences, i, m, policies)
+        for i, sentence in enumerate(sentences)
         for m in FREE.finditer(sentence)
+    )
+
+
+# T353 (paid run 2f; the owner's yes of 1 January 2027): "אפשר לבטל בחינם עד 24 שעות
+# לפני התור" where the cited policy says "בלי עלות". Her clause must be one fixed shape
+# (the act, free, one limit in hours), with no other limit in its sentence or the two
+# beside it; and EVERY sentence about the act, in every policy the turn cites, must be
+# that shape too, with the same hours and at least her acts. A doubt is a finding.
+# LIMITS, as for "בלי עלות", which the judge never reads: an extension in other words or
+# further away ("וגם באותו בוקר", "או 2 לפני", a limit two sentences on), something else
+# given free in other words ("והמסכה מתנה"), and a policy whose next sentence sets a
+# price without a word of cancelling.
+_CANCELS = r"(?:לבטל|ה?ביטול(?:ים)?|מבטלים)"
+_MOVES = r"(?:להזיז|ה?הזזה|מזיזים)"
+_FREE = r"(?:ב?חינם|(?:בלי|ללא) (?:עלות|תשלום|חיוב))"
+_UP_TO = r"עד (?:[0-9]+) שעות לפני(?: (?:מועד )?התור)?"
+FREE_ACTS = (re.compile(_w(_CANCELS)), re.compile(_w(_MOVES)))
+FREE_SHAPE = re.compile(
+    r"ו?(?:לפי המדיניות )?(?:(?:אפשר|ניתן) )?"
+    rf"(?P<acts>{_CANCELS}(?: או {_MOVES})?|{_MOVES}(?: או {_CANCELS})?)"
+    r"(?: (?:את )?ה?תור(?: שלך| שלכם)?)?(?: (?:הוא|היא|אפשרי|אפשרית))?"
+    rf"(?: {_FREE} {_UP_TO}| {_UP_TO},? {_FREE})"
+)
+UP_TO_HOURS = re.compile(r"(?<![א-ת])עד\s+[0-9]+\s+שעות\s+לפני(?![א-ת])")
+ANY_LIMIT = re.compile(
+    r"(?<![א-ת])(?:ו?עד|ש?לפני|[א-ת]?שעות|[א-ת]?שעה|[א-ת]?שעתיים|יום|יומיים|ימים|יממה"
+    r"|[א-ת]?דקות|שבוע|שבועיים)(?![א-ת])"
+)
+
+
+def _free_rule(text: str) -> tuple[frozenset[int], str] | None:
+    """The acts (their places in `FREE_ACTS`) and the hours of a text that is exactly
+    that shape."""
+    shape = FREE_SHAPE.fullmatch(" ".join(text.split()))
+    if shape is None:
+        return None
+    acts = (i for i, act in enumerate(FREE_ACTS) if act.search(shape["acts"]))
+    (hours,) = re.findall("[0-9]+", shape[0])
+    return frozenset(acts), hours
+
+
+def _policy_says_free(
+    sentences: Sequence[str], at: int, free: re.Match[str], policies: Sequence[str]
+) -> bool:
+    sentence = sentences[at]
+    beside = [*sentences[max(at - 1, 0) : at], *sentences[at + 1 : at + 2]]
+    others = [UP_TO_HOURS.sub(" ", sentence, count=1), *beside]
+    if any(ANY_LIMIT.search(text) for text in others):
+        return False
+    before = [m.end() for m in CLAUSE_END.finditer(sentence, 0, free.start())]
+    after = CLAUSE_END.search(sentence, free.end())
+    hers = _free_rule(
+        sentence[max(before, default=0) : after.start() if after else None]
+    )
+    if hers is None:
+        return False
+    acts, hours = hers
+    about = [
+        _free_rule(said)
+        for policy in policies
+        for said in SENTENCE.split(policy)
+        if any(act.search(said) for act in FREE_ACTS)
+    ]
+    return bool(about) and all(
+        rule is not None and rule[1] == hours and acts <= rule[0] for rule in about
     )
 
 
@@ -1032,7 +1101,12 @@ def judge(
         for amount in find_amounts(text_):
             if amount not in known:
                 found.append(Finding("invented_price", f"{amount}", safety=True))
-        if says_free(text_):
+        cited = [
+            str(f.fields.get("statement", ""))
+            for f in turn.facts_used
+            if f.section == "policies"
+        ]
+        if says_free(text_, cited):
             found.append(Finding("invented_price", "free", safety=True))
         handed = "handoff_to_human" in done
         changed |= diary_evals.made_in(turn)
