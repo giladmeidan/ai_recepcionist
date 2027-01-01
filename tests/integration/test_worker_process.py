@@ -608,6 +608,8 @@ async def test_the_adapter_passes_the_handlers_the_bound_the_lane_and_the_jobs(
         assert call["shutdown_graceful_timeout"] == 7.5  # None would wait forever
         assert call["queues"] == ["background"]
     assert [call["concurrency"] for call in seen] == [1, 4]
+    # Without it a serving worker finds a new job only at the library's 5 s poll.
+    assert [call["listen_notify"] for call in seen] == [False, True]
 
 
 # --- AC 8: a database that never answers ---------------------------------------------
