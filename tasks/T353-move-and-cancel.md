@@ -11,7 +11,7 @@ lane: project
 branch: task/T353-move-and-cancel
 pr: 228
 done:
-waits:
+waits: the Mac (paid runs, guarded read, migration, merge)
 spend:
 ---
 # T353: Customers move or cancel an appointment in our own diary
@@ -284,6 +284,8 @@ AC 16: waits for the paid runs on the Mac.
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: 228. On WhatsApp a customer moves or cancels an appointment the receptionist booked in our own diary: code writes the summary, reads the yes and makes the change, and the diary marks it as the customer's.
+- Left for the owner's Mac: the paid runs (`packages/eval-datasets/README.md`, "T353's paid runs"), a read of the guarded files by a session that did not build this, the migration `20261231192627_diary_customer_changes.sql`, the merge.
+- Known limits: the check on false "moved" or "cancelled" words is a list of wordings, so a rare one can pass ("I took it off the calendar"); nothing is changed by it.
+- Added to `BEFORE_PILOT.md`: "שיחות" shows a booking at its original time after a change. Taken out: T349's entry, T352's point 1.
+- Docs changed: ADR-046, ADR-037, overview §3, the booking plan (T357 is new), runbooks, the eval README, `CLAUDE.md`.
