@@ -2079,28 +2079,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/businesses/{business_id}/sources/files": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Upload Source File
-         * @description Upload one business document (PDF, DOCX, TXT or CSV with a text layer) as the
-         *     request body, its name in `name`. 201 with a `queued` source and one job; 200 when
-         *     the same bytes were uploaded before. Owner and administrator only.
-         */
-        post: operations["upload_source_file"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/businesses/{business_id}/sources/uploads": {
         parameters: {
             query?: never;
@@ -3475,7 +3453,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "draft_not_ready" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "no_phone" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "time_taken" | "time_not_free" | "appointment_state" | "diary_draft_unchecked";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "draft_not_ready" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "no_phone" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "time_taken" | "time_not_free" | "appointment_state" | "diary_draft_unchecked";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -15995,125 +15973,6 @@ export interface operations {
                 };
             };
             /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Error. The body is the error envelope; error.code says which. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    upload_source_file: {
-        parameters: {
-            query?: {
-                name?: string;
-            };
-            header?: never;
-            path: {
-                business_id: string;
-            };
-            cookie?: never;
-        };
-        /** @description The file itself (at most 10 MB), not a form. */
-        requestBody: {
-            content: {
-                "application/octet-stream": string;
-            };
-        };
-        responses: {
-            /** @description The same bytes were uploaded before (`duplicate`): the existing source, queued again only if it had failed or stalled. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UploadedSource"];
-                };
-            };
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UploadedSource"];
-                };
-            };
-            /** @description No valid access token. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description The caller's role may not do this. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not there, or not the caller's (the same answer). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description file_too_large (over 10 MB). */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description file_is_image or file_type_unsupported, or a form was sent instead of the file itself. */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description file_empty, file_too_long, file_no_text, file_encrypted, file_unreadable, or an invalid query. Nothing was stored. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description upload_in_progress (another upload of this business is being read; `Retry-After`) or upload_limit (50 new documents a day, in the business's time zone; the same bytes of a failed or stalled source count like a new one when they queue it again). */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description unavailable (Storage or the job queue cannot take it; nothing was kept), auth_unavailable or database_unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

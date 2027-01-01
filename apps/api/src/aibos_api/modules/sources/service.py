@@ -1,19 +1,16 @@
-"""The uploaded documents: register one, put it in the queue again, list them (T206),
-and the two moves of an upload that goes straight to storage (T378).
+"""The uploaded documents and the websites: list them, put a website in the queue again
+(T206, T207), and the two moves of an upload that goes straight to storage (T378).
 
 Every function takes the user's session (`UserSessionDep`) and never opens one, so
 Row-Level Security decides what is visible. The SQL is bound parameters only. The caller
 checks the role (`require_role`) before it writes. Logs carry ids, never a name or text.
 
-The same bytes are one LIVE source: `(business_id, sha256)` is unique among the sources
-that have not failed, and `register_file` answers the existing one when two uploads
-race. There, a source that failed, or that has been queued or reading for 15 minutes, is
-queued again by the next upload of the same bytes.
-
-AN UPLOAD STRAIGHT TO STORAGE (T378) is a row written as `uploading` before a byte has
-moved (`register_upload`, no hash and no page yet), and `finish_upload` moves it to
-`queued` once. One that is never finished stays as it is; the list shows it `failed`,
-`upload_unfinished`, after 15 minutes.
+An upload is a row written as `uploading` before a byte has moved (`register_upload`, no
+hash and no page yet), and `finish_upload` moves it to `queued` once. One that is never
+finished stays as it is; the list shows it `failed`, `upload_unfinished`, after 15
+minutes. The same bytes are one LIVE source: `(business_id, sha256)` is unique among the
+sources that have not failed (the worker's to settle, `intake.py`, since only it sees
+the bytes).
 """
 
 import uuid
@@ -29,12 +26,9 @@ from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.identity.businesses import Role
 from aibos_api.modules.sources.limits import DAILY_UPLOAD_CAP
-from aibos_api.modules.sources.parsing import ParsedDocument
 from aibos_api.modules.sources.schemas import SourceStatus, SourceView
 
-# Who may upload and queue again: the same two roles as the Brain's writers. Storage's
-# own
-# policy repeats it (migration `documents_storage`).
+# Who may upload and have a website read: the same two roles as the Brain's writers.
 WRITERS = frozenset({Role.OWNER, Role.ADMINISTRATOR})
 STALLED_AFTER = "15 minutes"
 UNFINISHED_AFTER = "15 minutes"
@@ -61,27 +55,6 @@ def _view(row: Any) -> SourceView:
         values["status"] = SourceStatus.FAILED
         values["failure_code"] = UPLOAD_UNFINISHED
     return SourceView(**values)
-
-
-async def find_by_hash(
-    session: AsyncSession, business_id: uuid.UUID, sha256: str
-) -> SourceView | None:
-    row = (
-        (
-            await session.execute(
-                text(
-                    f"select {_COLUMNS} from public.knowledge_sources "
-                    "where business_id = :business_id and sha256 = :sha256 "
-                    # The live one where failed ones share the hash (T378).
-                    "order by status = 'failed', created_at desc, id limit 1"
-                ),
-                {"business_id": business_id, "sha256": sha256},
-            )
-        )
-        .mappings()
-        .one_or_none()
-    )
-    return None if row is None else _view(row)
 
 
 async def get_source(
@@ -115,87 +88,6 @@ async def list_sources(
         {"business_id": business_id},
     )
     return [_view(row) for row in result.mappings().all()]
-
-
-async def register_file(
-    session: AsyncSession,
-    business_id: uuid.UUID,
-    *,
-    source_id: uuid.UUID,
-    name: str,
-    file_type: str,
-    size_bytes: int,
-    sha256: str,
-    document: ParsedDocument,
-) -> tuple[SourceView, bool]:
-    """The source row (`queued`), its pages with text and the `knowledge_source.added`
-    event, all in the caller's transaction. Returns the source and whether this call
-    made
-    it: when the same bytes are there already (an upload that raced this one), nothing
-    is
-    written and the existing source is returned with `False`."""
-    raced = False
-    try:
-        async with session.begin_nested():
-            await session.execute(
-                text(
-                    "insert into public.knowledge_sources (business_id, id, kind, "
-                    "name, file_type, size_bytes, sha256, pages, characters, "
-                    "pages_without_text) values (:business_id, :id, 'file', :name, "
-                    ":file_type, :size_bytes, :sha256, :pages, :characters, "
-                    ":pages_without_text)"
-                ),
-                {
-                    "business_id": business_id,
-                    "id": source_id,
-                    "name": name,
-                    "file_type": file_type,
-                    "size_bytes": size_bytes,
-                    "sha256": sha256,
-                    "pages": len(document.pages),
-                    "characters": document.characters,
-                    "pages_without_text": document.pages_without_text,
-                },
-            )
-    except IntegrityError as error:
-        if not violates(error, SHA256_KEY):
-            raise
-        raced = True
-    if raced:
-        existing = await find_by_hash(session, business_id, sha256)
-        assert existing is not None  # the unique key says it is there
-        return existing, False
-    pages = [page for page in document.pages if page.text]
-    await session.execute(
-        text(
-            "insert into public.documents (business_id, source_id, position, "
-            "page_number, text) values (:business_id, :source_id, :position, "
-            ":page_number, :text)"
-        ),
-        [
-            {
-                "business_id": business_id,
-                "source_id": source_id,
-                "position": position,
-                "page_number": page.number,
-                "text": page.text,
-            }
-            for position, page in enumerate(pages, start=1)
-        ],
-    )
-    await record(
-        session,
-        business_id=business_id,
-        action=AuditAction.KNOWLEDGE_SOURCE_ADDED,
-        target_type=AuditTarget.KNOWLEDGE_SOURCE,
-        target_id=source_id,
-        payload={
-            "file_type": file_type,
-            "pages": len(document.pages),
-            "size_bytes": size_bytes,
-        },
-    )
-    return await get_source(session, business_id, source_id), True
 
 
 def violates(error: IntegrityError, constraint: str) -> bool:
@@ -402,17 +294,12 @@ async def business_time_zone(session: AsyncSession, business_id: uuid.UUID) -> s
 
 
 async def refuse_over_the_daily_cap(
-    session: AsyncSession,
-    business_id: uuid.UUID,
-    now: datetime,
-    *,
-    own: int = 0,
+    session: AsyncSession, business_id: uuid.UUID, now: datetime
 ) -> None:
     """429 `upload_limit` when the business already queued `DAILY_UPLOAD_CAP` readings
     on the current day of its own time zone: sources added and sources queued again
     (a failed website queued again is a reading like a new one: T207 S5). `now` is the
-    app's injected clock. `own` is the readings this very request has already written
-    (its `queued_again` event), which are not counted against it."""
+    app's injected clock."""
     zone = ZoneInfo(
         (
             await session.execute(
@@ -439,7 +326,7 @@ async def refuse_over_the_daily_cap(
             },
         )
     ).scalar_one()
-    if added - own >= DAILY_UPLOAD_CAP:
+    if added >= DAILY_UPLOAD_CAP:
         raise AppError(
             ErrorCode.UPLOAD_LIMIT,
             429,

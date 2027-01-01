@@ -33,7 +33,7 @@ from aibos_api.core.settings import (
     Settings,
     load_settings,
 )
-from aibos_api.core.storage import RelayStoragePort, StoragePort, SupabaseStorage
+from aibos_api.core.storage import StoragePort
 from aibos_api.core.storage_s3 import s3_storage
 from aibos_api.core.storage_settings import (
     StorageNotConfigured,
@@ -81,7 +81,6 @@ from aibos_api.modules.simulation.jobs import SIMULATION_JOBS
 from aibos_api.modules.simulation.router import router as simulation_router
 from aibos_api.modules.simulation.service import RunsReader, agent_prompt_version
 from aibos_api.modules.snapshots.router import router as snapshots_router
-from aibos_api.modules.sources.gate import UploadGate
 from aibos_api.modules.sources.jobs import SOURCE_JOBS
 from aibos_api.modules.sources.router import router as sources_router
 
@@ -148,8 +147,7 @@ def create_app(
     settings: Settings | None = None,
     *,
     llm: SinkBinder | None = None,
-    storage: RelayStoragePort | None = None,
-    uploads: StoragePort | None = None,
+    storage: StoragePort | None = None,
     jobs: JobQueuePort | None = None,
     clock: Callable[[], datetime] | None = None,
     calendar: CalendarPort | None = None,
@@ -190,25 +188,20 @@ def create_app(
     app.state.llm = (
         llm if llm is not None else (process_llm(settings) if real_process else None)
     )
-    # The adapters open nothing until used: Storage per request, the queue only to
-    # enqueue (on the caller's own transaction), so the app starts with either down.
-    app.state.storage = (
-        storage
-        if storage is not None
-        else (SupabaseStorage(settings.supabase_url) if real_process else None)
-    )
-    # Where documents go straight from the browser (T378). The webhook listener signs
-    # no upload, so it never loads the keys.
-    app.state.upload_storage = uploads
-    app.state.upload_storage_missing = None
-    if uploads is None and real_process and not webhook_only:
+    # The adapters open nothing until used: Storage signs with no request, the queue
+    # only enqueues (on the caller's own transaction), so the app starts with either
+    # down. Documents go straight from the browser to storage (T378). The webhook
+    # listener signs no upload, so it never loads the keys.
+    app.state.storage = storage
+    app.state.storage_missing = None
+    if storage is None and real_process and not webhook_only:
         # With the API's own key pair, never the worker's. Where it is not set up, the
         # start of an upload answers 503 and says why then (the text names settings,
         # never a value).
         try:
-            app.state.upload_storage = s3_storage(load_upload_storage_settings())
+            app.state.storage = s3_storage(load_upload_storage_settings())
         except StorageNotConfigured as error:
-            app.state.upload_storage_missing = str(error)
+            app.state.storage_missing = str(error)
     app.state.job_queue = (
         jobs
         if jobs is not None
@@ -231,10 +224,8 @@ def create_app(
     )
     # The same for the business's own WhatsApp number (T318): `channels` implements it.
     app.state.whatsapp_reader = WhatsappGateReader()
-    # One upload in flight per business, and the day the daily cap counts (T206 review
-    # S1):
-    # the clock is injected so a test can say what day it is.
-    app.state.upload_gate = UploadGate()
+    # The day the daily cap of new sources counts: the clock is injected so a test can
+    # say what day it is.
     app.state.clock = clock or (lambda: datetime.now(UTC))
     # T051: the per-account rate limits (in this process only, `core/rate_limit.py`),
     # on the same injected clock.

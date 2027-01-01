@@ -1,7 +1,8 @@
-"""The two upload routes of T378 (the start, and "finished") and its migration, on a
-throwaway database with the real app, real tokens, the real policies and queue function,
-and the fake storage. `FakeStorage.request` is the browser's `PUT`; what a real server
-does with a signed address is `test_storage_contract.py`'s."""
+"""The routes of the uploaded documents (T378, T206): an upload's start and "finished",
+the list of sources, and the migration, on a throwaway database with the real app, real
+tokens, the real policies and queue function, and the fake storage.
+`FakeStorage.request` is the browser's `PUT`; what a real server does with a signed
+address is `test_storage_contract.py`'s."""
 
 import asyncio
 import json
@@ -16,14 +17,19 @@ import httpx
 import psycopg
 import pytest
 from aibos_api.app import create_app
-from aibos_api.core.db import create_engine, create_session_factory
-from aibos_api.core.jobs.port import JobQueueUnavailable
+from aibos_api.core.db import create_engine, create_session_factory, session_scope
+from aibos_api.core.jobs.port import JobQueueUnavailable, JobRejected
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
+from aibos_api.core.jobs.user import enqueue_from_user_transaction
 from aibos_api.core.logs import JsonFormatter
+from aibos_api.core.settings import Settings
 from aibos_api.core.storage import FakeStorage, StoragePort
 from aibos_api.core.storage_s3 import S3Storage
-from aibos_api.modules.sources.jobs import EXTRACT
+from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
 from pydantic import SecretStr
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from tests.integration.test_businesses import (
     AuthUser,
@@ -142,18 +148,20 @@ async def serving(
     storage: StoragePort | None = None,
     jobs: Any = None,
     clock: Callable[[], datetime] | None = None,
+    settings: Settings | None = None,
     bare: bool = False,
 ) -> AsyncIterator[Stack]:
     """The app on `target`'s database. `bare`: with no storage and no queue."""
     storage = storage if storage is not None else FakeStorage()
     queue = jobs or ProcrastinateJobQueue(target.settings, [EXTRACT])
+    config = settings or target.settings
     app = create_app(
-        target.settings,
-        uploads=None if bare else storage,
+        config,
+        storage=None if bare else storage,
         jobs=None if bare else queue,
         clock=clock,
     )
-    engine = create_engine(target.settings)
+    engine = create_engine(config)
     app.state.session_factory = create_session_factory(engine)
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
     target.sql("delete from procrastinate.procrastinate_jobs")
@@ -270,6 +278,7 @@ async def test_the_name_decides_the_signed_type(
     response = await stack.start(salon, owner, name=name, size=MAX_BYTES)
     assert response.status_code == 201, response.text
     assert response.json()["source"]["file_type"] == file_type
+    assert len(response.json()["source"]["name"]) <= 200
     assert response.json()["upload"]["headers"]["Content-Type"] == content_type
 
 
@@ -518,6 +527,232 @@ async def test_without_storage_or_a_queue_the_routes_answer_503(
             503,
             "unavailable",
         )
+
+
+# --- the enqueue from a user's transaction (ADR-018 decision 8) -----------------------
+
+
+async def test_a_user_route_enqueues_with_no_queue_or_job_role_for_the_api_login(
+    stack: Stack, throwaway: Target, salon: uuid.UUID, owner: AuthUser
+) -> None:
+    """T043 criterion 7 (ADR-044): the route enqueues the extraction through
+    `aibos_enqueue_v1` with the API's login holding no membership of the queue role
+    or the job role. In CI (mode A) the login is the real `aibos_api`; before the
+    window, the fixture's stand-in of it. The same login, on its own connection, is
+    refused `SET ROLE` for both roles and may become no role but `authenticated`."""
+    source = await started(stack, salon, owner)
+    assert (await stack.finished(salon, owner, source)).status_code == 200
+    assert stack.jobs() == [f"sources.extract|{salon}|{source}"]
+    engine = create_engine(throwaway.settings)
+    factory = create_session_factory(engine)
+    try:
+        async with session_scope(factory) as session:
+            reachable = (
+                await session.execute(
+                    text(
+                        "select coalesce(string_agg(rolname::text, ',' order by "
+                        "rolname), '') from pg_roles where rolname <> current_user "
+                        "and rolname <> 'authenticated' "
+                        "and pg_has_role(current_user, oid, 'SET')"
+                    )
+                )
+            ).scalar_one()
+        assert reachable == ""
+        for role in ("aibos_queue", "aibos_job"):
+            with pytest.raises(DBAPIError) as refused:
+                async with session_scope(factory) as session:
+                    await session.execute(text(f"set local role {role}"))
+            assert getattr(refused.value.orig, "sqlstate", None) == "42501", role
+    finally:
+        await engine.dispose()
+
+
+async def test_a_user_transaction_enqueues_once_and_is_the_user_again(
+    throwaway: Target, salon: uuid.UUID, owner: AuthUser
+) -> None:
+    queue = ProcrastinateJobQueue(throwaway.settings, [EXTRACT])
+    engine = create_engine(throwaway.settings)
+    factory = create_session_factory(engine)
+    source = uuid.uuid4()
+    throwaway.sql("delete from procrastinate.procrastinate_jobs")
+    try:
+        async with user_session_scope(factory, UserContext(user_id=owner.id)) as s:
+            who = text("select current_user::text")
+            assert (await s.execute(who)).scalar_one() == "authenticated"
+            await enqueue_from_user_transaction(
+                queue,
+                s,
+                EXTRACT,
+                business_id=salon,
+                payload=ExtractPayload(source_id=source),
+            )
+            assert (await s.execute(who)).scalar_one() == "authenticated"
+            # A refusal inside the call leaves the role back as the user's too.
+            with pytest.raises(JobRejected):
+                await enqueue_from_user_transaction(
+                    queue,
+                    s,
+                    EXTRACT,
+                    business_id=salon,
+                    payload=object(),  # type: ignore[type-var]
+                )
+            assert (await s.execute(who)).scalar_one() == "authenticated"
+        assert throwaway.sql(
+            "select task_name, args ->> 'business_id' from "
+            "procrastinate.procrastinate_jobs"
+        ) == [f"sources.extract|{salon}"]
+        # A transaction that rolls back leaves no job behind.
+        with pytest.raises(RuntimeError):
+            async with user_session_scope(factory, UserContext(user_id=owner.id)) as s:
+                await enqueue_from_user_transaction(
+                    queue,
+                    s,
+                    EXTRACT,
+                    business_id=salon,
+                    payload=ExtractPayload(source_id=uuid.uuid4()),
+                )
+                raise RuntimeError("the route failed after the enqueue")
+        assert len(throwaway.sql("select 1 from procrastinate.procrastinate_jobs")) == 1
+    finally:
+        await engine.dispose()
+        throwaway.sql("delete from procrastinate.procrastinate_jobs")
+
+
+async def test_a_database_error_inside_the_queue_is_503_and_the_role_is_the_users(
+    throwaway: Target, salon: uuid.UUID, owner: AuthUser
+) -> None:
+    """T206 review R4: a REAL failure inside the queue's savepoint (the function is in a
+    schema that is not there). The role is `authenticated` again, the transaction is
+    usable, and the route answers 503 with the source still `uploading`."""
+    broken = ProcrastinateJobQueue(
+        throwaway.settings, [EXTRACT], schema="no_queue_here"
+    )
+    engine = create_engine(throwaway.settings)
+    factory = create_session_factory(engine)
+    try:
+        async with user_session_scope(factory, UserContext(user_id=owner.id)) as s:
+            with pytest.raises(JobQueueUnavailable):
+                await enqueue_from_user_transaction(
+                    broken,
+                    s,
+                    EXTRACT,
+                    business_id=salon,
+                    payload=ExtractPayload(source_id=uuid.uuid4()),
+                )
+            who = (await s.execute(text("select current_user::text"))).scalar_one()
+            assert who == "authenticated"
+            assert (await s.execute(text("select 1"))).scalar_one() == 1
+    finally:
+        await engine.dispose()
+    async with serving(throwaway, jobs=broken) as stack:
+        source = await started(stack, salon, owner)
+        response = await stack.finished(salon, owner, source)
+        assert code_of(response) == (503, "unavailable")
+        assert stack.row(source) == "uploading"
+
+
+async def test_a_database_that_is_down_is_503_on_every_route(
+    throwaway: Target, salon: uuid.UUID, owner: AuthUser
+) -> None:
+    """T206 review Q6: `database_unavailable` and not a 500."""
+    url = throwaway.settings.engine_url.set(port=1)  # nothing listens there
+    down = throwaway.settings.model_copy(
+        update={"database_url": SecretStr(url.render_as_string(hide_password=False))}
+    )
+    async with serving(throwaway, settings=down) as stack:
+        for response in (
+            await stack.start(salon, owner),
+            await stack.finished(salon, owner, str(uuid.uuid4())),
+            await stack.http.get(
+                f"/v1/businesses/{salon}/sources", headers=bearer(owner)
+            ),
+        ):
+            assert code_of(response) == (503, "database_unavailable")
+        assert stack.fake.operations == []
+
+
+# --- the list (T206 criterion 7) ------------------------------------------------------
+
+
+async def test_every_member_lists_the_sources_newest_first(
+    stack: Stack, throwaway: Target, owner: AuthUser, auth_users: AuthUsers
+) -> None:
+    (business,) = seed(throwaway, Seed(owner.id))
+    throwaway.sql(
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{business}', '{auth_users[1].id}', 'viewer')"
+    )
+    first = (await stack.start(business, owner, name="one.txt")).json()["source"]["id"]
+    second = (await stack.start(business, owner, name="two.pdf")).json()["source"]["id"]
+    for source in (first, second):
+        assert (await stack.finished(business, owner, source)).status_code == 200
+    for who in (owner, auth_users[1]):  # the owner and a viewer
+        sources = await stack.listed(business, who)
+        assert [s["name"] for s in sources] == ["two.pdf", "one.txt"]
+        assert [s["id"] for s in sources] == [second, first]
+        assert {s["status"] for s in sources} == {"queued"}
+        assert all(
+            s[key] == 0
+            for s in sources
+            for key in (
+                "suggested_count",
+                "known_count",
+                "dropped_count",
+                "over_cap_count",
+                "rejected_before_count",
+            )
+        )
+    # What reading found shows up as it is stored.
+    throwaway.sql(
+        "update public.knowledge_sources set status = 'done', pages = 1, "
+        "characters = 9, sha256 = repeat('e', 64), suggested_count = 4, "
+        f"known_count = 1, dropped_count = 2 where id = '{first}'"
+    )
+    sources = await stack.listed(business, owner)
+    done = next(s for s in sources if s["name"] == "one.txt")
+    assert (done["status"], done["suggested_count"], done["known_count"]) == (
+        "done",
+        4,
+        1,
+    )
+    assert done["dropped_count"] == 2
+
+
+async def test_a_source_nothing_has_moved_for_15_minutes_is_listed_as_stalled(
+    stack: Stack, salon: uuid.UUID, owner: AuthUser
+) -> None:
+    await started(stack, salon, owner)
+    for status, age, shown in (
+        ("queued", "14 minutes", "queued"),
+        ("queued", "16 minutes", "stalled"),
+        ("reading", "16 minutes", "stalled"),
+        ("done", "16 minutes", "done"),
+        ("failed", "16 minutes", "failed"),
+    ):
+        extra = {
+            "failed": ", failure_code = 'timeout'",
+            "done": ", failure_code = null, pages = 1, characters = 1, "
+            "sha256 = repeat('f', 64)",
+        }.get(status, "")
+        stack.target.sql(
+            f"update public.knowledge_sources set status = '{status}'{extra}, "
+            f"updated_at = now() - interval '{age}' where business_id = '{salon}'"
+        )
+        (source,) = await stack.listed(salon, owner)
+        assert source["status"] == shown, (status, age)
+
+
+async def test_a_stranger_cannot_list_and_a_new_business_has_none(
+    stack: Stack, salon: uuid.UUID, owner: AuthUser, auth_users: AuthUsers
+) -> None:
+    assert await stack.listed(salon, owner) == []
+    await started(stack, salon, owner)
+    foreign = await stack.http.get(
+        f"/v1/businesses/{salon}/sources", headers=bearer(auth_users[1])
+    )
+    assert code_of(foreign) == (404, "not_found")
+    signed_out = await stack.http.get(f"/v1/businesses/{salon}/sources")
+    assert signed_out.status_code == 401
 
 
 # --- the daily cap --------------------------------------------------------------------

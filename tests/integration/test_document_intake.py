@@ -9,12 +9,14 @@ process leaves. The job then runs again, as the queue's sweep has it."""
 
 import asyncio
 import hashlib
+import importlib.util
 import json
 import logging
 import sys
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -63,6 +65,19 @@ __all__ = ["built", "job_settings", "salon", "throwaway"]
 
 pytestmark = pytest.mark.anyio
 
+
+def _builders() -> Any:
+    """The builders of small documents, loaded by path: the module sits in another test
+    directory."""
+    path = Path(__file__).resolve().parents[2] / "apps/api/tests/documents/support.py"
+    spec = importlib.util.spec_from_file_location("t378_document_builders", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+files = _builders()
 TEXT = PAGE_1.encode()
 PICTURE = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00" + b"\x00" * 64
 _NEVER_ENDS_SCRIPT = (
@@ -236,6 +251,27 @@ async def test_the_bytes_decide_the_type_not_the_name(
     upload = add_upload(salon, storage, table)
     await upload.arun(scripted(reply()))
     assert upload.row("file_type || '|' || size_bytes") == f"csv|{len(table)}"
+
+
+async def test_an_empty_page_of_a_pdf_is_counted_and_keeps_the_numbers(
+    salon: Salon, storage: Storage
+) -> None:
+    """T206 review Q2: a page with no text is counted, not stored, so a page's number is
+    not its position: "עמ׳ N" rests on this."""
+    pdf = files.pdf_with_text(
+        [
+            "First page with enough letters to be read",
+            "",
+            "Third page with enough letters to be read",
+        ]
+    )
+    upload = add_upload(salon, storage, pdf, name="three.pdf", file_type="pdf")
+    await upload.arun(scripted(reply()))
+    assert upload.row("pages || '|' || pages_without_text") == "3|1"
+    assert [(position, number) for position, number, _ in upload.pages()] == [
+        (1, 1),
+        (2, 3),
+    ]
 
 
 # --- criterion 3: refused by the worker, whatever got past the screen and the API -----

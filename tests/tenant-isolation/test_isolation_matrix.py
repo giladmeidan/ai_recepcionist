@@ -1988,7 +1988,6 @@ ROUTE_CASES: dict[str, RouteCase] = {
     ),
     # T206: the uploaded documents. The upload's body is a file (its own test below).
     f"GET {BUSINESS}/sources": RouteCase(tables=SOURCES),
-    f"POST {BUSINESS}/sources/files": RouteCase(201, tables=SOURCES, upload=True),
     # T378: the upload straight to storage. Both need a fake Storage or a queue: their
     # own test below.
     f"POST {BUSINESS}/sources/uploads": RouteCase(
@@ -3549,7 +3548,7 @@ async def http_with_sources(
     its 404, not a 503."""
     storage = FakeStorage()
     queue = InMemoryJobQueue([EXTRACT, READ_WEBSITE])
-    app = create_app(target.settings, storage=storage, uploads=storage, jobs=queue)
+    app = create_app(target.settings, storage=storage, jobs=queue)
     engine = create_engine(target.settings)
     app.state.session_factory = create_session_factory(engine)
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
@@ -3560,40 +3559,6 @@ async def http_with_sources(
             yield client, storage
     finally:
         await engine.dispose()
-
-
-async def test_b_gets_the_same_404_on_the_upload_as_for_a_missing_one(
-    target: Target,
-    http_with_sources: tuple[httpx.AsyncClient, FakeStorage],
-    auth_users: AuthUsers,
-    registry_names: dict[str, frozenset[str]],
-) -> None:
-    """A stranger's upload, whatever the file, is the answer a missing business gets,
-    before a byte is read: nothing is stored, in the database or in Storage."""
-    tables_or_skip(target, registry_names, SOURCES)
-    http, storage = http_with_sources
-    user_a, user_b = auth_users
-    business_a = seed_salon(target, user_a.id, "private")
-    before = everything_of(target, registry_names, business_a)
-
-    async def upload(who: AuthUser, business: uuid.UUID) -> httpx.Response:
-        return await http.post(
-            f"/v1/businesses/{business}/sources/files",
-            params={"name": "private.txt"},
-            content=b"private price list",
-            headers=bearer(who),
-        )
-
-    foreign = await upload(user_b, business_a)
-    assert the_not_found_answer(foreign) == the_not_found_answer(
-        await upload(user_b, uuid.uuid4())
-    )
-    assert everything_of(target, registry_names, business_a) == before
-    assert storage.calls == []
-    # The control: the same call works for A.
-    own = await upload(user_a, business_a)
-    assert own.status_code == 201, own.text
-    assert len(storage.calls) == 1
 
 
 async def test_b_gets_the_same_404_on_both_upload_routes_and_signs_nothing(

@@ -3,10 +3,8 @@ what we do not read (criteria 1 and 2). Nothing here touches the network or a da
 what is stored, and when, is the integration tests of step 2. The fixtures and how each
 was made: `tests/fixtures/documents/README.md`."""
 
-import asyncio
 import json
 import re
-import time
 from pathlib import Path
 
 import pytest
@@ -26,7 +24,6 @@ from aibos_api.modules.sources.parsing import (
     ParsedDocument,
     clean_file_name,
     parse_document,
-    read_document,
     reorder_line,
 )
 
@@ -280,24 +277,6 @@ def test_a_docx_with_too_many_parts_is_refused() -> None:
 )
 def test_a_file_that_cannot_be_opened_is_unreadable(data: bytes) -> None:
     assert refusal_of(data) is Refusal.FILE_UNREADABLE
-
-
-def test_a_parse_that_takes_too_long_is_unreadable(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def slow(_: bytes) -> ParsedDocument:
-        time.sleep(0.5)
-        raise AssertionError("it should have been given up on")
-
-    monkeypatch.setattr(parsing, "parse_document", slow)
-    with pytest.raises(DocumentRefused) as raised:
-        asyncio.run(read_document(b"x", timeout_seconds=0.05))
-    assert raised.value.code is Refusal.FILE_UNREADABLE
-
-
-def test_read_document_parses_off_the_event_loop() -> None:
-    document = asyncio.run(read_document(prose(100).encode()))
-    assert document.kind is DocumentKind.TXT
 
 
 def test_every_refusal_has_a_code_and_a_message_in_english() -> None:

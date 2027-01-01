@@ -12,8 +12,6 @@ MAX_NAME_CHARACTERS = 200
 MAX_DOCX_UNPACKED_BYTES = 50 * 1024 * 1024
 MAX_DOCX_PARTS = 1_000
 PARSE_TIMEOUT_SECONDS = 20.0
-# Parser threads in the process; a third parse at once is refused at once (503).
-PARSE_WORKERS = 2
 # What Storage is told each type is (the bucket's own list in migration
 # `documents_storage`
 # holds exactly these four; a test reads the migration's row and sends one of each).
@@ -27,7 +25,7 @@ CONTENT_TYPES = {
 # by them; before, the name's extension (any case) decides only the type the upload is
 # signed with.
 EXTENSION_TYPES = {".pdf": "pdf", ".docx": "docx", ".txt": "txt", ".csv": "csv"}
-# One upload in flight per business, and this many new ones a day (business time zone).
+# This many new sources a day (business time zone).
 DAILY_UPLOAD_CAP = 50
 # A PDF page with fewer letters than this has no text layer worth reading (a scan).
 MIN_LETTERS_PER_PAGE = 20

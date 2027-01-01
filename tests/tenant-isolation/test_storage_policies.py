@@ -13,9 +13,11 @@ a member. So over HTTP: A's owner writes into X; A's viewer is refused in V; B w
 into X is a stranger's write. Nobody reads an object at all and nobody can sign an
 address for one: no SELECT policy (review S2; reading comes with the task that serves
 originals). No update, no delete, no move; a path that is not `<uuid>/<uuid>` is
-refused; `anon` does nothing. The throwaway bucket is made from the migration's own
-bucket row (its type list and size limit), and `SupabaseStorage` sends one file of each
-of our four types to it (review Q3).
+refused; `anon` does nothing.
+
+Since T378 documents go to our own S3 storage and its migration drops the upload policy;
+the originals already here stay. The last two tests are T378's: the drop closes the
+upload, and no policy that is left on `storage.objects` reaches the `documents` bucket.
 
 Only the cleanup holds a key of the stack (it deletes the objects through the Storage
 API, which a direct delete from SQL forbids); the API itself never does.
@@ -31,7 +33,6 @@ from pathlib import Path
 import httpx
 import pytest
 from aibos_api.core.settings import Settings
-from aibos_api.core.storage import StorageError, SupabaseStorage
 from aibos_api.modules.sources.limits import CONTENT_TYPES
 
 from tests.integration.conftest import AdminSql, AuthUser, stack_value
@@ -351,45 +352,7 @@ def test_only_a_business_and_a_source_uuid_make_a_path(
     assert not storage.exists(path)
 
 
-# --- the bucket's own row: the four types go in, others and a larger file do not -----
-
-
-def put_with_the_adapter(
-    storage: Storage, who: AuthUser, path: str, content_type: str, size: int = 12
-) -> None:
-    import asyncio
-
-    asyncio.run(
-        SupabaseStorage(stack_value("SUPABASE_URL")).put(
-            bucket=storage.bucket,
-            path=path,
-            content=b"x" * size,
-            content_type=content_type,
-            user_token=who.token,
-        )
-    )
-
-
-@pytest.mark.parametrize("kind", sorted(CONTENT_TYPES))
-def test_the_adapter_stores_one_file_of_each_of_our_types(
-    salons: Salons, storage: Storage, kind: str
-) -> None:
-    """Review Q3: `SupabaseStorage` against the real Storage and a bucket made from the
-    migration's own row (its list of types), with a real user token. A mime string the
-    bucket's list does not hold would be a 503 for every upload of that type."""
-    path = new_path(salons.mine)
-    put_with_the_adapter(storage, salons.a, path, CONTENT_TYPES[kind])
-    assert storage.exists(path)
-
-
-def test_a_type_that_is_not_ours_and_a_file_over_10_mib_are_refused_by_the_bucket(
-    salons: Salons, storage: Storage
-) -> None:
-    for content_type, size in (("image/png", 12), ("text/plain", TEN_MIB + 1)):
-        path = new_path(salons.mine)
-        with pytest.raises(StorageError):
-            put_with_the_adapter(storage, salons.a, path, content_type, size)
-        assert not storage.exists(path)
+# --- the bucket's own row ------------------------------------------------------------
 
 
 def test_the_migrations_bucket_row_is_private_10_mib_and_the_four_types() -> None:
@@ -435,19 +398,28 @@ def test_t378s_statement_closes_the_upload_to_the_owner_too(
     assert not storage.exists(path)
 
 
-def test_with_every_migration_the_documents_bucket_takes_no_upload(
+def test_with_every_migration_no_policy_reaches_the_documents_bucket(
     target: Target,
 ) -> None:
+    """Not only the one policy T378 drops is gone: every policy left on
+    `storage.objects` is held to a bucket of another name (this file's throwaway ones),
+    so with RLS on, no user and no anonymous caller reads, writes, changes or deletes
+    anything in `documents`."""
     if not t378_applied(target.database):  # `real` until the merge window
         pytest.skip(
             f"T378's migration is not on the {target.name} "
             "(declared absent in the registry)"
         )
-    assert (
-        target.sql(
-            "select polname from pg_policy "
-            "where polrelid = 'storage.objects'::regclass "
-            "and polname = 'documents_objects_insert'"
-        )
-        == []
+    assert target.sql(
+        "select relrowsecurity::text from pg_class "
+        "where oid = 'storage.objects'::regclass"
+    ) == ["true"]
+    reaching = target.sql(
+        "select polname from pg_policy, lateral (select "
+        "coalesce(pg_get_expr(polqual, polrelid), '') || ' ' || "
+        "coalesce(pg_get_expr(polwithcheck, polrelid), '') as rule) r "
+        "where polrelid = 'storage.objects'::regclass "
+        "and (position('bucket_id = ' in rule) = 0 "
+        "or position($name$'documents'$name$ in rule) > 0)"
     )
+    assert reaching == []
