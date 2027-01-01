@@ -184,7 +184,8 @@ Up to four builders may run at the same time (owner, 2027-01-01; two until then)
    creates, alters and uses. The coordinator compares the lists before it starts the second one, and the one that lands later compares again once it has `main`.
    **Applying and merging stay strictly one at a time**: one holder of the slot below, no other migration applied or merged meanwhile, and the coordinator keeps `main`
    still for it. The later one brings `main` in, CI runs again with both, and it applies with `migration up --include-all` when its date is the older one.
-   Each adds its own entries and cases to `tests/tenant-isolation/` and the lists of pins, and changes no shared helper or existing case; that is not "the same code" of rule 1.
+   In `tests/tenant-isolation/` and the lists of pins, each adds or changes only entries and cases of the tables its own migration changes, and no shared helper; that is not
+   "the same code" of rule 1. The one that lands later checks that its diff against `main` removes none of the other task's lines there: no test fails when a merge drops one.
 3. Any API contract that two of them depend on is already merged. Contract first, then web and API in parallel.
 4. Each works in its own git worktree and branch.
 
