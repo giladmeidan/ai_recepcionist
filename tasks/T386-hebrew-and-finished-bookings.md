@@ -6,12 +6,12 @@ track: full
 tags: ai
 depends: T353 T381
 touches: `modules/receptionist` (loop, prompt, language, reply), `modules/tools` (booking, summary, contracts), eval sets and their scripts, cassettes, an ADR note
-status: todo
-lane:
+status: building
+lane: receptionist mistakes
 branch: task/T386-hebrew-and-finished-bookings
 pr:
 done:
-waits: T353 (#228) and T381 on main
+waits: T381 (#248) on main before it merges
 spend:
 ---
 # T386: The receptionist keeps to the business's languages, and a "yes" on a Google booking books it
