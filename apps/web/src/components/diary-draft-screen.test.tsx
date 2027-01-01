@@ -7,7 +7,7 @@ import type { DraftStatus, DraftView } from "../api/diary-draft";
 import { rulesOf, type Rules, type Template } from "../business/diary-settings";
 import { catalogues, esc, html, ID } from "../test-support/businesses";
 import { entriesOf, NumberEditor, ServicesEditor } from "./diary-draft-item";
-import { DiaryModeCard } from "./diary-mode-card";
+import { CalendarChoice } from "./integrations-calendar-choice";
 import { OfferCard } from "./diary-draft-offer";
 import { DraftResult } from "./diary-draft-result";
 import { DiaryDraftScreen } from "./diary-draft-screen";
@@ -21,6 +21,20 @@ vi.mock("../business/diary-draft-actions", () => ({
   readDraftOfferAction: vi.fn(),
   setDraftPersonAction: vi.fn(),
 }));
+// Google's card, beside ours on "חיבורים", has tests of its own.
+vi.mock("./integrations-calendar-card", () => ({
+  CalendarCard: () => null,
+  LaterIcon: () => null,
+  UseBand: () => null,
+}));
+const GOOGLE = {
+  businessId: ID,
+  timeZone: "Asia/Jerusalem",
+  manage: true,
+  configured: true,
+  card: null,
+  notice: null,
+};
 vi.mock("../business/diary-actions", () => ({ setDiaryModeAction: vi.fn() }));
 vi.mock("next/navigation", async (original) => ({
   ...(await original<typeof import("next/navigation")>()),
@@ -294,7 +308,7 @@ describe.each(["he", "en"] as const)("the draft of our diary in %s", (locale) =>
       draw({ status: { offer: false, allowed: true, state: null, draft: null } }),
       draw({ status: { ...OPEN, state: "confirmed", draft: confirmed } }),
       html(locale, <OfferCard businessId={ID} />),
-      html(locale, <DiaryModeCard businessId={ID} mode="google" draft={null} />),
+      html(locale, <CalendarChoice businessId={ID} mode="google" draft={null} google={GOOGLE} />),
     ];
     // The delete question is the kit's dialog, with one-word buttons.
     const buttons = pages.flatMap(
@@ -310,7 +324,7 @@ describe.each(["he", "en"] as const)("the draft of our diary in %s", (locale) =>
   it("says on connections whether there is no draft, one waiting, or a confirmed one", () => {
     const mode = catalogues[locale].Diary.mode;
     const link = (status: DraftStatus | null) =>
-      html(locale, <DiaryModeCard businessId={ID} mode="google" draft={status} />);
+      html(locale, <CalendarChoice businessId={ID} mode="google" draft={status} google={GOOGLE} />);
     const none = { offer: false, allowed: true, state: null, draft: null } as DraftStatus;
     expect(link(null)).toContain(esc(mode.draft));
     expect(link(none)).toContain(esc(mode.draft));
