@@ -83,7 +83,11 @@ and capped: `make record-documents` (0.25) and `make eval EVAL_ARGS="--set docum
   status (בהעלאה, ממתין לקריאה, בקריאה, נקרא, לא נקרא, נתקע) and, for a read one, what it found (new suggestions, already
   known, not added and why, pages without text) with a link to the waiting suggestions. The list asks again every 2
   seconds while a document is being uploaded, queued or read. A refusal has its own message, and the focus goes to it.
-- **The setup's מקורות step** has the same upload and list.
+  When the reading refuses the file, the upload card keeps the reason and the next step until the screen is left.
+- **Signed out during an upload:** the file is kept; the card has a link to sign in (new tab) and "try again", which
+  sends only what is missing.
+- **The setup's מקורות step** has the same upload and list; its later steps show an upload that is still going, stopped
+  or was refused.
 - **A file's suggestion** in "ממתין לאישור" shows the file's name, "עמ׳ N" and the quoted words; a rule that fits none
   of the twelve policy topics (suggested as a FAQ) says so.
 - The browser calls two route handlers, `/<locale>/businesses/<id>/sources/uploads` and `.../<sourceId>/finished`

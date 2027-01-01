@@ -146,7 +146,8 @@ done and open questions.
 - Step 6: ADR-049, `object-storage.md`, the runbooks; `BEFORE_PILOT.md` holds steps 2 and 3. Guarded lines: `testing.md` 367, `gotchas.md` 76, 132, 137.
 - Review fix pass, Python (`a843855`..`908d4a8`): C1, C2, C4, C5, C6, S7, S8, S9, Q1-Q6, each test seen to fail first.
 - Deviation (C1): botocore only signs; `httpx` sends `HEAD`, `GET`, `DELETE` on the event loop, no threads. Also `clean_text` composes after removing marks, so S8 refuses no honest file.
-- Fix-pass results: lint, typecheck, imports, contract-check green; `pytest` (unit) 8497 passed, 2 skipped; integration sources 455, worker 162, rest 2186; isolation 949 and 1338. Not run: e2e, macOS, CI.
+- Fix-pass results: lint, typecheck, imports, contract-check green; `pytest` (unit) 8497 passed, 2 skipped; integration sources 455, worker 162, rest 2186; isolation 949 and 1338. Not run: macOS, CI.
+- Review fix pass, web (`2ae921d`..`e98f180`): U1-U7, C3. Web 6267 passed, lint, typecheck, build green; e2e 32 passed. Left: after Back between tabs the counts can be old until the next move.
 
 
 ---
@@ -176,12 +177,12 @@ All four below read 3ff60f3, once.
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| C1 | major | `storage_s3.py` `read`, `_pieces` | Giving up a slow read closes it on the event loop and can stop the whole worker for over a minute | open |
-| C2 | major | criterion 6, ADR-049, the upload runbook | T379 landed first, so the test that a customer is answered during a reading is T378's, and two sentences are out of date | open |
-| C3 | minor | `sources/upload.ts` | Stored, but "finished" answers 401: the screen says it was not saved and offers no retry | open |
-| C4 | minor | `intake.py`, `extract.py` `fail` | A late refusal of one run can fail a source another run has already stored | open |
-| C5 | minor | `test_storage_policies.py` | Tests of the dropped policy are left | open |
-| C6 | minor | `limits.py` | An old comment on `CONTENT_TYPES` | open |
+| C1 | major | `storage_s3.py` `read`, `_pieces` | Giving up a slow read closes it on the event loop and can stop the whole worker for over a minute | fixed in a843855 |
+| C2 | major | criterion 6, ADR-049, the upload runbook | T379 landed first, so the test that a customer is answered during a reading is T378's, and two sentences are out of date | fixed in a88ce6b |
+| C3 | minor | `sources/upload.ts` | Stored, but "finished" answers 401: the screen says it was not saved and offers no retry | fixed in b54cb5d |
+| C4 | minor | `intake.py`, `extract.py` `fail` | A late refusal of one run can fail a source another run has already stored | fixed in d75cb21 |
+| C5 | minor | `test_storage_policies.py` | Tests of the dropped policy are left | fixed in 1e30ff3 |
+| C6 | minor | `limits.py` | An old comment on `CONTENT_TYPES` | fixed in 1e30ff3 |
 
 ### Security, steps 4 to 6 and the fixes: `security-reviewer` (0 blockers, 0 majors; ready)
 
@@ -189,9 +190,9 @@ S1 to S4 and S6 are confirmed fixed.
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| S7 | minor | `parse_process.py` `_end` | Only the child is killed, and its output is drained with no time limit | open |
-| S8 | minor | `parse_process.py`, the answer's schema | Accepts text that is not clean and a page count that cannot be | open |
-| S9 | minor | `parse_process.py` `confine` | The child may write to its input, with no limit on size | open |
+| S7 | minor | `parse_process.py` `_end` | Only the child is killed, and its output is drained with no time limit | fixed in ce8380c |
+| S8 | minor | `parse_process.py`, the answer's schema | Accepts text that is not clean and a page count that cannot be | fixed in ce8380c |
+| S9 | minor | `parse_process.py` `confine` | The child may write to its input, with no limit on size | fixed in ce8380c |
 | S10 | note | `parse_process.py` | The child is the same system user: no wall. In ADR-049 and before the pilot | before pilot |
 | S11 | note | the worker | Readings held the single worker: answered by T379, on main | dropped |
 
@@ -201,24 +202,24 @@ A test that fails was found for every criterion except the two majors.
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| Q1 | major | `app.py` | No test of how the real API and the webhook listener load the storage keys | open |
-| Q2 | major | `test_parse_process.py`, `test_document_intake.py` | No test can fail for the child's errors, or for a name or content in the log of a failure | open |
-| Q3 | minor | both files | The stand-in must start within 1 to 2 s: may be flaky | open |
-| Q4 | minor | `test_parse_process.py` | The "too long" case does not prove the size limit | open |
-| Q5 | minor | `intake.py` `_store` | No test for a source that leaves the queue while its first run works | open |
-| Q6 | minor | `parse_process.py` | No test for the limit on core files | open |
+| Q1 | major | `app.py` | No test of how the real API and the webhook listener load the storage keys | fixed in d303ecc |
+| Q2 | major | `test_parse_process.py`, `test_document_intake.py` | No test can fail for the child's errors, or for a name or content in the log of a failure | fixed in 908d4a8 |
+| Q3 | minor | both files | The stand-in must start within 1 to 2 s: may be flaky | fixed in 908d4a8 |
+| Q4 | minor | `test_parse_process.py` | The "too long" case does not prove the size limit | fixed in 908d4a8 |
+| Q5 | minor | `intake.py` `_store` | No test for a source that leaves the queue while its first run works | fixed in 908d4a8 |
+| Q6 | minor | `parse_process.py` | No test for the limit on core files | fixed in 908d4a8 |
 
 ### Screens: `ux-reviewer` (0 blockers, 2 majors: changes needed)
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| U1 | major | `sources-panel.tsx` | A refused file empties the upload card; the reason is only in a row off the screen | open |
-| U2 | major | `setup-screen.tsx`, `setup/view.ts` | After "ממשיכים", a lost upload is shown as a source that was read, with no words or retry | open |
-| U3 | minor | `sources-panel.tsx` | Rows not yet read say "0 עמודים" | open |
-| U4 | minor | `details-overview.tsx` | Tabs and links are full loads and end an upload | open |
-| U5 | minor | `Documents.notFinished` | No next step for an upload that stands still | open |
-| U6 | minor | `sources-panel.tsx` `nameOf` | A long name breaks the sentence into three lines | open |
-| U7 | minor | the retry button | "Upload again" although only the last step is sent again | open |
+| U1 | major | `sources-panel.tsx` | A refused file empties the upload card; the reason is only in a row off the screen | fixed in 2ae921d |
+| U2 | major | `setup-screen.tsx`, `setup/view.ts` | After "ממשיכים", a lost upload is shown as a source that was read, with no words or retry | fixed in b10060d |
+| U3 | minor | `sources-panel.tsx` | Rows not yet read say "0 עמודים" | fixed in f50d983 |
+| U4 | minor | `details-overview.tsx` | Tabs and links are full loads and end an upload | fixed in a2fbc4c |
+| U5 | minor | `Documents.notFinished` | No next step for an upload that stands still | fixed in f50d983 |
+| U6 | minor | `sources-panel.tsx` `nameOf` | A long name breaks the sentence into three lines | fixed in 7ec8e37 |
+| U7 | minor | the retry button | "Upload again" although only the last step is sent again | fixed in b54cb5d |
 | U8 | note | `messages/he.json` | Doubts about the Hebrew, for the owner (T378-7) | dropped |
 
 ---

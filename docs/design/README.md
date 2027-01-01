@@ -184,8 +184,9 @@ same component (`apps/web/src/components/chat-parts.tsx`). Differences, each dec
   "העלאת מסמך" and a card per file with its status pill and what it found; no design draws them, the owner reviews
   the look); the same on "מוח עסקי" in a fourth tab, "מקורות", after "שינויים אחרונים". Since T378 the file goes from the
   browser straight to storage: a line with its name, a bar and a percentage (a screen reader hears each quarter), one
-  file at a time; a lost connection or a failed send is a red line with "לנסות להעלות שוב", a refusal a red line. The
-  upload goes on while the owner moves between pages, and the browser asks before a reload or close. The row's pill can
+  file at a time; a lost connection or a failed send is a red line with "לנסות להעלות שוב", a refusal a red line. A
+  file the reading refuses keeps its reason and next step in the upload card; the setup's other steps show an upload that goes on, stopped or was refused. The
+  upload goes on while the owner moves between pages and tabs, and the browser asks before a reload or close. The row's pill can
   also say "בהעלאה"; after 15 minutes with no "finished" it is "לא נקרא" with why. A duplicate's chat bubble says the
   file was received before. T207 adds, below the
   upload and above the list, a card "קריאת אתר" (owner and administrator: an address field, always left to right,
