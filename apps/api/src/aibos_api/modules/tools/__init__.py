@@ -122,6 +122,7 @@ from aibos_api.modules.tools.diary_change_words import (
     unchanged_text,
 )
 from aibos_api.modules.tools.diary_summary import (
+    appointment_text,
     execute_diary_proposal,
     holds_summary,
     is_asked,
@@ -240,6 +241,7 @@ __all__ = [
     "Upcoming",
     "accepts_change",
     "agreed_time",
+    "appointment_text",
     "as_data",
     "asks_for_change",
     "asks_to_book",

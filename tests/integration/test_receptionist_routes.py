@@ -1237,7 +1237,9 @@ async def test_settings_saved_by_the_owner_reach_the_receptionist_only_at_publis
         assert made.status_code == 200, made.text
         return int(made.json()["snapshot"]["version"])
 
-    async def say(text: str) -> tuple[uuid.UUID, str, str]:
+    async def say(
+        text: str, reply: str = "תספורת אישה עולה 120 שקלים."
+    ) -> tuple[uuid.UUID, str, str]:
         """A new chat and one turn: its greeting, and the system text and the last
         user message the model was shown."""
         started = await rig.client.post(
@@ -1245,7 +1247,7 @@ async def test_settings_saved_by_the_owner_reach_the_receptionist_only_at_publis
         )
         assert started.status_code == 201, started.text
         conversation = uuid.UUID(started.json()["conversation_id"])
-        rig.model.queue.append(scripted_reply(answer(facts=())))
+        rig.model.queue.append(scripted_reply(answer(reply, facts=())))
         before = len(rig.model.requests)
         sent = await rig.send(conversation, text)
         assert names(parse(sent.text)[0])[-1] == "done", sent.text
@@ -1298,7 +1300,7 @@ async def test_settings_saved_by_the_owner_reach_the_receptionist_only_at_publis
     # new wishes between the delimiters, the reply-length sentence, and English for an
     # English message.
     assert await publish() == 3
-    _, greeting, shown = await say("How much is a haircut?")
+    _, greeting, shown = await say("How much is a haircut?", "It is 120 ILS.")
     assert greeting == NEW_GREETING
     wishes = shown.split("<owner_wishes>\n", 1)[1].split("\n</owner_wishes>", 1)[0]
     assert wishes.splitlines() == [

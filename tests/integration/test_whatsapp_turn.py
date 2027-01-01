@@ -1079,10 +1079,11 @@ async def test_an_english_message_is_sent_again_in_hebrew_and_is_stored(
     chat.model.queue += [
         asking(message_call("Dana", "Call back about colour")),
         asking(message_call("Dana", "בקשה לשיחה חוזרת על צבע", id="toolu_2")),
-        said("I passed it on to the team.", outcome="message_taken"),
+        said("רשמתי את ההודעה, והצוות יחזור אליך.", outcome="message_taken"),
     ]
     await chat.run()
-    assert chat.bodies() == ["I passed it on to the team."]
+    # T386: this salon answers only in Hebrew.
+    assert chat.bodies() == ["רשמתי את ההודעה, והצוות יחזור אליך."]
     assert chat.table(
         "select customer_name || '|' || message from public.messages_taken"
     ) == ["Dana|בקשה לשיחה חוזרת על צבע"]

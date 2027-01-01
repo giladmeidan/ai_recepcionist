@@ -501,6 +501,27 @@ async def test_the_system_writes_the_summary(salon: Salon) -> None:
     assert salon.refusals() == ["question_not_asked"]
 
 
+async def test_a_hebrew_only_salon_sums_up_in_hebrew_for_an_english_customer(
+    salon: Salon,
+) -> None:
+    """T386: her words and the summary code writes are both in the salon's language."""
+    await salon.turn("Hi, a haircut on Tuesday at 10 please, I'm Kate", look("דנה"))
+    await salon.turn(
+        "No allergies, long hair",
+        propose("דנה"),
+        said("מה אורך השיער? יש רגישות?"),
+    )
+    await salon.turn("long, no", propose("דנה"), said("Thank you! תודה Kate."))
+    text = salon.bodies()[-1]
+    assert text.startswith("תודה Kate.\n\nפרטי התור: תספורת אישה")
+    assert text.endswith("לקבוע את התור?")
+    await salon.turn("yes", create("דנה"), *wrote("It is booked!", "booked"))
+    assert salon.bodies()[-1] == (
+        "התור נקבע: תספורת אישה, יום שלישי 1.6 בשעה 10:00, אצל דנה."
+    )
+    assert salon.appointments() == ["01 10 דנה booked"]
+
+
 async def test_a_summary_of_what_no_look_returned_is_refused(salon: Salon) -> None:
     await salon.turn(ASKS, look("נועה"), propose("מיכל"), said("בודקת שוב."))
     assert salon.refusals() == ["time_not_offered"]

@@ -38,6 +38,22 @@ _DONE = re.compile(
 )
 
 
+# Hers, of something written down: "רשמתי", "רשמנו את הרגישות ביומן", "I've noted". Not
+# a denial, and not what she offers to do ("לרשום?").
+_SAVED = re.compile(
+    r"(?<![א-ת])(?<!לא )(?<!טרם )(?<!כמו )(?<!כפי )[וש]?"
+    r"(?:רשמתי|רשמנו|שמרתי|שמרנו|ציינתי|ציינו|תיעדתי|תיעדנו|נרשמה?|נשמרה?|הוספתי|הוספנו)"
+    r"(?![א-ת])"
+    r"|\b(?:I|we)(?:'ve|\s+have)?\s+(?:noted|recorded|saved|written|added)\b",
+    re.IGNORECASE,
+)
+
+
+def says_saved(text: str) -> bool:
+    """Does a reply say that something was noted or saved?"""
+    return _SAVED.search(text) is not None
+
+
 def summary_reply(
     said: TurnOutput | None,
     summary: BookingSummary,

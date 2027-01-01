@@ -45,6 +45,7 @@ from tests.integration.test_whatsapp_diary import ASKS, CUSTOMER, Salon, wrote
 from tests.integration.test_whatsapp_returning_customer import a_day_later
 from tests.integration.test_whatsapp_turn import api_engine, engine, said
 from tests.support.booking_world import HAIRCUT
+from tests.support.salon_languages import answers_in
 
 __all__ = ["api_engine", "engine"]  # the fixtures `salon` is built on
 
@@ -361,6 +362,7 @@ async def test_in_a_later_chat_she_moves_it_to_another_person(salon: Salon) -> N
 
 
 async def test_in_english_the_summary_and_the_done_are_english(salon: Salon) -> None:
+    answers_in(salon.target, salon.business, "he", "en")
     await books(salon)
     await salon.turn(
         "Can you cancel my appointment please?",

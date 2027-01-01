@@ -77,6 +77,7 @@ from aibos_api.modules.tools.service import refuse, succeeded_count
 from aibos_api.modules.tools.validation import display_phone, is_unsafe_character
 
 __all__ = [
+    "appointment_text",
     "execute_diary_proposal",
     "holds_summary",
     "is_asked",
@@ -104,6 +105,7 @@ _TEXTS: Final = {
     "he": {
         "slot": "יום {day} {date} בשעה {time}",
         "summary": "פרטי התור: {service}, {slot}, אצל {person}, על שם {name}, {phone}.",
+        "with": "אצל {}",
         "own_phone": "למספר הוואטסאפ הזה",
         "phone": "טלפון {}",
         "earlier": "זה תור נוסף, מלבד {service} ב{slot}.",
@@ -115,6 +117,7 @@ _TEXTS: Final = {
             "Your appointment: {service}, {slot}, with {person}, under the name "
             "{name}, {phone}."
         ),
+        "with": "with {}",
         "own_phone": "for this WhatsApp number",
         "phone": "phone {}",
         "earlier": "It is in addition to {service} on {slot}.",
@@ -141,6 +144,17 @@ def _slot(start: datetime.datetime, language: str) -> str:
         day=_DAYS[language][start.weekday()],
         date=f"{start.day}.{start.month}",
         time=f"{start:%H:%M}",
+    )
+
+
+def appointment_text(
+    service: str, start: datetime.datetime, language: str, person: str = ""
+) -> str:
+    """An appointment in a line of code's own: the service, the day and time (`start`
+    at the salon's own clock) and, where one is known, who does it."""
+    said = f"{_value(service)}, {_slot(start, language)}"
+    return (
+        f"{said}, {_TEXTS[language]['with'].format(_value(person))}" if person else said
     )
 
 

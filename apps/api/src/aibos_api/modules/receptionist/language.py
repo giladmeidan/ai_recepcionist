@@ -9,7 +9,9 @@ never in the system text (the cached prefix and the earlier messages stay the sa
 The rules, in this order:
 
 1. The latest customer message of the chat that has a letter decides. A phone number, an
-   emoji or a lone "?" has none, so the search goes back to an earlier message.
+   emoji or a lone "?" has none, so the search goes back to an earlier message. So does
+   a line code put in the log in place of a message (`NOT_THEIRS`: a voice note, T386):
+   it is English, and the customer wrote none of it.
 2. Any Hebrew letter makes it Hebrew: Hebrew with English words in it is Hebrew.
 3. Otherwise, the first language of the salon (its `languages`, Hebrew first) whose
    script is among the letters of that message. A salon with `he, en, fr` answers Latin
@@ -21,6 +23,7 @@ The customer cannot fake the tag: it is written by code from letters, and the cu
 text goes into the prompt with `<` escaped, so it cannot hold a tag of its own.
 """
 
+import re
 import unicodedata
 from collections.abc import Sequence
 
@@ -40,6 +43,8 @@ SCRIPT_AND_NAME: dict[str, tuple[str, str]] = {
     "it": ("LATIN", "Italian"),
     "pt": ("LATIN", "Portuguese"),
 }
+# The markers of `whatsapp_texts` ("[The customer sent a message that is not text.]").
+NOT_THEIRS = re.compile(r"\[The customer[^\[\]]*\]")
 _SCRIPTS = frozenset(script for script, _ in SCRIPT_AND_NAME.values())
 
 
@@ -62,7 +67,7 @@ def reply_language(customer_texts: Sequence[str], allowed: Sequence[str]) -> str
     """The English name of the language to reply in. `customer_texts` are the customer's
     messages of the chat, oldest first, the one being answered last."""
     for text in reversed(customer_texts):
-        scripts = scripts_of(text)
+        scripts = scripts_of(NOT_THEIRS.sub(" ", text))
         if not scripts:
             continue  # no letters in this one: go back
         if "HEBREW" in scripts:

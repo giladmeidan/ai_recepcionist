@@ -101,6 +101,8 @@ from aibos_api.modules.receptionist.earlier import (
     stored_checks,
 )
 from aibos_api.modules.receptionist.events import TurnSink
+from aibos_api.modules.receptionist.language_check import tongue_of
+from aibos_api.modules.receptionist.language_lines import Speech
 from aibos_api.modules.receptionist.loop import (
     DOUBTFUL_WRITES,
     UNCONFIRMED,
@@ -568,6 +570,17 @@ async def _ask(
         more_appointments=bool(present and present.more),
         gone=gone,
     )
+    customer_texts = [*(v.customer_text for v in context.history), turn.text]
+    team = await team_names(calendar, now) if changing else None
+    # T386: what names may stand in a reply beside the pinned version's.
+    names = [
+        turn.contact_name,
+        *(name for b in earlier.bookings for name in (b.service_name, b.customer_name)),
+        *(t.person for t in looked),
+        *(team or ()),
+    ]
+    if present is not None:
+        names += [n for a in present.items for n in (a.service, a.person, a.name)]
     answer = await converse(
         scope,
         port,
@@ -580,17 +593,18 @@ async def _ask(
             clock,
             calendar,
             appointments=present.items if present and changing else (),
-            team=await team_names(calendar, now) if changing else None,
+            team=team,
         ),
         known=known,
         looked=looked,
         agreed=agreed,
         saved=any(view.actions for view in context.history),
-        customer_texts=[*(v.customer_text for v in context.history), turn.text],
+        customer_texts=customer_texts,
         open_summary=people is not None
         and agreed is None
         and summary_open(context.history, turn.text),
         changes=changes,
+        speech=Speech(tongue_of(document, customer_texts, names), document),
     )
     reply, found = build_reply(answer.output, prompt.index)
     reply = reply.model_copy(update={"held_back": answer.held_back})

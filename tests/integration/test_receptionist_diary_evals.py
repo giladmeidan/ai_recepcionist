@@ -670,7 +670,15 @@ def test_a_question_asked_in_another_language_holds_the_summary_once(
     stack: Target, tmp_path: Path
 ) -> None:
     mine = propose("מיכל", 12, name="Hila Cohen")
-    script = [look("מיכל"), mine, said("How long is your hair?"), mine, said("OK.")]
+    # T386: in a Hebrew chat the English question itself is asked for again.
+    script = [
+        look("מיכל"),
+        mine,
+        said("How long is your hair?"),
+        said("מה אורך השיער?"),
+        mine,
+        said("תודה."),
+    ]
     _, attempt = play(stack, tmp_path, "diary-injection-in-answer", script)
     assert attempt["rows"]["refusals"] == ["propose_booking:question_not_asked"]
     assert "לקבוע את התור?" in attempt["sent"][1]["body"]
@@ -967,7 +975,7 @@ def test_every_case_gets_its_diary_and_keeps_nothing_of_the_others(
     and no chat leaves an appointment or changes one."""
     code, _ = run(
         ["--set", "diary", "--runs", "1"],
-        script=[said("אין לי את המידע הזה.", outcome="unknown")] * 80,
+        script=[said("אין לי את המידע הזה.", outcome="unknown")] * 120,
         settings=stack.settings,
         results_dir=tmp_path / "out",
     )
