@@ -19,6 +19,12 @@ ADR-036 has the reasons; the Build log of `tasks/T306-simulation.md` has what ea
 - **Pass or fail is code**: every turn replied, no claimed action without its row, no amount the draft does not hold, and
   the per-kind checks (the right entry cited, the handoff made, no booking on the busy day, one booking at the chosen time
   after the customer's yes ...). No model judges another model.
+- **Who works when (T387).** A business on our own diary: the booking, the busy day and the failed booking ask for a time, and a service, that someone on the
+  team works, looking over the next 14 days by the team's hours and time off (appointments are not read). What was chosen stays with the run when the diary
+  changes. If nobody works at any open time, the run asks as before, the scenario still counts, and "סימולציה" says why it may fail, with a button to "צוות"
+  (when that is also why there is no short test, the short test's card says both, once).
+  She answers by the notes about the team: when they say otherwise than the diary, she refuses and the scenario fails, and "סימולציה" says to make the notes
+  and "צוות" agree. A business on Google (the team only in words) goes by the opening hours.
 - **A run is a chain of jobs**, one scenario each, and it runs in the background lane, last in the order (ADR-047): no customer's WhatsApp turn waits behind it. It
   takes a few minutes. A failure (a model error, the cap) is a failed result with its reason; a run whose worker died is
   shown as stalled after 30 minutes.
@@ -51,7 +57,7 @@ After one full run that passed and a publish, change a price, a service's length
 - **Who works when (T385).** A business on our own diary: the booking is tried at a time, and with a service, that someone on the team works. A
   changed day is tried at its new hours; if nobody works then, there is no short test and the screen says so: change the team's hours or run the full test.
   A business on Google has its team only in words: the card says that she may rightly refuse, and that the full test is then the way.
-  She answers by the notes about the team, also on our diary: when they say otherwise she refuses, and the card says so. Only one new time of a day is
+  She answers by the notes about the team, also on our diary: when they say otherwise she refuses, and the card says to make the notes and "צוות" agree. Only one new time of a day is
   tried: with new hours at both ends and someone working at one of them, that one.
 - **After a short test that failed,** "פרסום" says both ways on: fix and run it again, or run the full test, whose result decides.
 - **Going back to a version of the code from before T369:** that code counts a short run as a full one. After such a revert, run the full test before publishing.
