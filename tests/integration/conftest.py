@@ -33,7 +33,7 @@ from pydantic import SecretStr, ValidationError
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from tests.support.throwaway_db import OPEN_DATABASES, psql
+from tests.support.throwaway_db import psql
 
 CONNECT_SECONDS = 3
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -150,15 +150,17 @@ def _own_counts() -> str:
 
 
 @pytest.fixture(autouse=True)
-def no_limit_is_used_yet(stack_is_up: None) -> None:
+def no_limit_is_used_yet(stack_is_up: None, request: pytest.FixtureRequest) -> None:
     """T383: the per-user limits are counted in the database, so a count outlives the
     app that made it, and the run's two users are shared by every test. Each test starts
-    with nothing of theirs counted on the shared database, and nothing at all on every
-    throwaway one."""
+    with nothing of theirs counted on the shared database, and nothing at all on its own
+    file's throwaway one (`throwaway_db`, open for the whole run). Only that one: most
+    files keep theirs open until the run ends, and a connection to each of them would
+    fill Postgres."""
     if _SIGNED_UP:
         psql("postgres", _own_counts())
-    for database in OPEN_DATABASES:
-        psql(database, _NO_COUNTS.format(where=""))
+    if "throwaway_db" in request.fixturenames:
+        psql(request.getfixturevalue("throwaway_db"), _NO_COUNTS.format(where=""))
 
 
 @pytest.fixture
