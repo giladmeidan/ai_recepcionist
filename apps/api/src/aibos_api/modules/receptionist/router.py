@@ -185,6 +185,24 @@ class SendMessageRequest(BaseModel):
     text: CustomerText
 
 
+async def count_draft_start(
+    business_id: uuid.UUID,
+    request: Request,
+    user: Annotated[UserContext, Depends(get_current_user)],
+    scope: UserScopeDep,
+    body: StartConversationRequest | None = None,
+) -> StartConversationRequest:
+    """The start's count (T383), a dependency that runs BEFORE `UserSessionDep` opens,
+    so the request never holds two connections. The body is a parameter of THIS
+    dependency, so a body that is not valid is a 422 before anything is counted (so is
+    `business_id`, which is here for that). Only a start on the draft is counted, and
+    one that then fails has counted."""
+    wanted = body or StartConversationRequest()
+    if wanted.draft:
+        await take_draft_start(request, scope, user)
+    return wanted
+
+
 @router.post(
     "/conversations",
     status_code=201,
@@ -199,16 +217,11 @@ class SendMessageRequest(BaseModel):
 )
 async def start_chat(
     business_id: uuid.UUID,
-    request: Request,
+    wanted: Annotated[StartConversationRequest, Depends(count_draft_start)],
     session: UserSessionDep,
-    user: Annotated[UserContext, Depends(get_current_user)],
-    body: StartConversationRequest | None = None,
 ) -> ConversationStart:
     """Start a chat with the receptionist: on the live version, on `version`, or on the
     draft. Starts on the draft are limited per account (429)."""
-    wanted = body or StartConversationRequest()
-    if wanted.draft:
-        take_draft_start(request, user)
     return await start_conversation(
         session,
         business_id,
