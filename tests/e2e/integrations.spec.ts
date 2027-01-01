@@ -239,7 +239,7 @@ test("חיבורים: connect Google Calendar, a refusal, needs reconnect, the s
   await expect(buttons(card(page))).toHaveText([c("connect")]);
   await expect(card(page).locator("[data-notice]")).toHaveCount(0);
   expect(page.url()).not.toContain("calendar=");
-  await expect(card(page).getByRole("heading", { level: 2 })).toBeFocused();
+  await expect(card(page).getByRole("heading", { level: 3 })).toBeFocused();
   await page.setViewportSize({ width: 390, height: 900 });
   await shot(page, "integrations-after-disconnect-he-390");
 });
@@ -431,7 +431,7 @@ test("חיבורים: connect the WhatsApp number, each refusal, check, reconnec
   await expect(wa(page).locator('[data-result="disconnected"]')).toHaveText(
     w("result.disconnected"),
   );
-  await expect(wa(page).getByRole("heading", { level: 2 })).toBeFocused();
+  await expect(wa(page).getByRole("heading", { level: 3 })).toBeFocused();
   // The number can be connected again.
   await submit(page, NUMBER_ID, TOKEN, w("connect"));
   await expect(wa(page)).toHaveAttribute("data-whatsapp-state", "connected");

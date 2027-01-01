@@ -102,8 +102,18 @@ test("צוות: three people with hours, breaks and days off; inactive and activ
   // The switch on "חיבורים" (this machine is a local setup): the entry appears, and the card leads here.
   await page.goto(`/businesses/${id}/integrations`);
   const mode = page.locator("[data-diary-mode]");
+  // A switch whose call is lost says so in the same card, under the button, which gets the focus back.
+  await page.route(/\/integrations$/, (route) =>
+    route.request().method() === "POST" ? route.abort() : route.continue(),
+  );
+  await button(mode, d("mode.toOwn")).click();
+  const ours = page.locator("[data-own-diary]");
+  await expect(ours.getByRole("alert")).toHaveText(d("results.unavailable"));
+  await expect(button(ours, d("mode.toOwn"))).toBeFocused();
+  await page.unroute(/\/integrations$/);
   await button(mode, d("mode.toOwn")).click();
   await expect(mode).toHaveAttribute("data-diary-mode", "own");
+  await expect(mode.getByText(d("mode.switched.own"))).toBeFocused();
   await expect(mode).toContainText(d("mode.switched.own"));
   await expect(entry).toBeVisible();
   await mode.getByRole("link", { name: d("mode.staff"), exact: true }).click();
