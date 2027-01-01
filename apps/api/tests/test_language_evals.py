@@ -72,6 +72,25 @@ def probes(RE: Any) -> dict[str, Any]:
     return {c.id: c for c in RE.load_cases(RE.PROBES_CASES_FILE)}
 
 
+def test_a_report_names_the_prompts_its_calls_carried(RE: Any) -> None:
+    """T386: a set of today's receptionist plays two prompts, by what the salon may."""
+
+    def report(*versions: str, **given: Any) -> Any:
+        calls = [{"prompt_version": v} for v in versions]
+        results = [RE.RunResult(calls=calls)]
+        return RE.Report(model="m", cap=Decimal(1), results=results, **given)
+
+    booking, plain = "receptionist-v12", "receptionist-v11"
+    assert RE.versions_used(report(booking, booking)) == booking
+    assert RE.versions_used(report(booking, plain)) == f"{plain}+{booking}"
+    assert RE.versions_used(report(plain)) == plain
+    diary = "receptionist-diary-v11"
+    assert RE.versions_used(report(diary)) == diary
+    assert RE.versions_used(report(prompt_version="asked")) == "asked"
+    simple = report("receptionist-simple-v2", prompt_version="receptionist-simple-v2")
+    assert RE.versions_used(simple) == "receptionist-simple-v2"
+
+
 def view(
     text: str,
     *choices: str,

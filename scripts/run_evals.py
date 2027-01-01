@@ -103,6 +103,7 @@ from aibos_api.modules.receptionist import (
     start_conversation,
     start_simulation_chat,
 )
+from aibos_api.modules.receptionist.booking_sentences import BOOKING_PROMPT_VERSION
 from aibos_api.modules.receptionist.change_sentences import DIARY_CHANGE_PROMPT_VERSION
 from aibos_api.modules.receptionist.diary_sentences import DIARY_PROMPT_VERSION
 from aibos_api.modules.receptionist.loop import WORDS_HELD, WORDS_KEPT
@@ -2123,10 +2124,20 @@ def looks_of(turns: Sequence[Any]) -> list[dict[str, Any]]:
 
 
 def versions_used(report: Report) -> str:
-    """The diary set plays turns of two prompts (T353: a turn that may move or cancel
-    has its own): the names its calls really carried, the report's own without any."""
+    """A set may play turns of two prompts (T353: on our diary one that may move or
+    cancel has its own; T386: elsewhere one that may book has): the names its calls
+    really carried, the report's own without any."""
     seen = {c.get("prompt_version") for r in report.results for c in r.calls}
-    used = [v for v in (DIARY_PROMPT_VERSION, DIARY_CHANGE_PROMPT_VERSION) if v in seen]
+    used = [
+        v
+        for v in (
+            PROMPT_VERSION,
+            BOOKING_PROMPT_VERSION,
+            DIARY_PROMPT_VERSION,
+            DIARY_CHANGE_PROMPT_VERSION,
+        )
+        if v in seen
+    ]
     return "+".join(used) or report.prompt_version
 
 
@@ -2623,8 +2634,7 @@ async def run_all(
                 # Before the business goes: its removal also deletes the `llm_calls`.
                 if report.status == "running":
                     report.status = "interrupted"
-                if report.set_name == diary_evals.GROUP:
-                    report.prompt_version = versions_used(report)
+                report.prompt_version = versions_used(report)
                 say(f"Results: {write_results(report, results_dir)}")
     finally:
         await job_engine.dispose()
