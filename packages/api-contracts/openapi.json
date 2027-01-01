@@ -210,6 +210,16 @@
             },
             "title": "Appointments",
             "type": "array"
+          },
+          "gift": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GiftDay"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3370,6 +3380,319 @@
           "items"
         ],
         "title": "GateResult",
+        "type": "object"
+      },
+      "GiftDay": {
+        "additionalProperties": false,
+        "description": "The gift beside the appointments, by appointment id (T373). A cancelled or\nno-show one, and one before the first day that counts, has no mark.",
+        "properties": {
+          "due_today": {
+            "title": "Due Today",
+            "type": "integer"
+          },
+          "gift": {
+            "title": "Gift",
+            "type": "string"
+          },
+          "marks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GiftMarkView"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Marks",
+            "type": "object"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "visits",
+          "gift",
+          "marks",
+          "due_today"
+        ],
+        "title": "GiftDay",
+        "type": "object"
+      },
+      "GiftMarkView": {
+        "additionalProperties": false,
+        "description": "What one appointment shows of the gift (T373). `refusal` says why \"given\" cannot\nbe pressed now; null when it can, or was already pressed.",
+        "properties": {
+          "due": {
+            "title": "Due",
+            "type": "boolean"
+          },
+          "given": {
+            "title": "Given",
+            "type": "boolean"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "enum": [
+                  "gift_not_due",
+                  "not_started"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refusal"
+          },
+          "visit": {
+            "title": "Visit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "visit",
+          "due",
+          "given",
+          "refusal"
+        ],
+        "title": "GiftMarkView",
+        "type": "object"
+      },
+      "GiftPressRequest": {
+        "additionalProperties": false,
+        "description": "False takes \"given\" back.",
+        "properties": {
+          "given": {
+            "title": "Given",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "given"
+        ],
+        "title": "GiftPressRequest",
+        "type": "object"
+      },
+      "GiftReplayRow": {
+        "additionalProperties": false,
+        "properties": {
+          "gifts": {
+            "title": "Gifts",
+            "type": "integer"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "visits",
+          "gifts"
+        ],
+        "title": "GiftReplayRow",
+        "type": "object"
+      },
+      "GiftRuleRequest": {
+        "additionalProperties": false,
+        "description": "The gift as the page saves it (T373): the number and the words stay while off.",
+        "properties": {
+          "gift": {
+            "title": "Gift",
+            "type": "string"
+          },
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          },
+          "visits": {
+            "maximum": 10.0,
+            "minimum": 3.0,
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "visits",
+          "gift",
+          "on"
+        ],
+        "title": "GiftRuleRequest",
+        "type": "object"
+      },
+      "GiftRuleView": {
+        "additionalProperties": false,
+        "description": "`visits` and `gift` are null until first saved; `since` is the first day that\ncounts, null while off.",
+        "properties": {
+          "gift": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gift"
+          },
+          "in_the_middle": {
+            "title": "In The Middle",
+            "type": "integer"
+          },
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "visits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visits"
+          }
+        },
+        "required": [
+          "visits",
+          "gift",
+          "on",
+          "since",
+          "in_the_middle"
+        ],
+        "title": "GiftRuleView",
+        "type": "object"
+      },
+      "GiftSuggestRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "language": {
+            "enum": [
+              "he",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language"
+        ],
+        "title": "GiftSuggestRequest",
+        "type": "object"
+      },
+      "GiftSuggestionAnswer": {
+        "additionalProperties": false,
+        "description": "Null: the AI did not suggest this time. Nothing was saved.",
+        "properties": {
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestedGift"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "suggestion"
+        ],
+        "title": "GiftSuggestionAnswer",
+        "type": "object"
+      },
+      "GiftTermsView": {
+        "additionalProperties": false,
+        "description": "The terms suggested by code from the salon's own history (T373, points 11 and\n12). With `little_data` no AI is offered.",
+        "properties": {
+          "gap_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap Days"
+          },
+          "little_data": {
+            "title": "Little Data",
+            "type": "boolean"
+          },
+          "recent_visits": {
+            "title": "Recent Visits",
+            "type": "integer"
+          },
+          "replay": {
+            "items": {
+              "$ref": "#/components/schemas/GiftReplayRow"
+            },
+            "title": "Replay",
+            "type": "array"
+          },
+          "returning": {
+            "title": "Returning",
+            "type": "integer"
+          },
+          "suggested": {
+            "title": "Suggested",
+            "type": "integer"
+          },
+          "under_a_year": {
+            "title": "Under A Year",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "suggested",
+          "little_data",
+          "under_a_year",
+          "gap_days",
+          "returning",
+          "recent_visits",
+          "replay"
+        ],
+        "title": "GiftTermsView",
+        "type": "object"
+      },
+      "GiftWindow": {
+        "additionalProperties": false,
+        "description": "One appointment's gift after a press.",
+        "properties": {
+          "gift": {
+            "title": "Gift",
+            "type": "string"
+          },
+          "mark": {
+            "$ref": "#/components/schemas/GiftMarkView"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "visits",
+          "gift",
+          "mark"
+        ],
+        "title": "GiftWindow",
         "type": "object"
       },
       "GoogleCalendarCard": {
@@ -9521,6 +9844,25 @@
           "trial_usage"
         ],
         "title": "SubscriptionView",
+        "type": "object"
+      },
+      "SuggestedGift": {
+        "additionalProperties": false,
+        "properties": {
+          "gift": {
+            "title": "Gift",
+            "type": "string"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "visits",
+          "gift"
+        ],
+        "title": "SuggestedGift",
         "type": "object"
       },
       "SuggestedLength": {
@@ -17551,7 +17893,7 @@
     },
     "/v1/businesses/{business_id}/diary/appointments": {
       "get": {
-        "description": "Every appointment that overlaps the range (at most 62 days), cancelled ones and\nno-shows too. Any member.",
+        "description": "Every appointment that overlaps the range (at most 62 days), cancelled ones and\nno-shows too, and the gift's marks beside them. Any member.",
         "operationId": "list_diary_appointments",
         "parameters": [
           {
@@ -18035,6 +18377,145 @@
           }
         ],
         "summary": "Cancel Diary Appointment",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/diary/appointments/{appointment_id}/gift": {
+      "post": {
+        "description": "The desk gave the gift, from the start of the appointment's day, or takes that\nback. Again: the same answer. Owner, administrator or operator.",
+        "operationId": "mark_diary_gift",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "appointment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Appointment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GiftPressRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GiftWindow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "appointment_state, `type` is gift_off (off, or not our diary), gift_not_due or not_started. Nothing was written."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mark Diary Gift",
         "tags": [
           "diary"
         ]
@@ -19297,6 +19778,450 @@
           }
         ],
         "summary": "List Diary Free Times",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/diary/gift": {
+      "get": {
+        "description": "The gift as set, and how many customers are in the middle. Any member.",
+        "operationId": "get_diary_gift",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GiftRuleView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Diary Gift",
+        "tags": [
+          "diary"
+        ]
+      },
+      "put": {
+        "description": "Set the number, the words, and on or off. Owner or administrator only.",
+        "operationId": "save_diary_gift",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GiftRuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GiftRuleView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "diary_off."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save Diary Gift",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/diary/gift/terms": {
+      "get": {
+        "description": "The number of visits code suggests from the last year, and what each number\nwould have given. No model is asked. Any member.",
+        "operationId": "get_diary_gift_terms",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GiftTermsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "diary_off."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Diary Gift Terms",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/diary/gift/terms/suggest": {
+      "post": {
+        "description": "The AI's suggestion, on a press: one call at most, nothing saved; none with\nlittle data. Owner or administrator only.",
+        "operationId": "suggest_diary_gift_terms",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GiftSuggestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GiftSuggestionAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "diary_off."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Suggest Diary Gift Terms",
         "tags": [
           "diary"
         ]

@@ -97,6 +97,45 @@ describe("reads", () => {
     },
   );
 
+  // T373: the gift travels beside the appointments, by id.
+  it("carries the gift's marks through, merged over the calls", async () => {
+    const mark = { visit: 5, due: true, given: false, refusal: null };
+    let calls = 0;
+    const fetcher = vi.fn<Fetch>(async () => {
+      calls += 1;
+      return Response.json({
+        appointments: [],
+        gift: {
+          visits: 5,
+          gift: "x",
+          marks: { [`a${calls}`]: mark },
+          due_today: calls === 1 ? 2 : 0,
+        },
+      });
+    });
+    const from = new Date("2027-01-01T00:00:00Z");
+    const to = new Date("2027-04-01T00:00:00Z");
+    expect(await readAppointments(TOKEN, ID, from, to, options(fetcher))).toMatchObject({
+      status: "ok",
+      gift: { visits: 5, gift: "x", marks: { a1: mark, a2: mark }, due_today: 2 },
+    });
+  });
+
+  it.each([
+    ["off", null],
+    ["absent", undefined],
+    ["not in the contract's shape", { visits: "5", marks: [] }],
+  ])("has no gift when it is %s, and the day is read all the same", async (_name, gift) => {
+    const fetcher = vi.fn<Fetch>(async () => Response.json({ appointments: [], gift }));
+    const from = new Date("2027-01-01T00:00:00Z");
+    const to = new Date("2027-01-02T00:00:00Z");
+    expect(await readAppointments(TOKEN, ID, from, to, options(fetcher))).toEqual({
+      status: "ok",
+      entries: [],
+      gift: null,
+    });
+  });
+
   it("is one error when any of the calls fails", async () => {
     let calls = 0;
     const fetcher = vi.fn<Fetch>(async () =>

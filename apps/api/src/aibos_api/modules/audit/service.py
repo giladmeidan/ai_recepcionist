@@ -172,6 +172,10 @@ class AuditAction(StrEnum):
     DIARY_APPOINTMENT_CANCELLED = "diary_appointment.cancelled"
     DIARY_APPOINTMENT_NO_SHOW = "diary_appointment.no_show"
     DIARY_APPOINTMENT_NO_SHOW_UNDONE = "diary_appointment.no_show_undone"
+    # T373: the gift of a regular customer. Numbers and flags only: never its words.
+    DIARY_GIFT_RULE_SAVED = "diary_gift.rule_saved"
+    DIARY_GIFT_GIVEN = "diary_gift.given"
+    DIARY_GIFT_UNDONE = "diary_gift.undone"
     # T351: the draft the setup offers. The target is the business.
     DIARY_DRAFT_MADE = "diary_draft.made"
     DIARY_DRAFT_ANSWERED = "diary_draft.item_answered"

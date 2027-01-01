@@ -19,10 +19,13 @@ const HEAD = "flex h-14 flex-col justify-center border-b px-3";
 
 function Appointment({
   item,
+  gift,
   timeZone,
   onOpen,
 }: {
   item: GridAppointment;
+  // A gift is due on it (T373).
+  gift: boolean;
   timeZone: string;
   onOpen: (appointment: AppointmentView) => void;
 }) {
@@ -36,7 +39,10 @@ function Appointment({
   const ownLine = mark !== null && height >= MARK_LINE;
   // A cancelled one is never drawn here, so where space lacks the short word is "moved".
   const shortMark = mark !== null && !ownLine ? t("movedShort") : null;
+  // On its own line's start where there is one, which is never cut; else after the name, which gives way to it.
+  const giftAfterName = gift && height < 40;
   const notes = [
+    gift ? t("gift") : null,
     noShow ? t("noShow") : null,
     mark,
     item.before ? t("fromBefore") : null,
@@ -72,9 +78,19 @@ function Appointment({
       >
         {/* The name first, at its full width up to the line's: what follows it is cut, never the name. */}
         <span className="flex max-w-full">
-          <span className="max-w-full shrink-0 truncate font-semibold">
+          <span
+            className={cn(
+              "max-w-full truncate font-semibold",
+              giftAfterName ? "min-w-0" : "shrink-0",
+            )}
+          >
             <bdi>{one.customer_name}</bdi>
           </span>
+          {giftAfterName && (
+            <span className="shrink-0 font-semibold text-brand" data-mark="gift">
+              &nbsp;· {t("gift")}
+            </span>
+          )}
           <span className="min-w-0 truncate font-semibold">
             {height < 40 && (
               <>
@@ -94,6 +110,11 @@ function Appointment({
         </span>
         {height >= 40 && (
           <span className="max-w-full truncate">
+            {gift && (
+              <span className="font-semibold text-brand" data-mark="gift">
+                {t("gift")} ·{" "}
+              </span>
+            )}
             <Times from={from} to={to} /> · <bdi>{one.service_name}</bdi>
           </span>
         )}
@@ -109,10 +130,13 @@ function Appointment({
 
 export function DiaryGrid({
   layout,
+  due,
   timeZone,
   onOpen,
 }: {
   layout: Layout;
+  // The appointments a gift is due on.
+  due: ReadonlySet<string>;
   timeZone: string;
   onOpen: (appointment: AppointmentView) => void;
 }) {
@@ -184,6 +208,7 @@ export function DiaryGrid({
                     <Appointment
                       key={item.appointment.id}
                       item={item}
+                      gift={due.has(item.appointment.id)}
                       timeZone={timeZone}
                       onOpen={onOpen}
                     />

@@ -143,6 +143,7 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "sources_daily_cap_usd",
         "preferences_daily_cap_usd",
         "diary_draft_daily_cap_usd",
+        "diary_gift_daily_cap_usd",
         "setup_agent_v2",
         "receptionist_v2",
         "receptionist_v2_effort",
@@ -362,6 +363,7 @@ def test_the_three_new_per_business_caps_are_bounded_settings(
         ("sources_daily_cap_usd", 0.5),
         ("preferences_daily_cap_usd", 0.1),
         ("diary_draft_daily_cap_usd", 0.1),
+        ("diary_gift_daily_cap_usd", 0.01),
     ):
         assert getattr(make_settings(), name) == default
         for good in (0, 100, 0.37):

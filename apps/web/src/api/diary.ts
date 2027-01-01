@@ -13,6 +13,9 @@ export type StaffView = Schemas["StaffView"];
 export type StaffRequest = Schemas["StaffRequest"];
 export type TimeOffView = Schemas["TimeOffView"];
 export type AppointmentView = Schemas["AppointmentView"];
+// The gift of a regular customer beside the appointments, by id (T373).
+export type GiftDay = Schemas["GiftDay"];
+export type GiftMarkView = Schemas["GiftMarkView"];
 export type DiaryMode = Schemas["Mode"];
 export type StaffFreeTimes = Schemas["StaffFreeTimes"];
 export type DiarySettings = Required<Schemas["DiarySettings"]>;
@@ -93,8 +96,8 @@ export async function readDiaryStaff(
 }
 
 // What overlaps `[from, to)`, in as many calls as the API's 62 days take. An entry that lies across two of them is
-// given once; earliest first.
-async function readRange<T extends { id: string; starts_at: string }>(
+// given once; earliest first. `extra` is what else each answer holds.
+async function readRange<T extends { id: string; starts_at: string }, E = undefined>(
   path: string,
   key: string,
   accessToken: string,
@@ -102,42 +105,86 @@ async function readRange<T extends { id: string; starts_at: string }>(
   from: Date,
   to: Date,
   options: Options,
-): Promise<{ status: "ok"; entries: T[] } | ReadFailure> {
+  extra: (body: unknown) => E = () => undefined as E,
+): Promise<{ status: "ok"; entries: T[]; extras: E[] } | ReadFailure> {
   if (!UUID_PATTERN.test(businessId)) return { status: "error" };
+  const list = listOf<T>(key);
+  const parse = (body: unknown) => {
+    const found = list(body);
+    return found === null ? null : { found, extra: extra(body) };
+  };
   const parts = await Promise.all(
     windows(from, to).map(([start, end]) => {
       const query = new URLSearchParams({ from: start.toISOString(), to: end.toISOString() });
-      return read(`${base(businessId)}/${path}?${query}`, accessToken, options, listOf<T>(key));
+      return read(`${base(businessId)}/${path}?${query}`, accessToken, options, parse);
     }),
   );
   const entries = new Map<string, T>();
+  const extras: E[] = [];
   for (const part of parts) {
     if (part.status !== "ok") return part;
-    for (const entry of part.value) entries.set(entry.id, entry);
+    for (const entry of part.value.found) entries.set(entry.id, entry);
+    extras.push(part.value.extra);
   }
   const sorted = [...entries.values()].sort(
     (a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at),
   );
-  return { status: "ok", entries: sorted };
+  return { status: "ok", entries: sorted, extras };
 }
 
-export const readTimeOff = (
+export async function readTimeOff(
   accessToken: string,
   businessId: string,
   from: Date,
   to: Date,
   options: Options = {},
-) => readRange<TimeOffView>("time-off", "time_off", accessToken, businessId, from, to, options);
+): Promise<{ status: "ok"; entries: TimeOffView[] } | ReadFailure> {
+  const result = await readRange<TimeOffView>(
+    "time-off",
+    "time_off",
+    accessToken,
+    businessId,
+    from,
+    to,
+    options,
+  );
+  return result.status === "ok" ? { status: "ok", entries: result.entries } : result;
+}
 
-// Cancelled ones and no-shows too.
-export const readAppointments = (
+// The gift of one answer; null while off, on Google, or in a shape this client cannot read: the day is drawn without it.
+function giftOf(body: unknown): GiftDay | null {
+  const gift = isRecord(body) ? body.gift : null;
+  return isRecord(gift) &&
+    typeof gift.visits === "number" &&
+    typeof gift.gift === "string" &&
+    typeof gift.due_today === "number" &&
+    isRecord(gift.marks)
+    ? (gift as GiftDay)
+    : null;
+}
+
+// The marks of every call in one. `due_today` counts the customers of one call's appointments, so it holds only for a
+// range read in one call (today's is): a longer range is cut into windows that need not fall on a midnight, and the
+// largest count kept may miss some of today's.
+function mergeGifts(parts: (GiftDay | null)[]): GiftDay | null {
+  const found = parts.filter((part) => part !== null);
+  if (found.length === 0) return null;
+  return {
+    ...found[0]!,
+    marks: Object.assign({}, ...found.map((part) => part.marks)),
+    due_today: Math.max(...found.map((part) => part.due_today)),
+  };
+}
+
+// Cancelled ones and no-shows too, and the gift's marks beside them (null: no gift to show).
+export async function readAppointments(
   accessToken: string,
   businessId: string,
   from: Date,
   to: Date,
   options: Options = {},
-) =>
-  readRange<AppointmentView>(
+): Promise<{ status: "ok"; entries: AppointmentView[]; gift: GiftDay | null } | ReadFailure> {
+  const result = await readRange<AppointmentView, GiftDay | null>(
     "appointments",
     "appointments",
     accessToken,
@@ -145,7 +192,12 @@ export const readAppointments = (
     from,
     to,
     options,
+    giftOf,
   );
+  return result.status === "ok"
+    ? { status: "ok", entries: result.entries, gift: mergeGifts(result.extras) }
+    : result;
+}
 
 export async function writeDiary(
   method: Exclude<Method, "GET">,

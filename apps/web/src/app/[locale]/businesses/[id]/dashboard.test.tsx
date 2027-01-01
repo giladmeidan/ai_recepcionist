@@ -444,6 +444,40 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     }
   });
 
+  // T373: the mark in today's list, and the line under it that also counts who is past the rows shown.
+  it("page: a gift due today is marked and said, from the read the page already makes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-31T06:00:00Z"));
+      brainApi.readLiveVersion.mockResolvedValue(LIVE);
+      diaryApi.readDiaryMode.mockResolvedValue({ status: "ok", mode: "own" });
+      const entries = Array.from({ length: 7 }, (_, i) => ({
+        id: `a${i}`,
+        starts_at: `2026-12-31T0${i + 1}:00:00Z`,
+        ends_at: `2026-12-31T0${i + 1}:30:00Z`,
+        status: "booked",
+        customer_name: "n",
+        service_name: "s",
+      }));
+      const mark = { visit: 5, due: true, given: false, refusal: null };
+      const gift = { visits: 5, gift: "x", marks: { a1: mark, a6: mark }, due_today: 2 };
+      diaryApi.readAppointments.mockResolvedValue({ status: "ok", entries, gift });
+      const out = html(locale, await page(locale, ID));
+      // The seventh is past the six shown: one row is marked, two customers are counted.
+      expect(out.match(/data-mark="gift"/g)).toHaveLength(1);
+      expect(out).toContain(locale === "he" ? "לשני לקוחות" : "to 2 customers today");
+      expect(diaryApi.readAppointments).toHaveBeenCalledTimes(1);
+
+      requests.reset();
+      diaryApi.readAppointments.mockResolvedValue({ status: "ok", entries, gift: null });
+      const off = html(locale, await page(locale, ID));
+      expect(off).not.toContain('data-mark="gift"');
+      expect(off).not.toContain("data-gifts-due");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // Review Q4: from the two reads to the page.
   it("page: the changes not published and the suggestions that wait come from their reads", async () => {
     brainApi.readLiveVersion.mockResolvedValue(LIVE);
