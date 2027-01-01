@@ -215,6 +215,7 @@ from aibos_api.modules.tools import (
     ToolRefusal,
     Upcoming,
     as_data,
+    asks_for_change,
     asks_to_book,
     confirm_change,
     execute,
@@ -225,6 +226,7 @@ from aibos_api.modules.tools import (
     hold_handoff,
     knows_people,
     leaves_it_open,
+    left_text,
     looked_times,
     named_choices,
     person_wished,
@@ -1283,6 +1285,32 @@ class DiaryLooks:
         none = TurnOutput(outcome="clarify", text="", choices=[], facts=[])
         return Answer(with_questions(none, self.to_ask), held_back=self.rounds)
 
+    def message_left(
+        self, said: TurnOutput, confirmed: set[str], tried: set[str]
+    ) -> Answer | None:
+        """The reply code writes where the customer asked for a change that cannot be
+        made here and this turn left the team a message (T353, paid run 2d: her own
+        words could be read as a cancellation). Only when that is all the turn did, it
+        is their one appointment, and her reply tells nothing else of the salon than a
+        policy."""
+        if (
+            not self.can_change
+            or confirmed != {"message_taken"}
+            or said.outcome != "message_taken"
+            or tried & {UNCONFIRMED, CHANGED}
+            or self.changes.made
+            or len(self.world.appointments) != 1
+            or self.world.appointments[0].changeable
+            or any(not key.startswith("policies/") for key in said.facts)
+            or not asks_for_change(self.customer_texts)
+        ):
+            return None
+        (one,) = self.world.appointments
+        text = left_text(
+            one.start, one.person, one.name, language_of(self.customer_texts)
+        )
+        return Answer(said.model_copy(update={"text": text, "choices": []}))
+
     def _maybe_free(self) -> list[LookedTime]:
         """The times of this chat's looks that a choice could offer: not one of an
         earlier turn that the customer has since booked, with that same person."""
@@ -1724,6 +1752,10 @@ async def _converse(
                 return ready
         if not isinstance(output, TurnOutput):
             raise InvalidOutput("the model returned no structured answer")
+        if looks is not None:
+            left = looks.message_left(output, confirmed, tried)
+            if left is not None:
+                return replace(left, held_back=held_back + looks.rounds)
         asked_again = correction(
             output,
             confirmed,

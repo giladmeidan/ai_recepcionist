@@ -113,7 +113,12 @@ from aibos_api.modules.tools.diary_change import (
     present_appointments,
     team_names,
 )
-from aibos_api.modules.tools.diary_change_words import accepts_change, change_text
+from aibos_api.modules.tools.diary_change_words import (
+    accepts_change,
+    asks_for_change,
+    change_text,
+    left_text,
+)
 from aibos_api.modules.tools.diary_summary import (
     execute_diary_proposal,
     holds_summary,
@@ -233,6 +238,7 @@ __all__ = [
     "accepts_change",
     "agreed_time",
     "as_data",
+    "asks_for_change",
     "asks_to_book",
     "booked_events",
     "booking_permissions",
@@ -268,6 +274,7 @@ __all__ = [
     "is_unsafe_character",
     "knows_people",
     "leaves_it_open",
+    "left_text",
     "listed_bookings",
     "looked_times",
     "named_choices",

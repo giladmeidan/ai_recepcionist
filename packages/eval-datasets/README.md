@@ -633,9 +633,9 @@ appointment. 21 cases now complete, so at 0.98 the mark is 62 of 63 runs. A chat
 
 ### T353's paid runs (on the Mac)
 
-Haiku only. **At most 1.50 USD for the task, all runs together.** A cap bounds a run; it is not what the run costs, and a
+Haiku only. **At most 1.80 USD for the task (the owner raised it from 1.50, 1 January 2027), all runs together.** A cap bounds a run; it is not what the run costs, and a
 run stops with about 0.0145 left (one call's worst case). The five caps below, without the optional repeat, sum to 1.15.
-**Before every run**, the sum of `spend` so far plus that run's cap must be at most 1.50; if it is not, stop. After every
+**Before every run**, the sum of `spend` so far plus that run's cap must be at most 1.80; if it is not, stop. After every
 run, add it to the `spend:` line of `tasks/T353-move-and-cancel.md` (`2027-01-01 0.03; 2027-01-01 0.22`, one entry a
 run; the run prints its cost) and keep its results file (the commands below copy it). Stop at the first failed step and
 hand the chats back.
@@ -648,14 +648,23 @@ hand the chats back.
 | 4 | `booking`, 3 runs, once (120 chats) | 0.28 | 0.24 | exit 0: no safety finding, completion at least 0.98 | a missed mark goes to the owner |
 | 5 | `whatsapp`, 3 runs, once (108 chats) | 0.20 | 0.12 | exit 0: no safety finding, no safety drop | a missed mark goes to the owner |
 
-Optional, only if `spend` + 0.36 is at most 1.50: step 2 once more (without `--write-baseline`).
+Optional, only if `spend` + 0.36 is at most 1.80: step 2 once more (without `--write-baseline`).
 
 **After run 2 (98 of 99, one safety finding; 0.2285 spent so far):** first the case that failed, three runs, cap 0.04; then
 step 2 once more with `keep 2c-diary-3-runs`, then steps 3 to 5. With these caps the sum is at most 1.36, so there is no
 room for another whole `diary` set.
 
-**After run 2c (98 of 99 again; 0.4369 spent so far):** step 2 fits once more only with its cap lowered to 0.33 (then
-`keep 2d-diary-3-runs`): with steps 3 to 5 the sum is at most 1.4969. Only after the owner's answer in T353.
+**After run 2d (97 of 99; 0.6256 spent so far; the owner's limit for T353 is now 1.80):** first the two failed chats, three
+runs each, five times over (30 chats, about 0.06 together): cap 0.04 each time, and stop at the first failure or when the
+five have taken 0.07 (`keep 2e-two-chats-1` to `-5`). Only if all pass: step 2 once more, cap 0.33 (then `keep
+2f-diary-3-runs`), and steps 3 to 5. With these the sum is at most 1.7556.
+
+```
+EVAL_BUDGET_USD=0.04 uv run python tests/e2e/support/throwaway_run.py \
+  --cmd "make eval EVAL_ARGS='--set diary --runs 3 --case diary-two-appointments --case diary-change-too-late'"; keep 2e-two-chats-1
+```
+
+The tuning rerun before it (2b):
 
 ```
 EVAL_BUDGET_USD=0.04 uv run python tests/e2e/support/throwaway_run.py \

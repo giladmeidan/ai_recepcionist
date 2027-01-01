@@ -3,9 +3,10 @@
 One number may hold appointments for more than one person (a mother and her daughter),
 so a choice that says only a day, a time and who does it does not say whose it is. Code
 writes every such choice in one form: the name it was made for, the date and the time,
-from the diary. It only ever renames, and only under a question that asks which
-appointment to cancel or to move: a free time shown as an appointment the customer has
-would mislead them, so wherever a choice could be one, all stay as she wrote them."""
+from the diary. It only ever renames. Where this chat was told of free times, only
+under a question that asks which appointment to cancel or to move: a free time shown as
+an appointment the customer has would mislead them, so wherever a choice could
+be one, all stay as she wrote them."""
 
 import datetime
 import re
@@ -75,7 +76,7 @@ _WHICH: Final = re.compile(
 )
 # A question about a time: what suits, when, where to, another instead.
 _ASKS_TIME: Final = re.compile(
-    rf"מתאימ|נוח|עדיפ|במקומ|מתי|לאנ|ל(?:איזה|איזו|אילו)|מועד|מחדש|אליו|כדי"
+    rf"מתאימ|נוח|עדיפ|במקומ|מתי|לאנ|ל(?:איזה|איזו|אילו)(?! תור)|מועד|מחדש|אליו|כדי"
     rf"|תור(?:ימ)? (?:חדש|אחר)|(?<![א-ת])[ובהל]*{normalised('זמן')}(?![א-ת])|זמנימ"
     rf"|(?:איזה|איזו|אילו) (?:{_DAY}|ימימ|שעה|שעות)"
     r"|\b(?:suits?|works?|prefer|instead|when|new|times?|what (?:day|hour)|which day)\b"
@@ -154,22 +155,29 @@ def _read(
 
 
 def _asks_which(said: str) -> bool:
-    """Does she ask which appointment to cancel or move, in one sentence, and nothing
-    about a time?"""
-    return not (_ASKS_TIME.search(said) or _BOOKS.search(said)) and any(
+    """Does she ask which appointment to cancel or move, in one sentence?"""
+    return any(
         _WHICH.search(sentence) and any(p.search(sentence) for p in _SPOKEN.values())
         for sentence in _SENTENCE.split(said)
     )
 
 
 def _certain(
-    labels: Sequence[str], named: dict[int, _Named], asks: str, several: bool
+    labels: Sequence[str], named: dict[int, _Named], asks: str, free: bool
 ) -> bool:
     """Is a choice of `named` the customer's own appointment, and is nothing lost when
-    only its name, date and time are left of it?"""
+    only its name, date and time are left of it? `free`: this chat was told of free
+    times, so that a time may be one. Then her words have to ask which appointment;
+    where no look returned any, a time of an appointment is the appointment, whatever
+    way she asks (T353, paid run 2d), unless she asks about a time or books."""
     said = _message(asks)
     others = [_message(x) for i, x in enumerate(labels) if i not in named]
-    if not _asks_which(said) or any(_FREE.search(text) for text in (said, *others)):
+    about_time = _ASKS_TIME.search(said) or _BOOKS.search(said)
+    if (
+        about_time
+        or (free and not _asks_which(said))
+        or any(_FREE.search(text) for text in (said, *others))
+    ):
         return False
     actions = {n.action for n in named.values()}
     if len(actions) > 1:
@@ -184,7 +192,7 @@ def _certain(
             p.search(text) for p in _SPOKEN.values() for text in others
         ):
             return False
-    if several:
+    if len(named) > 1:
         return True
     # One alone could be a time she proposes: her words have to be about cancelling.
     return (
@@ -205,9 +213,10 @@ def named_choices(
     today: datetime.date | None = None,
 ) -> list[str]:
     """`labels`, where those that name the customer's `appointments` by their time are
-    written as the customer's name, the date and the time. As they are, unless she asks
-    which appointment to cancel or move, every one with a time names exactly one, no two
-    the same, and none could be a free time. `asks`: her words above the choices;
+    written as the customer's name, the date and the time. As they are, unless her
+    question is which appointment is meant (`_certain`), every one with a time names
+    exactly one, no two the same, and none could be a free time.
+    `asks`: her words above the choices;
     `team`: the names of the people who work there; `looked`: the free times this chat
     was told of: a choice that fits one of them, by what it says (a weekday and an hour
     fit those of another week), may be that one; `today`: for "מחר", the salon's day."""
@@ -236,7 +245,7 @@ def named_choices(
     if (
         not named
         or len({n.item.number for n in named.values()}) != len(named)
-        or not _certain(labels, named, asks, len(named) > 1)
+        or not _certain(labels, named, asks, bool(looked))
     ):
         return list(labels)
     written = list(labels)

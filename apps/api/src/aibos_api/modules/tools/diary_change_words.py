@@ -18,6 +18,7 @@ change nothing by the same list."""
 import datetime
 import re
 import unicodedata
+from collections.abc import Iterable
 from typing import Final
 from zoneinfo import ZoneInfo
 
@@ -47,8 +48,10 @@ from aibos_api.modules.tools.diary_summary import _slot, _value
 
 __all__ = [
     "accepts_change",
+    "asks_for_change",
     "change_text",
     "done_text",
+    "left_text",
     "reads_yes",
     "refusal_text",
     "shown_language",
@@ -85,6 +88,11 @@ _TEXTS: Final = {
         "unknown": ("לא ידוע כרגע אם השינוי בוצע. אפשר להשאיר הודעה כדי שהצוות יבדוק."),
         "not_made": "לפי היומן, השינוי לא בוצע. אפשר לבקש אותו שוב.",
         "standing": "כרגע התור: {slot}, אצל {person}.",
+        # THE HEBREW IS A DRAFT.
+        "left": (
+            "רשמתי את ההודעה לצוות. התור ב{slot}, אצל {person}, על שם {name}, "
+            "עדיין קבוע: לא בוצע בו שינוי. הצוות יחזור אליכם."
+        ),
         "gone": "כרגע התור אינו מופיע ביומן כתור פעיל.",
     },
     "en": {
@@ -130,9 +138,18 @@ _TEXTS: Final = {
         ),
         "not_made": ("The diary does not show that change. You can ask for it again."),
         "standing": "As it stands now: {slot}, with {person}.",
+        "left": (
+            "I left the message for the team. The appointment on {slot}, with "
+            "{person}, under the name {name}, still stands: nothing was changed. "
+            "The team will get back to you."
+        ),
         "gone": "The diary no longer shows it as an active appointment.",
     },
 }
+_CHANGE_ASKED: Final = re.compile(
+    r"בטל|ביטול|להזיז|תזיז|הזז|להעביר את התור|לדחות|תדח|להקדימ|תקדימ|לשנות את התור"
+    r"|\b(?:cancel|move|reschedul|postpone)"
+)
 # A refusal's code and the line that tells it; any other is "not_possible".
 _REFUSALS: Final = {
     "slot_taken": "slot_taken",
@@ -175,6 +192,19 @@ def standing_text(start: datetime.datetime | None, person: str, language: str) -
     return _TEXTS[language]["standing"].format(
         slot=_slot(start, language), person=_value(person)
     )
+
+
+def left_text(start: datetime.datetime, person: str, name: str, language: str) -> str:
+    """A message was left about an appointment that cannot be changed here: what was
+    done, and that the appointment stands."""
+    return _TEXTS[language]["left"].format(
+        slot=_slot(start, language), person=_value(person), name=_value(name)
+    )
+
+
+def asks_for_change(texts: Iterable[str]) -> bool:
+    """Do the customer's own messages speak of moving or cancelling?"""
+    return any(_CHANGE_ASKED.search(normalised(t)) for t in texts)
 
 
 def refusal_text(

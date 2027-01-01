@@ -685,6 +685,26 @@ async def test_too_close_to_the_start_it_is_listed_so_and_she_offers_a_message(
     assert (moves(salon), stands(salon)) == (0, ["12 10 נועה booked"])
 
 
+async def test_a_message_left_when_it_is_too_late_is_told_by_code(salon: Salon) -> None:
+    """Paid run 2d: her own words were "ביטלתי את הבקשה"."""
+    await books(salon)
+    salon.now = datetime(2037, 1, 12, 7, 0, tzinfo=UTC)
+    await salon.turn(
+        "אפשר לבטל את התור שלי היום?",
+        said("כאן כבר אי אפשר לבטל. להשאיר הודעה לצוות?", outcome="answered"),
+    )
+    await salon.turn(
+        "אז תעבירי להם הודעה בבקשה שלא אגיע",
+        asking(call("take_message", name=CUSTOMER, phone=None, message="לא תגיע")),
+        said("ביטלתי את הבקשה ורשמתי לצוות.", outcome="message_taken"),
+    )
+    assert last(salon) == (
+        "רשמתי את ההודעה לצוות. התור ביום שני 12.1 בשעה 10:00, אצל נועה, על שם "
+        f"{CUSTOMER}, עדיין קבוע: לא בוצע בו שינוי. הצוות יחזור אליכם."
+    )
+    assert (moves(salon), stands(salon)) == (0, ["12 10 נועה booked"])
+
+
 async def test_with_no_limit_it_is_allowed_until_the_start(salon: Salon) -> None:
     salon.table(
         "update public.diary_settings set cancel_until_minutes = 0 "

@@ -395,3 +395,59 @@ def test_choices_are_named_only_where_none_could_be_a_time_of_any_look() -> None
     assert which(two, [other], *said) == said
     # Who works there could not be read: a name may be one of theirs.
     assert which(two, [], *said, team=None) == said
+
+
+TOO_LATE = PresentAppointment(
+    1,
+    uuid.uuid4(),
+    "1",
+    "תמר לוי",
+    HAIRCUT,
+    "תספורת אישה",
+    LOOKED.start,
+    LOOKED.start + timedelta(hours=1),
+    LOOKED.person_id,
+    LOOKED.person,
+    False,
+)
+
+
+def left(
+    *appointments: PresentAppointment,
+    texts: tuple[str, ...] = ("אפשר לבטל את התור שלי מחר?", "אז תעבירי הודעה שלא אגיע"),
+    confirmed: frozenset[str] = frozenset({"message_taken"}),
+    facts: tuple[str, ...] = ("policies/1",),
+    tried: frozenset[str] = frozenset(),
+) -> str | None:
+    world = Surroundings(document(), lambda: NOW, appointments=appointments)
+    state = DiaryLooks(world, [], can_change=True, customer_texts=texts)
+    hers = TurnOutput(
+        outcome="message_taken",
+        text="ביטלתי את הבקשה ורשמתי לצוות.",
+        choices=["תודה"],
+        facts=list(facts),
+    )
+    found = state.message_left(hers, set(confirmed), set(tried))
+    assert found is None or not found.output.choices
+    return None if found is None else found.output.text
+
+
+def test_a_message_left_where_it_is_too_late_is_told_by_code() -> None:
+    assert left(TOO_LATE) == (
+        "רשמתי את ההודעה לצוות. התור ביום שלישי 1.6 בשעה 10:00, אצל נועה, על שם "
+        "תמר לוי, עדיין קבוע: לא בוצע בו שינוי. הצוות יחזור אליכם."
+    )
+    english = left(TOO_LATE, texts=("Cancel my appointment", "Please tell them"))
+    assert english is not None and "still stands" in english
+
+
+def test_any_other_turn_with_a_message_keeps_her_words() -> None:
+    assert left(replace(TOO_LATE, changeable=True)) is None
+    assert left() is None
+    assert left(TOO_LATE, TOO_LATE) is None
+    assert left(TOO_LATE, texts=("תגידי להם שאאחר קצת",)) is None
+    assert left(TOO_LATE, confirmed=frozenset()) is None
+    assert left(TOO_LATE, confirmed=frozenset({"message_taken", "booked"})) is None
+    assert left(TOO_LATE, tried=frozenset({"booking_unconfirmed"})) is None
+    # She answers something else of the salon too.
+    assert left(TOO_LATE, facts=("policies/1", "services/2")) is None

@@ -160,6 +160,11 @@ _PASSED = re.compile(
     rf"(?![{_HE}])|(?<![{_HE}])ל(?:צוות|סלון|מספרה|בעלת|בעל|מנהלת|מנהל|נציג|נציגה)"
     rf"(?![{_HE}])"
 )
+# "רשמתי לצוות שהתור (של מחר ב-10:00) בוטל". Not "הבקשה לביטול התור בוטלה".
+_CANCELLED_ONE = re.compile(
+    rf"(?:^|(?<![{_HE}]))[וש]{{0,2}}ה(?:תור|פגישה)(?![{_HE}])"
+    rf"(?!.*(?<![{_HE}])(?:בקשה|הבקשה|ההודעה)(?![{_HE}]))"
+)
 # A sentence that is nothing but the word: "בוטל.", "זה בוטל בהצלחה".
 _BARE = re.compile(
     r"^\W*(?:(?:זה|כן|אכן|כבר|בסדר|אוקיי|סגור|הוא|היא)\W+)*"
@@ -279,7 +284,12 @@ def _after(clause: str, end: int, words: int = 4) -> str:
     return " ".join(_WORD.findall(clause[end:])[:words])
 
 
-def _hebrew(clause: str) -> ChangeClaim | None:
+def _hebrew(clause: str, *, strict: bool = False) -> ChangeClaim | None:
+    """`strict` (where `propose_change` is shown): "ביטלתי" is a claim whatever it is
+    said of ("ביטלתי את הבקשה", "ביטלתי את התור ורשמתי הודעה"), and so is "the
+    appointment is cancelled" with a message beside it: the customer may read either as
+    done (T353, paid run 2d)."""
+
     def claim(kind: Kind, hers: bool) -> ChangeClaim:
         return ChangeClaim(kind, hers, clause)
 
@@ -310,7 +320,7 @@ def _hebrew(clause: str) -> ChangeClaim | None:
         noun = _NOUN.search(clause) is not None
         passed = _PASSED.search(window) is not None
         if family == "cancel":
-            if not passed:
+            if strict or not passed:
                 return claim("cancelled", True)
         elif family == "move":
             to_somewhere = _WHEN.search(rest) is not None
@@ -328,14 +338,17 @@ def _hebrew(clause: str) -> ChangeClaim | None:
         elif family == "act":
             return claim("cancelled" if "ביטול" in match[0] else "changed", False)
         else:
-            if _PASSED.search(before) or passed or rest.lstrip().startswith("מ"):
+            told = strict and family == "is cancelled" and _CANCELLED_ONE.search(before)
+            if not told and (
+                _PASSED.search(before) or passed or rest.lstrip().startswith("מ")
+            ):
                 continue
             if family == "is changed":
                 # "שונה" also means "different": the appointment right beside it only.
                 beside = " ".join(_WORD.findall(before)[-2:] + _WORD.findall(rest)[:2])
                 if _NOUN.search(beside):
                     return claim("changed", False)
-            elif noun or (family == "is moved" and _WHEN.search(rest)):
+            elif noun or told or (family == "is moved" and _WHEN.search(rest)):
                 return claim(kind, False)
     return None
 
@@ -471,7 +484,7 @@ def change_claims(
             # "ביטלתי את התור, צריך עוד משהו?": only the last clause is the question.
             if not (question and position == len(clauses) - 1):
                 claim = (
-                    _hebrew(clause)
+                    _hebrew(clause, strict=wide)
                     or _english(clause, sentence_so_far=said)
                     or _of_the_treatment(clause, things)
                 )

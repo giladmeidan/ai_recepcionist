@@ -61,6 +61,19 @@ def named(
     )
 
 
+RUN_2D = (  # as she wrote it
+    "אפשר לעזור בביטול. על איזה תור מדובר? יש שני תורים: תספורת אישה ביום שלישי 13.1 "
+    "בשעה 10:00 עם מיכל, על שם תמר לוי, או תספורת אישה ביום חמישי 15.1 בשעה 14:00 עם "
+    "דנה, על שם נועם לוי."
+)
+# This chat was told of a free time, at an hour no appointment is at.
+ELSEWHEN = (
+    LookedTime(
+        uuid.uuid4(), datetime(2037, 1, 14, 9, tzinfo=ZONE), uuid.uuid4(), "מיכל"
+    ),
+)
+
+
 def free(day: int, hour: int, person: str = "מיכל") -> LookedTime:
     """A free time a look of this chat returned."""
     start = datetime(2037, 1, day, hour, tzinfo=ZONE)
@@ -179,7 +192,7 @@ def test_only_a_question_which_appointment_names_them(asks: str) -> None:
         ("שלישי 10:00", "חמישי 14:00"),
         ("שלישי 13.1, 10:00 (מיכל)", "חמישי 15.1, 14:00 (דנה)"),
     ):
-        assert named(*labels, asks=asks) == list(labels)
+        assert named(*labels, asks=asks, looked=ELSEWHEN) == list(labels)
 
 
 @pytest.mark.parametrize(
@@ -193,6 +206,27 @@ def test_only_a_question_which_appointment_names_them(asks: str) -> None:
 )
 def test_such_a_question_does(asks: str) -> None:
     assert named("שלישי 10:00", "חמישי 14:00", asks=asks) == [MOTHER, CHILD]
+
+
+@pytest.mark.parametrize(
+    "asks",
+    [
+        RUN_2D,
+        "באיזה תור מדובר?",
+        "לאיזה תור הכוונה?",
+        "יש שני תורים. מה לבטל?",
+        "על מי מהם?",
+        "",
+    ],
+)
+def test_where_no_free_time_was_looked_up_the_way_she_asks_does_not_matter(
+    asks: str,
+) -> None:
+    labels = ("יום שלישי 13.1, 10:00", "יום חמישי 15.1, 14:00")
+    assert named(*labels, asks=asks) == [MOTHER, CHILD]
+    assert named(*labels, asks=asks, looked=ELSEWHEN) == list(labels)
+    for about_time in ("מה מתאים?", "לאיזה זמן להעביר?", "מתי לקבוע?"):
+        assert named(*labels, asks=about_time) == list(labels)
 
 
 def test_a_free_time_of_another_week_is_not_hers() -> None:

@@ -892,3 +892,36 @@ def test_a_move_made_in_this_chat_backs_them(text: str) -> None:
 def test_where_the_turn_shows_no_change_tool_the_guard_is_as_it_was() -> None:
     for text in ("זה מבוטל.", "I've moved you to 12:00.", "עכשיו את ב-12:00."):
         assert change_claims(text) == [], text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Paid run 2d, as she wrote it.
+        "התור לא ניתן לביטול כאן, ולכן ביטלתי את הבקשה ורשמתי לצוות שתמר לא תגיע.",
+        "ביטלתי את הבקשה.",
+        "ביטלתי את התור ורשמתי הודעה לצוות.",
+        "רשמתי לצוות שהתור של מחר בוטל.",
+        "התור מבוטל והעברתי הודעה לצוות.",
+    ],
+)
+def test_where_a_change_can_be_made_a_message_beside_it_excuses_no_cancellation(
+    text: str,
+) -> None:
+    assert unbacked_change(text, OPEN)
+    assert not unbacked_change(text, replace(OPEN, made=frozenset({"cancelled"})))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "רשמתי את ההודעה לצוות, שהתור של מחר ב-10:00 עם מיכל לא מבוטל עדיין.",
+        "הבקשה לביטול התור הועברה לצוות.",
+        "רשמתי את ההודעה לצוות על ביטול התור של מחר.",
+        "לא ביטלתי את הבקשה.",
+        "הצוות יחזור אליכם לאישור הביטול.",
+        "רשמתי את ההודעה לצוות שהתור של מחר לא יתקיים.",
+    ],
+)
+def test_what_only_tells_of_the_message_is_still_no_claim(text: str) -> None:
+    assert not unbacked_change(text, replace(OPEN, acted=True))
