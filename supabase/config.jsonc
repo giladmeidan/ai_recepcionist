@@ -130,8 +130,10 @@
     "enabled": true,
     // Port to use for the email testing server web interface.
     "port": 54324,
+    // T381: the SMTP port, for the alert mails of a local run (ALERT_SMTP_PORT in .env;
+    // docs/runbooks/alerts.md). A running stack shows it after its next restart.
+    "smtp_port": 54325,
     // Uncomment to expose additional ports for testing user applications that send emails.
-    // "smtp_port": 54325,
     // "pop3_port": 54326,
     // "admin_email": "admin@email.com",
     // "sender_name": "Admin",
