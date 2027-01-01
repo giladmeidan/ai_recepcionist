@@ -129,3 +129,18 @@ own services write); no transaction is held during the call; it has its own spen
   hash and would guard no more.
 - **Residual** (ADR-020 decision 6, ADR-044): tampered code on the worker's login could move or cancel any salon's
   future appointments that she booked. Never the desk's, never past ones, never a customer's details.
+
+## Note, 2027-01-01 (T373: a gift for a regular customer)
+
+- **Part of the add-on** (the owner's yes, 2026-12-31): after 3 to 10 visits a small gift in the owner's words. Only in
+  `own`: off, or on Google, nothing reads the history.
+- **Nothing is counted in storage.** Four columns, no new table or policy: the rule in `diary_settings`, and
+  `diary_appointments.gift_given_at`. Code counts on every read (`diary/gift.py`), by phone number and local day, so a
+  cancellation, a no-show or a move needs no job and no correction, and a changed number applies at once.
+- **Members write the four columns, by name; the worker none.** The database holds the dates to 2020 to 2100, since a
+  member may write them past our code.
+- **Beside the appointments, not in them.** The marks travel by appointment id; the shapes the receptionist reads
+  through are unchanged, and she says nothing of a gift. Telling a customer is T374.
+- **The AI only proposes the terms**, on the owner's press: one Haiku call with counts and the treatments' names, no
+  customer. Code drops the whole answer on one failure (`diary/gift_terms.py`), and nothing is saved. A true number
+  under a false claim can still pass, so the plain figures stand beside its words.

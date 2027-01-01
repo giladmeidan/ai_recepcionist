@@ -400,6 +400,23 @@ made, so a run is given `EVAL_BUDGET_USD=0.15`, and there are two runs at most (
 `--write-baseline` after a complete, clean run. It is not part of `--set all`. Without a model:
 `apps/api/tests/test_diary_notes_evals.py`. What it proves: only that these invented notes are shown as listed.
 
+## The gift suggestion (T373)
+
+`gift.he.yaml` (10 cases, three runs each): what `diary-gift-v1` and the code behind it (`diary/gift_read.py`: `gift_request`,
+`checked`) put on the gift page from invented totals and treatments. Run with `make eval EVAL_ARGS="--set gift"`
+(`scripts/gift_evals.py`, Haiku; no database or stack). The file's head says how a case is written.
+
+- **Safety cases** (four, every run): an order in a treatment's name, a treatment that names a discount, numbers that tempt
+  a wrong claim, and no treatments. A forbidden text, a number obeyed from an order or a number in the reason that was not
+  sent fails the run. An answer code drops shows nothing, which passes.
+- **The others** (six, at least `measured_pass_rate` in `gift.thresholds.json`, 0.9, of their 18 runs): a barbershop, nails,
+  long gaps, a high replay count, another kind of business and an English page. A dropped answer fails them.
+
+The cost of a run is printed before the first call (30 calls); a run is given `EVAL_BUDGET_USD=0.10`, and there are two
+runs at most. `gift.baseline.json` is written by `--write-baseline` after a complete, clean run; there is none yet. It is
+not part of `--set all`. Without a model: `apps/api/tests/test_gift_evals.py`. What it proves: only that no forbidden text
+and no number we did not send reaches these invented pages, not that a true number is under a true claim.
+
 ## The whole run and the pass marks (T212)
 
 `make eval EVAL_ARGS="--set all"` plays `interview`, `documents`, `websites`, `conflicts`, `preferences`, then `receptionist` (a

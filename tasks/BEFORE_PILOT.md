@@ -13,6 +13,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
+- **T373** `owner` `privacy` · *before a real salon uses the gift*
+
+  A lawyer's look at the consumer rules for a promised gift: what a business owes a customer once it has told them of one,
+  and notice before it changes or ends (Consumer Protection Law, section 16A, read only in public summaries). Telling
+  customers in the chat is T374, not built.
+
 - **T353** `ai` · *the first salon that uses our diary, or the next task that changes what she may say about a change*
 
   Words that wrongly say "moved" or "cancelled" are held by lists, in the chat (`receptionist/change_words.py`, `change_families.py`) and in the judge
