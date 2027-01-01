@@ -570,6 +570,10 @@ WIDE = replace(
 )
 
 
+LETTERS = "אבגדהוזחטיכלמנסעפצקר"
+WORD = re.compile(f"סימן[{LETTERS}]{{2}}")
+
+
 class Customer:
     """One customer of one salon, with the ids a turn's payload holds."""
 
@@ -578,6 +582,8 @@ class Customer:
         self.contact = uuid.UUID(int=FIRST_CUSTOMER + number)
         self.business, self.connection = business, connection
         self.number, self.address = number, f"IL.{number}"
+        # A word nobody else writes, so an answer that reached another one is seen.
+        self.word = f"סימן{LETTERS[number // 20]}{LETTERS[number % 20]}"
 
     @property
     def payload(self) -> WhatsappTurnPayload:
@@ -648,16 +654,23 @@ class Town:
             made.append(them)
         return made
 
-    async def write(self, customers: Sequence[Customer], said: str) -> None:
-        """Each of them writes, and the webhook's job waits for her turn."""
+    async def write(
+        self,
+        customers: Sequence[Customer],
+        said: str,
+        since: datetime = MONDAY_MORNING - timedelta(hours=1),
+    ) -> None:
+        """Each of them writes, `{word}` being her own, and the webhook's job waits for
+        her turn. `since` is on the clock of the worker that answers."""
         rows = []
         for customer in customers:
             self.written += 1
-            sent = MONDAY_MORNING - timedelta(hours=1) + timedelta(seconds=self.written)
+            sent = since + timedelta(seconds=self.written)
             rows.append(
                 f"('{customer.business}', '{customer.connection}', "
                 f"'{customer.contact}', 'inbound', 'wamid.in.{self.written}', 'text', "
-                f"'turn', $b${said}$b$, '{sent.isoformat()}', now())"
+                f"'turn', $b${said.format(word=customer.word)}$b$, "
+                f"'{sent.isoformat()}', now())"
             )
         self.sql(
             "insert into public.channel_messages (business_id, connection_id, "
@@ -864,6 +877,12 @@ def line_of(request: LLMRequest) -> str:
     return " ".join(getattr(block, "text", "") for block in content)
 
 
+def word_of(request: LLMRequest) -> str:
+    """The one customer whose words a request holds, anywhere in it."""
+    (word,) = set(WORD.findall(f"{request.system} {request.messages}"))
+    return word
+
+
 def reply(said: str, outcome: str = "clarify") -> Any:
     return scripted_reply(
         answer(said, outcome=outcome, facts=()),
@@ -917,11 +936,11 @@ async def test_eight_customers_are_answered_at_once_and_never_four_of_one_salon(
             full.set()
         await asyncio.wait_for(full.wait(), WAIT_SECONDS)
         await asyncio.sleep(0.2)
-        return await hello(request)
+        return reply(f"שלום {word_of(request)}, במה אפשר לעזור?")
 
-    Receptionist(monkeypatch, say)
+    model = Receptionist(monkeypatch, say)
     opened: list[int] = []
-    await town.write(everyone, "שלום")
+    await town.write(everyone, "שלום, {word}")
     async with town.serve(Lane.CUSTOMERS, (turns.of(WHATSAPP_TURN),)):
 
         def answered() -> bool:
@@ -930,7 +949,11 @@ async def test_eight_customers_are_answered_at_once_and_never_four_of_one_salon(
 
         await until(answered)
         await town.idle()
-    assert all(len(town.replies_to(customer)) == 1 for customer in everyone)
+    for customer in everyone:
+        (body,) = town.replies_to(customer)
+        assert WORD.findall(body) == [customer.word]
+    salon_of = {customer.word: customer.business for customer in everyone}
+    assert all(r.business_id == salon_of[word_of(r)] for r in model.requests)
     assert (len(everyone), turns.most) == (24, 8)
     assert turns.most_of[salons[0][0].business] == 3
     assert max(turns.most_of.values()) == 3
@@ -971,7 +994,7 @@ async def test_two_customer_processes_answer_every_message_once_and_in_order(
     async def say(request: LLMRequest) -> Any:
         last = re.findall(r"הודעה (\d+)", line_of(request))[-1]
         await asyncio.sleep(0.01)
-        return reply(f"קיבלתי את הודעה {last}, תודה.")
+        return reply(f"קיבלתי את הודעה {last} של {word_of(request)}, תודה.")
 
     Receptionist(monkeypatch, say)
     handlers = (turns.of(WHATSAPP_TURN),)
@@ -980,7 +1003,7 @@ async def test_two_customer_processes_answer_every_message_once_and_in_order(
         town.serve(Lane.CUSTOMERS, handlers),
     ):
         for number in range(1, 11):
-            await town.write(everyone, f"הודעה {number}")
+            await town.write(everyone, f"הודעה {number} של {{word}}")
         await town.idle()
     assert turns.overlaps == [] and turns.most > 8  # both processes worked
     taken = town.sql(
@@ -989,7 +1012,11 @@ async def test_two_customer_processes_answer_every_message_once_and_in_order(
     )
     assert sorted(taken) == sorted(f"wamid.in.{n}" for n in range(1, 201))
     for customer in everyone:
-        said = [int(re.findall(r"\d+", body)[0]) for body in town.replies_to(customer)]
+        bodies = town.replies_to(customer)
+        assert {word for body in bodies for word in WORD.findall(body)} == {
+            customer.word
+        }
+        said = [int(re.findall(r"\d+", body)[0]) for body in bodies]
         assert said == sorted(set(said)) and said[-1] == 10, said
     assert town.jobs("distinct status, 0 as id") == ["succeeded|0"]
 
