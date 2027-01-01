@@ -26,7 +26,7 @@ from aibos_api.core.settings import Settings
 from aibos_api.core.storage import FakeStorage, StoragePort
 from aibos_api.core.storage_s3 import S3Storage
 from aibos_api.modules.identity.service import UserContext, user_session_scope
-from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
+from aibos_api.modules.sources.jobs import EXTRACT, READ_WEBSITE, ExtractPayload
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -833,10 +833,38 @@ async def test_two_starts_at_the_same_moment_at_49_give_one(
     async with serving(throwaway, clock=lambda: NOW) as stack:
         async with holding(
             throwaway,
-            "select pg_advisory_xact_lock(hashtext('sources.upload'), "
+            "select pg_advisory_xact_lock(hashtext('sources.daily_cap'), "
             f"hashtext('{salon}'))",
         ) as waiting:
             calls = [asyncio.create_task(stack.start(salon, owner)) for _ in range(2)]
+            await waiting(2)
+        answers = await asyncio.gather(*calls)
+        assert sorted(a.status_code for a in answers) == [201, 429]
+        assert stack.count(salon) == 50
+
+
+async def test_a_website_and_a_document_at_the_same_moment_at_49_give_one(
+    throwaway: Target, salon: uuid.UUID, owner: AuthUser
+) -> None:
+    """Review S6: both count against one cap, so both wait for its one lock."""
+    seed_todays_uploads(throwaway, salon, 49)
+    queue = ProcrastinateJobQueue(throwaway.settings, [EXTRACT, READ_WEBSITE])
+    async with serving(throwaway, jobs=queue, clock=lambda: NOW) as stack:
+        async with holding(
+            throwaway,
+            "select pg_advisory_xact_lock(hashtext('sources.daily_cap'), "
+            f"hashtext('{salon}'))",
+        ) as waiting:
+            calls = [
+                asyncio.create_task(stack.start(salon, owner)),
+                asyncio.create_task(
+                    stack.http.post(
+                        f"/v1/businesses/{salon}/sources/website",
+                        json={"address": "https://dana-salon.example/"},
+                        headers=bearer(owner),
+                    )
+                ),
+            ]
             await waiting(2)
         answers = await asyncio.gather(*calls)
         assert sorted(a.status_code for a in answers) == [201, 429]

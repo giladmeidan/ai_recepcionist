@@ -199,7 +199,7 @@ async def start_source_upload(
         _log.warning("file storage is not set up", extra={"fields": {"reason": reason}})
         raise _unavailable()
     clock: Callable[[], datetime] = request.app.state.clock
-    await service.take_upload_lock(session, business_id)
+    await service.take_daily_cap_lock(session, business_id)
     await service.refuse_over_the_daily_cap(session, business_id, clock())
     source_id = uuid.uuid4()
     source = await service.register_upload(
@@ -298,6 +298,7 @@ async def add_source_website(
             409,
             "Another website of this business is being read.",
         )
+    await service.take_daily_cap_lock(session, business_id)
     await service.refuse_over_the_daily_cap(session, business_id, clock())
     if existing is not None and existing.status is not SourceStatus.DONE:
         source, queued = await service.queue_again(session, business_id, existing.id)

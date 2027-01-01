@@ -98,12 +98,15 @@ def violates(error: IntegrityError, constraint: str) -> bool:
     )
 
 
-async def take_upload_lock(session: AsyncSession, business_id: uuid.UUID) -> None:
-    """Wait for the business's upload lock and hold it until the transaction ends: the
-    daily cap's count and the row it counts are then one step, so the cap is exact for
-    starts at the same moment."""
+async def take_daily_cap_lock(session: AsyncSession, business_id: uuid.UUID) -> None:
+    """Wait for the business's daily-cap lock and hold it until the transaction ends:
+    the cap's count and the source it counts are then one step, so the cap is exact for
+    documents and websites added at the same moment. Whoever adds a source takes it
+    (after the website lock, where it takes that one too)."""
     await session.execute(
-        text("select pg_advisory_xact_lock(hashtext('sources.upload'), hashtext(:b))"),
+        text(
+            "select pg_advisory_xact_lock(hashtext('sources.daily_cap'), hashtext(:b))"
+        ),
         {"b": str(business_id)},
     )
 
