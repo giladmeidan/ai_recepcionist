@@ -14,6 +14,7 @@ import pytest
 from aibos_api.app import create_app
 from aibos_api.core import rate_limit
 from aibos_api.core.body_limit import EXEMPT, BodyLimitMiddleware, is_exempt
+from aibos_api.core.db import UnsafeDatabaseRole
 from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.core.rate_limit import DatabaseLimits, RequestLimits, SlidingWindow
 from aibos_api.core.rate_limit_fake import MemoryLimits
@@ -735,6 +736,14 @@ async def test_rate_a_place_that_cannot_be_read_is_503_and_giving_one_back_never
     await store.leave_place(Answering(RuntimeError()), place)
     assert "place not given back" in [r.getMessage() for r in caplog.records]
 
+    # A login that can bypass RLS is no outage: the same 503, but logged as an error.
+    with pytest.raises(AppError) as unsafe:
+        await take(Answering(UnsafeDatabaseRole("the login can bypass RLS")))
+    assert unsafe.value.status_code == 503
+    assert [
+        (r.levelname, r.getMessage()) for r in caplog.records if r.levelname == "ERROR"
+    ] == [("ERROR", "database login can bypass RLS; connection refused")]
+
 
 @pytest.mark.anyio
 async def test_limiter_the_fake_holds_places_for_their_lease() -> None:
@@ -898,6 +907,21 @@ async def test_limiter_a_give_back_that_hangs_holds_nobody_up(
     assert runner._held == 0 and _held_by(store) == 1
     store.go.set()
     await _until(lambda: _held_by(store) == 0)
+
+
+@pytest.mark.anyio
+async def test_limiter_a_stop_does_not_wait_for_ever_for_a_place(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(rate_limit, "LEAVE_SECONDS", 0.05)
+    store = MemoryLimits(clock=lambda: 0.0)
+    place = await rate_limit.hold_place(
+        store, _no_scope, "preferences_suggest", BUSINESS, limit=1
+    )
+    assert place is not None
+    await asyncio.wait_for(rate_limit.settle(store), 1)  # still held: gives up
+    assert _held_by(store) == 1
+    await place.release()
 
 
 class CountingSession:

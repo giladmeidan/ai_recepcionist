@@ -1,5 +1,6 @@
 """Application factory. Run with `uvicorn --factory aibos_api.app:create_app`."""
 
+import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -26,7 +27,7 @@ from aibos_api.core.openapi import (
     install_event_streams,
     operation_id,
 )
-from aibos_api.core.rate_limit import DatabaseLimits, LimitStore, RequestLimits
+from aibos_api.core.rate_limit import DatabaseLimits, LimitStore, RequestLimits, settle
 from aibos_api.core.settings import (
     LOCAL_TEST_APP_SECRET,
     LOCAL_TEST_VERIFY_TOKEN,
@@ -139,8 +140,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         # Turns that are running get a moment to finish, then end `interrupted`; the
-        # engine is still there for them to write it.
-        await app.state.turn_runner.shutdown()
+        # engine is still there for them to write it. Alongside, not after (the stop
+        # must fit `scripts/start.sh`'s kill), a salon's places are given back (T383).
+        await asyncio.gather(
+            app.state.turn_runner.shutdown(), settle(app.state.limits.store)
+        )
         if engine is not None:
             await engine.dispose()
         if door_engine is not None:

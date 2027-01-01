@@ -13,17 +13,20 @@ port; `rate_limit_fake.MemoryLimits` is its fake, and `SlidingWindow` is what th
 counts with. The real app never falls back to the fake.
 
 A PLACE IS NEVER LEFT BEHIND BY A CALLER WHO IS CANCELLED: the take and the give-back
-run in tasks of their own (`hold_place`, `Place`), which the caller only waits for. The
-lease frees what even that cannot, as a copy that died.
+run in tasks of their own (`hold_place`, `Place`), which the caller only waits for, and
+a stop of the app waits a moment for them (`settle`). The lease frees what even that
+cannot, as a copy that died.
 
 IT FAILS CLOSED. A count that cannot be read is a 503 `database_unavailable`: the change
 is refused, never let through.
 """
 
 import asyncio
+import contextlib
 import logging
 import math
 import uuid
+import weakref
 from collections import deque
 from collections.abc import Callable, Coroutine
 from contextlib import AbstractAsyncContextManager
@@ -33,6 +36,7 @@ from typing import Any, Protocol
 from sqlalchemy import TextClause, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aibos_api.core.db import UnsafeDatabaseRole
 from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.core.settings import Settings
 
@@ -46,8 +50,10 @@ PLACE_LEASE_SECONDS = 120.0
 # after that. Part of the stop that must fit in `scripts/start.sh`'s kill.
 LEAVE_SECONDS = 1.0
 
-# The takes and give-backs under way (an unreferenced task can be collected mid-way).
-_under_way: set[asyncio.Task[Any]] = set()
+# The takes and give-backs under way (an unreferenced task can be collected mid-way) and
+# the places not yet given back, each with its store: what a stop waits for.
+_under_way: dict[asyncio.Task[Any], "LimitStore"] = {}
+_held: "weakref.WeakSet[Place]" = weakref.WeakSet()
 
 # Opens one short transaction as the signed-in user (`identity.UserScope`): each count
 # is a transaction of its own, over before the request's session opens.
@@ -131,9 +137,16 @@ _TAKE_PLACE = text("select private.take_place(:kind, :business, :limit, :lease)"
 _LEAVE_PLACE = text("select private.leave_place(:place)")
 
 
-def _not_counted(error: str) -> AppError:
+def _not_counted(error: str, *, unsafe_login: bool = False) -> AppError:
     # The class name only: the driver's text names the host and the user.
-    _log.warning("limit not counted", extra={"fields": {"error": error}})
+    if unsafe_login:
+        # Invariant 3, as in `get_user_session`: the same 503, but not an outage.
+        _log.error(
+            "database login can bypass RLS; connection refused",
+            extra={"fields": {"error": error}},
+        )
+    else:
+        _log.warning("limit not counted", extra={"fields": {"error": error}})
     return AppError(ErrorCode.DATABASE_UNAVAILABLE, 503, "The database is unavailable.")
 
 
@@ -197,7 +210,10 @@ class DatabaseLimits:
             async with scope() as session:
                 answer = (await session.execute(statement, values)).scalar_one()
         except Exception as error:  # noqa: BLE001 - fails closed, whatever it is
-            raise _not_counted(type(error).__name__) from None
+            raise _not_counted(
+                type(error).__name__,
+                unsafe_login=isinstance(error, UnsafeDatabaseRole),
+            ) from None
         return answer
 
 
@@ -259,11 +275,11 @@ class RequestLimits:
         )
 
 
-def _by_itself[T](work: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
+def _by_itself[T](store: LimitStore, work: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
     """`work` in a task of its own: a cancelled caller does not cancel it."""
     task = asyncio.get_running_loop().create_task(work)
-    _under_way.add(task)
-    task.add_done_callback(_under_way.discard)
+    _under_way[task] = store
+    task.add_done_callback(_under_way.pop)
     return task
 
 
@@ -271,15 +287,17 @@ class Place:
     """One of a salon's places, held until it is given back or its lease ends."""
 
     def __init__(self, store: LimitStore, scope: Scope, place: uuid.UUID) -> None:
-        self._store, self._scope, self._place = store, scope, place
+        self.store, self._scope, self._place = store, scope, place
         self._leaving: asyncio.Task[None] | None = None
+        _held.add(self)
 
     def give_back(self) -> "asyncio.Task[None]":
         """Start giving it back, without waiting. Twice is once."""
         if self._leaving is None:
             self._leaving = _by_itself(
-                self._store.leave_place(self._scope, self._place)
+                self.store, self.store.leave_place(self._scope, self._place)
             )
+            _held.discard(self)
         return self._leaving
 
     async def release(self) -> None:
@@ -294,9 +312,10 @@ async def hold_place(
     caller cancelled while the take is on its way leaks nothing: the place is given
     back when the take ends."""
     taking = _by_itself(
+        store,
         store.take_place(
             scope, kind, business_id, limit=limit, lease_seconds=PLACE_LEASE_SECONDS
-        )
+        ),
     )
     try:
         found = await asyncio.shield(taking)
@@ -304,6 +323,16 @@ async def hold_place(
         taking.add_done_callback(lambda done: _nobody_wants(store, scope, done))
         raise
     return None if found is None else Place(store, scope, found)
+
+
+async def settle(store: LimitStore) -> None:
+    """For a stop, before the engine goes: wait until every place of `store` is given
+    back, `LEAVE_SECONDS` at most. A place still held is waited for too, because a
+    request the server has just cancelled gives its own back a few steps later."""
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(LEAVE_SECONDS):
+            while store in _under_way.values() or any(p.store is store for p in _held):
+                await asyncio.sleep(0.01)
 
 
 def _nobody_wants(
