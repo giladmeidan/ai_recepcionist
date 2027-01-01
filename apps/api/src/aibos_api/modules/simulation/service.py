@@ -17,11 +17,20 @@ A RUN'S STATE IS DERIVED, never stored (the tables are append-only): finished wh
 results equal its scenario count; stalled when it is not finished and nothing has been
 written for `STALLED_MINUTES` (its worker died); otherwise running. The database's
 clock decides. One unfinished and not stalled run per business: a stalled one does not
-block a new run."""
+block a new run.
+
+THE SHORT TEST (T369). A small change (`small.small_change`) may be tested by a short
+run. What it is compared with is THE BASE: the newest published version whose latest
+finished FULL run, on her current prompt, met the mark with no failed safety check. Not
+the live version: small changes published one after another are all counted from the
+base, so they cannot pile up untested. `short_offer` decides whether a short run may
+start, and `RunsReader` decides again, at publish time, whether one counts."""
 
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from enum import StrEnum
 from typing import Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -48,8 +57,19 @@ from aibos_api.modules.simulation.scenarios import (
     GENERATOR_VERSION,
     Scenario,
     generate,
+    generate_short,
 )
+from aibos_api.modules.simulation.short import (
+    SHORT_MARK,
+    SHORT_PREFIX,
+    base_id,
+    base_version_of,
+    scenarios_of_run,
+    short_generator,
+)
+from aibos_api.modules.simulation.small import NotSmall, small_change
 from aibos_api.modules.simulation.whatsapp import WhatsappMessage, render_transcript
+from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.snapshots.gates import SimulationStanding
 from aibos_api.modules.snapshots.service import (
     DraftNotReady,
@@ -67,12 +87,16 @@ __all__ = [
     "RunsReader",
     "ScenarioDetail",
     "ScenarioInfo",
+    "ShortOffer",
+    "ShortTest",
     "SimulationOverview",
     "StartRun",
+    "Why",
     "agent_prompt_version",
     "get_overview",
     "get_run",
     "get_scenario",
+    "short_offer",
     "start_run",
 ]
 
@@ -88,6 +112,7 @@ _LOCK = text(
 )
 
 Mode = Literal["text", "whatsapp"]
+Scope = Literal["full", "short"]
 State = Literal["running", "finished", "stalled"]
 
 
@@ -96,7 +121,10 @@ class _Model(BaseModel):
 
 
 class StartRun(_Model):
+    """`scope` short is the short test of a small change (T369)."""
+
     mode: Mode
+    scope: Scope = "full"
 
 
 class RunSummary(_Model):
@@ -107,6 +135,7 @@ class RunSummary(_Model):
 
     id: uuid.UUID
     mode: Mode
+    scope: Scope
     state: State
     version: int | None
     content_hash: str
@@ -152,10 +181,34 @@ class DraftInfo(_Model):
     blockers: list[str]
 
 
+class Why(StrEnum):
+    """Why a draft cannot have a short test. Codes, never Brain text; the first four are
+    `small.NotSmall`'s."""
+
+    NOTHING_CHANGED = "nothing_changed"
+    TOO_MANY = "too_many_changes"
+    OTHER_DETAIL = "other_detail_changed"
+    HOURS_WITHOUT_BOOKING = "hours_without_booking"
+    NO_FULL_PASS = "no_full_pass"
+    NOT_TESTABLE = "change_cannot_be_tried"
+    FULL_RUN_DECIDES = "full_run_on_this_draft"
+
+
+class ShortTest(_Model):
+    """The short test of this draft (T369): `why_not` says why only the full test will
+    do (None: a short one may start), `base_version` is the version the change is
+    counted from, and `scenarios` are what a short test would play."""
+
+    why_not: Why | None
+    base_version: int | None
+    scenarios: list[ScenarioInfo]
+
+
 class SimulationOverview(_Model):
     draft: DraftInfo
     mark: float
     scenarios: list[ScenarioInfo]
+    short: ShortTest | None
     latest_on_draft: RunSummary | None
     latest: RunSummary | None
     can_run: bool
@@ -207,6 +260,24 @@ _RUNS = (
 )
 
 
+_FULL = " and strpos(r.generator_version, :short_mark) = 0"
+
+# The base of a short test: the newest published version whose latest finished full run
+# on this prompt passed as the gate asks. A run is a version's by the content: it was
+# made on the draft's row, and publishing wrote another row with the same hash.
+_BASE = text(
+    "with full_runs as (" + _RUNS + _FULL + " and r.prompt_version = :prompt "
+    "and x.finished >= r.scenario_count), "
+    "latest as (select distinct on (content_hash) * from full_runs "
+    "order by content_hash, created_at desc, id) "
+    "select p.id, p.version from latest l join public.snapshots p "
+    "on p.business_id = :b and p.content_hash = l.content_hash "
+    "and p.version is not null "
+    "where l.safety_failed = 0 and l.passed * 100 >= l.scenario_count * :mark "
+    "order by p.version desc limit 1"
+)
+
+
 def _summary(r: Any, draft_hash: str | None) -> RunSummary:
     state: State = (
         "finished" if r.is_finished else "stalled" if r.is_stalled else "running"
@@ -214,6 +285,7 @@ def _summary(r: Any, draft_hash: str | None) -> RunSummary:
     return RunSummary(
         id=r.id,
         mode=r.mode,
+        scope="short" if SHORT_MARK in r.generator_version else "full",
         state=state,
         version=r.version,
         content_hash=r.content_hash,
@@ -239,9 +311,11 @@ async def _runs(
     content_hash: str | None = None,
     prompt_version: str | None = None,
     finished_only: bool = False,
+    scope: Scope | None = None,
     limit: int = 1,
 ) -> list[Any]:
-    """Runs of the business, newest first, with their counters and derived state."""
+    """Runs of the business, newest first, with their counters and derived state.
+    `scope`: full ones only, or only the short ones of this code's generator."""
     sql = _RUNS
     params: dict[str, Any] = {"b": business_id, "stalled": STALLED_MINUTES}
     if run_id is not None:
@@ -255,6 +329,12 @@ async def _runs(
         params["prompt"] = prompt_version
     if finished_only:
         sql += " and x.finished >= r.scenario_count"
+    if scope == "full":
+        sql += _FULL
+        params["short_mark"] = SHORT_MARK
+    elif scope == "short":
+        sql += " and starts_with(r.generator_version, :short_prefix)"
+        params["short_prefix"] = SHORT_PREFIX
     sql += " order by r.created_at desc, r.id limit :limit"
     params["limit"] = limit
     return list((await session.execute(text(sql), params)).all())
@@ -278,14 +358,28 @@ async def get_overview(
     clock: datetime,
     daily_cap: Decimal,
     window_seconds: int,
+    prompt_version: str = PROMPT_VERSION,
 ) -> SimulationOverview:
     """What the screen opens with: the draft's hash, the scenarios the draft would be
-    played with (none while it is not ready), the latest run on this draft and the
-    latest run at all, and what the day has cost. Any member."""
+    played with and whether a short test will do (none while it is not ready), the
+    latest run on this draft and the latest run at all, and what the day has cost. Any
+    member."""
     member = await require_role(session, business_id, READERS)
     draft = await get_draft(session, business_id)
     on_draft = await _runs(session, business_id, content_hash=draft.content_hash)
     latest = await _runs(session, business_id)
+    offer = (
+        await short_offer(
+            session,
+            business_id,
+            document=draft.document,
+            content_hash=draft.content_hash,
+            clock=clock,
+            prompt_version=prompt_version,
+        )
+        if draft.ready
+        else None
+    )
     return SimulationOverview(
         draft=DraftInfo(
             content_hash=draft.content_hash, ready=draft.ready, blockers=draft.blockers
@@ -293,6 +387,13 @@ async def get_overview(
         mark=MARK,
         scenarios=(
             [_info(s) for s in generate(draft.document, clock)] if draft.ready else []
+        ),
+        short=None
+        if offer is None
+        else ShortTest(
+            why_not=offer.why,
+            base_version=offer.base_version,
+            scenarios=[_info(s) for s in offer.scenarios],
         ),
         latest_on_draft=_summary(on_draft[0], draft.content_hash) if on_draft else None,
         latest=_summary(latest[0], draft.content_hash) if latest else None,
@@ -346,11 +447,18 @@ async def _scenarios_of(
 ) -> list[Scenario] | None:
     """The scenarios of the run, made again from its snapshot and clock, or None when
     this code's generator is not the one that made the run's."""
-    if run.generator_version != GENERATOR_VERSION:
+    base: SnapshotDocument | None = None
+    if (version := base_version_of(run.generator_version)) is not None:
+        found = await base_id(session, business_id, version)
+        if found is not None:
+            base = (await get_pinned_snapshot(session, business_id, found)).document
+    elif run.generator_version != GENERATOR_VERSION:
         return None
     snapshot = await get_pinned_snapshot(session, business_id, run.snapshot_id)
-    made = generate(snapshot.document, run.clock_at)
-    return made if len(made) == run.scenario_count else None
+    made = scenarios_of_run(
+        run.generator_version, snapshot.document, run.clock_at, base
+    )
+    return made if made is not None and len(made) == run.scenario_count else None
 
 
 async def get_run(
@@ -431,13 +539,86 @@ def agent_prompt_version(*, receptionist_v2: bool) -> str:
     return SIMPLE_PROMPT_VERSION if receptionist_v2 else PROMPT_VERSION
 
 
+# --- the short test of a small change (T369) ----------------------------------------
+
+
+@dataclass(frozen=True)
+class ShortOffer:
+    """Whether a draft may have a short test: `why` says why not (None: it may), and
+    `scenarios` is what would be played."""
+
+    why: Why | None
+    base_version: int | None = None
+    scenarios: tuple[Scenario, ...] = ()
+
+
+async def _base(
+    session: AsyncSession, business_id: uuid.UUID, prompt_version: str
+) -> tuple[uuid.UUID, int] | None:
+    row = (
+        await session.execute(
+            _BASE,
+            {
+                "b": business_id,
+                "stalled": STALLED_MINUTES,
+                "short_mark": SHORT_MARK,
+                "prompt": prompt_version,
+                "mark": round(MARK * 100),
+            },
+        )
+    ).one_or_none()
+    return None if row is None else (row.id, row.version)
+
+
+async def short_offer(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    *,
+    document: SnapshotDocument,
+    content_hash: str,
+    clock: datetime,
+    prompt_version: str = PROMPT_VERSION,
+) -> ShortOffer:
+    """May this draft be published after a short test, and which scenarios would it
+    play at this clock? Any member."""
+    await require_role(session, business_id, READERS)
+    base = await _base(session, business_id, prompt_version)
+    if base is None:
+        return ShortOffer(Why.NO_FULL_PASS)
+    row, version = base
+    before = (await get_pinned_snapshot(session, business_id, row)).document
+    change = small_change(before, document)
+    if isinstance(change, NotSmall):
+        return ShortOffer(Why(change.value), version)
+    if await _runs(
+        session,
+        business_id,
+        content_hash=content_hash,
+        prompt_version=prompt_version,
+        finished_only=True,
+        scope="full",
+    ):
+        return ShortOffer(Why.FULL_RUN_DECIDES, version)
+    made = generate_short(before, document, change, clock)
+    if made is None:
+        return ShortOffer(Why.NOT_TESTABLE, version)
+    return ShortOffer(None, version, tuple(made))
+
+
 class RunsReader:
     """What the publish gate asks of the runs (`snapshots.gates.SimulationReader`),
     read in the caller's session, so Row-Level Security applies and any member reads.
     Runs on a snapshot row of the draft's hash count, a published row's included (a
     version that was published is also a draft of its hash), and only those made on the
     receptionist's current prompt version (an older one reads as stale); a stalled
-    run is never finished and so never passes (D7)."""
+    run is never finished and so never passes (D7).
+
+    THE LATEST FINISHED FULL RUN DECIDES when there is one, so a short pass never hides
+    a full run that failed. Else the latest finished short run counts (T369), if it
+    still stands: its base is the base now, the change is still small against it, and
+    its results are of exactly the scenarios that gives. All of it is computed here,
+    from the stored documents, never believed from the run's row; a short run that does
+    not stand is not a run of this draft."""
 
     def __init__(self, prompt_version: str = PROMPT_VERSION) -> None:
         self.prompt_version = prompt_version
@@ -460,26 +641,23 @@ class RunsReader:
             content_hash=content_hash,
             prompt_version=self.prompt_version,
             finished_only=True,
+            scope="full",
         )
+        short = False
+        if not latest:
+            latest = await self._standing_short(session, business_id, content_hash)
+            short = bool(latest)
         running = bool(newest) and not (newest[0].is_finished or newest[0].is_stalled)
         if not latest:
+            # A finished short run that does not stand says nothing of this draft.
+            on_draft = bool(newest) and not newest[0].is_finished
             return SimulationStanding(
-                any_run=any_run, on_draft=bool(newest), running=running
+                any_run=any_run, on_draft=on_draft, running=running
             )
         run = latest[0]
-        unsafe = (
-            await session.execute(
-                text(
-                    "select scenario_key from public.simulation_results y "
-                    "where y.business_id = :b and y.run_id = :r and exists "
-                    "(select 1 from jsonb_array_elements(y.checks) c "
-                    "where (c ->> 'safety')::boolean "
-                    "and not (c ->> 'passed')::boolean) "
-                    "order by y.ordinal"
-                ),
-                {"b": business_id, "r": run.id},
-            )
-        ).scalars()
+        results = (
+            await session.execute(_RESULTS, {"b": business_id, "r": run.id})
+        ).all()
         return SimulationStanding(
             any_run=any_run,
             on_draft=True,
@@ -487,8 +665,45 @@ class RunsReader:
             finished=True,
             passed=run.passed,
             total=run.scenario_count,
-            safety_failed=tuple(unsafe),
+            safety_failed=tuple(
+                y.scenario_key
+                for y in results
+                if any(c["safety"] and not c["passed"] for c in y.checks)
+            ),
+            short=short,
+            failed=tuple(y.scenario_key for y in results if not y.passed),
         )
+
+    async def _standing_short(
+        self, session: AsyncSession, business_id: uuid.UUID, content_hash: str
+    ) -> list[Any]:
+        """The latest finished short run on this draft, alone in a list, if it stands
+        for it now; else none."""
+        latest = await _runs(
+            session,
+            business_id,
+            content_hash=content_hash,
+            prompt_version=self.prompt_version,
+            finished_only=True,
+            scope="short",
+        )
+        if not latest:
+            return []
+        run = latest[0]
+        base = await _base(session, business_id, self.prompt_version)
+        if base is None or base[1] != base_version_of(run.generator_version):
+            return []
+        made = await _scenarios_of(session, business_id, run)
+        if made is None:
+            return []
+        played = (
+            await session.execute(_RESULTS, {"b": business_id, "r": run.id})
+        ).all()
+        if [(y.ordinal, y.scenario_key) for y in played] != [
+            (s.ordinal, s.key) for s in made
+        ]:
+            return []
+        return latest
 
 
 async def start_run(
@@ -502,11 +717,14 @@ async def start_run(
     daily_cap: Decimal,
     window_seconds: int,
     prompt_version: str = PROMPT_VERSION,
+    scope: Scope = "full",
 ) -> RunSummary:
-    """Start a simulation of the draft. See the module docstring. Raises, with nothing
+    """Start a simulation of the draft: every scenario, or (`scope` short, T369) the
+    short test of a small change. See the module docstring. Raises, with nothing
     written: `not_found` (a stranger), `forbidden` (an operator or a viewer),
     503 `model_unavailable`, 409 `simulation_running`, 429 `simulation_cap_reached`,
-    409 `simulation_not_ready` (the `document` gate; its reasons are the details),
+    409 `simulation_not_ready` (the `document` gate; its reasons are the details. Or a
+    short test that is not allowed: one detail at `short` with the reason),
     503 `unavailable` (the queue)."""
     await require_role(session, business_id, WRITERS)
     await session.execute(_LOCK, {"business": str(business_id)})
@@ -542,7 +760,33 @@ async def start_run(
             ],
         ) from None
     snapshot = await get_pinned_snapshot(session, business_id, stored.snapshot_id)
-    count = len(generate(snapshot.document, clock))
+    generator = GENERATOR_VERSION
+    if scope == "short":
+        offer = await short_offer(
+            session,
+            business_id,
+            document=snapshot.document,
+            content_hash=snapshot.content_hash,
+            clock=clock,
+            prompt_version=prompt_version,
+        )
+        if offer.why is not None or offer.base_version is None:
+            raise AppError(
+                ErrorCode.SIMULATION_NOT_READY,
+                409,
+                "This draft needs the full test.",
+                details=[
+                    ErrorDetail(
+                        loc=["short"],
+                        msg="A short test is not enough.",
+                        type=(offer.why or Why.NO_FULL_PASS).value,
+                    )
+                ],
+            )
+        generator = short_generator(offer.base_version)
+        count = len(offer.scenarios)
+    else:
+        count = len(generate(snapshot.document, clock))
     run_id = (
         await session.execute(
             text(
@@ -555,7 +799,7 @@ async def start_run(
                 "s": stored.snapshot_id,
                 "mode": mode,
                 "count": count,
-                "generator": GENERATOR_VERSION,
+                "generator": generator,
                 "prompt": prompt_version,
                 "clock": clock,
             },
@@ -572,7 +816,7 @@ async def start_run(
             "scenario_count": count,
             "version": stored.version,
             "draft": stored.version is None,
-            "generator_version": GENERATOR_VERSION,
+            "generator_version": generator,
         },
     )
     if queue is None:
