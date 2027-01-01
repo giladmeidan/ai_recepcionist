@@ -6,11 +6,11 @@ track: fast
 tags: ui
 depends: T348
 touches: `apps/web` ("חיבורים" only), `messages/*.json`, three browser tests
-status: review
+status: done
 lane: project thread
 branch: task/T390-connectors-screen
-pr:
-done:
+pr: 253
+done: 2027-01-01
 waits:
 spend:
 ---
@@ -57,6 +57,8 @@ Given on: 2027-01-01, on the decision card with the pictures.
 - Headings: under a section's heading the cards are one level down (`h3`).
 - Decided: "קובעת תור, כשיומן Google מחובר" on the WhatsApp card became "קובעת תורים ביומן של העסק, כשהוא מחובר", because it was not true with our diary.
 - Decided: where our diary is used, our card also has "פתיחת היומן".
+- Evidence, local: the web unit tests of the touched files (1,397) passed, and the three browser specs (9 of 9); CI runs the whole gate.
+- Pictures: `tasks/evidence/T390/`, from the real app with sample connections.
 
 ---
 
@@ -66,10 +68,21 @@ Given on: 2027-01-01, on the decision card with the pictures.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
+| 1 | major | `integrations-calendar-choice.tsx` | A failed switch was said above both cards, off screen on a phone | 390 px, the call lost | fixed in d6f03ba |
+| 2 | minor | both cards | With the choice unread, the cards still implied that Google is used | `mode={null}` | fixed in d6f03ba |
+| 3 | minor | `unusedText.not_connected` | It said to connect first, while the switch works without a connection | Our diary used, Google never connected | fixed in d6f03ba |
+| 4 | minor | our card | "In use" with nobody on the team; the card now says who is booked | Switch in a new business | fixed in d6f03ba |
+| 5 | minor | `diary-staff.spec.ts` | The focus after a switch, and a failed one, had no test | Delete the focus line | fixed in d6f03ba |
+| 6 | minor | `docs/design/README.md` | Described the old card | Search "היומן לתורים" | fixed in d6f03ba |
+| 7 | nit | the strip | "Not connected" beside the pill "connected" on a machine without Google | `configured: false` | fixed in d6f03ba |
+| 8 | nit | `data-own-diary` | "other" when unread | `mode={null}` | fixed in d6f03ba |
 
-Verdict:
+Verdict: changes needed (the major only); all eight fixed in one pass.
 
 ---
 
 ## Outcome
 
+- Pull request: 253.
+- Added to `BEFORE_PILOT.md`: nothing. Not tried on a real phone.
+- Docs: `docs/design/README.md`, "The calendar as one choice".
