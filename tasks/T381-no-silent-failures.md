@@ -6,13 +6,13 @@ track: full
 tags: ai, schema, security, ui
 depends: T353, T379, T380
 touches: `apps/api` (`channels`, a little of `receptionist` and `core`), `apps/workers`, a migration, the words of one handoff reason in `apps/web`, runbook, an ADR
-status: verifying
+status: done
 lane: project thread
 branch: task/T381-no-silent-failures
 pr: 248
-done:
+done: 2027-01-01
 waits: the Mac (migrations, a look at the mailbox, merge)
-spend: 0
+spend:
 ---
 # T381: Somebody is told when the receptionist stops working
 
