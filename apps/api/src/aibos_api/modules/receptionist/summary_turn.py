@@ -2,6 +2,11 @@
 the summary she called for, the yes the customer has just given, and what a reply of
 hers leaves undone. `loop.DiaryLooks` is our own diary's.
 
+WHAT WAS DONE COMES FIRST. A message or a lead saved in the same turn is told above the
+summary, in code's words where hers do not (`news`). After a hand-over there is no
+summary and no question: the chat is a person's, and the reply says so alone. No reply
+then names the proposal, so no later yes books it.
+
 THE REPLY ENDS WITH THE SUMMARY. Once `propose_booking` is accepted, code writes the
 turn's reply: her own sentences that leave the one question alone, then the summary
 (`diary_reply.summary_reply`). It needs no words of hers, so it also goes out when her
@@ -15,7 +20,7 @@ of each. The reply in hand goes out when that round fails."""
 import asyncio
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -31,7 +36,11 @@ from aibos_api.modules.receptionist.booking_words import (
     unbacked_claim,
 )
 from aibos_api.modules.receptionist.change_words import NO_CHANGES, unbacked_change
-from aibos_api.modules.receptionist.diary_reply import says_saved, summary_reply
+from aibos_api.modules.receptionist.diary_reply import (
+    plain_sentences,
+    says_saved,
+    summary_reply,
+)
 from aibos_api.modules.receptionist.models import (
     ACTION_OUTCOMES,
     AvailabilityRead,
@@ -47,6 +56,7 @@ from aibos_api.modules.tools import (
     as_data,
     leaves_it_open,
     reads_back,
+    summary_text,
 )
 from aibos_api.modules.tools.confirmation import times_named
 
@@ -97,6 +107,7 @@ class SummaryTurn:
     held: TurnOutput | None = None  # the last reply that was sent back
     acted: bool = False  # after that she used a tool that does something
     unread: bool = False  # a booking of this turn was refused: no yes to it
+    refused: bool = False  # the same, for whatever reason: the yes is spent
     began: float = field(default_factory=time.monotonic)
 
     @property
@@ -108,6 +119,8 @@ class SummaryTurn:
         if outcome.summary is not None:
             self.summary = outcome.summary
         self.unread = self.unread or outcome.error_code in _NO_YES
+        if outcome.tool == _BOOK and outcome.is_error:
+            self.refused = True
         if outcome.read is not None:
             self.looked += times_of([AvailabilityRead.model_validate(outcome.read)])
 
@@ -123,9 +136,11 @@ class SummaryTurn:
         confirmed: set[str],
         *,
         unknown: bool,
+        news: Callable[[], str] = str,
     ) -> TurnOutput | None:
         """The reply that ends with the summary of this turn; None where there is none,
-        or a booking was made, or may have been (`unknown`), since."""
+        or a booking was made, or may have been (`unknown`), since. `news`: what the
+        turn did, in code's words. After a hand-over it is that, and no summary."""
         if self.summary is None or "booked" in confirmed or unknown:
             return None
         saved = self.saved or bool(confirmed)
@@ -140,7 +155,22 @@ class SummaryTurn:
         done = said is not None and said.outcome in confirmed
         if said is not None and said.outcome in ACTION_OUTCOMES and not done:
             said = None  # what she says beside a false claim is not trusted either
+        if "handed_off" in confirmed:
+            kept = plain_sentences(said, claims=claims)
+            if said is None or said.outcome != "handed_off" or not kept:
+                kept = [news(), *kept]
+            return TurnOutput(
+                outcome="handed_off",
+                text=" ".join(filter(None, kept)),
+                choices=[],
+                facts=said.facts if said is not None else [],
+            )
         output = summary_reply(said, self.summary, language, claims=claims)
+        above = output.text.removesuffix(summary_text(self.summary, language))
+        if confirmed and not (len(confirmed) == 1 and says_saved(above)):
+            output = summary_reply(
+                said, self.summary, language, claims=claims, first=news()
+            )
         if said is not None and done:
             output = output.model_copy(update={"outcome": said.outcome})
         return output

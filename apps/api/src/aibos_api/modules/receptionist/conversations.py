@@ -372,6 +372,12 @@ def asks_a_change(rows: Sequence[EventRow]) -> bool:
     )
 
 
+def shows_a_summary(rows: Sequence[EventRow]) -> bool:
+    """Does the chat's last reply end with a booking summary to say yes to (T386)?"""
+    last = next((r for r in reversed(rows) if r.kind == "reply"), None)
+    return last is not None and last.payload.get("card") is not None
+
+
 _RECORD_KEYS = ("read", BOOKINGS_READ, FAILED, PROPOSAL, CHANGE, ATTEMPT)
 
 

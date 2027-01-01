@@ -9,7 +9,9 @@ import pytest
 from aibos_api.modules.integrations.calendar_port import CalendarCode
 from aibos_api.modules.llm import ProviderTimeout, ToolCall, scripted_reply
 from aibos_api.modules.receptionist.booking_sentences import BOOKING_PROMPT_VERSION
+from aibos_api.modules.receptionist.diary_sentences import NO_MORE_LOOKS
 from aibos_api.modules.receptionist.models import ChoicesPart, TurnView
+from aibos_api.modules.receptionist.texts import DONE
 from aibos_api.modules.tools.booking_summary import NOT_CHECKED_RULE
 
 from tests.integration.test_receptionist_booking import (  # noqa: F401
@@ -21,6 +23,8 @@ from tests.integration.test_receptionist_booking import (  # noqa: F401
     booked,
     engine,
     last_result,
+    lead,
+    look,
     propose,
     read_back,
     replying,
@@ -343,3 +347,125 @@ async def test_one_summary_a_message(world: World) -> None:  # noqa: F811
     world.model.queue += booked()
     await world.say(conversation, "כן")
     assert rows(world) == [SHOWN]
+
+
+# --- what else the turn did ----------------------------------------------------------
+
+TAKE = {"name": NAME, "phone": PHONE_WRITTEN, "message": "בקשה לחזרה בעניין צבע"}
+
+
+def other(tool: str, **given: Any) -> ToolCall:
+    return ToolCall(id=f"toolu_{uuid.uuid4().hex[:8]}", name=tool, input=given)
+
+
+@pytest.mark.parametrize(
+    ("words", "above"),
+    [
+        (replying("תודה."), f"{DONE['message_taken']['he']} תודה."),
+        (ProviderTimeout("x"), DONE["message_taken"]["he"]),
+        (replying("רשמתי את ההודעה. לקבוע?"), "רשמתי את ההודעה."),
+        # Dropped above a summary, so said by code.
+        (replying("סידרתי, ורשמתי את ההודעה."), DONE["message_taken"]["he"]),
+    ],
+    ids=["not said", "no words", "said", "said and dropped"],
+)
+async def test_a_message_taken_is_told_above_the_summary(
+    world: World,  # noqa: F811
+    words: Any,
+    above: str,
+) -> None:
+    """M1: nobody was told of it."""
+    conversation = await world.start()
+    world.model.queue += [asking(other("take_message", **TAKE), propose()), words]
+    turn = await world.say(conversation, f"{DETAILS}. ושיחזרו אליי בעניין צבע")
+    assert said_in(turn) == f"{above}\n\n{SUMMARY}"
+    assert world.count("messages_taken") == 1
+    world.model.queue += booked()
+    await world.say(conversation, "כן")
+    assert rows(world) == [SHOWN]
+
+
+async def test_a_lead_kept_is_told_above_the_summary_when_no_step_is_left(
+    world: World,  # noqa: F811
+) -> None:
+    conversation = await world.start()
+    world.model.queue += [asking(look()), asking(look()), asking(look())]
+    world.model.queue += [asking(lead()), asking(propose())]
+    turn = await world.say(conversation, f"{DETAILS}. ותשמרו את הפרטים שלי")
+    assert world.count("leads") == 1
+    assert said_in(turn) == f"{DONE['lead_captured']['he']}\n\n{SUMMARY}"
+
+
+@pytest.mark.parametrize(
+    ("words", "text"),
+    [
+        (
+            scripted_reply(
+                answer(
+                    "העברתי את השיחה לצוות. לקבוע בינתיים?",
+                    outcome="handed_off",
+                    facts=(),
+                )
+            ),
+            None,
+        ),
+        (replying("תודה. לקבוע לך?"), f"{DONE['handed_off']['he']} תודה."),
+        (ProviderTimeout("x"), DONE["handed_off"]["he"]),
+    ],
+    ids=["said", "not said", "no words"],
+)
+@pytest.mark.parametrize("first", ["handoff", "summary"])
+async def test_after_a_hand_over_there_is_no_summary_and_no_later_yes(
+    world: World,  # noqa: F811
+    words: Any,
+    text: str | None,
+    first: str,
+) -> None:
+    conversation = await world.start()
+    calls = [
+        other("handoff_to_human", reason="customer_requested", summary="בקשה לשיחה"),
+        propose(),
+    ]
+    world.model.queue += [
+        asking(*(calls if first == "handoff" else reversed(calls))),
+        words,
+    ]
+    turn = await world.say(conversation, f"{DETAILS}. אני רוצה לדבר עם בן אדם")
+    assert world.count("handoffs") == 1
+    assert said_in(turn) == (text or "העברתי את השיחה לצוות.")
+    assert turn.reply is not None and turn.reply.card is None
+    assert turn.reply.outcome == "handed_off" and labels(turn) == []
+    world.model.queue += [asking(create()), replying("הצוות יחזור אליך.")]
+    await world.say(conversation, "כן")
+    assert last_result(world)["error"] == "not_confirmed"
+    assert rows(world) == []
+
+
+async def test_a_look_in_the_fourth_step_still_gets_an_answer(
+    world: World,  # noqa: F811
+) -> None:
+    """E6: as on our own diary, one step more that only answers."""
+    conversation = await world.start()
+    found = replying("יש בשלישי ב-10:00. איך קוראים לך?")
+    world.model.queue += [asking(look())] * 4 + [found]
+    turn = await world.say(conversation, "תספורת אישה בשלישי?")
+    assert said_in(turn) == "יש בשלישי ב-10:00. איך קוראים לך?"
+    assert NO_MORE_LOOKS in str(world.model.requests[-1].messages[-1].content)
+    world.model.queue += [asking(look())] * 5
+    failed = await world.say(conversation, "ובשעה אחרת?")
+    assert failed.failure_code == "too_many_steps"
+
+
+async def test_a_time_taken_after_the_yes_gets_a_new_summary_in_the_same_turn(
+    world: World,  # noqa: F811
+) -> None:
+    """M5: the yes was spent, and `propose_booking` said "already agreed"."""
+    conversation = await world.start()
+    await read_back(world, conversation)
+    world.calendar.add_busy(at(TUESDAY, 10), at(TUESDAY, 11))
+    world.model.queue += [asking(create()), *sums_up(ELEVEN)]
+    turn = await world.say(conversation, "כן")
+    assert said_in(turn).endswith(SUMMARY.replace("10:00", "11:00"))
+    world.model.queue += booked()
+    await world.say(conversation, "כן")
+    assert rows(world) == [SHOWN.replace("10:00", "11:00")]

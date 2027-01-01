@@ -9,12 +9,13 @@ none), and the stored reply carries the proposal's `seq` (`card`).
 
 THE YES BOOKS WHAT WAS SHOWN. `create_booking` is run with the service, the time, the
 name and the phone of the summary that her LAST reply showed, when it is the chat's
-newest and `require_read_back` (`confirmation`, unchanged) takes the customer's message
-as a yes to it. What the model typed in the call is then not used: in the paid runs her
-second typing named another thing than her own summary. In every other case (no summary,
-an older one, a question, a no, a change) the call can book nothing (`_REFUSED`); it can
-only be told of a booking this chat already has. All other checks of `create_booking`
-(its key, the claim, the live calendar, the limits, the customer's other bookings, the
+newest, the customer had it when they wrote (`reply_seen`, `unread`: the channel's word)
+and `require_read_back` (`confirmation`, unchanged) takes the message as a yes to it.
+What the model typed in the call is then not used: in the paid runs her second typing
+named another thing than her own summary. In every other case (no summary, an older
+one, a question, a no, a change) the call can book nothing (`_refusing`); it can only
+be told of a booking this chat already has. All other checks of `create_booking` (its
+key, the claim, the live calendar, the limits, the customer's other bookings, the
 opening hours, the permission) are `booking.py`'s, unchanged.
 
 The second receptionist has its own two steps (`booking_proposal.py`), our own diary its
@@ -154,7 +155,8 @@ SUMMED_HINTS: Mapping[str, str] = {
     "not_a_yes": (
         "Nothing was booked by this call: the customer's message is not a plain yes "
         "to your summary (it may be a question, a change, a no or a doubt, an earlier "
-        "message you never answered, or a tap on an older message of yours). Do not "
+        "message you never answered, one written before your summary reached them, or "
+        "a tap on an older message of yours). Do not "
         "call create_booking again in this message. If they said no, ask what to "
         "change. If they changed the day, the time or the service, call "
         f"check_availability for it first. If they still want a booking: {_PROPOSE} "
@@ -250,6 +252,10 @@ def _require_yes(context: ToolContext) -> CreateBookingInput:
         proposal.phone,
     ):
         raise ToolRefusal("not_confirmed")
+    # On WhatsApp: words written before the summary was sent ("great, thanks" while she
+    # was answering), or beside something nobody read, are no yes to it.
+    if not context.reply_seen or context.unread:
+        raise ToolRefusal("not_a_yes")
     given = _stored(proposal)
     require_read_back(context, given, service, zone_of(document))
     return given
@@ -368,7 +374,7 @@ async def _propose(
             plan = _plan(context, tool, parsed, _NOT_ASKED)
         except ToolRefusal as refusal:
             return await no(session, refusal.code, refusal.extra)
-        if agreed_summary(context) is not None:
+        if not context.yes_refused and agreed_summary(context) is not None:
             return await no(session, "already_agreed")
         if await _existing_booking(session, context, plan) is not None:
             return await no(session, "already_booked")

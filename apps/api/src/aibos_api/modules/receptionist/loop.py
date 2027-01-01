@@ -682,6 +682,8 @@ class Surroundings:
     calendar: CalendarPort | None = None
     # T352: a tool of this turn said the salon approves the booking itself.
     salon_approves: bool = False
+    # T386: the booking the customer said yes to was refused in this turn.
+    yes_refused: bool = False
     # T353: the customer's appointments this turn's list showed, which `propose_change`
     # names by number; empty where the tool is not shown.
     appointments: tuple[PresentAppointment, ...] = ()
@@ -804,12 +806,17 @@ def _sums_up_here(world: Surroundings | None) -> bool:
     )
 
 
-def _shown_summary(rows: Sequence[EventRow], turn: int) -> dict[str, Any]:
-    """What v1's booking there reads of the chat (`tools.booking_summary`)."""
-    replied = last_reply(rows, turn)
+def _shown_summary(rows: Sequence[EventRow], turn: BegunTurn) -> dict[str, Any]:
+    """What v1's booking there reads of the chat (`tools.booking_summary`). Only on
+    WhatsApp can a message be older than the reply before it: everywhere else the
+    customer writes after she answered."""
+    replied = last_reply(rows, turn.turn)
+    seen, unread = _sent_and_read(rows, turn.turn)
     return {
         "proposed": newest_proposal(rows),
         "shown_card": None if replied is None else replied.payload.get("card"),
+        "reply_seen": seen or turn.channel != "whatsapp",
+        "unread": unread,
     }
 
 
@@ -844,9 +851,10 @@ def _card_context(rows: Sequence[EventRow], turn: int) -> dict[str, Any]:
 
 
 def _sent_and_read(rows: Sequence[EventRow], turn: int) -> tuple[bool, bool]:
-    """For a yes to a change (T353): had the customer been sent her last reply when
-    they wrote (the channel says so, or they tapped on it), and is there nothing since
-    that reply that was not read (a voice note, a picture)?"""
+    """For a yes to a change (T353) or to a booking's summary (T386): had the customer
+    been sent her last reply when they wrote (the channel says so, or they tapped on
+    it), and is there nothing since that reply that was not read (a voice note, a
+    picture)?"""
     rows = without_retried(rows)
     replied = last_reply(rows, turn)
     since = 0 if replied is None else replied.turn
@@ -906,10 +914,11 @@ def _context(
         if world is not None and knows_people(world.calendar)
         else (),
         salon_approves=world is not None and world.salon_approves,
+        yes_refused=world is not None and world.yes_refused,
     )
     if not simple:
         if _sums_up_here(world):
-            return replace(context, **_shown_summary(rows, turn.turn))
+            return replace(context, **_shown_summary(rows, turn))
         return context
     return replace(
         context,
@@ -1701,6 +1710,8 @@ async def _run_tools(
             around = world
             if looks is not None and looks.approval:
                 around = replace(looks.world, salon_approves=True)
+            if sums is not None and sums.refused and world is not None:
+                around = replace(world, yes_refused=True)
             if (
                 call.name == _HANDOFF_TOOL
                 and looks is not None
@@ -1903,10 +1914,20 @@ def _with_summary(
     language = "he" if speech is None else speech.tongue.code
     if said is not None and speech is not None:
         said = speech.right_part(said, confirmed)
-    output = sums.reply(said, language, confirmed, unknown=UNCONFIRMED in tried)
+    output = sums.reply(
+        said,
+        language,
+        confirmed,
+        unknown=UNCONFIRMED in tried,
+        news=str if speech is None else partial(speech.news, confirmed),
+    )
     if output is None:
         return None
-    return Answer(output, held_back=held_back + sums.rounds, ends_with_summary=True)
+    return Answer(
+        output,
+        held_back=held_back + sums.rounds,
+        ends_with_summary=output.outcome != "handed_off",
+    )
 
 
 def _in_code_s_words(
@@ -1947,15 +1968,11 @@ async def _converse(
 ) -> Answer:
     """`converse`, call by call. `limit`: set only while she puts a reply right."""
 
-    def in_code_s_words(held: int) -> Answer:
-        assert speech is not None
-        return _in_code_s_words(speech, confirmed, tried, looks, sums, held)
-
     messages = list(prompt.messages)
     held_back = False  # a false claim is asked about once
-    # On our own diary one more call, which only answers: a look asked for in the one
-    # before it is not run (`NO_MORE_LOOKS`).
-    calls = MAX_MODEL_CALLS + (looks is not None)
+    # Where code writes the summary, one more call, which only answers: a look asked for
+    # in the one before it is not run (`NO_MORE_LOOKS`).
+    calls = MAX_MODEL_CALLS + (looks is not None or sums is not None)
     for number in range(1, calls + 1):
         last = number == calls
         request = LLMRequest(

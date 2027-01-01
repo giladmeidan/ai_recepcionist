@@ -84,7 +84,7 @@ class Speech:
         turn in code's words, or else her sentences in the right language."""
         if not self.tongue.in_another(shown_text(output.text), output.choices):
             return output
-        done = self._news(confirmed)
+        done = self.news(confirmed)
         text = done or self.tongue.right_part(shown_text(output.text))
         return output.model_copy(update={"text": text, "choices": []})
 
@@ -95,7 +95,7 @@ class Speech:
         turn was made is not known."""
         language = self.tongue.code
         outcome: Outcome = "unknown"
-        text = self._news(confirmed)
+        text = self.news(confirmed)
         if text:
             outcome = next(o for o in _TOLD if o in confirmed)
         elif unknown:
@@ -107,7 +107,7 @@ class Speech:
             text = " ".join(lines)
         return TurnOutput(outcome=outcome, text=text, choices=[], facts=[])
 
-    def _news(self, confirmed: set[str]) -> str:
+    def news(self, confirmed: set[str]) -> str:
         """What tools of this turn did, one line each. Empty when nothing was done."""
         lines: list[str] = []
         for outcome in _TOLD:

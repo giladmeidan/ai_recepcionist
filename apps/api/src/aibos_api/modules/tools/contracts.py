@@ -452,8 +452,8 @@ class ToolContext:
     # the proposal whose card her last reply carries (its event's `seq`); whether the
     # customer had been sent that reply when they wrote; and whether something beside
     # their words (a voice note, a picture) was not read. Each default refuses.
-    # T386, v1 on a calendar that knows no people: the first two, of the summary code
-    # writes there (`booking_summary`).
+    # T386, v1 on a calendar that knows no people: all four, of the summary code writes
+    # there (`booking_summary`).
     proposed: Proposed | None = None
     shown_card: int | None = None
     reply_seen: bool = False
@@ -470,6 +470,9 @@ class ToolContext:
     # itself. A message or a lead is then saved only where this chat spoke of one
     # (`message_wish`).
     salon_approves: bool = False
+    # T386: `create_booking` was refused in this turn after the customer's yes. It is
+    # spent, and another summary may be shown.
+    yes_refused: bool = False
 
     @property
     def message_wished(self) -> bool:

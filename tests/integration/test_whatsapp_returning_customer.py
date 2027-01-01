@@ -243,6 +243,22 @@ async def test_a_second_booking_is_refused_until_she_named_the_first_then_it_boo
     ) == [f"{NAME}:true", f"{DAUGHTER}:true"]
 
 
+async def test_a_refused_yes_gets_the_summary_with_the_other_booking_at_once(
+    chat: Chat,
+) -> None:
+    """M5: the hint of `existing_booking` sends her to `propose_booking`, which said
+    "already agreed" until no step was left."""
+    eleven = at(WEDNESDAY, 11)
+    await ask(chat, "אפשר תור ביום רביעי ב-11?", *summing(eleven.isoformat()))
+    seed_bookings(chat, [(at(TUESDAY, 10), "תספורת אישה", NAME)])
+    await ask(chat, "כן", asking(book(eleven)), *summing(eleven.isoformat()))
+    summary = chat.bodies()[-1]
+    assert "תור נוסף" in summary and summary.endswith("לקבוע את התור?")
+    assert chat.number("select count(*) from public.bookings") == 1
+    await ask(chat, "כן", asking(book(eleven)), said("התור נקבע.", outcome="booked"))
+    assert chat.number("select count(*) from public.bookings") == 2
+
+
 # --- criterion 5: a typed phone reaches nothing ---------------------------------------
 
 

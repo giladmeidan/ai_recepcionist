@@ -232,6 +232,7 @@ from aibos_api.modules.receptionist.conversations import (
     lock_conversation,
     message_of,
     salon_languages,
+    shows_a_summary,
     without_retried,
 )
 from aibos_api.modules.receptionist.models import MAX_LOGGED_TURNS, MAX_TURNS, TextPart
@@ -1322,8 +1323,9 @@ async def _claim(
 
         # T344 and T353, what only the channel knows: was she sent the last reply, and
         # was all of this read? Kept for v2 and for a chat whose last reply asks about
-        # a change; every other row of v1's stays as it was.
-        keeps = deps.simple is not None or asks_a_change(seen)
+        # a change or ends with a booking's summary (T386); every other row of v1's
+        # stays as it was.
+        keeps = deps.simple is not None or asks_a_change(seen) or shows_a_summary(seen)
         inbound = Inbound(
             conversation_id=conversation,
             channel=CHANNEL,

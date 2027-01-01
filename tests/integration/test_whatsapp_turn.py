@@ -248,7 +248,21 @@ class Chat:
     def age_everything(self, seconds: float) -> None:
         self.target.sql(
             "update public.channel_messages set received_at = received_at - "
+            f"interval '{seconds} seconds', delivery_status_at = delivery_status_at - "
             f"interval '{seconds} seconds'"
+        )
+
+    def sent_before_the_next(self) -> None:
+        """What went out was sent before what she writes next, as in a real chat: a yes
+        counts only then (T386 M2). Our send time is the database's clock, and her
+        messages are stored as some seconds old, by it and by the test's clock."""
+        earlier = (
+            f"least(now(), '{self.now.isoformat()}'::timestamptz) - "
+            "interval '5 minutes'"
+        )
+        self.target.sql(
+            f"update public.channel_messages set delivery_status_at = {earlier} "
+            f"where direction = 'outbound' and delivery_status_at > {earlier}"
         )
 
     # --- the turn ---
@@ -283,9 +297,11 @@ class Chat:
     async def run(
         self, *, contact: uuid.UUID | None = None, **changes: Any
     ) -> TurnReport:
-        return await run_whatsapp_turn(
+        report = await run_whatsapp_turn(
             self.deps(**changes), self.business, self.payload(contact)
         )
+        self.sent_before_the_next()
+        return report
 
     async def run_through(self, **changes: Any) -> TurnReport:
         """Run, and run again after each wait the turn asked for, as the queue would:
@@ -957,6 +973,67 @@ async def read_back_and_yes(chat: Chat) -> None:
     chat.model.queue += summing()
     await chat.run()
     chat.inbound("כן, קבעי")
+
+
+async def summary_shown(chat: Chat) -> None:
+    chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
+    chat.model.queue += summing()
+    await chat.run()
+
+
+@pytest.mark.parametrize("books", [True, False])
+@pytest.mark.parametrize("status", ["sent", "delivered", "read"])
+async def test_a_yes_written_before_the_summary_was_sent_gets_it_again(
+    chat: Chat, status: str, books: bool
+) -> None:
+    """M2: "great, thanks a lot", typed while she was answering, booked."""
+    await summary_shown(chat)
+    chat.target.sql(
+        f"update public.channel_messages set delivery_status = '{status}', "
+        f"delivery_status_at = '{chat.now.isoformat()}'::timestamptz "
+        "- interval '10 seconds' where direction = 'outbound'"
+    )
+    chat.inbound("מעולה, תודה רבה")  # written 50 seconds before it went out
+    # Whether she tries to book or only answers, she is told to show it again.
+    chat.model.queue += [asking(booking()) if books else said("בשמחה!"), *summing()]
+    await chat.run()
+    told = str(chat.model.requests[-2].messages[-1].content)
+    assert ("not a plain yes" if books else "not read as a yes") in told
+    assert chat.number("select count(*) from public.bookings") == 0
+    assert chat.bodies()[-1].endswith("לקבוע את התור?")
+    chat.inbound("כן")
+    chat.model.queue += [asking(booking()), said("התור נקבע.", outcome="booked")]
+    await chat.run()
+    assert chat.number("select count(*) from public.bookings") == 1
+
+
+async def test_a_tap_on_the_summary_s_yes_needs_no_word_of_the_provider(
+    chat: Chat,
+) -> None:
+    await summary_shown(chat)
+    chat.target.sql(
+        "update public.channel_messages set delivery_status = 'unknown' "
+        "where direction = 'outbound'"
+    )
+    message = chat.port.sent[-1].message
+    assert isinstance(message, ButtonsMessage)
+    chat.inbound(
+        message.buttons[0].title, kind="button_reply", reply_id=message.buttons[0].id
+    )
+    chat.model.queue += [asking(booking()), said("התור נקבע.", outcome="booked")]
+    await chat.run()
+    assert chat.number("select count(*) from public.bookings") == 1
+
+
+async def test_a_yes_beside_a_voice_note_books_nothing(chat: Chat) -> None:
+    """Nobody heard what it says: the summary is shown again."""
+    await summary_shown(chat)
+    chat.inbound("כן")
+    chat.inbound(None, kind="audio", handled="fixed_reply", sent_ago=55)
+    chat.model.queue += [asking(booking()), *summing()]
+    await chat.run()
+    assert chat.number("select count(*) from public.bookings") == 0
+    assert chat.bodies()[-1].endswith("לקבוע את התור?")
 
 
 async def test_the_verified_phone_is_the_one_the_booking_stores(chat: Chat) -> None:
