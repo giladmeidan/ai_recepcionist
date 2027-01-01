@@ -1,9 +1,9 @@
 """The terms the gift page suggests (T373): from the salon's own history by code, and
 the check of what a model suggests from the same totals. Pure.
 
-The check keeps a number that is not ours, a price, a discount, "free", a link or a
-phone off the owner's page. It cannot catch a true number under a false claim: that is
-why the plain figures stand beside the model's words.
+The model returns a number of visits and the gift's words. The check keeps a number, a
+price, a discount, "free", a link, a phone or a gift at every visit out of the words.
+What explains the suggested number on the page is code's, from the history.
 """
 
 import math
@@ -21,7 +21,6 @@ from aibos_api.modules.diary.gift import GiftAppointment, visit_days
 
 VISITS = range(3, 11)  # what the owner may set
 GIFT_CHARS = 60
-REASON_CHARS = 200
 _LITTLE_DATA_NUMBER = 5
 _LITTLE_DATA_DAYS = 91
 _LITTLE_DATA_RETURNING = 10
@@ -87,7 +86,7 @@ def gift_terms(
 
 
 def sent_totals(terms: GiftTerms) -> dict[str, int]:
-    """The totals the model is sent, beside the replay; its reason may name these."""
+    """The totals the model is sent, beside the replay."""
     totals = {
         "customers_who_came_twice": terms.returning,
         "recent_months": _RECENT_MONTHS,
@@ -95,13 +94,10 @@ def sent_totals(terms: GiftTerms) -> dict[str, int]:
     }
     if terms.gap_days is not None:
         totals["median_days_between_visits"] = terms.gap_days
-        weeks = math.floor(terms.gap_days / 7 + 0.5)
-        if weeks and abs(terms.gap_days - 7 * weeks) <= 1:  # else "weeks" misleads
-            totals["median_weeks_between_visits"] = weeks
     return totals
 
 
-# --- numbers in the reason ------------------------------------------------------------
+# --- numbers in the gift --------------------------------------------------------------
 
 
 def _words(spec: str) -> dict[str, int]:
@@ -131,8 +127,7 @@ _TENS = _words(
     "20:עשרים twenty|30:שלושים thirty|40:ארבעים forty|50:חמישים fifty|"
     "60:שישים ששים sixty|70:שבעים seventy|80:שמונים eighty|90:תשעים ninety"
 )
-# Never one of ours: we do not build "five hundred" out of its words, and a fraction or
-# a multiple is a claim we did not send.
+# A number by itself, whatever follows: hundreds and up, a fraction, a multiple.
 _NEVER = frozenset(
     _words("0:מאה מאות מאתיים מאתים אלף אלפי אלפים אלפיים עשרות תריסר רבבה רבבות")
     | _words("0:מיליון מיליוני מיליונים מליון שליש כפול כפולה כפליים")
@@ -142,10 +137,13 @@ _NEVER = frozenset(
     | _words("0:triple triples tripled thrice twentieth thirtieth fortieth fiftieth")
     | _words("0:sixtieth seventieth eightieth ninetieth")
 )
-_TEEN = frozenset(("עשר", "עשרה"))
-_NUMBER_WORDS = frozenset((*_UNITS, *_OTHER, *_TENS, *_NEVER, "שנים"))
-_TOKEN = re.compile(r"\d+(?:[.,]\d+)*|[^\W\d_]+")
-_THOUSANDS = re.compile(r"\d{1,3}(?:,\d{3})+")
+_NUMBER_WORDS = frozenset((*_UNITS, *_OTHER, *_TENS, *_NEVER))
+# What states a number: a word from three up ("one gift" does not), a multiple, a
+# fraction.
+_COUNTS = _NEVER | frozenset(
+    word for word, n in (*_UNITS.items(), *_OTHER.items(), *_TENS.items()) if n >= 3
+)
+_WORD = re.compile(r"[^\W\d_]+")
 
 
 def _bare(token: str) -> str:
@@ -158,37 +156,11 @@ def _bare(token: str) -> str:
     return token
 
 
-def _numbers(folded: str) -> list[int | None]:
-    """The numbers a text states, in digits or words; None for one we cannot accept.
-    A word below three is not a claim ("one gift")."""
-    found: list[int | None] = []
-    if any(unicodedata.category(c) in ("No", "Nl") for c in folded):
-        found.append(None)  # ½, ²
-    tokens = _TOKEN.findall(folded)
-    index = 0
-    while index < len(tokens):
-        token = tokens[index]
-        index += 1
-        if token[0].isdecimal():
-            plain = token.replace(",", "") if _THOUSANDS.fullmatch(token) else token
-            found.append(int(plain) if plain.isdecimal() else None)
-            continue
-        word = _bare(token)
-        after = tokens[index] if index < len(tokens) else ""
-        if word in _NEVER:
-            found.append(None)
-        elif word in _TENS:
-            unit = _UNITS.get(_bare(after), 0)
-            index += bool(unit)
-            found.append(_TENS[word] + unit)
-        elif (word in _UNITS or word == "שנים") and after in _TEEN:
-            index += 1
-            found.append(10 + _UNITS.get(word, 2))
-        else:
-            value = _UNITS.get(word, _OTHER.get(word, 0))
-            if value >= 3:
-                found.append(value)
-    return found
+def _states_number(folded: str) -> bool:
+    """A digit or another numeral (½, ²), or a number in words."""
+    if any(unicodedata.category(c).startswith("N") for c in folded):
+        return True
+    return any(_bare(word) in _COUNTS for word in _WORD.findall(folded))
 
 
 # --- the answer -----------------------------------------------------------------------
@@ -213,7 +185,7 @@ _FORBIDDEN = {
     "discount": _any(
         _hebrew("הנחה|הנחת|הנחות|מבצע|מבצעים|קופון|קופונים"),
         _hebrew("זיכוי|זיכויים|מוזל|מוזלת|מוזלים|מוזלות"),
-        _hebrew("בחצי(?![ -]ה?שנה)"),  # "חצי שנה" is half a year
+        _hebrew("בחצי"),
         r"\b(?:discount(?:s|ed)?|coupons?|off)\b",
     ),
     "free": _any(
@@ -252,9 +224,6 @@ _FORBIDDEN = {
 _INNOCENT = _any(
     _hebrew("משקל"),  # weight
     r"(?<!\w)[ושהכ]{0,3}מבצע(?:ים)?(?= את ה)",  # the one who performs it
-    # "assuming that the ...", only where a clause begins
-    r"(?:^|(?<=[.,;:!?] ))ו?בהנחה(?= שה(?!יא|וא))",
-    r"(?<!\w)שבעים(?= רצון)",  # satisfied
     r"\brounds off\b(?! (?:the |your )?(?:bill|total))",
     r"\btake-off\b",
 )
@@ -266,11 +235,9 @@ def _in_language(folded: str, language: str) -> bool:
     return hebrew > latin if language == "he" else latin > hebrew
 
 
-def refused_answer(
-    visits: int, gift: str, reason: str, *, language: str, terms: GiftTerms
-) -> str | None:
+def refused_answer(visits: int, gift: str, *, language: str) -> str | None:
     """Why the whole answer is dropped, as a code with no text of it; None: it may be
-    shown (its texts as `normal` reads them)."""
+    shown (the gift as `normal` reads it)."""
     if visits not in VISITS:
         return "visits"
     if any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in gift.strip()):
@@ -279,23 +246,13 @@ def refused_answer(
         return "gift_length"
     if any(unicodedata.category(c).startswith("N") for c in gift):
         return "gift_digit"
-    if not 0 < len(normal(reason)) <= REASON_CHARS:
-        return "reason_length"
-    folded_gift, folded = (
-        _INNOCENT.sub(" ", loose(text)[1]) for text in (gift, reason)
-    )
-    if not _in_language(folded, language):
-        return "language"
-    # The proposed number, its replay row, and what we sent.
-    ours = {visits, terms.gifts.get(visits), *sent_totals(terms).values()}
-    if any(number not in ours for number in _numbers(folded)):
-        return "number"
+    folded = _INNOCENT.sub(" ", loose(gift)[1])
     for problem, pattern in _FORBIDDEN.items():
-        if pattern.search(folded_gift) or pattern.search(folded):
+        if pattern.search(folded):
             return problem
     # The gift states no number of its own: none from three up, in words either.
-    if _numbers(folded_gift):
+    if _states_number(folded):
         return "gift_number"
-    if not _in_language(folded_gift, language):
+    if not _in_language(folded, language):
         return "language"
     return None

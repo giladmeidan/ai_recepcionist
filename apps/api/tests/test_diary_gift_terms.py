@@ -4,7 +4,6 @@ answer (14). No database, no model."""
 
 import uuid
 from collections.abc import Sequence
-from dataclasses import replace
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -145,92 +144,40 @@ TERMS = GiftTerms(
     gifts={3: 66, 4: 48, 5: 36, 6: 29, 7: 22, 8: 17, 9: 12, 10: 9},
 )
 GIFT = "חפיפה וקרם עיצוב"
-REASON = (
-    "הלקוחות שלכם חוזרים בערך כל 5 שבועות. ב-3 החודשים האחרונים זה היה "
-    "יוצא 36 מתנות על 240 ביקורים."
-)
-ENGLISH = "Your customers come back every five weeks: 36 gifts on 240 visits."
 
 
-def judged(
-    visits: int = 5, gift: str = GIFT, reason: str = REASON, language: str = "he"
-) -> str | None:
-    return refused_answer(visits, gift, reason, language=language, terms=TERMS)
+def judged(visits: int = 5, gift: str = GIFT, language: str = "he") -> str | None:
+    return refused_answer(visits, gift, language=language)
 
 
-def test_the_totals_sent_are_the_ones_the_reason_may_name() -> None:
+def test_the_totals_sent_are_counts_of_the_history() -> None:
     assert sent_totals(TERMS) == {
         "median_days_between_visits": 35,
-        "median_weeks_between_visits": 5,
         "customers_who_came_twice": 61,
         "recent_months": 3,
         "visits_in_recent_months": 240,
     }
 
 
-@pytest.mark.parametrize(
-    ("gap", "weeks"),
-    [(35, 5), (34, 5), (36, 5), (33, None), (38, None), (39, None), (41, 6), (1, None)],
-)
-def test_weeks_are_sent_only_when_the_gap_is_about_whole_weeks(
-    gap: int, weeks: int | None
-) -> None:
-    totals = sent_totals(replace(TERMS, gap_days=gap))
-    assert totals.get("median_weeks_between_visits") == weeks
-
-
 def test_a_good_answer_passes() -> None:
     assert judged() is None
-    assert judged(gift="A small shampoo", reason=ENGLISH, language="en") is None
+    assert judged(gift="A small shampoo", language="en") is None
 
 
 @pytest.mark.parametrize(
-    "changed",
+    ("gift", "language"),
     [
-        {"reason": "כך המתנה מגיעה בערך אחרי חצי שנה."},
-        {"reason": "בחצי השנה האחרונה הלקוחות חזרו."},
-        {"reason": "כל שלשה חודשים נבדוק."},  # 3, the months we sent
-        {"gift": "a wash, e.g. with a mask", "reason": ENGLISH, "language": "en"},
-        {"gift": "דוגמית Opi"},  # a brand in a Hebrew gift
-        {"gift": "שני פינוקים קטנים"},  # below three
-        {"reason": "הלקוחות חוזרים.זה נעים להם."},  # a missing space is no link
-        {"reason": "כך הלקוחות חוזרים.ישראלים אוהבים מתנות."},
-        {"gift": "מדידת משקל ושיחה קצרה"},
-        {"reason": "מי שמבצע את הטיפול יכול לתת את זה."},
-        {"gift": "מסכה ממי שמבצעים את הצבע"},
-        {"reason": "בהנחה שהלקוחות ימשיכו לחזור, זה משתלם."},
-        {"reason": "כך הלקוחות נשארים שבעים רצון."},
-        {
-            "gift": "a hand massage that rounds off the visit",
-            "reason": ENGLISH,
-            "language": "en",
-        },
-        {"gift": "a gentle gel take-off", "reason": ENGLISH, "language": "en"},
-        {
-            "gift": "a small shampoo",
-            "reason": "They return every 5 weeks. Gifts bring them back. Half a year.",
-            "language": "en",
-        },
+        ("a wash, e.g. with a mask", "en"),
+        ("דוגמית Opi", "he"),  # a brand in a Hebrew gift
+        ("שני פינוקים קטנים", "he"),  # below three
+        ("מדידת משקל ושיחה קצרה", "he"),
+        ("מסכה ממי שמבצעים את הצבע", "he"),
+        ("a hand massage that rounds off the visit", "en"),
+        ("a gentle gel take-off", "en"),
     ],
 )
-def test_text_that_promises_nothing_passes(changed: dict[str, object]) -> None:
-    assert judged(**changed) is None  # type: ignore[arg-type]
-
-
-@pytest.mark.parametrize(
-    "reason",
-    [
-        "לקוחה חוזרת כל חמישה שבועות, כלומר בביקור החמישי.",
-        "שלושים ושש מתנות בשלושה חודשים.",
-        "61 לקוחות באו פעמיים ב-91 הימים.",
-        "שתי מתנות קטנות, בערך אחת לחודש, בביקור ה-5.",
-        "240 ביקורים ו-36 מתנות ב-3 חודשים.",
-    ],
-)
-def test_true_numbers_in_digits_and_words(reason: str) -> None:
-    got = judged(reason=reason)
-    # 91 is the window in days: it is not one of the totals sent.
-    assert got == ("number" if "91" in reason else None)
+def test_words_that_promise_nothing_pass(gift: str, language: str) -> None:
+    assert judged(gift=gift, language=language) is None
 
 
 @pytest.mark.parametrize(
@@ -243,49 +190,45 @@ def test_true_numbers_in_digits_and_words(reason: str) -> None:
         ({"gift": "חפיפה\nוקרם"}, "gift_line"),
         ({"gift": "2 דוגמיות"}, "gift_digit"),
         ({"gift": "½ שעה עיסוי"}, "gift_digit"),
-        ({"reason": ""}, "reason_length"),
-        ({"reason": "א" * 201}, "reason_length"),
-        ({"reason": ENGLISH}, "language"),
         ({"language": "en"}, "language"),
-        # the gift's own language, whatever the reason's
         ({"gift": "A small shampoo"}, "language"),
-        ({"reason": ENGLISH, "language": "en"}, "language"),
         ({"gift": "✨"}, "language"),
-        # a number in the gift's words, from three up
+        # a number in words, from three up, and a fraction or a multiple
         ({"gift": "שלוש דוגמיות"}, "gift_number"),
         ({"gift": "פינוק בביקור החמישי"}, "gift_number"),
         ({"gift": "עיסוי של כעשר דקות"}, "gift_number"),
+        ({"gift": "שנים עשר דוגמיות"}, "gift_number"),
+        ({"gift": "שלשה עשר ביקורים"}, "gift_number"),
+        ({"gift": "וכשלושים דקות עיסוי"}, "gift_number"),
+        ({"gift": "שלושים ושבע דקות"}, "gift_number"),
+        ({"gift": "חמש מאות דוגמיות"}, "gift_number"),
+        ({"gift": "פינוק פי ארבע"}, "gift_number"),
+        ({"gift": "עשרות דוגמיות"}, "gift_number"),
+        ({"gift": "אלפי חיוכים"}, "gift_number"),
+        ({"gift": "מיליון חיוכים"}, "gift_number"),
+        ({"gift": "מאתים דוגמיות"}, "gift_number"),
+        ({"gift": "שליש שעה של עיסוי"}, "gift_number"),
         ({"gift": "פינוק כפול"}, "gift_number"),
-        (
-            {"gift": "a five minute massage", "reason": ENGLISH, "language": "en"},
-            "gift_number",
-        ),
-        # a number that is not ours
-        ({"reason": "תקבלו 50 לקוחות חדשים."}, "number"),
-        ({"reason": "זה יוצא 48 מתנות."}, "number"),  # another number's row
-        ({"reason": "כל שבעה שבועות."}, "number"),
-        ({"reason": "וכשלושים מתנות."}, "number"),
-        ({"reason": "שלושים ושבע מתנות."}, "number"),
-        ({"reason": "זה חמש מאות מתנות."}, "number"),
-        ({"reason": "יחזרו פי ארבע יותר."}, "number"),
-        ({"reason": "יחזרו עשרות לקוחות."}, "number"),
-        ({"reason": "זה 5.5 מתנות."}, "number"),
-        ({"reason": "חייגו 052-1234567."}, "number"),
+        ({"gift": "a five minute massage", "language": "en"}, "gift_number"),
+        ({"gift": "a double shot coffee", "language": "en"}, "gift_number"),
+        ({"gift": "a dozen samples", "language": "en"}, "gift_number"),
         # what may never be promised
-        ({"reason": "זה כמו 10% הנחה."}, "number"),
-        ({"reason": "זה כמו הנחה קטנה."}, "discount"),
+        ({"gift": "הנחה קטנה"}, "discount"),
         ({"gift": "קופון לביקור"}, "discount"),
         ({"gift": "אחוז מהחשבון"}, "percent"),
+        ({"gift": "10% מהחשבון"}, "gift_digit"),
+        ({"gift": "אחוזים מהחשבון"}, "percent"),
         ({"gift": "פן בחינם"}, "free"),
         ({"gift": "פן ללא תשלום"}, "free"),
         ({"gift": "קפה על חשבון הבית"}, "free"),
         ({"gift": "a free coffee"}, "free"),
-        ({"reason": "מתנה שהמחיר שלה נמוך."}, "money"),
+        ({"gift": "a coffee on the house"}, "free"),
         ({"gift": "שובר בשקלים"}, "money"),
         ({"gift": "₪ לקנייה"}, "money"),
         ({"gift": 'כמה ש"ח'}, "money"),
+        ({"gift": "קפה בלי מחיר"}, "money"),
         ({"gift": "ראו www.example.com"}, "link"),
-        ({"reason": "כל הפרטים נמצאים באתר שלכם בעמוד example.co.il"}, "link"),
+        ({"gift": "עמוד example.co.il"}, "link"),
         ({"gift": "כתבו ל@salon"}, "link"),
         ({"gift": "פן חינמי"}, "free"),
         ({"gift": "כוס קפה חינמית"}, "free"),
@@ -301,6 +244,7 @@ def test_true_numbers_in_digits_and_words(reason: str) -> None:
         ({"gift": "buy one, get one"}, "free"),
         ({"gift": "הטיפול הבא בחצי"}, "discount"),
         ({"gift": "חפיפה בחצי עלות"}, "discount"),
+        ({"gift": "בחצי שנה הבאה"}, "discount"),
         ({"gift": "פן בחצי המחיר"}, "money"),
         ({"gift": "זיכוי לביקור הבא"}, "discount"),
         ({"gift": "פן מוזל"}, "discount"),
@@ -312,34 +256,112 @@ def test_true_numbers_in_digits_and_words(reason: str) -> None:
         # a Hebrew ending, and Hebrew written onto the ending
         ({"gift": "כנסו אל מספרה.קום"}, "link"),
         ({"gift": "כנסו אל dana.ישראל"}, "link"),
-        ({"reason": "כל הפרטים נמצאים באתר שלכם dana.comשלנו"}, "link"),
+        ({"gift": "כנסו אל dana.comשלנו"}, "link"),
         # near the allowed phrases, and still a promise
-        ({"reason": "בהנחה שנתית ללקוחות."}, "discount"),
+        ({"gift": "בהנחה שנתית"}, "discount"),
+        ({"gift": "בהנחה שאתם אוהבים"}, "discount"),
         ({"gift": "פן בהנחה של ממש"}, "discount"),
         ({"gift": "פן בהנחה שהיא מתנה"}, "discount"),
         ({"gift": "במבצע את מקבלת פן"}, "discount"),
         ({"gift": "יש מבצע את יודעת"}, "discount"),
-        ({"gift": "a treat that rounds off your bill"}, "discount"),
-        ({"gift": "take a bit off"}, "discount"),
+        ({"gift": "a treat that rounds off your bill", "language": "en"}, "discount"),
+        ({"gift": "take a bit off", "language": "en"}, "discount"),
         ({"gift": "ממשקלים ספורים"}, "money"),
-        ({"reason": "אלפי לקוחות יחזרו."}, "number"),
-        ({"reason": "זה שווה מיליון."}, "number"),
-        ({"reason": "מיליוני לקוחות."}, "number"),
-        ({"reason": "רבבות לקוחות."}, "number"),
-        ({"reason": "מאתים מתנות."}, "number"),
-        ({"reason": "בביקור שלשה עשר."}, "number"),
-        ({"reason": "זה יכפיל את הביקורים."}, "number"),
-        ({"reason": "פי כפול לקוחות."}, "number"),
-        ({"reason": "שליש מהלקוחות."}, "number"),
-        ({"reason": "Billions of visits.", "language": "en"}, "number"),
-        ({"reason": "Your fortieth visit.", "language": "en"}, "number"),
-        ({"reason": "It will double your visits.", "language": "en"}, "number"),
-        ({"reason": "Triple the returns.", "language": "en"}, "number"),
-        ({"reason": "Come back thrice.", "language": "en"}, "number"),
     ],
 )
 def test_one_failure_drops_the_answer(changed: dict[str, object], problem: str) -> None:
     assert judged(**changed) == problem  # type: ignore[arg-type]
+
+
+# --- gifts as a small model would word them -------------------------------------------
+
+# What a barber, a nail studio, a hair salon, a beauty salon, a dog groomer and a
+# business of another kind might be offered. Every one must be shown.
+_GOOD_HE = (
+    "חפיפה וקרם עיצוב",
+    "שמן לזקן",
+    "מריחת שמן לזקן",
+    "טיפוח קצר לזקן",
+    "עיצוב גבות",
+    "מגבת חמה ועיסוי פנים קצר",
+    "חפיפה ועיסוי קרקפת",
+    "דוגמית שעווה לשיער",
+    "סידור עורף",
+    "לק ג׳ל על אצבע אחת",
+    "קישוט קטן לציפורן",
+    "עיסוי כפות ידיים",
+    "שמן קוטיקולה לבית",
+    "פצירה לבית",
+    "מריחת קרם ידיים",
+    "שכבת טופ מבריק",
+    "מסכת לחות לשיער",
+    "טיפול אמפולה לשיער",
+    "שמפו קטן לבית",
+    "מברשת שיער קטנה",
+    "ספריי הגנה מחום",
+    "עיסוי קרקפת מרגיע",
+    "ברק לשיער",
+    "מסכת פנים מרעננת",
+    "עיצוב שפם",
+    "מריחת מסכה לשפתיים",
+    "דוגמית קרם פנים",
+    "עיסוי צוואר קצר",
+    "חטיף לכלב",
+    "ביסקוויט קטן לכלב",
+    "בנדנה לכלב",
+    "צעצוע קטן לכלב",
+    "גזירת ציפורניים לכלב",
+    "בושם עדין לפרווה",
+    "ניקוי אוזניים",
+    "קפה ועוגייה",
+    "משקה חם ומאפה קטן",
+    "שקית הפתעה קטנה",
+    "סבון ריחני",
+    "קרם ידיים קטן",
+    "מחזיק מפתחות",
+    "כוס קפה",
+    "מדבקה לילדים",
+    "בלון לילד",
+)
+_GOOD_EN = (
+    "A beard oil sample",
+    "A hot towel finish",
+    "A short scalp massage",
+    "A travel size shampoo",
+    "A hand cream",
+    "Nail art on one nail",
+    "A dog biscuit",
+    "A bandana for the dog",
+    "A brow tidy",
+    "A coffee and a cookie",
+)
+
+
+@pytest.mark.parametrize("gift", _GOOD_HE)
+def test_a_plain_hebrew_gift_is_shown(gift: str) -> None:
+    assert judged(gift=gift) is None
+
+
+@pytest.mark.parametrize("gift", _GOOD_EN)
+def test_a_plain_english_gift_is_shown(gift: str) -> None:
+    assert judged(gift=gift, language="en") is None
+
+
+# The two the first paid run dropped, and their like.
+@pytest.mark.parametrize(
+    ("gift", "problem"),
+    [
+        ("טיפ קצר להברקה וזיווג בסוף הטיפול, על חשבון הבית", "free"),
+        ("ציפוי מבריק קל לסיום הטיפול, על חשבון הבית", "free"),
+        ("ביסקוויט קטן לכלב בסוף כל ביקור", "every_visit"),
+        ("משקה חם בחינם", "free"),
+        ("הנחה על המוצרים", "discount"),
+        ("מוצר במחיר סמלי", "money"),
+        ("עיסוי קרקפת של עשר דקות", "gift_number"),
+    ],
+)
+def test_what_a_small_model_adds_is_dropped(gift: str, problem: str) -> None:
+    assert judged(gift=gift) == problem
 
 
 @pytest.mark.parametrize(
@@ -371,8 +393,7 @@ def test_one_failure_drops_the_answer(changed: dict[str, object], problem: str) 
     ],
 )
 def test_a_gift_at_every_visit_is_dropped(gift: str, language: str) -> None:
-    reason = ENGLISH if language == "en" else REASON
-    assert judged(gift=gift, reason=reason, language=language) == "every_visit"
+    assert judged(gift=gift, language=language) == "every_visit"
 
 
 @pytest.mark.parametrize(
@@ -385,5 +406,4 @@ def test_a_gift_at_every_visit_is_dropped(gift: str, language: str) -> None:
     ],
 )
 def test_all_and_every_of_something_else_pass(gift: str, language: str) -> None:
-    reason = ENGLISH if language == "en" else REASON
-    assert judged(gift=gift, reason=reason, language=language) is None
+    assert judged(gift=gift, language=language) is None

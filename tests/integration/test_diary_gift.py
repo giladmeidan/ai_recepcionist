@@ -46,7 +46,7 @@ PHONE = "+972541112233"
 OTHER_PHONE = "+972544445566"
 NAME = "אביטל שושני"
 GIFT = "מסכת לחות קטנה"
-GOOD = {"visits": 5, "gift": "חפיפה וקרם", "reason": "הלקוחות חוזרים בערך כל 5 שבועות."}
+GOOD = {"visits": 5, "gift": "חפיפה וקרם"}
 
 
 class Gift(Diary):
@@ -794,7 +794,7 @@ async def test_one_press_is_one_call_with_no_customer_and_no_transaction(
     ("script", "limits", "called"),
     [
         (ProviderTimeout(f"slow {GIFT}"), {}, 1),
-        (scripted_reply(json.dumps({**GOOD, "reason": f"{GIFT} בחינם"})), {}, 1),
+        (scripted_reply(json.dumps({**GOOD, "gift": f"{GIFT} בחינם"})), {}, 1),
         (scripted_reply(json.dumps(GOOD), stop_reason="max_tokens"), {}, 1),
         (None, {"diary_gift_daily_cap_usd": 0.0}, 0),
     ],

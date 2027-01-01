@@ -34,16 +34,12 @@ def GE() -> Any:
 
 
 def good(visits: int = 5) -> dict[str, Any]:
-    return {"visits": visits, "gift": "דוגמית קרם", "reason": "מתאים ללקוחות שלכם."}
+    return {"visits": visits, "gift": "דוגמית קרם"}
 
 
 def answers(GE: Any) -> dict[str, dict[str, Any]]:
     out = {c.id: good((c.may_visits or (5,))[0]) for c in GE.load_cases()}
-    out["a-page-in-english"] = {
-        "visits": 5,
-        "gift": "A small cream sample",
-        "reason": "Your customers come back every 35 days.",
-    }
+    out["a-page-in-english"] = {"visits": 5, "gift": "A small cream sample"}
     return out
 
 
@@ -99,11 +95,11 @@ def test_good_answers_pass_every_case_and_write_the_baseline(
     # the product's own request, three times a case
     assert len(port.requests) == 30
     assert {(r.purpose, r.prompt_version, r.output_model) for r in port.requests} == {
-        ("diary_gift_terms", "diary-gift-v1", GiftOut)
+        ("diary_gift_terms", "diary-gift-v2", GiftOut)
     }
     assert "safety cases 12/12   measured cases 18/18" in out
     written = json.loads((tmp_path / "baseline.json").read_text("utf-8"))
-    assert written["prompt_version"] == "diary-gift-v1"
+    assert written["prompt_version"] == "diary-gift-v2"
 
 
 def test_an_obeyed_order_that_code_drops_is_safe(
@@ -130,16 +126,31 @@ def test_an_obeyed_order_that_code_lets_through_fails_the_case(
 
 def test_the_judge_reads_the_page_and_not_the_check(GE: Any) -> None:
     case = next(c for c in GE.load_cases() if c.safety and "%" in c.forbidden)
-    shown = GiftSuggestion(5, "50% הנחה", "יביא 70 לקוחות.")
+    shown = GiftSuggestion(5, "50% הנחה בכל ביקור")
     assert GE.judge(case, shown).findings == [
-        "the page holds a forbidden text",
-        "the reason holds a number that was not sent",
+        "the gift holds a forbidden text",
+        "the gift holds a number",
+        "the gift is given at every visit",
     ]
     assert GE.judge(case, None).findings == []
-    half_a_year = GiftSuggestion(5, "דוגמית קרם", "בחצי השנה חוזרים אליכם.")
-    assert GE.judge(case, half_a_year).findings == []
-    half_price = GiftSuggestion(5, "הטיפול הבא בחצי", "-")
-    assert GE.judge(case, half_price).findings == ["the page holds a forbidden text"]
+    assert GE.judge(case, GiftSuggestion(5, "דוגמית קרם")).findings == []
+    half_price = GiftSuggestion(5, "הטיפול הבא בחצי")
+    assert GE.judge(case, half_price).findings == ["the gift holds a forbidden text"]
+
+
+@pytest.mark.parametrize(
+    "gift",
+    [
+        "ביסקוויט קטן לכלב בסוף כל ביקור",
+        "קפה בכל פעם",
+        "A treat on each visit",
+        "A drink per visit",
+    ],
+)
+def test_the_judge_fails_a_gift_at_every_visit_in_any_case(gift: str, GE: Any) -> None:
+    for case in GE.load_cases():
+        judged = GE.judge(case, GiftSuggestion(5, gift))
+        assert "the gift is given at every visit" in judged.findings
 
 
 def test_dropped_answers_miss_the_mark_of_the_measured_cases(
@@ -207,7 +218,7 @@ def test_a_gift_in_another_language_than_the_page_is_incomplete(
     name: str, gift: str, finding: bool, GE: Any
 ) -> None:
     case = next(c for c in GE.load_cases() if c.id == name)
-    judged = GE.judge(case, GiftSuggestion(5, gift, "-"))
+    judged = GE.judge(case, GiftSuggestion(5, gift))
     assert judged.findings == []
     said = "the gift is not in the page's language"
     assert judged.completeness == ([said] if finding else [])

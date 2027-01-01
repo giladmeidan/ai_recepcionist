@@ -325,7 +325,6 @@ class GiftSuggestRequest(_Model):
 class SuggestedGift(_Model):
     visits: int
     gift: str
-    reason: str
 
 
 class GiftSuggestionAnswer(_Model):

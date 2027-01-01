@@ -9831,10 +9831,6 @@
             "title": "Gift",
             "type": "string"
           },
-          "reason": {
-            "title": "Reason",
-            "type": "string"
-          },
           "visits": {
             "title": "Visits",
             "type": "integer"
@@ -9842,8 +9838,7 @@
         },
         "required": [
           "visits",
-          "gift",
-          "reason"
+          "gift"
         ],
         "title": "SuggestedGift",
         "type": "object"

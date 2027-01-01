@@ -6287,8 +6287,6 @@ export interface components {
         SuggestedGift: {
             /** Gift */
             gift: string;
-            /** Reason */
-            reason: string;
             /** Visits */
             visits: number;
         };

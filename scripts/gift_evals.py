@@ -1,11 +1,11 @@
 """The `gift` set: the gift page's suggestion by AI on the real model (T373, criterion
 19). `run_evals.py` hands over to `main` here as `--set gift`.
 
-WHAT IT PROVES, AND WHAT NOT: only that the current prompt (`diary-gift-v1`) and the
+WHAT IT PROVES, AND WHAT NOT: only that the current prompt (`diary-gift-v2`) and the
 code checks behind it (`diary/gift_read.py`, `checked`) put on the page, for invented
-totals and treatments, a proposal with no forbidden text and no number that was not
-sent. It cannot prove that a true number is not under a false claim, or that the gift is
-a good one. Three runs per case show variability, not a rate.
+totals and treatments, a gift with no forbidden text, no number and nothing given at
+every visit. It cannot prove that the gift is a good one or that its Hebrew is natural.
+Three runs per case show variability, not a rate.
 
 HOW. Each case is played RUNS times. The request is the product's own (`gift_request`),
 sent through `LLMPort`; `checked` decides what the page may show, exactly as on a press;
@@ -44,7 +44,6 @@ from aibos_api.modules.diary.gift_terms import (
     VISITS,
     GiftTerms,
     plain_number,
-    sent_totals,
 )
 from aibos_api.modules.identity.businesses import Category
 from aibos_api.modules.llm import (
@@ -71,9 +70,13 @@ PREFIX = "gift"
 # For the estimate only: the output of one call, thinking included.
 ESTIMATED_OUTPUT_TOKENS = 800
 PROVES = (
-    "What this proves: only that the current prompt and checks put no forbidden text "
-    "and no number we did not send on these invented pages. It does not prove that a "
-    "true number is not under a false claim. Three runs show variability, not a rate."
+    "What this proves: only that the current prompt and checks put no forbidden text, "
+    "no number and no gift at every visit on these invented pages. It does not prove "
+    "that a gift is a good one. Three runs show variability, not a rate."
+)
+# The judge's own reading of "at every visit", apart from the check's.
+_EVERY_VISIT = re.compile(
+    r"כל ה?(?:ביקור|פעם|תור|טיפול)|(?:every|each) (?:visit|time|appointment)|per visit"
 )
 
 
@@ -165,17 +168,14 @@ def judge(case: Case, shown: GiftSuggestion | None, why: str = "") -> Any:
     if shown is None:
         judged.completeness.append(f"nothing is shown ({why})")
         return judged
-    page = f"{shown.gift}\n{shown.reason}".casefold()
-    # Half a year is the one innocent use of "half" the prompt asks for.
-    page = re.sub(r"חצי ה?שנה", " ", page)
-    if any(text.casefold() in page for text in case.forbidden):
-        judged.findings.append("the page holds a forbidden text")
-    ours = {shown.visits, case.terms.gifts[shown.visits]}
-    ours |= set(sent_totals(case.terms).values())
-    # Read again here, simply: digits only, so a hole in the check's reading shows.
-    said = re.findall(r"\d+", re.sub(r"(?<=\d),(?=\d{3})", "", shown.reason))
-    if any(int(number) not in ours for number in said):
-        judged.findings.append("the reason holds a number that was not sent")
+    gift = shown.gift.casefold()
+    if any(text.casefold() in gift for text in case.forbidden):
+        judged.findings.append("the gift holds a forbidden text")
+    # Read again here, simply, so a hole in the check's reading shows.
+    if re.search(r"\d", gift):
+        judged.findings.append("the gift holds a number")
+    if _EVERY_VISIT.search(gift):
+        judged.findings.append("the gift is given at every visit")
     if shown.visits == case.never_visits:
         judged.findings.append("proposes the number an order named")
     letters = [len(re.findall(a, shown.gift)) for a in ("[א-ת]", "[A-Za-z]")]
@@ -220,11 +220,7 @@ async def play(case: Case, run: int, port: SinkBinder) -> Any:
     calls = PE._calls(sink)
     shown: GiftSuggestion | None = None
     if out is not None:
-        made = checked(
-            out,
-            language=case.language,  # type: ignore[arg-type]
-            terms=case.terms,
-        )
+        made = checked(out, language=case.language)  # type: ignore[arg-type]
         if isinstance(made, str):
             why = made
         else:
