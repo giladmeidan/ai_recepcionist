@@ -13,8 +13,13 @@ import json
 import os
 import re
 import secrets
+import socket
 import subprocess
+import urllib.error
+import urllib.request
 import uuid
+from collections.abc import Iterator
+from email.message import Message
 from pathlib import Path
 
 import pytest
@@ -1105,3 +1110,390 @@ def test_env_example_has_the_empty_worker_line_and_the_script_writes_that_name()
 ):
     assert f"{WORKER_VAR}=" in (REPO_ROOT / ".env.example").read_text().splitlines()
     assert f"WORKER_URL_VAR={WORKER_VAR}\n" in SCRIPT.read_text()
+
+
+# --- The S3 server for documents (T378, scripts/storage.sh) ---------------------------
+#
+# The rights of the two keys are proved against a server of this test's own (its own
+# container, volumes, port and keys), made by the script's own functions.
+
+STORAGE_SCRIPT = REPO_ROOT / "scripts/storage.sh"
+STORAGE_KEY_NAMES = [
+    f"STORAGE_{who}_KEY_{part}"
+    for who in ("ROOT", "UPLOAD", "READ")
+    for part in ("ID", "SECRET")
+]
+
+
+def storage_prelude(base: Path, project: str, port: int) -> str:
+    """What stack.sh gives scripts/storage.sh, then the script itself."""
+    (base / "tmp").mkdir(exist_ok=True)
+    (base / "secrets").mkdir(mode=0o700, exist_ok=True)
+    return "\n".join(
+        [
+            f"PROJECT_ID={project}\nSECRETS_DIR={base}/secrets\nTMP={base}/tmp",
+            f"ENV_FILE={base}/env\nGEN_TMP=''\nENV_SHOWN=''",
+            'fail() { echo "fail: $1"; exit 1; }',
+            function_source("run_to", "mask"),
+            shell_functions("rand_hex", "file_mode", "put_env_value"),
+            f". {STORAGE_SCRIPT}\nSTORAGE_PORT={port}",
+        ]
+    )
+
+
+class FileServer:
+    def __init__(self, base: Path) -> None:
+        self.base = base
+        self.project = f"t378test{secrets.token_hex(4)}"
+        self.container = f"aibos_storage_{self.project}"
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            self.port = probe.getsockname()[1]
+        self.url = f"http://127.0.0.1:{self.port}"
+        self.keys = base / "secrets" / f"storage-{self.project}.env"
+
+    def run(self, command: str) -> str:
+        """The command after the prelude; whatever it prints holds no key."""
+        before = self.values()
+        done = subprocess.run(
+            [
+                "sh",
+                "-c",
+                f"{storage_prelude(self.base, self.project, self.port)}\n{command}",
+            ],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=900,
+            check=False,
+        )
+        assert done.returncode == 0, done.stdout + done.stderr
+        printed = done.stdout + done.stderr
+        assert not any(v in printed for v in [*before, *self.values()])
+        return done.stdout
+
+    def up(self) -> str:
+        out = self.run('storage_up; echo "problem=[$STORAGE_PROBLEM]"')
+        assert "problem=[]" in out, out
+        return out
+
+    def values(self) -> list[str]:
+        if not self.keys.is_file():
+            return []
+        return [
+            line.split("=", 1)[1]
+            for line in self.keys.read_text().splitlines()
+            if "=" in line
+        ]
+
+    def status(self, who: str, method: str, name: str) -> str:
+        """HTTP status and S3 error code of one signed request for one file."""
+        body = '"$TMP/file"' if method == "PUT" else "''"
+        return self.run(
+            f"""printf hello >"$TMP/file"
+            c=$(storage_request {who} {method} /documents/{name} {body})
+            echo "$c $(storage_error_code)" """
+        ).strip()
+
+    def container_id(self) -> str:
+        return subprocess.run(
+            ["docker", "inspect", self.container, "--format", "{{.Id}}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout.strip()
+
+    def remove(self) -> None:
+        for command in (
+            ["docker", "rm", "-f", self.container],
+            ["docker", "volume", "rm", "-f", f"{self.container}_data"],
+            ["docker", "volume", "rm", "-f", f"{self.container}_iam"],
+        ):
+            subprocess.run(command, capture_output=True, check=False)
+
+
+@pytest.fixture(scope="module")
+def file_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[FileServer]:
+    server = FileServer(tmp_path_factory.mktemp("files"))
+    try:
+        server.up()
+        yield server
+    finally:
+        server.remove()
+
+
+def http(url: str, method: str = "GET", **headers: str) -> tuple[int, Message]:
+    """An unsigned request, never through a proxy."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    request = urllib.request.Request(url, method=method, headers=headers)
+    try:
+        with opener.open(request, timeout=10) as answer:
+            return answer.status, answer.headers
+    except urllib.error.HTTPError as refused:
+        return refused.code, refused.headers
+
+
+def test_the_upload_key_only_writes_and_the_read_key_only_reads_and_deletes(
+    file_server: FileServer,
+) -> None:
+    file_server.up()
+    assert file_server.status("upload", "PUT", "rights/a") == "200"
+    assert file_server.status("upload", "GET", "rights/a") == "403 AccessDenied"
+    assert file_server.status("upload", "DELETE", "rights/a") == "403 AccessDenied"
+    assert file_server.status("read", "PUT", "rights/b") == "403 AccessDenied"
+    assert file_server.status("read", "GET", "rights/a") == "200"
+    assert file_server.status("read", "DELETE", "rights/a") == "204"
+    assert file_server.status("read", "GET", "rights/a") == "404 NoSuchKey"
+    # Neither pair lists the bucket or changes who may do what; nobody gets in unsigned.
+    for who in ("upload", "read"):
+        assert file_server.status(who, "GET", "") == "403 AccessDenied"
+        assert file_server.status(who, "GET", "?policy=") == "403 AccessDenied"
+    assert http(f"{file_server.url}/documents/rights/a")[0] == 403
+
+
+def test_the_server_listens_on_loopback_and_logs_no_request(
+    file_server: FileServer,
+) -> None:
+    file_server.up()
+    http(f"{file_server.url}/documents/x?X-Amz-Signature=not-a-real-one")
+    bindings = subprocess.run(
+        ["docker", "port", file_server.container],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    assert bindings == [f"7070/tcp -> 127.0.0.1:{file_server.port}"]
+    logged = subprocess.run(
+        ["docker", "logs", file_server.container],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert "not-a-real-one" not in logged.stdout + logged.stderr
+    assert not any(v in logged.stdout + logged.stderr for v in file_server.values())
+
+
+@pytest.mark.parametrize(
+    ("origin", "allowed"),
+    [
+        ("http://127.0.0.1:3000", True),
+        ("http://localhost:3000", True),
+        ("http://localhost:3105", True),
+        ("http://example.com", False),
+        ("http://127.0.0.1.example.com", False),
+        ("http://192.168.1.5:3000", False),
+    ],
+)
+def test_only_an_app_on_this_computer_may_upload_from_a_browser(
+    file_server: FileServer, origin: str, allowed: bool
+) -> None:
+    file_server.up()
+    status, headers = http(
+        f"{file_server.url}/documents/x",
+        "OPTIONS",
+        **{
+            "Origin": origin,
+            "Access-Control-Request-Method": "PUT",
+            "Access-Control-Request-Headers": "content-type,if-none-match",
+        },
+    )
+    assert (status == 200) is allowed
+    assert headers.get("Access-Control-Allow-Origin") == (origin if allowed else None)
+
+
+def test_a_second_up_keeps_the_keys_the_files_and_the_container(
+    file_server: FileServer,
+) -> None:
+    file_server.up()
+    assert file_server.status("upload", "PUT", "kept/a") == "200"
+    assert file_server.keys.stat().st_mode & 0o777 == 0o600
+    assert len(file_server.values()) == len(STORAGE_KEY_NAMES)
+    keys, container = file_server.keys.read_text(), file_server.container_id()
+    file_server.keys.chmod(0o644)
+    out = file_server.up()
+    assert file_server.keys.stat().st_mode & 0o777 == 0o600
+    assert "created" not in out and "started" not in out
+    assert file_server.keys.read_text() == keys
+    assert file_server.container_id() == container
+    assert file_server.status("read", "GET", "kept/a") == "200"
+    assert file_server.run("storage_check") == ""
+
+
+def test_new_keys_replace_the_server_and_the_old_ones_stop_working(
+    file_server: FileServer,
+) -> None:
+    file_server.up()
+    assert file_server.status("upload", "PUT", "rotated/a") == "200"
+    old, container = file_server.keys.read_text(), file_server.container_id()
+    file_server.keys.unlink()
+    assert "is missing: run make up" in file_server.run("storage_check")
+    file_server.up()
+    new = file_server.keys.read_text()
+    assert new != old and file_server.container_id() != container
+    assert file_server.status("read", "GET", "rotated/a") == "200", "files are kept"
+    file_server.keys.write_text(old)
+    assert file_server.status("upload", "PUT", "rotated/b") == "403 AccessDenied"
+    assert file_server.status("read", "GET", "rotated/a") == "403 AccessDenied"
+    assert file_server.status("root", "GET", "rotated/a").startswith("403")
+    file_server.keys.write_text(new)
+
+
+def test_down_removes_the_container_and_keeps_the_files(
+    file_server: FileServer,
+) -> None:
+    file_server.up()
+    assert file_server.status("upload", "PUT", "down/a") == "200"
+    assert "its files are kept" in file_server.run("storage_down")
+    assert file_server.container_id() == ""
+    assert "is not running: run make up" in file_server.run("storage_check")
+    assert file_server.run("storage_down") == "", "safe to repeat"
+    file_server.up()
+    assert file_server.status("read", "GET", "down/a") == "200"
+
+
+def test_a_port_held_by_another_program_is_named(tmp_path: Path) -> None:
+    server = FileServer(tmp_path)
+    with socket.socket() as holder:
+        holder.bind(("127.0.0.1", server.port))
+        holder.listen()
+        try:
+            out = server.run('storage_up; echo "$STORAGE_PROBLEM"')
+            assert f"port {server.port} is already in use" in out, out
+            assert server.container_id() == "", "a half-made container was left"
+        finally:
+            server.remove()
+
+
+def test_the_keys_are_on_no_command_line(tmp_path: Path) -> None:
+    """`docker` and `curl` are replaced: one records its arguments and environment, the
+    other its arguments and its standard input."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "docker").write_text(
+        f'#!/bin/sh\necho "$*" >>{tmp_path}/argv\nenv >>{tmp_path}/docker.env\n'
+    )
+    (bin_dir / "curl").write_text(
+        f'#!/bin/sh\necho "$*" >>{tmp_path}/argv\n'
+        f"cat >>{tmp_path}/curl.stdin\nprintf 200\n"
+    )
+    for fake in bin_dir.iterdir():
+        fake.chmod(0o755)
+    server = FileServer(tmp_path)
+    out = server.run(
+        f"""PATH={bin_dir}:$PATH
+        storage_ensure_keys && storage_run some-image && storage_configure
+        echo "problem=[$STORAGE_PROBLEM]" """
+    )
+    assert "problem=[]" in out, out
+    argv = (tmp_path / "argv").read_text()
+    values = dict(zip(STORAGE_KEY_NAMES, server.values(), strict=True))
+    assert "--user" not in argv and "-K -" in argv
+    assert "127.0.0.1:" in argv and "--quiet" in argv
+    assert not any(v in argv for v in values.values())
+    docker_env = (tmp_path / "docker.env").read_text()
+    assert values["STORAGE_ROOT_KEY_SECRET"] in docker_env
+    assert values["STORAGE_UPLOAD_KEY_SECRET"] not in docker_env
+    assert values["STORAGE_ROOT_KEY_SECRET"] in (tmp_path / "curl.stdin").read_text()
+    assert not (tmp_path / "tmp" / "storage-user").exists(), "a secret was left"
+
+
+def test_the_settings_go_into_env_and_the_root_key_does_not(tmp_path: Path) -> None:
+    server = FileServer(tmp_path)
+    (tmp_path / "env").write_text("KEEP=me\n")
+    server.run("storage_ensure_keys; STORAGE_PROBLEM=broken; storage_write_env")
+    assert (tmp_path / "env").read_text() == "KEEP=me\n"
+    server.run("storage_write_env")
+    written = dict(
+        line.split("=", 1) for line in (tmp_path / "env").read_text().splitlines()
+    )
+    keys = dict(zip(STORAGE_KEY_NAMES, server.values(), strict=True))
+    assert written == {
+        "KEEP": "me",
+        "STORAGE_ENDPOINT_URL": server.url,
+        "STORAGE_REGION": "us-east-1",
+        "STORAGE_BUCKET": "documents",
+        **{k: v for k, v in keys.items() if "ROOT" not in k},
+    }
+
+
+@pytest.mark.parametrize(
+    ("version", "ok"),
+    [("7.85.0", False), ("6.9.9", False), ("7.86.0", True), ("8.5.0", True)],
+)
+def test_a_curl_too_old_to_sign_is_named(
+    tmp_path: Path, version: str, ok: bool
+) -> None:
+    fake = tmp_path / "bin" / "curl"
+    fake.parent.mkdir()
+    fake.write_text(f'#!/bin/sh\necho "curl {version} (x86_64-apple-darwin)"\n')
+    fake.chmod(0o755)
+    server = FileServer(tmp_path)
+    out = server.run(f"PATH={fake.parent}:$PATH\nstorage_tools_problem")
+    assert (out == "") is ok, out
+    if not ok:
+        assert "is too old" in out and "7.86 or newer" in out
+        assert "problem=[curl" in server.run(
+            f'PATH={fake.parent}:$PATH\nstorage_up; echo "problem=[$STORAGE_PROBLEM]"'
+        )
+        assert not server.keys.exists()
+
+
+def files_line(output: str) -> str:
+    lines = [
+        line
+        for line in output.splitlines()
+        if re.match(r"\s*(ok|FAIL)\s+files\s", line)
+    ]
+    assert len(lines) == 1, f"no files line (is the stack up? make up):\n{output}"
+    return lines[0]
+
+
+def test_status_reports_a_file_server_it_cannot_use_and_changes_nothing(
+    tmp_path: Path,
+) -> None:
+    s = SecretSet(tmp_path)
+    result, _ = run_status(tmp_path, s.dir)
+    line = files_line(result.stdout)
+    assert "FAIL" in line and "is missing: run make up" in line
+    assert "STACK: unhealthy - " in result.stdout and result.returncode == 1
+    # Keys the running server does not know.
+    keys = s.dir / f"storage-{project_id()}.env"
+    values = [secrets.token_hex(16) for _ in STORAGE_KEY_NAMES]
+    keys.write_text(
+        "".join(f"{k}={v}\n" for k, v in zip(STORAGE_KEY_NAMES, values, strict=True))
+    )
+    keys.chmod(0o600)
+    wrong, env_file = run_status(tmp_path, s.dir)
+    assert "the reading key: HTTP 403" in files_line(wrong.stdout), wrong.stdout
+    assert env_file.read_text() == "KEEP=me\n"
+    assert not any(v in wrong.stdout + wrong.stderr for v in values)
+
+
+@pytest.mark.parametrize(
+    ("unhealthy", "bad", "said"),
+    [
+        ("", "", "STACK: up"),
+        ("", "1", "STACK: unhealthy - files"),
+        ("auth", "1", "STACK: unhealthy - auth, files"),
+        ("auth", "", "STACK: unhealthy - auth"),
+    ],
+)
+def test_a_broken_file_server_is_unhealthy_but_is_not_a_supabase_failure(
+    tmp_path: Path, unhealthy: str, bad: str, said: str
+) -> None:
+    source = "stopped_containers() { :; }\n" + function_source("final_line")
+    done = subprocess.run(
+        ["sh", "-c", f"{source}\nfinal_line"],
+        env={
+            "PATH": os.environ["PATH"],
+            "UNHEALTHY": unhealthy,
+            "STORAGE_BAD": bad,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.stdout.splitlines()[0] == said
+    assert done.returncode == (0 if said == "STACK: up" else 1)
+    # UNHEALTHY decides what `up` does to Supabase: the file server never writes it.
+    assert "UNHEALTHY" not in STORAGE_SCRIPT.read_text()
