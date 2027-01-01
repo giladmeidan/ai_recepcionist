@@ -113,6 +113,8 @@ own session, `no-store`) over every customer of the tab; the newest name in row,
 - Not done: "could not search" is proved on the markup and with fake timers, not in a browser, and has no screenshot.
 - Results (cloud machine): `make lint`, `typecheck`, `imports`, `contract-check` pass; `test` 8139 passed, 2 skipped (web 6045);
   `integration` 4260 passed, 10 skipped; `tenant-isolation` 2293 passed; `e2e` 134 passed, 5 skipped. Screenshots: `evidence/T367/`.
+- **Review fix pass:** Q1, Q2, R1, R2, R4, U1, U2, U3, S1, S2 done; R3, U4, Q3, Q4 left. Re-run: `lint`, `typecheck`, `imports`,
+  `contract-check`, mypy on integration pass; search, inbox and channels tests 148 passed; web 6060; conversations e2e 7 passed.
 
 ---
 
