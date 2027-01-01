@@ -65,17 +65,9 @@ export function Contact({ last4 }: { last4: string | null }) {
 }
 
 // Who the customer is: the newest name she gave, cut when it is long, beside her masked number, which never is (T367).
-export function Who({
-  name,
-  last4,
-  className,
-}: {
-  name: string | null;
-  last4: string | null;
-  className?: string;
-}) {
+export function Who({ name, last4 }: { name: string | null; last4: string | null }) {
   return (
-    <span className={cn("flex max-w-full min-w-0 items-baseline gap-2", className)}>
+    <span className="flex max-w-full min-w-0 items-baseline gap-2">
       {name !== null && (
         <span dir="auto" data-customer-name className="min-w-0 truncate font-semibold">
           {name}
@@ -152,19 +144,17 @@ function Row({
           current && "bg-accent hover:bg-accent",
         )}
       >
-        <span className="flex flex-wrap items-center gap-2">
-          {/* A long name gives way, so that the time stays on the line. */}
-          <Who
-            name={row.customer_name}
-            last4={row.phone_last4}
-            className={row.customer_name === null ? undefined : "min-w-36 flex-1 basis-0"}
-          />
-          {row.blocked ? (
-            <Badge tone="danger">{t("block.badge")}</Badge>
-          ) : (
-            waiting && <Badge tone="warning">{t("list.waitingBadge")}</Badge>
-          )}
-          <span className="ms-auto shrink-0 text-small text-muted-foreground">
+        {/* The time keeps the first line; the badge goes under the name when there is no room beside it. */}
+        <span className="flex items-baseline gap-2">
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+            <Who name={row.customer_name} last4={row.phone_last4} />
+            {row.blocked ? (
+              <Badge tone="danger">{t("block.badge")}</Badge>
+            ) : (
+              waiting && <Badge tone="warning">{t("list.waitingBadge")}</Badge>
+            )}
+          </span>
+          <span data-row-time className="shrink-0 text-small text-muted-foreground">
             <bdi>{when(row.last_message_at, timeZone)}</bdi>
           </span>
         </span>

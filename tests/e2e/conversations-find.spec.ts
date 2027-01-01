@@ -254,6 +254,34 @@ test("שיחות: a customer beyond page one is found by name and number, and ca
   await expect(enRows).toHaveCount(1);
   await noSidewaysScroll(page, "English search at 375");
 
+  // A waiting row with a short name keeps its time on the first line, down to 320 px (criterion 10).
+  customer(id, "+972500000888", 0, "דנה");
+  runBusinessSql(`
+    insert into public.handoffs (business_id, conversation_id, reason, summary)
+    select c.business_id, c.id, 'customer_requested', 'ביקשה לדבר עם אדם' from public.conversations c
+    join public.contacts k on k.business_id = c.business_id and k.id = c.contact_id
+    where c.business_id = '${id}' and k.phone = '+972500000888'`);
+  for (const [path, width] of [
+    ["", 320],
+    ["/en", 320],
+    ["", 375],
+    ["", 1440],
+  ] as const) {
+    const where = `a waiting row, ${path === "" ? "he" : "en"} at ${width}`;
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${webUrl}${path}/businesses/${id}/conversations`);
+    const row = page.locator('a[data-paused="true"]');
+    const name = (await row.locator("[data-customer-name]").boundingBox())!;
+    const time = (await row.locator("[data-row-time]").boundingBox())!;
+    expect(
+      Math.abs(time.y + time.height / 2 - (name.y + name.height / 2)),
+      `${where}: the time is on the name's line`,
+    ).toBeLessThan(name.height / 2);
+    await noSidewaysScroll(page, where);
+    if (path === "") await shot(page, `waiting-row-he-${width}`, false);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   // A viewer finds her by name and by the last four digits only, and is offered no number.
   const other = await browser.newContext({ baseURL: webUrl });
   const viewer = await other.newPage();
