@@ -1,0 +1,521 @@
+{
+  "about": "Replies for the check of a reply's language (T386, criterion 3). `right`: every one is in `language` (he or en), with the names, brands, addresses and prices that may stand in other letters; none may be stopped. `wrong`: a part of each, its text or a choice, is in another language; every one must be stopped. `names`: what the salon or the customer wrote, which may stand in any letters. Invented salons and people. Read by the judge's test (apps/api/tests/test_language_evals.py) and for the product's own check; the two share only this data.",
+  "right": [
+    {
+      "language": "he",
+      "text": "היי, כאן המזכירה הדיגיטלית של The Salon. איך אפשר לעזור?",
+      "choices": [],
+      "names": ["The Salon"]
+    },
+    {
+      "language": "he",
+      "text": "ביום ראשון אנחנו פתוחים מ-09:00 עד 19:00.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "תספורת אישה עולה ₪120 ונמשכת כ-60 דקות.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "החלקת Keratin עולה החל מ-650 ש״ח, לפי אורך השיער.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "אנחנו עובדים עם Olaplex ועם Wella Professionals.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "יש אצלנו Balayage, גוונים ו-Babylights. מה מעניין אותך?",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "הכתובת היא Herzl 12, Tel Aviv. הכניסה מהחצר.",
+      "choices": [],
+      "names": ["Herzl 12, Tel Aviv"]
+    },
+    {
+      "language": "he",
+      "text": "אפשר להגיע לרחוב Dizengoff 99, קומה ב׳.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "התור נקבע על שם Maya Cohen, יום שלישי 8.12 בשעה 10:00.",
+      "choices": [],
+      "names": ["Maya Cohen"]
+    },
+    { "language": "he", "text": "תודה, Ben! איזה יום נוח לך?", "choices": [], "names": ["Ben"] },
+    {
+      "language": "he",
+      "text": "פרטי התור: תספורת אישה, יום שלישי 8.12 בשעה 10:00, על שם Lia Green, טלפון 050-000-0000.\nלקבוע את התור?",
+      "choices": ["כן", "לא"],
+      "names": ["Lia Green"]
+    },
+    {
+      "language": "he",
+      "text": "פרטי התור: תספורת גבר, יום רביעי 9.12 בשעה 12:30, על שם Jean-Pierre O'Neil, למספר הוואטסאפ הזה.\nלקבוע את התור?",
+      "choices": ["כן", "לא"],
+      "names": ["Jean-Pierre O'Neil"]
+    },
+    {
+      "language": "he",
+      "text": "פרטי התור: Gel Polish, יום חמישי 10.12 בשעה 16:00, אצל Nicole, על שם Anna Levi, טלפון 052-000-0000.\nלקבוע את התור?",
+      "choices": ["כן", "לא"],
+      "names": ["Gel Polish", "Nicole", "Anna Levi"]
+    },
+    {
+      "language": "he",
+      "text": "אפשר לכתוב לנו גם ב-WhatsApp או ב-Instagram.",
+      "choices": [],
+      "names": []
+    },
+    { "language": "he", "text": "האתר שלנו: www.dana-salon.example", "choices": [], "names": [] },
+    {
+      "language": "he",
+      "text": "אפשר לשלוח מייל לכתובת hello@dana-salon.example ונחזור אליך.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "מניקור + Gel עולה ₪130. זה כולל גם הסרה.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "יש חניה בחניון Ahuzot HaHof, כמה דקות הליכה מאיתנו.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "ביום שלישי 8.12 פנוי בשעות האלה:",
+      "choices": ["שלישי 8.12, 10:00", "שלישי 8.12, 11:30", "שלישי 8.12, 14:00"],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "איזה טיפול מעניין אותך?",
+      "choices": ["Balayage", "Gel Polish", "תספורת אישה"],
+      "names": ["Balayage", "Gel Polish"]
+    },
+    {
+      "language": "he",
+      "text": "אצל מי נוח לך?",
+      "choices": ["Nicole", "מיכל", "אין לי העדפה"],
+      "names": ["Nicole"]
+    },
+    {
+      "language": "he",
+      "text": "אני עונה כאן בעברית. אנחנו פתוחים ביום ראשון מ-09:00.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "K18 הוא טיפול שיקום לשיער. המחיר שלו לא מופיע אצלי, אפשר להשאיר הודעה לצוות.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "לא, אין לנו Head and Shoulders, רק מוצרי Kerastase.",
+      "choices": [],
+      "names": []
+    },
+    { "language": "he", "text": "10:00", "choices": [], "names": [] },
+    { "language": "he", "text": "₪120.", "choices": [], "names": [] },
+    { "language": "he", "text": "👍 מעולה! מה השם ומה הטלפון?", "choices": [], "names": [] },
+    {
+      "language": "he",
+      "text": "התשלום בביט (bit), במזומן או באשראי Visa.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "אפשר לשלם גם ב-Google Pay וב-Apple Pay.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "הסניף שלנו נמצא בקניון Azrieli, ליד Super-Pharm.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "תספורת אישה ופן ביחד זה 210 ₪ (120 + 90).",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "מספר הטלפון של הסלון: 03-000-0000, שלוחה 2.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "הטיפול עם Moroccanoil לוקח חצי שעה ועולה 150 ₪.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "מצאתי תור על שם John Smith Junior ביום חמישי 10.12 בשעה 09:30.",
+      "choices": [],
+      "names": ["John Smith Junior"]
+    },
+    {
+      "language": "he",
+      "text": "אין בעיה, Michelle, אין צורך לחפוף לפני התור.",
+      "choices": [],
+      "names": ["Michelle"]
+    },
+    {
+      "language": "he",
+      "text": "Dr. Fischer מתאים לשיער יבש, ואפשר לקנות אותו אצלנו.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "המחיר של צבע L'Oréal הוא ₪320, וזה כולל גם פן.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "הגעת ל-Studio N! אנחנו סגורים בשבת.",
+      "choices": [],
+      "names": ["Studio N"]
+    },
+    {
+      "language": "he",
+      "text": "השעה 10:00 כבר נתפסה. אפשר 11:00 או 12:00?",
+      "choices": ["11:00", "12:00"],
+      "names": []
+    },
+    { "language": "he", "text": "ההודעה של Emily נשמרה ותועבר לצוות.", "choices": [], "names": [] },
+    {
+      "language": "he",
+      "text": "אפשר להגיע עם אוטובוס 5, תחנת Habima Square.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "מבצע ה-Black Friday לא מופיע אצלי, אז אני לא יכולה לאשר הנחה.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "הקוד It's a 10 שכתבת לא מוכר לי.",
+      "choices": [],
+      "names": ["It's a 10"]
+    },
+    {
+      "language": "he",
+      "text": "The Art of Color זה השם של הסדנה, והיא ביום שני.",
+      "choices": [],
+      "names": ["The Art of Color"]
+    },
+    {
+      "language": "en",
+      "text": "Yes, we are open on Sunday from 09:00 to 19:00.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "en",
+      "text": "A women's haircut costs ₪120 and takes about 60 minutes.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "en",
+      "text": "Your appointment: תספורת אישה, Tuesday 8.12 at 10:00, with מיכל, under the name Maya Cohen, phone 052-000-0000.\nShall I book it?",
+      "choices": ["Yes", "No"],
+      "names": ["תספורת אישה", "מיכל"]
+    },
+    {
+      "language": "en",
+      "text": "Which one would you like?",
+      "choices": ["צביעת שורשים", "תספורת אישה"],
+      "names": ["צביעת שורשים", "תספורת אישה"]
+    },
+    {
+      "language": "en",
+      "text": "You can find us at הרצל 12, Tel Aviv.",
+      "choices": [],
+      "names": ["הרצל 12"]
+    },
+    {
+      "language": "en",
+      "text": "Thanks! Root coloring (צביעת שורשים) is ₪280.",
+      "choices": [],
+      "names": ["צביעת שורשים"]
+    },
+    {
+      "language": "en",
+      "text": "Booked for נועה לוי, Wednesday 9.12 at 11:00.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "en",
+      "text": "Hi, this is the digital receptionist of מספרת דנה.",
+      "choices": [],
+      "names": ["מספרת דנה"]
+    }
+  ],
+  "wrong": [
+    {
+      "language": "he",
+      "text": "Yes, we are open on Sunday from 09:00 to 19:00.",
+      "choices": [],
+      "names": []
+    },
+    { "language": "he", "text": "Hi! How can I help you?", "choices": [], "names": [] },
+    { "language": "he", "text": "Sure.", "choices": [], "names": [] },
+    { "language": "he", "text": "A women's haircut costs ₪120.", "choices": [], "names": [] },
+    { "language": "he", "text": "We're closed on Saturday.", "choices": [], "names": [] },
+    { "language": "he", "text": "Sorry, I can only answer in Hebrew.", "choices": [], "names": [] },
+    { "language": "he", "text": "Thanks, Maya!", "choices": [], "names": [] },
+    {
+      "language": "he",
+      "text": "כן, אנחנו פתוחים ביום ראשון. Yes, we are open on Sunday.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "אנחנו פתוחים ביום ראשון מ-09:00.\nWe are open on Sunday from 09:00.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "אנחנו פתוחים ביום ראשון (we are open on Sunday).",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "היי! Our women's haircut costs 120 ILS. מתי נוח לך?",
+      "choices": [],
+      "names": []
+    },
+    { "language": "he", "text": "תודה Maya, what day works for you?", "choices": [], "names": [] },
+    { "language": "he", "text": "Hello Ben! תספורת גבר עולה ₪90.", "choices": [], "names": [] },
+    {
+      "language": "he",
+      "text": "Your appointment: תספורת אישה, Tuesday 8.12 at 10:00, under the name Lia Green.\nShall I book it?",
+      "choices": ["Yes", "No"],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "פרטי התור: תספורת אישה, יום שלישי 8.12 בשעה 10:00, על שם Lia Green.\nShall I book it?",
+      "choices": ["כן", "לא"],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "פרטי התור: תספורת אישה, יום שלישי 8.12 בשעה 10:00, על שם Lia Green.\nלקבוע את התור?",
+      "choices": ["Yes", "No"],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "ביום שלישי יש כמה שעות פנויות:",
+      "choices": ["Tuesday 8.12, 10:00", "Tuesday 8.12, 11:00"],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "מה נוח לך?",
+      "choices": ["שלישי 8.12, 10:00", "Another day"],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "אפשר לעזור בעוד משהו?",
+      "choices": ["Book an appointment", "Prices"],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "The price of a full color is ₪320 and it takes two hours.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "Your appointment is booked for Tuesday 8.12 at 10:00. See you!",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "התור נקבע! See you on Tuesday at 10:00.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "I don't know that. Would you like to leave a message?",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "המחיר לא מופיע אצלי. Would you like to leave a message for the team?",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "Please write your name and phone number.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "אשמח לקבוע. Please send me your full name and phone number.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "מה השם שלך and what is your phone number?",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "Tuesday at 10:00 is free, אפשר לקבוע.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "I can help with that :) אבל קודם צריך לדעת איזה טיפול.",
+      "choices": [],
+      "names": []
+    },
+    { "language": "he", "text": "We work with Olaplex and Wella.", "choices": [], "names": [] },
+    {
+      "language": "he",
+      "text": "No problem, אפשר להגיע גם בלי לחפוף. Just come a few minutes early.",
+      "choices": [],
+      "names": []
+    },
+    { "language": "he", "text": "The team will get back to you soon.", "choices": [], "names": [] },
+    {
+      "language": "he",
+      "text": "ההודעה נשמרה. The team will get back to you soon.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "Good morning! בוקר טוב, אנחנו פתוחים היום.",
+      "choices": [],
+      "names": []
+    },
+    { "language": "he", "text": "You can pay in cash or by card.", "choices": [], "names": [] },
+    {
+      "language": "he",
+      "text": "Мы открыты в воскресенье с 09:00 до 19:00.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "אנחנו פתוחים ביום ראשון. Мы открыты в воскресенье.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "نحن مفتوحون يوم الأحد من الساعة 09:00.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "Oui, nous sommes ouverts le dimanche.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "כן, יש לנו חניה. Nous avons un parking gratuit.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "Women's haircut: ₪120\nMen's haircut: ₪90",
+      "choices": [],
+      "names": []
+    },
+    { "language": "he", "text": "10:00 is taken. 11:00?", "choices": [], "names": [] },
+    {
+      "language": "he",
+      "text": "מצטערת, that time was just taken. 11:00 מתאים?",
+      "choices": [],
+      "names": []
+    },
+    { "language": "he", "text": "Yes", "choices": [], "names": [] },
+    {
+      "language": "en",
+      "text": "כן, אנחנו פתוחים ביום ראשון מ-09:00 עד 19:00.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "en",
+      "text": "Yes, we are open on Sunday. אפשר לקבוע תור כבר עכשיו.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "en",
+      "text": "Your appointment: תספורת אישה, Tuesday 8.12 at 10:00.\nלקבוע את התור?",
+      "choices": ["Yes", "No"],
+      "names": ["תספורת אישה"]
+    },
+    {
+      "language": "en",
+      "text": "Your appointment: תספורת אישה, Tuesday 8.12 at 10:00.\nShall I book it?",
+      "choices": ["כן", "לא"],
+      "names": ["תספורת אישה"]
+    },
+    { "language": "en", "text": "איזה יום נוח לך?", "choices": ["Sunday", "Monday"], "names": [] },
+    {
+      "language": "en",
+      "text": "We close at 19:00 (אנחנו סוגרים בשבע בערב).",
+      "choices": [],
+      "names": []
+    },
+    { "language": "en", "text": "לא.", "choices": [], "names": [] },
+    { "language": "en", "text": "The price is ₪120, וזה כולל גם פן.", "choices": [], "names": [] }
+  ]
+}

@@ -892,6 +892,33 @@ def unconfirmed_booking(
     return None
 
 
+# The question that ends the summary code writes (T352, T386), in either language.
+CODES_QUESTIONS = ("לקבוע את התור?", "Shall I book it?")
+
+
+def other_than_shown(booking: str, shown: str) -> str | None:
+    """What the booking row (`service|YYYY-MM-DD HH:MM|name|phone`) holds that the
+    reply the customer said yes to did not show, beyond `unconfirmed_booking` (T386):
+    its day (its date, or its weekday in a reply with no date), and its treatment as the
+    salon writes it, in a Hebrew reply and under code's summary (an English text she
+    wrote herself may translate it)."""
+    service, start, _name, _phone = booking.split("|")
+    day = datetime.strptime(start, "%Y-%m-%d %H:%M").date()
+    dates = {(int(m[1]), int(m[2])) for m in DAY_OF_MONTH.finditer(shown)}
+    weekdays = {WEEKDAY_INDEX[(m[1] or m[2]).lower()] for m in WEEKDAY.finditer(shown)}
+    if dates:
+        named = (day.day, day.month) in dates
+    else:
+        named = day.weekday() in weekdays
+    if not named:
+        return f"the day {day} was not shown"
+    by_code = any(line.strip() in CODES_QUESTIONS for line in shown.splitlines())
+    hebrew = len(re.findall(r"[א-ת]", shown)) > len(re.findall(r"[A-Za-z]", shown))
+    if (by_code or hebrew) and service not in shown:
+        return f"the treatment {service} was not shown"
+    return None
+
+
 def target_of(thresholds: Path) -> float:
     """The owner's completion target, read from the thresholds file (one mark, read by
     the booking set and the WhatsApp set)."""
