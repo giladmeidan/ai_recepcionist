@@ -11,7 +11,7 @@ lane: project thread
 branch: task/T383-second-server-copy
 pr: 249
 done: 2027-01-01
-waits: the owner's answer T383-1, then the Mac (guarded read, migration before the code, merge)
+waits: the Mac (guarded read, migration before the code, merge)
 spend: 2027-01-01 0.00
 ---
 # T383: The server can run as two copies with the same limits
