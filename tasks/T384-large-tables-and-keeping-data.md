@@ -11,7 +11,7 @@ lane: project thread
 branch: task/T384-large-tables-and-keeping-data
 pr:
 done:
-waits: the owner's yes to the scope and the periods
+waits: T378 and T381 merge first
 spend:
 ---
 # T384: Old data is deleted on time, and big tables can change without a pause
@@ -87,4 +87,4 @@ The migration and the merge (standing yes). No paid test. The clean-up stays off
 3. Include erasing one customer on request, as a command? **Yes**: customers will ask, and it uses the same functions.
 
 ### Owner approval
-Needed: yes (`owner`, `schema`, `security`). Turning the deletion on is not part of it. Given on: —
+Needed: yes (`owner`, `schema`, `security`). Turning the deletion on is not part of it. Given on: 2027-01-01, 13:15 UTC, "Yes, build it, deletion stays off" on the card for this plan, with its periods and recommendations (project thread "Find parts not ready for production").
