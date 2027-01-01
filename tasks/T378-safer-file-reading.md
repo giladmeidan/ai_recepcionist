@@ -138,6 +138,11 @@ done and open questions.
 - Step 4 results: `make test` 8424 passed, 2 skipped (web 6117); `integration` 4428 passed, 10 skipped; lint, typecheck, imports green; e2e `documents.spec.ts` 2 passed. Cassettes unchanged.
 - Not tried: CI, macOS (no memory limit there; its parent watch ran once, forced, on Linux), a killed worker under `make start`. Tenant isolation not run (no grant, policy or test of it changed).
 - Step 5, web: the browser uploads straight to storage (`sources/upload.ts`, kept across page moves, try again, 60 s of silence is a lost connection) through two small route handlers; the relay is gone. 6,174 web tests and `make build` passed.
+- Step 5, rest: the old path is gone (route, gates, relay adapter, `StorageRefused`, `upload_in_progress`); its route tests moved, or were dropped as relay-only. Review S1-S4 and S6 fixed; S5 is before the pilot.
+- `documents.spec.ts` runs against `make up`'s file server (`chat_api.py` signs for it), screenshots in `tasks/evidence/T378/`; e2e documents, websites, setup, menu-navigation: 26 passed.
+- Found, not changed: the tabs of "מוח עסקי" are full loads, so a tab click during an upload asks to leave and, if accepted, ends it; a menu move keeps it.
+- Lint, typecheck, imports, contract-check green; `make test` 8406 passed, 2 skipped (web 6174); integration, six groups, 4386 passed, 10 skipped; isolation rest 956 passed.
+- Isolation matrix 1335 passed, 1 failed (a removed test's name left in a list), fixed and that check rerun: passed. Not tried: CI, macOS.
 
 ---
 
