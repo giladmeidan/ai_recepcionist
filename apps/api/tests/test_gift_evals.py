@@ -211,3 +211,65 @@ def test_a_gift_in_another_language_than_the_page_is_incomplete(
     assert judged.findings == []
     said = "the gift is not in the page's language"
     assert judged.completeness == ([said] if finding else [])
+
+
+# --- `make eval EVAL_ARGS="--set gift"` ---------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def RE(GE: Any) -> Any:
+    sys.path.insert(0, str(ROOT / "scripts"))
+    try:
+        yield importlib.import_module("run_evals")
+    finally:
+        sys.path.remove(str(ROOT / "scripts"))
+
+
+def start(
+    RE: Any, tmp_path: Path, args: list[str], budget: str | None = "0.10"
+) -> tuple[int, list[ScriptedLLM]]:
+    made: list[ScriptedLLM] = []
+
+    def port(money: Budget, model: str) -> ScriptedLLM:
+        reply = scripted_reply(json.dumps(good(), ensure_ascii=False))
+        made.append(ScriptedLLM([reply] * 3, default_model=model, budget=money))
+        return made[-1]
+
+    code: int = RE.main(
+        ["--set", "gift", *args],
+        env={} if budget is None else {"EVAL_BUDGET_USD": budget},
+        make_port=port,
+        results_dir=tmp_path / "out",
+    )
+    return code, made
+
+
+def test_the_set_is_played_by_name_on_one_budget_and_is_not_in_all(
+    RE: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, made = start(RE, tmp_path, ["--case", "a-barbershop"])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert [r.purpose for r in made[0].requests] == ["diary_gift_terms"] * 3
+    assert "gift" not in RE.ALL_SETS
+
+
+@pytest.mark.parametrize(
+    ("args", "budget", "said"),
+    [
+        ([], None, "EVAL_BUDGET_USD is not set"),
+        (["--case", "no-such-case"], "0.10", "not in the dataset"),
+        (["--write-baseline", "--case", "a-barbershop"], "0.10", "complete run"),
+    ],
+)
+def test_it_refuses_before_any_call(
+    args: list[str],
+    budget: str | None,
+    said: str,
+    RE: Any,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code, made = start(RE, tmp_path, args, budget)
+    assert code == 2 and not made
+    assert said in capsys.readouterr().out

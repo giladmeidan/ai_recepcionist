@@ -1,5 +1,5 @@
 """The `gift` set: the gift page's suggestion by AI on the real model (T373, criterion
-19). `run_evals.py` is to hand over to `main` here as `--set gift`; it does not yet.
+19). `run_evals.py` hands over to `main` here as `--set gift`.
 
 WHAT IT PROVES, AND WHAT NOT: only that the current prompt (`diary-gift-v1`) and the
 code checks behind it (`diary/gift_read.py`, `checked`) put on the page, for invented
