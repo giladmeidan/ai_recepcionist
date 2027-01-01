@@ -1,0 +1,21 @@
+Criteria 1 and 2: each limit spread over two copies, then copies restarted.
+  Brain changes: 130 asked (65 and 65 on the copies), answered {200: 120, 429: 10}, Retry-After 60 to 60 s
+  held   Brain changes: exactly 120 in 60 s, the other 10 get 429
+  diary changes: 130 asked (65 and 65 on the copies), answered {200: 120, 429: 10}, Retry-After 60 to 60 s
+  held   diary changes: exactly 120 in 60 s, the other 10 get 429
+  publishes: 30 asked (15 and 15 on the copies), answered {409: 20, 429: 10}, Retry-After 600 to 600 s
+  held   publishes: exactly 20 in 600 s, the other 10 get 429
+  practice starts: 40 asked (20 and 20 on the copies), answered {201: 30, 429: 10}, Retry-After 600 to 600 s
+  held   practice starts: exactly 30 in 600 s, the other 10 get 429
+  after restarting copy [1]: {'Brain changes': {429: 2}, 'diary changes': {429: 2}, 'publishes': {429: 2}, 'practice starts': {429: 2}}
+  held   copy [1] restarted: no new allowance for any kind
+  after restarting copy [2]: {'Brain changes': {429: 2}, 'diary changes': {429: 2}, 'publishes': {429: 2}, 'practice starts': {429: 2}}
+  held   copy [2] restarted: no new allowance for any kind
+  after restarting copy [1, 2]: {'Brain changes': {429: 2}, 'diary changes': {429: 2}, 'publishes': {429: 2}, 'practice starts': {429: 2}}
+  held   copy [1, 2] restarted: no new allowance for any kind
+  Brain changes: told to wait 42 s; 37 s later 429 (5 s left); after that 200 (waited)
+  held   the waiting time it was told is true
+  held   publishes: passes once the 542 s it was told are over (rows aged, not waited): 409
+  held   practice starts: passes once the 542 s it was told are over (rows aged, not waited): 201
+  held   no copy logged a warning or an error
+  took 68 s

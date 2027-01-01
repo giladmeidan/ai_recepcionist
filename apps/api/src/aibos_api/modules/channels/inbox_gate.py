@@ -4,7 +4,8 @@ it, 30 lists of a very big salon hold every connection and every core, and the s
 requests of the other salons wait behind them.
 
 By user and not by business: a stranger who names another salon's id only fills a place
-of their own. Per API process, like the other limits (T383 is about a second one)."""
+of their own. Per API process on purpose: it guards one copy's connections and cores, so
+it is not one of the limits the copies share (T383)."""
 
 import asyncio
 import uuid

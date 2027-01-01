@@ -98,6 +98,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
 from aibos_api.core.quotes import escape, normal, owner_words
 from aibos_api.core.quotes import loose as _loose
+from aibos_api.core.rate_limit import LimitStore, hold_place
 from aibos_api.modules.brain.models import EntryKind, PreferencesData
 from aibos_api.modules.brain.service import (
     READERS,
@@ -924,52 +925,31 @@ async def _context(
 RETRY_AFTER_SECONDS = "5"
 
 
-class SuggestGate:
-    """One suggestion in flight per business: a second press gets 429
-    `preferences_suggest_busy` at once, before anything is read or asked. Each press is
-    a paid call that counts against the caps, so N presses at once must not be N calls.
-    The set lives in the process (as the upload's gate: BEFORE_PILOT T080 holds the
-    per-business spend policy)."""
-
-    def __init__(self) -> None:
-        self._busy: set[uuid.UUID] = set()
-
-    def enter(self, business_id: uuid.UUID) -> None:
-        if business_id in self._busy:
-            raise AppError(
-                ErrorCode.PREFERENCES_SUGGEST_BUSY,
-                429,
-                "A suggestion for this business is still being made.",
-                headers={"Retry-After": RETRY_AFTER_SECONDS},
-            )
-        self._busy.add(business_id)
-
-    def leave(self, business_id: uuid.UUID) -> None:
-        self._busy.discard(business_id)
-
-    def held(self, business_id: uuid.UUID) -> bool:
-        return business_id in self._busy
-
-
-GATE = SuggestGate()
-
-
 @asynccontextmanager
 async def pressing(
-    scope: UserScope, business_id: uuid.UUID, gate: SuggestGate | None = None
+    scope: UserScope, store: LimitStore, business_id: uuid.UUID
 ) -> AsyncIterator[None]:
-    """The slot of one press, held until the caller leaves the block. The role is
-    checked first, in a short scope (a stranger gets 404 and a reader 403 before the
-    slot is taken or anything is asked), so only a writer can see that a press is
-    running."""
-    slots = gate or GATE
+    """One suggestion in flight per business, over every copy of the API (T383): a
+    second press gets 429 `preferences_suggest_busy` at once, before anything is read
+    or asked. Each press is a paid call that counts against the caps, so N presses at
+    once must not be N calls. The business's one place is held until the caller leaves
+    the block. The role is checked first, in a short scope (a stranger gets 404 and a
+    reader 403 before the place is taken or anything is asked), so only a writer can
+    see that a press is running."""
     async with scope() as session:
         await require_role(session, business_id, WRITERS)
-    slots.enter(business_id)
+    place = await hold_place(store, scope, "preferences_suggest", business_id, limit=1)
+    if place is None:
+        raise AppError(
+            ErrorCode.PREFERENCES_SUGGEST_BUSY,
+            429,
+            "A suggestion for this business is still being made.",
+            headers={"Retry-After": RETRY_AFTER_SECONDS},
+        )
     try:
         yield
     finally:
-        slots.leave(business_id)
+        await place.release()
 
 
 _FAILURES: tuple[tuple[type[BaseException], str], ...] = (

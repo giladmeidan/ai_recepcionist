@@ -176,6 +176,12 @@ describe("whether the API may have stored the message", () => {
       expect(isUnclear(code), String(code)).toBe(true);
   });
 
+  it("is unclear when the API's database failed: the answer may already be running (T383)", () => {
+    // A send starts its answer before the request's own session opens, so that 503 can come after the
+    // message was stored. The same key then gets the stored turn, and a key that stored nothing sends.
+    expect(isUnclear("database_unavailable")).toBe(true);
+  });
+
   it("is clear for what the API itself said, and for what the relay refused before the call", () => {
     for (const code of [
       "conversation_full",

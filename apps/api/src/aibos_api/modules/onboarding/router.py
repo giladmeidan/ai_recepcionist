@@ -8,10 +8,11 @@ THE SEND (`POST .../onboarding/messages`) is the receptionist's (ADR-023, T105):
 claim runs in its OWN transaction, committed before the turn's task starts, so every
 refusal is an ordinary JSON error and nothing is stored for one. The role is checked
 first, then a slot of the app's `core.turns.TurnRunner` is taken (429, nothing stored),
-then the message is stored. The turn runs in a task the app holds, up to 90 s; the
-stream only listens to it, so a browser that leaves cancels nothing. A repeated
-`message_key` never asks the model again: its stream is the one closing event. The
-stream never raises and never carries exception text."""
+then the message is stored. All of it runs in a dependency before `UserSessionDep`
+opens, so the request holds one connection at a time (T383). The turn runs in a task the
+app holds, up to 90 s; the stream only listens to it, so a browser that leaves cancels
+nothing. A repeated `message_key` never asks the model again: its stream is the one
+closing event. The stream never raises and never carries exception text."""
 
 import asyncio
 import logging
@@ -31,6 +32,7 @@ from aibos_api.core.openapi import (
     ROLE_RESPONSES,
     event_stream_response,
 )
+from aibos_api.core.rate_limit import LimitStore
 from aibos_api.core.settings import Settings
 from aibos_api.core.streams import PING_SECONDS, EventChannel
 from aibos_api.core.turns import Slot, TurnRunner
@@ -259,6 +261,34 @@ async def get_interview(
     return await messages.read_interview(session, business_id, v2=v2)
 
 
+async def answer_interview_message(
+    business_id: UUID,
+    body: InterviewMessage,
+    request: Request,
+    scope: UserScopeDep,
+    llm: LLMDep,
+) -> EventChannel:
+    """The claim and the start of the turn's task, a dependency that runs before
+    `UserSessionDep`; the answer is the channel the stream listens to. The body is this
+    dependency's, so a body that is wrong is a 422 before anything here runs."""
+    runner: TurnRunner = request.app.state.turn_runner
+    store = request.app.state.limits.store
+    begun, slot = await _claim(scope, store, runner, business_id, body)
+    channel = EventChannel()
+    if begun.stored is not None:
+        await slot.release()
+        channel.put(closing(begun.stored))
+        channel.close()
+    else:
+        settings = request.app.state.settings
+        cap = setup_cap(settings)
+        # T233 (ADR-035 D7): the flag is read once, here, and passed down: a turn in
+        # flight finishes on the path it began, the next claim reads it again.
+        v2 = bool(settings.setup_agent_v2)
+        runner.start(_run(scope, llm, begun, channel, cap, v2, body.after_turn), slot)
+    return channel
+
+
 @router.post(
     "/onboarding/messages",
     response_class=StreamingResponse,
@@ -274,29 +304,11 @@ async def get_interview(
     },
 )
 async def send_interview_message(
-    business_id: UUID,
-    body: InterviewMessage,
-    request: Request,
+    channel: Annotated[EventChannel, Depends(answer_interview_message)],
     _session: UserSessionDep,
-    scope: UserScopeDep,
-    llm: LLMDep,
 ) -> StreamingResponse:
     """One owner's answer, recorded, then the next question as an event stream.
     Starts the setup if it had not started."""
-    runner: TurnRunner = request.app.state.turn_runner
-    begun, slot = await _claim(scope, runner, business_id, body)
-    channel = EventChannel()
-    if begun.stored is not None:
-        slot.release()
-        channel.put(closing(begun.stored))
-        channel.close()
-    else:
-        settings = request.app.state.settings
-        cap = setup_cap(settings)
-        # T233 (ADR-035 D7): the flag is read once, here, and passed down: a turn in
-        # flight finishes on the path it began, the next claim reads it again.
-        v2 = bool(settings.setup_agent_v2)
-        runner.start(_run(scope, llm, begun, channel, cap, v2, body.after_turn), slot)
     return StreamingResponse(
         _body(channel),
         media_type="text/event-stream",
@@ -305,23 +317,30 @@ async def send_interview_message(
 
 
 async def _claim(
-    scope: UserScope, runner: TurnRunner, business_id: UUID, body: InterviewMessage
+    scope: UserScope,
+    store: LimitStore,
+    runner: TurnRunner,
+    business_id: UUID,
+    body: InterviewMessage,
 ) -> tuple[BegunTurn, Slot]:
     """The claim in a transaction of its own, COMMITTED before the turn's task starts.
-    The role is checked before a slot is taken, so a stranger's answer is the 404 and a
-    reader's the 403 whatever the load; the slot is given back if anything fails."""
+    The role is checked before a slot is taken, in a transaction of its own, so a
+    stranger's answer is the 404 and a reader's the 403 whatever the load; the slot is
+    given back if anything fails."""
     slot: Slot | None = None
     try:
+        async with scope() as check:
+            await require_role(check, business_id, WRITERS)
+        slot = await runner.reserve(store, scope, business_id)
         async with scope() as claim:
             await require_role(claim, business_id, WRITERS)
-            slot = runner.reserve(business_id)
             begun = await messages.begin_turn(
                 claim, business_id, body.message_key, body.text
             )
         return begun, slot
     except BaseException as error:
         if slot is not None:
-            slot.release()
+            await slot.release()
         if isinstance(error, AppError) or not isinstance(error, Exception):
             raise
         if is_database_unavailable(error):
@@ -435,7 +454,8 @@ async def read_suggestion(
     settings = request.app.state.settings
     cap = preferences_cap(settings)
     description = None if ask is None else ask.description
-    async with preferences.pressing(scope, business_id):
+    store = request.app.state.limits.store
+    async with preferences.pressing(scope, store, business_id):
         yield await preferences.prepare(scope, llm, business_id, description, cap=cap)
 
 

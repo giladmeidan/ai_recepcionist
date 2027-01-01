@@ -1,0 +1,29 @@
+warning: The `UV_NATIVE_TLS` environment variable is deprecated and will be removed in a future release. Use `UV_SYSTEM_CERTS` instead.
+token clock skew: -0.6 s
+Criterion 6: 20 answers on each of two copies, with saves,
+lists and webhooks, and both workers busy, for 30 s.
+  answers: {'done': 436}
+  saves: {'200': 1099}
+  lists: {'200': 1599}
+  webhooks: {'200': 602}
+  held   requests that failed: 0
+  held   every kind of request got through
+  held   answers at once on each copy: [20, 20] (20)
+  worker jobs: {'succeeded': 209}; customer turns at once: 8; readings ran: 36
+  held   every job succeeded
+  held   turns that failed: 0
+  copy 1, database pool: taken 4813 times, waited 1 ms or more 931 times, longest 389 ms
+  copy 1, gate pool: taken 215 times, waited 1 ms or more 20 times, longest 250 ms
+  copy 1, webhook pool: taken 607 times, waited 1 ms or more 50 times, longest 144 ms
+  copy 2, database pool: taken 4286 times, waited 1 ms or more 574 times, longest 301 ms
+  copy 2, gate pool: taken 221 times, waited 1 ms or more 22 times, longest 290 ms
+  copy 2, webhook pool: taken 607 times, waited 1 ms or more 45 times, longest 124 ms
+  held   waits of 3 s or more for a connection: 0
+  held   no process logged a warning or an error
+  max_connections 100, 3 kept for superusers: 97 for everyone (1629 looks at pg_stat_activity)
+  each at most: aibos-tests-admin 2, background 15, copy 1 17, copy 2 17, customers 25, harness 1, supabase_auth_admin@postgres 1, supabase_storage_admin@postgres 1
+  all client connections at one moment, at most: 79 (this script's own among them), 76 without them
+  at that moment: aibos-tests-admin 2, background 15, copy 1 17, copy 2 17, customers 25, harness 1, supabase_auth_admin@postgres 1, supabase_storage_admin@postgres 1
+  held   free at the peak: 21 (at least 10)
+  held   by the pools, at most: 2 x 17 + 49 (workers) + 4 (sign-in and storage) = 87 of 97, 10 free (at least 10)
+  took 66 s

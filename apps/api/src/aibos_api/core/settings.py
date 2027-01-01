@@ -167,6 +167,14 @@ class Settings(BaseSettings):
     # worker, the webhook door) refuses, by `worker_engine_url`. A set value is checked
     # like DATABASE_URL, with a text that never holds it.
     worker_database_url: SecretStr = Field(default=SecretStr(""))
+    # T383: the most database connections one copy of the API opens, with no overflow:
+    # its requests and turns, its reads of the platform's spend, and the webhook's
+    # door. Every copy and worker shares `max_connections`: the sum is in
+    # docs/runbooks/job-queue.md, and was measured by `tests/load/two_copies.py`.
+    # Read by the API at start.
+    api_database_connections: int = Field(default=12, ge=2, le=100)
+    api_spend_gate_connections: int = Field(default=2, ge=1, le=20)
+    api_webhook_connections: int = Field(default=3, ge=1, le=50)
     # Required, for the same reason. The address of Supabase Auth, which the API uses to
     # check access tokens. It is not a secret and holds no key (invariant 3).
     supabase_url: str = Field(default="", validate_default=True)
@@ -394,9 +402,10 @@ class Settings(BaseSettings):
     # the webhook cap their own bodies while reading and are exempt, `core/body_limit`);
     # an error's `details` carry at most `error_details_max_items` items, each text cut
     # to `error_details_max_chars`. The rate limits count per ACCOUNT (the verified user
-    # id), in this process only (`core/rate_limit`): Brain writes, and publish with
-    # rollback as one counter; one account may create at most
-    # `max_businesses_per_account` businesses. Read by the API at start.
+    # id), in the database, one count for every copy of the API (T383,
+    # `core/rate_limit`): Brain writes, and publish with rollback as one counter; one
+    # account may create at most `max_businesses_per_account` businesses. Read by the
+    # API at start: every copy needs the same numbers.
     request_body_max_bytes: int = Field(default=262144, ge=1024, le=4194304)
     error_details_max_items: int = Field(default=50, ge=1, le=500)
     error_details_max_chars: int = Field(default=200, ge=20, le=2000)

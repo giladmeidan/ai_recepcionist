@@ -319,6 +319,25 @@ def t379_applied(database: str) -> bool:
     return applied
 
 
+# --- T383: the table and the three functions of the shared limits ---------------------
+
+
+def t383_applied(database: str) -> bool:
+    """T383's migration (`private.limit_uses` and its three functions) is on
+    `database`. It applies in one transaction, so the table says it. The self-check
+    expects neither where it is not applied: `real` until the merge window. Under CI, or
+    `REQUIRE_T383=1`, an unapplied database FAILS the test, as T379's gate does."""
+    applied = psql(
+        database, "select to_regclass('private.limit_uses') is not null"
+    ) == ["t"]
+    if not applied and (flag_is_on("CI") or flag_is_on("REQUIRE_T383")):
+        pytest.fail(
+            "the T383 migration is not applied to this database (CI or REQUIRE_T383 "
+            "is set)"
+        )
+    return applied
+
+
 # --- T043: the worker login, its grants, the sealed-token function, the kind limit ----
 
 T043_ABSENT = (

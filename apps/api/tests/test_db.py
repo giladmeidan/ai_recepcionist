@@ -68,11 +68,32 @@ def test_db_engine_hides_bound_parameters_and_sets_a_connect_timeout(
     assert seen["pool_pre_ping"] is True  # a connection the server dropped is replaced
     assert 2 <= db.CONNECT_TIMEOUT_SECONDS <= 4
     assert db.POOL_TIMEOUT_SECONDS <= 4  # both fit under the 5 s `/health` promise
-    # T379: the API's pools stay the library's; a worker's is exactly what it asks for.
+    # Without a size, the library's (the scripts'); with one, exactly that many.
     assert "pool_size" not in seen and "max_overflow" not in seen
     db.create_engine(make_settings(), connections=18)
     assert (seen["pool_size"], seen["max_overflow"]) == (18, 0)
     assert engine.sync_engine.hide_parameters is True
+
+
+def test_db_the_api_s_two_engines_open_at_most_what_the_settings_say(
+    make_settings: Callable[..., Settings], database_url: str
+) -> None:
+    """T383: the requests' engine and the webhook door's, with no overflow."""
+    app = create_app(
+        make_settings(
+            api_database_connections=7,
+            api_webhook_connections=3,
+            whatsapp_webhook_enabled=True,
+            whatsapp_app_secret=SecretStr("secret"),
+            whatsapp_verify_token=SecretStr("token"),
+            worker_database_url=SecretStr(database_url),
+        )
+    )
+    with TestClient(app):
+        door = app.state.webhook_door._factory.kw["bind"]
+        for engine, size in ((app.state.engine, 7), (door, 3)):
+            pool = engine.sync_engine.pool
+            assert (pool.size(), pool._max_overflow) == (size, 0)
 
 
 def test_db_engine_url_repr_hides_the_password(
