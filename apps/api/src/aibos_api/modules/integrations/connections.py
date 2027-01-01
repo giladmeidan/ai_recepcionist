@@ -60,6 +60,7 @@ from aibos_api.core.errors import AppError
 from aibos_api.core.settings import Settings
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.identity.businesses import Role, require_role
+from aibos_api.modules.integrations.calendar_choice import StillChosen
 from aibos_api.modules.integrations.calendar_port import CalendarError
 from aibos_api.modules.integrations.google_calendar import (
     BACKOFF_SECONDS,
@@ -664,11 +665,18 @@ class GoogleCalendars:
     # --- the calendar of a turn ---
 
     async def lookup(
-        self, scope: Scope, business_id: uuid.UUID, *, writer: bool
+        self,
+        scope: Scope,
+        business_id: uuid.UUID,
+        *,
+        writer: bool,
+        chosen: StillChosen | None = None,
     ) -> Lookup:
         """The business's Google calendar for one turn, read under `scope`. The secret
         is read only for a `writer` (an owner or an administrator in the playground, the
-        job in the worker): the credentials table refuses anyone else anyway."""
+        job in the worker): the credentials table refuses anyone else anyway. `chosen`
+        is what the calendar answers when asked whether the business still books in it
+        (T354)."""
         async with scope() as session:
             row = (
                 await session.execute(
@@ -702,7 +710,7 @@ class GoogleCalendars:
                 scope, business_id, opened.connection_id, CheckCode.INVALID_GRANT
             )
 
-        return Lookup("connected", self._adapter(opened, mark))
+        return Lookup("connected", self._adapter(opened, mark, chosen))
 
     async def mark_needs_reconnect(
         self,
@@ -780,7 +788,12 @@ class GoogleCalendars:
             business_id, found["id"], _identity(sealed), token, found["time_zone"]
         )
 
-    def _adapter(self, connection: GoogleConnection, mark: Any) -> GoogleCalendar:
+    def _adapter(
+        self,
+        connection: GoogleConnection,
+        mark: Any,
+        chosen: StillChosen | None = None,
+    ) -> GoogleCalendar:
         assert self.oauth is not None
         return GoogleCalendar(
             self._http,
@@ -790,6 +803,7 @@ class GoogleCalendars:
             on_invalid_grant=mark,
             sleep=self._sleep,
             backoff=self._backoff,
+            chosen=chosen,
         )
 
 

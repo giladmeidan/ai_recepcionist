@@ -126,6 +126,8 @@ class FakeEvent:
     # Marked free (T354), and for an instance the series it was expanded from.
     transparent: bool = False
     series_id: str | None = None
+    # An invitation: the owner's own answer. Another guest, who declined, comes with it.
+    own_response: str | None = None
 
     def __post_init__(self) -> None:
         if self.updated is None:
@@ -681,6 +683,20 @@ def _event_json(event: FakeEvent) -> dict[str, Any]:
         "end": end,
         **({"recurrence": list(event.recurrence)} if event.recurrence else {}),
         **({"transparency": "transparent"} if event.transparent else {}),
+        **(
+            {
+                "attendees": [
+                    {"email": "guest@example.com", "responseStatus": "declined"},
+                    {
+                        "email": "owner@example.com",
+                        "self": True,
+                        "responseStatus": event.own_response,
+                    },
+                ]
+            }
+            if event.own_response
+            else {}
+        ),
         **(
             {"recurringEventId": event.series_id, "originalStartTime": start}
             if event.series_id

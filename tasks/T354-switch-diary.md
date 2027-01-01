@@ -104,3 +104,15 @@ Needed: yes (`schema`, `security`, and question 3 changes ADR-046) · Given on: 
 - `events.list` facts and their sources: `docs/references/google-calendar.md`. The fake Google now lists, pages, expands daily/weekly series, and its free/busy skips "free" events.
 - Run: `pytest` on test_google_calendar, test_calendar, test_calendar_claims, test_tools_booking, test_google_oauth: 262 passed; integration test_google_booking, test_worker_google, test_integrations_routes: 67 passed; `make lint`, `make typecheck` (512 files), `make imports` (27 kept, 0 broken): green.
 - NOT done: the try on a real Google account (the Mac). Not observed there: the read with only `calendar.events.owned`; declined invitations (they would be listed).
+
+### Step 2: To our diary (2027-01-01)
+- `diary/switch.py`: `switch_list` (reads only) and `switch_to_own` (the press; gives the settings, or a new list when something changed). Refusals: `SwitchRefused` with a `SwitchReason` and which rows. Models in `switch_models.py`. No route yet, so no HTTP codes (step 4).
+- Migration `20270101200000`: `diary_settings.paused_at`, `diary_time_off.event_id`, table `diary_copies` (owner and administrator only). Only `event_id` is used in this step; the other two are for step 3. `event_id` is beyond the decisions: a second move must replace the first one's blocks.
+- The race: a Google booking asks at its claim and again when written down, under the bookings' lock, if the salon still books there. Lock order: ADR-046 note. The seam is two protocols in `integrations/`, because `tools` and `diary` may not import each other.
+- A booking not in the 180 days is read by its id (`read_event_state`, not `get_event`, which hides all-day events). A moved one is taken at Google's time.
+- Declined invitations are left out (adapter and fake); the field is from Google's documentation, not observed.
+- Refused: a booking whose event now lasts over 24 hours or all day (`event_too_long`); two at one hour for one person (`same_hour`, names both).
+- For step 3: an appointment here whose Google event was deleted stays booked here and is only counted (`gone`); desk copies are not matched yet; the job role cannot read `diary_copies`.
+- Known: the old mode route takes only the diary's lock, so it does not wait for a booking in flight; that booking then ends as "unconfirmed" and its event stays for the reconciler.
+- Run: `make test` green; integration, every google, booking, diary, connections, job-role file: 783 passed, 2 skipped; WhatsApp and simulation files: 515 passed, 2 skipped; `make tenant-isolation`'s whole suite: 2329 passed; lint, typecheck, imports (27 kept, 0 broken), contract-check: green. One timing test (`test_user_transaction_deadline`, `[commit]`) failed once in a repeat of the whole unit run on a busy machine, then passed 3 times alone; not touched here. The race: 20 rounds on real connections, both orders seen; taking any of its checks out made a test fail.
+- NOT done: a real Google account; a race of our-diary bookings against the way back (step 3).

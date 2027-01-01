@@ -702,6 +702,20 @@ async def test_an_event_marked_free_is_listed_when_the_caller_keeps_it(
     assert [e.event_id for e in listed] == [EVENT]
 
 
+async def test_an_invitation_the_owner_declined_takes_none_of_her_time(
+    rig: Rig,
+) -> None:
+    """Only her own "no" counts, never another guest's; a booking's event stays."""
+    day = local(2027, 4, 5, 9, 0)
+    owners(rig, "said-no", day, own_response="declined")
+    owners(rig, "no-answer-yet", day + timedelta(hours=1), own_response="needsAction")
+    owners(rig, "maybe", day + timedelta(hours=2), own_response="tentative")
+    owners(rig, "said-yes", day + timedelta(hours=3), own_response="accepted")
+    owners(rig, EVENT, day + timedelta(hours=4), own_response="declined")
+    listed = await rig.calendar().list_events(NOW, AHEAD, keep={EVENT})
+    assert [e.event_id for e in listed] == ["no-answer-yet", "maybe", "said-yes", EVENT]
+
+
 @pytest.mark.parametrize(
     ("first", "offsets"),
     [

@@ -53,7 +53,9 @@ from urllib.parse import quote
 
 import httpx
 from pydantic import SecretStr
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from aibos_api.modules.integrations.calendar_choice import StillChosen
 from aibos_api.modules.integrations.calendar_list import (
     ListedEvent,
     ListLimit,
@@ -184,6 +186,7 @@ class GoogleCalendar:
         on_invalid_grant: Mark,
         sleep: Sleep = asyncio.sleep,
         backoff: tuple[float, ...] = BACKOFF_SECONDS,
+        chosen: StillChosen | None = None,
     ) -> None:
         self._http = http
         self._oauth = oauth
@@ -192,6 +195,7 @@ class GoogleCalendar:
         self._on_invalid_grant = on_invalid_grant
         self._sleep = sleep
         self._backoff = backoff
+        self._chosen = chosen
         self._zone_name = connection.time_zone
         self._zone = business_zone(connection.time_zone)
 
@@ -202,6 +206,10 @@ class GoogleCalendar:
     @property
     def connection_id(self) -> uuid.UUID:
         return self._connection.connection_id
+
+    async def still_chosen(self, session: AsyncSession) -> bool:
+        """Does the business still book here? (`calendar_choice.py`, T354.)"""
+        return self._chosen is None or await self._chosen(session)
 
     # --- the port ---
 
@@ -394,9 +402,8 @@ class GoogleCalendar:
         series = series if isinstance(series, str) else None
         if not isinstance(event_id, str):
             raise CalendarError(CalendarCode.UNAVAILABLE)
-        if _get(item, "transparency") == "transparent" and not is_kept(
-            event_id, series, keep
-        ):
+        takes_none = _get(item, "transparency") == "transparent" or _declined(item)
+        if takes_none and not is_kept(event_id, series, keep):
             return None
         all_day = _get(item, "start", "date") is not None
         read = self._midnight if all_day else _moment
@@ -522,6 +529,16 @@ def _get(value: Any, *path: str) -> Any:
             return None
         value = value.get(key)
     return value
+
+
+def _declined(item: Any) -> bool:
+    """Did the calendar's own owner say no to this invitation? The attendee entry marked
+    `self` is theirs; another guest's answer says nothing about their time."""
+    guests = _get(item, "attendees")
+    return isinstance(guests, list) and any(
+        _get(guest, "self") is True and _get(guest, "responseStatus") == "declined"
+        for guest in guests
+    )
 
 
 def _moment(value: Any) -> datetime | None:

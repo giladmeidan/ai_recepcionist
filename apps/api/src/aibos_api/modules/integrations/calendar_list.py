@@ -7,11 +7,12 @@ BESIDE `CalendarPort`, NOT PART OF IT. The receptionist, her tools and her promp
 switch.
 
 WHAT IS LISTED: every event that takes time and overlaps [`start`, `end`), earliest
-first. Left out: cancelled events, events marked free (`transparent`) unless the caller
-names them in `keep` (an event our own booking made still stands when the owner marks it
-free), and events of no length. A series comes as its instances, each at its own time,
-with the series' id in `series_id`. An all-day event runs from midnight to midnight in
-the business's zone, its end exclusive. Times are in UTC.
+first. Left out: cancelled events; events marked free (`transparent`) and invitations
+the owner declined, unless the caller names them in `keep` (an event our own booking
+made still stands when the owner marks it free); and events of no length. A series comes
+as its instances, each at its own time, with the series' id in `series_id`. An all-day
+event runs from midnight to midnight in the business's zone, its end exclusive. Times
+are in UTC.
 
 AN INSTANCE'S ID IS ONLY A NAME. It is not an id `CalendarPort` accepts
 (`valid_event_id`): `get_event` would answer None for it.

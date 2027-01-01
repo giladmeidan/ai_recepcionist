@@ -349,8 +349,9 @@ async def add_time_off(
             return TimeOffAdded(time_off=off, affected=affected)
     count = await session.scalar(
         text(
+            # Google's events that a switch brought (T354) are not the owner's list.
             "select count(*) from public.diary_time_off "
-            "where business_id = :b and ends_at > :now"
+            "where business_id = :b and ends_at > :now and event_id is null"
         ),
         {"b": business_id, "now": now},
     )

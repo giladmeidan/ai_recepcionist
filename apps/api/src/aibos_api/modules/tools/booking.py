@@ -67,7 +67,15 @@ here (the horizon is the business's, the diary says it); `create_booking` only f
 start and person a look of this chat returned, the person in the key and in the
 read-back; a repeat of a booking reads the diary before it answers (`booking_changed`
 where the desk cancelled or moved it); the diary checks every rule under its own lock
-instead of the live free/busy read; no claim (it refuses an overlap itself)."""
+instead of the live free/busy read; no claim (it refuses an overlap itself).
+
+A BUSINESS THAT MOVES TO OUR DIARY MEANWHILE (T354). The turn picked its calendar before
+it books, so `_stands` asks that calendar whether the business still books in it, under
+`lock_claims`, which the switch holds too until it commits: in A, before the claim (not:
+`calendar_unavailable`, no claim, the calendar is not asked), and in C, before the row
+(not: `booking_unconfirmed`, no row, never "booked"). In between, an open claim is what
+the switch waits for and then refuses on (`switch_reads.in_progress`), so C's own check
+matters only for work that outlived that wait."""
 
 import asyncio
 import datetime
@@ -98,6 +106,7 @@ from aibos_api.modules.integrations.availability import (
     free_slots,
     is_open_slot,
 )
+from aibos_api.modules.integrations.calendar_choice import still_chosen
 from aibos_api.modules.integrations.calendar_port import (
     CalendarCode,
     CalendarError,
@@ -1102,7 +1111,9 @@ async def execute_calendar_tool(
                     session, context, tool, "booking_limit", hints=hints
                 )
             claim: _Claim | None = None
-            if not plan.calendar.capabilities.refuses_overlap:
+            if not await _stands(session, context, plan):
+                claim = _Claim(None, moved=True)
+            elif not plan.calendar.capabilities.refuses_overlap:
                 claim = await _take_claim(session, context, plan)
 
     # --- B: the calendar; no transaction, no connection, no lock ---
@@ -1219,9 +1230,12 @@ async def _confirm_and_write(
 ) -> ToolOutcome:
     """B and C of `create_booking`: the calendar, then the answer written. A claim
     that another chat's live claim refused is `slot_taken` with no write to the
-    calendar; a claim that was taken is settled in C."""
+    calendar; a claim that was taken is settled in C. A business that no longer books
+    in this calendar (`moved`) is refused the same way."""
     tool = plan.tool
-    if claim is not None and claim.id is None:
+    if claim is not None and claim.moved:
+        verdict = _Verdict(code="calendar_unavailable")
+    elif claim is not None and claim.id is None:
         verdict = _Verdict(code="slot_taken", slots=await _alternatives(plan))
     elif plan.diary is not None:
         verdict = await _confirm_in_diary(plan, context, given)
@@ -1240,6 +1254,8 @@ async def _confirm_and_write(
         async with scope() as session:
             if enter is not None:
                 await enter(session)
+            if verdict.event is not None and not await _stands(session, context, plan):
+                verdict = _Verdict(code="booking_unconfirmed")
             await _settle(session, context, claim, kept=verdict.event is not None)
             if verdict.event is None:
                 assert verdict.code is not None
@@ -1292,8 +1308,10 @@ async def _keep_row(
     logged by its class and not raised: the first error is the one that matters."""
     try:
         async with scope() as session:
-            await _settle(session, context, claim, kept=True)
-            await _write_booking(session, context, plan, event)
+            stands = await _stands(session, context, plan)
+            await _settle(session, context, claim, kept=stands)
+            if stands:
+                await _write_booking(session, context, plan, event)
     except Exception as error:  # noqa: BLE001 - the caller re-raises the first one
         _log.error(
             "a booked event has no row",
@@ -1313,9 +1331,11 @@ async def _keep_row(
 @dataclass(frozen=True)
 class _Claim:
     """The claim phase A tried to take: its id, or None when a live claim of another
-    booking refused it."""
+    booking refused it, or when the business no longer books in this calendar
+    (`moved`, T354)."""
 
     id: uuid.UUID | None
+    moved: bool = False
 
 
 async def lock_claims(session: AsyncSession, business_id: uuid.UUID) -> None:
@@ -1324,7 +1344,12 @@ async def lock_claims(session: AsyncSession, business_id: uuid.UUID) -> None:
     reconciler's hold). Written at the same instant, two would each wait for the other
     at the constraint, and the database would stop one with a deadlock, which says
     nothing about the slot. Held until the transaction ends; no such transaction calls a
-    calendar. Order: the conversation's lock, where one is taken, comes before it."""
+    calendar.
+
+    LOCK ORDER. This lock is the LAST one taken: whoever holds it asks for no other
+    advisory lock that it does not hold already. Before it may come the conversation's
+    lock (a turn) or the diary's write lock (a switch, T354: `diary.switch`), never
+    both. So no two can each hold what the other waits for."""
     await session.execute(
         text(
             "select pg_advisory_xact_lock(hashtext('tools.booking_claims'), "
@@ -1332,6 +1357,15 @@ async def lock_claims(session: AsyncSession, business_id: uuid.UUID) -> None:
         ),
         {"b": str(business_id)},
     )
+
+
+async def _stands(session: AsyncSession, context: ToolContext, plan: _Plan) -> bool:
+    """Does the business still book in the calendar this turn holds (T354)? True holds
+    until the transaction ends: a switch needs the lock taken here."""
+    if plan.diary is not None:  # it reads its mode under its own lock at every write
+        return True
+    await lock_claims(session, context.business_id)
+    return await still_chosen(plan.calendar, session)
 
 
 async def _take_claim(

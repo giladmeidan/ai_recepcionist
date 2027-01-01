@@ -590,6 +590,7 @@ async def test_fake_lists_the_busy_events_with_their_series_and_versions() -> No
         fake.add_event(f"lesson_{n}", at(hour), at(hour + 1), series_id="lesson")
     fake.add_event("holiday", at(30), at(54), all_day=True, summary="חופש")
     fake.add_event("free", at(2), at(3), transparent=True)
+    fake.add_event("declined", at(3), at(4), declined=True)
     fake.add_event("over", at(-5), at(-4))
 
     listed = await fake.list_events(START, START + timedelta(days=MAX_LIST_DAYS))

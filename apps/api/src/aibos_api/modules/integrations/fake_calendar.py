@@ -35,8 +35,8 @@ Hook = Callable[[str], Awaitable[None]]
 class _Meta:
     """What the calendar knows of an event besides its fields (T331): the version, when
     it was made and last changed, and whether it is a series or an all-day event. For
-    the switch's list (T354): the series it belongs to, and whether it is marked
-    free."""
+    the switch's list (T354): the series it belongs to, whether it is marked free, and
+    whether it is an invitation the owner declined."""
 
     version: int = 1
     created: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -45,6 +45,7 @@ class _Meta:
     all_day: bool = False
     series_id: str | None = None
     transparent: bool = False
+    declined: bool = False
 
     def __post_init__(self) -> None:
         if self.updated is None:
@@ -142,10 +143,11 @@ class FakeCalendar:
         all_day: bool = False,
         series_id: str | None = None,
         transparent: bool = False,
+        declined: bool = False,
     ) -> None:
         """An event the owner wrote (T354). `series_id` makes it one instance of a
-        series; a `transparent` one takes no time. The scripted `busy` times have no
-        id and are not listed: an event is."""
+        series; a `transparent` or a `declined` one takes no time. The
+        scripted `busy` times have no id and are not listed: an event is."""
         _require_range(start, end)
         self.events[event_id] = CalendarEvent(event_id, start, end, summary)
         self._meta[event_id] = _Meta(
@@ -153,6 +155,7 @@ class FakeCalendar:
             all_day=all_day,
             series_id=series_id,
             transparent=transparent,
+            declined=declined,
         )
 
     def fail(
@@ -263,7 +266,8 @@ class FakeCalendar:
         found = []
         for event in self.events.values():
             meta = self._meta.setdefault(event.event_id, _Meta())
-            if meta.transparent and not is_kept(event.event_id, meta.series_id, keep):
+            takes_none = meta.transparent or meta.declined
+            if takes_none and not is_kept(event.event_id, meta.series_id, keep):
                 continue
             listed = ListedEvent(
                 event.event_id,

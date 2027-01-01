@@ -129,3 +129,15 @@ own services write); no transaction is held during the call; it has its own spen
   hash and would guard no more.
 - **Residual** (ADR-020 decision 6, ADR-044): tampered code on the worker's login could move or cancel any salon's
   future appointments that she booked. Never the desk's, never past ones, never a customer's details.
+
+## Note, 2027-01-01 (T354 step 2: the move to our diary)
+
+- **One transaction, and Google outside it.** The press reads Google again before the transaction; anything different from
+  what the owner saw and nothing is written, the new list is shown. An event changed in Google between that read and the
+  commit, a moment, is not seen.
+- **A booking and the switch share one lock.** Lock order: the lock of the bookings (`tools.booking.lock_claims`) is always
+  the LAST one taken. Before it may come a conversation's lock (a turn) or the diary's write lock (a switch), never both.
+  A Google booking asks under that lock, at its claim and again when it is written down, whether the business still books in
+  Google; the switch takes the same lock and waits for a claim that is open, or refuses.
+- **What is kept of Google's events:** the id and the times. Never the title.
+- **An appointment that moved here is the desk's** (`by_receptionist` false): a customer changes it through a message.
