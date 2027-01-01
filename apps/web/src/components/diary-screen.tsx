@@ -15,7 +15,7 @@ import {
   Label,
   PageHeader,
 } from "@aibos/ui";
-import type { AppointmentView, StaffView, TimeOffView } from "../api/diary";
+import type { AppointmentView, GiftDay, StaffView, TimeOffView } from "../api/diary";
 import type { Affected } from "../business/diary-actions";
 import { closedOn, isDay, layoutDay, weekOf, type DatedDay } from "../business/diary-day";
 import { addDays, localDay } from "../business/diary-time";
@@ -51,6 +51,7 @@ export function DiaryScreen({
   staff,
   services,
   appointments,
+  gift = null,
   timeOff,
   dated,
 }: {
@@ -66,6 +67,8 @@ export function DiaryScreen({
   services: Treatment[];
   // Those that overlap the day, cancelled ones too.
   appointments: AppointmentView[];
+  // The gift's marks beside them (T373); null while off or on Google.
+  gift?: GiftDay | null;
   timeOff: TimeOffView[];
   // The business's opening hours as the Brain holds them; only the dated ones count here.
   dated: DatedDay[];
@@ -125,6 +128,12 @@ export function DiaryScreen({
     timeOff,
     dated,
   });
+  // One source for the day and the window: what the API marked.
+  const due = new Set(
+    Object.entries(gift?.marks ?? {}).flatMap(([appointment, mark]) =>
+      mark.due ? [appointment] : [],
+    ),
+  );
   const held = appointments.filter((one) => one.status !== "cancelled");
   const cancelled = appointments.filter((one) => one.status === "cancelled");
   // Said on the closed list itself (T353): the desk must not have to open it to learn that a customer cancelled.
@@ -306,7 +315,7 @@ export function DiaryScreen({
               </p>
             )}
             <div className="hidden md:block">
-              <DiaryGrid layout={layout} timeZone={timeZone} onOpen={open} />
+              <DiaryGrid layout={layout} due={due} timeZone={timeZone} onOpen={open} />
             </div>
 
             <div className="flex flex-col gap-3 md:hidden" data-phone>
@@ -363,6 +372,7 @@ export function DiaryScreen({
                   <AppointmentRows
                     appointments={listed}
                     staff={staff}
+                    due={due}
                     timeZone={timeZone}
                     onOpen={open}
                   />
@@ -450,6 +460,7 @@ export function DiaryScreen({
           staff={staff}
           services={services}
           desk={desk}
+          gift={gift}
           onClose={closeChosen}
           onDone={(kind, appointment) => {
             closeChosen();

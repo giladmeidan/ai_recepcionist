@@ -257,7 +257,9 @@
       "onlyHers": "Only appointments the receptionist booked. A change made in Google Calendar is not seen here.",
       "openGoogle": "Open Google Calendar",
       "openDiary": "Open the diary",
-      "noCalendar": "The receptionist cannot book until a calendar is connected."
+      "noCalendar": "The receptionist cannot book until a calendar is connected.",
+      "gift": "Gift",
+      "giftsDue": "{count, plural, one {A gift is due to one customer today.} other {A gift is due to # customers today.}}"
     },
     "week": {
       "title": "The last 7 days",
@@ -368,7 +370,8 @@
     "billing": "Billing",
     "staff": "Team",
     "diary": "Diary",
-    "diarySettings": "Booking settings"
+    "diarySettings": "Booking settings",
+    "diaryGift": "Regular customer gift"
   },
   "Details": {
     "pageTitle": "Business Brain – AI Business OS",
@@ -3401,7 +3404,8 @@
       "cancelled": "Cancelled appointments ({count})",
       "cancelledByCustomers": "{count, plural, one {# cancelled by the customer} other {# cancelled by the customer}}",
       "timeOff": "Blocked time and time off on this day",
-      "when": "{day}, {from} to {to}"
+      "when": "{day}, {from} to {to}",
+      "gift": "Gift"
     },
     "appointment": {
       "title": "Appointment",
@@ -3510,7 +3514,10 @@
       "not_started": "A no-show can be marked only after the appointment's time.",
       "key_used": "This appointment was saved before and has changed since. Check the diary.",
       "maybe_saved": "This may be the appointment you just sent, when there was no answer. Close and check the diary before choosing another time.",
-      "mark_kept": "Another appointment is booked in this time now, so the no-show mark stays."
+      "mark_kept": "Another appointment is booked in this time now, so the no-show mark stays.",
+      "gift_off": "The gift is turned off now, so nothing was saved.",
+      "gift_not_due": "No gift is due on this appointment any more, so nothing was saved.",
+      "gift_not_started": "The gift can be marked only from the day of the appointment."
     },
     "setup": {
       "pageTitle": "Booking settings – AI Business OS",
@@ -3860,6 +3867,80 @@
         "settings": "To the booking settings",
         "pending": "Some lengths are not saved in the services yet:",
         "saveLengths": "Save the lengths"
+      }
+    },
+    "gift": {
+      "pageTitle": "Regular customer gift – AI Business OS",
+      "title": "A gift for a regular customer",
+      "lead": "After a number of visits the customer gets a small gift. The diary counts, and you give it.",
+      "loadError": "We could not load the gift settings.",
+      "google": "This business books in Google Calendar, so visits are not counted here and there is no gift.",
+      "readOnly": "Only the owner and administrators can change the gift.",
+      "on": "The gift is on. Counting since {date}.",
+      "off": "The gift is off.",
+      "offNote": "When you turn it on, counting starts from zero that day.",
+      "visitsTitle": "After how many visits",
+      "suggestion": {
+        "loadError": "We could not load the suggestion from your diary. Reload the page to try again.",
+        "littleStored": "Once there are three months of appointments and ten customers who came back, we will suggest a number from your own customers.",
+        "title": "From your diary: {count} visits",
+        "gapWeeks": "A regular customer comes about every {count, plural, one {week} other {# weeks}}.",
+        "gapDays": "A regular customer comes about every {count, plural, one {day} other {# days}}.",
+        "wait": "With {visits} visits the gift comes after about {months, plural, one {a month} other {# months}}.",
+        "replay": "With {visits} visits, in the last 3 months you would have given <b>{gifts, plural, one {1 gift} other {# gifts}}</b> over {total, plural, one {1 visit} other {# visits}}.",
+        "underAYear": "Your diary does not hold a full year yet, so this number of gifts may still change.",
+        "littleTitle": "Not enough visits in the diary yet",
+        "littleText": "We started from {count}, a common number. Once there are three months of appointments and ten customers who came back, we will suggest a number from your own customers."
+      },
+      "ai": {
+        "ask": "Suggestion from the AI",
+        "working": "The AI is preparing a suggestion. This can take about half a minute.",
+        "title": "The AI suggests: {count} visits",
+        "gift": "The gift: <gift></gift>",
+        "use": "Use the suggestion",
+        "drop": "No, thanks",
+        "note": "This is only a suggestion. Nothing is saved until you save.",
+        "none": "The AI did not suggest this time. The \"From your diary\" suggestion above stays.",
+        "used": "The form is filled from the suggestion. To save it, press \"{button}\"."
+      },
+      "giftTitle": "The gift",
+      "giftLabel": "What you give",
+      "giftPlaceholder": "For example: a shampoo or a cream sample",
+      "giftHint": "Better something small that does not cost you much. You can change it at any time.",
+      "how": {
+        "title": "How it is counted",
+        "came": "Every appointment that has ended is counted, unless it was cancelled or marked as a no-show.",
+        "phone": "Counted by phone number, one visit a day.",
+        "restart": "After the gift is given, counting starts again.",
+        "tell": "Customers get no message about this. You tell them."
+      },
+      "middle": "{count, plural, =0 {No customer is in the middle of the count now.} one {1 customer is in the middle of the count.} other {# customers are in the middle of the count.}}",
+      "changed": "The new number applies to everyone as soon as you save.",
+      "enable": "Turn on",
+      "save": "Save",
+      "disable": "Turn off",
+      "leave": {
+        "dropped": "The change you have not saved is dropped.",
+        "title": "Turn the gift off?",
+        "text": "If you turn it on again, counting starts from zero that day. The number and the gift are kept.",
+        "confirm": "Turn off",
+        "cancel": "Cancel"
+      },
+      "problems": {
+        "changed": "These settings changed meanwhile, so nothing was saved. This is what is stored now.",
+        "visits": "Choose a number of visits.",
+        "gift": "Write what you give, in one line of at most 60 characters.",
+        "diary_off": "The business no longer books in this diary, so nothing was saved."
+      },
+      "window": {
+        "count": "Visit {visit} of {visits}",
+        "due": "Visit {visit} of {visits}, a gift is due",
+        "give": "Gift given",
+        "waits": "If it is not given this time, the gift waits for the next visit.",
+        "later": "You can mark it as given from the day of the appointment.",
+        "given": "The gift was given",
+        "restart": "Counting starts again from the next visit.",
+        "undo": "Undo"
       }
     }
   }

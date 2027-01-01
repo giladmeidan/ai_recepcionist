@@ -15,6 +15,7 @@ import {
   readTimeOff,
 } from "../api/diary";
 import { readDraftStatus } from "../api/diary-draft";
+import { readGiftRule, readGiftTerms } from "../api/diary-gift";
 import {
   readBilling,
   readBillingAccount,
@@ -125,6 +126,14 @@ export const loadDiaryDraftIfRead = cache((locale: AppLocale, id: string) =>
     const result = await readDraftStatus(accessToken, id, { timeoutMs: COUNT_TIMEOUT_MS });
     return result.status === "ok" ? result.draft : null;
   }),
+);
+
+// The gift of a regular customer (T373): its rule and the terms code suggests, both for any member.
+export const loadGiftRule = cache((locale: AppLocale, id: string) =>
+  load(locale, id, readGiftRule),
+);
+export const loadGiftTerms = cache((locale: AppLocale, id: string) =>
+  load(locale, id, readGiftTerms),
 );
 
 // The draft of our diary (T351); for the owner and an administrator only, as the API says.

@@ -9,7 +9,7 @@ UV_RUN := uv run --locked --all-packages
 PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests scripts
 
-.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain whatsapp-sim start-live whatsapp-tunnel record-interview record-documents record-preferences record-whatsapp record-diary record-diary-change record-simulation billing-catalog billing-adjust billing-close billing-card billing-collect billing-shadow flow inbox board
+.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals demo-brain demo-gift whatsapp-sim start-live whatsapp-tunnel record-interview record-documents record-preferences record-whatsapp record-diary record-diary-change record-simulation billing-catalog billing-adjust billing-close billing-card billing-collect billing-shadow flow inbox board
 
 help: ## Show this list
 	@echo "Targets:"
@@ -357,6 +357,13 @@ demo-versions: ## Raise a price, publish, roll back and restore, step by step (a
 # `suggest` as the demo user, edits nothing in the Brain and publishes nothing. Needs make demo-salon first.
 demo-proposals: ## Add sample suggested facts to the demo salon, to review in the app (after make demo-salon; repeatable)
 	APP_ENV=local $(UV_RUN) python scripts/demo_salon.py proposals
+
+# T373: the gift of a regular customer, to try. Switches the demo salon to our own diary, writes seven months of
+# invented visits through the diary's services and books one customer due a gift today and one in the middle. Local
+# only; run again the same day it writes nothing. Needs make demo-salon first. Guide: docs/runbooks/regular-customer-gift.md
+demo-gift: ## Give the demo salon a gift due today, one in the middle and months of visits (after make demo-salon; repeatable)
+	@test -d .venv && test -d node_modules || { echo "demo-gift: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
+	APP_ENV=local $(UV_RUN) python scripts/demo_gift.py
 
 # T457 (ADR-041): the card on file and the charge, on the demo salon. Local only. `billing-card` puts a demo card on it
 # (its outcome decides what the demo gateway does with the next charge); `billing-collect` makes the salon due, waits for the

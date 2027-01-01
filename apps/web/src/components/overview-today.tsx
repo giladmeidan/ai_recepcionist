@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Card } from "@aibos/ui";
+import { Badge, Card } from "@aibos/ui";
 import { clockOf } from "../business/diary-time";
 import type { CalendarState, TodayList } from "../business/overview";
 import { diaryPath, integrationsPath } from "../business/sections";
@@ -35,6 +35,7 @@ export function OverviewToday({
   const headingId = useId();
   const items = today?.items.slice(0, SHOWN) ?? [];
   const more = today === null ? 0 : today.total - items.length;
+  const giftsDue = today?.giftsDue ?? 0;
   const link = `inline-flex min-h-11 items-center text-sm ${LINK}`;
   const own = calendar === "own";
   const unconnected = calendar === "google_none" || calendar === "google_reconnect";
@@ -74,11 +75,21 @@ export function OverviewToday({
                       <bdi className="font-semibold">{one.customer_name}</bdi>
                       <bdi className="text-small text-muted-foreground">{one.service_name}</bdi>
                     </span>
+                    {one.gift && (
+                      <Badge tone="brand" className="ms-auto shrink-0 self-center" data-mark="gift">
+                        {t("gift")}
+                      </Badge>
+                    )}
                   </li>
                 ))}
               </ul>
             )}
             <div className="border-t px-5 py-3.5 text-small text-muted-foreground">
+              {giftsDue > 0 && (
+                <p className="font-semibold text-foreground" data-gifts-due>
+                  {t("giftsDue", { count: giftsDue })}
+                </p>
+              )}
               {more > 0 && <p>{t("more", { count: more })}</p>}
               {!own && calendar !== "google_none" && calendar !== "demo" && <p>{t("onlyHers")}</p>}
               <p>{t("tomorrow", { count: today.tomorrow })}</p>
