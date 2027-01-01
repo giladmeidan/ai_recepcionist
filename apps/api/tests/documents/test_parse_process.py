@@ -48,6 +48,9 @@ from .support import (
 
 pytestmark = pytest.mark.anyio
 
+# Where a test waits for the reading's time limit: the stand-in has to start inside it,
+# also on a slow or busy machine.
+STARTS_WITHIN = 10.0
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "documents"
 TXT = "תספורת נשים 120 ש״ח".encode()
 
@@ -206,7 +209,8 @@ async def test_a_reading_that_never_ends_is_killed_and_waited_for(
     tmp_path: Path,
 ) -> None:
     pid_file = tmp_path / "pid"
-    assert await refusal(says_its_pid(pid_file), seconds=2) is Refusal.FILE_UNREADABLE
+    code = await refusal(says_its_pid(pid_file), seconds=STARTS_WITHIN)
+    assert code is Refusal.FILE_UNREADABLE
     pid = pid_of(pid_file)
     # Not even a zombie: it was waited for.
     with pytest.raises(ProcessLookupError):
@@ -305,8 +309,9 @@ async def test_what_a_reading_started_is_killed_or_not_waited_for(
     started = time.monotonic()
     try:
         async with asyncio.timeout(40):
-            assert await refusal(command, seconds=8) is Refusal.FILE_UNREADABLE
-        assert time.monotonic() - started < 8 + 6
+            code = await refusal(command, seconds=STARTS_WITHIN)
+        assert code is Refusal.FILE_UNREADABLE
+        assert time.monotonic() - started < STARTS_WITHIN + 6
         if not left_the_group:
             wait_for(lambda: gone(pid_of(pid_file)))
     finally:
@@ -338,19 +343,31 @@ async def test_the_process_cannot_write_to_a_file_not_even_its_input(
     assert Path(target).read_bytes() == b""
 
 
+async def test_a_crash_of_the_process_writes_no_core_file() -> None:
+    """A core file would hold the file's text."""
+    told = "str(resource.getrlimit(resource.RLIMIT_CORE))"
+    body = "import resource\n" + textwrap.dedent(answers(told))
+    assert (await read(stand_in(body))).pages[0].text == "(0, 0)"
+
+
 # --- a broken answer is the file's; a process that did not start is ours --------------
 
 
+def reason_logged(caplog: pytest.LogCaptureFixture) -> str:
+    (line,) = [r for r in caplog.records if r.name == "aibos_api.modules.sources"]
+    return str(line.fields["reason"])  # type: ignore[attr-defined]
+
+
 @pytest.mark.parametrize(
-    "body",
+    ("body", "reason"),
     [
-        "os._exit(3)",
-        "os.kill(os.getpid(), signal.SIGSEGV)",
-        "sys.stdout.write('not an answer')",
-        "sys.stdout.write('{}')",
-        f"sys.stdout.write(' ' * {ANSWER_BYTES + 1})",
-        answers("''"),
-        answers("'read'") + "sys.stdout.flush(); os._exit(1)",
+        ("os._exit(3)", "crashed"),
+        ("os.kill(os.getpid(), signal.SIGSEGV)", "crashed"),
+        ("sys.stdout.write('not an answer')", "bad_answer"),
+        ("sys.stdout.write('{}')", "bad_answer"),
+        (f"sys.stdout.write(' ' * {ANSWER_BYTES + 1})", "too_long"),
+        (answers("''"), "bad_answer"),
+        (answers("'read'") + "sys.stdout.flush(); os._exit(1)", "crashed"),
     ],
     ids=[
         "ends with no answer",
@@ -362,8 +379,12 @@ async def test_the_process_cannot_write_to_a_file_not_even_its_input(
         "an answer and a failed exit",
     ],
 )
-async def test_a_broken_reading_is_unreadable(body: str) -> None:
+async def test_a_broken_reading_is_unreadable(
+    body: str, reason: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
     assert await refusal(stand_in(body)) is Refusal.FILE_UNREADABLE
+    assert reason_logged(caplog) == reason
 
 
 @pytest.mark.parametrize(
@@ -421,16 +442,19 @@ async def test_the_process_gets_no_environment_and_no_folder_of_ours(
 
 
 async def test_one_line_is_logged_and_nothing_of_the_file_or_of_its_errors(
-    caplog: pytest.LogCaptureFixture,
+    caplog: pytest.LogCaptureFixture, capfd: pytest.CaptureFixture[str]
 ) -> None:
     caplog.set_level(logging.DEBUG)
     noisy = stand_in("""
         data = sys.stdin.buffer.read()
         sys.stderr.write("ERRORS-MARKER " + data.decode())
+        sys.stderr.flush()  # `_exit` would drop what is buffered
         os._exit(1)
         """)
     assert await refusal(noisy, data=b"FILE-MARKER") is Refusal.FILE_UNREADABLE
-    assert "MARKER" not in caplog.text
+    # The child's own writing does not pass through our logging: its descriptors do.
+    written = capfd.readouterr()
+    assert "MARKER" not in caplog.text + written.out + written.err
     (line,) = [r for r in caplog.records if r.name == "aibos_api.modules.sources"]
     fields = line.fields  # type: ignore[attr-defined]
     assert set(fields) == {"reason", "exit_status", "seconds"}

@@ -433,7 +433,8 @@ async def test_a_reading_that_never_ends_fails_its_file_and_the_next_is_read(
 ) -> None:
     stuck = add_upload(salon, storage, b"one\n")
     following = add_upload(salon, storage)
-    parser = ReadingProcess(NEVER_ENDS, timeout_seconds=1)
+    # Long enough for the stand-in to start on a slow machine.
+    parser = ReadingProcess(NEVER_ENDS, timeout_seconds=10)
     job = await stuck.arun(silent(), parser=parser)
     assert (job.status, job.attempts) == (JobStatus.FAILED, 1)
     assert stuck.status() == "failed|file_unreadable" and not stuck.kept
@@ -624,6 +625,69 @@ async def test_a_late_refusal_of_one_run_leaves_what_another_run_stored(
     assert upload.status() == "done|" and proposals(salon) == 4
 
 
+# --- review Q5: the source changes while its first run works -------------------------
+
+
+@pytest.mark.parametrize("when", ["while it is fetched", "while it is read"])
+async def test_a_source_that_is_no_longer_in_flight_gets_no_page(
+    salon: Salon, storage: Storage, when: str
+) -> None:
+    """Another upload of the same bytes times a stuck source out, for one."""
+
+    def leaves() -> None:
+        salon.target.sql(
+            "update public.knowledge_sources set status = 'failed', "
+            f"failure_code = 'timed_out' where id = '{upload.source}'"
+        )
+
+    class Leaves(Storage):
+        async def size(self, path: str) -> int:
+            leaves()
+            return await super().size(path)
+
+    class Reads(ReadingProcess):
+        async def read(self, file: Any) -> ParsedDocument:
+            document = await super().read(file)
+            leaves()
+            return document
+
+    fetched = when == "while it is fetched"
+    held = Leaves() if fetched else storage
+    upload = add_upload(salon, held)
+    job = await upload.arun(silent(), parser=NoReading() if fetched else Reads())
+    assert (job.status, job.attempts) == (JobStatus.SUCCEEDED, 1)
+    assert upload.status() == "failed|timed_out"
+    assert upload.pages() == [] and proposals(salon) == 0
+    assert upload.kept and upload.failures() == []
+
+
+async def test_a_run_that_ends_its_reading_second_stores_no_second_copy(
+    salon: Salon, storage: Storage
+) -> None:
+    upload = add_upload(salon, storage)
+    reading, model = Held(), Held()
+
+    class Waits(ReadingProcess):
+        async def read(self, file: Any) -> ParsedDocument:
+            await reading.wait()
+            return await super().read(file)
+
+    slow = asyncio.ensure_future(upload.arun(parser=Waits()))
+    await reading.reached.wait()
+    first = asyncio.ensure_future(
+        upload.arun(HeldModel(scripted(reply(*PRICE_LIST)), model))
+    )
+    await model.reached.wait()
+    assert upload.pages() == [(1, 1, PAGE_1)]
+    reading.go.set()
+    second = await slow
+    model.go.set()
+    await first
+    assert (second.status, second.attempts) == (JobStatus.SUCCEEDED, 1)
+    assert upload.status() == "done|"
+    assert upload.pages() == [(1, 1, PAGE_1)] and proposals(salon) == 4
+
+
 # --- criterion 7: a worker killed in each phase ---------------------------------------
 
 
@@ -752,7 +816,7 @@ async def test_the_worker_against_a_real_server_says_nothing_of_the_file_or_a_ke
     salon: Salon,
     server: S3Server,
     debug_logging: None,
-    capsys: pytest.CaptureFixture[str],
+    capfd: pytest.CaptureFixture[str],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.DEBUG)
@@ -793,29 +857,34 @@ async def test_the_worker_against_a_real_server_says_nothing_of_the_file_or_a_ke
     await good.arun(storage=lambda: worker)
     assert good.status() == "done|" and await worker.size(good.path) == len(marked)
 
-    refused = add_upload(salon, nowhere, None)
-    await browser(refused.path, PICTURE)
+    refused = add_upload(salon, nowhere, None, name="REFUSED-NAME-MARKER.txt")
+    await browser(refused.path, PICTURE + b"REFUSED-CONTENT-MARKER")
     await refused.arun(silent(), storage=lambda: worker)
     assert refused.status() == "failed|file_is_image"
     with pytest.raises(StorageMissing):
         await worker.size(refused.path)
 
-    missing = add_upload(salon, nowhere, None)
+    missing = add_upload(salon, nowhere, None, name="MISSING-NAME-MARKER.txt")
     await missing.arun(silent(), storage=lambda: worker)
     assert missing.status() == "failed|upload_missing"
 
-    misconfigured = add_upload(salon, nowhere, None)
+    misconfigured = add_upload(salon, nowhere, None, name="BUCKET-NAME-MARKER.txt")
+    await browser(misconfigured.path, b"BUCKET-CONTENT-MARKER")
     await misconfigured.arun(silent(), storage=lambda: elsewhere)
     assert misconfigured.status() == "failed|storage_unavailable"
 
-    said = capsys.readouterr().out + caplog.text
+    written = capfd.readouterr()
+    said = written.out + written.err + caplog.text
     assert "document reading ended" in said
+    # Each failure is in the log, by its code.
+    for code in ("file_is_image", "upload_missing", "storage_unavailable"):
+        assert code in said
     for planted in (
         server.read_key_secret,
         server.read_key_id,
         server.upload_key_secret,
         "X-Amz-Signature",
-        "FILE-NAME-MARKER",
-        "FILE-CONTENT-MARKER",
+        "NAME-MARKER",
+        "CONTENT-MARKER",
     ):
         assert planted not in said, planted
