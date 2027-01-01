@@ -414,7 +414,8 @@ says how a case is written.
   long gaps, a high replay count, another kind of business and an English page. A dropped answer fails them.
 
 The cost of a run is printed before the first call (30 calls); a run is given `EVAL_BUDGET_USD=0.10`, and there are two
-runs at most. `gift.baseline.json` is written by `--write-baseline` after a complete, clean run; there is none yet. It is
+runs at most. `gift.baseline.json` is written by `--write-baseline` after a complete, clean run (2027-01-01: 12 of 12
+and 18 of 18, 0.0068 USD; its two runs are used). It is
 not part of `--set all`. Without a model: `apps/api/tests/test_gift_evals.py`. What it proves: only that no forbidden text,
 no number and no gift at every visit reaches these invented pages, not that a gift is a good one.
 

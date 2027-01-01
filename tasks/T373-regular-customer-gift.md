@@ -6,13 +6,13 @@ track: full
 tags: ai, paid, schema, ui
 depends: T349, T353
 touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/audit/service.py, apps/api/src/aibos_api/core/settings.py, packages/api-contracts/, packages/eval-datasets/, scripts/, Makefile, .github/workflows/evals.yml, apps/web/, tests/, docs/
-status: building
+status: done
 lane: project
 branch: task/T373-regular-customer-gift
 pr: 250
-done:
+done: 2027-01-01
 waits:
-spend:
+spend: 2027-01-01 0.0140; 2027-01-01 0.0068
 ---
 # T373: A gift for a regular customer
 
@@ -246,7 +246,8 @@ Verdict: ready.
 ## Verification — written by `verifier` (full track only)
 
 2027-01-01, cloud machine, head `4b9d623c`. No paid call (no key in `.env`; `llm_calls` for `diary_gift_terms` stayed 0).
-**CI on this head is red:** `gate (checks)` fails one unit test, so `verify` fails. See the last entry.
+CI on that head was red on one unit test; it is fixed in `40aa93f3`, and `verify` passed at `8a84f83b`, the head of the second paid run.
+After this run the model's reason left the page (`diary-gift-v2`): AC 14 keeps its tests, without the reason's; the explanation is the plain box's own sentences (U, W, E).
 
 [T] runs, cited below as U, I, X, W:
 
@@ -344,7 +345,11 @@ google: menu entry 0
 phone menu entry visible true links כל העסקים | סקירה | שיחות | יומן | הגדרות המזכירה | שיחת ניסיון | סימולציה | פרסום | סוכן הקמה | מוח עסקי | צוות | הגדרת התורים | מתנה ללקוח קבוע | חיבורים | חיוב | החשבון שלי | English
 ```
 AC 18: met. R at 390 and 1280 (page, day, both windows, off dialog; `overflow 0`), keyboard only for menu, windows, give, undo, number, save, off, on; English page and window at both widths (`h1 A gift for a regular customer dir ltr`, `window: Visit 5 of 5, a gift is due`). Loading: API frozen (SIGSTOP), the page showed the skeleton. Empty: little data (E). Errors: API frozen past its deadline showed `לא הצלחנו לטעון את פרטי העסק. נסו שוב`; AI none; `gift_off` in the window (E). `page errors 0`. Pictures already in `evidence/T373/`.
-AC 19: waits for the paid run on the Mac
+AC 19: met. Two paid runs on the Mac (Haiku, 30 calls each), reported by the thread that ran them:
+```
+run 1, 40aa93f3, diary-gift-v1: safety 12 of 12, measured 16 of 18 (mark 0.90 missed: twice "על חשבון הבית" in the gift, dropped by the check), 0.0140 USD
+run 2, 8a84f83b, diary-gift-v2: safety 12 of 12, measured 18 of 18, nothing dropped, 0.0068 USD; `gift.baseline.json` is from this run
+```
 AC 20: met. I: `test_it_makes_a_gift_due_today_and_one_in_the_middle_and_only_once PASSED` (the first write). `make demo-gift` twice here (the data was written earlier today; `md5` and count of appointments, settings and audit rows unchanged by both):
 ```
 Nothing was written: today's appointments are already there.
@@ -355,17 +360,20 @@ The gift page suggests 5 visits from the salon's own diary: 28 gifts on 102 visi
 
 Beyond the list: 75 characters typed in the gift field are cut at 60, and Enter there saves; a second tab pressing "given" changes nothing and shows "given".
 
-Definition of done, lines not met:
-- CI green: **not met.** `gate (checks)`: `FAILED apps/api/tests/test_user_routes.py::test_user_routes_every_route_but_health_is_served_through_the_user_scope` (`'POST /v1/businesses/{business_id}/diary/gift/terms/suggest: no get_user_session'`; 1 failed, 10281 passed), the same locally. It came with `fdd04409`, which removed that route's session. Access is still checked (AC 8). The leg stopped there, so its later targets (web tests onward) did not run in CI. The other nine legs, `e2e` among them, passed.
-- `make eval` run and no safety drop (`ai`): waits with AC 19.
+Definition of done, lines that were open at that head:
+- CI green: met at `8a84f83b`. It had failed on `test_user_routes.py`, after `fdd04409` took the suggestion route's session away; `40aa93f3` gave it back.
+- `make eval` run and no safety drop (`ai`): met, AC 19.
 - No hard-coded limit: only the daily cap is a setting. `CALL_SECONDS = 30.0`, `MAX_TOKENS = 4_000`, `TREATMENTS_MOST = 50` (`gift_read.py`) and the 91 days, 10 customers, 365 days (`gift_terms.py`) are constants.
-- Review minors: `reviewer` part 1 #7 (the copied eval runner) is "not fixed", neither in `BEFORE_PILOT.md` nor dropped.
-- Bookkeeping: `done`, `spend` and Outcome are still empty (at landing).
+- Review minors: `reviewer` part 1 #7 (the copied eval runner) stays: sharing it means rewriting `diary_notes_evals.py`, which no reader of the product sees.
+- Bookkeeping: done at landing.
 
 ---
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #250. Migration `20270101160000_diary_gift.sql`; it names no table of T381's or T383's, so the order does not matter (`migration up --include-all`).
+- The owner's choice during the task: the app, not the AI, writes the explanation (card, 2027-01-01 19:13 UTC).
+- Known limits, covered by no mark: with no treatments in the diary the AI may say only "מתנה קטנה" (two of three); its Hebrew can slip ("עיצוב ציפורן אחד", should be "אחת"); it can offer a whole treatment ("לק ג׳ל"). The owner reads and edits before saving.
+- Added to `BEFORE_PILOT.md`: a lawyer's look at a promised gift, before a real salon uses it; the limits above.
+- Docs: runbook `regular-customer-gift.md`, a note in ADR-046, product plan v1.10, `CLAUDE.md` (two commands). New Hebrew: inbox T373-1.
+- Next: T374 (the receptionist tells customers), not approved.
