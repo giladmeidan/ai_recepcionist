@@ -28,6 +28,7 @@ from aibos_api.core.storage_settings import (
 )
 from pydantic import SecretStr
 
+from tests.support.collection_pause import no_collection_pause
 from tests.support.slow_server import IN_THE_BODY, IN_THE_HEADERS, slow_server
 
 pytestmark = pytest.mark.anyio
@@ -334,7 +335,7 @@ async def test_giving_up_a_body_keeps_the_loop_running_and_the_limit(
     given_up: str, drip: bool
 ) -> None:
     limit = 1.0 if given_up == "by the limit" else 60.0
-    with slow_server(IN_THE_BODY, drip=drip) as endpoint:
+    with no_collection_pause(), slow_server(IN_THE_BODY, drip=drip) as endpoint:
         storage = s3(endpoint_url=endpoint, total_seconds=limit, silence_seconds=4.0)
         async with Heartbeat() as heart:
             started = time.monotonic()

@@ -28,6 +28,9 @@ the old event for an Escape, and told the owner of `open` to close.
 ### In scope
 `closed()` ignores a `close` event that comes while the dialog is open; a browser test.
 
+Added when CI was red on this pull request: two timing tests (`test_user_transaction_deadline.py`, `test_storage.py`) keep Python's full memory
+collection out of the stretch they measure. Their limits are unchanged.
+
 ### Out of scope
 Any other behaviour or look of the dialogs.
 
@@ -36,7 +39,7 @@ Any other behaviour or look of the dialogs.
 2. Escape still closes and tells the owner, the focus still returns to the opener, and a busy dialog still does not close: the existing browser tests pass unchanged.
 
 ### Files likely touched
-`packages/ui/src/components/dialog.tsx`, `tests/e2e/diary-settings.spec.ts`
+`packages/ui/src/components/dialog.tsx`, `tests/e2e/diary-settings.spec.ts`, `tests/support/collection_pause.py` and the two timing tests
 
 ### Tests
 In the browser only: neither node nor jsdom has `showModal`.
@@ -48,6 +51,9 @@ In the browser only: neither node nor jsdom has `showModal`.
 Built by the orchestrator: one line of code. `diary-settings.spec.ts` in Chromium on a throwaway database: on the old code
 `1 failed` (`"closed": true, "open": false`), with the fix `1 passed`.
 That this caused the CI failure is inferred: its log shows only that the question was gone when it was to be answered.
+- **The two timing tests:** red on #248 (1.54 s against 1.5) and here (1.61 s, and 0.75 s against 0.5). Measured over all the API tests: late in the run
+  the process holds 909,000 objects, and a full collection stops it for 0.55 to 0.63 s here; two of the last ones landed in exactly these two tests.
+  With a planted 1.2 s pause at each full collection: `1 failed, 7 passed` before, `8 passed` after. The pause belongs to the test run, not to the product.
 
 ---
 
