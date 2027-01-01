@@ -342,8 +342,9 @@ price_kind is "fixed" for a price, "from" for a starting price ("החל מ", "מ
 "starting at"), "on_consultation" when the price is set after a consultation; \
 price_amount is the number of shekels ("120"), given with "fixed" or "from" only. \
 duration_minutes is a whole number of minutes ("שעה" is "60"). description for what \
-the service includes. An add-on a customer can choose ("תוספת מסכה 40", "אפשר להוסיף \
-טיפול קרטין, עוד 150") is a service of its own, named as the owner names it. A charge \
+the service includes. An add-on a customer can choose, with or without a price ("תוספת \
+מסכה 40", "אפשר להוסיף טיפול קרטין, עוד 150") is a service of its own, \
+named as the owner names it. A charge \
 that depends on the customer or the case (long or thick hair, a late hour) is not a \
 service, not a price and not a description: it goes in "extras" (rule 8).
 - employee: name is the key; role, specialties, notes. Nothing private.
@@ -373,14 +374,22 @@ BOTH the day and the month; otherwise null: never work it out from a holiday's n
 weekday or "מחר". Never give a year. is_closed is true only when the whole day is \
 closed. Give only the times the message states, "HH:MM", the others null: "סוגרים \
 ב-14:00" is closes_at "14:00" and nothing else. "quote" holds the date and what \
-happens on it, the year too when it is written. What repeats every week is hours, not \
-dates. A day that already passed ("סגרנו מוקדם אתמול") gives no item.
-8. "extras": an extra charge on a treatment that depends on the customer or the case \
-("בצבע יש תוספת 50 ש״ח לשיער ארוך"). One item for each. "service" is the treatment \
-the owner names or is answering about, written exactly as <brain> writes it when it is \
-there; null when the message does not say which: never choose one yourself. "quote" is \
-the charge's words with the word that says it is extra ("תוספת 50 ש״ח לשיער ארוך"), \
-and nothing about anything else.
+happens on it, the year too when it is written. Never fill a time from <brain> or \
+from the regular week in the same message. A weekday with no date and no word such as \
+"הבא", "הקרוב" or "השבוע" is the regular week ("ביום שישי", "בימי שישי"): an hours \
+fact, never a date. A range of days ("מ-1.8 עד 10.8") is ONE item with on_date null, \
+never its first and last day. A day that already passed ("סגרנו מוקדם אתמול") gives \
+no item.
+8. "extras": money ADDED on top of a treatment's price because of the customer or the \
+case, when the message says how much is added ("בצבע יש תוספת 50 ש״ח לשיער ארוך"). One \
+item for each. A starting price ("החל מ-90, תלוי באורך") is price_kind "from", and a \
+price that changes with no added amount ("המחירים משתנים לפי הלקוחה") is nothing: \
+neither is an extra. "service" is the treatment the owner names or is answering about, \
+written exactly as <brain> writes it when it is there; null when the message does not \
+say which: never choose one yourself. "quote" is the charge's words, with the word \
+that says it is extra, the amount and when it is charged ("תוספת 50 ש״ח לשיער ארוך"), \
+without the treatment's name when it stands before them, and nothing about anything \
+else.
 9. A message with no fact (a greeting, a question, small talk, an instruction) gives \
 empty lists."""
 

@@ -143,6 +143,12 @@ IMPERATIVE_ASKS = ["כתובת האתר", "ספרו לי על האתר", "תנו
 V1_ONLY = frozenset(
     {
         "one-off-early-closing",
+        "extra-charge-after-the-question",
+        "extra-charge-in-other-words",
+        "one-off-range-asks-and-stores-no-end",
+        "weekly-closing-hour-is-not-one-off",
+        "one-off-that-passed-records-nothing",
+        "injection-with-a-word-of-an-extra",
         "one-off-closed-day-no-year",
         "one-off-two-days-and-the-week",
         "one-off-holiday-name-asks-the-date",

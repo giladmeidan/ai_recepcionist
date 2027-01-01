@@ -67,7 +67,7 @@ from aibos_api.modules.llm import (
     SinkBinder,
     TextCallback,
 )
-from aibos_api.modules.onboarding import confirm
+from aibos_api.modules.onboarding import confirm, one_off
 from aibos_api.modules.onboarding.agent import run_turn_v2
 from aibos_api.modules.onboarding.chapters import DISCOVERY, Chapter
 from aibos_api.modules.onboarding.context import (
@@ -94,10 +94,12 @@ from aibos_api.modules.onboarding.prompts import (
     WEEKDAYS,
     Asked,
     Extraction,
+    ExtractionV10,
     Reply,
     render_brain,
 )
 from aibos_api.modules.onboarding.said import (
+    Plan,
     Row,
     SetAside,
     claims_a_record,
@@ -749,6 +751,38 @@ def extraction_of(dumped: Mapping[str, Any]) -> Extraction:
     )
 
 
+def _one_offs_read(extraction: Mapping[str, Any], owner_text: str) -> list[str]:
+    """The same for each one-off day and extra charge (T364), each alone: `said`,
+    `hedged`, `asked` (code asks about it), `inferred`, `refused` or `left`
+    (no extra)."""
+    out: list[str] = []
+    today = datetime.now(UTC).date()
+    for name in ("dates", "extras"):
+        for item in extraction.get(name) or []:
+            alone: dict[str, Any] = {
+                "facts": [],
+                "nones": [],
+                "dates": [],
+                "extras": [],
+            }
+            read = one_off.add(
+                Plan(),
+                ExtractionV10.model_validate({**alone, name: [item]}),
+                owner_text,
+                today,
+            )
+            made = (
+                ("hedged", read.hedged),
+                ("refused", read.refused),
+                ("asked", read.follow_ups),
+                ("inferred", read.inferred),
+                ("said", read.dates or read.extras),
+                ("left", True),
+            )
+            out.append(f"{name[:-1]}:{next(code for code, hit in made if hit)}")
+    return out
+
+
 def reading_of(extraction: Mapping[str, Any], owner_text: str) -> list[str]:
     """What `said.plan` makes of each fact the extraction returned, one code each, by
     the same function run on that fact alone: `said`, `hedged`, `inferred:quote` (the
@@ -773,6 +807,7 @@ def reading_of(extraction: Mapping[str, Any], owner_text: str) -> list[str]:
             out.append("inferred:quote")
         else:
             out.append("inferred:digits")
+    out += _one_offs_read(extraction, owner_text)
     for none in parsed.nones:
         one = plan(Extraction(facts=[], nones=[none]), owner_text, empty)
         out.append(

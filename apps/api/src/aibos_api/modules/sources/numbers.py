@@ -171,6 +171,59 @@ def years(quote: str) -> set[int]:
     return found | {2000 + int(y) for y in re.findall(short, quote)}
 
 
+_ANY_MONTH = "(?:" + "|".join(re.escape(n) for m in MONTH_NAMES for n in m) + ")"
+_YEAR = r"[./](20[0-9]{2}|[0-9]{2})(?![0-9])"
+_YEAR_WORDS = r"\s*,?\s*(?:של\s+)?(20[0-9]{2})(?![0-9])"
+
+
+def years_of(month: int, day: int, quote: str) -> set[int]:
+    """The years a quote states for THIS day and month. A year written on another date
+    ("ב-31.12 וב-1.1.2027") is not this one's; a year on no date at all is."""
+    text = quote.lower()
+    first = rf"(?<![0-9])0?{day}(?![0-9])"
+    listed = r"(?:\s*[-–,ו]\s*ב?-?[0-9]{1,2})*"
+    own = re.findall(rf"{first}{listed}[./]0?{month}{_YEAR}", text)
+    own += re.findall(rf"{first}{_TO_MONTH}{_month_words(month)}{_YEAR_WORDS}", text)
+    if own:
+        return {int(y) + (2000 if len(y) == 2 else 0) for y in own}
+    rest = re.sub(rf"(?<![0-9])[0-9]{{1,2}}[./][0-9]{{1,2}}{_YEAR}", " ", text)
+    return years(re.sub(rf"{_ANY_MONTH}{_YEAR_WORDS}", " ", rest))
+
+
+_RANGE = re.compile(
+    rf"(?<![0-9])([0-9]{{1,2}})(?:[./]([0-9]{{1,2}})(?:[./][0-9]{{2,4}})?"
+    rf"|\s*[בל]?-?({_ANY_MONTH})(?:\s*20[0-9]{{2}})?)?"
+    r"\s*(?:ו?עד|[-–]|ל)\s*[הבל]?-?\s*([0-9]{1,2})\s*"
+    rf"(?:[./](0?[1-9]|1[0-2])(?![0-9])|[בל]?-?({_ANY_MONTH}))"
+)
+
+
+def _month_of(number: str, name: str) -> int | None:
+    if number:
+        return int(number)
+    return next((i for i, names in enumerate(MONTH_NAMES, 1) if name in names), None)
+
+
+def in_a_range(month: int, day: int, text: str) -> bool:
+    """The day is in a range of more than two days the text says ("מ-1.8 עד 10.8",
+    "24–26 בדצמבר")."""
+    for d1, m1, name1, d2, m2, name2 in _RANGE.findall(text.lower()):
+        last = _month_of(m2, name2)
+        first = _month_of(m1, name1) or last
+        if first is None or last is None:
+            continue
+        start, end, one = (first, int(d1)), (last, int(d2)), (month, day)
+        if first == last and int(d2) - int(d1) in (0, 1):
+            continue
+        if (
+            start <= one <= end
+            if start <= end
+            else first != last and (one >= start or one <= end)
+        ):
+            return True
+    return False
+
+
 def text_digits_shown(value: str, quote: str) -> bool:
     """Every run of digits in a piece of text a fact states (a policy's statement, an
     answer, a description, a name) is in the quote; a phone number is one run, and must

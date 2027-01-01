@@ -149,6 +149,7 @@ from aibos_api.modules.onboarding.question import (
 from aibos_api.modules.onboarding.said import (
     InferredFact,
     Plan,
+    SaidExtra,
     SetAside,
     asks_a_question,
     asks_more_than_one,
@@ -497,9 +498,9 @@ async def _write_one_offs(
             one_off.ask_about(said, CLARIFY_DATE)
     if said.extras:
         await take_write_lock(session, turn.business_id)
+    unsure: dict[str, list[SaidExtra]] = {}
     for extra in said.extras:
-        services = await read_entries(session, turn.business_id, EntryKind.SERVICE)
-        held = {s.name: s.description for s in cast(list[ServiceEntry], services)}
+        held = await _descriptions(session, turn.business_id)
         name = one_off.treatment_of(extra.service, list(held), said.heard)
         if name is None:
             one_off.ask_about(said, CLARIFY_EXTRA)
@@ -507,20 +508,43 @@ async def _write_one_offs(
         text, sure = one_off.with_extra(held[name], extra.words, name)
         if text is None:
             continue
-        fields = {"name": name, "description": text}
         if not (sure and extra.sure):
-            inferred.append(InferredFact(EntryKind.SERVICE, fields))
+            unsure.setdefault(name, []).append(extra)
             continue
         result = await owner.say_facts(
             session,
             turn.business_id,
-            [SaidFact(EntryKind.SERVICE, fields, extra.quote)],
+            [
+                SaidFact(
+                    EntryKind.SERVICE, {"name": name, "description": text}, extra.quote
+                )
+            ],
         )
         if result.change_id is not None:
             found.change_ids.append(result.change_id)
         found.refused += len(result.refused)
+    # One suggestion for a treatment, over what was just written: a suggestion is the
+    # whole description, so two would undo each other.
+    held = await _descriptions(session, turn.business_id) if unsure else {}
+    for name, extras in unsure.items():
+        whole = held[name]
+        for extra in extras:
+            whole = one_off.with_extra(whole, extra.words, name)[0] or whole
+        if whole != held[name]:
+            inferred.append(
+                InferredFact(EntryKind.SERVICE, {"name": name, "description": whole})
+            )
+    if len(said.follow_ups) > 1:  # one question is asked; the other is not silent
+        found.refused += len(said.follow_ups) - 1
     found.refused += said.refused - refused
     found.follow_ups = frozenset(said.follow_ups)
+
+
+async def _descriptions(
+    session: AsyncSession, business_id: uuid.UUID
+) -> dict[str, str | None]:
+    services = await read_entries(session, business_id, EntryKind.SERVICE)
+    return {s.name: s.description for s in cast(list[ServiceEntry], services)}
 
 
 async def _set_aside(
@@ -638,7 +662,7 @@ async def _extract(
         )
     )
     extraction = cast(ExtractionV10, extracted.parsed)
-    facts = one_off.without_one_offs(extraction)
+    facts = one_off.without_one_offs(extraction, turn.text, today, answering=follow_up)
     said = plan(extraction.model_copy(update={"facts": facts}), turn.text, brain)
     return one_off.add(
         said,

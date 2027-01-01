@@ -324,6 +324,55 @@ async def test_an_extra_that_may_replace_another_waits_for_the_owner(rig: Rig) -
     assert services(rig)[0]["description"] == LONG
 
 
+async def test_extras_of_one_message_do_not_undo_each_other(rig: Rig) -> None:
+    """Review S3: what is sure is written; one suggestion holds the rest over it."""
+    seed_services(rig, ("צבע", LONG))
+    special = "תוספת 100 ש״ח לשיער ארוך במיוחד"
+    saturday = "תוספת 30 ש״ח בשבת"
+    turn = await rig.turn(
+        f"בצבע {special}, {saturday}",
+        extracted(extras=[charge("צבע", special), charge("צבע", saturday)]),
+        asked(),
+    )
+    assert (len(turn.changes), turn.suggestions, turn.refused) == (1, 1, 0)
+    assert services(rig)[0]["description"] == f"{LONG}. {saturday}"
+    (waiting,) = rig.salon.target.sql(
+        "select to_jsonb(p) from public.proposals p "
+        f"where business_id = '{rig.salon.id}' and change_id is null"
+    )
+    assert f"{LONG}. {saturday}. {special}" in waiting
+
+
+async def test_an_unclear_date_and_an_unclear_extra_are_not_both_silent(
+    rig: Rig,
+) -> None:
+    seed_services(rig, ("צבע", None), ("פן", None))
+    first = "בערב חג סוגרים מוקדם"
+    turn = await rig.turn(
+        f"{first}, ו{LONG}",
+        extracted(dates=[day(None, first)], extras=[charge(None, LONG)]),
+    )
+    assert follow_up(turn) == "clarify.date" and turn.refused == 1
+
+
+async def test_another_hour_for_a_stored_day_is_completed_from_that_day(
+    rig: Rig,
+) -> None:
+    await with_week(rig)
+    first = "ב-24 בדצמבר 10:00 עד 13:00"
+    await rig.turn(
+        first,
+        extracted(dates=[day("12-24", first, opens_at="10:00", closes_at="13:00")]),
+        asked(),
+    )
+    later = "ב-24 בדצמבר סוגרים ב-15:00"
+    await rig.turn(
+        later, extracted(dates=[day("12-24", later, closes_at="15:00")]), asked()
+    )
+    (row,) = hours(rig, "on_date is not null")
+    assert (row["opens"], row["closes"]) == ("10:00", "15:00")
+
+
 async def test_an_extra_that_does_not_fit_the_description_is_refused(rig: Rig) -> None:
     seed_services(rig, ("צבע", "א" * 995))
     said = extracted(extras=[charge("צבע", LONG)])

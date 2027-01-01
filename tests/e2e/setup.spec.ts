@@ -477,8 +477,8 @@ test("a one-off day: the agent asks which date, and it is kept as a special day 
   await expect(page.getByRole("button", { name: s("skip") })).toHaveCount(0);
   await answer(page, "ב-14.2.2030, 9:00 עד 14:00");
   const echo = view.echoes.first();
-  await expect(echo).toContainText("2030");
-  await expect(echo).toContainText("14:00");
+  await expect(echo).toContainText("14 בפברואר 2030");
+  await expect(echo).toContainText("09:00–14:00");
   await echo.locator("summary").click();
   await shot(page, "setup-one-off-he-1280");
   await page.setViewportSize({ width: 375, height: 812 });
@@ -486,7 +486,8 @@ test("a one-off day: the agent asks which date, and it is kept as a special day 
   await shot(page, "setup-one-off-he-375");
   // "מה המזכירה יודעת" in "מוח עסקי".
   await page.goto(`/businesses/${id}/details?view=facts&section=hours`);
-  await expect(page.locator("main")).toContainText("2030");
+  await expect(page.locator("main")).toContainText("14 בפברואר 2030");
+  await expect(page.locator("main")).toContainText("09:00–14:00");
   await noSidewaysScroll(page);
   await shot(page, "details-one-off-he-375");
 });
