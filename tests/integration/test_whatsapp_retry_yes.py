@@ -6,7 +6,9 @@ calendar and in our own diary, and a move and a cancellation there.
 THROWAWAY ONLY. The worker's real turn, the fake port, a scripted model; the stored
 rows are aged instead of waiting."""
 
+import asyncio
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -27,12 +29,16 @@ from tests.integration.test_whatsapp_diary import (
 from tests.integration.test_whatsapp_diary_change import (  # noqa: F401
     Changing,
     asked_to_move,
+    at,
     booked,
     books,
     cancelling,
     create_call,
+    kept,
+    leaves_a_message,
     look,
     moves,
+    moving,
     read_back,
     salon,
     stands,
@@ -225,11 +231,18 @@ def once(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
 
 
 async def change_yes_meets_a_fault(
-    salon: Salon, monkeypatch: pytest.MonkeyPatch, say: str = "כן"
+    salon: Salon,
+    monkeypatch: pytest.MonkeyPatch,
+    say: str = "כן",
+    *,
+    tapped: bool = False,
 ) -> int:
     """The yes's turn fails before the diary is asked; the try makes the change."""
     once(monkeypatch, "confirm_pending_change")
-    salon.inbound(say)
+    if tapped:
+        tap_yes(salon, yes_button(salon))
+    else:
+        salon.inbound(say)
     report = await turn(salon)
     assert report.deferred_seconds is not None and endings(salon)[-1] == (
         "turn_timeout retry"
@@ -289,3 +302,79 @@ async def test_a_move_cut_after_the_diary_was_asked_is_never_tried_again(
     age(salon, 600)
     await turn(salon)
     assert len(salon.model.requests) == asked and moves(salon) <= 1
+
+
+async def test_a_tapped_yes_moves_once_on_the_try_after_the_fault(
+    salon: Changing, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await books(salon)
+    await asked_to_move(salon, 12)
+
+    asked = await change_yes_meets_a_fault(salon, monkeypatch, tapped=True)
+
+    assert asked == 0 and stands(salon) == ["12 12 נועה booked"]
+    assert moves(salon) == 1
+
+
+async def test_a_tapped_yes_cancels_once_on_the_try_after_the_fault(
+    salon: Changing, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await books(salon)
+    await salon.turn("לבטל את התור", cancelling(), said("בשמחה."))
+
+    asked = await change_yes_meets_a_fault(salon, monkeypatch, tapped=True)
+
+    assert asked == 0 and stands(salon) == ["12 10 נועה cancelled"]
+    assert moves(salon) == 1
+
+
+async def test_a_summary_of_a_try_that_failed_is_not_what_a_yes_answers(
+    salon: Changing, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The try proposed 13:00 and ran out of time before she was told; the next one
+    proposed 12:00, and the yes is to what she was sent."""
+    await books(salon)
+    age(salon, 5)
+    real = salon.model.send
+    calls: list[int] = []
+
+    async def hangs_after_the_proposal(request: Any, model: str) -> Any:
+        calls.append(1)
+        if len(calls) == 2:
+            await asyncio.sleep(30)
+        return await real(request, model)
+
+    monkeypatch.setattr(salon.model, "send", hangs_after_the_proposal)
+    salon.inbound("להזיז?")
+    salon.model.queue += [moving(at(13))]
+    report = await turn(salon, turn_deadline_seconds=3.0)
+    assert report.deferred_seconds is not None and moves(salon) == 0
+    assert endings(salon)[-1] == "turn_timeout retry"
+    age(salon, report.deferred_seconds + 0.5)
+    salon.model.queue += [moving(at(12)), said("בשמחה.")]
+    await turn(salon)
+    age(salon, 60)
+
+    await salon.turn("כן")
+
+    assert stands(salon) == ["12 12 נועה booked"] and moves(salon) == 1
+
+
+async def test_a_message_held_in_a_failed_try_is_still_held_on_the_next(
+    salon: Changing,
+) -> None:
+    """She was never told to ask for it: the next try saves no message either."""
+    await books(salon)
+    salon.now = datetime(2037, 1, 12, 7, 0, tzinfo=UTC)
+    age(salon, 5)
+    salon.inbound("אפשר לבטל את התור שלי היום?")
+    salon.model.queue += [leaves_a_message(), down()]
+    report = await turn(salon)
+    assert report.deferred_seconds is not None
+    age(salon, report.deferred_seconds + 0.5)
+    salon.model.queue += [leaves_a_message(), said("לרשום הודעה לצוות?")]
+
+    await turn(salon)
+
+    assert result_of(salon)["error"] == "message_not_asked"
+    assert kept(salon, "messages_taken") == 0
