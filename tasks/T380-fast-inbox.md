@@ -5,8 +5,8 @@ group: upgrades
 track: full
 tags: schema, security, ui
 depends:
-touches: `apps/api/src/aibos_api/modules/channels` (`inbox_reads.py`, `overview_reads.py`, `store.py`), a migration, `packages/api-contracts`, `apps/web` (the badge)
-status: planned
+touches: `apps/api/src/aibos_api/modules/channels` (`inbox_reads.py`, `inbox_routes.py`), a migration of five indexes, `packages/api-contracts`, `apps/web` (the badge)
+status: review
 lane: project thread
 branch: task/T380-fast-inbox
 pr:
@@ -16,7 +16,7 @@ spend:
 ---
 # T380: "שיחות", its waiting badge and "סקירה" stay fast in a salon with thousands of customers
 
-## Proposed plan (2027-01-01; planning only, nothing is built; the full brief and its review panel follow the owner's yes)
+## Brief (the plan as the owner approved it, 2027-01-01; what was built differently is in the Build log)
 
 From the production review (owner, 2027-01-01). No hosting vendor is assumed.
 
@@ -66,9 +66,37 @@ The dashboard's web files (`overview-load.ts`, `overview-today.tsx`), which T373
 ### Needs the Mac
 The migration and the merge (standing yes). No paid test.
 
+### What the migration touches
+Creates five indexes, on `channel_messages`, `conversation_events` (two), `tool_invocations` and `conversations`. No table, column, type, function, policy, grant or role
+is created or changed. T353 (`diary_appointments`), T378 (`knowledge_sources`) and T379 (the queue) touch none of these.
+
+### Review panel
+`reviewer`; `security-reviewer` (customers' data, a new route); `qa-reviewer` (tags `schema`, `security`); `ux-reviewer` (the badge's behaviour). Then `verifier`.
+
 ### Questions for the owner, with the recommendation
 1. May a tab nobody looks at stop refreshing the badge? **Yes**; the number is fresh as soon as the tab is opened.
 2. May the search stay slower than the list in a very big salon for now? **Yes**; it is used now and then, the list all day.
 
 ### Owner approval
 Needed: yes (`schema`, `security`). Given on: 2027-01-01, 08:36 UTC, "Yes, build it" on the card for this plan, with its recommendations (project thread "Find parts not ready for production").
+
+## Build log
+
+Built by the thread's own session, not by a `builder` agent; the panel and the verifier start with a fresh context.
+- **Deviation: no kept time on the contact.** The list walks the messages from the newest through an index, so the order is always the messages' own. Keeping a time
+  would have needed a new update right for the worker on `contacts` (the plan says no new right), a backfill and a second truth. So: five indexes, no column,
+  no row written, and no change to how a message is stored. The plan's three indexes became five: the refused tool calls and the chats' start also had none.
+- `inbox_reads.py`: one statement gives the page and the numbers over the tabs. Who waits is found from the chats with something in the last day, as only they can be paused.
+- New `GET /v1/businesses/{id}/conversations/waiting/count` gives `{"waiting": n}`. The badge, the open "שיחות"'s poll and the menu's route use it. The waiting card of
+  "סקירה" still reads the (now fast) waiting customers, as it shows three of them. The badge is then a read of its own: for a moment the two may differ by one.
+- `poller.ts`: the option `whileHidden` is gone; no tab asks while hidden, and it asks at once when seen.
+- `overview_reads.py` needed no change: the indexes were enough.
+- Found: with tool calls in the data (20,000 chats), the old list did not answer within the 3 s limit at all, for the small salon too: each count of refused calls read every business's.
+- Measured on a cloud machine, one API process, 10,000 customers, 20,000 chats, 320,000 messages (invented), medians: list 34 ms, its second page 33, unanswered 70, waiting 30,
+  blocked 31, search 264, "סקירה" 29, badge 9. 30 lists at once: all answered, slowest 428 ms; the other salon's small request meanwhile at most 267 ms (six rounds).
+- The old statements are kept in `tests/support/inbox_before_t380/` and `test_conversations_same_answers.py` compares old and new over 90 varied customers, every filter and five
+  searches; four deliberate mistakes in the new SQL each made it fail. They can go once the new read has served for a while.
+- Run: the inbox, search, overview, block and same-answer tests 134 passed; tenant isolation 2,295 passed; web unit tests, lint, typecheck, imports (27 kept), contracts in sync.
+- Not run here: e2e and the other integration groups (CI runs them). The migration is not applied to the shared database.
+
+---
