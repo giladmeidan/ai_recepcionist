@@ -125,6 +125,18 @@ test("הגדרת התורים: pick a template, review, apply, change a rule and
   await answer("cancel");
   await expect(field(page, "gap")).toHaveValue("20");
   await button(page, s("form.change")).press("Enter");
+  // T389: closed and opened again before the browser's late `close` event of the first closing came: it stays open.
+  await expect(ask).toBeVisible();
+  const opener = await button(page, s("form.change")).elementHandle();
+  const stayed = await ask.evaluate(async (dialog, again) => {
+    dialog.querySelector<HTMLElement>("[data-autofocus]")!.click();
+    await Promise.resolve();
+    const closed = !(dialog as HTMLDialogElement).open;
+    (again as HTMLElement).click();
+    await new Promise((done) => setTimeout(done, 200));
+    return { closed, open: (dialog as HTMLDialogElement).open };
+  }, opener);
+  expect(stayed).toEqual({ closed: true, open: true });
   await answer("confirm");
   await expect(title(page, s("cards.title"))).toBeFocused();
   await button(page, s("cards.back")).press("Enter");
