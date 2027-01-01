@@ -6,11 +6,11 @@ track: full
 tags: schema, security, ui
 depends:
 touches: `apps/api/src/aibos_api/modules/channels` (`inbox_reads.py`, `inbox_routes.py`), a migration of five indexes, `packages/api-contracts`, `apps/web` (the badge)
-status: verifying
+status: done
 lane: project thread
 branch: task/T380-fast-inbox
 pr: 240
-done:
+done: 2027-01-01
 waits:
 spend:
 ---
@@ -97,7 +97,7 @@ Built by the thread's own session, not by a `builder` agent; the panel and the v
 - The old statements are kept in `tests/support/inbox_before_t380/` and `test_conversations_same_answers.py` compares old and new over 90 varied customers, every filter and five
   searches; four deliberate mistakes in the new SQL each made it fail. They can go once the new read has served for a while.
 - Run: the inbox, search, overview, block and same-answer tests 134 passed; tenant isolation 2,295 passed; web unit tests, lint, typecheck, imports (27 kept), contracts in sync.
-- After the verifier's run: **one user reads three pages of the list at once, more wait their turn** (`inbox_gate.py`, the search too; 503 after 10 s). 30 lists at once used every
+- After the verifier's run: **one user reads three pages of the list at once, more wait their turn** (`inbox_gate.py`, the search too; 503 after 5 s or behind 40). 30 lists at once used every
   core and connection, and the other salon's small request went over 300 ms in 1 of the verifier's 13 rounds and in 6 of 12 on a busier machine. With the limit, the same 12 rounds:
   at most 62 ms in 11 of them and 264 ms in one; all lists answered, slowest 711 ms. It is per user, so a stranger cannot fill a salon's places, and per API process (T383).
 - Not run here: e2e and the other integration groups (CI runs them). The migration is not applied to the shared database.
@@ -115,7 +115,7 @@ On 31ab455 (CI red there by Q1). The fixes were checked against each finding by 
 | C1 | minor | `inbox_reads.py` `_page_binds` | A hand-made cursor with an offset Postgres refuses is a 500 with a traceback (the old code bound a datetime) | A cursor with `+23:00` | fixed in 8f79f39 |
 | C2 | minor | `test_conversations_same_answers.py` | Criterion 4: a repeated delivery and a late older message have no test here | Order by `provider_timestamp` first: nothing fails | fixed in 8f79f39 |
 | C3 | minor | `docs/design/README.md`, ADR-042 | They do not say that a hidden tab does not ask, nor how the list finds its page now | Read them beside `poller.ts`, `_find` | fixed in 8f79f39 |
-| C4 | minor | `tasks/BOARD.md`, T379 to T384 | Other tasks' rows are in this diff | `git diff origin/main --stat -- tasks` | not fixed (the same files as #239, which lands first; the plan was written on that branch) |
+| C4 | minor | `tasks/BOARD.md`, T379 to T384 | Other tasks' rows are in this diff | `git diff origin/main --stat -- tasks` | dropped (#239 landed; nothing of it is in this diff now) |
 
 560 more comparisons of old and new on random data: no difference. Verdict: ready.
 
@@ -152,5 +152,37 @@ A late older message counts as new, as before T380: the order is by arrival. Pin
 `main` and the branch side by side: the same text on "סקירה" and the four filters, Hebrew and English, 375 and 1440 px; 62 customers over 3 pages and 9 searches the same.
 Pictures (invented data): `tasks/evidence/T380/`. Verdict: ready.
 
+### The list gate, added after the verifier's first run — `security-reviewer`, that change only, on 2729537
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| G1 | minor | `inbox_gate.py` | How many wait is not bounded, only how long: one account can park many large searches in memory | 40 searches of 261 KB behind three held reads | fixed in d0771a5 |
+| G2 | minor | `inbox_gate.py`, the contract | The wait (10 s) is longer than the web's (8 s); the contract does not name `unavailable` | Compare the constants | fixed in d0771a5 |
+| G3 | note | the key | Per user is right, but five users of one salon can still fill 15 connections | Arithmetic | fixed in d0771a5 |
+| G4 | note | `_places` | Per API process | Read it | not fixed (T383) |
+
+No way found to lose a place (errors, cancelled requests, 400 rounds of release against timeout). Verdict: ready.
+
 ---
 
+## Verification — `verifier`
+
+AC 1 and 2 at 2729537 (after the gate), the rest at 13d5435. One API process, 10,000 customers, 320,000 messages.
+- AC 1: pass. Medians of 10: list 40 ms (max 61), badge 11 ms (max 14), "סקירה" 36 ms (max 38).
+- AC 2: pass. 12 rounds of 30 lists at once: all 200, the slowest list of a round 352 to 553 ms; the other salon's small request at most 172 ms (11 of 12 rounds at most 56).
+  At 13d5435, before the gate, it was not met: 350 ms in 1 of 13 rounds.
+- AC 3: pass. `test_conversations_same_answers.py`: 13 passed.
+- AC 4: pass. The same file (a new message on top; the order by arrival) and `test_whatsapp_webhook.py -k same_delivery`: passed.
+- AC 5: pass. In the browser: a customer who starts to wait was in the badge after 28.4 s; hidden for 70 s: 0 requests; seen again: right after 0.3 s. "Hidden" was simulated.
+- AC 6: pass. Isolation matrix, `waiting or inbox`: 20 passed. Live: a member of A 200 `{"waiting":12}`, a member of B only 404, no token 401.
+- AC 7: pass. "שיחות" and "סקירה", Hebrew and English, 375 and 1440 px, two salons, 16 draws: all 200, no sideways scroll, no console error; compared with `main` by the UX reviewer.
+
+The migration on the shared database is not verified here: that is the step on the Mac. A fresh database gets it in CI.
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request: #240. Not merged from the cloud: the migration goes first, on the owner's Mac (`land`, step 6).
+- Added to `BEFORE_PILOT.md`: T380 (search, several users at once); removed: T366's indexes, T360's count-only read.
+- Docs changed: `docs/architecture/overview.md`, `docs/design/README.md`, ADR-042 (note).
