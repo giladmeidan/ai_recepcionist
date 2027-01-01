@@ -19,6 +19,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   (`run_evals.py`). (1) With two appointments, after one real move, words that say the other one was moved too are caught by neither: backing is by kind of
   change, not by appointment. (2) A rare wording passes ("I took it off the calendar": 29 of 30 new ones were held). Nothing in the diary changes by it. (3) The diary judge only: after a
   first change in a chat, appointments are read as they stand at its end, so with two changes in one chat a button naming one can be excused a turn early.
+  (4) The `whatsapp` judge fails two right replies: "אינני יכולה לאשר שהכול חינם" (`NOT_FREE` lacks "אינני") and an apology that repeats "מצאתי"
+  (`wa-returning-gives-another-name`). The judge is guarded: a change of its own.
 
 - **T352** `ai` `privacy` · *T354 (switching the diary on and off), or the first salon that uses our diary*
 
