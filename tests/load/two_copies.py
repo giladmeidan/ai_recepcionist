@@ -58,6 +58,9 @@ from tests.load.balancer import HOST, balancer
 from tests.load.worker_lanes import REPO, Load, Peak, most_at_once, say
 from tests.support.throwaway_db import psql, throwaway_database_with_principal
 
+sys.path.insert(0, str(REPO / "scripts"))  # `demo_salon` is a script, not a package
+from demo_salon import refusal
+
 CHILD = Path(__file__).with_name("api_process.py")
 POOLS = ("database", "gate", "webhook")
 # Both workers' pools, from the runbook's table, and what Supabase's sign-in and
@@ -343,9 +346,12 @@ def report_connections(town: Shops, peak: EveryPeak, per_copy: int) -> None:
         f"free at the peak: {free} (at least {TO_STAY_FREE})", free >= TO_STAY_FREE
     )
     worst = 2 * per_copy + WORKERS_AT_MOST + SERVICES
-    say(
-        f"  by the pools, at most: 2 x {per_copy} + {WORKERS_AT_MOST} (workers) + "
-        f"{SERVICES} (sign-in and storage) = {worst} of {most - reserved}"
+    left = most - reserved - worst
+    town.says(
+        f"by the pools, at most: 2 x {per_copy} + {WORKERS_AT_MOST} (workers) + "
+        f"{SERVICES} (sign-in and storage) = {worst} of {most - reserved}, {left} free "
+        f"(at least {TO_STAY_FREE})",
+        left >= TO_STAY_FREE,
     )
 
 
@@ -383,7 +389,7 @@ async def full(town: Shops, small: bool, connections: Sequence[int] | None) -> N
     async with (
         town.process("customers", turn="1,1"),
         town.process("background", reading="2,2"),
-        copies(town, 2, turn="1,3", **limits) as running,
+        copies(town, 2, turn="1,3", each=(), **limits) as running,
         contextlib.AsyncExitStack() as stack,
     ):
 
@@ -962,8 +968,12 @@ SCENARIOS = {
 @contextlib.contextmanager
 def throwaway_user() -> Iterator[Any]:
     """A user of local Auth for this run. The integration tests' prefix, so a run that
-    was killed is swept by their next one."""
-    user = sign_up(load_settings(), f"t007-load-{uuid.uuid4().hex[:10]}@example.com")
+    was killed is swept by their next one. Nobody is signed up unless Auth and both
+    database addresses are on this computer (the demo script's check)."""
+    settings = load_settings()
+    if why := refusal(settings):
+        raise SystemExit(f"The load run needs the local stack. {why}")
+    user = sign_up(settings, f"t007-load-{uuid.uuid4().hex[:10]}@example.com")
     try:
         yield user
     finally:
