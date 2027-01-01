@@ -113,3 +113,29 @@ own session, `no-store`) over every customer of the tab; the newest name in row,
 - Not done: "could not search" is proved on the markup and with fake timers, not in a browser, and has no screenshot.
 - Results (cloud machine): `make lint`, `typecheck`, `imports`, `contract-check` pass; `test` 8139 passed, 2 skipped (web 6045);
   `integration` 4260 passed, 10 skipped; `tenant-isolation` 2293 passed; `e2e` 134 passed, 5 skipped. Screenshots: `evidence/T367/`.
+
+---
+
+## Review — one round
+
+### Code (`reviewer`)
+
+(pending reviewer)
+
+### Security (`security-reviewer`)
+
+(pending security-reviewer)
+
+### Tests (`qa-reviewer`)
+
+(pending qa-reviewer)
+
+### Screens (`ux-reviewer`)
+
+(pending ux-reviewer)
+
+---
+
+## Verification — written by `verifier` (full track only)
+
+(pending verifier)
