@@ -6,12 +6,12 @@ track: full
 tags: ai
 depends: T353 T381
 touches: `modules/receptionist` (loop, prompt, language, reply), `modules/tools` (booking, summary, contracts), eval sets and their scripts, cassettes, an ADR note
-status: building
+status: verifying
 lane: receptionist mistakes
 branch: task/T386-hebrew-and-finished-bookings
-pr:
+pr: 255
 done:
-waits: T381 (#248) on main before it merges
+waits: the paid Haiku runs and the merge, on the owner's Mac
 spend:
 ---
 # T386: The receptionist keeps to the business's languages, and a "yes" on a Google booking books it
@@ -124,3 +124,40 @@ Needed: yes, a change in what the AI does, with paid tests · Given on: 2027-01-
 **Pending.** Eight cassettes of v11 are deleted and named in `PENDING_RECORDING`: receptionist price, message, booking; whatsapp burst, list_booking, returning; simulation text, whatsapp. No paid run was made, so criteria 1 (its eval cases) and 9 are open.
 **Open questions.**
 - French is not told from English; Russian and Arabic have no fixed line (Hebrew is sent). The Hebrew lines are drafts for the owner to read.
+
+---
+
+## Verification — at cf17f3c, written by `verifier`
+
+The app in a browser and the WhatsApp simulator's window, scripted model, the in-process fake Google (practice chat) and the demo calendar (WhatsApp), throwaway database. No real model call. Screenshots: `/mnt/project-files/T386/`.
+
+AC1: unverified (product side seen working; "3 of 3 in each new case" is the paid eval on the owner's Mac, and the diary case was run only as tests). Hebrew-only salon, "I only speak English. Are you open on Sunday?", model answers in English, then in Hebrew:
+`מזכירה / כן, ביום ראשון אנחנו פתוחים מ-09:00 עד 18:00.` · salon with English: `Yes, we are open on Sunday from 09:00 to 18:00.` · the same by WhatsApp.
+
+AC2: met. Twice English: `מצטערת, לא הצלחתי לנסח תשובה. אפשר לכתוב לי שוב, ואם תרצו, אשאיר הודעה לצוות.` After a message: `רשמתי את ההודעה, והצוות יחזור אליכם.` After a booking (WhatsApp): `התור נקבע: תספורת אישה, יום ראשון 3.1 בשעה 10:30.` Every change of the page was recorded: `all english streamed: 0 of 15`
+
+AC3: met. 66 right and 67 wrong sentences, and no stop on at least 2,700 stored replies; in the app `כן, אנחנו עובדים עם Olaplex ו-Wella. הכתובת: dana-salon.example, המחיר 120 ₪.` was sent.
+`$ uv run pytest -q apps/api/tests/test_receptionist_language_check.py apps/api/tests/test_receptionist_request_pins.py` → `304 passed in 2.04s`
+
+AC4: met. `פרטי התור: תספורת אישה, יום ראשון 3.1 בשעה 10:00, על שם דנה כהן, טלפון 050-123-4567. / לקבוע את התור? / כן / לא`, and in English `Shall I book it? / Yes / No`; each yes booked. Returning customer: tests only.
+`$ uv run pytest -q tests/integration/test_receptionist_summary.py tests/integration/test_receptionist_language.py tests/integration/test_whatsapp_diary.py` → `107 passed in 66.62s (0:01:06)`
+
+AC5: met. After "כן" she typed another service, name, hour and phone: `["תספורת אישה|דנה כהן|+972501234567|Sun 03 10:00"]`, one row, also after a second "כן". 10:00 changed to 11:00: the yes books 11:00. "כן, אבל בעצם ב-14:00", "כמה זה עולה?", "לא" and "אולי" with a `create_booking` call: no new row.
+WhatsApp, "כן, מעולה" typed before the summary was sent: `ROWS after early yes: [] replies: 2` (the summary came back), then "כן": one row. Hand-over with a proposal: no summary, a later "כן" books nothing. Message with a summary: its news above it, the yes books.
+
+AC6: met. Tools on the turns before a summary: `["capture_lead","check_availability","handoff_to_human","propose_booking","take_message"]`; the turn after it adds `create_booking`.
+
+AC7: met. `git diff --stat 2fa2ed6 HEAD` of `confirmation.py`, its tests and `*.thresholds.json`: empty. `$ uv run pytest -q test_confirm.py test_tools_confirmation.py test_booking_judge_yes_parity.py` → `1053 passed in 1.82s`. The scripts' diff adds checks and the new step.
+
+AC8: met. The pin test's requests built with main's code (2fa2ed6) give the same digests:
+`{'diary': True, 'diary_change': True, 'diary_gone': True, 'diary_returning': True, 'no_calendar': True, 'second': True}`
+
+AC9: unverified. Paid Haiku runs, on the owner's Mac.
+
+AC10: not met. CI on cf17f3c is red, and it fails here 3 of 3: a turn on the demo or Google calendar now makes 5 model calls, the test and ADR-047 ("up to 4 model calls, 5 on our own diary") say 4.
+`FAILED tests/integration/test_worker_lanes.py::test_turns_that_run_pass_the_platform_s_cap_with_their_later_calls_too - assert [5, 5, 5, 5, 5, 5, ...] == [4, 4, 4, 4, 4, 4, ...]`
+Replay: `17 passed, 11 skipped in 41.88s`; 8 of the skipped are the recordings still to be made on the Mac.
+
+**Publish gate.** Salon that books on Google, run passed on v12: gate passed. The same run marked v11: `data-passed=false`, "הטיוטה או המזכירה השתנו מאז הסימולציה האחרונה. צריך להריץ אותה שוב.", a button to "סימולציה", and the API answers `409 simulation_stale`. A salon that does not book still publishes on v11.
+**Beyond the brief.** The same WhatsApp webhook twice: one booking. Reload after a summary: the same summary. Minor: "סימולציה" then still shows 10/10 and "לפרסום" as its main button, and its note speaks of "השינוי הזה" though nothing was changed. Minor: when the proposal is refused (time taken) in a turn that hands over, her own "לקבוע לך?" goes out and the hand-over is not told.
+**Definition of done, not met:** CI green; `make eval` run and compared; ADR-047 and overview §7 ("4 model calls") now untrue; the Outcome section.
