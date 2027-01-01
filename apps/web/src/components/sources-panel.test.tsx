@@ -200,6 +200,27 @@ describe.each(["he", "en"] as const)("the uploaded documents in %s", (locale) =>
     expect(draw(locale, [one({ status: "uploading" })])).toContain(esc(d.notFinished));
   });
 
+  it("a file not yet read, or refused, has no page count to show", () => {
+    const zero = locale === "he" ? "0 עמודים" : "0 pages";
+    for (const status of ["uploading", "queued", "reading", "failed", "stalled"] as const) {
+      const out = text(draw(locale, [one({ status, pages: 0 })], false));
+      expect(out, status).not.toContain(zero);
+      expect(out, status).toContain("PDF");
+      expect(out, status).not.toContain(" · |");
+    }
+    expect(text(draw(locale, [one({ pages: 2 })]))).toContain(
+      locale === "he" ? "שני עמודים" : "2 pages",
+    );
+  });
+
+  it("an upload that stands still says what to do next", () => {
+    const out = draw(locale, [one({ status: "uploading" })]);
+    expect(out).toContain(esc(d.notFinished));
+    expect(d.notFinished).toMatch(
+      locale === "he" ? /אפשר להעלות את הקובץ שוב/ : /upload the file again/i,
+    );
+  });
+
   it("an owner has the upload and its hint; a viewer has the list and the reason", () => {
     const owner = draw(locale, [one()]);
     expect(owner).toContain(`>${d.upload}<`);

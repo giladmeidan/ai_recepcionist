@@ -145,8 +145,13 @@ export function SourceRow({
           <p className="text-small text-muted-foreground">
             {website && w("type")}
             {!website && type !== null && <bdi dir="ltr">{t(`types.${type}`)}</bdi>}
-            {(website || type !== null) && " · "}
-            {t("pages", { count: source.pages })}
+            {/* A file not yet read, or refused, has no pages to count (T378). */}
+            {source.pages > 0 && (
+              <>
+                {(website || type !== null) && " · "}
+                {t("pages", { count: source.pages })}
+              </>
+            )}
             {read !== null && ` · ${read}`}
           </p>
         </div>

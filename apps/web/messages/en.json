@@ -1785,7 +1785,7 @@
     },
     "stalled": "Reading got stuck. Upload the file again to start it over.",
     "reading": "The setup agent is reading the document. You can carry on, and the list updates by itself.",
-    "notFinished": "The upload has not finished yet.",
+    "notFinished": "The upload has not finished yet. If it isn't moving, upload the file again.",
     "queued": "The document is waiting for its turn.",
     "found": {
       "new": "{count, plural, one {1 new suggestion} other {# new suggestions}}",
