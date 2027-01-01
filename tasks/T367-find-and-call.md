@@ -103,4 +103,13 @@ with `contact.phone_viewed` (target: the chat) and error `no_phone`; left number
 - Web: only what typecheck and its tests needed (`no_phone` in `REFUSAL_OF`, fixtures). Screens are steps B and C.
 - Results: new integration file 29 passed; inbox, block, overview, audit integration 132 passed; isolation matrix 1336 passed;
   `make lint`, `typecheck`, `imports` (27 kept), `contract-check`, `mypy tests/integration tests/tenant-isolation` clean.
-
+**Steps B and C, the web (2027-01-01).** Built: the search box asks `POST .../conversations/search` (this page's route: same origin,
+own session, `no-store`) over every customer of the tab; the newest name in row, header and phone bar; "הצגת המספר" (header and
+"פרטי שיחה") becomes a `tel:` link; left numbers call, or show four digits. Timing and the number's holding are React-free modules.
+- `rowMatches` and its test are gone with the page-only search. Markup assertions in the screen test follow the new name span.
+- Outside "Files likely touched": `chat/relay.ts` (`readBody` exported), the design doc's "שיחות as built", inbox T367-2 (wording).
+- The number is a server action called directly, not `useActionState`: a navigation leaves a discarded action unsettled for good,
+  which would jam a form's state. No answer in 10 s is a failure the person can retry.
+- Not done: "could not search" is proved on the markup and with fake timers, not in a browser, and has no screenshot.
+- Results (cloud machine): `make lint`, `typecheck`, `imports`, `contract-check` pass; `test` 8139 passed, 2 skipped (web 6045);
+  `integration` 4260 passed, 10 skipped; `tenant-isolation` 2293 passed; `e2e` 134 passed, 5 skipped. Screenshots: `evidence/T367/`.

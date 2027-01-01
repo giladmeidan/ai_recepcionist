@@ -245,6 +245,14 @@ test("שיחות: a customer beyond page one is found by name and number, and ca
   await chat.getByRole("button", { name: en("phone.show") }).click();
   await expect(link).toHaveAttribute("href", `tel:${NUMBER}`);
   await shot(page, "chat-number-en-1440", false);
+  await page.setViewportSize({ width: 375, height: 800 });
+  await noSidewaysScroll(page, "English, her chat at 375");
+  await page
+    .locator("[data-chat-bar]")
+    .getByRole("link", { name: en("detail.back") })
+    .click();
+  await expect(enRows).toHaveCount(1);
+  await noSidewaysScroll(page, "English search at 375");
 
   // A viewer finds her by name and by the last four digits only, and is offered no number.
   const other = await browser.newContext({ baseURL: webUrl });
