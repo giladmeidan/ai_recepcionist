@@ -65,7 +65,7 @@ CHILD = Path(__file__).with_name("api_process.py")
 POOLS = ("database", "gate", "webhook")
 # Both workers' pools, from the runbook's table, and what Supabase's sign-in and
 # storage services are counted as.
-WORKERS_AT_MOST, SERVICES = 28 + 19, 4
+WORKERS_AT_MOST, SERVICES = 30 + 19, 4
 TO_STAY_FREE = 10
 # Who is connected, by the name each process gives itself, else by login and database.
 EVERY_CLIENT = (

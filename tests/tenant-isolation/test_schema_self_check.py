@@ -813,6 +813,29 @@ COLLECT_SIG = "private.billing_collect_due(integer)"
 # with claims to reconcile or sweep, executable by the worker's login only. Expected
 # where `job["claims_sweep"]` (the migration is applied); allowed nowhere else.
 CLAIMS_DUE_SIG = "private.calendar_claims_due(integer, integer, integer)"
+# T381 (ADR-051): the watch. Across businesses, so definer functions: the worker's login
+# alone, except the health one (the API's login alone) and the definition of a waiting
+# message, which no role but the owner calls. Expected where `job["watch"]`.
+WATCH_SIGS: dict[str, str | tuple[str, ...]] = {
+    "private.watch_unanswered(integer)": (),
+    "private.watch_waiting(integer)": "aibos_worker",
+    "private.watch_beat(text[])": "aibos_worker",
+    "private.watch_look_age()": "aibos_worker",
+    "private.watch_numbers(integer, integer, integer)": "aibos_worker",
+    "private.watch_pickup(integer, integer, integer)": "aibos_worker",
+    "private.watch_incidents()": "aibos_worker",
+    "private.watch_open(text, uuid, uuid, integer, integer)": "aibos_worker",
+    "private.watch_close(text, uuid)": "aibos_worker",
+    "private.watch_remind(integer)": "aibos_worker",
+    "private.watch_claim_mail(integer)": "aibos_worker",
+    "private.watch_mail_done(uuid[], text, boolean)": "aibos_worker",
+    "private.service_health(integer, integer)": "aibos_api",
+}
+# Its three tables, in `private` so no role reaches them: not tenant tables (no policy,
+# no grant at all), whatever ids they hold (`watch_table_findings`).
+WATCH_TABLES = frozenset(
+    {"private.watch_beats", "private.watch_incidents", "private.watch_pickups"}
+)
 TOLERATED_SCHEMA = re.compile(r"^aibos_jobs_test_[0-9a-f]{32}$")
 SETTING_ROLES = ("aibos_api", "aibos_worker", "aibos_queue", "aibos_job")
 JOB_ROLE = "aibos_job"
@@ -1030,6 +1053,11 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "public.llm_calls": {"INSERT": LLM_CALL_INSERT_COLUMNS},
     "public.audit_events": {"INSERT": AUDIT_INSERT_COLUMNS},
+    # T381 (the owner's yes of 2027-01-01): what a refused send found out about the
+    # connection. Never its status, account id or business.
+    "public.channel_connections": {
+        "UPDATE": ("last_check_code", "last_checked_at", "updated_at")
+    },
     # T315 (owner, 2026-12-11): the provider's id and the delivery status of a message
     # she sent, and the phone of a contact learnt later. Nothing else of either row
     # changes.
@@ -1213,6 +1241,8 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
 T315_COLUMN_KEYS = frozenset(
     {("public.channel_messages", "UPDATE"), ("public.contacts", "UPDATE")}
 )
+# The same for T381's (required only where `job["watch"]`).
+T381_COLUMN_KEYS = frozenset({("public.channel_connections", "UPDATE")})
 # The same for T303's (required only where `job["integrations"]`).
 T303_COLUMN_KEYS = frozenset(
     {
@@ -1485,6 +1515,7 @@ select jsonb_build_object(
       is not null,
     'sources', to_regclass('public.knowledge_sources') is not null,
     'channels', to_regclass('public.channel_connections') is not null,
+    'watch', to_regclass('private.watch_incidents') is not null,
     'spend', to_regprocedure(
       'private.platform_llm_spend(integer, numeric)') is not null,
     'integrations', to_regclass('public.integrations') is not null,
@@ -1732,6 +1763,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "websites": False,
         "uploads": False,
         "channels": False,
+        "watch": False,
         "spend": False,
         "integrations": False,
         "simulation": False,
@@ -1804,6 +1836,8 @@ def wanted_definers(job: Mapping[str, Any]) -> dict[str, str | tuple[str, ...]]:
         wanted[TOKEN_SIG] = "job"
     if job.get("limits"):
         wanted.update(dict.fromkeys(LIMIT_SIGS, "authenticated"))
+    if job.get("watch"):
+        wanted.update(WATCH_SIGS)
     return wanted
 
 
@@ -1881,6 +1915,22 @@ def managed_findings(facts: Facts, target_name: str) -> list[str]:
     return found
 
 
+def watch_table_findings(rel: Mapping[str, Any]) -> list[str]:
+    """T381: a table of the watch is the owner's alone: row security forced with no
+    policy, and no privilege of any other role, whole or by column."""
+    name = qualified(rel)
+    found: list[str] = []
+    if not (rel["rls"] and rel["force"]):
+        found.append(f"{name}: row security is not forced [T1]")
+    if rel["owner"] != OWNER or rel["owner_members"]:
+        found.append(f"{name}: a role other than {OWNER} can act as its owner [T2]")
+    if rel["policies"] or rel["triggers"]:
+        found.append(f"{name}: has a policy or a trigger [T5]")
+    if {e[0] for e in rel["acl"]} - {OWNER} or rel["column_acl"]:
+        found.append(f"{name}: a role other than {OWNER} holds a privilege [T4]")
+    return found
+
+
 def classify(facts: Facts) -> Classified:
     tenant: list[dict[str, Any]] = []
     queue: list[dict[str, Any]] = []
@@ -1890,7 +1940,9 @@ def classify(facts: Facts) -> Classified:
         name = qualified(rel)
         if rel["schema"] in SUPABASE_MANAGED:
             continue  # managed_findings
-        if rel["kind"] == "S":
+        if job_of(facts).get("watch") and name in WATCH_TABLES:
+            findings += watch_table_findings(rel)
+        elif rel["kind"] == "S":
             sequences.append(rel)
         elif rel["kind"] != "r":
             findings.append(
@@ -2014,6 +2066,7 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
                 | T457_COLUMN_KEYS
                 | T352_COLUMN_KEYS
                 | T353_COLUMN_KEYS
+                | T381_COLUMN_KEYS
             ):
                 continue
             later = (
@@ -2042,6 +2095,7 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
         ("payments", T457_COLUMN_KEYS),
         ("diary", T352_COLUMN_KEYS),
         ("diary_changes", T353_COLUMN_KEYS),
+        ("watch", T381_COLUMN_KEYS),
     ):
         if not (job["applied"] and job.get(flag)):
             continue
@@ -2494,7 +2548,7 @@ def function_findings(facts: Facts) -> list[str]:
             continue
         if qualified(rel) == LIMITS_TABLE and job.get("limits"):
             found += limits_table_findings(rel)
-        else:
+        elif not (job.get("watch") and qualified(rel) in WATCH_TABLES):
             found.append(f"{qualified(rel)}: private holds no relation [F3]")
     if job.get("limits") and LIMITS_TABLE not in map(qualified, facts["relations"]):
         found.append(f"{LIMITS_TABLE}: the expected table is missing [F3]")
@@ -2865,6 +2919,8 @@ def test_public_and_private_hold_no_other_function(
         expected.add(TOKEN_SIG)  # T043: the job role's sealed-token read
     if facts["job"].get("limits"):
         expected.update(LIMIT_SIGS)
+    if facts["job"].get("watch"):
+        expected |= set(WATCH_SIGS)
     assert {sig for s, sig in found if s == "private"} == expected
     assert [f for f in function_findings(facts) if "[F3]" in f] == []
 
@@ -3451,6 +3507,24 @@ JOB_PLANTS: dict[str, tuple[str, str | tuple[str, ...]]] = {
     "worker login: SELECT on businesses": (
         "grant select on public.businesses to {login};",
         "public.businesses: {login} holds SELECT [T4]",
+    ),
+    "watch: a table granted to the worker": (
+        "grant select on private.watch_incidents to {worker};",
+        "private.watch_incidents: a role other than postgres holds a privilege [T4]",
+    ),
+    "watch: the health function given to the worker": (
+        (
+            "grant execute on function private.service_health(integer, integer) "
+            "to {worker};"
+        ),
+        "private.service_health(integer, integer): ACL is",
+    ),
+    "job: UPDATE of a connection's status": (
+        "grant update (status) on public.channel_connections to {job};",
+        (
+            "public.channel_connections: the job role {job} holds UPDATE on column(s) "
+            "status, which JOB_COLUMN_GRANTS does not list [T4r]"
+        ),
     ),
     "job: SELECT on businesses revoked": (
         "revoke select on public.businesses from {job};",

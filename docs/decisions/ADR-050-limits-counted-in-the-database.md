@@ -33,7 +33,7 @@ before Phase 4.
    **The numbers therefore bind the application, not a database login that bypasses it.**
 9. The platform's AI cap stays per process (owner: the answers running in the other copy may pass it; ADR-039).
 10. The API's pools are settings (`API_DATABASE_CONNECTIONS` 12, `API_SPEND_GATE_CONNECTIONS` 2,
-    `API_WEBHOOK_CONNECTIONS` 4, no overflow), so that two copies and both workers fit the database
+    `API_WEBHOOK_CONNECTIONS` 3, no overflow), so that two copies and both workers fit the database
     (`docs/runbooks/job-queue.md`, "Connections, at most").
 
 ## Consequences

@@ -223,6 +223,7 @@ Definition of done, lines not ticked: "no limit hard-coded" - the 120 s lease (t
 ## Outcome — written by the orchestrator
 
 - Pull request: #249
-- Works now: two copies of the API keep one count of every limit, a restart forgets none, and a place held by a copy that died is free after 120 s. One copy uses at most 18 database connections instead of 45.
+- Works now: two copies of the API keep one count of every limit, a restart forgets none, and a place held by a copy that died is free after 120 s. One copy uses at most 17 database connections instead of 45 (12, 2 and 3: the brief's webhook pool of 4 became 3, because T381's watch took 2 in the customers' worker; measured again with it: 76 at the peak, 21 free, by the pools 87 of 97, `tasks/evidence/T383/full-with-watch.txt`).
+- Order: the migration names nothing of T381, and applied after `20270101180001` it makes the same tables and functions (tried on a throwaway database).
 - Added to `BEFORE_PILOT.md`: T383, a second "try again" after an unclear send.
 - Docs, rules or skills changed because of what we learned: ADR-050 (new), `gotchas.md` (limits are counted in the database), the connections table in `docs/runbooks/job-queue.md`.

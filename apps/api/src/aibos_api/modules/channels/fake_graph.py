@@ -41,7 +41,8 @@ Meta's typing call: it must be `status: read`, a `message_id` and `typing_indica
 
 SCRIPTED FAILURES (`fail`): per operation (`send`, `read`, `typing`), the next
 `times` calls
-answer `token` (190), `permission` (10), `parameter` (100), `recipient_not_allowed`
+answer `token` (190), `permission` (10), `account` (131031, a
+disabled account), `parameter` (100), `recipient_not_allowed`
 (131030), `window` (131047), `rate_limit` (130429), `unknown_4xx` (code 1 on a 400, Meta
 may have accepted it), `unknown_5xx` (131000 on a 500), `server_error` (an empty 500),
 `bad_gateway` (a 502 with an HTML page), `unreadable_200` (200 with a body that is not
@@ -377,6 +378,8 @@ def _scripted(kind: str) -> httpx.Response | None:
             return _error(401, 190, "Access token has expired")
         case "permission":
             return _error(403, 10, "Permission denied")
+        case "account":
+            return _error(403, 131031, "Account has been locked")
         case "parameter":
             return _error(400, 100, "Invalid parameter")
         case "recipient_not_allowed":
