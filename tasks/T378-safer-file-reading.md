@@ -116,7 +116,7 @@ E2E: `make up`'s own server. Wait for conditions, not sleeps. **No test holds a 
 1. **May the worker also write the page numbers of a document's text (INSERT of one column, `documents.page_number`)?** The approved scope says "migration on `knowledge_sources` only", but the API wrote the pages until now and the worker must. *Recommendation: yes.* Steps 1 and 2 start without it.
 
 ### Owner approval
-Needed: yes (`schema`, `security`). Given on: 2027-01-01, 08:43 UTC, "Yes, build step 1", for the third version's scope and its ten criteria (`tasks/inbox/T378-5-may-step-1-of-the.md`). Question 1 is not covered by it.
+Needed: yes (`schema`, `security`). Given on: 2027-01-01, 08:43 UTC, "Yes, build step 1", for the third version's scope and its ten criteria (`tasks/inbox/T378-5-may-step-1-of-the.md`). Question 1: yes, 2027-01-01, 08:54 UTC (`tasks/inbox/T378-6-*`).
 
 ---
 
