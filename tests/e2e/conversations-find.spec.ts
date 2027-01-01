@@ -185,6 +185,7 @@ test("שיחות: a customer beyond page one is found by name and number, and ca
   await expect(link).toBeFocused();
   await expect(search).toHaveValue("נועה");
   expect(viewed(id)).toBe("1");
+  expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await noSidewaysScroll(page, "her chat at 1440");
   await shot(page, "chat-number-he-1440", false);
 

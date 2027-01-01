@@ -58,7 +58,8 @@ export function CustomerNumber({ number }: { number: NumberHeld }) {
   return (
     <div ref={box} data-reveal={reveal.status} className="flex flex-col items-start">
       {reveal.status === "shown" ? (
-        <PhoneLink phone={reveal.phone} />
+        // As tall as the buttons beside it, and a target for one tap on a tablet too.
+        <PhoneLink phone={reveal.phone} className="px-3 md:min-h-11" />
       ) : (
         reveal.status !== "no_phone" && (
           <Button

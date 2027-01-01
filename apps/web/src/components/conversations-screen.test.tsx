@@ -1049,6 +1049,9 @@ describe.each(LOCALES)("the full number on שיחות in %s (T367)", (locale) =>
       /<a href="tel:\+972500000123"[^>]*><bdi dir="ltr">\+972 50-000-0123<\/bdi>/,
     );
     expect(shown).not.toContain(show);
+    // As tall as the buttons beside it at every width, not the diary's inline link from 768 px.
+    expect(shown).toMatch(/<a href="tel:[^"]*" class="[^"]*\bmin-h-11\b[^"]*\bmd:min-h-11\b/);
+    expect(shown).not.toContain("md:min-h-0");
     expect(number({ status: "asking" })).toMatch(/<button [^>]*aria-disabled="true"/);
     const failed = number({ status: "failed" });
     expect(failed).toContain(show);
