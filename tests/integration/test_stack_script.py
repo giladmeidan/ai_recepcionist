@@ -1497,3 +1497,53 @@ def test_a_broken_file_server_is_unhealthy_but_is_not_a_supabase_failure(
     assert done.returncode == (0 if said == "STACK: up" else 1)
     # UNHEALTHY decides what `up` does to Supabase: the file server never writes it.
     assert "UNHEALTHY" not in STORAGE_SCRIPT.read_text()
+
+
+def test_a_bad_storage_key_file_is_reported_and_left_alone(tmp_path: Path) -> None:
+    server = FileServer(tmp_path)
+    server.keys.parent.mkdir(mode=0o700)
+    server.keys.write_text("STORAGE_ROOT_KEY_ID=short-of-the-rest\n")
+    out = server.run('storage_up; echo "$STORAGE_PROBLEM"')
+    assert "restore it from a backup, or delete it and run make up" in out, out
+    assert server.keys.read_text() == "STORAGE_ROOT_KEY_ID=short-of-the-rest\n"
+    assert server.container_id() == ""
+
+
+@pytest.mark.parametrize(
+    ("running", "storage_rc", "ended"),
+    [
+        ("yes", 0, "Stack stopped."),
+        ("yes", 1, "Stack did NOT stop cleanly."),
+        ("no", 0, "Stack is already stopped."),
+        ("no", 1, "Stack did NOT stop cleanly."),
+    ],
+)
+def test_down_stops_the_file_server_and_supabase_whatever_the_other_does(
+    tmp_path: Path, running: str, storage_rc: int, ended: str
+) -> None:
+    """`cmd_down` with everything it calls replaced: nothing real is stopped."""
+    source = "\n".join(
+        [
+            f"TMP={tmp_path}",
+            "require_docker() { :; }; require_cli() { :; }; take_lock() { :; }",
+            "load_stack_env() { :; }; cli_progress() { cat; }",
+            f'storage_down() {{ echo storage >>"$TMP/calls"; return {storage_rc}; }}',
+            'sb() { echo supabase >>"$TMP/calls"; : >"$TMP/stopped"; }',
+            "project_containers() {",
+            f'  [ {running} = no ] || [ -e "$TMP/stopped" ] || echo supabase_db_x',
+            "}",
+            function_source("cmd_down"),
+        ]
+    )
+    done = subprocess.run(
+        ["sh", "-c", f"{source}\ncmd_down"],
+        env={"PATH": os.environ["PATH"]},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert ended in done.stdout, done.stdout + done.stderr
+    assert done.returncode == (1 if storage_rc else 0)
+    calls = (tmp_path / "calls").read_text().split()
+    assert calls == (["storage", "supabase"] if running == "yes" else ["storage"])

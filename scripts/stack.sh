@@ -1234,12 +1234,11 @@ cmd_down() {
   require_cli
   take_lock
   load_stack_env
-  # Our S3 server first: it stops whether or not Supabase is running (T378).
-  if ! storage_down; then
-    echo "Stack did NOT stop cleanly. Check: docker ps"
-    exit 1
-  fi
+  # Our S3 server first: it stops whether or not Supabase is running, and never holds it back (T378).
+  _files_left=""
+  storage_down || _files_left=1
   if [ -z "$(project_containers -a)" ]; then
+    [ -z "$_files_left" ] || { echo "Stack did NOT stop cleanly. Check: docker ps"; exit 1; }
     echo "Stack is already stopped."
     exit 0
   fi
@@ -1247,7 +1246,7 @@ cmd_down() {
     sb stop 2>&1
     echo $? >"$TMP/stop.rc"
   } | cli_progress
-  if [ "$(cat "$TMP/stop.rc" 2>/dev/null)" != 0 ] || [ -n "$(project_containers)" ]; then
+  if [ "$(cat "$TMP/stop.rc" 2>/dev/null)" != 0 ] || [ -n "$(project_containers)" ] || [ -n "$_files_left" ]; then
     echo "Stack did NOT stop cleanly. Check: docker ps"
     exit 1
   fi
