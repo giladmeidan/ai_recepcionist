@@ -450,6 +450,37 @@ def test_the_read_of_who_waits_grows_with_the_day_not_with_its_square(
         assert took < 4, statement
 
 
+def test_the_read_of_who_waits_grows_with_the_contacts_not_with_their_square(
+    world: World, worker: psycopg.Connection[Any]
+) -> None:
+    """Ten thousand contacts, on tables the planner has no statistics of yet: a plan
+    that joins one contact's rows to every contact's takes many seconds here."""
+    salon = world.salon()
+    b, each = salon.business, "generate_series(1, 10000) g"
+    world.sql(
+        "insert into public.contacts (id, business_id, phone, phone_verified) "
+        f"select md5('c' || g)::uuid, '{b}', '+9725' || lpad(g::text, 8, '0'), true "
+        f"from {each}; "
+        "insert into public.conversations (id, business_id, snapshot_id, channel, "
+        f"contact_id) select md5('v' || g)::uuid, '{b}', '{salon.snapshot}', "
+        f"'whatsapp', md5('c' || g)::uuid from {each}; "
+        "insert into public.channel_messages (business_id, connection_id, contact_id, "
+        "direction, provider_message_id, kind, handled_as, body, provider_timestamp, "
+        f"received_at) select '{b}', '{salon.connection}', md5('c' || g)::uuid, "
+        "'inbound', 'w.' || g || '.' || m, 'text', 'turn', 'x', "
+        "now() - make_interval(secs => 400 + g), "
+        f"now() - make_interval(secs => 400 + g) from {each}, generate_series(1, 2) m; "
+        "insert into public.conversation_events (business_id, conversation_id, seq, "
+        f"turn, kind, payload, message_key) select '{b}', md5('v' || g)::uuid, 1, 1, "
+        "'customer_message', jsonb_build_object('sources', "
+        "jsonb_build_array('w.' || g || '.1')), gen_random_uuid() "
+        f"from {each}"
+    )
+    started = time.monotonic()
+    assert unanswered(worker) == 10_000
+    assert time.monotonic() - started < 4
+
+
 # Picking up ---------------------------------------------------------------------------
 
 
