@@ -239,18 +239,19 @@ every 60 s). Until then those jobs hold their places, and each place held keeps 
 **Connections, at most.** Postgres allows 100 here (`max_connections`) and keeps 3 for superusers, so 97 are for
 everyone. With the default settings:
 
-| Process | Jobs | Spend gate | Queue pool + LISTEN | Ticks | Sum |
+| Process | Jobs | Spend gate | Queue pool + LISTEN | Ticks and watch | Sum |
 |---|---|---|---|---|---|
-| `customers` (8 jobs) | 2 × 8 + 2 = 18 | 2 | 3 + 4, + 1 | none | 28 |
+| `customers` (8 jobs) | 2 × 8 + 2 = 18 | 2 | 3 + 4, + 1 | 2 | 30 |
 | `background` (2 jobs) | 2 × (1 + 3) + 2 = 10 | 2 | 3 + 1, + 1 | 2 | 19 |
 | The API (three engines of 15, T383) | | | | | 45 |
 | Supabase's sign-in and storage services, at rest | | | | | 2 |
-| **All of it** | | | | | **94** |
+| **All of it** | | | | | **96** |
 
-`all` in one process is 39 instead of 47. One more customer job adds about 2.5, one more background job about 4.5, and a
-second customers process 28: **with the defaults only 3 are left (Supabase's storage service
+`all` in one process is 39 instead of 49. One more customer job adds about 2.5, one more background job about 4.5, and a
+second customers process 30: **with the defaults only 1 is left (Supabase's storage service
 has been seen with 2 instead of 1), so raise `max_connections` or shrink the API's pools before any of them.** This is
-the most the pools allow. Measured at full work (8 turns, 2 readings of 3 parts; T379):
+the most the pools allow. Every serving process keeps the watch (T381, `alerts.md`) on the ticks' two connections. Measured
+at full work before the watch (8 turns, 2 readings of 3 parts; T379):
 `customers` 23, `background` 15, both together 38. Nothing waited for a connection of the jobs' pool, and at most 26 ms for
 one of the spend gate's two (13 ms with four). The API's side was not measured. Look at the moment's count, by login:
 `select usename, count(*) from pg_stat_activity where backend_type = 'client backend' group by 1;`

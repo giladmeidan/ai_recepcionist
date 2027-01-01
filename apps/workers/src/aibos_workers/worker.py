@@ -12,10 +12,11 @@ queue: a static test (`test_entrypoint.py`) keeps every other module away from b
 `main` is what `python -m aibos_workers` runs. It reads settings and refuses to start
 without `WORKER_DATABASE_URL` (T043, ADR-044: the worker logs in as `aibos_worker` for
 every engine it builds, the job scope, the queue pool and its LISTEN connection, the
-billing lookups and the platform cap, and never uses `DATABASE_URL`; one fixed line, no
-URL). It checks at startup that the database is reachable, that its login cannot bypass
-Row-Level Security nor become `authenticated` (the API's login can) and that the queue
-is installed (`ProcrastinateJobQueue.preflight`), then runs jobs until the first SIGINT
+billing lookups, the watch and the platform cap, and never uses `DATABASE_URL`; one
+fixed line, no URL). It checks at startup that the database is reachable, that its login
+cannot bypass Row-Level Security nor become `authenticated` (the API's login can) and
+that the queue is installed (`ProcrastinateJobQueue.preflight`), then runs jobs until
+the first SIGINT
 or SIGTERM (Procrastinate's handlers), waits for the running jobs up to
 `SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS`, cancels those still running, and exits 0. Every
 failure ends with one JSON line of ours at ERROR as the last line, built from our own
@@ -36,18 +37,25 @@ treated as the cancel (`_serve`). SIGTERM during startup keeps its default dispo
 `worker started` the first signal is graceful. A second SIGINT keeps the graceful wait,
 then exits 130; a second SIGTERM kills the process at once and can leave the running
 job `doing` (docs/runbooks/job-queue.md section 4).
+
+Every serving process, whatever its lane, also keeps the watch (`watch.py`, T381,
+ADR-050; `docs/runbooks/alerts.md`): a look every `WATCH_INTERVAL_SECONDS` and a loop
+that sends the owed alert mails, each on the watch's own few connections.
 """
 
 import argparse
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from aibos_api.core import db
+from aibos_api.core.alerts import build_alerts
 from aibos_api.core.db import UnsafeDatabaseRole
 from aibos_api.core.jobs.business import JOB_ROLE, open_business_scope
 from aibos_api.core.jobs.port import (
@@ -70,9 +78,12 @@ from aibos_api.core.settings import Settings, WorkerDatabaseUrlMissing, load_set
 from aibos_api.modules.billing.charges import collect_due_businesses
 from aibos_api.modules.billing.statements import due_businesses
 from aibos_api.modules.channels import simulator_messaging
+from aibos_api.modules.channels.jobs import WHATSAPP_TURN
+from aibos_api.modules.llm import DatabasePlatformSpend
 from aibos_api.modules.tools import calendar_due_businesses
 from pydantic import ValidationError
 
+from aibos_workers import watch
 from aibos_workers.billing import (
     BILLING_CLOSE,
     BILLING_CLOSE_LOCK,
@@ -337,6 +348,73 @@ async def tick_forever(
             pass
 
 
+def watch_transaction(session_factory: db.SessionFactory) -> watch.Transaction:
+    """One step of the watch: its own bounded transaction on the worker's login."""
+
+    @asynccontextmanager
+    async def transaction() -> AsyncIterator[Any]:
+        async with (
+            db.transaction_deadline(watch.DEADLINE_SECONDS),
+            db.session_scope(session_factory) as session,
+        ):
+            yield session
+
+    return transaction
+
+
+def watch_loops(
+    settings: Settings,
+    lane: Lane | None,
+    engine: Any,
+    queue: ProcrastinateJobQueue,
+    scope: BusinessScope,
+    stop: asyncio.Event,
+    *,
+    interval: float,
+    pick_up: bool,
+) -> list[asyncio.Future[None]]:
+    """The watch's look and, where a mail server is named, the loop that sends what is
+    owed (T381). Apart, so a slow mail server never delays a look."""
+    transaction = watch_transaction(db.create_session_factory(engine))
+
+    async def spent() -> Decimal:
+        reader = DatabasePlatformSpend(
+            engine,
+            per_business_ceiling_usd=settings.platform_per_business_ceiling_usd(),
+            deadline_seconds=settings.llm_spend_read_deadline_seconds,
+        )
+        return await reader.spent(settings.llm_spend_window_seconds)
+
+    watching = watch.Watch(
+        settings,
+        served=watch.LANES if lane is None else (lane.value,),
+        transaction=transaction,
+        spent=spent,
+        pick_up=(
+            (lambda waiting: watch.queue_turn(scope, queue, waiting))
+            if pick_up
+            else None
+        ),
+    )
+    loops: list[asyncio.Future[None]] = [
+        asyncio.ensure_future(tick_forever(watching.tick, interval, stop, what="watch"))
+    ]
+    alerts = build_alerts(settings)
+    if alerts is None:  # `worker started` says so
+        return loops
+    loops.append(
+        asyncio.ensure_future(
+            tick_forever(
+                lambda: watch.deliver(transaction, alerts),
+                interval,
+                stop,
+                what="alert mail",
+            )
+        )
+    )
+    return loops
+
+
 async def run(
     queue: ProcrastinateJobQueue,
     *,
@@ -402,6 +480,7 @@ def run_process(
     sweep_interval: float = STALLED_SWEEP_SECONDS,
     billing_interval: float | None = None,
     reconcile_interval: float | None = None,
+    watch_interval: float | None = None,
 ) -> int:
     """Settings, logging, the run and the error mapping; returns the exit code.
 
@@ -452,6 +531,7 @@ def run_process(
                 sweep_interval=sweep_interval,
                 billing_interval=billing_interval,
                 reconcile_interval=reconcile_interval,
+                watch_interval=watch_interval,
             )
         )
     except KeyboardInterrupt:
@@ -494,6 +574,7 @@ async def _serve(
     sweep_interval: float = STALLED_SWEEP_SECONDS,
     billing_interval: float | None = None,
     reconcile_interval: float | None = None,
+    watch_interval: float | None = None,
 ) -> None:
     """The run step: check, open, optionally enqueue the sample, run, close.
 
@@ -515,6 +596,7 @@ async def _serve(
             sweep_interval=sweep_interval,
             billing_interval=billing_interval,
             reconcile_interval=reconcile_interval,
+            watch_interval=watch_interval,
         )
     except Exception:
         task = asyncio.current_task()
@@ -535,6 +617,7 @@ async def _run(
     sweep_interval: float,
     billing_interval: float | None = None,
     reconcile_interval: float | None = None,
+    watch_interval: float | None = None,
 ) -> None:
     # Every definition is known to the queue (any worker sweeps every lane's jobs); only
     # the lane's own handlers run here.
@@ -555,6 +638,7 @@ async def _run(
     # T455: the billing tick's lookup is the one call that runs on the login itself (no
     # job role): its own engine on the worker login (T043), which refuses a login that
     # can bypass RLS like the scope's, built here because only this file builds one.
+    # T381: the watch runs on it too; every step of it and of the ticks is short.
     lookup_engine = db.create_engine(settings, login="worker", connections=limits.ticks)
     async with open_business_scope(
         settings, job_role=job_role, connections=limits.jobs
@@ -562,6 +646,7 @@ async def _run(
         sweeper: asyncio.Future[None] | None = None
         biller: asyncio.Future[None] | None = None
         reconciler: asyncio.Future[None] | None = None
+        watchers: list[asyncio.Future[None]] = []
         stop_ticking = asyncio.Event()
         try:
             if options.enqueue_sample:
@@ -623,6 +708,19 @@ async def _run(
                             what="calendar reconcile",
                         )
                     )
+                # T381: every serving process, whatever its lane.
+                watchers = watch_loops(
+                    settings,
+                    options.lane,
+                    lookup_engine,
+                    queue,
+                    scope,
+                    stop_ticking,
+                    interval=settings.watch_interval_seconds
+                    if watch_interval is None
+                    else watch_interval,
+                    pick_up=any(b.definition == WHATSAPP_TURN for b in handlers),
+                )
             started = {
                 "schema": schema,
                 "lane": "all" if options.lane is None else options.lane.value,
@@ -633,6 +731,8 @@ async def _run(
                 if options.drain
                 else jobs_at_once(settings, options.lane),
                 "shutdown_timeout_seconds": shutdown_timeout,
+                # T381: off where no mail server is named; alerts are then log lines.
+                "alert_mail": "on" if settings.alert_smtp_host else "off",
             }
             await queue.run_worker(
                 served,
@@ -652,6 +752,8 @@ async def _run(
                 await stop_ticks(biller, stop_ticking)
             if reconciler is not None:
                 await stop_ticks(reconciler, stop_ticking)
+            for watcher in watchers:
+                await stop_ticks(watcher, stop_ticking)
             logger.info("worker stopped")
         finally:
             if sweeper is not None:
@@ -661,5 +763,7 @@ async def _run(
                 await stop_ticks(biller, stop_ticking)
             if reconciler is not None:
                 await stop_ticks(reconciler, stop_ticking)
+            for watcher in watchers:
+                await stop_ticks(watcher, stop_ticking)
             await lookup_engine.dispose()
             await queue.close()

@@ -1401,6 +1401,23 @@ T353_COLUMNS: dict[tuple[str, str], list[str]] = {
 }
 
 
+# T381 (the owner's yes of 2027-01-01; ADR-050): what a refused send found out about its
+# own business's connection.
+T381_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("channel_connections", "UPDATE"): [
+        "last_check_code",
+        "last_checked_at",
+        "updated_at",
+    ],
+}
+
+
+def t381_applied(database: str) -> bool:
+    return psql(
+        database, "select to_regclass('private.watch_incidents') is not null"
+    ) == ["t"]
+
+
 def t353_applied(database: str) -> bool:
     return psql(
         database,
@@ -1483,6 +1500,7 @@ def expected_job_acl(database: str) -> list[str]:
     )
     diary = T352_COLUMNS if t352_applied(database) else {}
     changes = T353_COLUMNS if t353_applied(database) else {}
+    marks = T381_COLUMNS if t381_applied(database) else {}
     diary_relations = (
         [f"relation public.{table} SELECT" for table in T352_SELECT] if diary else []
     )
@@ -1523,6 +1541,7 @@ def expected_job_acl(database: str) -> list[str]:
                 *payments.items(),
                 *diary.items(),
                 *changes.items(),
+                *marks.items(),
             ]
             for column in columns
         ]
@@ -1706,6 +1725,8 @@ T206_SUFFIXES = (
     "_diary_customer_changes.sql",  # T353's: the job role's diary update
     "_enqueue_lanes_job_grants.sql",  # T379's: the job role's two EXECUTE
     "_inbox_indexes.sql",  # T380's: it needs T315's channel_messages
+    "_watch.sql",  # T381's: grants to T043's worker login, over T315's tables
+    "_watch_job_grants.sql",  # T381's: the job role's connection mark
 )
 
 

@@ -18,6 +18,7 @@ Step-by-step scripts a person follows.
 - `evals-on-github.md` — the real-model evals started by hand on GitHub (T339): the key and where it goes, start, read and book a run, the money rule, the lock.
 - `cloud-sessions.md` — the project on a Claude Code cloud machine (T336): the setup script, and a go or no-go for every stage.
 - `google-sign-in.md` — "Continue with Google" (T215): the owner's Google client, the two values in `.env`, the try, and what each error means.
+- `alerts.md` — being told when something stops (T381): each alert and what to do, the fixed log names, the mail settings, trying it on the laptop, and what an outside monitor must cover.
 - `job-queue.md` — the queue's migrations on the shared local database, a Procrastinate upgrade, reading a job's status.
 - Operational runbooks (deploy, rollback, incident) arrive in Phase 5.
 
