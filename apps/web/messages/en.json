@@ -1760,7 +1760,8 @@
     "interrupted": {
       "lost": "The connection dropped, and <file>{name}</file> did not finish uploading.",
       "failed": "<file>{name}</file> could not be uploaded.",
-      "unstarted": "<file>{name}</file> was uploaded, but reading it has not started yet."
+      "unstarted": "<file>{name}</file> was uploaded, but reading it has not started yet.",
+      "signedOut": "<file>{name}</file> was uploaded, but you were signed out, so reading it has not started yet. <link>Sign in again in a new tab</link>, come back here and try again."
     },
     "tryUpload": "Try the upload again",
     "listLabel": "Documents and websites that were read",

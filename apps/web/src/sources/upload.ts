@@ -16,8 +16,9 @@ import type { SourceView } from "./view";
 // never in what the screen is given, never in a log, a message or an address of ours.
 
 // Why an upload stopped in a way that trying again may fix. `lost`: no answer; `failed`: storage did not take the
-// file; `unavailable`: our server cannot take it now; `unstarted`: the file is there, "finished" did not get through.
-export type Interrupted = "lost" | "failed" | "unavailable" | "unstarted";
+// file; `unavailable`: our server cannot take it now; `unstarted`: the file is there, "finished" did not get through;
+// `signedOut`: the file is there, "finished" was refused because the sign-in ran out (it works after signing in).
+export type Interrupted = "lost" | "failed" | "unavailable" | "unstarted" | "signedOut";
 
 // What the screen is given. `source` is the row as our server last said it, once it exists.
 export type Upload =
@@ -223,6 +224,10 @@ export function createUploader(deps: UploadDeps = {}): Uploader {
       if (typeof taken?.id !== "string") return interrupted("unstarted");
       jobs.delete(businessId);
       return publish(businessId, { phase: "done", name, source: taken });
+    }
+    // The file is there, so this is not a refusal of it: "finished" is sent again once the person has signed in.
+    if (answer.kind === "error" && answer.code === "unauthenticated") {
+      return interrupted("signedOut");
     }
     return answer.kind === "lost" ||
       UNAVAILABLE.includes(answer.code) ||

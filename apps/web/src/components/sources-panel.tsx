@@ -212,16 +212,19 @@ function FileIcon() {
 // A screen reader hears it through two live regions that are always here: the first says the file's name when it
 // starts and when it is done, the second says each quarter passed, so the moving percentage is never read out.
 // A refusal or a stop is an alert that the caller may focus. The file's name is in a direction of its own (a rich tag
-// `file`, and the value `name` it holds: they must not share a key).
+// `file`, and the value `name` it holds: they must not share a key). Signed out, the way back in opens in a new tab: the
+// file waits in this one.
 export function UploadStatus({
   upload,
   over,
+  signInHref,
   onRetry,
   alertRef,
 }: {
   upload: Upload | null;
   // The uploaded source is done, failed or stuck in the list: the row says the rest, and the line goes.
   over: boolean;
+  signInHref: string;
   onRetry: () => void;
   alertRef?: React.Ref<HTMLParagraphElement>;
 }) {
@@ -237,7 +240,23 @@ export function UploadStatus({
         ? null
         : upload.why === "unavailable"
           ? t("refusal.unavailable")
-          : t.rich(`interrupted.${upload.why}`, { name: upload.name, file: nameOf });
+          : t.rich(`interrupted.${upload.why}`, {
+              name: upload.name,
+              file: nameOf,
+              link: (text) => (
+                <a
+                  href={signInHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium underline underline-offset-4"
+                >
+                  {text}
+                </a>
+              ),
+            });
+  // Only "finished" is left to send: the button does not say the file goes up again.
+  const stored =
+    upload?.phase === "interrupted" && (upload.why === "unstarted" || upload.why === "signedOut");
   return (
     <>
       <p role="status" className="text-small text-muted-foreground wrap-anywhere">
@@ -279,7 +298,7 @@ export function UploadStatus({
       )}
       {upload?.phase === "interrupted" && (
         <Button type="button" variant="secondary" className="self-start" onClick={onRetry}>
-          {t("tryUpload")}
+          {t(stored ? "retry" : "tryUpload")}
         </Button>
       )}
     </>
@@ -334,6 +353,10 @@ export function SourcesPanel({
   // Also while a file is being sent: a list read before the upload started must not lose its row for good.
   const polling = busy || (sources ?? []).some(isPending);
   const reviewHref = getPathname({ href: detailsPath(businessId), locale });
+  const signInHref = getPathname({
+    href: { pathname: "/sign-in", query: { next: detailsPath(businessId) } },
+    locale,
+  });
 
   // A refusal or a stop takes the focus, so a person who used the keyboard hears it. One that was already there when
   // this screen was opened does not: the person is doing something else by now.
@@ -488,6 +511,7 @@ export function SourcesPanel({
         <UploadStatus
           upload={upload}
           over={upload?.phase === "done" && readingOver(upload.source.id, sources ?? [])}
+          signInHref={signInHref}
           onRetry={tryAgain}
           alertRef={alert}
         />

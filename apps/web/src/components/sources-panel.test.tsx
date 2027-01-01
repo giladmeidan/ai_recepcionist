@@ -122,7 +122,10 @@ describe.each(["he", "en"] as const)("the uploaded documents in %s", (locale) =>
   });
 
   const status = (upload: Upload | null, over = false) =>
-    html(locale, <UploadStatus upload={upload} over={over} onRetry={() => {}} />);
+    html(
+      locale,
+      <UploadStatus upload={upload} over={over} signInHref="/sign-in" onRetry={() => {}} />,
+    );
   const named = '<bdi class="inline-block max-w-full font-medium wrap-anywhere">salon.pdf</bdi>';
   // Every live region of the block, with what it says.
   const live = (out: string) =>
@@ -177,16 +180,22 @@ describe.each(["he", "en"] as const)("the uploaded documents in %s", (locale) =>
   });
 
   it.each([
-    ["lost", () => d.interrupted.lost],
-    ["failed", () => d.interrupted.failed],
-    ["unstarted", () => d.interrupted.unstarted],
-    ["unavailable", () => d.refusal.unavailable],
-  ] as const)("stopped (%s): why, as an alert, and a way to try again", (why, words) => {
+    ["lost", () => d.interrupted.lost, () => d.tryUpload],
+    ["failed", () => d.interrupted.failed, () => d.tryUpload],
+    ["unavailable", () => d.refusal.unavailable, () => d.tryUpload],
+    // Only "finished" is sent again: the button does not say the file goes up again.
+    ["unstarted", () => d.interrupted.unstarted, () => d.retry],
+    ["signedOut", () => d.interrupted.signedOut, () => d.retry],
+  ] as const)("stopped (%s): why, as an alert, and a way to try again", (why, words, button) => {
     const out = status({ phase: "interrupted", name: "salon.pdf", why, source: null });
     const alert = /<p role="alert"[^>]*>(.*?)<\/p>/.exec(out)![1]!;
-    expect(text(alert).replaceAll("|", "")).toBe(filled(words(), { name: "salon.pdf" }));
-    expect(out).toContain(`>${esc(d.tryUpload)}</button>`);
+    expect(text(alert).replaceAll("|", "")).toBe(
+      filled(words().replace(/<\/?link>/g, ""), { name: "salon.pdf" }),
+    );
+    expect(out).toContain(`>${esc(button())}</button>`);
     expect(out).not.toContain("progressbar");
+    // Signed out: the way back in opens in a new tab, so the file stays with this one.
+    if (why === "signedOut") expect(alert).toMatch(/<a href="\/sign-in" target="_blank"/);
   });
 
   it("each failure of a file's source is said in its row, with the limits filled in", () => {
