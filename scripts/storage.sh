@@ -44,6 +44,12 @@ storage_image_refs() { awk -v n="$1" '$1 == n { for (i = 2; i <= NF; i++) print 
 # Docker, so CI's image cache saves and restores the image under this tag (scripts/ci-images.sh).
 storage_image_tag() { printf 'aibos-storage-image:sha256-%s' "${1##*@sha256:}"; }
 
+# The digest in a reference or in that tag: the same image under any of its names.
+storage_image_digest() {
+  _d=${1##*@sha256:}
+  printf '%s' "${_d##*:sha256-}"
+}
+
 # Prints what to run for NAME when this computer already has it: a reference by digest, else the tag.
 storage_image_present() {
   _refs=$(storage_image_refs "$1")
@@ -264,7 +270,8 @@ storage_start_server() {
   fi
   # A container made from another image (a new digest in the list) or on another address is replaced.
   if docker inspect --type container "$_name" >/dev/null 2>&1; then
-    if [ "$(docker inspect --type container "$_name" --format '{{.Config.Image}}' 2>/dev/null)" != "$_image" ] ||
+    _made_of=$(docker inspect --type container "$_name" --format '{{.Config.Image}}' 2>/dev/null)
+    if [ "$(storage_image_digest "$_made_of")" != "$(storage_image_digest "$_image")" ] ||
       [ "$(storage_bindings)" != "127.0.0.1:$STORAGE_PORT " ]; then
       docker rm -f "$_name" >/dev/null 2>&1
     elif ! storage_running; then

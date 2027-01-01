@@ -646,15 +646,25 @@ def test_what_save_tags_is_what_make_up_finds_after_a_load(
 ) -> None:
     """A load need not keep a digest, so `make up` then has the tag only."""
     for name, references in storage_images().items():
+        # The tag and every source name one digest, so a server made from one is kept.
+        script = f"""
+            . scripts/storage.sh
+            storage_image_present {name}
+            for i in {" ".join(references)} {local_tag(references[0])}; do
+                echo " $(storage_image_digest $i)"
+            done
+        """
         found = subprocess.run(
-            ["sh", "-c", f". scripts/storage.sh; storage_image_present {name}"],
+            ["sh", "-c", script],
             cwd=REPO_ROOT,
             env={**fake_docker, "FAKE_PRESENT": local_tag(references[0])},
             capture_output=True,
             text=True,
             check=False,
         )
-        assert found.stdout.strip() == local_tag(references[0]), found.stderr
+        tag, *digests = found.stdout.split()
+        assert tag == local_tag(references[0]), found.stderr
+        assert set(digests) == {tag.split("sha256-")[1]}
 
 
 def key_of(root: Path, config: str, version: str, images: str = "") -> dict[str, str]:
