@@ -56,7 +56,7 @@ track: add the missing reviewers, and the verifier.
 - The builder disputes a blocker or major, cannot fix it, or the fix does not address it → a `decision` in the inbox, and the lane's
   next task meanwhile.
 - Waiting for CI, an answer or the slot happens in the background, never by going quiet and never in a sleep loop.
-- Two builders run at once only when the parallel rules in the workflow doc all hold.
+- Up to four builders run at once, and only when the parallel rules in the workflow doc all hold.
 
 ## Ship
 Use the `land` skill: bookkeeping in the status block and Outcome, `main` in once, CI, `flow.py land <N>`, merge, clean up. Then the lane's
