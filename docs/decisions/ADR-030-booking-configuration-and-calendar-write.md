@@ -88,7 +88,7 @@ external system confirmed it, and invariant 4 says the model proposes and code d
     its one question under her words, and the stored reply names the proposal (`card`). `create_booking` then books the
     stored service, start, name and phone when the last reply showed the chat's newest proposal and `require_read_back`,
     unchanged, takes the customer's message as a yes to that text; what the model passes is not read. In every other case
-    it is refused. So the guard below still decides, over a text code wrote. The key, the claim, the live look, the limits,
+    it is refused, also on WhatsApp for a yes written before the summary was sent. So the guard below still decides, over a text code wrote. The key, the claim, the live look, the limits,
     `existing_booking` and the permissions are as they were. The model is shown `create_booking` only once a summary was
     shown in the chat (the prompt is `receptionist-v12` there), which makes two saved prefixes in a booking chat.* The prompt asks for a read-back and a
     yes (rule 6(b)), and on v7 a front-loaded message ("name, phone, a haircut on Tuesday at ten, if there is room book

@@ -252,7 +252,9 @@ async def test_a_scripted_conversation_runs_through_webhook_worker_adapter_and_w
         timing=sim.Timing(
             status_gap=0.15,
             reply_timeout=20,
-            settle=0.8,
+            # Over a second after "read" (0.45): the provider's times are whole seconds,
+            # and only a yes written after the summary was sent books (T386 M2).
+            settle=1.6,
             silent_wait=1.5,
             burst_gap=0.02,
         ),

@@ -374,9 +374,11 @@ async def test_the_name_the_channel_gave_is_a_name(
             text="איך רשום השם שלי?",
             contact=contact,
         )
-        clock = {"clock": lambda: world.clock, "calendar": world.calendar}
-        turn = await run_turn(world.scope, world.llm, world.business, made, **clock)
-        return text_of(turn)
+        return text_of(
+            await run_turn(
+                world.scope, world.llm, world.business, made, clock=lambda: world.clock
+            )
+        )
 
     world.model.queue.append(said("Chris"))
     assert await say(Contact(name="Chris")) == "Chris"
