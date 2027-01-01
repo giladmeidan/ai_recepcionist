@@ -111,19 +111,22 @@ Needed? yes (`owner`, and it changes an approved decision, ADR-036 decision 1) �
 
 ## Build log — written by `builder`
 
-**Step 1, API (2027-01-01).** `draft: true` on the start opens a playground chat on the Brain as stored then (`version` null;
-the published version and its number when unchanged). `conversations.chat_snapshot` is the one door to a chat's snapshot
-(`get_conversation`, `_claim`, `read_context`, `greeting_to_send`, and the draft start). New code `draft_not_ready`.
-- Decisions: `_claim` reads the snapshot on every claim, before the lock and before anything is stored; the draft start's own
-  read goes through the helper with the chat's channel. Web: types only (`ChatStart`/`ChatView` keep `version: number` until
-  step 2; `draft_not_ready` mapped in `chat/failure.ts`).
-- Deviation: the request validator is tested at the route (criterion 11) only, with no separate unit test.
-- `make lint`, `make typecheck`: exit 0. `make imports`: 27 kept, 0 broken. `make contract-check`: in sync.
-- Integration, 15 files that read chats: 294 passed, 1 skipped; 165 passed, 1 skipped. Tenant isolation `-k route`: 37 passed.
-  `apps/api/tests` (openapi, errors, routes, receptionist, channels turn, simulation): 668 passed, 1 skipped.
-  `make llm-replay`: 35 passed, 1 skipped (opt-in recording). With the helper's two refusals switched off, the role test and
-  the planted WhatsApp test fail.
-- Not done: steps 2 and 3. The whole `make test`, `make integration`, `make tenant-isolation` are left to CI.
+**API (2027-01-01).** `draft: true` opens a playground chat on the Brain as stored then (`version` null; the published
+version and its number when unchanged). `conversations.chat_snapshot` is the one door to a chat's snapshot. New code
+`draft_not_ready`. `_claim` reads the snapshot on every claim, before the lock and before anything is stored.
+**Web.** "טיוטה" in the picker for owner and administrator (`canEdit`), preselected when nothing is live; the chat bar marks
+a draft chat; "not ready" names each item with "פרסום"'s words and links (`useDocumentFixes`, taken out of `GateRow`).
+- Decisions: "the draft equals version N" is said when the chat is opened (asked for the draft, got a number); after a
+  reload it is an ordinary chat on N. Added `draftHelp` under the picker and a `forbidden` message (role changed meanwhile).
+- Changed on purpose: the playground spec's "nothing published" journey (an owner now gets the picker), and the picker's
+  option lists. The never-published empty page is now for operator and viewer only (page unit test, not e2e).
+- API checks: `make contract-check` in sync; 294 + 165 integration passed (1 skipped each); tenant isolation `-k route` 37;
+  `apps/api/tests` subset 668 passed; `make llm-replay` 35 passed; request validator unit test 5 passed.
+- Web checks: `pnpm vitest related --run` over the changed files: 3586 passed. `make lint`, `make typecheck`,
+  `make imports` (27 kept): exit 0. e2e `playground`, `publish`, `menu-navigation`: 13 passed; the two draft journeys
+  again after a screenshot and lint fix: 2 passed. Screenshots: `tasks/evidence/T368/`.
+- Not run: the whole `make test`, `make integration`, `make tenant-isolation` (CI). No paid call, migration or prompt change.
+- Open: new Hebrew is a draft (inbox T368-3). No screen reader was run by hand; roles and labels are the kit's.
 
 ---
 
