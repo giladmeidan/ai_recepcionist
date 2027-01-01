@@ -8,8 +8,9 @@ number id and the recipient: the verified phone, or the business-scoped user id 
 contact has none); a definite refusal is `failed`, a timeout or a 5xx `unknown`, and
 neither is sent again by a retry; a SIMULATED connection's turn never reaches Graph and
 never opens a token; a connection whose token is gone or does not open sends nothing and
-is `failed`; the webhook path never reads a token; the token is in no row, audit event,
-log line or job payload; and a staff reply from "שיחות" goes the same way.
+is `failed` with `token_refused`; the webhook path never reads a token; the token is in
+no row, audit event, log line or job payload; and a staff reply from "שיחות" goes the
+same way.
 
 The migration is applied to the throwaway database only (an unmerged migration never
 stays on the shared one), so every test here runs on the database `built` makes."""
@@ -432,7 +433,7 @@ async def test_a_token_that_is_gone_or_does_not_open_sends_nothing(
     await worker.run()
 
     assert graph.calls == []  # nothing left the machine
-    assert delivery_of(chat) == ["1.1:failed:refused:"]
+    assert delivery_of(chat) == ["1.1:failed:token_refused:"]
     assert TOKEN not in caplog.text
 
 
