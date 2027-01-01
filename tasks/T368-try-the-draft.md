@@ -6,10 +6,10 @@ track: full
 tags: owner, ai, ui
 depends: T352
 touches: `apps/api` (receptionist, snapshots), `apps/web`, `docs/decisions`, `tests`
-status: building
+status: review
 lane:
 branch: task/T368-try-the-draft
-pr:
+pr: 236
 done:
 waits: #228 (T353) merges first (owner, 2027-01-01)
 spend:
