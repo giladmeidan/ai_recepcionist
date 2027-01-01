@@ -6,7 +6,7 @@ track: full
 tags: schema security ui
 depends: T206
 touches: `modules/sources`, `core/storage*.py`, `app.py`, `aibos_workers/extract.py`, `apps/web/src/sources`, a migration on `knowledge_sources`, `scripts/stack.sh`, `ci-images`, `cloud-setup.sh`, ADR-049
-status: planned
+status: building
 lane: project thread
 branch: task/T378-safer-file-reading
 pr:
