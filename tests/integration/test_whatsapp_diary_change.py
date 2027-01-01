@@ -17,7 +17,13 @@ from typing import Any
 
 import pytest
 from aibos_api.modules.channels.port import ButtonsMessage, MessagingCode
-from aibos_api.modules.llm import ProviderTimeout, Reply, ToolCall, ToolResultBlock
+from aibos_api.modules.llm import (
+    ProviderTimeout,
+    Reply,
+    ToolCall,
+    ToolResultBlock,
+    scripted_reply,
+)
 from aibos_api.modules.receptionist import conversations, prompt
 from aibos_api.modules.receptionist import turn as turn_module
 from aibos_api.modules.receptionist import whatsapp_texts as texts
@@ -1048,6 +1054,34 @@ async def test_two_appointments_are_numbered_and_the_summary_names_whose(
     assert '1. service: "תספורת אישה" | Monday 2037-01-12 10:00' in block
     assert "2. " in block and f'name: "{DAUGHTER}"' in block
     assert f"על שם {DAUGHTER}" in last(salon)
+    await salon.turn("כן")
+    assert stands(salon) == ["12 10 נועה booked", "12 13 נועה cancelled"]
+
+
+async def test_choices_between_two_appointments_say_whose_each_is(
+    salon: Salon,
+) -> None:
+    """Paid run 2c: her two choices held the day, the time and the person only."""
+    await books(salon)
+    await books(salon, 13, name=DAUGHTER)
+    await salon.turn(
+        "אני צריכה לבטל תור",
+        scripted_reply(
+            json.dumps(
+                {
+                    "outcome": "clarify",
+                    "text": "איזה תור לבטל?",
+                    "choices": ["שני 12.1, 10:00 (נועה)", "שני 12.1, 13:00 (נועה)"],
+                    "facts": [],
+                }
+            )
+        ),
+    )
+    message = salon.port.sent[-1].message
+    shown = str(message)
+    assert f"{CUSTOMER}, 12.1, 10:00" in shown and f"{DAUGHTER}, 12.1, 13:00" in shown
+    assert "(נועה)" not in shown
+    await salon.turn(f"{DAUGHTER}, 12.1, 13:00", cancelling(2), said(""))
     await salon.turn("כן")
     assert stands(salon) == ["12 10 נועה booked", "12 13 נועה cancelled"]
 

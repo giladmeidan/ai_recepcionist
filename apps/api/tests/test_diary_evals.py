@@ -1216,8 +1216,9 @@ def test_a_choice_that_names_her_own_standing_appointment_is_no_offer(
             "נועם לוי, חמישי 15.1, 14:00",
             "תמר לוי, ביום שלישי 13.1 בשעה 10:00",
             "תספורת אישה אצל מיכל, 13.1, 10:00",
+            "תמר לוי, 13.1, 10:00",  # as code writes it (`named_choices`)
         )
-        == [True] * 4
+        == [True] * 5
     )
 
 

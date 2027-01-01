@@ -21,6 +21,7 @@ from aibos_api.modules.integrations.calendar_port import (
 )
 from aibos_api.modules.integrations.calendars import CalendarDirectory
 from aibos_api.modules.integrations.zones import business_zone
+from aibos_api.modules.tools.appointment_choices import named_choices
 from aibos_api.modules.tools.booking import (
     CALENDAR_TOOLS,
     Enter,
@@ -268,6 +269,7 @@ __all__ = [
     "leaves_it_open",
     "listed_bookings",
     "looked_times",
+    "named_choices",
     "normalize_phone",
     "number_matches_sql",
     "numbers_off_card",

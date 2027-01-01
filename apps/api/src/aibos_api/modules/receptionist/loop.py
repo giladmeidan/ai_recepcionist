@@ -226,6 +226,7 @@ from aibos_api.modules.tools import (
     knows_people,
     leaves_it_open,
     looked_times,
+    named_choices,
     person_wished,
     present_appointments,
     reads_back,
@@ -1142,6 +1143,10 @@ class DiaryLooks:
     refused_calls: set[str] = field(default_factory=set)  # each with its input
     handoff_seen: bool = False  # this turn has called `handoff_to_human`
     began: float = field(default_factory=time.monotonic)
+    looked_before: int = field(init=False)  # of `looked`, those of earlier turns
+
+    def __post_init__(self) -> None:
+        self.looked_before = len(self.looked)
 
     def round_ends(self) -> float:
         """When the model's next answer is waited for no longer (the loop's clock)."""
@@ -1277,7 +1282,18 @@ class DiaryLooks:
         return Answer(with_questions(none, self.to_ask), held_back=self.rounds)
 
     def complete(self, answer: Answer) -> Answer:
-        """`answer`, with the salon's questions that had to be asked and it left out."""
+        """`answer`, with the salon's questions that had to be asked and it left out.
+        Choices that name the customer's appointments say whose each is (T353)."""
+        if self.can_change and answer.output.choices:
+            zone = ZoneInfo(self.world.document.business.time_zone)
+            choices = named_choices(
+                answer.output.choices,
+                self.world.appointments,
+                zone,
+                [t.start for t in self.looked[self.looked_before :]],
+            )
+            output = answer.output.model_copy(update={"choices": choices})
+            answer = replace(answer, output=output)
         if not self.to_ask:
             return answer
         return replace(answer, output=with_questions(answer.output, self.to_ask))
