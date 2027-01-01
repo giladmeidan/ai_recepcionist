@@ -28,7 +28,7 @@ the old event for an Escape, and told the owner of `open` to close.
 ### In scope
 `closed()` ignores a `close` event that comes while the dialog is open; a browser test.
 
-Added when CI was red on this pull request: two timing tests (`test_user_transaction_deadline.py`, `test_storage.py`) keep Python's full memory
+Added when CI was red on this pull request: three timing tests (`test_user_transaction_deadline.py`, `test_storage.py`) keep Python's full memory
 collection out of the stretch they measure. Their limits are unchanged.
 
 ### Out of scope
@@ -39,7 +39,7 @@ Any other behaviour or look of the dialogs.
 2. Escape still closes and tells the owner, the focus still returns to the opener, and a busy dialog still does not close: the existing browser tests pass unchanged.
 
 ### Files likely touched
-`packages/ui/src/components/dialog.tsx`, `tests/e2e/diary-settings.spec.ts`, `tests/support/collection_pause.py` and the two timing tests
+`packages/ui/src/components/dialog.tsx`, `tests/e2e/diary-settings.spec.ts`, `tests/support/collection_pause.py` and the timing tests
 
 ### Tests
 In the browser only: neither node nor jsdom has `showModal`.
@@ -72,6 +72,19 @@ Also checked:
 - The early return: the element is open at a `close` event only when it was opened again since, so the closing that follows sends its own event. No `onClose` or focus return is lost.
 - The test: React draws the closing before the `await` goes on, and `closed: true` asserts it. The opener keeps its element (`key="change"`) and opens with no request, so the 200 ms wait for nothing slow. No flakiness found.
 - Scope and track: one line and one test, no string, no look, nothing of the full-track list.
+
+Verdict: ready
+
+### Code — `reviewer`, commit 5be7772 only
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | minor | `apps/api/tests/test_storage.py:278` | `test_a_server_that_says_nothing_ends_in_the_time_limit` has the same exposure and no guard: a 0.5 s limit measured against 1.5 s, so a collection of a second or more turns it red too. | The event loop blocked from 0.45 s into the call: 1.0 s `1 passed`, 1.1 s `1 failed`. `collection_pause.py` says "a second on CI". Wrap its measured stretch in `no_collection_pause()`. | fixed in 34abdf8 |
+
+Nothing else found in 5be7772:
+- What the tests prove: the limits (1.5 s, 2.5 s, 0.5 s) and the interruption counts are unchanged, and neither test relies on the collector. A missing deadline or a blocked loop still fails.
+- Left off for others: no. `finally` restores what was there, also on a failed assertion or the 8 s hard stop. After both files (`58 passed`) no test had left the collector off.
+- The stretch: all of it, in both. The switch is for the whole process, so it holds in the thread `_bounded` starts; the heartbeat's last beat is inside it too.
 
 Verdict: ready
 
