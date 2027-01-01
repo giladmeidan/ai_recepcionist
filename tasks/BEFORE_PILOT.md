@@ -373,6 +373,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before the pilot
 
+- **T379, before the first real customers** `ai` `owner`
+
+  (1) Check the Claude account's rate limit (requests and tokens a minute): up to 8 customers' turns can call at once (`WORKER_CUSTOMER_JOBS`), and
+  the load test used a scripted model. (2) The background lane's order is strict, so many waiting readings hold up other salons' billing, clean-up and
+  simulations (ADR-047): let a job that has waited long go first, or keep one of the lane's places free of readings.
+
 - **What `receptionist-v11` still gets wrong** (T343; the questions are T343-1 and T343-2) `ai`
 
   She says "you can start until 18:00" from the opening hours, with no look at the calendar (2 of 6 runs of `lead-when-no-slot-suits`; 6(a)'s "never
