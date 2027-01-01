@@ -311,6 +311,7 @@ def changes_known(
     if present is None:
         return known, Changes(made=made)
     stands = tuple(slot_of(a.start.astimezone(zone)) for a in present.items)
+    kept = stands
     if not present.more:
         passed = tuple(slot_of(start.astimezone(zone)) for start in present.passed)
         kept = (
@@ -344,6 +345,7 @@ def changes_known(
             for a in present.items
         ),
         stands=stands,
+        placed=() if present.more else kept,
     )
 
 
@@ -505,7 +507,12 @@ async def _ask(
     changes = Changes()
     if people is not None:
         known, changes = changes_known(known, present, context.history, others, zone)
-        changes = replace(changes, things=tuple(s.name for s in document.services))
+        changes = replace(
+            changes,
+            things=tuple(s.name for s in document.services),
+            wide=changing,
+            acted=any(view.actions for view in context.history),
+        )
     looked: tuple[LookedTime, ...] = ()
     agreed = None
     if people is not None:

@@ -761,7 +761,16 @@ async def test_a_lost_turn_is_taken_again_and_says_the_truth(
 
 
 @pytest.mark.parametrize(
-    "words", ["ביטלתי את התור.", "התור הועבר ליום שלישי.", "I cancelled it."]
+    "words",
+    [
+        "ביטלתי את התור.",
+        "התור הועבר ליום שלישי.",
+        "I cancelled it.",
+        # The verifier's three (AC 9): other ways of saying it.
+        "שיניתי לך את השעה ל-12:00.",
+        "I've moved you to 12:00.",
+        "אין בעיה, זה מבוטל.",
+    ],
 )
 async def test_her_claim_with_nothing_done_never_reaches_the_customer(
     salon: Salon, words: str

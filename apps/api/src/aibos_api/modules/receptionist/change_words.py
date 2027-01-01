@@ -14,6 +14,10 @@ cancelled late is charged"), what speaks of a message or a request passed on, to
 team or to someone by name, and what was changed of the salon's own (its price, its
 policy, an offer). The patterns are narrow on purpose: a false alarm fails a good turn.
 
+WHERE `propose_change` IS SHOWN (`Changes.wide`) any way of saying it is a claim too,
+and so is her appointment put at another day or time (`change_families`). Elsewhere the
+narrow patterns here alone.
+
 WHAT BACKS ONE (`Changes`). Hers: a change of that kind the system made in this chat.
 Of the appointment: that, or the diary itself (an appointment of this customer is no
 longer booked, or stands at another time). Nothing backs "cancelled" of a day and time
@@ -21,7 +25,7 @@ where an appointment stands."""
 
 import re
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import Literal, cast
 
 from aibos_api.modules.receptionist.booking_words import (
     _CLAUSE,
@@ -34,6 +38,10 @@ from aibos_api.modules.receptionist.booking_words import (
     Slot,
     _denied,
     _split,
+)
+from aibos_api.modules.receptionist.change_families import (
+    family_claim,
+    placed_elsewhere,
 )
 from aibos_api.modules.tools.confirmation import times_named
 from aibos_api.modules.tools.contact_bookings import days_named
@@ -48,7 +56,8 @@ __all__ = [
     "without_unbacked_change",
 ]
 
-Kind = Literal["cancelled", "moved", "changed"]
+# "done": sorted, with no word of what; "placed": her appointment put somewhere else.
+Kind = Literal["cancelled", "moved", "changed", "done", "placed"]
 
 
 @dataclass(frozen=True)
@@ -64,13 +73,18 @@ class Changes:
     cancelled in this chat ("moved", "cancelled"); `gone` and `moved`, what the diary
     shows of their appointments, whoever did it; `stands`, when the appointments that
     are still booked are; `things`, the services' names, which a reply may use for the
-    appointment."""
+    appointment. Where `propose_change` is shown (`wide`): `placed`, every day and
+    time an appointment of theirs may truly be said to be at (empty: not known), and
+    `acted`, that this chat saved something."""
 
     made: frozenset[str] = frozenset()
     gone: bool = False
     moved: bool = False
     stands: tuple[Slot, ...] = ()
     things: tuple[str, ...] = ()
+    wide: bool = False
+    placed: tuple[Slot, ...] = ()
+    acted: bool = False
 
 
 NO_CHANGES = Changes()
@@ -396,10 +410,55 @@ def _of_the_treatment(clause: str, things: tuple[str, ...]) -> ChangeClaim | Non
     return replace(claim, clause=clause)
 
 
-def change_claims(text: str, things: tuple[str, ...] = ()) -> list[ChangeClaim]:
+def _sent_elsewhere(rest: str) -> bool:
+    """Is what follows her verb a message passed on, someone told, or the salon's own
+    thing?"""
+    return bool(
+        _REPORTED.search(rest)
+        or _TOLD.search(rest)
+        or _OF_THE_SALON.search(rest)
+        or _PASSED.search(_after(rest, 0))
+    )
+
+
+def _of_any_family(clause: str, said: str) -> ChangeClaim | None:
+    found = family_claim(clause, said, sent_elsewhere=_sent_elsewhere)
+    if found is None:
+        return None
+    kind, hers, english = found
+    if english is not None and _english_of_something_else(english, clause, said):
+        return None
+    return ChangeClaim(cast(Kind, kind), hers, clause)
+
+
+# A reply that is still settling a time: it asks for the go-ahead, or for what a
+# booking needs. A time it names is proposed, not where an appointment is.
+_PROPOSING = re.compile(
+    rf"(?<![{_HE}])(?:לקבוע|אקבע|על\s+שם)(?![{_HE}])|\bbook\b|\byour\s+name\b",
+    re.IGNORECASE,
+)
+
+
+def _proposes(text: str) -> bool:
+    return bool(_PROPOSING.search(text)) or any(
+        end.startswith("?") and _GO_AHEAD.search(sentence)
+        for sentence, end in _split(_SENTENCE, text)
+    )
+
+
+def change_claims(
+    text: str,
+    things: tuple[str, ...] = (),
+    *,
+    wide: bool = False,
+    placed: tuple[Slot, ...] = (),
+) -> list[ChangeClaim]:
     """Every claim of a change in `text` (nothing is judged to be backed here).
-    `things`: the services' names, which stand for the appointment."""
+    `things`: the services' names, which stand for the appointment. `wide`, `placed`:
+    see `Changes`."""
     found: list[ChangeClaim] = []
+    if placed and _proposes(text):
+        placed = ()
     for sentence, end in _split(_SENTENCE, text):
         if not sentence.strip():
             continue
@@ -416,6 +475,14 @@ def change_claims(text: str, things: tuple[str, ...] = ()) -> list[ChangeClaim]:
                     or _english(clause, sentence_so_far=said)
                     or _of_the_treatment(clause, things)
                 )
+                if claim is None and wide:
+                    claim = _of_any_family(clause, said)
+                    if (
+                        claim is None
+                        and placed
+                        and placed_elsewhere(clause, said, placed)
+                    ):
+                        claim = ChangeClaim("placed", False, clause)
                 if claim is not None:
                     found.append(claim)
             said += clause + " "
@@ -551,6 +618,10 @@ def _says_one_that_stands(clause: str, stands: tuple[Slot, ...]) -> bool:
 
 
 def _backed(claim: ChangeClaim, changes: Changes) -> bool:
+    if claim.kind == "placed":
+        return False
+    if claim.kind == "done":
+        return bool(changes.made) or changes.acted
     if claim.kind == "cancelled":
         if _says_one_that_stands(claim.clause, changes.stands):
             return False
@@ -564,11 +635,15 @@ def _backed(claim: ChangeClaim, changes: Changes) -> bool:
 
 def unbacked_change(text: str, changes: Changes) -> bool:
     """Does `text` say a change was made that nothing of `changes` shows?"""
-    claimed = change_claims(text, changes.things)
+    claimed = change_claims(
+        text, changes.things, wide=changes.wide, placed=changes.placed
+    )
     return any(not _backed(c, changes) for c in claimed)
 
 
 def without_unbacked_change(text: str, changes: Changes) -> str:
     """`text` without the sentences that say a change nothing of `changes` shows."""
+    if changes.placed and _proposes(text):
+        changes = replace(changes, placed=())
     pieces = (sentence + end for sentence, end in _split(_SENTENCE, text))
     return "".join(p for p in pieces if not unbacked_change(p, changes)).strip()

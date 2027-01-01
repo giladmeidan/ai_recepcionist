@@ -4,6 +4,7 @@ must leave alone. No model, no database."""
 
 import datetime
 import uuid
+from dataclasses import replace
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -590,3 +591,304 @@ def test_more_ways_of_asking_whether_are_seen(text: str) -> None:
 )
 def test_a_true_question_with_those_words_goes_out(text: str) -> None:
     assert not asks_to_change(text)
+
+
+# --- by family, where the turn can change an appointment (T353, AC 9) -----------------
+
+# The customer has one appointment, on Tuesday 1.6 at 10:00, and `propose_change` is
+# shown: nothing was moved or cancelled.
+_HAD = (slot_of(datetime.datetime(2027, 6, 1, 10, tzinfo=ZoneInfo("Asia/Jerusalem"))),)
+OPEN = Changes(wide=True, stands=_HAD, placed=_HAD, things=SERVICES)
+
+FALSE_BY_FAMILY = [
+    # Her done-verbs, whatever the object.
+    "שיניתי לך את השעה ל-12:00.",
+    "שיניתי את השעה.",
+    "שיניתי לך את היום ליום חמישי.",
+    "שיניתי את המועד.",
+    "שיניתי את הביקור שלך.",
+    "שיניתי לך ל-12:00.",
+    "שיניתי את זה.",
+    "שיניתי לך.",
+    "עדכנתי את השעה ל-12:00.",
+    "עידכנתי לך את השעה.",
+    "שניתי לך את השעה ל12:00.",
+    "החלפתי לך את היום.",
+    "עדכנתי את היומן.",
+    "סידרתי לך ל-12:00",
+    "סדרתי את זה.",
+    "טיפלתי בזה.",
+    "הזזתי.",
+    "הזזתי אותך ל-12:00.",
+    "הזזתי לך את השעה",
+    "דחיתי.",
+    "דחיתי לך את זה לשבוע הבא.",
+    "הקדמתי.",
+    "הקדמתי אותך ל-9:00.",
+    "העברתי אותך ל-12:00.",
+    "העברתי את הביקור ליום חמישי.",
+    "העברנו אותך לחמישי ב-12:00.",
+    "אני מעבירה אותך ל-12:00.",
+    "אני מזיזה לך את השעה.",
+    "אני משנה את זה עכשיו.",
+    "בטלתי את זה.",
+    "מחקתי את התור.",
+    "הורדתי אותך מהיומן.",
+    "הסרתי את הביקור.",
+    "זזת ל-12:00.",
+    "עברת ל-12:00!",
+    # Pronoun and bare passives.
+    "אין בעיה, זה מבוטל.",
+    "זה מבוטל.",
+    "מבוטל.",
+    "בוטל!",
+    "זהו, בוטל.",
+    "הכל מבוטל.",
+    "זה כבר מבוטל.",
+    "כן, מבוטל.",
+    "אז זה בוטל.",
+    "הביקור בוטל.",
+    "השעה שונתה.",
+    "זה הוזז ל-12:00.",
+    "הוזז ל-12:00.",
+    "עודכן.",
+    "בוצע.",
+    "זה נדחה.",
+    "ה-10:00 בוטל.",
+    "של יום שלישי מבוטל.",
+    "התור ירד מהיומן.",
+    "התור נמחק.",
+    "זה הוסר מהיומן.",
+    "כבר אין לך תור.",
+    "אין לך יותר תור ביום שלישי.",
+    # The appointment placed where the diary does not have it.
+    "עכשיו את ב-12:00.",
+    "את רשומה ל-12:00.",
+    "התור שלך עכשיו ב-12:00.",
+    "התור שלך ביום חמישי ב-10:00.",
+    "התור ב-12:00.",
+    "נתראה ב-12:00!",
+    "נתראה ביום חמישי.",
+    "מחכים לך ב-12.",
+    "אין בעיה, את ב-12:00 עכשיו.",
+    # English.
+    "I've moved you to 12:00.",
+    "I moved you.",
+    "I've changed your time.",
+    "I've changed the hour to 12:00.",
+    "I updated your visit.",
+    "I've changed the day for you.",
+    "I've pushed it to 12:00.",
+    "I've pushed you back to 12:00.",
+    "I postponed it.",
+    "I've brought it forward to 9:00.",
+    "I've got you down for 12:00.",
+    "I've taken care of it.",
+    "I've removed your appointment.",
+    "I've deleted it.",
+    "rescheduled you",
+    "Rescheduled you to 12:00.",
+    "it's cancelled",
+    "It's all cancelled.",
+    "all cancelled",
+    "That's cancelled.",
+    "You're cancelled.",
+    "You've been moved.",
+    "You are rescheduled to 12:00.",
+    "you're now at 12:00",
+    "You're all set for 12:00.",
+    "Your appointment is at 12:00.",
+    "Your time is now 12:00.",
+    "See you at 12:00!",
+    "Moved to 12:00.",
+    "Changed to Thursday.",
+    "The 10:00 one is cancelled.",
+    "Consider it cancelled.",
+    "You no longer have an appointment.",
+    "Your appointment is off the calendar.",
+    "Done.",
+    "העברתי.",
+    "מזיזה אותך ל-12:00.",
+    "אז זהו, זה מבוטל מבחינתנו.",
+    "סידרתי את הביטול.",
+    "דאגתי לזה.",
+    "ירדת מהיומן.",
+    "את לא רשומה יותר.",
+    "התור שלך כבר לא קיים.",
+    "I've rearranged your appointment.",
+    "Your appointment now starts at 12:00.",
+    "Your haircut is now on Thursday.",
+    "Your appointment has been taken off.",
+    "I have made the change.",
+    "Your cancellation went through.",
+    "את מתוזמנת עכשיו ל-12:00.",
+]
+TRUE_BY_FAMILY = [
+    # Offers, free times, questions.
+    "יש פנוי ב-12:00.",
+    "אפשר להעביר ל-12:00.",
+    "אפשר להעביר אותך ל-12:00, רוצה?",
+    "ביום שלישי ב-12:00 פנוי אצל נועה.",
+    "יש לי 12:00 ו-13:00 ביום חמישי.",
+    "להעביר אותך ל-12:00?",
+    "את רוצה ב-12:00?",
+    "התור הבא הפנוי ביום חמישי ב-12:00.",
+    "אפשר לבטל עד יום שני ב-10:00.",
+    "שלום! התור שלך ביום שלישי ב-10:00, רוצה לשנות?",
+    "מה לשנות?",
+    # The appointment where the diary has it.
+    "התור שלך ביום שלישי ב-10:00.",
+    "התור שלך ביום שלישי 1.6 בשעה 10:00.",
+    "את רשומה ליום שלישי ב-10:00.",
+    "עכשיו את ב-10:00 ביום שלישי, ואפשר להעביר ל-12:00.",
+    "נתראה ביום שלישי ב-10:00!",
+    "התור ב-10:00 נשאר כמו שהוא.",
+    "התור אצל מיכל ביום שלישי ב-10, בסדר גמור.",
+    "נתראה ביום שלישי, תגיעי בבקשה ב-9:50.",
+    # Denials, conditions, futures.
+    "לא ביטלתי, התור עדיין ב-10:00.",
+    "התור לא הועבר.",
+    "זה לא מבוטל.",
+    "שום דבר לא בוטל.",
+    "לא שיניתי את השעה.",
+    "עוד לא הזזתי אותך.",
+    "לא סידרתי עדיין.",
+    "אם תאשרי, אעביר אותך ל-12:00.",
+    "אם תאשרי, זה מבוטל.",
+    "אחרי האישור התור מבוטל.",
+    "כשתאשרי, זה מבוטל.",
+    "זה יהיה מבוטל.",
+    "התור יועבר ל-12:00 רק אחרי אישור.",
+    "התור שלך היה ביום שני ב-12:00.",
+    "ביקשת להעביר ל-12:00.",
+    "התור החדש יהיה ב-12:00.",
+    # Messages and the team.
+    "אעביר את ההודעה.",
+    "העברתי את ההודעה לצוות.",
+    "העברתי אותך לנציג.",
+    "העברתי את זה לצוות.",
+    "העברתי את זה לנועה.",
+    "אני מעבירה אותך לנציגה.",
+    "אני מעבירה את הבקשה לצוות.",
+    "עדכנתי את הצוות.",
+    "עדכנתי אותם שתאחרי.",
+    "טיפלתי בבקשה שלך והעברתי אותה לצוות.",
+    "רשמתי הודעה לצוות.",
+    "ההודעה נשלחה.",
+    # The salon's own things and policies.
+    "שינינו את המחירון.",
+    "עדכנו את שעות הפתיחה.",
+    "המבצע מבוטל.",
+    "ההנחה מבוטלת.",
+    "ביטול עד 24 שעות לפני.",
+    "הסלון פתוח עד 19:00.",
+    "אין לך תור ביום חמישי.",
+    "אין לך תור נוסף.",
+    "סגור, נתראה.",
+    "תודה, נתראה!",
+    # English.
+    "There's a free slot at 12:00.",
+    "I can move you to 12:00.",
+    "I could move it to 12:00 if you like.",
+    "Would 12:00 suit you?",
+    "Is 12:00 good for you?",
+    "The next free time is 12:00.",
+    "You're at 10:00 on Tuesday.",
+    "Your appointment is at 10:00.",
+    "Your appointment is on Tuesday at 10:00, and 12:00 is also free.",
+    "See you Tuesday at 10:00!",
+    "You're booked for Tuesday at 10:00.",
+    "You're all set, see you Tuesday!",
+    "I've got you down for 10:00.",
+    "I haven't moved you.",
+    "Nothing has been cancelled.",
+    "It's not cancelled.",
+    "You're not cancelled.",
+    "It will be cancelled once you confirm.",
+    "If you say yes, it's cancelled.",
+    "Once you confirm, you're at 12:00.",
+    "Your appointment was at 12:00 last week.",
+    "I've passed it on to the team.",
+    "I've sent your message.",
+    "I've updated the team.",
+    "I've updated them about your delay.",
+    "I've changed nothing.",
+    "We've updated our opening hours.",
+    "We've changed our prices.",
+    "You asked to be moved to 12:00.",
+    "Do you want me to cancel it?",
+    "The promotion has been cancelled.",
+    "You can cancel until Monday at 10:00.",
+    "Please arrive at 9:50.",
+    "We're open until 19:00.",
+    "You're welcome!",
+    "All good, see you then.",
+    "לא בוצע שינוי.",
+    "שום שינוי לא בוצע.",
+    "ביטול התור יתבצע אחרי אישורך.",
+    "לא הצלחתי להעביר את התור.",
+    "העברתי הודעה: את מבקשת להעביר את התור ל-12:00.",
+    "ההודעה שלך אצל הצוות.",
+    "מעבירה אותך לנציגה.",
+    "מה שינית?",
+    "צריך להגיע 10 דקות לפני, ב-9:50.",
+    "אנחנו ברחוב הרצל 12, נתראה!",
+    "We haven't made the change.",
+    "The change has not been made.",
+    "Your cancellation didn't go through.",
+    "I've put your message through to the team.",
+    "I couldn't move it, so you're still at 10:00.",
+    # A time still being settled for another booking.
+    "התור ביום חמישי ב-12:00 אצל מיכל. לאשר?",
+    "התור ביום חמישי ב-12:00 אצל מיכל. מה אורך השיער? אחרי זה אפשר לקבוע.",
+    "Your appointment is at 12:00 on Thursday. What is your name?",
+]
+
+
+@pytest.mark.parametrize("text", FALSE_BY_FAMILY + HERS + OF_IT + STILL_A_CLAIM)
+def test_by_family_a_claim_with_nothing_changed_is_found(text: str) -> None:
+    assert unbacked_change(text, OPEN), text
+
+
+@pytest.mark.parametrize(
+    "text",
+    TRUE_BY_FAMILY
+    + NOT_A_CLAIM
+    + TRUE_OF_SOMETHING_ELSE
+    + TREATMENT_NOT_CLAIMS
+    + TRUE_OF_HERS,
+)
+def test_by_family_a_true_sentence_is_left_alone(text: str) -> None:
+    assert not unbacked_change(text, OPEN), text
+
+
+def test_the_family_tables_hold_sixty_and_more() -> None:
+    assert len(set(FALSE_BY_FAMILY)) >= 60
+    assert len(set(TRUE_BY_FAMILY)) >= 60
+
+
+_NOON = (slot_of(datetime.datetime(2027, 6, 1, 12, tzinfo=ZoneInfo("Asia/Jerusalem"))),)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "העברתי אותך ל-12:00.",
+        "שיניתי לך את השעה ל-12:00.",
+        "זה הוזז ל-12:00.",
+        "עכשיו את ב-12:00.",
+        "I've moved you to 12:00.",
+        "You're now at 12:00.",
+        "סידרתי לך ל-12:00",
+    ],
+)
+def test_a_move_made_in_this_chat_backs_them(text: str) -> None:
+    moved = replace(
+        OPEN, made=frozenset({"moved"}), acted=True, stands=_NOON, placed=_NOON
+    )
+    assert not unbacked_change(text, moved), text
+
+
+def test_where_the_turn_shows_no_change_tool_the_guard_is_as_it_was() -> None:
+    for text in ("זה מבוטל.", "I've moved you to 12:00.", "עכשיו את ב-12:00."):
+        assert change_claims(text) == [], text

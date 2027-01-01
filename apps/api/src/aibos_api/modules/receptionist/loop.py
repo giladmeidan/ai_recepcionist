@@ -1151,12 +1151,18 @@ class DiaryLooks:
         self.answers.add(outcome.content)
         return REPEATED_LOOK if repeated else outcome.content
 
-    def changes_now(self, tried: set[str]) -> Changes:
+    def changes_now(self, tried: set[str], confirmed: set[str]) -> Changes:
         """`changes`, and what this turn learnt: a booking of this chat that the salon
-        cancelled or changed (`booking_changed`)."""
-        if CHANGED not in tried:
-            return self.changes
-        return replace(self.changes, gone=True, moved=True)
+        cancelled or changed (`booking_changed`), and what it saved. A booking made in
+        it, or one not known, is at a time the list of appointments does not hold."""
+        changes = self.changes
+        if CHANGED in tried:
+            changes = replace(changes, gone=True, moved=True)
+        if not changes.wide:
+            return changes
+        if "booked" in confirmed or UNCONFIRMED in tried:
+            changes = replace(changes, placed=())
+        return replace(changes, acted=changes.acted or bool(confirmed))
 
     def summed_up(
         self, said: TurnOutput | None, confirmed: set[str], tried: set[str], held: int
@@ -1173,7 +1179,7 @@ class DiaryLooks:
         def claims(sentence: str) -> bool:
             return (
                 unbacked_claim(sentence, None, looked=True) is not None
-                or unbacked_change(sentence, self.changes_now(tried))
+                or unbacked_change(sentence, self.changes_now(tried, confirmed))
                 or (not saved and says_saved(sentence))
             )
 
@@ -1200,7 +1206,7 @@ class DiaryLooks:
 
         def claims(sentence: str) -> bool:
             return (
-                unbacked_change(sentence, self.changes_now(tried))
+                unbacked_change(sentence, self.changes_now(tried, confirmed))
                 or (
                     not booked
                     and unbacked_claim(sentence, None, looked=True) is not None
@@ -1580,7 +1586,7 @@ async def _converse(
         if looks is not None:
 
             def claims_change(text: str, looks: DiaryLooks = looks) -> bool:
-                return unbacked_change(text, looks.changes_now(tried))
+                return unbacked_change(text, looks.changes_now(tried, confirmed))
 
         response = await (
             port.complete(request)
@@ -1635,7 +1641,7 @@ async def _converse(
             confirmed,
             known=known,
             tried=tried,
-            changes=None if looks is None else looks.changes_now(tried),
+            changes=None if looks is None else looks.changes_now(tried, confirmed),
         )
         if asked_again is None:
             rounds = 0 if looks is None else looks.rounds
@@ -1660,12 +1666,12 @@ async def _converse(
             # Words of a change nothing made never reach the customer (T353).
             dropped = False
             if looks is not None and unbacked_change(
-                shown_text(output.text), looks.changes_now(tried)
+                shown_text(output.text), looks.changes_now(tried, confirmed)
             ):
                 # After an action of this turn, an apology would hide it: the
                 # sentences that claim the change are dropped and the rest goes out.
                 rest = without_unbacked_change(
-                    shown_text(output.text), looks.changes_now(tried)
+                    shown_text(output.text), looks.changes_now(tried, confirmed)
                 )
                 if not (confirmed and rest):
                     raise UnconfirmedAction

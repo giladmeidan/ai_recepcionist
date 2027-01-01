@@ -162,6 +162,8 @@ done and open questions.
 **Eval review fixes (2026-12-31, E1-E9).** Prompt `receptionist-diary-change-v2` (look with the appointment's own person); treatment names held by `change_words`; a true line about her appointment is no longer sent back; judge per appointment; cases varied; paid runs re-planned (caps 1.15). No paid call.
 - `lint`, `typecheck`, `imports`, `contract-check`, `mypy tests/integration tests/tenant-isolation` 0; `apps/api/tests` 8528 passed, 2 skipped; diary, WhatsApp and eval integration files 1383 passed, 4 skipped; `llm-replay` 35, 1 skipped.
 
+**AC 9 by family (2027-01-01).** Where `propose_change` is shown, `change_families.py` also holds her done-verbs with any object, bare or pronoun passives, and an appointment put at another day or time than the diary's; elsewhere as before. No prompt, correction text or judge change, no paid call. 60+ true and 60+ false sentences; 0 hits on 814 paid T352 replies. `lint`, `typecheck`, `imports`, `llm-replay` 35, 1 skipped; `uv run pytest` 9288 passed, 2 skipped; diary and WhatsApp integration 724 passed, 4 skipped (before the last edit), the diary chat files again 285 passed, 3 skipped. Known limits: still word patterns, so a new wording can pass; with no change tool (nothing ahead) the narrow list only; after a real change its words are not compared with the new time; an earlier cancellation backs "זה מבוטל" of one that stands; no time check in a reply that asks a go-ahead or books, or with over 5 appointments.
+
 ---
 
 ## Review — one round
