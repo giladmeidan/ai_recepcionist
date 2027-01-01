@@ -319,7 +319,7 @@ async def test_one_user_s_many_lists_leave_room_for_the_others(
     api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Three are read at once; the rest wait without a database connection, and another
-    user's list goes straight in. One that waits too long is a 503."""
+    user's list goes straight in. One that waits too long or behind too many: a 503."""
     reading, go_on = 0, asyncio.Event()
     real = inbox_reads.read_page
 
@@ -351,6 +351,10 @@ async def test_one_user_s_many_lists_leave_room_for_the_others(
     monkeypatch.setattr(inbox_gate, "WAIT_SECONDS", 0.05)
     late = await api.call("GET", "/conversations")
     assert (late.status_code, late.json()["error"]["code"]) == (503, "unavailable")
+    monkeypatch.setattr(inbox_gate, "WAIT_SECONDS", 5.0)
+    monkeypatch.setattr(inbox_gate, "WAITING_AT_MOST", 3)  # as many as wait now
+    full = await asyncio.wait_for(api.call("GET", "/conversations"), 4)
+    assert full.status_code == 503
     go_on.set()
     answers = await asyncio.gather(*many, other)
     assert [a.status_code for a in answers] == [200] * 7

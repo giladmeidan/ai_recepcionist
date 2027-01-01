@@ -27,7 +27,7 @@ from aibos_api.modules.channels import (
     staff,
 )
 from aibos_api.modules.channels.block_actions import BlockRequest, BlockResult
-from aibos_api.modules.channels.inbox_gate import OneListRead
+from aibos_api.modules.channels.inbox_gate import LIST_RESPONSES, OneListRead
 from aibos_api.modules.channels.inbox_reads import (
     InboxDetail,
     InboxFilter,
@@ -75,7 +75,7 @@ async def get_overview(
     return await overview_reads.read_overview(session, business, now=now)
 
 
-@router.get("/conversations", responses=BUSINESS_RESPONSES)
+@router.get("/conversations", responses=LIST_RESPONSES)
 async def list_conversations(
     business_id: uuid.UUID,
     request: Request,
@@ -113,7 +113,7 @@ async def count_waiting_conversations(
     return await inbox_reads.count_waiting(session, business_id)
 
 
-@router.post("/conversations/search", responses=BUSINESS_RESPONSES)
+@router.post("/conversations/search", responses=LIST_RESPONSES)
 async def search_conversations(
     business_id: uuid.UUID,
     body: SearchRequest,

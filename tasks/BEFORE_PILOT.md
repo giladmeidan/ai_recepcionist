@@ -682,7 +682,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 - **T380** `ui` · *when a salon has over 10,000 customers, or searches often*
 
-  A search in "שיחות" still looks at every customer of the salon (about 0.3 s with 10,000), and a user's searches have no limit of their own.
+  A search in "שיחות" still looks at every customer of the salon (about 0.3 s with 10,000). One user reads three lists or searches at once,
+  but several users of one big salon can still fill the database's 15 connections together, and each API process counts for itself (T383).
   The numbers over the tabs count all the salon's chats: about 10 ms with 20,000 chats, and growing with them.
 
 - **T369** `ai` · *before the pilot, or when a salon publishes a "from" price*

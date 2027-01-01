@@ -9929,7 +9929,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            /** @description auth_unavailable or database_unavailable; unavailable: this user is reading too many lists at the same moment. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -10098,7 +10098,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            /** @description auth_unavailable or database_unavailable; unavailable: this user is reading too many lists at the same moment. */
             503: {
                 headers: {
                     [name: string]: unknown;
