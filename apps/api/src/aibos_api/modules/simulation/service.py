@@ -121,6 +121,7 @@ _LOCK = text(
 Mode = Literal["text", "whatsapp"]
 Scope = Literal["full", "short"]
 State = Literal["running", "finished", "stalled"]
+TeamNote = Literal["opening_hours", "diary"]
 
 
 class _Model(BaseModel):
@@ -208,14 +209,15 @@ class Why(StrEnum):
 class ShortTest(_Model):
     """The short test of this draft (T369): `why_not` says why only the full test will
     do (None: a short one may start), `base_version` is the version the change is
-    counted from, and `scenarios` are what a short test would play. `team_unknown`: a
-    changed day is tried at a time taken from the opening hours alone, and the team's
-    hours are only in the business's own words, so she may rightly refuse it (T385)."""
+    counted from, and `scenarios` are what a short test would play. `team_note`: a
+    changed day is tried while the team has notes, which she reads and code does not, so
+    she may rightly refuse (T385). `opening_hours`: the time is by these alone;
+    `diary`: it is by the diary, which the notes may contradict."""
 
     why_not: Why | None
     base_version: int | None
     scenarios: list[ScenarioInfo]
-    team_unknown: bool
+    team_note: TeamNote | None
 
 
 class SimulationOverview(_Model):
@@ -418,7 +420,7 @@ async def get_overview(
             why_not=offer.why,
             base_version=offer.base_version,
             scenarios=[_info(s) for s in offer.scenarios],
-            team_unknown=offer.team_unknown,
+            team_note=offer.team_note,
         ),
         latest_on_draft=_summary(on_draft[0], draft.content_hash) if on_draft else None,
         latest=_summary(latest[0], draft.content_hash) if latest else None,
@@ -571,13 +573,13 @@ def agent_prompt_version(*, receptionist_v2: bool) -> str:
 class ShortOffer:
     """Whether a draft may have a short test: `why` says why not (None: it may), and
     `scenarios` is what would be played, with the bookings chosen by the diary's team
-    (`places`, for the run's name). `team_unknown` is `ShortTest`'s."""
+    (`places`, for the run's name). `team_note` is `ShortTest`'s."""
 
     why: Why | None
     base_version: int | None = None
     scenarios: tuple[Scenario, ...] = ()
     places: tuple[Place, ...] = ()
-    team_unknown: bool = False
+    team_note: TeamNote | None = None
 
 
 async def _base(
@@ -661,14 +663,15 @@ async def short_offer(
         except ToolRefusal:
             return ShortOffer(Why.CLOSED_NOW, version)
     days = {f"booking_free.{day}" for day in (*change.weekdays, *change.dates)}
+    noted = any(e.notes for e in document.employees) and any(
+        s.key in days for s in made
+    )
     return ShortOffer(
         None,
         version,
         tuple(made),
         places=() if picks is None else tuple(picks.places),
-        team_unknown=picks is None
-        and any(e.notes for e in document.employees)
-        and any(s.key in days for s in made),
+        team_note=None if not noted else "opening_hours" if picks is None else "diary",
     )
 
 

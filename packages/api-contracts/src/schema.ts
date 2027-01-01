@@ -5546,17 +5546,18 @@ export interface components {
          * ShortTest
          * @description The short test of this draft (T369): `why_not` says why only the full test will
          *     do (None: a short one may start), `base_version` is the version the change is
-         *     counted from, and `scenarios` are what a short test would play. `team_unknown`: a
-         *     changed day is tried at a time taken from the opening hours alone, and the team's
-         *     hours are only in the business's own words, so she may rightly refuse it (T385).
+         *     counted from, and `scenarios` are what a short test would play. `team_note`: a
+         *     changed day is tried while the team has notes, which she reads and code does not, so
+         *     she may rightly refuse (T385). `opening_hours`: the time is by these alone;
+         *     `diary`: it is by the diary, which the notes may contradict.
          */
         ShortTest: {
             /** Base Version */
             base_version: number | null;
             /** Scenarios */
             scenarios: components["schemas"]["ScenarioInfo"][];
-            /** Team Unknown */
-            team_unknown: boolean;
+            /** Team Note */
+            team_note: ("opening_hours" | "diary") | null;
             why_not: components["schemas"]["Why"] | null;
         };
         /**

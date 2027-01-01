@@ -109,6 +109,7 @@ export function SimulationScreen(props: SimulationScreenProps) {
   const [ended, setEnded] = useState<Ended | null>(null);
   // Polls in a row that could not read: a few, and the screen says it quietly.
   const [misses, setMisses] = useState(0);
+  const [shortStarted, setShortStarted] = useState(false);
   const [seen, setSeen] = useState({ run: props.run, scenario: props.scenario });
   if (seen.run !== props.run || seen.scenario !== props.scenario) {
     setSeen({ run: props.run, scenario: props.scenario });
@@ -121,7 +122,7 @@ export function SimulationScreen(props: SimulationScreenProps) {
   const scenario = live ? live.scenario : props.scenario;
   const run = detail?.run ?? null;
   const going = run?.state === "running";
-  const saysStarted = ended === null && state.status === "started" && going;
+  const saysStarted = ended === null && (shortStarted || state.status === "started") && going;
   const runId = run?.id ?? null;
 
   // The scenario the owner is looking at stays the one shown while the run goes on, whatever fails meanwhile: the poll
@@ -178,7 +179,7 @@ export function SimulationScreen(props: SimulationScreenProps) {
   // not when this draft was already tested (`shortToShow`), nor before anything was ever run.
   const short = overview.short ?? null;
   const offered = short !== null && short.why_not == null;
-  const shortCard = shortToShow(overview);
+  const shortCard = shortToShow(overview, ended !== null && run?.scope === "full");
   const card = shortCard?.why_not === "no_full_pass" && run === null ? null : shortCard;
   const wasShort = run?.scope === "short";
   // With no result for this draft, the next step is to run, not to publish. A run that could not be read is not
@@ -305,11 +306,22 @@ export function SimulationScreen(props: SimulationScreenProps) {
       )}
 
       {card !== null && (
-        <ShortTestCard businessId={businessId} short={card} canRun={canRun} going={going} />
+        <ShortTestCard
+          businessId={businessId}
+          short={card}
+          canRun={canRun}
+          going={going}
+          onStarted={() => setShortStarted(true)}
+        />
       )}
       {wasShort && (
         <Alert tone="info" title={t("short.wasTitle")}>
           {t("short.wasText")}
+          {run?.state === "finished" && run.failed > 0 && !stale && short?.team_note != null && (
+            <p data-team-note className="mt-1">
+              {t("short.teamNote.after")}
+            </p>
+          )}
           {/* The offer above says it already. */}
           {!(card !== null && card.why_not == null) && <NotTested done />}
         </Alert>

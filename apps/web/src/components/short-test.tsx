@@ -2,9 +2,11 @@
 
 import { useActionState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Alert, Card } from "@aibos/ui";
+import { Alert, buttonVariants, Card } from "@aibos/ui";
 import type { ShortTest } from "../api/simulation";
 import { orUnavailable } from "../business/or-unavailable";
+import { staffPath } from "../business/sections";
+import { getPathname } from "../i18n/navigation";
 import { startRunAction, type StartState } from "../simulation/actions";
 import { WHY_NOT_SHORT } from "../simulation/short";
 import { useScenarioTitle } from "./simulation-words";
@@ -52,18 +54,25 @@ export function ShortTestCard({
   short,
   canRun,
   going,
+  onStarted,
 }: {
   businessId: string;
   short: ShortTest;
   canRun: boolean;
   // A run is going on: another one waits.
   going: boolean;
+  // The card is gone once its test runs, so the screen around it says that it started.
+  onStarted?: () => void;
 }) {
   const t = useTranslations("Simulation.short");
   const locale = useLocale();
   const title = useScenarioTitle();
   const why = useWhyNotShort();
-  const [state, formAction] = useActionState(start, START);
+  const [state, formAction] = useActionState(async (was: StartState, form: FormData) => {
+    const now = await start(was, form);
+    if (now.status === "started") onStarted?.();
+    return now;
+  }, START);
   const allowed = short.why_not == null;
   return (
     <section aria-labelledby="short-test" data-short={allowed ? "offered" : "refused"}>
@@ -72,7 +81,17 @@ export function ShortTestCard({
           {t(allowed ? "title" : "refusedTitle")}
         </h2>
         {!allowed ? (
-          <p className="text-sm text-muted-foreground">{why(short.why_not ?? "")}</p>
+          <>
+            <p className="text-sm text-muted-foreground">{why(short.why_not ?? "")}</p>
+            {short.why_not === "nobody_works_then" && (
+              <a
+                href={getPathname({ href: staffPath(businessId), locale })}
+                className={buttonVariants({ variant: "secondary", className: "self-start" })}
+              >
+                {t("toStaff")}
+              </a>
+            )}
+          </>
         ) : (
           <>
             <p className="text-sm text-foreground">
@@ -88,9 +107,9 @@ export function ShortTestCard({
                 ))}
               </ul>
             </div>
-            {short.team_unknown && (
-              <p data-team-unknown className="text-sm text-muted-foreground">
-                {t("teamUnknown")}
+            {short.team_note != null && (
+              <p data-team-note className="text-sm text-muted-foreground">
+                {t(`teamNote.${short.team_note}`)}
               </p>
             )}
             <NotTested />

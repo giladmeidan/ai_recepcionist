@@ -45,8 +45,12 @@ export function PublishScreen({
   // The short test, or why only the full one will do. Before the first publish there is no change to speak of.
   const short = nothing || live === null || simulation === null ? null : shortToShow(simulation);
   const last = simulation?.latest_on_draft ?? null;
+  // A second short test is one of the two ways on only while the draft may have one.
   const shortFailed =
-    last?.scope === "short" && last.state === "finished" && last.passed < last.scenario_count;
+    simulation?.short?.why_not == null &&
+    last?.scope === "short" &&
+    last.state === "finished" &&
+    last.passed < last.scenario_count;
   return (
     <main className="flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("lead")} />

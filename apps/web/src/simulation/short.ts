@@ -20,7 +20,9 @@ export const WHY_NOT_SHORT = [
 
 // The card, when it tells something. Not with nothing changed; not when a full run, or the short test itself, already
 // ran (or runs) on this very draft against the same base: then its results are what the screen is about.
-export function shortToShow(overview: SimulationOverview): ShortTest | null {
+// `fullEnded`: a full run ended since this was read, so what it says of a short test is no longer true (T385).
+export function shortToShow(overview: SimulationOverview, fullEnded = false): ShortTest | null {
+  if (fullEnded) return null;
   const short = overview.short ?? null;
   const last = overview.latest_on_draft ?? null;
   if (short === null || short.why_not === "nothing_changed") return null;

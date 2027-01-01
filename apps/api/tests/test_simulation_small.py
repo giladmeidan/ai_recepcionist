@@ -476,6 +476,25 @@ def test_a_changed_length_is_tried_with_that_service_or_not_at_all() -> None:
     assert none is None and picks.nobody
 
 
+def test_the_refused_time_is_asked_for_the_service_that_was_picked() -> None:
+    """Review E2 and E3: shorter hours, and a first service nobody does or that does not
+    fit the day any more."""
+    for first_length in (BASE.services[0].duration_minutes, 600):
+        body = deepcopy(BODY)
+        body["services"][0]["duration_minutes"] = first_length
+        base = read(body)
+        body["hours"]["weekly"][0]["closes_at"] = "15:00"
+        draft = read(body)
+        team = [person(1, sun="09:00-19:00", mon="09:00-17:00")]
+        picks = TeamPicks(team, draft, CLOCK)
+        made = generate_short(base, draft, small(draft, base), CLOCK, picks)
+        refused = by_key(made)["out_of_policy.sunday"]
+        assert BASE.services[1].name in refused.lines[0]
+        assert refused.refused_at is not None and refused.refused_at >= time(14)
+        name = short_generator(1, picks.places)
+        assert scenarios_of_run(name, draft, CLOCK, base) == made
+
+
 def test_time_off_and_the_end_of_a_shift_are_respected() -> None:
     at = datetime(2027, 3, 4, 12, tzinfo=ZONE)
     half = timedelta(minutes=30)

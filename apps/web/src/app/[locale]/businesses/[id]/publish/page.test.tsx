@@ -648,14 +648,18 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
   });
 
   it("after a short test that failed the two ways on are said, and only then (T385)", async () => {
-    const after = async (item: string, latest: Record<string, unknown>) => {
+    const after = async (
+      item: string,
+      latest: Record<string, unknown>,
+      why_not: string | null = null,
+    ) => {
       const last = { scope: "short", state: "finished", passed: 4, scenario_count: 5, ...latest };
       api.readOverview.mockResolvedValue({
         status: "ok",
         overview: {
           latest_on_draft: { id: ID, generator_version: "scenarios-v2-short-v2", ...last },
           can_run: true,
-          short: { why_not: null, base_version: 2, scenarios: [] },
+          short: { why_not, base_version: 2, scenarios: [] },
         },
       });
       shows({ gates: [gate("simulation", { passed: false, items: [item] })] });
@@ -666,6 +670,8 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     expect(await after("simulation_safety_failed:booking_busy", { scope: "full" })).toBe(false);
     expect(await after("simulation_running", { state: "running", passed: 0 })).toBe(false);
     expect(await after("simulation_stale", { passed: 5 })).toBe(false);
+    // No second short test now: the card under it says why, and the line does not offer one.
+    expect(await after("simulation_short_failed:booking_free", {}, "closed_now")).toBe(false);
   });
 
   it("a below-the-mark run and a failed safety check say she was tested and failed", async () => {

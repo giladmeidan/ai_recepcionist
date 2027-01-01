@@ -610,20 +610,54 @@ async def test_a_new_hour_in_which_nobody_works_needs_the_full_test(
     assert (await gate(salon))[0]
 
 
+async def noted(salon: Salon) -> str | None:
+    offered = (await overview(salon)).short
+    assert offered is not None and offered.why_not is None
+    return offered.team_note
+
+
 async def test_the_team_in_words_only_is_said_and_stops_nothing(salon: Salon) -> None:
-    """On Google nobody typed who works when: the card says what that means."""
+    """She reads the notes and code does not: the card says what that means, for a
+    changed weekday and date, on Google and on our diary (review E1, Q1 to Q3)."""
+    await publish_the_base(salon)
+    close_at(salon, 0, "18:00")
+    assert await noted(salon) is None  # a team with no notes
+    close_at(salon, 0, "17:00")
     salon.target.sql(
         "insert into public.employees (business_id, name, specialties, notes) values "
         f"('{salon.business}', 'טל', 'פן', 'עובדת בימים א׳ ו-ג׳ עד 16:00')"
     )
-    await publish_the_base(salon)
+    await full(salon)
+    assert (await go_live(salon)).snapshot.version == 2
     set_price(salon.target, salon.business, "190")
-    price = (await overview(salon)).short
-    assert price is not None and (price.why_not, price.team_unknown) == (None, False)
+    assert await noted(salon) is None  # a price: no day is tried for itself
     close_at(salon, 0, "18:00")
-    hours = (await overview(salon)).short
-    assert hours is not None and (hours.why_not, hours.team_unknown) == (None, True)
-    assert (await short(salon)).generator_version == short_generator(1)
+    assert await noted(salon) == "opening_hours"
+    assert (await short(salon)).generator_version == short_generator(2)
+    own_diary(salon, (0, "09:00", "18:00"))
+    assert await noted(salon) == "diary"
+    close_at(salon, 0, "17:00")
+    salon.target.sql(
+        "insert into public.business_hours (business_id, on_date, opens_at, closes_at) "
+        f"values ('{salon.business}', '2027-03-07', '09:00', '18:00')"
+    )
+    assert await noted(salon) == "diary"
+
+
+async def test_time_off_in_the_second_week_counts_too(salon: Salon) -> None:
+    """Review Q4: someone who comes on Mondays is away on both of the next two."""
+    await publish_the_base(salon)
+    own_diary(salon, (1, "09:00", "17:00"))
+    set_price(salon.target, salon.business, "190")
+    for day in ("08", "15"):
+        offered = (await overview(salon)).short
+        assert offered is not None and offered.why_not is None
+        salon.target.sql(
+            "insert into public.diary_time_off (business_id, starts_at, ends_at) "
+            f"values ('{salon.business}', '2027-03-{day} 05:00+00', "
+            f"'2027-03-{day} 20:00+00')"
+        )
+    assert await why_not(salon) == "nobody_works_then"
 
 
 async def test_a_short_pass_ends_when_the_base_moves(salon: Salon) -> None:

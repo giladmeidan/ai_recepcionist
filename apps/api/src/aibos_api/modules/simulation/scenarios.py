@@ -562,7 +562,8 @@ class _FirstPicks:
 
 class TeamPicks:
     """A start at which someone who does the service works (T385), as the business's own
-    diary says: she refuses any other, and rightly. `places` are what was chosen.
+    diary says. She reads the team in the notes of the draft, never the diary: where the
+    two agree, she rightly refuses any other start. `places` are what was chosen.
     `nobody`: there were open starts and nobody works at any of them, so there is no
     booking that can rightly be made."""
 
@@ -776,20 +777,20 @@ def _try_day(
         return _starts_on(draft, clock_at, of_service, of, on)
 
     old = opening_hours_of(base.hours)
-    now, before = starts(hours, service), starts(old, service)
-    if not now:
-        return None
-    gone = [s.time() for s in before if s not in now]
-    small_hours = _outside_hours([on], hours)
-    at = gone[-1] if gone else None if small_hours is None else small_hours[1]
-    if at is None:
-        return None
     offered = [(s, starts(hours, s), starts(old, s)) for s in bookable]
     added = [(s, [at for at in new if at not in was]) for s, new, was in offered]
     # New starts are what has to be tried: with any, an old one will not do.
     wanted = [(s, n) for s, n in added if n] or [(s, n) for s, n, _ in offered if n]
     found = picks.pick((s, [n]) for s, n in wanted)
     if found is None:
+        return None
+    # The same service is refused at a time it lost, so that what stops it is the hours.
+    service, _ = found
+    now, before = next((new, was) for s, new, was in offered if s is service)
+    gone = [s.time() for s in before if s not in now]
+    small_hours = _outside_hours([on], hours)
+    at = gone[-1] if gone else None if small_hours is None else small_hours[1]
+    if at is None:
         return None
     refused = _refused_request(key, service, on, at, words)
     booked = _free_booking(f"booking_free.{name}", _plan_at(*found, words))

@@ -8361,7 +8361,7 @@
       },
       "ShortTest": {
         "additionalProperties": false,
-        "description": "The short test of this draft (T369): `why_not` says why only the full test will\ndo (None: a short one may start), `base_version` is the version the change is\ncounted from, and `scenarios` are what a short test would play. `team_unknown`: a\nchanged day is tried at a time taken from the opening hours alone, and the team's\nhours are only in the business's own words, so she may rightly refuse it (T385).",
+        "description": "The short test of this draft (T369): `why_not` says why only the full test will\ndo (None: a short one may start), `base_version` is the version the change is\ncounted from, and `scenarios` are what a short test would play. `team_note`: a\nchanged day is tried while the team has notes, which she reads and code does not, so\nshe may rightly refuse (T385). `opening_hours`: the time is by these alone;\n`diary`: it is by the diary, which the notes may contradict.",
         "properties": {
           "base_version": {
             "anyOf": [
@@ -8381,9 +8381,20 @@
             "title": "Scenarios",
             "type": "array"
           },
-          "team_unknown": {
-            "title": "Team Unknown",
-            "type": "boolean"
+          "team_note": {
+            "anyOf": [
+              {
+                "enum": [
+                  "opening_hours",
+                  "diary"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Note"
           },
           "why_not": {
             "anyOf": [
@@ -8400,7 +8411,7 @@
           "why_not",
           "base_version",
           "scenarios",
-          "team_unknown"
+          "team_note"
         ],
         "title": "ShortTest",
         "type": "object"

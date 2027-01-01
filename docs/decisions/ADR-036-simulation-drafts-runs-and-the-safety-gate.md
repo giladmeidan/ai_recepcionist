@@ -32,7 +32,8 @@ hour in which nobody on the team works, she refused rightly, and the run failed.
   implements, as `simulation` may not import it; appointments are not read). A changed day is tried at a new start; if nobody works at any, there is no short run (`nobody_works_then`) and no old start is tried instead.
 - The diary may change after the run started, so the chosen bookings are frozen in the run's name after the base (`short.py`); one the draft does not offer makes no scenarios, so the gate counts nothing.
 - A business on Google has its team in free text, which code does not read: the run goes by the opening hours as before and the card says what that
-  means (`team_unknown`). The full run is as it was, with the same limit (BEFORE_PILOT, T343).
+  means (`team_note`). On our diary too she answers by the team's notes, never the diary: where they disagree she refuses, the run fails and the card had
+  said so; `booked_once` is not loosened. The full run is as it was, with the same limit (BEFORE_PILOT, T343).
 - A full run that is still going with a failure stops a short run as before, with a reason of its own (`full_run_going`).
 
 ## Context

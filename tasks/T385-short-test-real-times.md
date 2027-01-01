@@ -37,7 +37,7 @@ The full test's own scenarios (BEFORE_PILOT, T343), her behaviour in the English
 1. Sunday closes later and one person works then: the booking is at a new start with a service that person does.
 2. Nobody works at the new hours (also by time off, or an inactive person): refused with `nobody_works_then`; an old hour is never tried instead.
 3. The run's scenarios stay the same when the diary changes after it started; a name with a booking the draft does not offer counts for nothing.
-4. On Google the short test is offered as before, with the note when a day's hours changed and the team has notes.
+4. On Google the short test is offered as before, with the note when a day's hours changed and the team has notes (on our diary with its own words, review E1).
 5. No check, mark or gate is looser: a full run going with a failure still stops a short run and an older short pass.
 6. The full test's scenarios are unchanged (the recorded cassettes replay).
 7. The four wordings, in Hebrew and English.
@@ -70,13 +70,47 @@ Needed? no: fixes inside the scope the owner approved for T369 (option B), no pr
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| M1 | major | `nobody_works_then` text | The full test may ask for those very times, and the cause may be a service nobody gives | fixed in COMMIT |
-| M2 | major | `publish-gates.tsx` | A short run that failed only on a safety check did not show the two ways on | fixed in COMMIT |
-| m1 | minor | `afterShort` text | A failed full run decides too | fixed in COMMIT |
-| m2 | minor | `reply_script_hebrew` text | Hebrew is also expected where the salon has other languages, not English | fixed in COMMIT |
-| m3 | minor | `scenarios.py` `_try_day` | With no team, another service than the first could be asked for | fixed in COMMIT |
-| m4 | minor | tests | Nothing proved that the route hands the team over, nor one person's time off | fixed in COMMIT |
-| m5 | minor | `teamUnknown` text | Claimed that a note holds hours, which code cannot know | fixed in COMMIT |
+| M1 | major | `nobody_works_then` text | The full test may ask for those very times, and the cause may be a service nobody gives | fixed in ebf0363a |
+| M2 | major | `publish-gates.tsx` | A short run that failed only on a safety check did not show the two ways on | fixed in ebf0363a |
+| m1 | minor | `afterShort` text | A failed full run decides too | fixed in ebf0363a |
+| m2 | minor | `reply_script_hebrew` text | Hebrew is also expected where the salon has other languages, not English | fixed in ebf0363a |
+| m3 | minor | `scenarios.py` `_try_day` | With no team, another service than the first could be asked for | fixed in ebf0363a |
+| m4 | minor | tests | Nothing proved that the route hands the team over, nor one person's time off | fixed in ebf0363a |
+| m5 | minor | `teamUnknown` text | Claimed that a note holds hours, which code cannot know | fixed in ebf0363a |
+
+### eval-engineer: no check looser
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| E1 | major | `service.py` `team_note` | On our diary too she answers by the notes; where they disagree the run fails with no warning | fixed in COMMIT2 |
+| E2 | minor | `scenarios.py` `_try_day` | The refused time was asked for the first service, not the one picked | fixed in COMMIT2 |
+| E3 | minor | `scenarios.py` `_try_day` | A first service that does not fit the day gave up a day others fit | fixed in COMMIT2 |
+| E4 | minor | `TeamPicks` | New hours at both ends: only one is tried (said in the runbook) | fixed in COMMIT2 |
+
+### ux-reviewer: changes needed
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| U1 | major | `simulation-screen.tsx` | "A full test is running" stayed after it ended on the open screen | fixed in COMMIT2 |
+| U2 | minor | `simulation-screen.tsx` | A short test started from its card was announced as someone else's | fixed in COMMIT2 |
+| U3 | minor | `nobody_works_then` | Named the wrong screen, with no link | fixed in COMMIT2 |
+| U4 | minor | `simulation-screen.tsx` | After a failed run nothing said that she may have refused rightly | fixed in COMMIT2 |
+| U5 | minor | `publish-screen.tsx` | Could offer a second short test above a card that says there is none | fixed in COMMIT2 |
+| U6 | minor | en.json | "she" with nobody named | fixed in COMMIT2 |
+
+### qa-reviewer: ready
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| Q1 | minor | `test_simulation_short.py` | A team with no notes is not pinned | fixed in COMMIT2 |
+| Q2 | minor | same | Our diary's own note is not pinned | fixed in COMMIT2 |
+| Q3 | minor | same | A changed date is not pinned | fixed in COMMIT2 |
+| Q4 | minor | same | Time off in the second week is not pinned | fixed in COMMIT2 |
+| Q5 | minor | `simulation-screen.test.tsx` | The Hebrew reason is not rendered by any test | fixed in COMMIT2 |
+
+---
+
+## Verification — `verifier`
 
 ---
 
