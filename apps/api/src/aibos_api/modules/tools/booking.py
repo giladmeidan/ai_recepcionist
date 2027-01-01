@@ -1224,11 +1224,12 @@ class _Claim:
 
 
 async def lock_claims(session: AsyncSession, business_id: uuid.UUID) -> None:
-    """Claims of one business are inserted one at a time (T388): everyone who inserts
-    one takes this first (`create_booking` and the calendar reconciler's hold). Inserted
-    at the same instant, two would each wait for the other at the constraint, and the
-    database would stop one with a deadlock, which says nothing about the slot. Held
-    until the transaction ends; no such transaction calls a calendar."""
+    """Live claims of one business are written one at a time (T388): whoever inserts one
+    or settles one as kept takes this first (`create_booking` and the calendar
+    reconciler's hold). Written at the same instant, two would each wait for the other
+    at the constraint, and the database would stop one with a deadlock, which says
+    nothing about the slot. Held until the transaction ends; no such transaction calls a
+    calendar. Order: the conversation's lock, where one is taken, comes before it."""
     await session.execute(
         text(
             "select pg_advisory_xact_lock(hashtext('tools.booking_claims'), "
@@ -1285,6 +1286,10 @@ async def _settle(
 ) -> None:
     if claim is None or claim.id is None:
         return
+    if kept:
+        # A kept claim stays live, so the database may check it against others again.
+        # A released one overlaps nothing.
+        await lock_claims(session, context.business_id)
     await session.execute(
         text(_SETTLE_KEPT if kept else _SETTLE_RELEASED),
         {"b": context.business_id, "id": claim.id},

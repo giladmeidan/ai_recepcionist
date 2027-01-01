@@ -64,6 +64,8 @@ Built by the orchestrator, not a `builder`: about 20 lines of code, after findin
 - On this version: `test_google_booking.py` 52 passed, `test_google_reconcile.py` with the store's unit tests 62 passed, T379's test passed,
   import contracts kept, ruff, format and mypy clean. Before the review fixes the unit tests gave 8,413 passed and one time-limit failure on a
   loaded machine, which passed alone. The whole gate is left to CI.
+- Added after the verification: settling a claim as kept takes the same lock (the verifier forced a deadlock there on a copy of the table), with a test
+  that fails without it: `test_google_booking.py` then 53 passed, the other runs above repeated and passed.
 - Trial merge with #228 (5d76b460), on this version: no conflict.
 ---
 
@@ -73,10 +75,10 @@ Built by the orchestrator, not a `builder`: about 20 lines of code, after findin
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| C1 | major | `booking.py` `_take_claim` | Three claims at the same instant can use up all three tries, so one customer still hears "could not confirm". | A copy of the loop on a private Postgres 16: in 10 of 40 trials with three rivals one ended in 40P01; with an advisory lock first, none in 30. | COMMIT |
-| C2 | minor | the forced-deadlock test | The 3 s statement timeout leaves 0.7 s to spare. | By arithmetic. | COMMIT |
-| C3 | minor | `_take_claim`, the claim's lease | A deadlock wait uses up part of the 60 s lease. | By reading; needs a very slow Google too. | COMMIT |
-| C4 | minor | this file | A placeholder left in the build log. | Read the line. | COMMIT |
+| C1 | major | `booking.py` `_take_claim` | Three claims at the same instant can use up all three tries, so one customer still hears "could not confirm". | A copy of the loop on a private Postgres 16: in 10 of 40 trials with three rivals one ended in 40P01; with an advisory lock first, none in 30. | fixed in 3118d4ae |
+| C2 | minor | the forced-deadlock test | The 3 s statement timeout leaves 0.7 s to spare. | By arithmetic. | fixed in 3118d4ae |
+| C3 | minor | `_take_claim`, the claim's lease | A deadlock wait uses up part of the 60 s lease. | By reading; needs a very slow Google too. | fixed in 3118d4ae |
+| C4 | minor | this file | A placeholder left in the build log. | Read the line. | fixed in 3118d4ae |
 
 Verdict: changes needed (C1).
 
@@ -90,15 +92,22 @@ Verdict: ready.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| Q1 | minor | the forced-deadlock test | The lock check looks at every database of the server. | Two runs at once on one server. | COMMIT |
-| Q2 | minor | the same | As C2. | By arithmetic. | COMMIT |
-| Q3 | minor | the same | If the other side fails, its error is hidden. | Make its insert invalid. | COMMIT |
+| Q1 | minor | the forced-deadlock test | The lock check looks at every database of the server. | Two runs at once on one server. | fixed in 3118d4ae |
+| Q2 | minor | the same | As C2. | By arithmetic. | fixed in 3118d4ae |
+| Q3 | minor | the same | If the other side fails, its error is hidden. | Make its insert invalid. | fixed in 3118d4ae |
 
 Verdict: ready.
 
 ---
 
 ## Verification — written by `verifier` (full track only)
+
+AC 1: pass - `pytest -k same_instant`: 2 passed (three at once: `booked`, `slot_taken`, `slot_taken`, slots offered, 1 row, 1 event). Extra, eight at once: 1 `booked`, 7 `slot_taken`, 1 row, 1 event.
+AC 2: pass - both new tests pass (customers, and reconciler with customer); with `lock_claims` patched out both fail `two claims were being inserted at once`. By reading: only two inserts, both lock first, no calendar call under the lock, no reverse lock order.
+AC 3: pass - `pytest tests/integration/test_google_booking.py tests/integration/test_google_reconcile.py`: `105 passed in 37.33s`; the diff only adds tests (one import line changed). Extra: 10:00 with 10:30 gives one booking, 10:00 with 11:00 two.
+AC 4: pass - T379's test, unchanged, 30 times in one process, both held before `_take_claim`: `30 passed`, `claim taken 30, claim refused 30`. Control without the lock: `3 failed, 27 passed`, `claim raised 40P01: 3`.
+Found, outside the criteria (older than T388): `_settle(kept)` updates a claim without the lock. On a scratch copy of the table, forced non-HOT (as on a full page), against a locked insert: 40P01 in 39 of 2440 trials (25 insert, 14 settle); with HOT possible, 0 of 6476. Not seen through the app.
+Not met, definition of done: HEAD 3118d4ae is not on GitHub (PR #247 head is a5aa0279), so no CI on it; the lock in `hold` had no review; the review table's "fixed in" edits are uncommitted.
 
 ---
 

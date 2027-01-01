@@ -1219,6 +1219,36 @@ async def test_three_customers_at_the_same_instant_are_answered_one_after_anothe
     assert len(google.fake.events) == 1 and google.world.count("bookings") == 1
 
 
+async def test_a_claim_is_settled_as_kept_under_the_lock_of_the_businesss_claims(
+    google: Google,
+) -> None:
+    """T388: the update of a claim that stays live can meet another insert the same way.
+    The database is asked whether the transaction that settles it holds the lock."""
+    await google.connect()
+    google.target.sql(
+        "create function public.settle_probe() returns trigger language plpgsql "
+        "set search_path = '' as $$ begin if not exists (select from "
+        "pg_catalog.pg_locks where locktype = 'advisory' and granted and "
+        "pid = pg_catalog.pg_backend_pid() and classid = "
+        "(pg_catalog.hashtext('tools.booking_claims')::bigint & 4294967295)::oid and "
+        "objid = (pg_catalog.hashtext(new.business_id::text)::bigint "
+        "& 4294967295)::oid) then raise exception 'settled without the lock'; "
+        "end if; return new; end $$; "
+        "create trigger settle_probe before update on public.booking_claims "
+        "for each row when (new.outcome = 'kept') "
+        "execute function public.settle_probe()"
+    )
+    try:
+        outcome = await booking(google)
+    finally:
+        google.target.sql(
+            "drop trigger settle_probe on public.booking_claims; "
+            "drop function public.settle_probe()"
+        )
+    assert outcome.outcome == "booked"
+    assert google.target.sql("select outcome from public.booking_claims") == ["kept"]
+
+
 async def test_a_stale_claim_blocks_nobody_and_a_live_one_refuses_without_asking_google(
     google: Google,
 ) -> None:
