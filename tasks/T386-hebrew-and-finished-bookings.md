@@ -127,21 +127,45 @@ Needed: yes, a change in what the AI does, with paid tests · Given on: 2027-01-
 
 ---
 
-## Review — one round at a125564, written by the orchestrator from the panel's reports
+## Review — one round at a125564, entered by the orchestrator from the panel's reports
 
-| Finding | Severity | Result |
-|---|---|---|
-| E1: v12's words could lead her to propose what the salon cannot keep | blocker | fixed in 70205ef |
-| E2, E3: two orders that contradict; corrections that name a hidden tool | major | fixed in 70205ef |
-| E4: criterion 1 could pass on apologies | major | fixed in 1cdc06a |
-| M1: news of a done action lost above the summary | major | fixed in d9ca43d |
-| M2: on WhatsApp a yes written before the summary was sent booked | major | fixed in d9ca43d |
-| M3, M4: right Hebrew replies stopped (brands in a list; "ok" or a name turned the chat to English) | major | fixed in f53dd62 |
-| M5: a new proposal after a refused booking failed the turn | major | fixed in d9ca43d |
-| Q1, Q2, Q3: three tests missing | major | fixed in df72df0 |
-| E6: a fifth model call | minor | not fixed: it widens ADR-047's spend bound |
-| E9: a reply check shared with the diary | minor | not fixed: the diary is out of scope |
-| The other minors | minor | fixed in f53dd62, d9ca43d, 70205ef, df72df0, 1cdc06a |
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| M1 | major | `diary_reply.py`, `loop.py` | News of a done action lost above the summary | hand over, then propose | fixed in d9ca43d |
+| M2 | major | `booking_summary.py`, `channels/turn.py` | WhatsApp: a yes written before the summary was sent booked | "מעולה, תודה" while she answers | fixed in d9ca43d |
+| M3 | major | `language_check.py` | Right Hebrew replies with brands in a list were stopped | "- Wella\n- Redken" | fixed in f53dd62 |
+| M4 | major | `language.py` | "ok", a name or an email turned a Hebrew chat to English | salon with both languages | fixed in f53dd62 |
+| M5 | major | `booking_summary.py` | A new proposal after a refused booking failed the turn | an earlier booking appears after the summary | fixed in d9ca43d |
+| M6 | minor | `loop.py`, `language_check.py` | Dead code; a French customer's diary summary changed | read | fixed in d9ca43d |
+
+Verdict: changes needed; all put right.
+
+### Evals — `eval-engineer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| E1 | blocker | `booking_sentences.py` | v12's words could lead her to propose what the salon cannot keep | `nobody-does-it-that-day` | fixed in 70205ef |
+| E2 | major | `prompt.py` | Two contradicting orders for a returning customer | `wa-returning-books-again-at-the-same-hour` | fixed in 70205ef |
+| E3 | major | `loop.py` | Corrections named a tool that is not shown | a false "קבעתי" on turn one | fixed in 70205ef |
+| E4 | major | `language_evals.py` | Criterion 1 could pass on apologies alone | two wrong replies | fixed in 1cdc06a |
+| E5 | minor | prompt, judge | E5, E7, E8, E10: small wording and judge points | read | fixed in 70205ef |
+| E6 | minor | `loop.py` | No fifth call on Google | four looks | not fixed (it widens ADR-047's spend bound) |
+| E9 | minor | `reply_check.py` | One way to ask the name is not read | "איך קוראים לך?" | not fixed (shared with the diary) |
+
+Verdict: changes needed before a paid run; put right.
+
+### QA — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| Q1 | major | `loop.py` | No test that the turn streams nothing in the wrong language | mutation | fixed in df72df0 |
+| Q2 | major | `language_lines.py` | The line for a booking nobody is sure of had no test | mutation | fixed in df72df0 |
+| Q3 | major | `loop.py` | Her English words above the Google summary had no test | mutation | fixed in df72df0 |
+| Q4 | minor | several | Q4 to Q10: smaller missing tests | mutations | fixed in df72df0 |
+
+Verdict: changes needed; put right.
 
 ---
 
