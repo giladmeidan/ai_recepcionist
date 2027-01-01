@@ -5609,7 +5609,14 @@ export interface components {
              */
             type: "entry" | "suggestion";
         };
-        /** SimulationOverview */
+        /**
+         * SimulationOverview
+         * @description `nobody_works` (T387): the business books in our own diary and nobody of its
+         *     team works at any time the full test could ask for, so its booking scenario asks as
+         *     it would with no team, and she may rightly refuse it. `team_notes`: on our diary,
+         *     the draft has notes about the team, which she answers by and which may disagree
+         *     with the diary that chooses the time.
+         */
         SimulationOverview: {
             /** Can Run */
             can_run: boolean;
@@ -5620,11 +5627,15 @@ export interface components {
             latest_on_draft: components["schemas"]["RunSummary"] | null;
             /** Mark */
             mark: number;
+            /** Nobody Works */
+            nobody_works: boolean;
             /** Scenarios */
             scenarios: components["schemas"]["ScenarioInfo"][];
             short: components["schemas"]["ShortTest"] | null;
             /** Spent Today Usd */
             spent_today_usd: number;
+            /** Team Notes */
+            team_notes: boolean;
         };
         /**
          * SimulationTranscript

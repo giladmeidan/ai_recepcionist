@@ -90,7 +90,13 @@ export function PublishScreen({
 
       {/* Each part keeps its place when it is left out, so the history and the panel keep their state. */}
       {nothing && <ReconnectAlerts gates={view.gates} businessId={business.id} />}
-      <SimulationWatch businessId={business.id} running={running} runId={runId} quiet={nothing} />
+      <SimulationWatch
+        businessId={business.id}
+        running={running}
+        runId={runId}
+        newest={simulation === null ? undefined : (simulation.latest ?? null)}
+        quiet={nothing}
+      />
       {!nothing && (
         <PublishGates gates={view.gates} businessId={business.id} shortFailed={shortFailed} />
       )}
@@ -100,6 +106,7 @@ export function PublishScreen({
           short={short}
           canRun={simulation.can_run}
           going={running}
+          nobodyAtAll={simulation.nobody_works}
         />
       )}
       {!nothing && (

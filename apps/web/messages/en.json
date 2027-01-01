@@ -2583,6 +2583,11 @@
     "chat": {
       "offered": "Ready answers offered to the customer"
     },
+    "nobodyWorks": {
+      "title": "The booking scenario of the next full test may fail",
+      "text": "According to the diary, there is no open time in the next 14 days at which someone on the team works and gives a bookable service. In the next full test the receptionist may rightly refuse to book, and that scenario then counts as failed. Update the hours and services on \"Team\"."
+    },
+    "notesDisagree": "The booking scenario failed. The notes about the team may not agree with \"Team\": the time was chosen by the team's hours in the diary, and the receptionist answers by the notes. Make them agree, then test again.",
     "short": {
       "title": "A short test is enough for this change",
       "refusedTitle": "This change needs the full test",
@@ -2593,9 +2598,11 @@
       "notTestedText": "The other services, policies, complaints, questions with no information, and switching to English. If an old price or time is also written in an FAQ or a policy, the short test will not find it.",
       "teamNote": {
         "opening_hours": "The test picks a time by the opening hours, and does not read what the notes about the team say. If nobody works at that time, the receptionist will rightly refuse and the scenario will not pass. In that case, run the full test.",
-        "diary": "The time was chosen by the team's hours in the diary, and the receptionist answers by the notes about the team. If they say otherwise, she will refuse and the scenario will not pass. In that case, run the full test.",
-        "after": "If the receptionist refused to book because, by the notes, nobody on the team works at that time, she was right. Running it again will not help; you can run the full test."
+        "diary": "The time was chosen by the team's hours in the diary, and the receptionist answers by the notes about the team. If they say otherwise, she will refuse and the scenario will not pass. Make the notes about the team and \"Team\" agree.",
+        "after": "If the receptionist refused to book because, by the notes, nobody on the team works at that time, the notes about the team and \"Team\" do not agree. Make them agree, then test again.",
+        "afterOpeningHours": "If the receptionist refused to book because, by the notes, nobody on the team works at that time, she was right. Running it again will not help; you can run the full test."
       },
+      "nobodyAtAll": "According to the diary, there is no open time in the next 14 days at which someone on the team works and gives a bookable service, so there is no short test. The booking scenario of a full test may fail too: the receptionist may rightly refuse to book. Update the hours and services on \"Team\".",
       "toStaff": "Go to Team",
       "run": "Run the short test",
       "running": "Running…",
@@ -2612,7 +2619,7 @@
         "last_full_run_failed": "The last full test did not pass. A full test that passes is needed first.",
         "closed_now": "The business is closed now, and the receptionist only takes messages outside opening hours. Run the short test when the business is open, or the full test now.",
         "full_run_going": "A full test is running now, and at least one scenario in it did not pass. When it ends it will be clear whether a short test is possible.",
-        "nobody_works_then": "According to the diary, nobody on the team gives the service at the times the short test has to try, so no appointment can be booked then. Update the hours and services on \"Team\", or run the full test. The full test does not look at the team's hours in the diary.",
+        "nobody_works_then": "According to the diary, nobody on the team gives the service at the times the short test has to try, so no appointment can be booked then. Update the hours and services on \"Team\", or run the full test, which looks for a time when someone on the team does work.",
         "nothing_changed": "Nothing changed since the last version that passed the full test.",
         "unknown": "This change needs all the scenarios to be run."
       }
