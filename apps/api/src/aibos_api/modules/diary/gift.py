@@ -7,7 +7,8 @@ that holds a `booked` appointment which has ended, on or after the first day tha
 counts.
 So two appointments on one day are one visit, a move counts once, on its new day, and a
 family on one phone is counted together. A mark counts only while its appointment is
-`booked`.
+`booked`, and only if it was made on the appointment's local day or later: "given" is
+never pressed before the day, so an earlier mark is one that was moved on with it.
 """
 
 import uuid
@@ -38,7 +39,7 @@ class GiftAppointment:
     starts_at: datetime
     ends_at: datetime
     status: AppointmentStatus
-    given: bool  # its "given" mark is set, whether or not it counts
+    given_at: datetime | None  # when "given" was pressed, whether or not it counts
 
 
 @dataclass(frozen=True)
@@ -71,9 +72,22 @@ class Count:
 @dataclass(frozen=True)
 class Press:
     refusal: Refusal | None = None
-    # The appointments whose mark is to be set ("given") or cleared (undo). Empty when
-    # refused, and when the press changes nothing.
+    # The appointments whose `gift_given_at` is to be set to now ("given") or cleared
+    # (undo). Empty when refused, and when the press changes nothing.
     write: tuple[uuid.UUID, ...] = ()
+
+
+def _day(one: GiftAppointment, zone: ZoneInfo) -> date:
+    return one.starts_at.astimezone(zone).date()
+
+
+def _marked(one: GiftAppointment, zone: ZoneInfo) -> bool:
+    """Whether its "given" mark counts."""
+    return (
+        one.status is AppointmentStatus.BOOKED
+        and one.given_at is not None
+        and one.given_at.astimezone(zone).date() >= _day(one, zone)
+    )
 
 
 def visit_days(
@@ -87,7 +101,7 @@ def visit_days(
     for one in appointments:
         if one.status is not AppointmentStatus.BOOKED or one.ends_at > now:
             continue
-        day = one.starts_at.astimezone(zone).date()
+        day = _day(one, zone)
         if since is None or day >= since:
             days.setdefault(one.phone, set()).add(day)
     return {phone: sorted(found) for phone, found in days.items()}
@@ -98,8 +112,8 @@ def _given_days(
 ) -> dict[str, list[date]]:
     days: dict[str, set[date]] = {}
     for one in appointments:
-        if one.status is AppointmentStatus.BOOKED and one.given:
-            days.setdefault(one.phone, set()).add(one.starts_at.astimezone(zone).date())
+        if _marked(one, zone):
+            days.setdefault(one.phone, set()).add(_day(one, zone))
     return {phone: sorted(found) for phone, found in days.items()}
 
 
@@ -141,7 +155,7 @@ def count(
     marks: dict[uuid.UUID, Mark] = {}
     due_today: set[str] = set()
     for one in appointments:
-        day = one.starts_at.astimezone(zone).date()
+        day = _day(one, zone)
         if one.status is not AppointmentStatus.BOOKED or day < rule.since:
             continue
         mark = _mark(
@@ -179,14 +193,12 @@ def press(
     if given:
         return Press(mark.refusal) if mark.refusal else Press(write=(appointment_id,))
     one = next(a for a in appointments if a.id == appointment_id)
-    day = one.starts_at.astimezone(zone).date()
     return Press(
         write=tuple(
             a.id
             for a in appointments
             if a.phone == one.phone
-            and a.status is AppointmentStatus.BOOKED
-            and a.given
-            and a.starts_at.astimezone(zone).date() == day
+            and _marked(a, zone)
+            and _day(a, zone) == _day(one, zone)
         )
     )

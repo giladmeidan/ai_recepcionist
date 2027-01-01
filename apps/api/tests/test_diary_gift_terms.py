@@ -38,7 +38,7 @@ def history(
             starts_at=TEN_AM - timedelta(days=days),
             ends_at=TEN_AM - timedelta(days=days) + timedelta(minutes=30),
             status=status,
-            given=False,
+            given_at=None,
         )
         for c in range(customers)
         for days in ago

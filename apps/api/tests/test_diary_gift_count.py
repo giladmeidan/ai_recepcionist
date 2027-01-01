@@ -2,6 +2,7 @@
 no database. The salon is in Israel and the gift comes on the 5th visit."""
 
 import uuid
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -35,7 +36,8 @@ def at(
     given: bool = False,
     minutes: int = 30,
 ) -> GiftAppointment:
-    """An appointment `day` days from today (or on that date), at that local time."""
+    """An appointment `day` days from today (or on that date), at that local time.
+    `given`: marked during it."""
     local = day if isinstance(day, date) else TODAY + timedelta(days=day)
     starts = datetime.combine(local, datetime.strptime(clock, "%H:%M").time(), ZONE)
     return GiftAppointment(
@@ -44,7 +46,7 @@ def at(
         starts_at=starts,
         ends_at=starts + timedelta(minutes=minutes),
         status=status,
-        given=given,
+        given_at=starts if given else None,
     )
 
 
@@ -111,6 +113,44 @@ def test_a_mark_counts_only_while_its_appointment_is_booked(
     history = weekly(-35, -28, -21, -14)
     history += [at(-7, status=status, given=True), at(0)]
     assert seen(history, history[5]) == (5, True, False)
+
+
+def moved(one: GiftAppointment, days: int) -> GiftAppointment:
+    return replace(
+        one,
+        starts_at=one.starts_at + timedelta(days=days),
+        ends_at=one.ends_at + timedelta(days=days),
+    )
+
+
+def test_a_marked_appointment_moved_to_a_later_day_is_not_given() -> None:
+    marked = moved(at(0, given=True), 28)  # "given" today, then moved four weeks on
+    four = weekly(-28, -21, -14, -7)
+    next_week, later = at(7), at(21)
+    history = [*four, next_week, later, marked]
+    assert seen(history, next_week) == (5, True, False)
+    assert seen(history, marked) == (5, True, False)
+    # once the ones before it have happened, they count and stay due
+    then = NOW + timedelta(days=28)
+    assert seen(history, next_week, now=then) == (5, True, False)
+    assert seen(history, marked, now=then) == (5, True, False)
+    assert count(history, RULE, ZONE, then).due_today == 1
+    result = press(history, RULE, ZONE, then, marked.id, given=True)
+    assert (result.refusal, result.write) == (None, (marked.id,))  # written again
+
+
+def test_a_marked_appointment_moved_to_an_earlier_day_keeps_its_mark() -> None:
+    marked = moved(at(0, given=True), -1)
+    history = [*weekly(-29, -22, -15, -8), marked]
+    assert seen(history, marked) == (5, False, True)
+
+
+def test_the_day_of_the_press_is_the_salons_day() -> None:
+    # 00:30 local on the appointment's day is still the day before in UTC.
+    one = replace(
+        at(0, "00:30"), given_at=datetime(2027, 5, 19, 21, 30, tzinfo=ZoneInfo("UTC"))
+    )
+    assert seen([*weekly(-28, -21, -14, -7), one], one) == (5, False, True)
 
 
 def test_two_appointments_of_one_phone_on_one_day_are_one_visit() -> None:

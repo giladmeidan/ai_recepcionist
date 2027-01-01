@@ -51,7 +51,7 @@ def planted() -> list[GiftAppointment]:
             starts_at=NOW - timedelta(days=days),
             ends_at=NOW - timedelta(days=days) + timedelta(minutes=30),
             status=AppointmentStatus.BOOKED,
-            given=False,
+            given_at=None,
         )
         for c in range(10)
         for days in (135, 100)
