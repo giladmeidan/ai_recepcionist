@@ -820,6 +820,38 @@ WATCH_SIGS: dict[str, str | tuple[str, ...]] = {
 WATCH_TABLES = frozenset(
     {"private.watch_beats", "private.watch_incidents", "private.watch_pickups"}
 )
+# T384 (ADR-053): the clean-up of old data. One salon's functions are the job role's
+# alone, the two across salons the worker's login's; what both build on, and erasing one
+# customer, are the owner's. Expected where `job["retention"]`.
+RETENTION_SIGS: dict[str, str | tuple[str, ...]] = {
+    "private.retention_start(jsonb)": "job",
+    "private.retention_delete(text, jsonb, integer)": "job",
+    "private.retention_files(jsonb, integer)": "job",
+    "private.retention_file_deleted(uuid, jsonb)": "job",
+    "private.retention_finish()": "job",
+    "private.retention_due(integer)": "aibos_worker",
+    "private.retention_jobs(jsonb, integer)": "aibos_worker",
+    "private.retention_since(jsonb, text)": (),
+    "private.retention_chats(uuid, jsonb, text, uuid[], integer)": (),
+    "private.retention_taken(uuid, uuid[])": (),
+    "private.retention_messages(uuid, jsonb, integer)": (),
+    "private.retention_simulations(uuid, jsonb, integer)": (),
+    "private.retention_snapshots(uuid, jsonb, text)": (),
+    "private.retention_appointments(uuid, jsonb, integer)": (),
+    "private.retention_contacts(uuid, jsonb, uuid[], integer)": (),
+    "private.retention_suggestions(uuid, jsonb, integer)": (),
+    "private.retention_sources(uuid, jsonb, integer)": (),
+    "private.retention_finished_jobs(jsonb, integer)": (),
+    "private.retention_counts(uuid, jsonb)": (),
+    "private.retention_salon(boolean)": (),
+    "private.retention_drop_chats(uuid, uuid[], timestamp with time zone)": (),
+    "private.retention_hold_identities(uuid, uuid)": (),
+    "private.retention_drop_contacts(uuid, uuid[])": (),
+    "private.retention_add(uuid, text, integer)": (),
+    "private.erase_customer(uuid, uuid, text)": (),
+}
+# The switch and the last look at each salon: the owner's alone, as the watch's tables.
+RETENTION_TABLES = frozenset({"private.retention_switch", "private.retention_runs"})
 TOLERATED_SCHEMA = re.compile(r"^aibos_jobs_test_[0-9a-f]{32}$")
 SETTING_ROLES = ("aibos_api", "aibos_worker", "aibos_queue", "aibos_job")
 JOB_ROLE = "aibos_job"
@@ -1500,6 +1532,7 @@ select jsonb_build_object(
     'sources', to_regclass('public.knowledge_sources') is not null,
     'channels', to_regclass('public.channel_connections') is not null,
     'watch', to_regclass('private.watch_incidents') is not null,
+    'retention', to_regclass('private.retention_switch') is not null,
     'spend', to_regprocedure(
       'private.platform_llm_spend(integer, numeric)') is not null,
     'integrations', to_regclass('public.integrations') is not null,
@@ -1747,6 +1780,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "uploads": False,
         "channels": False,
         "watch": False,
+        "retention": False,
         "spend": False,
         "integrations": False,
         "simulation": False,
@@ -1818,6 +1852,8 @@ def wanted_definers(job: Mapping[str, Any]) -> dict[str, str | tuple[str, ...]]:
         wanted[TOKEN_SIG] = "job"
     if job.get("watch"):
         wanted.update(WATCH_SIGS)
+    if job.get("retention"):
+        wanted.update(RETENTION_SIGS)
     return wanted
 
 
@@ -1895,9 +1931,16 @@ def managed_findings(facts: Facts, target_name: str) -> list[str]:
     return found
 
 
+def private_tables(job: Mapping[str, Any]) -> frozenset[str]:
+    """The relations `private` may hold on this database (T381, T384)."""
+    return (WATCH_TABLES if job.get("watch") else frozenset()) | (
+        RETENTION_TABLES if job.get("retention") else frozenset()
+    )
+
+
 def watch_table_findings(rel: Mapping[str, Any]) -> list[str]:
-    """T381: a table of the watch is the owner's alone: row security forced with no
-    policy, and no privilege of any other role, whole or by column."""
+    """T381, T384: a table of `private` is the owner's alone: row security forced with
+    no policy, and no privilege of any other role, whole or by column."""
     name = qualified(rel)
     found: list[str] = []
     if not (rel["rls"] and rel["force"]):
@@ -1920,7 +1963,7 @@ def classify(facts: Facts) -> Classified:
         name = qualified(rel)
         if rel["schema"] in SUPABASE_MANAGED:
             continue  # managed_findings
-        if job_of(facts).get("watch") and name in WATCH_TABLES:
+        if name in private_tables(job_of(facts)):
             findings += watch_table_findings(rel)
         elif rel["kind"] == "S":
             sequences.append(rel)
@@ -2483,9 +2526,7 @@ def function_findings(facts: Facts) -> list[str]:
                 f"{sig}: private holds only is_business_member and job_business_id [F3]"
             )
     for rel in facts["relations"]:
-        if rel["schema"] == "private" and not (
-            job.get("watch") and qualified(rel) in WATCH_TABLES
-        ):
+        if rel["schema"] == "private" and qualified(rel) not in private_tables(job):
             found.append(f"{qualified(rel)}: private holds no relation [F3]")
     # functions elsewhere in procrastinate are covered by rule Q
     return found
@@ -2853,6 +2894,8 @@ def test_public_and_private_hold_no_other_function(
         expected.add(TOKEN_SIG)  # T043: the job role's sealed-token read
     if facts["job"].get("watch"):
         expected |= set(WATCH_SIGS)
+    if facts["job"].get("retention"):
+        expected |= set(RETENTION_SIGS)
     assert {sig for s, sig in found if s == "private"} == expected
     assert [f for f in function_findings(facts) if "[F3]" in f] == []
 
@@ -3423,6 +3466,25 @@ JOB_PLANTS: dict[str, tuple[str, str | tuple[str, ...]]] = {
             "to {worker};"
         ),
         "private.service_health(integer, integer): ACL is",
+    ),
+    "retention: the switch granted to the job role": (
+        "grant insert on private.retention_switch to {job};",
+        "private.retention_switch: a role other than postgres holds a privilege [T4]",
+    ),
+    "retention: erasing one customer given to the job role": (
+        "grant execute on function private.erase_customer(uuid, uuid, text) to {job};",
+        "private.erase_customer(uuid, uuid, text): ACL is",
+    ),
+    "retention: a salon's deletion given to the worker": (
+        (
+            "grant execute on function private.retention_delete(text, jsonb, integer) "
+            "to {worker};"
+        ),
+        "private.retention_delete(text, jsonb, integer): ACL is",
+    ),
+    "retention: a DELETE for the job role": (
+        "grant delete on public.conversations to {job};",
+        "public.conversations: {job} holds DELETE [T4]",
     ),
     "job: UPDATE of a connection's status": (
         "grant update (status) on public.channel_connections to {job};",

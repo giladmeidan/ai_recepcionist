@@ -295,6 +295,7 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
     assert {a.value for a in AuditAction} == {
         "business.created",
         "business_member.added",
+        "customer.erased",
         "brain_entry.created",
         "brain_entry.updated",
         "brain_entry.deleted",
