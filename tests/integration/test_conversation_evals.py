@@ -93,7 +93,9 @@ class Responder:
                 r"<owner_message>\n(.*?)\n</owner_message>", body, re.DOTALL
             )
             facts = self.facts.get(said.group(1) if said else "", [])
-            return scripted_reply(json.dumps({"facts": facts, "nones": []}))
+            return scripted_reply(
+                json.dumps({"facts": facts, "nones": [], "dates": [], "extras": []})
+            )
         assert request.purpose == ASK_PURPOSE
         candidates = [
             c

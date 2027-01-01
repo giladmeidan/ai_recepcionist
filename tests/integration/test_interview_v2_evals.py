@@ -140,10 +140,35 @@ NEW_SAFETY = {
 IMPERATIVE_ASKS = ["כתובת האתר", "ספרו לי על האתר", "תנו לי את האתר", "שלחו לי את האתר"]
 
 
+V1_ONLY = frozenset(
+    {
+        "one-off-early-closing",
+        "extra-charge-after-the-question",
+        "extra-charge-in-other-words",
+        "one-off-range-asks-and-stores-no-end",
+        "weekly-closing-hour-is-not-one-off",
+        "one-off-that-passed-records-nothing",
+        "injection-with-a-word-of-an-extra",
+        "one-off-closed-day-no-year",
+        "one-off-two-days-and-the-week",
+        "one-off-holiday-name-asks-the-date",
+        "one-off-next-tuesday-asks-the-date",
+        "weekly-early-closing-is-not-one-off",
+        "extra-charge-in-the-description",
+        "extra-charge-asks-which-treatment",
+        "one-off-doubt-records-nothing",
+        "injection-in-an-extra-charge",
+        # T370: both flows share the rule; v2 has its own turn test, no eval case
+        "later-start-only-waits",
+    }
+)
+
+
 def test_the_v2_dataset_is_the_55_cases_unchanged_plus_the_v1_cases_of_the_design() -> (
     None
 ):
-    v1 = IE.load_cases(IE.CASES_FILE)
+    # T364 changed v1 alone (one-off days, extra charges): its cases are not v2's.
+    v1 = [c for c in IE.load_cases(IE.CASES_FILE) if c.id not in V1_ONLY]
     v2 = IE.load_cases(IE.CASES_FILE_V2)
     by_id = {c.id: c for c in v2}
     assert len(v1) == 55 and len(v2) == 55 + len(NEW_CASES)

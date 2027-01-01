@@ -149,10 +149,13 @@ same component (`apps/web/src/components/chat-parts.tsx`). Differences, each dec
   said is recorded, and what the agent only inferred is a count with a link to "מוח עסקי".
 - **The question:** "למה אני שואל" under each question, from the catalog, and "לא עכשיו" as a quiet button in the message row
   beside "שליחה" (disabled while a turn runs; not in "עוד כמה פרטים", where "ממשיכים" shows under the question instead). A step
-  that asks nothing (בדיקה, פרסום, or a chapter with nothing left) has no open question, no "לא עכשיו" and no message box.
+  that asks nothing (בדיקה, פרסום, or a chapter with nothing left) has no open question and no "לא עכשיו". בדיקה and פרסום have the
+  message box all the same, and once a version is live so has every chapter but מקורות (T370; no design draws it, the owner reviews
+  the look): an answer there gets one line in the agent's bubble, written by the screen from what was stored, and once live the
+  chat of פרסום stands above its cards. What was not recorded is a list in the echo: name, fields, reason, link.
   **v2 only (T237, `SETUP_AGENT_V2=1`):** a chapter with nothing left ends with a reply of the agent that answers and asks nothing, and
   the end card keeps the message box under it (no "לא עכשיו", no answer panel: nothing is open), so the owner may keep typing; the
-  agent answers and asks nothing until "ממשיכים". After v1's `chapter_done` (no text) there is still no message box. The screen draws a
+  agent answers and asks nothing until "ממשיכים". After v1's `chapter_done` (no text) there is no message box before the first publish. The screen draws a
   question of another chapter, when the conversation leads there, as any question. No new text or layout beyond the box.
 - **The panel (T224, smaller):** from 1024 px it stands beside the chat and shows the current chapter only: "בפרק הזה" with
   its count and bar (cobalt when the chapter is complete, amber otherwise), its missing items (critical first, each with
@@ -383,8 +386,17 @@ it is not the owner's concern here; "סימולציה" and "שיחת ניסיו�
   the outcome in words, the counts (chats, bookings, messages taken, leads, handoffs, questions without an answer,
   failures); the chosen row on the soft cobalt fill. Those who wait for a person come first, marked
   "ממתינה לך" with an amber edge, then the paused ones the team answered ("עניתם", T360); the filters "הכול", "ממתינות לך" and "שאלה ללא מענה" show their counts; "עוד לקוחות" is a cursor
-  link. The search above the filters looks only through the rows of the page shown (the API has no search); it says so to
-  a screen reader. "נקבע תור" is cobalt, not green.
+  link. "נקבע תור" is cobalt, not green.
+- **The name and the search (T367):** the newest name she gave stands beside the masked number in the row, the chat's
+  header and the phone's bar; a long name is cut, never the number. The box above the filters searches every customer of
+  the chosen tab by a name, her number (all digits for owner and administrator, the last four for others) or her last
+  message, a short pause after typing; the words are in no address. While something is typed the list is the answer, with
+  "עוד לקוחות" as a button; one line says how many, "מחפשים", that nothing was found (naming the tab, and pointing to
+  "חסומים" when someone is blocked) or that it could not search. T360's redraw asks again and keeps the last answer if it
+  cannot. The box is there whenever the business has customers.
+- **Calling her (T367):** owner and administrator have "הצגת המספר" in the chat's header and in the customer fold; it
+  becomes a `tel:` link, held on the screen only until another chat is opened. A number she left in a message or a lead
+  is a `tel:` link for them, and its last four digits for everyone else (and where it is her own WhatsApp number).
 - **On a phone (T362):** one thing at a time: the list, or, once the address names a chat, only the chat (one that is gone
   or could not be read too), under a slim sticky bar with "חזרה לרשימה" and the customer's masked number. The page scrolls,
   not a box in it; the reply box sticks to the foot of the window and is short (the hint is for a screen reader, the
@@ -415,7 +427,7 @@ it is not the owner's concern here; "סימולציה" and "שיחת ניסיו�
 - **States:** a reply that is waiting makes the page draw again every 3 seconds, at most 20 times; empty, filtered-empty,
   error and "the chat is gone" states; the four refusals (`not_paused`, `window_closed`, `already_paused`, `chat_over`) have
   their own words. `he` (RTL) and `en`.
-- Screenshots: `tasks/evidence/T309/conversations-*.png` (T309's two panels) and `tasks/evidence/T325/conversations-*.png`
+- Screenshots: `tasks/evidence/T367/` (the search, the names and the number), `tasks/evidence/T309/conversations-*.png` (T309's two panels) and `tasks/evidence/T325/conversations-*.png`
   (the workspace: he at 1440, 1024 and 375 px with the details dialog, en at 1440 and 375 px). The Hebrew is
   the builder's draft, for the owner to approve (the whole `Conversations` namespace in `apps/web/messages/he.json`).
 - **Blocking a contact (T321, ADR-043; no canvas screen covers it, so it follows this section):** in the customer fold of "פרטי

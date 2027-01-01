@@ -41,8 +41,15 @@ before): a weekday's `opens_at`, `closes_at` or both ends of its break go over t
 as it is under the write lock, and the rest of the day stays. Nothing is added to what
 was said. With no row, a closed day or a merged day that is not valid, the fact is
 refused.
+
+A DATED DAY (T364, `dated_days`, the v1 turn) that states only some of its times is
+completed the same way: from the row of that date when it is open, else from the regular
+hours of its weekday. A break that no longer fits is left out. With no open day to take
+the rest from, nothing is written and the caller is told (`needs_day`). The weekday's
+own row is never touched.
 """
 
+import datetime
 import uuid
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
@@ -561,6 +568,8 @@ class FactsSaid:
     written: tuple[int, ...]
     incomplete: tuple[int, ...]
     refused: tuple[int, ...]
+    # Dated days (T364) that state part of the day, with no open day to complete it.
+    needs_day: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -593,12 +602,56 @@ def _day_change(kind: EntryKind, given: Mapping[str, Any]) -> dict[str, Any]:
     return {**rest.model_dump(mode="json", include=set(stated)), **times}
 
 
+def _open_day(known: KnownEntries, key: Mapping[str, Any]) -> dict[str, Any] | None:
+    about = Suggested(
+        uuid.uuid4(), EntryKind.HOURS, None, match_key(EntryKind.HOURS, key), dict(key)
+    )
+    entry = known.target(about).entry
+    if not isinstance(entry, HoursEntry) or entry.is_closed:
+        return None
+    return known.fields(EntryKind.HOURS, entry)
+
+
+def _is_part_of_a_date(kind: EntryKind, given: Mapping[str, Any]) -> bool:
+    return (
+        kind is EntryKind.HOURS
+        and given.get("on_date") is not None
+        and given.get("is_closed") is not True
+        and (given.get("opens_at") is None or given.get("closes_at") is None)
+        and any(given.get(name) is not None for name in _DAY_TIMES)
+    )
+
+
+def _whole_date(known: KnownEntries, given: Mapping[str, Any]) -> dict[str, Any] | None:
+    """A dated day's stated times over the day it changes (module docstring); None when
+    there is no open day to take the rest from."""
+    on_date = datetime.date.fromisoformat(str(given["on_date"]))
+    weekday = (on_date.weekday() + 1) % 7
+    base = _open_day(known, {"on_date": given["on_date"]})
+    base = base or _open_day(known, {"weekday": weekday})
+    if base is None:
+        return None
+    stated = {name: v for name, v in given.items() if v is not None}
+    whole = {**{name: base.get(name) for name in _DAY_TIMES}, **stated}
+    starts, ends = whole["break_starts_at"], whole["break_ends_at"]
+    if (
+        "break_starts_at" not in stated
+        and "break_ends_at" not in stated
+        and starts is not None
+        and ends is not None
+        and not whole["opens_at"] < starts < ends < whole["closes_at"]
+    ):
+        whole["break_starts_at"] = whole["break_ends_at"] = None
+    return whole
+
+
 async def say_facts(
     session: AsyncSession,
     business_id: uuid.UUID,
     facts: Sequence[SaidFact],
     *,
     partial_days: bool = False,
+    dated_days: bool = False,
 ) -> FactsSaid:
     """Write what the owner said as ONE change (one `change_id`, undone together by
     `undo_change`), each Brain row with its quote. Owner and administrator; a stranger
@@ -610,7 +663,8 @@ async def say_facts(
     and writes nothing. Never raises for a fact: it says what became of each.
 
     `partial_days`: a change of part of a day is completed from the Brain (module
-    docstring); False (the default) refuses it."""
+    docstring); False (the default) refuses it. `dated_days`: the same for a dated day
+    (`needs_day` when there is nothing to complete it from)."""
     await begin_write(session, business_id)
     kinds = sorted({fact.kind for fact in facts})
     known = KnownEntries(
@@ -619,13 +673,20 @@ async def say_facts(
     planned: list[_Planned] = []
     incomplete: list[int] = []
     refused: list[int] = []
+    needs_day: list[int] = []
     seen: set[tuple[EntryKind, str | None]] = set()
     for index, fact in enumerate(facts):
         partial = False
         try:
             words = _QUOTE.validate_python(fact.quote)
+            given: Mapping[str, Any] | None = fact.fields
+            if dated_days and _is_part_of_a_date(fact.kind, fact.fields):
+                given = _whole_date(known, fact.fields)
+            if given is None:
+                needs_day.append(index)
+                continue
             try:
-                fields = stated_fields(fact.kind, fact.fields)
+                fields = stated_fields(fact.kind, given)
             except (ValidationError, ValueError):
                 if not partial_days:
                     raise
@@ -653,7 +714,7 @@ async def say_facts(
             continue
         planned.append(_Planned(index, foreseen.entry, foreseen.result, words))
     if not planned:
-        return FactsSaid(None, (), tuple(incomplete), tuple(refused))
+        return FactsSaid(None, (), tuple(incomplete), tuple(refused), tuple(needs_day))
     change_id = uuid.uuid4()
     try:
         async with session.begin_nested():
@@ -667,12 +728,15 @@ async def say_facts(
             )
     except (DuplicateEntry, EntryLimitReached):
         refused += [one.index for one in planned]
-        return FactsSaid(None, (), tuple(incomplete), tuple(sorted(refused)))
+        return FactsSaid(
+            None, (), tuple(incomplete), tuple(sorted(refused)), tuple(needs_day)
+        )
     return FactsSaid(
         change_id if wrote else None,
         tuple(one.index for one in planned),
         tuple(incomplete),
         tuple(refused),
+        tuple(needs_day),
     )
 
 

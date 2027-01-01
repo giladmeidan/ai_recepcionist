@@ -324,3 +324,16 @@ through a foreign MoR; the cost and implications of a US entity.
 4. **Real money with the pilot salons.** Before then, bill them by hand from Cardcom's dashboard if they pay at all.
 5. **International.** A second rail (Stripe if it launches in Israel, or Paddle as MoR for non-Israeli buyers), decided
    by its own ADR.
+
+## 9. Checked again, 2026-12-31 (T460)
+
+The recommendation stands: ask **Cardcom** first. Nothing has been bought or opened.
+
+| | What was found | Source |
+|---|---|---|
+| Cardcom | Still no monthly price published; a comparison site says about 1.2% a transaction, documents a paid module. A quote is needed | [barbareshet](https://barbareshet.co.il/israeli-payment-gateways-comparison/), [Arbiter](https://arbiter.co.il/credit-card-clearing-comparison) (both third party) |
+| Grow | 69 ₪ a month, or 59 ₪ paid yearly, with 0.75%; 100 transactions and 100 documents included; 6.90 ₪ a refund. The API and token fee is still not published | [Grow's fees](https://grow.business/fees) |
+| PayPlus (new here) | Its API index lists saved-card tokens, documents, refunds, test cards and a page on validating its notifications. **Not checked:** charging a token for any amount, or a document in the same call. A comparison site says 195 ₪ to join, 59 ₪ a month and about 1.2% | [API index](https://docs.payplus.co.il), [barbareshet](https://barbareshet.co.il/israeli-payment-gateways-comparison/) (third party) |
+| Stripe | Still not open to businesses in Israel (checked by the source on 2026-12-16) | [founderpayouts](https://founderpayouts.com/country/israel/) (third party) |
+
+Before a contract, the questions of section 7 go to Cardcom, and the two unchecked points go to PayPlus.

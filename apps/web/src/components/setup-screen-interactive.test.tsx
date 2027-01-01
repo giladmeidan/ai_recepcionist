@@ -16,6 +16,7 @@ const world = vi.hoisted(() => ({
   dispatch: null as null | ((action: unknown) => void),
   reducer: null as null | ((state: unknown, action: unknown) => unknown),
   onAnswer: null as null | (() => void),
+  onSubmit: null as null | (() => void),
   answer: null as null | { onSend: (text: string) => void; onFree: () => void },
   focus: vi.fn(),
   onSources: null as null | ((sources: unknown[]) => void),
@@ -118,6 +119,7 @@ vi.mock("./chat-parts", async (original) => {
     ...real,
     ChatComposer: (props: Parameters<typeof real.ChatComposer>[0]) => {
       (props.inputRef as { current: unknown }).current = { focus: world.focus };
+      world.onSubmit = props.onSubmit;
       return real.ChatComposer(props);
     },
   };
@@ -187,7 +189,9 @@ const turn = (over: Partial<InterviewTurn> = {}): InterviewTurn => ({
   changes: [],
   nones: [],
   suggestions: 0,
+  suggestions_later: false,
   refused: 0,
+  left_out: [],
   ...over,
 });
 // The "one" form of an ICU plural message, with its trailing full stop.
@@ -207,6 +211,7 @@ function props(over: Partial<SetupScreenProps> = {}): SetupScreenProps {
     waiting: 0,
     sources: [],
     timeZone: "Asia/Jerusalem",
+    live: null,
     website: "",
     ...over,
   };
@@ -356,7 +361,9 @@ describe.each(["he", "en"] as const)("the setup screen over time, in %s", (local
         changes: 0,
         nones: 0,
         suggestions: 0,
+        suggestions_later: false,
         refused: 0,
+        left_out: [],
         confirmations: 1,
       },
     });
@@ -375,7 +382,9 @@ describe.each(["he", "en"] as const)("the setup screen over time, in %s", (local
         changes: 0,
         nones: 0,
         suggestions: 0,
+        suggestions_later: false,
         refused: 0,
+        left_out: [],
         confirmations: 0,
       },
     });
@@ -451,6 +460,35 @@ describe.each(["he", "en"] as const)("the setup screen over time, in %s", (local
     );
     expect(busy).toHaveLength(2);
     for (const button of busy) expect(disabled(button.attrs)).toBe(true);
+  });
+
+  it("once live, a message sent beside the optional or the wait card leaves the card (T370)", () => {
+    const live = { version: 1, created_at: "2026-12-06T09:00:00Z" };
+    const optional: Partial<SetupScreenProps> = {
+      live,
+      readiness: readiness({
+        missing: [
+          { id: "hours.monday", tier: "useful", group: "hours", status: "missing", blocked_by: [] },
+        ],
+        missing_critical: [],
+        chapters: [{ chapter: "hours", to_ask: 1, to_ask_critical: 0 }],
+      }),
+      question: { requirement: "hours.monday", text: null },
+    };
+    const cards: [string, Partial<SetupScreenProps>][] = [
+      ["optional", optional],
+      ["wait", { live, sources: [source()] }],
+    ];
+    for (const [card, over] of cards) {
+      open();
+      expect(draw(locale, over)).toContain(`data-card="${card}"`);
+      world.dispatch!({ type: "type", text: "תודה רבה" });
+      draw(locale, over);
+      world.onSubmit!();
+      const out = draw(locale, over);
+      expect(out).not.toContain(`data-card="${card}"`);
+      expect(allButtons(out).map((b) => b.words)).toContain(s.skip);
+    }
   });
 
   // T345: the number of suggestions that wait is read with the setup, not once with the page.

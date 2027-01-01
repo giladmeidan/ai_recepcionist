@@ -4,6 +4,7 @@ import { refresh } from "next/cache";
 import {
   blockContact,
   resumeChat,
+  revealPhone,
   sendReply,
   takeOverChat,
   unblockContact,
@@ -14,6 +15,7 @@ import { openAction } from "../business/action-context";
 import { parseBusinessId } from "../business/id";
 import { BLOCK_REASONS, REPLY_MAX_CHARS } from "./constants";
 import { conversationsPath } from "./params";
+import type { Reveal } from "./reveal";
 
 const pathOf = (id: string) => conversationsPath(id);
 
@@ -151,4 +153,25 @@ export async function unblockAction(
   if (result.status !== "ok") return failed(result);
   refresh();
   return { status: "unblocked" };
+}
+
+// "הצגת המספר" (T367): the full number of this chat's customer, for the screen's memory only. The API decides who may
+// read it and records each one it answers. Nothing is drawn again, and nothing here logs.
+export async function revealPhoneAction(formData: FormData): Promise<Reveal> {
+  const conversation = parseBusinessId(formData.get("conversation"));
+  if (conversation === null) return { status: "failed" };
+  const context = await openAction(formData, pathOf);
+  if (context.status !== "ok") return { status: "failed" };
+  const result = await revealPhone(context.accessToken, context.businessId, conversation);
+  switch (result.status) {
+    case "ok":
+      return { status: "shown", phone: result.phone };
+    case "unauthenticated":
+      return redirectToSignIn(context.locale, context.path);
+    case "no_phone":
+    case "forbidden":
+      return { status: result.status };
+    default:
+      return { status: "failed" };
+  }
 }

@@ -45,6 +45,10 @@ export const diarySettingsPath = (businessId: string) => `/businesses/${business
 
 // The business's billing (T452), with no locale: the subscription and the details for a tax invoice.
 export const billingPath = (businessId: string) => `/businesses/${businessId}/billing`;
+// Adding or replacing the card (T460): the consent step, and the demo's marked test page (the API answers the same
+// path, `card_page_path`).
+export const billingCardPath = (businessId: string) => `${billingPath(businessId)}/card`;
+export const testCardPath = (businessId: string) => `${billingPath(businessId)}/test-card`;
 
 // The details page of a business, or one section of it, with no locale. `businessId` is a checked id. The
 // preferences section has a screen of its own (T211): every link to it, and every page that returns to it, goes

@@ -14,12 +14,15 @@ import {
   namesGiven,
   blockReasonWord,
   blockWho,
+  hasNumber,
   nextStep,
   reasonWord,
   servicesNamed,
 } from "../conversations/view";
 import { Link } from "../i18n/navigation";
 import { BlockControl } from "./conversations-controls";
+import { CustomerNumber, type NumberHeld } from "./conversations-number";
+import { PhoneLink } from "./diary-text";
 import { Said } from "./playground-parts";
 import { COUNT_WORDS, Contact, OUTCOME_TONE, useWhen } from "./conversations-parts";
 
@@ -122,13 +125,25 @@ function Pair({ term, children }: { term: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
       <dt className="text-small text-muted-foreground">{term}</dt>
-      <dd className="font-medium">{children}</dd>
+      <dd className="min-w-0 font-medium wrap-anywhere">{children}</dd>
     </div>
   );
 }
 
 function Muted({ children }: { children: React.ReactNode }) {
   return <p className="text-muted-foreground">{children}</p>;
+}
+
+// A number she left in a message or a lead (T367): a link that calls it where the API sent it whole (an owner or an
+// administrator, and not her own WhatsApp number, which has its own button), else its last four digits.
+function LeftNumber({ left }: { left: { phone: string | null; phone_last4: string } }) {
+  return left.phone === null ? (
+    <span className="text-muted-foreground">
+      <Contact last4={left.phone_last4} />
+    </span>
+  ) : (
+    <PhoneLink phone={left.phone} />
+  );
 }
 
 export function ConversationDetails({
@@ -138,8 +153,10 @@ export function ConversationDetails({
   timeZone,
   manage,
   filter,
+  number,
   headingId,
 }: {
+  number: NumberHeld;
   businessId: string;
   detail: InboxDetail;
   // The list's rows on this page: the customer's own counts when her row is among them.
@@ -285,6 +302,7 @@ export function ConversationDetails({
               )}
             </Pair>
           </dl>
+          {manage && hasNumber(detail.phone_last4) && <CustomerNumber number={number} />}
           {manage && (
             <BlockControl
               businessId={businessId}
@@ -364,12 +382,10 @@ export function ConversationDetails({
               <ul className="flex list-none flex-col gap-2 p-0">
                 {detail.messages_taken.map((taken) => (
                   <li key={taken.id}>
-                    <span dir="auto" className="font-medium">
+                    <span dir="auto" className="font-medium wrap-anywhere">
                       {taken.customer_name}
                     </span>{" "}
-                    <bdi dir="ltr" className="text-muted-foreground">
-                      {taken.phone}
-                    </bdi>
+                    <LeftNumber left={taken} />
                     <Said text={taken.message} />
                   </li>
                 ))}
@@ -382,12 +398,10 @@ export function ConversationDetails({
               <ul className="flex list-none flex-col gap-2 p-0">
                 {detail.leads.map((lead) => (
                   <li key={lead.id}>
-                    <span dir="auto" className="font-medium">
+                    <span dir="auto" className="font-medium wrap-anywhere">
                       {lead.customer_name}
                     </span>{" "}
-                    <bdi dir="ltr" className="text-muted-foreground">
-                      {lead.phone}
-                    </bdi>
+                    <LeftNumber left={lead} />
                     {lead.service_name !== null && <Said text={lead.service_name} />}
                     <Said text={lead.note} className="text-muted-foreground" />
                   </li>
@@ -413,7 +427,7 @@ export function ConversationDetails({
             <ul aria-label={outcome("bookings")} className="flex list-none flex-col gap-1.5 p-0">
               {bookings.map((booking) => (
                 <li key={booking.id} className="flex flex-col">
-                  <span dir="auto" className="font-medium">
+                  <span dir="auto" className="font-medium wrap-anywhere">
                     {booking.service_name}
                   </span>
                   <bdi className="text-small text-muted-foreground">

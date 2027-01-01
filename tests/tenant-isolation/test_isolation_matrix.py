@@ -1749,6 +1749,8 @@ class RouteCase(NamedTuple):
     interview: bool = False
     upload: bool = False
     google: bool = False
+    # T460: the card setup routes, on the same app with the demo gateway and a key.
+    card: bool = False
     # T318: the WhatsApp number's routes run on the same app (a permissive fake Graph
     # beside the fake Google) and A has a real connection with no sealed token, so the
     # check answers `unreadable` for A without asking Meta.
@@ -2037,6 +2039,13 @@ ROUTE_CASES: dict[str, RouteCase] = {
     # T366: the dashboard's numbers. A plain read with no id of its own.
     f"GET {BUSINESS}/overview": RouteCase(),
     f"GET {BUSINESS}/conversations": RouteCase(200, inbox=True),
+    # T367: the search (the words in a body) and the full number of a chat's customer.
+    f"POST {BUSINESS}/conversations/search": RouteCase(
+        200, {"query": "private"}, inbox=True
+    ),
+    f"POST {BUSINESS}/conversations/{{conversation_id}}/phone": RouteCase(
+        200, None, "public.conversations", inbox=True
+    ),
     f"GET {BUSINESS}/conversations/{{conversation_id}}/inbox": RouteCase(
         200, None, "public.conversations", inbox=True
     ),
@@ -2135,6 +2144,19 @@ ROUTE_CASES: dict[str, RouteCase] = {
     ),
     f"GET {BUSINESS}/billing/card": RouteCase(
         200, None, tables=("public.billing_payment_methods",)
+    ),
+    # T460: the owner's card setup (owner and administrator). The attempt sent here is
+    # not a sealed one, so A is answered "invalid" and nothing is saved; B's use of a
+    # real attempt of A's is in tests/integration/test_billing_card_setup.py.
+    f"POST {BUSINESS}/billing/card/setup": RouteCase(
+        200, {"consent_version": "2026-12-31"}, card=True
+    ),
+    f"POST {BUSINESS}/billing/card/finish": RouteCase(200, {"attempt": "x"}, card=True),
+    f"GET {BUSINESS}/billing/card/setup/{{attempt_id}}": RouteCase(
+        200, None, tables=("public.billing_payment_methods",), card=True
+    ),
+    f"POST {BUSINESS}/billing/card/test": RouteCase(
+        200, {"attempt": "x", "outcome": "approve"}, card=True
     ),
     # T347: our own diary, in use in A's business and in B's.
     f"GET {DIARY}/settings": diary_case(),
@@ -2551,6 +2573,7 @@ async def http_with_google(target: Target) -> AsyncIterator[httpx.AsyncClient]:
             "app_env": "local",
             "google_calendar_fake": True,
             "whatsapp_graph_fake": True,  # T318: the permissive fake Graph
+            "payments_demo": True,  # T460: the demo gateway
             "connection_credentials_key": SecretStr(key),
         }
     )
@@ -2641,7 +2664,7 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     entry: B, on B's own business, gets for A's entry what a random id gets."""
     method, path = route.split(" ", 1)
     case = ROUTE_CASES[route]
-    if case.google:
+    if case.google or case.card:
         http = http_with_google
     if case.writes:
         tables_or_skip(target, registry_names, ("public.proposals",))
@@ -2732,6 +2755,7 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
             time_off_id=entry,
             appointment_id=entry,
             employee_id=entry,
+            attempt_id=entry,
             item_id=f"hours:{entry}",
             key=RESULT_KEY,
         )
@@ -3292,7 +3316,7 @@ async def test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random
 # gets, writes nothing of A's and never reaches the model.
 
 INTERVIEW = "/onboarding/messages"
-NOTHING_SAID = json.dumps({"facts": [], "nones": []})
+NOTHING_SAID = json.dumps({"facts": [], "nones": [], "dates": [], "extras": []})
 QUESTION = json.dumps(
     {"asks": "none", "text": "באיזו עיר נמצא הסלון?", "panel": None},
     ensure_ascii=False,
@@ -3407,7 +3431,8 @@ def whatsapp_chat(
         f"'acc-{business}') returning id"
     )
     (contact,) = target.sql(
-        f"insert into public.contacts (business_id) values ('{business}') returning id"
+        "insert into public.contacts (business_id, phone, phone_verified) values "
+        f"('{business}', '+972501234567', true) returning id"
     )
     (chat,) = target.sql(
         "insert into public.contact_identities (business_id, channel, "

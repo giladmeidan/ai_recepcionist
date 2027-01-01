@@ -21,6 +21,12 @@ const api = vi.hoisted(() => ({
   readBillingCard: vi.fn(),
   readBillingPreview: vi.fn(),
   readBillingStatements: vi.fn(),
+  readCardSetupState: vi.fn(),
+}));
+// The notice after the card page (T460) redraws itself while a card is being saved.
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
 vi.mock("../../../../../api/businesses", () => ({ getBusiness: api.getBusiness }));
 vi.mock("../../../../../api/billing", () => ({
@@ -29,6 +35,7 @@ vi.mock("../../../../../api/billing", () => ({
   readBillingCard: api.readBillingCard,
   readBillingPreview: api.readBillingPreview,
   readBillingStatements: api.readBillingStatements,
+  readCardSetupState: api.readCardSetupState,
 }));
 vi.mock("../../../../../business/billing-actions", () => ({
   saveBillingAccountAction: vi.fn(),
@@ -42,8 +49,12 @@ vi.mock("next-intl/server", () => ({
 
 import BillingPage from "./page";
 
-const params = (locale: string) => ({ params: Promise.resolve({ locale, id: ID }) });
-const draw = async (locale: "he" | "en") => html(locale, await BillingPage(params(locale)));
+const params = (locale: string, query: { card?: string; setup?: string } = {}) => ({
+  params: Promise.resolve({ locale, id: ID }),
+  searchParams: Promise.resolve(query),
+});
+const draw = async (locale: "he" | "en", query?: { card?: string; setup?: string }) =>
+  html(locale, await BillingPage(params(locale, query)));
 const view = (over: object = {}) => ({
   status: "ok",
   view: { subscription: null, can_edit_account: true, placeholder_prices: true, ...over },
@@ -70,7 +81,8 @@ beforeEach(() => {
   api.readBillingAccount.mockResolvedValue(account);
   api.readBillingPreview.mockResolvedValue(preview);
   api.readBillingStatements.mockResolvedValue(statements);
-  api.readBillingCard.mockResolvedValue({ status: "ok", card: null });
+  api.readBillingCard.mockResolvedValue({ status: "ok", card: null, adding: "unavailable" });
+  api.readCardSetupState.mockResolvedValue({ status: "ok", state: "saving" });
 });
 
 describe.each(["he", "en"] as const)("the billing page in %s", (locale) => {
@@ -150,5 +162,54 @@ describe.each(["he", "en"] as const)("the billing page in %s", (locale) => {
     expect(out).toContain(esc(m.money.preview.unavailableTitle));
     expect(out).toContain(esc(m.money.preview.unavailable));
     expect(out).toContain('name="tax_number"');
+  });
+});
+
+// What the page says after the owner comes back from the card page (T460).
+describe.each(["he", "en"] as const)("the card notice in %s", (locale) => {
+  const m = catalogues[locale].Billing.cardNotice;
+  const SETUP = "7a7a7a7a-7a7a-4a7a-8a7a-7a7a7a7a7a7a";
+
+  it.each(["saved", "failed", "saving"] as const)(
+    "an attempt the API says is %s is told as that, and asked before the card is read",
+    async (state) => {
+      api.readCardSetupState.mockResolvedValue({ status: "ok", state });
+      const out = await draw(locale, { card: "saving", setup: SETUP });
+      expect(api.readCardSetupState).toHaveBeenCalledWith("tok", ID, SETUP);
+      expect(api.readCardSetupState.mock.invocationCallOrder[0]!).toBeLessThan(
+        api.readBillingCard.mock.invocationCallOrder[0]!,
+      );
+      expect(out).toContain(`data-card-notice="${state}"`);
+      expect(out).toContain(esc(m[state].title));
+      expect(out).toContain(esc(m[state].text));
+    },
+  );
+
+  it.each(["cancelled", "expired", "invalid", "unavailable"] as const)(
+    "a return that ended %s says so",
+    async (card) => {
+      const out = await draw(locale, { card });
+      expect(out).toContain(`data-card-notice="${card}"`);
+      expect(out).toContain(esc(m[card].text));
+      expect(api.readCardSetupState).not.toHaveBeenCalled();
+    },
+  );
+
+  it("an address cannot say a card was saved, and an attempt that is not an id says nothing", async () => {
+    for (const query of [{ card: "saved" }, { card: "saving", setup: "x" }, {}]) {
+      expect(await draw(locale, query)).not.toContain("data-card-notice");
+    }
+    expect(api.readCardSetupState).not.toHaveBeenCalled();
+  });
+
+  it("a state that cannot be read is told as unknown, and anyone without the money sees no notice", async () => {
+    api.readCardSetupState.mockResolvedValue({ status: "error" });
+    expect(await draw(locale, { card: "saving", setup: SETUP })).toContain(
+      'data-card-notice="unavailable"',
+    );
+    api.readCardSetupState.mockClear();
+    api.readBilling.mockResolvedValue(view({ can_edit_account: false }));
+    expect(await draw(locale, { card: "cancelled" })).not.toContain("data-card-notice");
+    expect(api.readCardSetupState).not.toHaveBeenCalled();
   });
 });

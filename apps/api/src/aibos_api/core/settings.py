@@ -94,6 +94,10 @@ _REDIRECT_URI_INVALID = (
     "GOOGLE_CALENDAR_REDIRECT_URI must be a plain http:// or https:// address such as "
     "http://127.0.0.1:3000/auth/google-calendar: no user name, query or fragment."
 )
+_CARD_RETURN_URL_INVALID = (
+    "BILLING_CARD_RETURN_URL must be a plain http:// or https:// address such as "
+    "http://127.0.0.1:3000/auth/billing-card: no user name, query or fragment."
+)
 _PLATFORM_CAP_REQUIRED = (
     "LLM_PLATFORM_DAILY_CAP_USD is required: it is the most the whole platform may "
     "spend on model calls in the spend window, and without it no model call is "
@@ -124,6 +128,26 @@ _SUPABASE_INVALID = (
 # Where Supabase Auth serves tokens and keys, under the stack's address.
 _AUTH_PATH = "/auth/v1"
 _JWKS_PATH = f"{_AUTH_PATH}/.well-known/jwks.json"
+
+
+def _return_address(value: str, invalid: str) -> str:
+    """An address a provider sends the browser back to: plain http(s), with a host, no
+    user name, query or fragment. Raises `ValueError` with `invalid` (fixed text)."""
+    raw = value.strip()
+    if "?" in raw or "#" in raw:
+        raise ValueError(invalid)
+    try:
+        parts = urlsplit(raw)
+        parts.port  # noqa: B018 - raises ValueError for a port that is not a number
+    except ValueError:
+        raise ValueError(invalid) from None
+    if (
+        parts.scheme not in ("http", "https")
+        or not parts.hostname
+        or "@" in parts.netloc
+    ):
+        raise ValueError(invalid)
+    return raw
 
 
 class Settings(BaseSettings):
@@ -270,12 +294,17 @@ class Settings(BaseSettings):
     calendar_reconcile_delete_margin_seconds: int = Field(default=30, ge=15, le=45)
     calendar_reconcile_touch_tolerance_seconds: int = Field(default=10, ge=1, le=60)
     calendar_reconcile_run_seconds: int = Field(default=60, ge=10, le=600)
-    # T457 (ADR-041): the demo payment gateway the worker charges on, a fake that reads
-    # its outcome from the demo card (`make billing-card`). On with anything but an
-    # explicit `APP_ENV=local` and the settings do not load, so the worker does not
-    # start (as CALENDAR_DEMO). Off (the default), no gateway is configured and nothing
-    # is charged.
+    # T457 (ADR-041): the demo payment gateway, a fake that reads its outcome from the
+    # demo card: the worker charges on it (`make billing-card`), and the API and the
+    # worker add a card with it, on the app's marked test page (T460). On with anything
+    # but an explicit `APP_ENV=local` and the settings do not load, so neither process
+    # starts (as CALENDAR_DEMO). Off (the default), no gateway is configured: no card
+    # can be added and nothing is charged.
     payments_demo: bool = False
+    # T460 (ADR-041 note): where the payment provider sends the owner's browser after
+    # the card page: the web app's own route. From configuration only, never from a
+    # request's headers. The demo gateway ignores it (its test page is ours).
+    billing_card_return_url: str = "http://127.0.0.1:3000/auth/billing-card"
     # T458 (ADR-038 note, plan 3.8): what the worker does with the plan's limits on a
     # customer's WhatsApp turn. `off` (the default): nothing. `shadow`: after the reply
     # is delivered, one audit record when the plan would have limited it; the customer
@@ -348,9 +377,11 @@ class Settings(BaseSettings):
     publish_rate_limit: int = Field(default=20, ge=1, le=100000)
     publish_rate_window_seconds: float = Field(default=600.0, ge=1, le=86400)
     max_businesses_per_account: int = Field(default=10, ge=1, le=1000)
-    # T303 (ADR-033): the key that seals a connection's secrets, made once per machine
-    # by `make up` (`~/.config/aibos/`). Empty: connecting a calendar is "not set up on
-    # this machine". A value that does not parse stops the settings from loading.
+    # T303 (ADR-033): the key that seals a connection's secrets, a card's token (T457)
+    # and a card setup's attempt (T460), made once per machine by `make up`
+    # (`~/.config/aibos/`). Empty: connecting a calendar is "not set up on this
+    # machine", and no card can be added. A value that does not parse stops the settings
+    # from loading.
     connection_credentials_key: SecretStr = SecretStr("")
     # T303 (ADR-034 decision 1): the calendar's own Google Web client, read by the API
     # and the worker (a refresh needs the secret), never by the web app. Either one
@@ -478,21 +509,12 @@ class Settings(BaseSettings):
     @field_validator("google_calendar_redirect_uri")
     @classmethod
     def _check_redirect_uri(cls, value: str) -> str:
-        raw = value.strip()
-        if "?" in raw or "#" in raw:
-            raise ValueError(_REDIRECT_URI_INVALID)
-        try:
-            parts = urlsplit(raw)
-            parts.port  # noqa: B018 - raises ValueError for a port that is not a number
-        except ValueError:
-            raise ValueError(_REDIRECT_URI_INVALID) from None
-        if (
-            parts.scheme not in ("http", "https")
-            or not parts.hostname
-            or "@" in parts.netloc
-        ):
-            raise ValueError(_REDIRECT_URI_INVALID)
-        return raw
+        return _return_address(value, _REDIRECT_URI_INVALID)
+
+    @field_validator("billing_card_return_url")
+    @classmethod
+    def _check_card_return_url(cls, value: str) -> str:
+        return _return_address(value, _CARD_RETURN_URL_INVALID)
 
     @field_validator("database_url")
     @classmethod

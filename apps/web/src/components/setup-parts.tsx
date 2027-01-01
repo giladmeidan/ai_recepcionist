@@ -10,6 +10,7 @@ import {
   isSettings,
   missingInOrder,
   type ChangeEcho,
+  type ClosingLine,
   type OnboardingStatus,
   type RecordedNone,
 } from "../setup/view";
@@ -20,6 +21,7 @@ import {
   OWNER_SIDE,
 } from "./chat-parts";
 import { EntryValue, useEntryName } from "./entry-value";
+import { LeftOutList } from "./setup-after";
 
 // The pieces of the setup screen (T203), in the design's pattern (Setup.dc.html) and the design system's look (T219):
 // the agent's and the owner's bubbles (the one chat look, `chat-parts.tsx`), what an answer recorded under
@@ -83,9 +85,12 @@ function StageLine({ over, children }: { over: boolean; children: React.ReactNod
 export function ThinkingStages({
   recorded,
   afterOffer = false,
+  asksNext = true,
 }: {
   recorded: Recorded | null;
   afterOffer?: boolean;
+  // False where the agent asks nothing (T370): no next question is being prepared.
+  asksNext?: boolean;
 }) {
   const t = useTranslations("Setup.chapters.stage");
   if (recorded === null) {
@@ -99,7 +104,11 @@ export function ThinkingStages({
   return (
     <ul className="flex flex-col gap-1">
       {key !== "none" && <StageLine over>{t(key, { count })}</StageLine>}
-      <StageLine over={false}>{t("preparing")}</StageLine>
+      {asksNext ? (
+        <StageLine over={false}>{t("preparing")}</StageLine>
+      ) : (
+        key === "none" && <StageLine over={false}>{t("working")}</StageLine>
+      )}
     </ul>
   );
 }
@@ -293,15 +302,21 @@ function NoneItem({ none, undo }: { none: RecordedNone; undo: UndoSlot }) {
 }
 
 // What one answer recorded, under the owner's bubble: each change and each none with its own undo, how many wait in
-// "מוח עסקי" (a count and a link, D3), and how many were not recorded (a count, never their text).
+// "מוח עסקי" (a count and a link, D3), and which details were not recorded, by name (T370; a turn from before that was
+// kept has only their count).
 export function Echo({
   turn,
   undo,
   suggestionsHref,
+  businessId,
+  closing,
 }: {
   turn: InterviewTurn;
   undo: UndoSlot;
   suggestionsHref: string;
+  businessId: string;
+  // The line under this turn: "approve it when the time comes" is said once, here or there.
+  closing: ClosingLine | null;
 }) {
   const t = useTranslations("Setup.echo");
   const chapters = useTranslations("Setup.chapters");
@@ -310,7 +325,8 @@ export function Echo({
     changes.length === 0 &&
     turn.nones.length === 0 &&
     turn.suggestions === 0 &&
-    turn.refused === 0
+    turn.refused === 0 &&
+    turn.left_out.length === 0
   ) {
     return null;
   }
@@ -344,10 +360,17 @@ export function Echo({
           >
             {t("suggestionsLink")}
           </a>
+          {turn.suggestions_later && closing !== "waitingLater" && <> {t("suggestionsLater")}</>}
         </p>
       )}
-      {turn.refused > 0 && (
-        <p className="text-small text-muted-foreground">{t("refused", { count: turn.refused })}</p>
+      {turn.left_out.length > 0 ? (
+        <LeftOutList items={turn.left_out} businessId={businessId} />
+      ) : (
+        turn.refused > 0 && (
+          <p className="text-small text-muted-foreground">
+            {t("refused", { count: turn.refused })}
+          </p>
+        )
       )}
     </section>
   );
