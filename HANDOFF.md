@@ -19,8 +19,7 @@ the Brain ("מוח עסקי"), filled from suggestions, documents and websites, 
 "חיבורים", on a local setup only (`APP_ENV=local make start`). A customer cannot move or cancel yet (T353) and gets no message when the salon changes something.
 **Screens of 2026-12-31** (T360 to T371, asked for by the owner; none tried on a real phone). Merged: T360 to T363, T365 and T366 (waiting, billing and welcome,
 "שיחות" on a phone, what waits to be published, the go-live checklist, "סקירה"), T371 (the menu, with no full reload), T364 (the setup saves one-off days and extra charges),
-T367 (find a customer by name or number), T370 (the setup after publishing), T368 ("שיחת ניסיון" on the draft), T369 and T385 (a small change goes live after a short
-test, ADR-036: at most 3 changes of a price, a length or a day's hours; in our diary it asks for a time the team works). T385's choice of times was not tried on the real model.
+T367 (find a customer by name or number), T370 (the setup after publishing), T368 ("שיחת ניסיון" on the draft), T369 and T385 (a small change goes live after a short test, ADR-036: at most 3 changes of a price, a length or a day's hours; in our diary it asks for a time the team works). T385's choice of times was not tried on the real model.
 **Production review** (2027-01-01, T378 to T384): T380 is merged ("שיחות", its badge and "סקירה" stay fast with thousands of customers, a migration). T378 (files) and T379 (the worker) are being built.
 **Billing: T451–T458 and T460 merged** (guide `docs/runbooks/billing.md`); a card is added on a local test page only, no real provider (the owner's later choice), no real money, nothing is ever blocked (`BILLING_ENFORCEMENT=shadow` only).
 
@@ -56,7 +55,6 @@ the inbox: the diary's price (₪49 a month is only a suggestion) and whether th
 
 ## Known issues (not blocking)
 
-- CI on GitHub's machines: `make up` port clash (again on #207 and #217); "Install Playwright's Linux libraries" hung 14 minutes on #209 and has no time
-  limit of its own in `ci.yml` (Guarded; no task yet). A re-run passed both times.
+- CI on GitHub's machines: `make up` port clash (again on #207 and #217); "Install Playwright's Linux libraries" hung 14 minutes on #209 and has no time limit of its own in `ci.yml` (Guarded; no task yet). A re-run passed both times.
 - The eval-tool tests fail in a worktree whose `.env` has no `APP_ENV=local` (one also wants a model key); CI passes them.
 - T223: "בטלефון" (Cyrillic in Hebrew) seen once; a not-known turn showed a sources panel; `make demo-brain FRESH=1` empties the demo account.
