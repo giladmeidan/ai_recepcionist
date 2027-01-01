@@ -135,6 +135,11 @@ In the order they merged. Read as above: GitHub for the merge times and CI, the 
 | T364 | #231 | 23:32 | 01:09 | 1 h 37 min |
 | T367 | #232 | 00:27 | 03:14 | 2 h 47 min |
 | T370 | #233 | 02:34 | 05:44 | 3 h 10 min |
+| T375 | #235 | 07:47 | 08:00 | 13 min |
+| T377 | #238 | 07:56 (the yes) | 08:08 | 12 min |
+| T368 | #236 | 07:28 (the yes: 22:09 the day before) | 08:40 | 1 h 12 min |
+| T376 | #237 | 08:00 (first commit) | 08:51 | 51 min, 24 of them held for #234 and #236 |
+| T369 | #241 | after 07:47 (the yes: 22:10 the day before) | 09:32 | under 1 h 45 min |
 
 - **Screens and reads went through alone:** seven of the first ten merged themselves within a minute of green CI, and five of those needed the owner for nothing
   but the one yes to the whole list of tasks (T360 to T371).

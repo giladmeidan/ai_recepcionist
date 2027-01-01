@@ -7816,6 +7816,14 @@
             "title": "Scenario Count",
             "type": "integer"
           },
+          "scope": {
+            "enum": [
+              "full",
+              "short"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
           "started_by_you": {
             "title": "Started By You",
             "type": "boolean"
@@ -7844,6 +7852,7 @@
         "required": [
           "id",
           "mode",
+          "scope",
           "state",
           "version",
           "content_hash",
@@ -8350,6 +8359,47 @@
         "title": "Shift",
         "type": "object"
       },
+      "ShortTest": {
+        "additionalProperties": false,
+        "description": "The short test of this draft (T369): `why_not` says why only the full test will\ndo (None: a short one may start), `base_version` is the version the change is\ncounted from, and `scenarios` are what a short test would play.",
+        "properties": {
+          "base_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Version"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/ScenarioInfo"
+            },
+            "title": "Scenarios",
+            "type": "array"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Why"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "why_not",
+          "base_version",
+          "scenarios"
+        ],
+        "title": "ShortTest",
+        "type": "object"
+      },
       "Similar": {
         "additionalProperties": false,
         "description": "What a suggestion's name is near (T209): an entry of the Brain or another waiting\nsuggestion, by its id and its name. Only a service or an employee has any.",
@@ -8425,6 +8475,16 @@
             "title": "Scenarios",
             "type": "array"
           },
+          "short": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShortTest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "spent_today_usd": {
             "title": "Spent Today Usd",
             "type": "number"
@@ -8434,6 +8494,7 @@
           "draft",
           "mark",
           "scenarios",
+          "short",
           "latest_on_draft",
           "latest",
           "can_run",
@@ -9070,6 +9131,7 @@
       },
       "StartRun": {
         "additionalProperties": false,
+        "description": "`scope` short is the short test of a small change (T369).",
         "properties": {
           "mode": {
             "enum": [
@@ -9077,6 +9139,15 @@
               "whatsapp"
             ],
             "title": "Mode",
+            "type": "string"
+          },
+          "scope": {
+            "default": "full",
+            "enum": [
+              "full",
+              "short"
+            ],
+            "title": "Scope",
             "type": "string"
           }
         },
@@ -11606,6 +11677,22 @@
         ],
         "title": "WhatsappView",
         "type": "object"
+      },
+      "Why": {
+        "description": "Why a draft cannot have a short test. Codes, never Brain text; the first four are\n`small.NotSmall`'s.",
+        "enum": [
+          "nothing_changed",
+          "too_many_changes",
+          "other_detail_changed",
+          "hours_without_booking",
+          "no_full_pass",
+          "change_cannot_be_tried",
+          "full_run_on_this_draft",
+          "last_full_run_failed",
+          "closed_now"
+        ],
+        "title": "Why",
+        "type": "string"
       }
     },
     "securitySchemes": {
@@ -23395,7 +23482,7 @@
     },
     "/v1/businesses/{business_id}/simulation": {
       "get": {
-        "description": "What the simulation screen opens with: the draft's hash and whether it can be\nplayed, the scenarios it would be played with, the latest run on this draft and the\nlatest run at all, and what the day's simulations have cost against the cap. Any\nmember.",
+        "description": "What the simulation screen opens with: the draft's hash and whether it can be\nplayed, the scenarios it would be played with, whether a short test will do (T369),\nthe latest run on this draft and the latest run at all, and what the day's\nsimulations have cost against the cap. Any member.",
         "operationId": "get_simulation",
         "parameters": [
           {
@@ -23557,7 +23644,7 @@
                 }
               }
             },
-            "description": "simulation_running: a run of this business has not finished; or simulation_not_ready: the draft cannot be played (one detail per reason of the `document` gate)."
+            "description": "simulation_running: a run of this business has not finished; or simulation_not_ready: the draft cannot be played (one detail per reason of the `document` gate), or a short test was asked for where only the full one will do (one detail at `short`, its type the reason)."
           },
           "422": {
             "content": {

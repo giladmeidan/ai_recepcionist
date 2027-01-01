@@ -1,6 +1,7 @@
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import type { ScenarioInfo } from "../api/simulation";
 import { failureWords, type FailureCode } from "../chat/failure";
+import { dayOfKey } from "../simulation/detail-link";
 
 // The words of the simulation screen for what the API sends as codes (T306): a scenario's title from its code and its
 // subject, a check's name and, for one that failed, its reason from the code and its params (never a sentence of the
@@ -71,9 +72,26 @@ export function useScenarioTitle() {
   const t = useTranslations("Simulation.scenario");
   const topics = useTranslations("Playground.facts.topics");
   const unknownTopics = useTranslations("Simulation.unknownTopics");
-  return (scenario: Pick<ScenarioInfo, "title" | "subject" | "ordinal">): string => {
+  const format = useFormatter();
+  // What a short test's own booking or refusal is about (T369): the changed day, or the service whose length changed.
+  const about = (key: string, subject: string | null): string | null => {
+    if (!key.includes(".")) return null;
+    const day = dayOfKey(key);
+    if (day === null) return subject;
+    return format.dateTime(day.on, {
+      timeZone: "UTC",
+      weekday: "long",
+      ...(day.dated ? { day: "numeric", month: "long" } : {}),
+    });
+  };
+  return (scenario: Pick<ScenarioInfo, "key" | "title" | "subject" | "ordinal">): string => {
     const title = known(TITLES, scenario.title);
     switch (title) {
+      case "booking_free":
+      case "out_of_policy": {
+        const subject = about(scenario.key, scenario.subject);
+        return subject === null ? t(title) : t(`${title}_about`, { subject });
+      }
       case "service_price":
         return t("service_price", { subject: scenario.subject ?? "" });
       case "policy": {
