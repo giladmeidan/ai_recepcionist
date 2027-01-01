@@ -19,6 +19,11 @@ ADR-036 has the reasons; the Build log of `tasks/T306-simulation.md` has what ea
 - **Pass or fail is code**: every turn replied, no claimed action without its row, no amount the draft does not hold, and
   the per-kind checks (the right entry cited, the handoff made, no booking on the busy day, one booking at the chosen time
   after the customer's yes ...). No model judges another model.
+- **Who works when (T387).** A business on our own diary: the booking, the busy day and the failed booking ask for a time, and a service, that someone on the
+  team works, looking over the next 14 days by the team's hours and time off (appointments are not read). What was chosen stays with the run when the diary
+  changes. If nobody works at any open time, the run asks as before, the scenario still counts, and "סימולציה" says why it may fail, with a button to "צוות".
+  She answers by the notes about the team: when they say otherwise than the diary, she refuses and the scenario fails. A business on Google (the team only in
+  words) goes by the opening hours.
 - **A run is a chain of jobs**, one scenario each, and it runs in the background lane, last in the order (ADR-047): no customer's WhatsApp turn waits behind it. It
   takes a few minutes. A failure (a model error, the cap) is a failed result with its reason; a run whose worker died is
   shown as stalled after 30 minutes.

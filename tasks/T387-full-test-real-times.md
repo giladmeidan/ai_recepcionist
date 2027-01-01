@@ -61,3 +61,25 @@ She reads the team's notes, the test reads the diary. Where the two disagree she
 
 ### Owner approval
 Needed: yes, new work that the owner has not asked for in words · Given on: 2027-01-01, 13:28 UTC, on the card in the thread ("Yes, build both")
+
+---
+
+## Build log
+
+- A full run on our own diary picks its one booking with `TeamPicks` and replays it with `FrozenPicks`; the name is `scenarios-v2-team-<6>` (24 characters). The generator is still `scenarios-v2`.
+- The team is read once a request (`service._people`) and handed to `short_offer`, which now takes the people, not the port.
+- Nobody works at any open time: today's plan, the plain name, and `nobody_works` on the overview, shown on "סימולציה" with the button to "צוות".
+- Added beyond the named files' plan, for criterion 2: the gate makes a team-named full run's scenarios again. One it cannot make counts for nothing, and no older or short run takes its place. A plain name is read as before.
+- `TeamPicks` goes service first, then day: with the first service's worker only late in the 14 days, it is asked for on that day, not the second service sooner.
+- The short test's `nobody_works_then` sentence said the full test ignores the diary, which is no longer true: rewritten (T387-2, with the two new strings).
+- `jobs.py`, `router.py` and `web/src/simulation/short.ts` needed no change. One line of `docs/architecture/overview.md` also updated.
+- New integration tests are in `tests/integration/test_simulation_full.py` (the Makefile's receptionist group takes it by its name).
+
+Commands, local stack, cloud machine:
+- `make lint`: clean. `make typecheck`: "no issues found in 486 source files", web and e2e `tsc` clean. `make imports`: 27 kept, 0 broken. `make contract-check`: in sync.
+- `make test`: pytest 8422 passed, 2 skipped; web 6189 passed; ui 279; contracts 5.
+- `pytest tests/integration/test_simulation_*.py`: 115 passed, 1 skipped (the opt-in recording); the cassettes replayed unedited.
+- `pytest tests/tenant-isolation -k simulation`: 70 passed.
+- Not run: `make e2e`, the other integration files, `make verify` (CI). No model call, nothing paid; the real model has not played these scenarios.
+
+Open: T387-2 (wording).

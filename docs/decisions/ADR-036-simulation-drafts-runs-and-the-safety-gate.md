@@ -35,8 +35,15 @@ hour in which nobody on the team works, she refused rightly, and the run failed.
 - The diary may change after the run started, so the chosen bookings are frozen in the run's name after the base (`short.py`); one the draft does not offer makes no scenarios, so the gate counts nothing.
 - A business on Google has its team in free text, which code does not read: the run goes by the opening hours as before and the card says what that
   means (`team_note`). On our diary too she answers by the team's notes, never the diary: where they disagree she refuses, the run fails and the card had
-  said so; `booked_once` is not loosened. The full run is as it was, with the same limit (BEFORE_PILOT, T343).
+  said so; `booked_once` is not loosened. The full run is as it was, with the same limit (BEFORE_PILOT, T343; lifted for our own diary by T387, below).
 - A full run that is still going with a failure stops a short run as before, with a reason of its own (`full_run_going`).
+
+T387, 1 January 2027: **a full run does the same for its one booking** ("קביעת תור", the busy day and the handoff of a failed booking), on our own diary only.
+No check, mark or gate changed, and the generator is still `scenarios-v2`: the lines are made the same way, and the cassettes (a salon with no diary) replay unedited.
+- The choice is frozen in the name, `scenarios-v2-team-<code>`; a short name is never read as a full one, nor the other way.
+- The gate makes such a run's scenarios again: one whose name holds a booking the draft does not offer counts for nothing, and no older or short run takes its place.
+- Nobody works at any open time of the booking horizon: the run asks as with no team, under the plain name. It still counts (a lower bar was rejected), and the
+  screen says why it may fail (`nobody_works` on the overview). A business on Google: nothing changed.
 
 ## Context
 
