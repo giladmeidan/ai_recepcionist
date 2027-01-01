@@ -436,6 +436,18 @@ test("documents: an upload goes on through a move in the menu and through ממש
   await tabs.getByRole("link", { name: he("Details.tabs.facts") }).click();
   await expect(page).toHaveURL(`${webUrl}/businesses/${id}/details?view=facts`);
   await expect(view.upload).toHaveCount(0);
+  // So do the sections of the facts and a section's own form, with the way back by the menu.
+  const main = page.locator("main");
+  const section = he("Details.sections.services.title");
+  await main
+    .getByRole("navigation", { name: he("Details.sectionsLabel") })
+    .getByRole("link", { name: section })
+    .click();
+  await expect(page).toHaveURL(`${webUrl}/businesses/${id}/details?view=facts&section=services`);
+  await main.getByRole("link", { name: new RegExp(`: ${section}$`) }).click();
+  await expect(page).toHaveURL(`${webUrl}/businesses/${id}/details/services`);
+  await menu.getByRole("link", { name: new RegExp(`^${he("Sidebar.details")}`) }).click();
+  await expect(page).toHaveURL(`${webUrl}/businesses/${id}/details`);
   await tabs.getByRole("link", { name: he("Details.tabs.sources") }).click();
   await expect(page).toHaveURL(`${webUrl}/businesses/${id}/details?view=sources`);
   await uploading("second.pdf");

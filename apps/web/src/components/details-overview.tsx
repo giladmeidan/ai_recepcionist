@@ -246,7 +246,6 @@ export function DetailsOverview({
           waiting={waiting === null ? new Set() : waitingSections(waiting)}
           edits={edits}
           section={section}
-          page={page}
         />
       ) : review === null ? (
         <ReviewError retry={viewHref(page, view)} />

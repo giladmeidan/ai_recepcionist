@@ -115,7 +115,8 @@ const rows = (out: string) =>
     .split('<div data-slot="card"')
     .filter((card) => card.includes("<h3"))
     .map((card) => ({
-      href: /<a href="([^"]*)" aria-label=/.exec(card)![1]!,
+      // The router's link writes its other attributes before the address.
+      href: /href="([^"]*)"/.exec(/<a [^>]*aria-label=[^>]*>/.exec(card)![0])![1]!,
       name: /aria-label="([^"]*)"/.exec(card)![1]!,
       facts: [...card.matchAll(/<tr class="border-t.*?<\/tr>/gs)].map((fact) => fact[0]),
       text: plain(card.slice(card.indexOf("<h3"))),
@@ -281,7 +282,9 @@ describe("the facts", () => {
       expect(texts[section]![fact]).not.toContain("מאושר");
     }
     const links = cards.flatMap((card) =>
-      card.facts.flatMap((fact) => [...fact.matchAll(/<a href="([^"]*)"/g)].map((link) => link[1])),
+      card.facts.flatMap((fact) =>
+        [...fact.matchAll(/<a [^>]*href="([^"]*)"/g)].map((link) => link[1]),
+      ),
     );
     const details = `/businesses/${ID}/details`;
     expect(links).toEqual([
@@ -393,7 +396,7 @@ describe("the facts", () => {
     shows("owner", BRAIN);
     reviews({ waiting: [waiting()] });
     const nav = /<nav aria-label="הקטגוריות[^"]*".*?<\/nav>/s.exec(await facts("hours"))![0];
-    const links = [...nav.matchAll(/<a href="([^"]*)"[^>]*>(.*?)<\/a>/g)];
+    const links = [...nav.matchAll(/<a [^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/g)];
     expect(links.map((link) => link[1])).toEqual(
       SECTIONS.map((section) => `/businesses/${ID}/details?view=facts&amp;section=${section}`),
     );

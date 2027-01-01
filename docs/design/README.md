@@ -186,7 +186,10 @@ same component (`apps/web/src/components/chat-parts.tsx`). Differences, each dec
   browser straight to storage: a line with its name, a bar and a percentage (a screen reader hears each quarter), one
   file at a time; a lost connection or a failed send is a red line with "לנסות להעלות שוב", a refusal a red line. A
   file the reading refuses keeps its reason and next step in the upload card; the setup's other steps show an upload that goes on, stopped or was refused. The
-  upload goes on while the owner moves between pages and tabs, and the browser asks before a reload or close. The row's pill can
+  upload goes on while the owner moves by the side menu, between the tabs and sections of "מוח עסקי", from a fact or a
+  section to its form, and between the setup's steps. A full load would end it (the publish links, the way back at the
+  top of a section's form, Back to another page of the menu, a reload or close are some): the browser asks first. Signed out in the middle of it, the screen stays with
+  the upload's words. The row's pill can
   also say "בהעלאה"; after 15 minutes with no "finished" it is "לא נקרא" with why. A duplicate's chat bubble says the
   file was received before. T207 adds, below the
   upload and above the list, a card "קריאת אתר" (owner and administrator: an address field, always left to right,
