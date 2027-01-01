@@ -6,10 +6,10 @@ track: full
 tags: schema, ai
 depends:
 touches: `apps/workers`, `apps/api/src/aibos_api/core/jobs`, job definitions of `channels` and `simulation`, a migration in the `procrastinate` schema, `scripts/start.sh`, runbook, an ADR
-status: building
+status: review
 lane: project thread
 branch: task/T379-background-worker
-pr:
+pr: 243
 done:
 waits:
 spend:
@@ -138,9 +138,29 @@ only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
 
-Verdict:
+Verdict (reviewer):
+
+### Security — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+
+Verdict (security-reviewer):
+
+### QA — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+
+Verdict (qa-reviewer):
+
+### AI — `eval-engineer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+
+Verdict (eval-engineer):
 
 ---
 
