@@ -45,6 +45,7 @@ import { WebsiteForm } from "./website-form";
 // (`sources/relay.ts`), the list is read again every 2 seconds while a document is queued or being read. Every
 // name is a file name: plain text in a direction of its own, never markup or a link.
 const TONE = {
+  uploading: "neutral",
   queued: "neutral",
   reading: "warning",
   done: "approved",
@@ -120,6 +121,8 @@ export function SourceRow({
     );
   } else if (source.status === "stalled") {
     lines.push(website ? w("stalled") : t("stalled"));
+  } else if (source.status === "uploading") {
+    lines.push(t("notFinished")); // a file's only: a website is never uploaded
   } else {
     lines.push(website ? w(source.status) : t(source.status));
   }

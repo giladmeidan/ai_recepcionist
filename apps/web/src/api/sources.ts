@@ -12,7 +12,14 @@ export type SourceView = Schemas["SourceView"];
 export type SourceStatus = Schemas["SourceStatus"];
 export type UploadedSource = Schemas["UploadedSource"];
 
-const STATUSES: readonly SourceStatus[] = ["queued", "reading", "done", "failed", "stalled"];
+const STATUSES: readonly SourceStatus[] = [
+  "uploading",
+  "queued",
+  "reading",
+  "done",
+  "failed",
+  "stalled",
+];
 
 function toList(value: unknown): SourceView[] | null {
   if (!isRecord(value) || !Array.isArray(value.sources)) return null;

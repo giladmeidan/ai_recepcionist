@@ -1,32 +1,31 @@
-"""sources' HTTP edge (T206). Only `app.py` imports this. Thin: the rules are in
-`service`,
-`parsing` and `limits`.
+"""sources' HTTP edge (T206, T378). Only `app.py` imports this. Thin: the rules are in
+`service`, `parsing` and `limits`.
 
-THE UPLOAD (`POST .../sources/files`) takes the file as the request's body, raw, with
-its
-name in the `name` query (a multipart form needs a library this API does not have; the
-web
-app's route handler turns the browser's form into this). Its long work (reading the
-body,
-parsing up to 20 s, the Storage call) must not sit inside the user transaction, which
-ends
-at a 4 s deadline. So it is a dependency, `read_upload`, that runs BEFORE
-`UserSessionDep`
-opens: the role is checked first in a short scope of its own (a stranger gets 404 and a
-viewer 403 before a byte is read), then the body is read (at most 10 MB, no further),
-the
-same bytes are looked for (no parse and no Storage call for a file already there), the
-file
-is parsed, and the original goes to Storage with the CALLER'S OWN token. Only then does
-the
-route open its transaction and write the source, its pages and the audit event, and
-queue
-the job, all or nothing. A Storage object whose transaction then fails stays orphaned
-(KA-9, BEFORE_PILOT); an object is never written for a file that was refused.
+AN UPLOAD STRAIGHT TO STORAGE (T378). No byte of the file passes this process. `POST
+.../sources/uploads` checks the role, the name, the size and the daily cap, writes the
+source as `uploading` and answers with a signed address for one `PUT` of that type and
+size to `<business>/<source>`. The address is a secret while it lives: it is answered
+once, with `Cache-Control: no-store`, and never logged. `POST
+.../sources/uploads/{source_id}/finished` moves it to `queued` and queues its job, once,
+however often it is sent. Whether the file arrived is the worker's to find out: the
+API's key cannot read.
+
+THE OLD UPLOAD, until the screen uses the two routes above. `POST .../sources/files`
+takes the file as the request's body, raw, with its name in the `name` query (a
+multipart form needs a library this API does not have; the web app's route handler turns
+the browser's form into this). Its long work (reading the body, parsing up to 20 s, the
+Storage call) must not sit inside the user transaction, which ends at a 4 s deadline. So
+it is a dependency, `read_upload`, that runs BEFORE `UserSessionDep` opens: the role is
+checked first in a short scope of its own (a stranger gets 404 and a viewer 403 before a
+byte is read), then the body is read (at most 10 MB, no further), the same bytes are
+looked for (no parse and no Storage call for a file already there), the file is parsed,
+and the original goes to Storage with the CALLER'S OWN token. Only then does the route
+open its transaction and write the source, its pages and the audit event, and queue the
+job, all or nothing. A Storage object whose transaction then fails stays orphaned (KA-9,
+BEFORE_PILOT); an object is never written for a file that was refused.
 
 Refusals are the error envelope with the code of `limits.Refusal`; nothing is stored.
-Storage
-or the queue being down is 503 `unavailable`, nothing kept in the database.
+Storage or the queue being down is 503 `unavailable`, nothing kept in the database.
 """
 
 import hashlib
@@ -49,6 +48,7 @@ from aibos_api.core.jobs.user import enqueue_from_user_transaction
 from aibos_api.core.openapi import BUSINESS_RESPONSES, ROLE_RESPONSES
 from aibos_api.core.storage import (
     RelayStoragePort,
+    StoragePort,
     StorageRefused,
     StorageUnavailable,
     token_expired,
@@ -73,6 +73,7 @@ from aibos_api.modules.sources.limits import (
     MAX_BYTES,
     DocumentRefused,
     Refusal,
+    refuse_before_upload,
 )
 from aibos_api.modules.sources.parsing import (
     ParsedDocument,
@@ -84,7 +85,10 @@ from aibos_api.modules.sources.schemas import (
     SourceList,
     SourceStatus,
     SourceView,
+    StartedUpload,
+    UploadAddress,
     UploadedSource,
+    UploadRequest,
     WebsiteRequest,
 )
 from aibos_api.modules.sources.website import AddressInvalid, normalize_address
@@ -180,6 +184,39 @@ _WEBSITE: dict[int | str, dict[str, Any]] = {
         ),
     },
 }
+_START: dict[int | str, dict[str, Any]] = {
+    **BUSINESS_RESPONSES,
+    **ROLE_RESPONSES,
+    413: {"model": ErrorEnvelope, "description": "file_too_large (over 10 MB)."},
+    415: {"model": ErrorEnvelope, "description": "file_type_unsupported."},
+    422: {"model": ErrorEnvelope, "description": "file_empty, or an invalid body."},
+    429: {
+        "model": ErrorEnvelope,
+        "description": (
+            "upload_limit (50 new sources a day, in the business's time zone; an "
+            "upload that was refused, unfinished or a duplicate counts)."
+        ),
+    },
+    503: {
+        "model": ErrorEnvelope,
+        "description": (
+            "unavailable (there is no file storage; nothing was kept), "
+            "auth_unavailable or database_unavailable."
+        ),
+    },
+}
+_FINISHED: dict[int | str, dict[str, Any]] = {
+    **BUSINESS_RESPONSES,
+    **ROLE_RESPONSES,
+    503: {
+        "model": ErrorEnvelope,
+        "description": (
+            "unavailable (the job queue cannot take it; the source is still "
+            "`uploading` and this may be sent again), auth_unavailable or "
+            "database_unavailable."
+        ),
+    },
+}
 _OCTET_BODY = {
     "requestBody": {
         "required": True,
@@ -191,6 +228,28 @@ _OCTET_BODY = {
         },
     }
 }
+
+
+async def _queue_reading(
+    queue: JobQueuePort,
+    session: AsyncSession,
+    business_id: UUID,
+    source_id: UUID,
+) -> None:
+    """The job that reads a document, in the transaction that queued the source."""
+    try:
+        await enqueue_from_user_transaction(
+            queue,
+            session,
+            EXTRACT,
+            business_id=business_id,
+            payload=ExtractPayload(
+                source_id=source_id,
+                time_zone=await service.business_time_zone(session, business_id),
+            ),
+        )
+    except JobQueueUnavailable:
+        raise _unavailable() from None
 
 
 def _unavailable() -> AppError:
@@ -397,23 +456,84 @@ async def upload_source_file(
         )
         queued = created
     if queued:
-        try:
-            await enqueue_from_user_transaction(
-                queue,
-                session,
-                EXTRACT,
-                business_id=business_id,
-                payload=ExtractPayload(
-                    source_id=source.id,
-                    time_zone=await service.business_time_zone(session, business_id),
-                ),
-            )
-        except JobQueueUnavailable:
-            raise _unavailable() from None
+        await _queue_reading(queue, session, business_id, source.id)
         source = await service.get_source(session, business_id, source.id)
     if not created:
         response.status_code = 200
     return UploadedSource(source=source, duplicate=not created)
+
+
+@router.post("/sources/uploads", status_code=201, responses=_START)
+async def start_source_upload(
+    business_id: UUID,
+    body: UploadRequest,
+    session: UserSessionDep,
+    request: Request,
+    response: Response,
+) -> StartedUpload:
+    """Start the upload of one document (PDF, DOCX, TXT or CSV, at most 10 MB) straight
+    to file storage: 201 with an `uploading` source and the address to `PUT` the file
+    to, valid 10 minutes. Send "finished" once the file is there. Owner and
+    administrator only."""
+    await require_role(session, business_id, service.WRITERS)
+    name = clean_file_name(body.name)
+    try:
+        file_type = refuse_before_upload(name, body.size)
+    except DocumentRefused as error:
+        raise _refused(error) from None
+    storage: StoragePort | None = getattr(request.app.state, "upload_storage", None)
+    if storage is None:
+        reason = getattr(request.app.state, "upload_storage_missing", None)
+        _log.warning("file storage is not set up", extra={"fields": {"reason": reason}})
+        raise _unavailable()
+    clock: Callable[[], datetime] = request.app.state.clock
+    await service.take_upload_lock(session, business_id)
+    await service.refuse_over_the_daily_cap(session, business_id, clock())
+    source_id = uuid.uuid4()
+    source = await service.register_upload(
+        session,
+        business_id,
+        source_id=source_id,
+        name=name,
+        file_type=file_type,
+        size_bytes=body.size,
+    )
+    signed = await storage.sign_upload(
+        # The row's own `storage_path`: the server's ids, never a word of the caller's.
+        path=f"{business_id}/{source_id}",
+        content_type=CONTENT_TYPES[file_type],
+        size=body.size,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return StartedUpload(
+        source=source,
+        upload=UploadAddress(
+            url=signed.url,
+            headers=dict(signed.headers),
+            expires_at=signed.expires_at,
+        ),
+    )
+
+
+@router.post("/sources/uploads/{source_id}/finished", responses=_FINISHED)
+async def finish_source_upload(
+    business_id: UUID, source_id: UUID, session: UserSessionDep, request: Request
+) -> SourceView:
+    """Say the file of an upload is in storage: the source is `queued` and one job
+    reads it. Sent again, or after the worker moved the source on, it answers the
+    source as it is and queues nothing. Owner and administrator only."""
+    await require_role(session, business_id, service.WRITERS)
+    queue: JobQueuePort | None = getattr(request.app.state, "job_queue", None)
+    if queue is None:
+        raise _unavailable()
+    finished = await service.finish_upload(session, business_id, source_id)
+    if finished is None:
+        raise AppError(ErrorCode.NOT_FOUND, 404, "There is no such upload.")
+    source, moved = finished
+    if not moved:
+        return source
+    await _queue_reading(queue, session, business_id, source_id)
+    return await service.get_source(session, business_id, source_id)
 
 
 @router.get("/sources", responses=_READ)

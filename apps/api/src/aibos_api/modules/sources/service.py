@@ -1,12 +1,19 @@
-"""The uploaded documents: register one, put it in the queue again, list them (T206).
+"""The uploaded documents: register one, put it in the queue again, list them (T206),
+and the two moves of an upload that goes straight to storage (T378).
 
 Every function takes the user's session (`UserSessionDep`) and never opens one, so
 Row-Level Security decides what is visible. The SQL is bound parameters only. The caller
 checks the role (`require_role`) before it writes. Logs carry ids, never a name or text.
 
-The same bytes are one source: `(business_id, sha256)` is unique, and `register_file`
-answers the existing one when two uploads race. A source that failed, or that has been
-queued or reading for 15 minutes, is queued again by the next upload of the same bytes.
+The same bytes are one LIVE source: `(business_id, sha256)` is unique among the sources
+that have not failed, and `register_file` answers the existing one when two uploads
+race. There, a source that failed, or that has been queued or reading for 15 minutes, is
+queued again by the next upload of the same bytes.
+
+AN UPLOAD STRAIGHT TO STORAGE (T378) is a row written as `uploading` before a byte has
+moved (`register_upload`, no hash and no page yet), and `finish_upload` moves it to
+`queued` once. One that is never finished stays as it is; the list shows it `failed`,
+`upload_unfinished`, after 15 minutes.
 """
 
 import uuid
@@ -30,6 +37,8 @@ from aibos_api.modules.sources.schemas import SourceStatus, SourceView
 # policy repeats it (migration `documents_storage`).
 WRITERS = frozenset({Role.OWNER, Role.ADMINISTRATOR})
 STALLED_AFTER = "15 minutes"
+UNFINISHED_AFTER = "15 minutes"
+UPLOAD_UNFINISHED = "upload_unfinished"
 _SHA256_KEY = "knowledge_sources_sha256_key"
 
 _COLUMNS = (
@@ -38,7 +47,9 @@ _COLUMNS = (
     "rejected_before_count, created_at, updated_at, address, pages_not_read, "
     "suggested_kinds, finished_at, "
     f"(status in ('queued', 'reading') and updated_at < now() - interval "
-    f"'{STALLED_AFTER}') as stalled"
+    f"'{STALLED_AFTER}') as stalled, "
+    f"(status = 'uploading' and updated_at < now() - interval "
+    f"'{UNFINISHED_AFTER}') as unfinished"
 )
 
 
@@ -46,6 +57,9 @@ def _view(row: Any) -> SourceView:
     values = dict(row)
     if values.pop("stalled"):
         values["status"] = SourceStatus.STALLED
+    if values.pop("unfinished"):
+        values["status"] = SourceStatus.FAILED
+        values["failure_code"] = UPLOAD_UNFINISHED
     return SourceView(**values)
 
 
@@ -57,7 +71,9 @@ async def find_by_hash(
             await session.execute(
                 text(
                     f"select {_COLUMNS} from public.knowledge_sources "
-                    "where business_id = :business_id and sha256 = :sha256"
+                    "where business_id = :business_id and sha256 = :sha256 "
+                    # The live one where failed ones share the hash (T378).
+                    "order by status = 'failed', created_at desc, id limit 1"
                 ),
                 {"business_id": business_id, "sha256": sha256},
             )
@@ -188,6 +204,84 @@ def _violates(error: IntegrityError, constraint: str) -> bool:
         getattr(orig, "sqlstate", None) == "23505"
         and getattr(getattr(orig, "diag", None), "constraint_name", None) == constraint
     )
+
+
+async def take_upload_lock(session: AsyncSession, business_id: uuid.UUID) -> None:
+    """Wait for the business's upload lock and hold it until the transaction ends: the
+    daily cap's count and the row it counts are then one step, so the cap is exact for
+    starts at the same moment."""
+    await session.execute(
+        text("select pg_advisory_xact_lock(hashtext('sources.upload'), hashtext(:b))"),
+        {"b": str(business_id)},
+    )
+
+
+async def register_upload(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    *,
+    source_id: uuid.UUID,
+    name: str,
+    file_type: str,
+    size_bytes: int,
+) -> SourceView:
+    """A file source as `uploading` and its `knowledge_source.added` event, in the
+    caller's transaction. The type and size are what the browser said; the worker
+    measures them again and adds the hash and the pages."""
+    await session.execute(
+        text(
+            "insert into public.knowledge_sources (business_id, id, kind, name, "
+            "file_type, size_bytes, status) values (:business_id, :id, 'file', :name, "
+            ":file_type, :size_bytes, 'uploading')"
+        ),
+        {
+            "business_id": business_id,
+            "id": source_id,
+            "name": name,
+            "file_type": file_type,
+            "size_bytes": size_bytes,
+        },
+    )
+    await record(
+        session,
+        business_id=business_id,
+        action=AuditAction.KNOWLEDGE_SOURCE_ADDED,
+        target_type=AuditTarget.KNOWLEDGE_SOURCE,
+        target_id=source_id,
+        payload={"file_type": file_type, "size_bytes": size_bytes},
+    )
+    return await get_source(session, business_id, source_id)
+
+
+async def finish_upload(
+    session: AsyncSession, business_id: uuid.UUID, source_id: uuid.UUID
+) -> tuple[SourceView, bool] | None:
+    """Move an `uploading` file to `queued`, however long ago it started. Returns the
+    source and whether this call moved it (the caller then queues its job, in the same
+    transaction), or None when the business has no file of this id. Two calls at once:
+    the second waits for the first's row and then finds it `queued`."""
+    where = {"business_id": business_id, "id": source_id}
+    moved = (
+        await session.execute(
+            text(
+                "update public.knowledge_sources set status = 'queued', "
+                "updated_at = clock_timestamp() where business_id = :business_id "
+                "and id = :id and kind = 'file' and status = 'uploading' returning id"
+            ),
+            where,
+        )
+    ).one_or_none() is not None
+    if not moved:
+        found = await session.execute(
+            text(
+                "select 1 from public.knowledge_sources "
+                "where business_id = :business_id and id = :id and kind = 'file'"
+            ),
+            where,
+        )
+        if found.first() is None:
+            return None
+    return await get_source(session, business_id, source_id), moved
 
 
 async def queue_again(

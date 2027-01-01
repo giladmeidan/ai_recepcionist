@@ -33,7 +33,12 @@ from aibos_api.core.settings import (
     Settings,
     load_settings,
 )
-from aibos_api.core.storage import RelayStoragePort, SupabaseStorage
+from aibos_api.core.storage import RelayStoragePort, StoragePort, SupabaseStorage
+from aibos_api.core.storage_s3 import s3_storage
+from aibos_api.core.storage_settings import (
+    StorageNotConfigured,
+    load_upload_storage_settings,
+)
 from aibos_api.core.turns import TurnRunner
 from aibos_api.core.webhook_only import WebhookOnly
 from aibos_api.modules.billing.card_setup import CardSetups
@@ -144,6 +149,7 @@ def create_app(
     *,
     llm: SinkBinder | None = None,
     storage: RelayStoragePort | None = None,
+    uploads: StoragePort | None = None,
     jobs: JobQueuePort | None = None,
     clock: Callable[[], datetime] | None = None,
     calendar: CalendarPort | None = None,
@@ -158,8 +164,8 @@ def create_app(
     # (one client, bounded by the platform cap read from the database); an app given
     # settings gets the `llm` it is handed, or none (T105 decision 11). A missing key
     # is none too: routes answer 503. The same holds for Storage and the job queue
-    # (T206): an app given settings gets what it is handed, or none, and the upload
-    # answers 503 `unavailable`.
+    # (T206, T378): an app given settings gets what it is handed, or none, and the
+    # upload answers 503 `unavailable`.
     real_process = settings is None
     settings = settings or load_settings()
     configure_logging(settings.log_level)
@@ -191,6 +197,18 @@ def create_app(
         if storage is not None
         else (SupabaseStorage(settings.supabase_url) if real_process else None)
     )
+    # Where documents go straight from the browser (T378). The webhook listener signs
+    # no upload, so it never loads the keys.
+    app.state.upload_storage = uploads
+    app.state.upload_storage_missing = None
+    if uploads is None and real_process and not webhook_only:
+        # With the API's own key pair, never the worker's. Where it is not set up, the
+        # start of an upload answers 503 and says why then (the text names settings,
+        # never a value).
+        try:
+            app.state.upload_storage = s3_storage(load_upload_storage_settings())
+        except StorageNotConfigured as error:
+            app.state.upload_storage_missing = str(error)
     app.state.job_queue = (
         jobs
         if jobs is not None

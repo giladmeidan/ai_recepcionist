@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 from pydantic import SecretStr, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from aibos_api.core.settings import ENV_FILE
+from aibos_api.core import settings as core_settings
 
 _BAD_ENDPOINT = (
     "STORAGE_ENDPOINT_URL must be an https:// address with no user name, query or "
@@ -106,7 +106,9 @@ class ReadStorageSettings(_StorageSettings):
 
 def _load[T: _StorageSettings](cls: type[T], env_file: Path | EllipsisType | None) -> T:
     try:
-        return cls(_env_file=ENV_FILE if env_file is ... else env_file)
+        # Looked up here, so a test that points the settings elsewhere moves this too.
+        path = core_settings.ENV_FILE if env_file is ... else env_file
+        return cls(_env_file=path)
     except ValidationError as error:
         # Our own fixed text ("Value error, ..."); the input is never in it.
         reason = str(error.errors()[0]["msg"]).removeprefix("Value error, ")

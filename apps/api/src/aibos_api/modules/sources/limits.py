@@ -23,6 +23,10 @@ CONTENT_TYPES = {
     "txt": "text/plain",
     "csv": "text/csv",
 }
+# After an upload is said to be finished the worker reads the bytes and decides the type
+# by them; before, the name's extension (any case) decides only the type the upload is
+# signed with.
+EXTENSION_TYPES = {".pdf": "pdf", ".docx": "docx", ".txt": "txt", ".csv": "csv"}
 # One upload in flight per business, and this many new ones a day (business time zone).
 DAILY_UPLOAD_CAP = 50
 # A PDF page with fewer letters than this has no text layer worth reading (a scan).
@@ -38,6 +42,20 @@ class Refusal(StrEnum):
     FILE_ENCRYPTED = "file_encrypted"
     FILE_TYPE_UNSUPPORTED = "file_type_unsupported"
     FILE_UNREADABLE = "file_unreadable"
+
+
+def refuse_before_upload(name: str, size: int) -> str:
+    """The type an upload of `name` and `size` bytes is signed for. Raises
+    `DocumentRefused` for a type we do not read, no bytes, or over `MAX_BYTES`."""
+    _, dot, extension = name.rpartition(".")
+    file_type = EXTENSION_TYPES.get(f"{dot}{extension}".lower())
+    if file_type is None:
+        raise DocumentRefused(Refusal.FILE_TYPE_UNSUPPORTED)
+    if size == 0:
+        raise DocumentRefused(Refusal.FILE_EMPTY)
+    if size > MAX_BYTES:
+        raise DocumentRefused(Refusal.FILE_TOO_LARGE)
+    return file_type
 
 
 _MESSAGES = {
