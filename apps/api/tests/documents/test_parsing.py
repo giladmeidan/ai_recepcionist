@@ -4,6 +4,7 @@ what is stored, and when, is the integration tests of step 2. The fixtures and h
 was made: `tests/fixtures/documents/README.md`."""
 
 import json
+import random
 import re
 from pathlib import Path
 
@@ -322,6 +323,17 @@ def test_a_long_file_name_keeps_its_extension_within_the_limit() -> None:
     assert len(cleaned) == MAX_NAME_CHARACTERS
     assert cleaned.endswith(".pdf")
     assert clean_file_name("x" * 500) == "x" * MAX_NAME_CHARACTERS
+
+
+def test_trailing_spaces_go_as_the_plain_pattern_takes_them() -> None:
+    """The pattern that cleaning uses says no more than `[ \t]+\n` does."""
+    plain = re.compile(r"[ \t]+\n")
+    rng = random.Random(378)
+    for _ in range(20_000):
+        text = "".join(
+            rng.choices(" \t\nxש", weights=(5, 3, 3, 1, 1), k=rng.randrange(40))
+        )
+        assert parsing._TRAILING_SPACE.sub("\n", text) == plain.sub("\n", text), text
 
 
 def test_cleaning_a_cleaned_text_changes_nothing() -> None:

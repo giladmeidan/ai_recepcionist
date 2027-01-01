@@ -153,7 +153,8 @@ def _sniff_zip(data: bytes) -> _Sniffed:
 # --- cleaning what was read ----------------------------------------------------------
 
 _BLANK_LINES = re.compile(r"\n{3,}")
-_TRAILING_SPACE = re.compile(r"[ \t]+\n")
+# Tried only where a run of spaces and tabs starts, so each run is looked at once.
+_TRAILING_SPACE = re.compile(r"(?<![ \t])[ \t]+\n")
 
 
 def clean_text(raw: str) -> str:
