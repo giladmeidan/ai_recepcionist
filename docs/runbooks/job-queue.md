@@ -95,7 +95,8 @@ needs the local stack (`make up`) and the root `.env`.
   means, does both in one process. Only two processes promise a customer that she never waits behind a reading.
   `make start` runs both lanes and stops everything when one of its parts ends; section 4a says how to run one by hand.
 - Jobs at once: `WORKER_CUSTOMER_JOBS` (8) and `WORKER_BACKGROUND_JOBS` (2); `all` runs the sum. Of one business: at most
-  `WORKER_TURNS_PER_BUSINESS` (3) turns, and one background job. `--drain` always runs one job at a time.
+  `WORKER_TURNS_PER_BUSINESS` (3) turns, and one background job. That value must be the same in every process, the API
+  too (section 4a). `--drain` always runs one job at a time.
 - After Ctrl-C, `make` reports the interrupt, not the worker's exit code (it may print nothing
   after `worker stopped`). To see the exit code, run `uv run --locked --all-packages python -m aibos_workers --drain; echo $?`.
 
@@ -263,7 +264,12 @@ salon waits until one of those turns ends, the oldest first. To see it, count th
 Eight `doing` and a `todo` that stays is a full lane. What helps, in this order: a second `--lane customers` process
 beside the first (safe: the places are the database's; 8 more at once) or a higher `WORKER_CUSTOMER_JOBS`, each after the
 connections above; a lower `WORKER_TURNS_PER_BUSINESS` (2), so that it takes four busy salons, at the price of a slower
-answer inside a busy one. That setting is read by every process that queues or runs a turn: restart them all.
+answer inside a busy one.
+
+**`WORKER_TURNS_PER_BUSINESS` must be the same in the API, the webhook listener and every worker process:** change it for
+all of them and restart them all. Whoever queues a turn chooses its place, so while two processes differ the highest value
+is the real limit (a worker alone at 2 changes nothing for the webhook's turns), and two turns of one contact can start
+together; her open turn keeps the second one waiting, so nothing is answered twice.
 
 **The numbers** of a run by hand, `python -m tests.load.worker_lanes <scenario>`, are in `tasks/evidence/T379/`.
 

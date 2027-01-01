@@ -302,10 +302,14 @@ class Settings(BaseSettings):
     worker_customer_jobs: int = Field(default=8, ge=2, le=32)
     worker_background_jobs: int = Field(default=2, ge=1, le=16)
     # How many of ONE business's customers the worker answers at the
-    # same moment: the places its WhatsApp turns are spread over, by the customer. Read
-    # by every process that queues or runs a turn; if two processes differ, only the
-    # grouping does. The top is `MAX_PLACES` (`core/jobs/port.py`), the database's list.
-    # It must be lower than `worker_customer_jobs`, or one business could hold them all.
+    # same moment: the places its WhatsApp turns are spread over, by the customer. Every
+    # process must have the same value, because whoever queues a turn (the API, or the
+    # worker for a turn that comes back) chooses its place: while two differ, the
+    # highest is the real limit, and two turns of one contact can start together (her
+    # open turn still keeps the second waiting). The top is `MAX_PLACES`
+    # (`core/jobs/port.py`), the database's list. It must be lower than
+    # `worker_customer_jobs`, or one business could hold them all; a process checks that
+    # on its own two values only.
     worker_turns_per_business: int = Field(default=3, ge=1, le=8)
     # T457 (ADR-041): the demo payment gateway, a fake that reads its outcome from the
     # demo card: the worker charges on it (`make billing-card`), and the API and the
