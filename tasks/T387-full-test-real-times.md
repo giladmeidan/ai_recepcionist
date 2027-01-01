@@ -125,3 +125,64 @@ Fix pass: `make lint`, `typecheck`, `imports`, `contract-check` clean; simulatio
 | Q1 | major | CI, `short-test.spec.ts:55` | Red once on 4410df6, cause not known | not fixed: passes locally, see the Build log |
 | Q2 | minor | `test_simulation_full.py` | A short pass beside an unmakeable full run is not pinned | fixed in 5285b00 |
 | Q3 | nit | same | `nobody_works` with booking off or no open start is not pinned | fixed in 5285b00 |
+
+---
+
+## Verification — written by `verifier` (full track only)
+
+At 9b9cfb94, local stack, 2027-01-01 (a Friday; first open day Sunday 3.1). Browser: a scratch Playwright spec and worker (not committed) on the servers of `tests/e2e`, `--trace off`,
+with a scripted receptionist that really calls the booking tool; no model call, nothing paid. What the real model answers was not tried. 3 passed (A run again after two fixes to the scratch spec); its users were removed. `EV` lines are its output.
+
+AC1: met. Nobody does the first service (פן) on Sunday; תספורת אישה is done 14:00 to 16:00. All three booking scenarios ask for it at 14:00, and the booking is made. With פן done from 12:30 instead, it asks פן at 12:30.
+```
+EV A nobody false bookings [["handoff.booking_failed","booking_failed","אפשר לקבוע תספורת אישה ביום ראשון, 3.1, בשעה 14:00?"],["booking_free","תספורת אישה", ...
+[WebServer] BOOK תספורת אישה 46ef885b-f782-42de-859e-ea5187d325b3 2027-01-03T14:00:00+02:00
+EV A run1 scenarios-v2-team-20nc01 15/15 not passed [] gate {"id":"simulation","passed":true,"items":[],"apart":[]}
+EV A first service from 12:30 ["handoff.booking_failed","booking_failed","אפשר לקבוע פן ביום ראשון, 3.1, בשעה 12:30?"]
+```
+
+AC2: met. The person's hours and services were emptied after the run; then the run's name was changed in SQL.
+```
+EV AC2 run detail same true gate {"id":"simulation","passed":true,"items":[],"apart":[]}
+EV AC2 screen counters after change ["עברו 15/15 נכשלו 0 רצים 0 סף לפרסום 90% תרחישים 15"]
+EV AC2 forged scenarios-v2-team-30a000 {"id":"simulation","passed":false,"items":["simulation_stale"],"apart":[]}
+EV AC2 forged scenarios-v2-team-zz {"id":"simulation","passed":false,"items":["simulation_stale"],"apart":[]}
+EV AC2 restored {"id":"simulation","passed":true,"items":[],"apart":[]}
+```
+
+AC3: met, Hebrew (1280, 390) and English. The alert and its button to "צוות" show, the run keeps the booking scenario and its failure counts (she was scripted to refuse). On "סימולציה" and "פרסום" the short card says both things once, no second alert, one button. No sideways scroll at 390.
+```
+EV B nobody true bookings [... ["booking_free","פן","אפשר לקבוע פן ביום ראשון, 3.1, בשעה 10:00?"], ...] scenarios 15
+EV B button opens /en/businesses/<id>/diary/staff Team
+EV B counted scenarios-v2 14/15 not passed [["booking_free","failed"]] has booking_free true
+EV B short card sim refused ["... ולכן אין בדיקה קצרה. גם בבדיקה מלאה תרחיש קביעת התור עלול להיכשל ... למסך הצוות"] otherNotice 0 toStaffLinks 1
+EV B new hours only: nobody_works false why_not nobody_works_then ["... או להריץ בדיקה מלאה, שמחפשת שעה שמישהו מהצוות כן עובד בה. למסך הצוות"]
+EV NOTES he ["תרחיש קביעת התור נכשל. ייתכן שההערות על הצוות לא מסכימות עם מסך \"צוות\": ..."] nobodyNotice 0
+EV NOTES en ["The booking scenario failed. The notes about the team may not agree with \"Team\": ..."] overflow390 0
+```
+
+AC4: met. A short pass on a price of 130, then a full run on the same draft that fails: the gate closes, also under the old plain name, and no new short test is offered. A short run is `scope short`.
+```
+EV AC4 short short scenarios-v2-short-v1-20nc01 5/5 gate {"id":"simulation","passed":true,"items":[],"apart":[]}
+EV AC4 full full scenarios-v2-team-20nc01 13/15 not passed [["unknown","failed"],["booking_free","failed"]]
+EV AC4 gate after failed full {"id":"simulation","passed":false,"items":["simulation_below_mark:13/15","simulation_safety_failed:unknown"],"apart":[]} short full_run_on_this_draft
+EV AC4 same run under the old plain name: gate {"id":"simulation","passed":false,"items":["simulation_below_mark:13/15","simulation_safety_failed:unknown"],"apart":[]}
+```
+
+AC5: met. Google (with someone in the diary) and our diary with nobody added: same booking, plain name, 15/15. With no picks, `generate` equals the code of 10b5737 on two documents and 72 clocks each. No cassette changed and they replay.
+```
+EV tfullc nobody false ... n 15        EV tfullc notices 0        EV tfullc run scenarios-v2 15/15
+EV tfulld nobody true ... n 15         EV tfulld notices 1        EV tfulld run scenarios-v2 15/15
+identical to base: 144 of 144 | name with no picks: scenarios-v2
+```
+Beside the criterion: our diary switched on with nobody added yet now shows the "nobody works" alert (true by the diary; scenarios, lines and name are unchanged).
+
+AC6: met. `checks.py`, `MARK` (0.90) and the snapshot gates are not in the diff; the diff to existing tests only adds lines.
+```
+pytest apps/api/tests/test_simulation*.py: 114 passed
+pytest tests/integration/test_simulation_*.py: 120 passed, 1 skipped (the opt-in recording)
+pytest tests/integration/test_snapshot*.py: 31 passed;  tests/tenant-isolation -k simulation: 70 passed
+vitest run simulation publish short: 281 passed
+```
+
+Definition of done: not seen by me: CI on the latest push, the whole `make e2e` (`short-test.spec.ts` was red once in CI, Q1, cause not known). Still open: the Outcome section, and the status block (`done`, `spend`). `make eval` does not apply: no prompt, schema or tool changed.
