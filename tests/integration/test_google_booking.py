@@ -25,7 +25,7 @@ import asyncio
 import json
 import os
 import uuid
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -1164,6 +1164,89 @@ async def test_two_chats_racing_for_one_slot_make_one_booking_and_one_event(
     assert len(google.fake.events) == 1 and google.world.count("bookings") == 1
     refused = next(o for o in outcomes if o.outcome is None)
     assert body(refused)["slots"]  # other times are offered
+
+
+# A trigger of this throwaway database only: each insert of a claim stays open a moment,
+# and one that starts while another is open fails. So a test sees two claims that could
+# have deadlocked every time, not only when the database happens to stop one (T388).
+ONE_CLAIM_AT_A_TIME = """
+create function public.claim_probe() returns trigger language plpgsql
+set search_path = '' as $$
+begin
+  if not pg_catalog.pg_try_advisory_xact_lock(388) then
+    raise exception 'two claims were being inserted at once';
+  end if;
+  perform pg_catalog.pg_sleep(0.2);
+  return new;
+end $$;
+create trigger claim_probe before insert on public.booking_claims
+  for each row execute function public.claim_probe();
+"""
+
+
+@pytest.fixture
+def one_claim_at_a_time(google: Google) -> Iterator[None]:
+    google.target.sql(ONE_CLAIM_AT_A_TIME)
+    yield
+    google.target.sql(
+        "drop trigger claim_probe on public.booking_claims; "
+        "drop function public.claim_probe()"
+    )
+
+
+async def all_ended(*calls: Coroutine[Any, Any, Any]) -> list[Any]:
+    """Their results, once every one has ended: a failure never leaves another's open
+    transaction behind, which would block the trigger's removal."""
+    ended = await asyncio.gather(*calls, return_exceptions=True)
+    for one in ended:
+        if isinstance(one, BaseException):
+            raise one
+    return ended
+
+
+@pytest.mark.usefixtures("one_claim_at_a_time")
+async def test_three_customers_at_the_same_instant_are_answered_one_after_another(
+    google: Google,
+) -> None:
+    """T388: claims of one hour inserted at the same instant could deadlock, and a
+    customer heard "could not confirm" for an hour that was simply taken."""
+    await google.connect()
+    chats = [await google.world.conversation() for _ in range(3)]
+    outcomes = await all_ended(*(booking(google, conversation=c) for c in chats))
+    results = sorted(o.outcome or body(o)["error"] for o in outcomes)
+    assert results == ["booked", "slot_taken", "slot_taken"]
+    assert all(body(o)["slots"] for o in outcomes if o.outcome is None)
+    assert len(google.fake.events) == 1 and google.world.count("bookings") == 1
+
+
+async def test_a_claim_is_settled_as_kept_under_the_lock_of_the_businesss_claims(
+    google: Google,
+) -> None:
+    """T388: the update of a claim that stays live can meet another insert the same way.
+    The database is asked whether the transaction that settles it holds the lock."""
+    await google.connect()
+    google.target.sql(
+        "create function public.settle_probe() returns trigger language plpgsql "
+        "set search_path = '' as $$ begin if not exists (select from "
+        "pg_catalog.pg_locks where locktype = 'advisory' and granted and "
+        "pid = pg_catalog.pg_backend_pid() and classid = "
+        "(pg_catalog.hashtext('tools.booking_claims')::bigint & 4294967295)::oid and "
+        "objid = (pg_catalog.hashtext(new.business_id::text)::bigint "
+        "& 4294967295)::oid) then raise exception 'settled without the lock'; "
+        "end if; return new; end $$; "
+        "create trigger settle_probe before update on public.booking_claims "
+        "for each row when (new.outcome = 'kept') "
+        "execute function public.settle_probe()"
+    )
+    try:
+        outcome = await booking(google)
+    finally:
+        google.target.sql(
+            "drop trigger settle_probe on public.booking_claims; "
+            "drop function public.settle_probe()"
+        )
+    assert outcome.outcome == "booked"
+    assert google.target.sql("select outcome from public.booking_claims") == ["kept"]
 
 
 async def test_a_stale_claim_blocks_nobody_and_a_live_one_refuses_without_asking_google(
