@@ -25,6 +25,7 @@ from tests.integration.test_receptionist_booking import (  # noqa: F401
     last_result,
     lead,
     look,
+    no_answer,
     propose,
     read_back,
     replying,
@@ -469,3 +470,121 @@ async def test_a_time_taken_after_the_yes_gets_a_new_summary_in_the_same_turn(
     world.model.queue += booked()
     await world.say(conversation, "כן")
     assert rows(world) == [SHOWN.replace("10:00", "11:00")]
+
+
+# --- what the summary's tools refuse here --------------------------------------------
+
+
+async def test_a_second_summary_after_the_yes_is_told_to_book(
+    world: World,  # noqa: F811
+) -> None:
+    conversation = await world.start()
+    await read_back(world, conversation)
+    world.model.queue += [asking(propose()), *booked()]
+    done = await world.say(conversation, "כן")
+    assert last_result(world, -2)["error"] == "already_agreed"
+    assert done.reply is not None and done.reply.outcome == "booked"
+    # And once it is made, no summary of the same one.
+    world.model.queue += [asking(propose()), replying("התור כבר שמור אצלנו.")]
+    await world.say(conversation, "אפשר תספורת בשלישי ב-10:00?")
+    assert last_result(world)["error"] == "already_booked"
+    assert rows(world) == [SHOWN]
+
+
+async def test_the_next_booking_waits_for_the_next_message(
+    world: World,  # noqa: F811
+) -> None:
+    conversation = await world.start()
+    await read_back(world, conversation)
+    done = scripted_reply(answer("התור נקבע.", outcome="booked", facts=()))
+    world.model.queue += [asking(create(), propose(ELEVEN)), done]
+    turn = await world.say(conversation, "כן")
+    results = str(world.model.requests[-1].messages[-1].content)
+    assert '"one_booking_at_a_time"' in results
+    assert said_in(turn) == "התור נקבע." and turn.reply is not None
+    assert turn.reply.card is None and len(rows(world)) == 1
+
+
+async def test_a_chat_has_its_limit_of_bookings(world: World) -> None:  # noqa: F811
+    conversation = await world.start()
+    for hour in (9, 10, 11):
+        start = at(TUESDAY, hour).isoformat()
+        world.model.queue += sums_up(start)
+        await world.say(conversation, f"{DETAILS}, ב-{hour}:00")
+        world.model.queue += booked()
+        await world.say(conversation, "כן")
+    assert len(rows(world)) == 3
+    world.model.queue += [
+        asking(propose(at(TUESDAY, 13).isoformat())),
+        replying("אפשר להשאיר הודעה לצוות?"),
+    ]
+    turn = await world.say(conversation, "ועוד אחד ב-13:00")
+    assert last_result(world)["error"] == "booking_limit"
+    assert turn.reply is not None and turn.reply.card is None
+
+
+async def test_a_booking_nobody_knows_of_can_be_summed_up_and_is_then_found(
+    world: World,  # noqa: F811
+) -> None:
+    """Its own event stands at that time: that is no time taken."""
+    conversation = await world.start()
+    await read_back(world, conversation)
+    no_answer(world, landed=True)
+    unsure = replying("לא הצלחתי לוודא אם התור נקבע. להשאיר הודעה?")
+    world.model.queue += [asking(create()), unsure]
+    turn = await world.say(conversation, "כן")
+    assert last_result(world)["error"] == "booking_unconfirmed"
+    assert turn.reply is not None and turn.reply.outcome != "booked"
+    assert rows(world) == [] and len(world.calendar.events) == 1
+    world.calendar.before_call = None
+    world.model.queue += sums_up()
+    assert said_in(await world.say(conversation, "תנסו שוב")).endswith(SUMMARY)
+    world.model.queue += booked()
+    await world.say(conversation, "כן")
+    assert rows(world) == [SHOWN] and len(world.calendar.events) == 1
+
+
+async def test_a_yes_that_booked_before_the_turn_failed_is_not_asked_for_again(
+    world: World,  # noqa: F811
+) -> None:
+    conversation = await world.start()
+    await read_back(world, conversation)
+    world.model.queue += [asking(create()), ProviderTimeout("x")]
+    failed = await world.say(conversation, "כן")
+    assert failed.state == "failed" and rows(world) == [SHOWN]
+    world.model.queue.append(replying("אפשר לעזור בעוד משהו?"))
+    await world.say(conversation, "כן")
+    assert "<booking_check>" not in str(world.model.requests[-1].messages[-1].content)
+    assert rows(world) == [SHOWN]
+
+
+async def test_her_own_copy_of_a_summary_that_was_shown_is_not_it(
+    world: World,  # noqa: F811
+) -> None:
+    """Q9: there is a proposal, and her last reply reads like its summary, word for
+    word. It was not sent as one."""
+    conversation = await world.start()
+    await read_back(world, conversation)
+    world.model.queue += [replying(SUMMARY)] * 2
+    copied = await world.say(conversation, "מה היו הפרטים?")
+    assert said_in(copied) == SUMMARY
+    assert copied.reply is not None and copied.reply.card is None
+    world.model.queue += [asking(create()), replying("רגע.")]
+    await world.say(conversation, "כן")
+    assert last_result(world)["error"] == "not_confirmed" and rows(world) == []
+
+
+async def test_her_reply_in_hand_goes_out_when_the_round_after_it_fails(
+    world: World,  # noqa: F811
+) -> None:
+    """Q7: she was asked to call for the summary, and the model failed."""
+    conversation = await world.start()
+    hers = f"לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, {NAME}?"
+    world.model.queue += [
+        asking(ToolCall(id="l", name="check_availability", input=LOOK)),
+        replying(hers),
+        ProviderTimeout("x"),
+    ]
+    turn = await world.say(conversation, f"תספורת אישה בשלישי ב-10:00. {DETAILS}")
+    assert turn.state == "replied" and said_in(turn) == hers
+    assert turn.reply is not None and turn.reply.held_back == 1

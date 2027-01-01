@@ -1007,6 +1007,35 @@ async def test_a_yes_written_before_the_summary_was_sent_gets_it_again(
     assert chat.number("select count(*) from public.bookings") == 1
 
 
+async def test_a_number_learnt_after_the_summary_asks_for_a_new_one(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    engine: AsyncEngine,
+    built: tuple[str, JobPrincipal],
+) -> None:
+    """T386 Q4: the yes was to a booking with the number she typed; the channel's own
+    would be booked instead, and she was not told of it."""
+    chat = Chat(throwaway, auth_users, engine, built[1].role, phone=None)
+    chat.inbound("תספורת אישה בשלישי בעשר, דנה כהן, 050-7654321")
+    chat.model.queue += summing(phone="050-7654321")
+    await chat.run()
+    assert "050-765-4321" in chat.bodies()[-1]
+    chat.target.sql(
+        f"update public.contacts set phone = '{VERIFIED_PHONE}', phone_verified = true "
+        f"where id = '{chat.contact}'"
+    )
+    chat.inbound("כן")
+    chat.model.queue += [asking(booking()), *summing()]
+    await chat.run()
+    refused = chat.target.sql(
+        "select error_code from public.tool_invocations where status = 'refused' "
+        f"and business_id = '{chat.business}'"
+    )
+    assert refused == ["not_confirmed"]
+    assert chat.number("select count(*) from public.bookings") == 0
+    assert "050-765-4321" not in chat.bodies()[-1]  # the summary of the number known
+
+
 async def test_a_tap_on_the_summary_s_yes_needs_no_word_of_the_provider(
     chat: Chat,
 ) -> None:

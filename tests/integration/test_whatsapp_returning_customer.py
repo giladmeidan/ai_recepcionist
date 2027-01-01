@@ -212,8 +212,9 @@ async def test_a_second_booking_is_refused_until_she_named_the_first_then_it_boo
         {"service": "תספורת אישה", "start": "2027-06-01T10:00:00+03:00"}
     ]
     assert NAME not in json.dumps(refused, ensure_ascii=False)
-    # Code refused it before any claim, event or row; the calendar was only read back.
-    assert set(calendar.calls) == {"get_event"}
+    # Code refused it before any claim, event or row; the calendar was only read back:
+    # at the turn's start, as this booking is new to the chat, and right before the try.
+    assert calendar.calls == ["get_event", "get_event"]
     assert len(calendar.events) == 1
     assert chat.number("select count(*) from public.bookings") == 1
     assert chat.number("select count(*) from public.booking_claims") == 0

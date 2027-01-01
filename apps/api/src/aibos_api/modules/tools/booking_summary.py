@@ -379,8 +379,6 @@ async def _propose(
             plan = _plan(context, tool, parsed, _NOT_ASKED)
         except ToolRefusal as refusal:
             return await no(session, refusal.code, refusal.extra)
-        if not context.yes_refused and agreed_summary(context) is not None:
-            return await no(session, "already_agreed")
         if await _existing_booking(session, context, plan) is not None:
             return await no(session, "already_booked")
         if await succeeded_count(session, context, CREATE_BOOKING.name, this_turn=True):
@@ -390,6 +388,8 @@ async def _propose(
             >= MAX_BOOKINGS_PER_CHAT
         ):
             return await no(session, "booking_limit")
+        if not context.yes_refused and agreed_summary(context) is not None:
+            return await no(session, "already_agreed")
 
     # --- B: the calendar ---
     # Not for a booking tried before whose result nobody knows (T330): its own event may

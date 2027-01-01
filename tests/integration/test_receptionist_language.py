@@ -4,6 +4,7 @@ world, a salon that answers only in Hebrew)."""
 
 import asyncio
 import json
+import uuid
 from typing import Any
 
 import pytest
@@ -16,8 +17,19 @@ from aibos_api.modules.llm import (
     ToolCall,
     scripted_reply,
 )
-from aibos_api.modules.receptionist import TurnView, language_lines
-from aibos_api.modules.receptionist.texts import DONE, NO_ANSWER, NOT_BOOKED
+from aibos_api.modules.receptionist import (
+    Contact,
+    Inbound,
+    TurnView,
+    language_lines,
+    run_turn,
+)
+from aibos_api.modules.receptionist.texts import (
+    DONE,
+    NO_ANSWER,
+    NOT_BOOKED,
+    NOT_CERTAIN,
+)
 
 from tests.integration.test_receptionist_booking import (  # noqa: F401
     NAME,
@@ -25,7 +37,11 @@ from tests.integration.test_receptionist_booking import (  # noqa: F401
     YES,
     World,
     book,
+    booked,
     engine,
+    lead,
+    no_answer,
+    propose,
     read_back,
     sessions,
     throwaway,
@@ -63,6 +79,14 @@ def take() -> ToolCall:
         id="toolu_1",
         name="take_message",
         input={"name": NAME, "phone": PHONE_WRITTEN, "message": "בקשה לחזרה"},
+    )
+
+
+def hand_over() -> ToolCall:
+    return ToolCall(
+        id="toolu_1",
+        name="handoff_to_human",
+        input={"reason": "customer_requested", "summary": "בקשה לשיחה"},
     )
 
 
@@ -106,19 +130,29 @@ async def test_two_wrong_replies_send_the_fixed_line(
     assert len(world.model.requests) == 2
 
 
-async def test_a_message_taken_in_the_turn_is_told_and_never_hidden(
+@pytest.mark.parametrize(
+    ("call", "outcome", "table"),
+    [
+        (take(), "message_taken", "messages_taken"),
+        (lead(), "lead_captured", "leads"),
+        (hand_over(), "handed_off", "handoffs"),
+    ],
+    ids=["message", "lead", "hand-over"],
+)
+async def test_what_the_turn_did_is_told_and_never_hidden(
     world: World,  # noqa: F811
+    call: ToolCall,
+    outcome: str,
+    table: str,
 ) -> None:
     conversation = await world.start()
-    world.model.queue += [
-        asking(take()),
-        said("I noted your message.", "message_taken"),
-        said("I noted your message.", "message_taken"),
-    ]
-    turn = await world.say(conversation, f"call me back, {PHONE_WRITTEN}")
-    assert text_of(turn) == DONE["message_taken"]["he"]
-    assert turn.reply is not None and turn.reply.outcome == "message_taken"
-    assert world.count("messages_taken") == 1
+    world.model.queue += [asking(call), *[said("I have done that.", outcome)] * 2]
+    turn = await world.say(
+        conversation, f"please help me, I want a person to call me, {PHONE_WRITTEN}"
+    )
+    assert text_of(turn) == DONE[outcome]["he"]
+    assert turn.reply is not None and turn.reply.outcome == outcome
+    assert world.count(table) == 1
 
 
 async def test_a_booking_of_the_turn_is_told_with_its_day_and_time(
@@ -201,7 +235,7 @@ async def test_a_false_claim_in_english_still_fails_the_turn(
     turn = await world.say(conversation, ASKS)
     assert turn.state == "failed" and turn.failure_code == "unconfirmed_action"
     assert "is not written in Hebrew" in asked(world)
-    assert "no tool call succeeded" in asked(world)
+    assert "nothing was booked in this turn" in asked(world)
 
 
 async def test_a_salon_with_english_answers_english_in_english_and_hebrew_in_hebrew(
@@ -259,3 +293,92 @@ async def test_brands_one_under_the_other_go_out_as_they_are(
     world.model.queue.append(said(text, choices=("Wella", "Redken")))
     assert text_of(await world.say(conversation, "עם אילו מותגים?")) == text
     assert len(world.model.requests) == 1
+
+
+async def test_a_booking_nobody_knows_of_is_told_so(
+    world: World,  # noqa: F811
+) -> None:
+    """Q2: neither "booked" nor "not booked"."""
+    conversation = await world.start()
+    await read_back(world, conversation)
+    no_answer(world, landed=True)
+    world.model.queue += [asking(book()), *[said("I could not confirm it.")] * 2]
+    turn = await world.say(conversation, YES)
+    assert text_of(turn) == NOT_CERTAIN["he"]
+    assert turn.reply is not None and turn.reply.outcome == "unknown"
+
+
+async def test_her_english_above_the_summary_is_dropped_and_the_yes_books(
+    world: World,  # noqa: F811
+) -> None:
+    """Q3, a salon that answers only in Hebrew."""
+    conversation = await world.start()
+    world.model.queue += [
+        asking(propose(name="Kate Lee")),
+        said("Thank you Kate. We have free parking. תודה, Kate!"),
+    ]
+    turn = await world.say(
+        conversation, f"a haircut on Tuesday at 10, Kate Lee, {PHONE_WRITTEN}"
+    )
+    words, summary = text_of(turn).split("\n\n")
+    assert words == "תודה, Kate!"
+    assert summary.startswith("פרטי התור:") and "על שם Kate Lee" in summary
+    assert summary.endswith("לקבוע את התור?") and len(world.model.requests) == 2
+    world.model.queue += booked()
+    await world.say(conversation, "yes")
+    assert world.count("bookings") == 1
+
+
+async def test_a_booking_made_during_a_rewrite_is_never_cut_short(
+    world: World,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Q5: the calendar is slower than the time a rewrite is waited for."""
+    monkeypatch.setattr(language_lines, "REWRITE_SECONDS", 0.4)
+    conversation = await world.start()
+    await read_back(world, conversation)
+    real = world.calendar.create_event
+
+    async def slow(**given: Any) -> Any:
+        await asyncio.sleep(0.8)
+        return await real(**given)
+
+    monkeypatch.setattr(world.calendar, "create_event", slow)
+    world.model.queue += [said("One moment please."), *booked()]
+    turn = await world.say(conversation, YES)
+    assert turn.reply is not None and turn.reply.outcome == "booked"
+    assert world.count("bookings") == 1
+
+
+async def test_a_second_reply_that_only_says_will_book_is_still_read_for_its_language(
+    world: World,  # noqa: F811
+) -> None:
+    """Q7: an ambiguous "we will book" goes out after one correction, English not."""
+    conversation = await world.start()
+    will = "בשמחה נקבע לכם תור."
+    world.model.queue += [said(will), said(f"{will} See you on Tuesday.")]
+    turn = await world.say(conversation, "אפשר תור לתספורת?")
+    assert text_of(turn) == NO_ANSWER["he"]
+
+
+async def test_the_name_the_channel_gave_is_a_name(
+    world: World,  # noqa: F811
+) -> None:
+    """Q8: the customer never wrote it, and it stands alone."""
+
+    async def say(contact: Contact | None) -> str:
+        made = Inbound(
+            conversation_id=await world.start(),
+            channel="playground",
+            message_key=uuid.uuid4(),
+            text="איך רשום השם שלי?",
+            contact=contact,
+        )
+        clock = {"clock": lambda: world.clock, "calendar": world.calendar}
+        turn = await run_turn(world.scope, world.llm, world.business, made, **clock)
+        return text_of(turn)
+
+    world.model.queue.append(said("Chris"))
+    assert await say(Contact(name="Chris")) == "Chris"
+    world.model.queue += [said("Chris"), said("אין לי שם.")]
+    assert await say(None) == "אין לי שם."

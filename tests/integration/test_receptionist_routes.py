@@ -17,6 +17,7 @@ never reaches the stream; a failed commit gives no `action`), 9 (the event shape
 import asyncio
 import json
 import logging
+import re
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
@@ -40,7 +41,7 @@ from aibos_api.modules.llm import (
 )
 from aibos_api.modules.llm.runner import CallRunner, StreamSink
 from aibos_api.modules.receptionist import conversations, events
-from aibos_api.modules.receptionist.texts import REPLY_LENGTH_HE
+from aibos_api.modules.receptionist.texts import NO_ANSWER, REPLY_LENGTH_HE
 from aibos_api.modules.snapshots import service as snapshots
 from aibos_api.modules.snapshots.document import canonical_text, content_hash_of
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -374,6 +375,26 @@ async def test_a_claim_with_no_row_never_reaches_the_stream_not_even_in_part(
     assert "רשמתי" not in answered.text
     stored = rig.sql("select payload::text from public.conversation_events")
     assert not any("רשמתי" in row for row in stored)
+
+
+async def test_no_english_of_hers_reaches_the_page_of_a_hebrew_only_salon(
+    rig: Rig,
+) -> None:
+    """T386 Q1: two English replies: not one word of them in any event, and code's line
+    at the end."""
+    conversation = await rig.start()
+    hers = "Yes, we are open on Sunday from 09:00."
+    rig.model.queue += [
+        scripted_reply(answer(f"שלום! {hers}", facts=())),
+        scripted_reply(answer(hers, facts=())),
+    ]
+    answered = await rig.send(conversation, "Are you open on Sunday?")
+    found, _ = parse(answered.text)
+    assert rig.model.queue == [] and names(found)[-1] == "done"
+    shown = [data["text"] for name, data in found if name == "partial"]
+    assert not any(re.search("[A-Za-z]", text) for text in shown), shown
+    (part,) = found[-1][1]["turn"]["reply"]["parts"]
+    assert part["text"] == NO_ANSWER["he"]
 
 
 async def test_a_person_asked_for_with_an_empty_answer_first_streams_no_empty_text(
