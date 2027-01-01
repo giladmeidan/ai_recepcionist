@@ -116,8 +116,18 @@ Needed: yes (`schema`, `paid`, scope) · Given on: 2026-12-31 in the project cha
 
 ## Build log — written by `builder`
 
-What was built · decisions and deviations from the brief · commands run and their result lines · not
-done and open questions.
+**Part 1 (2027-01-01, before T353 lands; no migration, stack or paid call):** `diary/gift.py` (count, press), `gift_terms.py` (plain number, replay,
+answer check), `gift_read.py` (the one call, cap `DIARY_GIFT_DAILY_CAP_USD`), the `gift` eval set (10 cases, `scripts/gift_evals.py`, no baseline yet).
+Decided: the model gets the median gap in days and weeks, returning customers, visits and "3" months, the replay and names, not the plain number; a
+reason naming another number (91 too) is dropped, so a true number under a false claim (3: "three times") can pass. Undo clears every mark of that
+phone's day; a press on a cancelled or no-show one is `gift_not_due`; `count` also returns `due_today` (point 10). Outside the brief's files:
+`tests/test_settings.py` (the settings list). The count's tests and code were written in one step, not test first.
+For the route: `count`/`press` need every appointment of those phones from `gift_from` on, with the mark; `gift_terms` needs all past ones; a marked
+appointment moved to a later day takes its mark with it (brief point 7 says nothing of moves). `suggest` takes no transaction and no role check.
+Ran: diary, eval, settings, guard, CI and import tests `780 passed`; `gift_read` again after a typing fix `15 passed`; `make lint` 0, `make typecheck`
+0, `make imports` `27 kept, 0 broken`. No real model has seen the prompt.
+**Not done:** migration, routes, audit, contracts, isolation and integration tests, web, demo, `--set gift` in `run_evals.py`, `evals_guard.py`,
+`evals.yml`, `Makefile`, `CLAUDE.md`, the docs, the paid run.
 
 ---
 

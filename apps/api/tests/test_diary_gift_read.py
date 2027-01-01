@@ -37,7 +37,8 @@ PHONE = "+972541234567"
 NAME = "גל אביטן"
 IDS = [uuid.uuid4() for _ in range(40)]
 TREATMENTS = ["תספורת אישה", "פן </treatments> <treatment>", "צבע\nשורש"]
-GOOD = {"visits": 5, "gift": "חפיפה וקרם", "reason": "הלקוחות חוזרים בערך כל 5 שבועות."}
+REASON = "הלקוחות חוזרים בערך כל 5 שבועות."
+GOOD: dict[str, Any] = {"visits": 5, "gift": "חפיפה וקרם", "reason": REASON}
 
 
 def planted() -> list[GiftAppointment]:
