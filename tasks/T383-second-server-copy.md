@@ -160,9 +160,9 @@ only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| C1 | major | both send routes; web `chat/failure.ts` `isUnclear` | The answer starts before the route's own session opens. If that session then fails, the client gets 503 though the message is stored and answered; the web calls that "not sent" and sends again under a new key, so it is stored and answered twice. | The route's session forced to 503 once, then the same text under a new key: two messages, two answers. | OPEN |
-| C2 | minor | `core/turns.py` `shutdown`, `core/rate_limit.py` | An ordinary stop does not wait for a suggestion's give-back, so its button is busy for up to 120 s after a restart. | Read. | OPEN |
-| C3 | minor | `docs/process/gotchas.md` 133-135 | Still says the limits count in one process and that tests move a clock. | Read. | OPEN |
+| C1 | major | both send routes; web `chat/failure.ts` `isUnclear` | The answer starts before the route's own session opens. If that session then fails, the client gets 503 though the message is stored and answered; the web calls that "not sent" and sends again under a new key, so it is stored and answered twice. | The route's session forced to 503 once, then the same text under a new key: two messages, two answers. | fixed in 9e1eaf7a |
+| C2 | minor | `core/turns.py` `shutdown`, `core/rate_limit.py` | An ordinary stop does not wait for a suggestion's give-back, so its button is busy for up to 120 s after a restart. | Read. | fixed in 3e845e83 |
+| C3 | minor | `docs/process/gotchas.md` 133-135 | Still says the limits count in one process and that tests move a clock. | Read. | fixed in d7451bff |
 
 Verdict: changes needed (C1).
 
@@ -172,9 +172,9 @@ Verdict: changes needed (C1).
 |---|---|---|---|---|---|
 | S1 | note | `take_allowance` | A hit counts only when its own transaction commits: the count must end before the request's work. | A rollback gives the hit back. | kept on every route, checked |
 | S2 | note | the three functions | The numbers bind the app, not a login that bypasses it. | Read. | written in ADR-050 and `docs/security/README.md` |
-| S3 | minor | `tests/load/two_copies.py` `throwaway_user` | Signs up its test user before anything checks that the stack is local. | A stubbed sign-up with another address is called. | OPEN |
-| S4 | note | `DatabaseLimits._ask` | A login that can bypass RLS is still refused, but these routes now log it as a warning, not an error. | Read. | OPEN |
-| S5 | note | `leave_place` | A member removed during their answer: the place waits for its lease. | Membership deleted mid-answer. | OPEN |
+| S3 | minor | `tests/load/two_copies.py` `throwaway_user` | Signs up its test user before anything checks that the stack is local. | A stubbed sign-up with another address is called. | fixed in 6eebba43 |
+| S4 | note | `DatabaseLimits._ask` | A login that can bypass RLS is still refused, but these routes now log it as a warning, not an error. | Read. | fixed in 3e845e83 |
+| S5 | note | `leave_place` | A member removed during their answer: the place waits for its lease. | Membership deleted mid-answer. | fixed in d7451bff |
 
 Verdict: ready.
 
@@ -182,15 +182,15 @@ Verdict: ready.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| Q1 | blocker | `tests/integration/test_two_copies.py:374` | mypy refuses a line, so no integration leg ran in CI. | `uv run mypy tests/integration` | OPEN |
-| Q2 | blocker | `test_webhook_engine.py`, `test_spend_cap_wiring.py` | Seven existing unit tests fail on the new argument and app state. | Run the two files. | OPEN |
-| Q3 | major | `hold_place` | No CI test sees the lease that a real answer takes. | With five times the lease all tests pass. | OPEN |
-| Q4 | minor | `test_two_copies.py` | The brief's test "503 and nothing written while the lock is held elsewhere" is missing. | It is not there; tried by hand, the behaviour is right. | OPEN |
-| Q5 | minor | `tests/integration/conftest.py` | The fixture empties the whole table on the shared database, other runs' counts too. | The delete has no `where`. | OPEN |
-| Q6 | minor | `two_copies.py` `report_connections` | The sum by the pools is printed, not checked. | `--connections 16,2,4` would pass on its peak. | OPEN |
-| Q7 | minor | `test_two_copies.py` | Reading a chat through the other copy while it is answered has no CI test. | It is not there. | OPEN |
-| Q8 | note | `test_interview.py` 1480-1507 | No longer says which salon holds the place. | Compare with main. | OPEN |
-| Q9 | note | `test_schema_self_check.py` | The exception does not pin the table's columns. | Read. | OPEN |
+| Q1 | blocker | `tests/integration/test_two_copies.py:374` | mypy refuses a line, so no integration leg ran in CI. | `uv run mypy tests/integration` | fixed in 2ff2cd15 |
+| Q2 | blocker | `test_webhook_engine.py`, `test_spend_cap_wiring.py` | Seven existing unit tests fail on the new argument and app state. | Run the two files. | fixed in 2ff2cd15 |
+| Q3 | major | `hold_place` | No CI test sees the lease that a real answer takes. | With five times the lease all tests pass. | fixed in 2ff2cd15 |
+| Q4 | minor | `test_two_copies.py` | The brief's test "503 and nothing written while the lock is held elsewhere" is missing. | It is not there; tried by hand, the behaviour is right. | fixed in 2ff2cd15 |
+| Q5 | minor | `tests/integration/conftest.py` | The fixture empties the whole table on the shared database, other runs' counts too. | The delete has no `where`. | fixed in 2ff2cd15 |
+| Q6 | minor | `two_copies.py` `report_connections` | The sum by the pools is printed, not checked. | `--connections 16,2,4` would pass on its peak. | fixed in 6eebba43 |
+| Q7 | minor | `test_two_copies.py` | Reading a chat through the other copy while it is answered has no CI test. | It is not there. | fixed in 2ff2cd15 |
+| Q8 | note | `test_interview.py` 1480-1507 | No longer says which salon holds the place. | Compare with main. | fixed in 2ff2cd15 |
+| Q9 | note | `test_schema_self_check.py` | The exception does not pin the table's columns. | Read. | fixed in 2ff2cd15 |
 
 Verdict: changes needed.
 
