@@ -6,11 +6,11 @@ track: fast
 tags: ui
 depends:
 touches: `packages/ui` dialog
-status: review
+status: done
 lane: project thread
 branch: task/T389-dialog-opens-again
-pr:
-done:
+pr: 251
+done: 2027-01-01
 waits:
 spend:
 ---
@@ -52,3 +52,26 @@ That this caused the CI failure is inferred: its log shows only that the questio
 ---
 
 ## Review — one round
+
+### Code — `reviewer`
+
+No findings.
+
+AC 1: met. The old and the new `dialog.tsx` in Chromium with React 19.3.1, outside the repo: closed and reopened 40 times, the old one stayed open 0 times, the new one 40.
+AC 2: met for the component in the same harness, old and new alike: Escape tells the owner once and the focus is back on the opener; four Escapes while busy leave it open and
+the owner untold; reopened and then busy stays open; closed, opened and closed again ends closed with the focus on the opener. The existing e2e specs are CI's to run; not run here.
+
+Also checked:
+- Nested: an inner dialog reopened at once stays open, and each Escape closes one dialog. On the old code the inner one closed.
+- The early return: the element is open at a `close` event only when it was opened again since, so the closing that follows sends its own event. No `onClose` or focus return is lost.
+- The test: React draws the closing before the `await` goes on, and `closed: true` asserts it. The opener keeps its element (`key="change"`) and opens with no request, so the 200 ms wait for nothing slow. No flakiness found.
+- Scope and track: one line and one test, no string, no look, nothing of the full-track list.
+
+Verdict: ready
+
+---
+
+## Outcome
+
+- Pull request: #251, merged after #248 and #250.
+- Added to `BEFORE_PILOT.md`: nothing. No doc changed.
