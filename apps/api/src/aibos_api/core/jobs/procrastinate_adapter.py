@@ -6,10 +6,13 @@ This is the only file in the repo that imports `procrastinate`.
 
 Two sides, and an API process uses only the first:
 
-- Enqueue: `enqueue(session, ...)` calls `<schema>.aibos_enqueue_v1` on the caller's
-  session, inside a savepoint. The job joins the caller's transaction and no pool is
-  opened. The login role (`aibos_api`) has EXECUTE on that one `SECURITY DEFINER`
-  function and nothing else in the queue schema; the function takes the business from
+- Enqueue: `enqueue(session, ...)` calls `<schema>.aibos_enqueue_v3` on the caller's
+  session, inside a savepoint (`enqueue_once` calls `_v4`, which only a job may). The
+  job joins the caller's transaction and no pool is opened. The adapter passes the
+  definition's lane and priority and the place it works out (T379, ADR-047); the
+  function checks them and writes the lock. The login role (`aibos_api`) has EXECUTE on
+  the plain `SECURITY DEFINER` functions (v3, and v1 for processes that run older code)
+  and nothing else in the queue schema; the function takes the business from
   the transaction's job business setting (`business.apply_job_business`), so the caller
   sets it first. The adapter checks that it names the same business as `business_id`
   before it calls the function.
@@ -26,7 +29,7 @@ only a worker may open it. The worker builds it with `login="worker"`: the pool 
 LISTEN connection log in with `WORKER_DATABASE_URL` (`aibos_worker`, T043, ADR-044), the
 one login that may switch to `aibos_queue`, and refuse a login that may become
 `authenticated`. The API builds the same class to enqueue only (a user's own
-transaction, `aibos_enqueue_v1`): it never opens the pool and holds no queue membership,
+transaction, `aibos_enqueue_v3`): it never opens the pool and holds no queue membership,
 so code running as `aibos_api` can no longer switch to the queue role (ADR-018's
 residual, closed).
 
@@ -81,6 +84,7 @@ from aibos_api.core.jobs.port import (
     JobStatus,
     bindings_by_name,
     execute_job,
+    place_of,
     should_retry,
     validate_enqueue,
     validate_once,
@@ -292,6 +296,7 @@ class ProcrastinateJobQueue:
         # The role the worker's connections switch to (tests use a throwaway one).
         self._queue_role = queue_role
         self._known = {d.name: d for d in definitions}
+        self._turns_per_business = settings.worker_turns_per_business
         # Held only here, and never in `repr`. The worker side (`open`, `preflight`)
         # uses the URL of `login`; with `login="worker"` and no `WORKER_DATABASE_URL`
         # this raises `WorkerDatabaseUrlMissing` (fixed text). The API's enqueue side
@@ -302,11 +307,12 @@ class ProcrastinateJobQueue:
         )
         # `schema` passed `_check_schema` above: a lower-case identifier, safe to quote.
         self._enqueue_sql = text(
-            f'select "{schema}".aibos_enqueue_v1(:task_name, cast(:payload as jsonb))'
+            f'select "{schema}".aibos_enqueue_v3(:task_name, cast(:payload as jsonb), '
+            ":lane, :priority, :place)"
         )
         self._enqueue_once_sql = text(
-            f'select "{schema}".aibos_enqueue_v2(:task_name, cast(:payload as jsonb), '
-            ":lock, cast(:delay as double precision))"
+            f'select "{schema}".aibos_enqueue_v4(:task_name, cast(:payload as jsonb), '
+            ":lane, :priority, :place, :lock, cast(:delay as double precision))"
         )
         # The worker side: a fresh connector (and so a fresh pool) on every `open`.
         self._connector: procrastinate.PsycopgConnector | None = None
@@ -333,7 +339,7 @@ class ProcrastinateJobQueue:
             job,
             business_id,
             self._enqueue_sql,
-            {"task_name": job.name, "payload": json.dumps(stored[PAYLOAD_KEY])},
+            self._arguments(job, stored),
         )
         assert job_id is not None  # the plain function never answers NULL
         return job_id
@@ -356,12 +362,24 @@ class ProcrastinateJobQueue:
             business_id,
             self._enqueue_once_sql,
             {
-                "task_name": job.name,
-                "payload": json.dumps(stored[PAYLOAD_KEY]),
+                **self._arguments(job, stored),
                 "lock": queueing_lock,
                 "delay": float(delay_seconds),
             },
         )
+
+    def _arguments(
+        self, job: JobDefinition[Any], stored: dict[str, Any]
+    ) -> dict[str, Any]:
+        """What both functions take: the job, and where its definition puts it."""
+        payload = stored[PAYLOAD_KEY]
+        return {
+            "task_name": job.name,
+            "payload": json.dumps(payload),
+            "lane": job.lane.value,
+            "priority": job.priority,
+            "place": place_of(job, payload, self._turns_per_business),
+        }
 
     async def _run_enqueue(
         self,

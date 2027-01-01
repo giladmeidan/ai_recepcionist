@@ -4,13 +4,13 @@
 parameter or a database function, every setting transaction-local (`true`), so nothing
 reaches the next transaction on a pooled connection (ADR-017 Decision 2, ADR-018).
 
-The queue's `procrastinate.aibos_enqueue_v1` takes no `business_id` argument. It reads
-the business from `aibos.job_business_id`, a setting of its own that is not one of the
-JWT claim settings that identity owns (owner decision 2026-11-28), so a caller cannot
-name a business in an argument and no token claim can reach it. Any role can set a
-custom setting, so the value is trusted only together with a marker set in the same
-statement:
-`aibos.job_xact` is this transaction's id (`pg_current_xact_id()`), and the function
+The queue's enqueue functions (`procrastinate.aibos_enqueue_v3`, `_v4` and the two older
+ones) take no `business_id` argument. They read the business from
+`aibos.job_business_id`, a setting of its own that is not one of the JWT claim settings
+that identity owns (owner decision 2026-11-28), so a caller cannot name a business in an
+argument and no token claim can reach it. Any role can set a custom setting, so the
+value is trusted only together with a marker set in the same statement:
+`aibos.job_xact` is this transaction's id (`pg_current_xact_id()`), and each function
 refuses a business whose marker is not the id of the transaction it runs in. A value
 left on a pooled connection at session level, by someone who forgot this helper later,
 carries an older id (or none) and is refused.

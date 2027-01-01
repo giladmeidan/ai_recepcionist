@@ -743,6 +743,14 @@ LOOKUP_SIG = "private.channel_connection_for_webhook(text, text)"
 # T315 fix pass (ADR-032 decision 6): the delayed, deduplicated enqueue, executable by
 # the JOB role only (its name differs per target: the value here is the marker `job`).
 ENQUEUE_ONCE_SIG = "procrastinate.aibos_enqueue_v2(text, jsonb, text, double precision)"
+# T379 (ADR-047): the same two with a lane, a priority and a place: the plain one for
+# the API's login and the job role, the delayed, deduplicated one for the job role only.
+# Expected where `job["lanes"]` (the migrations are applied); allowed nowhere else.
+LANE_ENQUEUE_SIG = "procrastinate.aibos_enqueue_v3(text, jsonb, text, integer, integer)"
+LANE_ENQUEUE_ONCE_SIG = (
+    "procrastinate.aibos_enqueue_v4(text, jsonb, text, integer, integer, text, "
+    "double precision)"
+)
 DEFINERS = {**DEFINERS_BASE, LOOKUP_SIG: "aibos_api", ENQUEUE_ONCE_SIG: "job"}
 # T043 (ADR-044 decision 7): the sealed WhatsApp token of one connection of the business
 # in the job's own scope, executable by the job role only (the marker `job`). Expected
@@ -1403,6 +1411,9 @@ select jsonb_build_object(
     'blocks', to_regclass('public.contact_blocks') is not null,
     'claims_sweep', to_regprocedure(
       'private.calendar_claims_due(integer, integer, integer)') is not null,
+    'lanes', to_regprocedure(
+      'procrastinate.aibos_enqueue_v4(text, jsonb, text, integer, integer, text, '
+      'double precision)') is not null,
     'diary', exists (
       select from pg_attribute where attrelid = to_regclass('public.diary_appointments')
         and attname = 'answers' and not attisdropped),
@@ -1637,6 +1648,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "channel_token": False,
         "blocks": False,
         "claims_sweep": False,
+        "lanes": False,
         "diary": False,
         "worker": False,
     }
@@ -1689,6 +1701,9 @@ def wanted_definers(job: Mapping[str, Any]) -> dict[str, str | tuple[str, ...]]:
         wanted[COLLECT_SIG] = "aibos_worker" if worker else "aibos_api"
     if job.get("claims_sweep"):
         wanted[CLAIMS_DUE_SIG] = "aibos_worker"  # born after T043: the worker's only
+    if job.get("lanes"):
+        wanted[LANE_ENQUEUE_SIG] = ("aibos_api", "job")
+        wanted[LANE_ENQUEUE_ONCE_SIG] = "job"
     if worker:
         wanted[TOKEN_SIG] = "job"
     return wanted
@@ -3477,6 +3492,17 @@ JOB_PLANTS: dict[str, tuple[str, str | tuple[str, ...]]] = {
     "worker login lost USAGE on private": (
         "revoke usage on schema private from {worker};",
         "schema private: ACL is",
+    ),
+    "API login may queue a delayed job in a lane": (
+        f"grant execute on function {LANE_ENQUEUE_ONCE_SIG} to {{api}};",
+        (
+            f"{LANE_ENQUEUE_ONCE_SIG}: ACL is",
+            "{api} holds EXECUTE on function aibos_enqueue_v4 [Q]",
+        ),
+    ),
+    "job role lost the lane enqueue": (
+        f"revoke execute on function {LANE_ENQUEUE_SIG} from {{job}};",
+        f"{LANE_ENQUEUE_SIG}: ACL is",
     ),
     "API login lost the enqueue function": (
         (
