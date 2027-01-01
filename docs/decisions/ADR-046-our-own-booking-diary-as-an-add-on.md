@@ -142,5 +142,6 @@ own services write); no transaction is held during the call; it has its own spen
 - **Beside the appointments, not in them.** The marks travel by appointment id; the shapes the receptionist reads
   through are unchanged, and she says nothing of a gift. Telling a customer is T374.
 - **The AI only proposes the terms**, on the owner's press: one Haiku call with counts and the treatments' names, no
-  customer. Code drops the whole answer on one failure (`diary/gift_terms.py`), and nothing is saved. A true number
-  under a false claim can still pass, so the plain figures stand beside its words.
+  customer. It returns a number and the gift's words, no reason: a model's sentence could put a true number under a
+  false claim, so the page explains the number with its own sentences. Code drops the whole answer on one failure
+  (`diary/gift_terms.py`), and nothing is saved.

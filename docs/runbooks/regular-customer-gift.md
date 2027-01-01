@@ -21,7 +21,8 @@ writes seven months of visits of 40 invented customers, and books two for today:
 - **"מתנה ללקוח קבוע":** the number and the gift, on or off, and the suggestion from the diary's own history. Change the
   number: before you save, it says how many customers are in the middle. Turning off warns that turning on again starts
   from zero.
-- **"הצעה מה-AI":** one call to Claude (Haiku) with counts and the treatments' names, no customer. It needs
+- **"הצעה מה-AI":** one call to Claude (Haiku) with counts and the treatments' names, no customer. It returns a number
+  and a gift; the card explains the number from your diary, not in the model's words. It needs
   `ANTHROPIC_API_KEY` in `.env` and costs a fraction of a cent; a business is capped at 0.01 USD a day
   (`DIARY_GIFT_DAILY_CAP_USD`). Nothing is saved until you press "שמירה" (or "הפעלה"). It may answer that it did not suggest this time.
 
