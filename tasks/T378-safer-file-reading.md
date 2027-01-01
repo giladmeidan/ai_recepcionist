@@ -144,6 +144,10 @@ done and open questions.
 - Lint, typecheck, imports, contract-check green; `make test` 8406 passed, 2 skipped (web 6174); integration, six groups, 4386 passed, 10 skipped; isolation rest 956 passed.
 - Isolation matrix 1335 passed, 1 failed (a removed test's name left in a list), fixed and that check rerun: passed. Not tried: CI, macOS.
 - Step 6: ADR-049, `object-storage.md`, the runbooks; `BEFORE_PILOT.md` holds steps 2 and 3. Guarded lines: `testing.md` 367, `gotchas.md` 76, 132, 137.
+- Review fix pass, Python (`a843855`..`908d4a8`): C1, C2, C4, C5, C6, S7, S8, S9, Q1-Q6, each test seen to fail first.
+- Deviation (C1): botocore only signs; `httpx` sends `HEAD`, `GET`, `DELETE` on the event loop, no threads. Also `clean_text` composes after removing marks, so S8 refuses no honest file.
+- Fix-pass results: lint, typecheck, imports, contract-check green; `pytest` (unit) 8497 passed, 2 skipped; integration sources 455, worker 162, rest 2186; isolation 949 and 1338. Not run: e2e, macOS, CI.
+
 
 ---
 
