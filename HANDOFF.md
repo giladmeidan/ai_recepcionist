@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. In flight, live: `make flow`. Waiting for the owner: `make inbox`. Open and done
-tasks: `make board`. Traps: `docs/process/gotchas.md`. Last updated: 2027-01-01, morning (T364, T367, T370, T371 and T460 merged).
+tasks: `make board`. Traps: `docs/process/gotchas.md`. Last updated: 2027-01-01, 11:30 UTC (T368, T369, T380 and T385 merged).
 
 ## Where we are
 
@@ -19,7 +19,9 @@ the Brain ("מוח עסקי"), filled from suggestions, documents and websites, 
 "חיבורים", on a local setup only (`APP_ENV=local make start`). A customer cannot move or cancel yet (T353) and gets no message when the salon changes something.
 **Screens of 2026-12-31** (T360 to T371, asked for by the owner; none tried on a real phone). Merged: T360 to T363, T365 and T366 (waiting, billing and welcome,
 "שיחות" on a phone, what waits to be published, the go-live checklist, "סקירה"), T371 (the menu, with no full reload), T364 (the setup saves one-off days and extra charges),
-T367 (find a customer by name or number), T370 (the setup after publishing). Not merged: T368, T369.
+T367 (find a customer by name or number), T370 (the setup after publishing), T368 ("שיחת ניסיון" on the draft), T369 and T385 (a small change goes live after a short
+test, ADR-036: at most 3 changes of a price, a length or a day's hours; in our diary it asks for a time the team works). T385's choice of times was not tried on the real model.
+**Production review** (2027-01-01, T378 to T384): T380 is merged ("שיחות", its badge and "סקירה" stay fast with thousands of customers, a migration). T378 (files) and T379 (the worker) are being built.
 **Billing: T451–T458 and T460 merged** (guide `docs/runbooks/billing.md`); a card is added on a local test page only, no real provider (the owner's later choice), no real money, nothing is ever blocked (`BILLING_ENFORCEMENT=shadow` only).
 
 ## What a new session would get wrong
@@ -30,18 +32,18 @@ T367 (find a customer by name or number), T370 (the setup after publishing). Not
   become the job or queue role. The local database has it, so in every checkout bring `main` in and run `make up` once before using the stack.
 - **Phase B, the cloud (T336–T339):** a cloud machine builds a task, CI is the gate (`docs/runbooks/cloud-sessions.md`). Name its branch `task/T###-slug`:
   `flow.py land` reads no other (#187 became #192). Evals on GitHub (`docs/runbooks/evals-on-github.md`) test `main` only.
-- **The coordinator is the owner's Claude Project since 2026-12-30**, its five trial tasks are done, sixteen more since (`docs/plan/coordinator-trial.md`). A session in the app is a lane or does a Mac job.
+- **The coordinator is the owner's Claude Project since 2026-12-30**, its five trial tasks are done, and more since (`docs/plan/coordinator-trial.md`). A session in the app is a lane or does a Mac job.
 - **The receptionist is `receptionist-v11`** (T343), and `receptionist-diary-v11` in a salon on our diary, where code writes the summary the customer says yes
   to. Told to book only what the salon can keep, she still makes mistakes at times. T344's simpler one is merged, off, and does not book in the diary.
 - **T352 missed two paid marks, accepted by the owner:** `booking` 117 of 120, `whatsapp` 104 of 108 (`diary` 60 of 60). What is left: `tasks/BEFORE_PILOT.md`, T352.
-- **The Mac's database has every migration up to T370's.** T353's has an earlier number: apply it with `migration up --include-all` (`land` skill, step 6). "סטודיו ניסיון" there is a small business to try things on.
+- **The Mac's database has every migration up to T380's.** T353's has an earlier number: apply it with `migration up --include-all` (`land` skill, step 6). "סטודיו ניסיון" there is a small business to try things on.
 - The demo salon's draft holds T303's verifier edits (a test service, a removed FAQ, Friday to 14:00): undo them before `make demo-versions`.
 - Leave the owner's untracked files alone (`docs/audit/`, `docs/product/*.md` that git does not know, `overview/`, two evidence folders).
 
 ## Next
 
 1. **T353 (#228), being built:** a customer moves or cancels an appointment in our diary. Its paid runs, migration and merge need the Mac. T354 (switching on and off, copy to Google), T355 (the price): **not approved**; T356 waits for the pilot.
-   T368 (the trial chat on the draft) and T369 (lighter publishing) are being built; T373 (the small gift) has started the parts that do not clash.
+   T378 and T379 are being built beside it. T381 (somebody is told when she stops working) is approved and waits for T353 and T379; T373 (the small gift) waits for T353.
 2. `plan-phase` 4 (Pilot). Every row there is paid or needs an owner account: plan first, build nothing without the owner's yes.
    Before the first real salon: the phone run and T331's cleanup against the real Google (`tasks/BEFORE_PILOT.md`, T313), T322 (WhatsApp cost),
    then T232 (a salon's own number, 360dialog: the owner's yes).
