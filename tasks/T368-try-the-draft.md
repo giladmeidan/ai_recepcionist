@@ -111,8 +111,19 @@ Needed? yes (`owner`, and it changes an approved decision, ADR-036 decision 1) �
 
 ## Build log — written by `builder`
 
-What was built · decisions and deviations from the brief · commands run and their result lines · not
-done and open questions.
+**Step 1, API (2027-01-01).** `draft: true` on the start opens a playground chat on the Brain as stored then (`version` null;
+the published version and its number when unchanged). `conversations.chat_snapshot` is the one door to a chat's snapshot
+(`get_conversation`, `_claim`, `read_context`, `greeting_to_send`, and the draft start). New code `draft_not_ready`.
+- Decisions: `_claim` reads the snapshot on every claim, before the lock and before anything is stored; the draft start's own
+  read goes through the helper with the chat's channel. Web: types only (`ChatStart`/`ChatView` keep `version: number` until
+  step 2; `draft_not_ready` mapped in `chat/failure.ts`).
+- Deviation: the request validator is tested at the route (criterion 11) only, with no separate unit test.
+- `make lint`, `make typecheck`: exit 0. `make imports`: 27 kept, 0 broken. `make contract-check`: in sync.
+- Integration, 15 files that read chats: 294 passed, 1 skipped; 165 passed, 1 skipped. Tenant isolation `-k route`: 37 passed.
+  `apps/api/tests` (openapi, errors, routes, receptionist, channels turn, simulation): 668 passed, 1 skipped.
+  `make llm-replay`: 35 passed, 1 skipped (opt-in recording). With the helper's two refusals switched off, the role test and
+  the planted WhatsApp test fail.
+- Not done: steps 2 and 3. The whole `make test`, `make integration`, `make tenant-isolation` are left to CI.
 
 ---
 
