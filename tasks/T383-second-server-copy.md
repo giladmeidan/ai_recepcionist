@@ -6,7 +6,7 @@ track: full
 tags: schema, security
 depends: T378, T379
 touches: `apps/api/src/aibos_api/core` (`rate_limit.py`, `turns.py`, `db.py`), `modules/identity/limits.py`, `modules/llm/platform_cap.py`, `modules/channels/door.py`, `modules/onboarding`, `app.py`, settings, a migration, `tests/load`
-status: building
+status: review
 lane: project thread
 branch: task/T383-second-server-copy
 pr: 249
