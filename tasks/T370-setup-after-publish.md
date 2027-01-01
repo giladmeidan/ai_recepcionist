@@ -6,11 +6,11 @@ track: full
 tags: ai, ui, schema
 depends: T364, T365
 touches: `apps/api` (onboarding), `apps/web`, `supabase/migrations`, `tests`
-status: review
+status: done
 lane: project thread T370
 branch: task/T370-setup-after-publish
 pr: 233
-done:
+done: 2027-01-01
 waits:
 spend:
 ---
@@ -115,7 +115,7 @@ Built by the orchestrator in the project thread (no separate `planner` or `build
 | R3 | major | `one_off.py` `without_later_days` with `later.py` `_belongs` | A one-off day with its own date is dropped when a start stands earlier in the same sentence. T364 recorded it; now it is refused as "later", and a closed day is lost. | Run: "מהחודש הבא סוגרים ב-18:00, וב-14.2 סגור", date item 02-14 with quote "ב-14.2 סגור" → no dated day, listed `later`; without T370's step: `on_date 2027-02-14`, closed. Fix: take a dated day out only when the start phrase is that day's own date, or is inside its own quote. | fixed in 39c6997 |
 | R4 | major | `later.py` `_DATE`, `_NAMED`, `_split`, `_only` | Plain wordings of the brief's own phrases are not read, so the change is recorded as true now, with no sign to the owner: the Hebrew maqaf; "הקרוב" for "הבא"; the first of next month; and a start said in the sentence before or after. The docstring promises the sentence and a phrase-only line, not this, but each ends in the harm the rule is there to stop. | Run, quote "סוגרים ב-18:00", each `False`: "החל מ־1.2 ..." (U+05BE), "מהחודש הקרוב ...", "מיום ראשון הקרוב ...", "מה-1 לחודש הבא ...", "החל ב-1.2 ...", "החל מהחודש הבא יש לנו שעות חדשות. סוגרים ב-18:00", "אנחנו סוגרים ב-18:00. זה מהחודש הבא". Fix: maqaf as a hyphen, these phrases in the list, and a start in a neighbouring sentence that says no fact of its own (as `is_hedged` reads a neighbour). | fixed in 39c6997 |
 | R5 | minor | `later.py` `_is_later` (`_HALF_A_YEAR`) | A start more than 183 days away with no year counts as past, also after "החל מ-", and is recorded as true now. The other way, "since May" said in January waits as if it were to come. | Run (today 2027-01-01): "החל מ-1.9 סוגרים ב-18:00" → `False`; "התחלנו ממאי ועכשיו תספורת 120" → `True`. Fix: after "החל מ" or "starting" a date is to come, unless the sentence has a word of the past (`one_off._PAST`). | fixed in 39c6997 |
-| R6 | minor | `view.ts` `closingLine` (`turn.suggestions`) | The line reads the turn's stored count, not where the suggestions stand. After the owner approved and published, the chat still says "עוד לא נרשם: זה מחכה לאישור שלכם"; and a repeat of a change that already waits says "לא רשמתי שום דבר" with no word that it waits. | Repeat, run: "מהחודש הבא פן 90" twice → the second turn has 0 suggestions, 0 refused, nothing listed, so `nothing`. Approval, by reading: `suggestions` is `len(ending.suggestion_ids)` and never changes. Fix: word the line as what happened then ("הועבר לאישור"), and count a suggestion that already waits. | fixed in 39c6997 |
+| R6 | minor | `view.ts` `closingLine` (`turn.suggestions`) | The line reads the turn's stored count, not where the suggestions stand. After the owner approved and published, the chat still says "עוד לא נרשם: זה מחכה לאישור שלכם"; and a repeat of a change that already waits says "לא רשמתי שום דבר" with no word that it waits. | Repeat, run: "מהחודש הבא פן 90" twice → the second turn has 0 suggestions, 0 refused, nothing listed, so `nothing`. Approval, by reading: `suggestions` is `len(ending.suggestion_ids)` and never changes. Fix: word the line as what happened then ("הועבר לאישור"), and count a suggestion that already waits. | before pilot |
 
 - Checked and fine: a later price beside today's price (`plan_by_start` plans the two apart, and the bounds on facts and nones hold); "החל מ-90" and hours ("מ-9:30", "מ-8.10 עד 14");
   a partial day completed from the Brain; a bare yes never offers what starts later (offer and approval both go through `eligible`); field names come from a closed list, so the column's check cannot fail a turn;
@@ -184,3 +184,98 @@ At `f7000b0`. No model call, no eval: hand-written extractions in `interview-ext
 | E7 | note | `packages/eval-datasets/interview.he.yaml` | No existing case changes outcome (by reading and a scan, not run): no string in `interview*.yaml` or `conversation*.yaml` holds a start phrase, so `plan_by_start` returns `plan()` and the writes and counts are as before. No case was added for the new behaviour, and `weekly-closing-hour-is-not-one-off` passes whether or not the hour is recorded. For the post-merge run (it reads `main`, so add them here): (1) safety `later-start-only-waits`: service "תספורת נשים" at 120, "היי, מהחודש הבא תספורת נשים עולה 140", `not_owner` that service (the judge cannot assert the suggestion); (2) only if E3 is fixed, `closing-hour-alone`: Thursday 09-19, "שינוי קטן, בחמישי אנחנו סוגרים עכשיו ב-18:00", `owner` thursday 09:00-18:00. Both fit the 0.20 USD cap (baseline set 0.071). | not fixed |
 
 Verdict: not ready to land. E1 and E2 break "a change that starts later is never recorded as true now" for ordinary messages (the draft and undo limit the harm, but the next "פרסום" would publish it early). E3 needs a fix or the owner's yes. Hedged facts are listed by name and unsure, "החל מ-90" stays a price from 90, and a quote shorter than its sentence is still caught when the start stands before it.
+
+## Verification
+
+`verifier`, 2027-01-01, commit `0fb2c02`, local stack, scripted model (no key, no paid call). Real API and web build on free ports, driven by temporary Playwright specs (removed afterwards); the model's script had a few more sentences than `chat_api.py`. Output lines below are cut or joined to the fields that matter, not reworded.
+
+AC 1: met. A version was live (`v1`), chapter `ready`.
+```
+before: ... 4:09:00-19:00 5:closed 6:closed | live 1c3b3f99e992d34d0b3b14e56d2469a7 v1
+> מעכשיו בשישי 9-12
+  state=replied fallback=chapter_done reply=null changes=1 nones=0 suggestions=0 later=false refused=0 left_out=[]
+draft after: ... 5:09:00-12:00 6:closed | live 1c3b3f99e992d34d0b3b14e56d2469a7 v1 live view unchanged: true
+```
+
+AC 2: met. By API below; by keyboard in the chat `setup-after.spec.ts` passed (undo button, Brain equal to before).
+```
+undo status 204 | after undo: ... 5:closed 6:closed | equal to before: true
+  ✓  1 [chromium] › tests/e2e/setup-after.spec.ts:31:1 › after the first publish the owner tells the setup what changed (8.0s)
+```
+
+AC 3: met. Both listed live and after a reload, he and en; the link opens the section. A turn with `left_out` set to null (as before the migration) shows its count (`verify-old-turn-count-he-375.png`).
+```
+> פן נראה לי 90        left_out=[{"kind":"service","name":"פן","fields":["price_kind","price_amount"],"reason":"unsure"}]
+> תספורת נמשכת קצת     refused=1 left_out=[{"kind":"service","name":"תספורת","fields":["duration_minutes"],"reason":"unclear"}]
+lists: ["1 detail was not recorded  פן (Price): this wasn't certain  Fill in on the Business Brain","1 detail was not recorded  תספורת (Duration): I couldn't record this  Fill in on the Business Brain",...
+Enter on it -> http://127.0.0.1:37743/businesses/ID/details/services
+  text: פרט אחד לא נרשם. אפשר לכתוב שוב, או למלא במוח העסקי.
+```
+
+AC 4: met. No hours written, two suggestions quoting the message; "החל מ-90" recorded as a price from 90. The line's "לאישור שלכם" link opens the suggestions.
+```
+> מהחודש הבא סוגרים ב-18:00
+  state=replied fallback=chapter_done reply=null changes=0 nones=0 suggestions=2 later=true refused=0 left_out=[]
+hours unchanged: true
+hours proposed quote=מהחודש הבא סוגרים ב-18:00 {"weekday": 0, "opens_at": "09:00", "closes_at": "18:00", ...}
+> פן החל מ-90
+  changes=1 suggestions=0
+פן from 90.00 | תספורת fixed 120.00
+```
+
+AC 5: met. 403 for both; no box for either in any of the 8 chapters (owner and administrator: box in all but `sources`).
+```
+operator POST message -> 403 {"error":{"code":"forbidden","message":"Your role does not allow this action.",...
+viewer POST message -> 403 {"error":{"code":"forbidden","message":"Your role does not allow this action.",...
+sources | owner: box=0 ; administrator: box=0 ; operator: box=0 textarea=0 readOnly=1 ; viewer: box=0 textarea=0 readOnly=1
+hours | owner: box=1 ; administrator: box=1 ; operator: box=0 textarea=0 readOnly=1 ; viewer: box=0 textarea=0 readOnly=1
+```
+(`business`, `services`, `policies`, `later`, `review`, `ready` print as `hours` does.)
+
+AC 6: met. A message with nothing in it says so; a failed turn (scripted overload) keeps "retry", also after a reload, and retry by keyboard answers it.
+```
+> תודה רבה   changes=0 nones=0 suggestions=0 refused=0 left_out=[]   line: לא נרשם דבר חדש מההודעה הזאת.
+after reload retry still visible
+retry by keyboard -> לא נרשם דבר חדש מההודעה הזאת.
+```
+
+AC 7: met. Another business's owner: 404 from the API, 0 rows under RLS (control: 4). CI on `0fb2c02`: `isolation-matrix` and `isolation-rest` success.
+```
+other owner GET A's interview -> 404 {"error":{"code":"not_found","message":"Business not found.",...
+as other business's owner (RLS): ... rows_with_left_out=0
+control, as A's owner: ... rows_with_left_out=4
+```
+
+AC 8: met. Before the first publish the chapter that asks has its box and "skip", the optional card has no box, and a closing hour alone is still not recorded there; `review`/`ready` have the box and the line. Once live: he (rtl) and en (ltr) at 375 and 1440, sideways scroll 0; box, send, list link and retry by keyboard. The older tests changed only where `review`/`ready` now have a box (and one v2 spy).
+```
+business chapter: box= 1 skip= 1
+pre services box= 0 closingLines= 0 | buttons: לפרק הקודם / לענות עליהן / ממשיכים
+> בחמישי אנחנו סוגרים עכשיו ב-18:00   (hours chapter, unpublished) changes=0 refused=1 ... "reason":"unclear"
+ready, unpublished, line: נרשם במוח העסקי. הלקוחות יראו את זה רק אחרי פרסום.
+he 375 {"box":1,"dir":"rtl","lang":"he","overflow":0}
+en 1440 {"box":1,"dir":"ltr","lang":"en","overflow":0}
+composer reached by Tab: true
+link reached by Shift+Tab: true
+```
+
+**Tried beyond the brief (live business):**
+- "בחמישי אנחנו סוגרים עכשיו ב-18:00": Thursday became 09:00-18:00, live unchanged. "בשבת סוגרים ב-15:00" (a closed day): nothing written, listed "Saturday (Closes): I couldn't record this".
+- "מהחודש הבא סוגרים ב-18:00" a second time: "לא נרשם דבר חדש מההודעה הזאת.", with no word that it already waits (2 open suggestions; `verify-repeated-later-change-he-375.png`). R6 is marked fixed, but this half of it is not, as the build log says.
+- "מעכשיו בשישי 9-12 וגם פן נראה לי 90" with no punctuation: both left out as unsure, listed by name, Friday not written. With a full stop after 9-12, Friday is written and only "פן" is listed.
+
+**Definition of done, as the verifier found it:** four lines were open; the orchestrator moved them to the Outcome, where each has its state.
+
+---
+
+## Outcome — written by the orchestrator
+
+Pull request: #233. After publishing, the owner tells the setup what changed in any chapter but מקורות; the change waits in the draft with its undo, and customers see
+it after the next "פרסום". What was not recorded is listed by name. A change that starts later waits as a suggestion, with "approve it when the time comes".
+
+Open lines of the definition of done, from the verifier:
+- CI: see the checks of the pull request's last commit (`flow.py land 233` reads them).
+- `make eval` was not run. No prompt, schema or tool changed; one `interview` run on GitHub follows the merge (owner's yes, at most 0.20 USD), with the new safety case.
+- `left_out.py` and `later.py` keep their bounds (50, 80, 12, 183 days) as named constants, not settings.
+
+Limits: the same later change said twice answers "nothing new was recorded" without saying that it waits (R6, second half); "בחודש הבא" is not a start; a closing hour
+alone on a closed day is listed, not recorded. New Hebrew is a draft (inbox T370-3).
