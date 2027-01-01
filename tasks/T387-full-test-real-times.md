@@ -6,12 +6,12 @@ track: full
 tags: ai ui
 depends: T385
 touches: simulation web
-status: todo
+status: building
 lane:
 branch: task/T387-full-test-real-times
 pr:
 done:
-waits: the owner's yes to the scope
+waits:
 spend:
 ---
 # T387: The full test asks for a time someone on the team works
@@ -60,4 +60,4 @@ Can start now. It shares no code with T353 (#228), T378 (#242), T381, T383, T373
 She reads the team's notes, the test reads the diary. Where the two disagree she may still refuse, as in T385; the screen already says so for the short test.
 
 ### Owner approval
-Needed: yes, new work that the owner has not asked for in words · Given on: not yet
+Needed: yes, new work that the owner has not asked for in words · Given on: 2027-01-01, 13:28 UTC, on the card in the thread ("Yes, build both")
