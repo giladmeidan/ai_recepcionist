@@ -11,7 +11,7 @@ lane: project thread
 branch: task/T380-fast-inbox
 pr:
 done:
-waits: the owner's yes to the scope
+waits:
 spend:
 ---
 # T380: "שיחות", its waiting badge and "סקירה" stay fast in a salon with thousands of customers
@@ -71,4 +71,4 @@ The migration and the merge (standing yes). No paid test.
 2. May the search stay slower than the list in a very big salon for now? **Yes**; it is used now and then, the list all day.
 
 ### Owner approval
-Needed: yes (`schema`, `security`). Given on: —
+Needed: yes (`schema`, `security`). Given on: 2027-01-01, 08:36 UTC, "Yes, build it" on the card for this plan, with its recommendations (project thread "Find parts not ready for production").
