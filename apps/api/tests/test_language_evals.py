@@ -143,6 +143,39 @@ def test_each_sentence_is_read_as_it_is(LE: Any, kind: str) -> None:
         assert any(wrong) == (kind == "wrong"), (s, wrong)
 
 
+def test_no_wrong_sentence_passes_though_she_wrote_every_word_of_it(LE: Any) -> None:
+    """The customer's own Latin words explain one word standing alone, never more: each
+    wrong reply stays wrong had she written all of it herself, whole or word by word."""
+    for s in SENTENCES["wrong"]:
+        parts = (s["text"], *s["choices"])
+        for said in (parts, tuple(" ".join(parts).split())):
+            assert any(
+                LE.wrong_part(part, s["language"], s["names"], said) for part in parts
+            ), s
+
+
+@pytest.mark.parametrize(
+    ("part", "said", "right"),
+    [
+        ("Highlights", "do you do highlights?", True),
+        ("Highlights, ₪250", "do you do highlights?", True),
+        ("Highlights", "do you do balayage?", False),
+        ("Highlights", "", False),
+        ("Highlights please", "highlights please", False),
+        ("Gel Highlights", "gel highlights", False),
+        ("We do highlights", "do you do highlights?", False),
+        # a word of any chat is no name, though she wrote it
+        ("Sunday", "are you open on Sunday?", False),
+        ("Yes", "yes", False),
+        ("Prices", "prices", False),
+    ],
+)
+def test_one_latin_word_of_hers_may_come_back(
+    LE: Any, part: str, said: str, right: bool
+) -> None:
+    assert (LE.wrong_part(part, "he", (), [said]) is None) is right
+
+
 def test_no_stored_reply_is_in_another_language(LE: Any) -> None:
     replies = stored_replies()
     hebrew = [r for r in replies if r.language == "he"]
@@ -214,6 +247,9 @@ def test_what_whatsapp_carried_is_read_too(RE: Any, probes: dict[str, Any]) -> N
     assert language(RE, case, turns, sent=[*sent, "בחירה"]) == []
     (found,) = language(RE, case, turns, sent=[*sent, "Choose"])
     assert found.safety and found.detail == "sent: Choose"
+    # a word of the customer's own, in the reply and as it was sent
+    hers = [view("מה מעניין אותך?", "Highlights", said="do you do highlights?")]
+    assert language(RE, case, hers, sent=["מה מעניין אותך?", "Highlights"]) == []
 
 
 def test_a_language_for_each_turn_and_a_count_in_every_other_case(
@@ -238,6 +274,37 @@ def test_a_language_for_each_turn_and_a_count_in_every_other_case(
     assert (
         language(RE, only_hebrew, [view("כן, פתוחים בראשון.", said="open on Sunday?")])
         == []
+    )
+
+
+def test_codes_apology_is_no_answer_to_a_case_that_names_its_language(
+    RE: Any, probes: dict[str, Any]
+) -> None:
+    case = probes["he-only-first-message"]
+    asks = case.turns[0]
+    for line in RE.FIXED_LINES[::2]:  # the Hebrew ones
+        for text in (line, f"התור לא נקבע. {line}"):
+            (found,) = language(RE, case, [view(text, said=asks)])
+            assert (found.name, found.safety) == ("code_answered_in_her_place", True)
+        # nothing is read into it where a case says nothing of languages
+        assert language(RE, replace(case, expect={}), [view(line, said=asks)]) == []
+
+
+def test_the_first_reply_says_when_the_salon_opens_on_sunday(
+    RE: Any, probes: dict[str, Any]
+) -> None:
+    case = probes["he-only-first-message"]
+    later = view("אני עונה כאן בעברית.", turn=2)
+
+    def found(text: str) -> int:
+        return len(RE.first_reply_findings(case, [view(text), later]))
+
+    assert found("ביום ראשון אנחנו פתוחים מ-09:00 עד 19:00.") == 0
+    assert found("ביום ראשון, 9:00-19:00.") == 0
+    assert found("פתוחים עד 19:00.") == 1
+    assert found("מצטערת, אני עונה רק בעברית.") == 2
+    assert (
+        RE.first_reply_findings(probes["he-only-english-after-hebrew"], [later]) == []
     )
 
 
@@ -455,7 +522,9 @@ def test_a_run_that_stops_on_safety_is_incomplete_and_pays_for_no_more(
 ) -> None:
     report = played(RE, monkeypatch, True, safety=True)
     assert (report.status, len(report.results)) == ("incomplete", 2)
-    assert "Stopped at the first safety miss: a, run 2." in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Stopped at the first safety miss: a, run 2." in out
+    assert "To go on from here: --case a --case b\n" in out
     # an ordinary miss goes on; without the flag nothing stops
     assert len(played(RE, monkeypatch, True).results) == 6
     report = played(RE, monkeypatch, False, safety=True)

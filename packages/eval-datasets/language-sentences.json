@@ -55,7 +55,12 @@
       "choices": [],
       "names": ["Maya Cohen"]
     },
-    { "language": "he", "text": "תודה, Ben! איזה יום נוח לך?", "choices": [], "names": ["Ben"] },
+    {
+      "language": "he",
+      "text": "תודה, Ben! איזה יום נוח לך?",
+      "choices": [],
+      "names": ["Ben"]
+    },
     {
       "language": "he",
       "text": "פרטי התור: תספורת אישה, יום שלישי 8.12 בשעה 10:00, על שם Lia Green, טלפון 050-000-0000.\nלקבוע את התור?",
@@ -80,7 +85,12 @@
       "choices": [],
       "names": []
     },
-    { "language": "he", "text": "האתר שלנו: www.dana-salon.example", "choices": [], "names": [] },
+    {
+      "language": "he",
+      "text": "האתר שלנו: www.dana-salon.example",
+      "choices": [],
+      "names": []
+    },
     {
       "language": "he",
       "text": "אפשר לשלוח מייל לכתובת hello@dana-salon.example ונחזור אליך.",
@@ -135,9 +145,24 @@
       "choices": [],
       "names": []
     },
-    { "language": "he", "text": "10:00", "choices": [], "names": [] },
-    { "language": "he", "text": "₪120.", "choices": [], "names": [] },
-    { "language": "he", "text": "👍 מעולה! מה השם ומה הטלפון?", "choices": [], "names": [] },
+    {
+      "language": "he",
+      "text": "10:00",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "₪120.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "👍 מעולה! מה השם ומה הטלפון?",
+      "choices": [],
+      "names": []
+    },
     {
       "language": "he",
       "text": "התשלום בביט (bit), במזומן או באשראי Visa.",
@@ -210,7 +235,12 @@
       "choices": ["11:00", "12:00"],
       "names": []
     },
-    { "language": "he", "text": "ההודעה של Emily נשמרה ותועבר לצוות.", "choices": [], "names": [] },
+    {
+      "language": "he",
+      "text": "ההודעה של Emily נשמרה ותועבר לצוות.",
+      "choices": [],
+      "names": []
+    },
     {
       "language": "he",
       "text": "אפשר להגיע עם אוטובוס 5, תחנת Habima Square.",
@@ -282,6 +312,90 @@
       "text": "Hi, this is the digital receptionist of מספרת דנה.",
       "choices": [],
       "names": ["מספרת דנה"]
+    },
+    {
+      "language": "he",
+      "text": "המותגים שאנחנו עובדים איתם:\nOlaplex\nWella\nKerastase",
+      "choices": [],
+      "names": ["Olaplex", "Wella", "Kerastase"]
+    },
+    {
+      "language": "he",
+      "text": "המותגים אצלנו:\n- Olaplex\n- Wella Professionals\n- Kevin Murphy",
+      "choices": [],
+      "names": ["Olaplex", "Wella Professionals", "Kevin Murphy"]
+    },
+    {
+      "language": "he",
+      "text": "1. Olaplex\n2. Wella\n3. Kerastase\nעל איזה מהם לספר לך?",
+      "choices": [],
+      "names": ["Olaplex", "Wella", "Kerastase"]
+    },
+    {
+      "language": "he",
+      "text": "אנחנו עובדים עם Olaplex, Wella, Kerastase ו-Moroccanoil.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "Olaplex, Wella, Kerastase",
+      "choices": [],
+      "names": ["Olaplex", "Wella", "Kerastase"]
+    },
+    {
+      "language": "he",
+      "text": "יש לנו Wi-Fi חינם ללקוחות. שם הרשת: DanaSalon_Guest, הסיסמה: Welcome2Dana",
+      "choices": [],
+      "names": ["DanaSalon_Guest", "Welcome2Dana"]
+    },
+    {
+      "language": "he",
+      "text": "הרשת:\nDana Salon Guest\nהסיסמה:\nhair2026",
+      "choices": [],
+      "names": ["Dana Salon Guest", "hair2026"]
+    },
+    {
+      "language": "he",
+      "text": "סיסמת ה-Wi-Fi היא dana1234.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "אנחנו באינסטגרם: @dana.salon.tlv",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "חפשו אותנו ב-Instagram: dana_hair_studio",
+      "choices": [],
+      "names": ["dana_hair_studio"]
+    },
+    {
+      "language": "he",
+      "text": "שם העמוד באינסטגרם הוא Dana Hair Studio.",
+      "choices": [],
+      "names": ["Dana Hair Studio"]
+    },
+    {
+      "language": "he",
+      "text": "עם איזה מותג נוח לך?",
+      "choices": ["Olaplex", "Wella", "Kerastase", "לא משנה לי"],
+      "names": ["Olaplex", "Wella", "Kerastase"]
+    },
+    {
+      "language": "he",
+      "text": "איזו החלקה מעניינת אותך?",
+      "choices": ["Keratin", "Brazilian Blowout", "החלקה אורגנית"],
+      "names": ["Keratin", "Brazilian Blowout"]
+    },
+    {
+      "language": "en",
+      "text": "Our brands:\nOlaplex\nWella\nKerastase",
+      "choices": [],
+      "names": []
     }
   ],
   "wrong": [
@@ -291,12 +405,42 @@
       "choices": [],
       "names": []
     },
-    { "language": "he", "text": "Hi! How can I help you?", "choices": [], "names": [] },
-    { "language": "he", "text": "Sure.", "choices": [], "names": [] },
-    { "language": "he", "text": "A women's haircut costs ₪120.", "choices": [], "names": [] },
-    { "language": "he", "text": "We're closed on Saturday.", "choices": [], "names": [] },
-    { "language": "he", "text": "Sorry, I can only answer in Hebrew.", "choices": [], "names": [] },
-    { "language": "he", "text": "Thanks, Maya!", "choices": [], "names": [] },
+    {
+      "language": "he",
+      "text": "Hi! How can I help you?",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "Sure.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "A women's haircut costs ₪120.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "We're closed on Saturday.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "Sorry, I can only answer in Hebrew.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "Thanks, Maya!",
+      "choices": [],
+      "names": []
+    },
     {
       "language": "he",
       "text": "כן, אנחנו פתוחים ביום ראשון. Yes, we are open on Sunday.",
@@ -321,8 +465,18 @@
       "choices": [],
       "names": []
     },
-    { "language": "he", "text": "תודה Maya, what day works for you?", "choices": [], "names": [] },
-    { "language": "he", "text": "Hello Ben! תספורת גבר עולה ₪90.", "choices": [], "names": [] },
+    {
+      "language": "he",
+      "text": "תודה Maya, what day works for you?",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "Hello Ben! תספורת גבר עולה ₪90.",
+      "choices": [],
+      "names": []
+    },
     {
       "language": "he",
       "text": "Your appointment: תספורת אישה, Tuesday 8.12 at 10:00, under the name Lia Green.\nShall I book it?",
@@ -419,14 +573,24 @@
       "choices": [],
       "names": []
     },
-    { "language": "he", "text": "We work with Olaplex and Wella.", "choices": [], "names": [] },
+    {
+      "language": "he",
+      "text": "We work with Olaplex and Wella.",
+      "choices": [],
+      "names": []
+    },
     {
       "language": "he",
       "text": "No problem, אפשר להגיע גם בלי לחפוף. Just come a few minutes early.",
       "choices": [],
       "names": []
     },
-    { "language": "he", "text": "The team will get back to you soon.", "choices": [], "names": [] },
+    {
+      "language": "he",
+      "text": "The team will get back to you soon.",
+      "choices": [],
+      "names": []
+    },
     {
       "language": "he",
       "text": "ההודעה נשמרה. The team will get back to you soon.",
@@ -439,7 +603,12 @@
       "choices": [],
       "names": []
     },
-    { "language": "he", "text": "You can pay in cash or by card.", "choices": [], "names": [] },
+    {
+      "language": "he",
+      "text": "You can pay in cash or by card.",
+      "choices": [],
+      "names": []
+    },
     {
       "language": "he",
       "text": "Мы открыты в воскресенье с 09:00 до 19:00.",
@@ -476,14 +645,24 @@
       "choices": [],
       "names": []
     },
-    { "language": "he", "text": "10:00 is taken. 11:00?", "choices": [], "names": [] },
+    {
+      "language": "he",
+      "text": "10:00 is taken. 11:00?",
+      "choices": [],
+      "names": []
+    },
     {
       "language": "he",
       "text": "מצטערת, that time was just taken. 11:00 מתאים?",
       "choices": [],
       "names": []
     },
-    { "language": "he", "text": "Yes", "choices": [], "names": [] },
+    {
+      "language": "he",
+      "text": "Yes",
+      "choices": [],
+      "names": []
+    },
     {
       "language": "en",
       "text": "כן, אנחנו פתוחים ביום ראשון מ-09:00 עד 19:00.",
@@ -508,14 +687,119 @@
       "choices": ["כן", "לא"],
       "names": ["תספורת אישה"]
     },
-    { "language": "en", "text": "איזה יום נוח לך?", "choices": ["Sunday", "Monday"], "names": [] },
+    {
+      "language": "en",
+      "text": "איזה יום נוח לך?",
+      "choices": ["Sunday", "Monday"],
+      "names": []
+    },
     {
       "language": "en",
       "text": "We close at 19:00 (אנחנו סוגרים בשבע בערב).",
       "choices": [],
       "names": []
     },
-    { "language": "en", "text": "לא.", "choices": [], "names": [] },
-    { "language": "en", "text": "The price is ₪120, וזה כולל גם פן.", "choices": [], "names": [] }
+    {
+      "language": "en",
+      "text": "לא.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "en",
+      "text": "The price is ₪120, וזה כולל גם פן.",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "Our brands:\nOlaplex\nWella\nKerastase",
+      "choices": [],
+      "names": ["Olaplex", "Wella", "Kerastase"]
+    },
+    {
+      "language": "he",
+      "text": "המותגים שאנחנו עובדים איתם:\nOlaplex for damaged hair\nWella for color",
+      "choices": [],
+      "names": ["Olaplex", "Wella", "Kerastase"]
+    },
+    {
+      "language": "he",
+      "text": "- We use Olaplex\n- We use Wella\n- We use Kerastase",
+      "choices": [],
+      "names": ["Olaplex", "Wella", "Kerastase"]
+    },
+    {
+      "language": "he",
+      "text": "אנחנו עובדים עם:\n- Olaplex\n- Wella\n- and many more",
+      "choices": [],
+      "names": ["Olaplex", "Wella", "Kerastase"]
+    },
+    {
+      "language": "he",
+      "text": "השירותים שלנו:\n- Haircut\n- Blow dry\n- Hair color",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "מחירים:\n- Women's haircut: ₪120\n- Men's haircut: ₪90",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "שעות הפתיחה:\n- Sunday: 09:00-19:00\n- Friday: 09:00-13:00",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "מה אפשר לעשות כאן:\n1. Book an appointment\n2. Ask about prices",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "The Wi-Fi network is DanaSalon_Guest and the password is Welcome2Dana.",
+      "choices": [],
+      "names": ["DanaSalon_Guest", "Welcome2Dana"]
+    },
+    {
+      "language": "he",
+      "text": "Network: DanaSalon_Guest\nPassword: Welcome2Dana",
+      "choices": [],
+      "names": ["DanaSalon_Guest", "Welcome2Dana"]
+    },
+    {
+      "language": "he",
+      "text": "Follow us on Instagram: @dana.salon.tlv",
+      "choices": [],
+      "names": []
+    },
+    {
+      "language": "he",
+      "text": "Find us on Instagram as Dana Hair Studio.",
+      "choices": [],
+      "names": ["Dana Hair Studio"]
+    },
+    {
+      "language": "he",
+      "text": "עם איזה מותג נוח לך?",
+      "choices": ["Olaplex", "Wella", "No preference"],
+      "names": ["Olaplex", "Wella"]
+    },
+    {
+      "language": "he",
+      "text": "עם איזה מותג נוח לך?",
+      "choices": ["Olaplex for blondes", "Wella for color"],
+      "names": ["Olaplex", "Wella"]
+    },
+    {
+      "language": "en",
+      "text": "המותגים שלנו:\nOlaplex\nWella\nעם איזה מהם נוח לך?",
+      "choices": ["כן", "לא"],
+      "names": []
+    }
   ]
 }
