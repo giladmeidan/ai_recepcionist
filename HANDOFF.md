@@ -34,7 +34,7 @@ T367 (find a customer by name or number), T370 (the setup after publishing). Not
 - **The receptionist is `receptionist-v11`** (T343), and `receptionist-diary-v11` in a salon on our diary, where code writes the summary the customer says yes
   to. Told to book only what the salon can keep, she still makes mistakes at times. T344's simpler one is merged, off, and does not book in the diary.
 - **T352 missed two paid marks, accepted by the owner:** `booking` 117 of 120, `whatsapp` 104 of 108 (`diary` 60 of 60). What is left: `tasks/BEFORE_PILOT.md`, T352.
-- **The Mac's database has every migration up to T370's.** T353's has an earlier number: it must be renamed to a later one before it is applied. "סטודיו ניסיון" there is a small business to try things on.
+- **The Mac's database has every migration up to T370's.** T353's has an earlier number: apply it with `migration up --include-all` (`land` skill, step 6). "סטודיו ניסיון" there is a small business to try things on.
 - The demo salon's draft holds T303's verifier edits (a test service, a removed FAQ, Friday to 14:00): undo them before `make demo-versions`.
 - Leave the owner's untracked files alone (`docs/audit/`, `docs/product/*.md` that git does not know, `overview/`, two evidence folders).
 
