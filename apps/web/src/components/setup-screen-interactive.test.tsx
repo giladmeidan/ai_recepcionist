@@ -68,7 +68,8 @@ vi.mock("react", async (original) => {
     useSyncExternalStore: (_subscribe: unknown, get: () => unknown) => get(),
   };
 });
-vi.mock("../sources/upload", () => ({
+vi.mock("../sources/upload", async (original) => ({
+  ...(await original<typeof import("../sources/upload")>()),
   uploader: {
     get: () => world.upload,
     subscribe: () => () => undefined,
@@ -535,6 +536,17 @@ describe.each(["he", "en"] as const)("the setup screen over time, in %s", (local
       expect(out).toContain(`>${esc(d.tryUpload)}</button>`);
       world.onRetry!();
       expect(world.retried).toHaveBeenCalledWith(ID);
+    });
+
+    it("signed out: the list is not asked, which would leave for the sign-in page and take the words along", () => {
+      world.upload = { phase: "interrupted", name: "prices.pdf", why: "lost", source: row() };
+      draw(locale, { sources: [row()] });
+      expect(world.watched).toBeGreaterThan(0);
+      open();
+      world.upload = { phase: "interrupted", name: "prices.pdf", why: "signedOut", source: row() };
+      const out = draw(locale, { sources: [row()] });
+      expect(out).toContain(words(d.interrupted.signedOut));
+      expect(world.watched).toBe(0);
     });
 
     it("refused: why, with nothing to try again", () => {

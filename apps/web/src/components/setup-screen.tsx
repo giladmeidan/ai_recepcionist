@@ -59,7 +59,7 @@ import {
   type OpenQuestion,
 } from "../setup/view";
 import { countsAsSource } from "../setup/view";
-import { uploader } from "../sources/upload";
+import { signedOutMidway, uploader } from "../sources/upload";
 import {
   heardOf,
   isActive,
@@ -331,7 +331,7 @@ export function SetupScreen(props: SetupScreenProps) {
   }
   // A document or website on its way while the owner is on another step: the bubble comes when it ends, and a screen
   // reader hears it. (On the sources step the list does this itself and tells `setSources`.)
-  const reading = (sources ?? []).some(isPending);
+  const reading = !signedOutMidway(upload) && (sources ?? []).some(isPending);
   const onSourcesStep = session.state === "sources";
   const heardSources = useRef<SourceView[] | null>(sources);
   useEffect(() => {

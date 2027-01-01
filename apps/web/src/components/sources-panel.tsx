@@ -17,7 +17,7 @@ import { getPathname, Link } from "../i18n/navigation";
 import { addWebsiteAction, readSourcesAction } from "../sources/actions";
 import { ACCEPT, DAILY_UPLOAD_CAP, LIMIT_VALUES } from "../sources/limits";
 import { finishedPath, uploadsPath } from "../sources/paths";
-import { uploader, type Upload } from "../sources/upload";
+import { signedOutMidway, uploader, type Upload } from "../sources/upload";
 import { watchSources } from "../sources/watch";
 import {
   canReadAgain,
@@ -370,7 +370,7 @@ export function SourcesPanel({
   const alert = useRef<HTMLParagraphElement>(null);
   const busy = upload?.phase === "sending";
   // Also while a file is being sent: a list read before the upload started must not lose its row for good.
-  const polling = busy || (sources ?? []).some(isPending);
+  const polling = !signedOutMidway(upload) && (busy || (sources ?? []).some(isPending));
   const reviewHref = detailsPath(businessId);
   const signInHref = getPathname({
     href: { pathname: "/sign-in", query: { next: detailsPath(businessId) } },

@@ -31,6 +31,11 @@ export type Upload =
 // Our own two routes, with the locale already on them (`paths.ts`).
 export type UploadPaths = { start: string; finished: (sourceId: string) => string };
 
+// Stopped because the sign-in ran out. Until it is tried again the screens ask for no list: signed out, asking leaves for
+// the sign-in page, and the words and the button would go with it.
+export const signedOutMidway = (upload: Upload | null): boolean =>
+  upload?.phase === "interrupted" && upload.why === "signedOut";
+
 type Page = Pick<Window, "addEventListener" | "removeEventListener">;
 export type UploadDeps = {
   fetch?: typeof fetch;
