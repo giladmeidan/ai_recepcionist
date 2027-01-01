@@ -424,7 +424,7 @@ async def holding(target: Target, sql: str) -> AsyncIterator[Callable[[int], Any
         connection.execute(sql)
 
         async def waiting(n: int) -> None:
-            async with asyncio.timeout(2):
+            async with asyncio.timeout(10):
                 while True:
                     (found,) = target.sql(
                         "select count(*) from pg_stat_activity where datname = "

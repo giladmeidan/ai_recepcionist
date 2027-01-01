@@ -436,8 +436,12 @@ async def test_the_process_gets_no_environment_and_no_folder_of_ours(
     document = await read(stand_in("import json\n" + textwrap.dedent(answers(told))))
     environment, folder = json.loads(document.pages[0].text)
     assert "PLANTED-MARKER" not in document.pages[0].text
-    # Python itself may set the locale of an empty environment.
-    assert set(environment) <= {"LC_CTYPE"}
+    # Python itself may set the locale of an empty environment, and macOS gives every
+    # process a user's number and text encoding.
+    of_the_system = {"LC_CTYPE"}
+    if sys.platform == "darwin":
+        of_the_system.add("__CF_USER_TEXT_ENCODING")
+    assert set(environment) <= of_the_system
     assert folder == "/"
 
 
