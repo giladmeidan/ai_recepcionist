@@ -50,9 +50,10 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 - **T343** `ai` · *the first real salon's simulation, or T344*
 
-  The simulation's `booking_free` books the first service on the first open day and does not look at the team, so since
+  The FULL test's `booking_free` books the first service on the first open day and does not look at the team, so since
   `receptionist-v11` she may rightly refuse and the scenario fails. It is not a safety check, but it counts toward the 90%
-  "פרסום" needs (the demo salon is safe). Choose a day and service the team can keep, or accept a refusal with a reason.
+  "פרסום" needs (the demo salon is safe). T385 gave the short test the hours of our own diary (`TeamPicks`); use them in the full test
+  too, with a new generator version and newly recorded cassettes. A salon on Google has its team only in words: still open.
 
 - **T343** `ai` · *T344's comparison, or the next task that changes the receptionist's checks*
 

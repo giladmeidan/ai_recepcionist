@@ -150,7 +150,15 @@ export function useDocumentFixes(businessId: string) {
   };
 }
 
-function GateRow({ gate, businessId }: { gate: Gate; businessId: string }) {
+function GateRow({
+  gate,
+  businessId,
+  shortFailed,
+}: {
+  gate: Gate;
+  businessId: string;
+  shortFailed: boolean;
+}) {
   const t = useTranslations("Publish.gates");
   const locale = useLocale();
   const names = useItemNames(gate.id)(gate.items);
@@ -239,6 +247,12 @@ function GateRow({ gate, businessId }: { gate: Gate; businessId: string }) {
         <p className="text-sm text-muted-foreground">{t(`${gate.id}.hint`)}</p>
       )}
       {!gate.passed && names.length > 0 && <Items names={names} />}
+      {/* The short test's card is gone once it ran, so the two ways on are said here (T385). */}
+      {gate.id === "simulation" && !gate.passed && !running && shortFailed && (
+        <p data-short-failed className="text-sm text-muted-foreground">
+          {t("simulation.afterShort")}
+        </p>
+      )}
       {apart.length > 0 && (
         <div className="text-sm text-muted-foreground">
           <p>{t("apartTitle")}</p>
@@ -299,7 +313,16 @@ export function ReconnectAlerts({ gates, businessId }: { gates: Gate[]; business
   );
 }
 
-export function PublishGates({ gates, businessId }: { gates: Gate[]; businessId: string }) {
+export function PublishGates({
+  gates,
+  businessId,
+  shortFailed = false,
+}: {
+  gates: Gate[];
+  businessId: string;
+  // The run that did not pass was a short one: the gate's items do not say it of a failed safety check.
+  shortFailed?: boolean;
+}) {
   const t = useTranslations("Publish.gates");
   const passed = gates.filter((gate) => gate.passed).length;
   return (
@@ -315,7 +338,7 @@ export function PublishGates({ gates, businessId }: { gates: Gate[]; businessId:
         </div>
         <ul className="border-t">
           {gates.map((gate) => (
-            <GateRow key={gate.id} gate={gate} businessId={businessId} />
+            <GateRow key={gate.id} gate={gate} businessId={businessId} shortFailed={shortFailed} />
           ))}
         </ul>
       </Card>

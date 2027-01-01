@@ -60,6 +60,7 @@ test("a changed price: the short test fails, then passes, and the publish", asyn
     }),
   );
   await expect(card).toHaveCount(0); // its result is what stands here now
+  await expect(gate).toContainText(he("Publish.gates.simulation.afterShort")); // and the two ways on
 
   // Why: on "סימולציה", with the link to the service itself.
   await page.goto(`/businesses/${id}/simulation`);

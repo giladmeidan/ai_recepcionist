@@ -258,6 +258,20 @@ describe.each(LOCALES)("the simulation screen in %s", (locale) => {
     expect(out).toContain(esc(t.checks.safetyNote));
   });
 
+  it("a Hebrew-only salon's English chat is not said to be a Hebrew one (T385)", () => {
+    const checks = [
+      {
+        code: "reply_script",
+        passed: false,
+        safety: false,
+        params: { expected: "hebrew", hebrew_letters: 0 },
+      },
+    ];
+    const out = draw(locale, finishedWithFailure({ scenario: scenario({ checks }) }));
+    expect(out).toContain(esc(m(locale).Simulation.reason.reply_script_hebrew));
+    expect(out).not.toContain(esc(m(locale).Simulation.reason.reply_script_latin));
+  });
+
   it("words every check's reason from its code and params, and never shows a code it does not know", () => {
     const failed = (code: string, params: Record<string, unknown> = {}) => ({
       code,
@@ -488,6 +502,10 @@ describe.each(LOCALES)("the simulation screen in %s", (locale) => {
       ]),
     });
     expect(draw(locale, going, { status: "started" })).toContain(esc(t.started));
+    // One line on the screen, not two (T385): the other stays for the button it describes.
+    const line = (html: string) => /<p id="simulation-going" class="([^"]*)"/.exec(html)?.[1];
+    expect(line(draw(locale, going, { status: "started" }))).toBe("sr-only");
+    expect(line(draw(locale, going))).not.toContain("sr-only");
     expect(draw(locale, finishedWithFailure(), { status: "started" })).not.toContain(
       esc(t.started),
     );
@@ -562,6 +580,8 @@ describe.each(["he", "en"] as const)("the short test of a small change in %s (T3
     "change_cannot_be_tried",
     "last_full_run_failed",
     "closed_now",
+    "full_run_going",
+    "nobody_works_then",
   ] as const)("says why only the full test will do: %s", (why) => {
     const out = draw(
       locale,
@@ -573,6 +593,24 @@ describe.each(["he", "en"] as const)("the short test of a small change in %s (T3
     expect(card).toContain(esc(m.short.why[why]));
     expect(card).not.toContain("<button");
     expect(card).not.toContain(why);
+  });
+
+  it("says when nobody typed who works at the new hours, and only then (T385)", () => {
+    const withTeam = (team_note: string | null) =>
+      cardOf(draw(locale, props({ overview: overview({ short: offer({ team_note }) }) })))!;
+    expect(withTeam("opening_hours")).toContain(esc(m.short.teamNote.opening_hours));
+    expect(withTeam("diary")).toContain(esc(m.short.teamNote.diary));
+    expect(withTeam("diary")).toContain(esc(m.short.run));
+    expect(withTeam(null)).not.toContain("data-team-note");
+  });
+
+  it("leads to the team's screen when nobody works then", () => {
+    const why = (why_not: string) =>
+      cardOf(
+        draw(locale, finishedWithFailure({ overview: overview({ short: offer({ why_not }) }) })),
+      )!;
+    expect(why("nobody_works_then")).toContain("/diary/staff");
+    expect(why("too_many_changes")).not.toContain("/diary/staff");
   });
 
   it("says nothing where there is nothing to say, and never a raw code", () => {
@@ -596,6 +634,8 @@ describe.each(["he", "en"] as const)("the short test of a small change in %s (T3
   it("the results of a short run say so, with its own mark and its own run again", () => {
     const out = draw(locale, afterShort());
     expect(out).toContain(esc(m.short.wasTitle));
+    expect(out).not.toContain("data-team-note");
+    expect(draw(locale, afterShort({ team_note: "diary" }))).toContain(esc(m.short.teamNote.after));
     expect(out).toContain(esc(m.short.wasNotTested));
     expect(out).toContain(esc(m.short.notTestedText));
     expect(out).toMatch(new RegExp(`${esc(m.counters.mark)}</dt><dd[^>]*><bdi>100%`));
