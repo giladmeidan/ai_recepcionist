@@ -126,6 +126,10 @@ Deviation, stricter: `leave_place` deletes only for a member of the place's salo
 The count is one query (the `p_limit`-th newest live row), same answer as design 3. Lock or a `pg_catalog.` type removed by hand: the tests fail.
 Results: limit functions 30 passed; tenant-isolation without `matrix` (unchanged) 205 + 768 passed; job role subset 83; `make lint`, `typecheck`, `imports` clean.
 For step 2: counts now outlive an app object, so fixtures that reuse a user must empty the table. ADR-050 is named in files and written in step 5.
+**Step 2 (four limits per user).** Port in `core/rate_limit.py` (fail closed in `DatabaseLimits`), `MemoryLimits`, `create_app(limits=)`, `count_draft_start`, `test_two_copies.py` (criteria 1, 2).
+Existing tests: only the count's place moved (unit: `MemoryLimits`, allowed is 0, not None; integration: rows age instead of a clock). An autouse fixture empties the counts.
+**Needs the owner:** the migration is Red for `land` ("deletes rows": expired rows of its own new table); listed in `RED_MIGRATIONS` of `test_flow.py` (outside the touched list).
+Results: `make test` 10,080 passed, 1 failed (that list, since green), web 6,590; affected integration 1,014 passed, 2 skipped; lint, typecheck, imports, contract-check clean.
 
 ---
 
