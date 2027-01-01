@@ -12,7 +12,7 @@ branch: task/T370-setup-after-publish
 pr: 233
 done: 2027-01-01
 waits:
-spend:
+spend: 2027-01-01 0.0693
 ---
 # T370 — The setup stays useful after publishing
 
@@ -274,7 +274,8 @@ it after the next "פרסום". What was not recorded is listed by name. A chang
 
 Open lines of the definition of done, from the verifier:
 - CI: see the checks of the pull request's last commit (`flow.py land 233` reads them).
-- `make eval` was not run. No prompt, schema or tool changed; one `interview` run on GitHub follows the merge (owner's yes, at most 0.20 USD), with the new safety case.
+- The one `interview` run after the merge (owner's yes, limit 0.25 USD), on `dcd45aa`: passed, 0.0693 USD, run 53106966205. Safety 69 of 69, the new case
+  `later-start-only-waits` 3 of 3, the rest 146 of 147 (`extra-charge-asks-which-treatment` 2 of 3). No prompt, schema or tool changed.
 - `left_out.py` and `later.py` keep their bounds (50, 80, 12, 183 days) as named constants, not settings.
 
 Limits: the same later change said twice answers "nothing new was recorded" without saying that it waits (R6, second half); "בחודש הבא" is not a start; a closing hour

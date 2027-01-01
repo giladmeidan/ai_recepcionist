@@ -44,6 +44,13 @@ async def diary_write_limit(
     _take(limits.diary_writes, user, "changes to the diary")
 
 
+def take_draft_start(request: Request, user: UserContext) -> None:
+    """A start of a chat on the draft (T368). The handler calls it, not the route: only
+    the body says that the draft is asked for."""
+    limits: RequestLimits = request.app.state.limits
+    _take(limits.draft_starts, user, "chats on the draft")
+
+
 async def publish_limit(
     request: Request, user: Annotated[UserContext, Depends(get_current_user)]
 ) -> None:

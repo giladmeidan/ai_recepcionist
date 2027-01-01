@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { redirectToSignIn } from "../../../../../auth/session";
 import { redirectTarget } from "../../../../../auth/test-support";
 import { catalogues, esc, html, ID } from "../../../../../test-support/businesses";
 
@@ -9,6 +10,15 @@ vi.mock("../../../../../auth/session", async (original) => ({
 }));
 const api = vi.hoisted(() => ({ readVersions: vi.fn(), readChat: vi.fn() }));
 vi.mock("../../../../../api/chat", () => api);
+const business = vi.hoisted(() => ({
+  loadBusiness: vi.fn(),
+  real: undefined as unknown as (typeof import("../../../../../business/load"))["loadBusiness"],
+}));
+vi.mock("../../../../../business/load", async (original) => {
+  const real = await original<typeof import("../../../../../business/load")>();
+  business.real = real.loadBusiness;
+  return { ...real, loadBusiness: business.loadBusiness };
+});
 vi.mock("../../../../../chat/actions", () => ({
   startChatAction: vi.fn(),
   readChatAction: vi.fn(),
@@ -70,8 +80,18 @@ const draw = async (
 ) =>
   html(locale, await PlaygroundPage({ ...params(locale), searchParams: Promise.resolve(query) }));
 
+const as = (role: string) =>
+  business.loadBusiness.mockResolvedValue({ status: "ok", business: { id: ID, role } });
+const optionsOf = (out: string) =>
+  [...out.matchAll(/<option value="([^"]*)"([^>]*)>([^<]*)<\/option>/g)].map((o) => [
+    o[1],
+    o[3],
+    ...(o[2]!.includes("selected") ? ["selected"] : []),
+  ]);
+
 beforeEach(() => {
   vi.clearAllMocks();
+  as("owner");
   session.requireUser.mockResolvedValue({ claims: {}, accessToken: "tok" });
   api.readVersions.mockResolvedValue(VERSIONS);
   api.readChat.mockResolvedValue(view());
@@ -81,24 +101,33 @@ describe.each(["he", "en"] as const)("the playground page in %s", (locale) => {
   const m = catalogues[locale].Playground;
   const publish = `${locale === "he" ? "" : "/en"}/businesses/${ID}/publish`;
 
-  it("with no chat in the address: the picker (the live version first selected, others listed), the button, and the empty state", async () => {
+  it.each(["owner", "administrator"])(
+    "with no chat in the address, for an %s: the picker (the draft first, the live version selected), the button, and the empty state",
+    async (role) => {
+      as(role);
+      const out = await draw(locale);
+      expect(out).toContain(`<h1 class="text-h1">${m.title}</h1>`);
+      expect(optionsOf(out)).toEqual([
+        ["draft", m.versionDraft],
+        ["3", m.versionOld.replace("{version}", "3")],
+        ["", m.versionLive.replace("{version}", "2"), "selected"],
+        ["1", m.versionOld.replace("{version}", "1")],
+      ]);
+      expect(out).toMatch(/<label[^>]*>[^<]*<\/label>/);
+      expect(out).toContain(m.versionLabel);
+      // The button names the version it will open: the live one is picked at first.
+      expect(out).toContain(`>${m.newChatOn.replace("{version}", "2")}</button>`);
+      expect(out).toContain(esc(m.empty));
+      expect(out).not.toContain("<textarea");
+      expect(api.readChat).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["operator", "viewer"])("an %s has no draft to pick (T368)", async (role) => {
+    as(role);
     const out = await draw(locale);
-    expect(out).toContain(`<h1 class="text-h1">${m.title}</h1>`);
-    const options = [...out.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)<\/option>/g)].map(
-      (o) => [o[1], o[2]],
-    );
-    expect(options).toEqual([
-      ["3", m.versionOld.replace("{version}", "3")],
-      ["", m.versionLive.replace("{version}", "2")],
-      ["1", m.versionOld.replace("{version}", "1")],
-    ]);
-    expect(out).toMatch(/<label[^>]*>[^<]*<\/label>/);
-    expect(out).toContain(m.versionLabel);
-    // The button names the version it will open: the live one is picked at first.
-    expect(out).toContain(`>${m.newChatOn.replace("{version}", "2")}</button>`);
-    expect(out).toContain(esc(m.empty));
-    expect(out).not.toContain("<textarea");
-    expect(api.readChat).not.toHaveBeenCalled();
+    expect(optionsOf(out).map(([value]) => value)).toEqual(["3", "", "1"]);
+    expect(out).not.toContain(m.versionDraft);
   });
 
   it("the picker is a start-time choice only: it is not in the chat's own form", async () => {
@@ -145,13 +174,77 @@ describe.each(["he", "en"] as const)("the playground page in %s", (locale) => {
     expect(out.match(/<div role="status" class="sr-only"><\/div>/g)).toHaveLength(2);
   });
 
-  it("never published: says what to do and links to the publish screen, and has no picker", async () => {
+  it.each(["operator", "viewer"])(
+    "never published, for an %s: says what to do and links to the publish screen, and has no picker",
+    async (role) => {
+      as(role);
+      api.readVersions.mockResolvedValue({ ...VERSIONS, versions: [] });
+      const out = await draw(locale);
+      expect(out).toContain(m.neverPublished);
+      expect(out).toContain(`href="${publish}"`);
+      expect(out).not.toContain("<select");
+      expect(out).not.toContain("<textarea");
+    },
+  );
+
+  it.each(["owner", "administrator"])(
+    "never published, for an %s: the draft is picked and the button names it (T368)",
+    async (role) => {
+      as(role);
+      api.readVersions.mockResolvedValue({ ...VERSIONS, versions: [] });
+      const out = await draw(locale);
+      expect(optionsOf(out)).toEqual([["draft", m.versionDraft, "selected"]]);
+      expect(out).toContain(`>${m.newChatOnDraft}</button>`);
+      expect(out).toContain(esc(m.draftHelp));
+      expect(out).not.toContain(m.neverPublished);
+    },
+  );
+
+  it("a reload of a draft chat is marked as one, with nothing live too (T368)", async () => {
     api.readVersions.mockResolvedValue({ ...VERSIONS, versions: [] });
+    api.readChat.mockResolvedValue(view({ version: null }));
+    const out = await draw(locale, { chat: CHAT });
+    expect(out).toContain(esc(m.chatOnDraft));
+    expect(out).toContain(esc(m.chatOnDraftHelp));
+    expect(out).toContain("<textarea");
+  });
+
+  // T368: the bar of a draft chat says "after a change, start a new chat", so the button beside it opens the draft.
+  it("a reload of a draft chat keeps the draft picked, beside the live version", async () => {
+    api.readChat.mockResolvedValue(view({ version: null }));
+    const out = await draw(locale, { chat: CHAT });
+    expect(optionsOf(out).filter((option) => option[2] === "selected")).toEqual([
+      ["draft", m.versionDraft, "selected"],
+    ]);
+    expect(out).toContain(`>${m.newChatOnDraft}</button>`);
+  });
+
+  it("the composer is described by the chat bar's words, and by its hint", async () => {
+    api.readChat.mockResolvedValue(view({ version: null }));
+    const out = await draw(locale, { chat: CHAT });
+    const [bar, hint] = /<textarea[^>]*aria-describedby="([^"]*)"/.exec(out)![1]!.split(" ");
+    expect(hint).toBeTruthy();
+    const described = new RegExp(`<div id="${bar}"[^>]*>(.*?)</div>`, "s").exec(out)![1]!;
+    expect(described).toContain(esc(m.chatOnDraftHelp));
+  });
+
+  // A move inside the business does not run the layout (T371): the page's own reads send a session that ended to
+  // sign-in, and the way back is this page. The real `loadBusiness`, whose own way back is "סקירה".
+  it("an ended session comes back here, not to the business's first page", async () => {
+    business.loadBusiness.mockImplementation(business.real);
+    session.requireUser.mockImplementation(async (at: "he" | "en", path: string) =>
+      redirectToSignIn(at, path),
+    );
+    expect(await redirectTarget(() => draw(locale))).toBe(
+      `${locale === "he" ? "" : "/en"}/sign-in?next=%2Fbusinesses%2F${ID}%2Fplayground`,
+    );
+  });
+
+  it("the business cannot be read: the page's error state, with no picker", async () => {
+    business.loadBusiness.mockResolvedValue({ status: "error" });
     const out = await draw(locale);
-    expect(out).toContain(m.neverPublished);
-    expect(out).toContain(`href="${publish}"`);
+    expect(out).toMatch(/<p role="alert"[^>]*>[^<]+<\/p>/);
     expect(out).not.toContain("<select");
-    expect(out).not.toContain("<textarea");
   });
 
   it("a chat that is not there (or not this business's): says so and still offers a new one", async () => {
