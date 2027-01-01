@@ -138,29 +138,49 @@ only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
+| C1 | minor | `apps/api/src/aibos_api/core/settings.py:304-308` (comment); ADR-047 decision 4 and "How far a spend cap can be passed" | "If two processes differ, only the grouping does" is not so. The place is worked out by whoever queues the job: the API for a webhook, the worker for a turn that schedules itself again. With two values (one process not yet restarted, or the variable set for the worker only) one contact has two places, so her two turns can run together, and a business gets as many turns at once as the HIGHER value, in the spend bound too. The check "always below `WORKER_CUSTOMER_JOBS`" looks at one process only. No double answer: the open-turn rule in `turn.py` still holds. Say this in the comment and the ADR (the runbook's "restart them all" is right) | `place_of(WHATSAPP_TURN, contact 5, places)` is 2 for 3 places and 1 for 2. Worker with `WORKER_CUSTOMER_JOBS=3 WORKER_TURNS_PER_BUSINESS=2` beside an API left at 3: it starts, and one salon's webhook turns take all 3 slots | |
+| C2 | minor | ADR-047 decision 2 and "Bad"; `billing/jobs.py:29` ("first in the background lane") | Priority 30 puts a card before what WAITS. The business's one background place still keeps it behind its OWN running job, with the second slot free: an owner who uploads a file and then adds a card waits up to the rest of a 300 s reading, and the screen stops asking after 60 s (`card-notice.tsx`, 30 times 2 s). Not worse than before T379, and it is the approved design, but it is not written anywhere: one line under "Bad" | Queue `sources.extract` for business A and hold it, then `billing.save_card` for A: it stays `todo` (same lock, `A:background:0`) while a slot is free | |
 
-Verdict (reviewer):
+Verdict (reviewer): ready (0 blockers, 0 majors, 2 minors)
 
 ### Security — `security-reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
+| S1 | minor | `core/jobs/port.py` (`LANE_PRIORITIES`), ADR-047 "Bad" | The background lane's order is strict and its places are shared by all salons, so many waiting readings hold up other salons' later work there. Customers' answers are not touched. The ADR records this cost for the customers' lane only | Read, not run: the fetch orders by priority, then age. Fix: one line in ADR-047 and one in `BEFORE_PILOT.md`; no code now | |
 
-Verdict (security-reviewer):
+Tested: the refusals, grants, markers, planted types, another business's id, caps, older jobs and the one-hour race of `test_worker_lanes.py` (108 passed); the self-check's enqueue plants (5) and the queue's ACL and pin tests (4); the live ACL of v1 to v4. Read: both functions, the sweep and the move, the job scope, and what the concurrent jobs share in memory (model port, spend gate, calendars, tokens): keyed by business or connection, or holding no tenant data.
+
+Verdict (security-reviewer): ready. 0 blockers, 0 majors, 1 minor.
 
 ### QA — `qa-reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
+| Q1 | minor | `tests/integration/test_worker_lanes.py:1459` | The kill test queues the lost turn with no queueing lock (`town.add`). In life the webhook's job has one, and a customer who waits writes again, so a second job of hers waits behind the dead one's place. The sweep must then close the dead job as failed (the library's `retry_job_v2` does it), or the two hold each other and a third of the salon's customers wait for good. I ran this case by hand and it works (`failed`, `succeeded`, `succeeded`); no test holds it, and a library upgrade replaces that function. | Kill a customers process in a turn queued with `wake`, `wake` the same contact again and one other contact of her place, age the heartbeat, start the lane: all must end | |
+| Q2 | minor | `apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py:317` | No test shows that `WORKER_TURNS_PER_BUSINESS` changes anything in the real queue: every database case uses the default 3, and the settings tests read only its bounds. The runbook tells the owner to lower it to 2 when three salons are busy. | Replace the line by `= 3`: the lanes file, `test_jobs.py` and all unit files of the worker stay green (559 passed) | |
+| Q3 | minor | `apps/workers/src/aibos_workers/worker.py:438` | No CI test lets a process started as `--lane customers` answer a customer: the answering tests call `_run` and skip `set_up`, the process tests give handlers of their own, e2e runs `all`. Only the load test, run by hand, covers the command that production uses. | Pass `options.lane and Lane.BACKGROUND` to `set_up`: the customers process has no WhatsApp configuration, and the lanes file, `test_worker_process.py` and the worker's unit files stay green (460 passed). A cheap pin: after `run_process` with each lane, look at which modules are configured | |
+| Q4 | minor | `tests/integration/test_worker_process.py:609` | The pin of what the adapter passes now checks `queues`, which also decides what the worker listens to, but not `listen_notify`. Without it every job waits for the 5 s poll, and the waits of 20 s in the lanes file hide that. | Set `listen_notify=False` in the adapter: the same 460 tests pass. One more line in the spy test closes it (`[False, True]`) | |
+| Q5 | note | `apps/api/src/aibos_api/core/settings.py:307` | "If two processes differ, only the grouping does" is not all: a contact's running job and her next one can then have different places, so two of her turns can start together, as with old code's jobs. Her open turn still keeps the second waiting. Say so here and in the runbook's line about this setting. | Queue a turn with 3 places, start it, queue her next with 2: two locks | |
 
-Verdict (qa-reviewer):
+Checked by reading: every criterion has a CI test that looks at the behaviour itself, and 1 to 4 and 6 a filed load run too (I did not run the load test again; Q5 is read, not run). CI is green at 62c2e93 (run 53125987908), the lanes file ran in `integration-rest` with no skip of its own. The changed pins are as strong as before. The race tests passed 4 more times, and the one that needs more than 8 turns at once reached 12 each time, also with every CPU busy. A booking turn works with 2 connections, as the pool's sum assumes. Same-hour bookings in our own diary already have tests (`test_whatsapp_diary.py:328`).
+
+Verdict (qa-reviewer): ready. No blocker, no major.
 
 ### AI — `eval-engineer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
+| E1 | major | ADR-047 "How far a spend cap can be passed", second bullet; the T379 note in ADR-039; the README's row; criterion 7's platform test | The platform's bound is too low. It names only what the OTHER processes have in flight. The gate refuses only a turn's first call (`opens_turn`), so the turns already running in the SAME process also pass the cap, each by its later calls (3, or 4 on our own diary). That part grew with this task: 8 turns in the customers' process instead of 1. ADR-039's "Bad" list and `platform_cap.py` say it; ADR-047 does not, and criterion 7 asks the ADR for the most. In money it is about a cent with today's prices. Fix: add "and by the later calls of every turn that runs, here too: at most 8 turns x 4 calls in the customers' process", and a test with later calls | One `PlatformSpendGate`, cap 1.00, no other process, a fake reader, 4 calls of 0.02 a turn: one turn ends at 1.06, eight at 1.48, none refused. The test opens first calls only | |
+| E2 | minor | ADR-047, first bullet; `core/settings.py`, the comment of `worker_turns_per_business` ("if two processes differ, only the grouping does") | "At most `WORKER_TURNS_PER_BUSINESS`, because the places are the database's" holds only when every process that queues a turn has the same value. The process that queues picks the place and the database accepts 0 to 7, so the limit, the fairness and the cap's bound follow the highest value among them, not the worker's. While the values differ one contact can also have two places (her open turn then keeps the second job waiting, as before). Say so in both texts | `place_of` for 200 contacts: 3 places at 3, 7 places at 7; 166 of 200 contacts change place | |
+| E3 | minor | `test_worker_lanes.py`, criteria 2 and 4 | No test would notice an answer that reached the wrong customer: everyone writes the same words and the scripted model answers the same to all. The code is right (see the verdict). Fix: give each customer a word of her own, and check that each request holds only hers and each reply goes back to her | Read `hello` and `say` in the two tests | |
+| E4 | nit | ADR-047, "A turn is at most 4 model calls, 5 on our own diary" | With `RECEPTIONIST_V2` (local only, off) it is 6, and the setting allows 8 | `settings.py`, `receptionist_v2_max_calls`; `simple.py:335` | |
 
-Verdict (eval-engineer):
+Verdict (eval-engineer): **changes needed: E1, a sentence and a test; nothing in how she answers.** No paid call.
+- **No request to the model changes:** no line differs in `receptionist`, `tools`, `snapshots`, `onboarding`, `sources`, `diary`, `channels/turn.py`, the Claude adapter, the call runner, `packages` or a cassette; the replay tests pass (17, 1 skipped). No eval run or new case is needed.
+- **Contexts do not mix:** my probe (not committed; scripted model): 32 customers of 8 salons, 3 messages each, a word of her own for each, two customers' workers, 16 turns at once. In all 96 requests only that customer's word, the right salon, and every reply to her. Everything kept by the process is keyed by business or connection, or is set once at start.
+- **What a customer is told** changes in one case, as planned: two who confirm one hour together get one booking, and the other hears that it is taken (test run, passed).
+- **Spend:** a salon's cap, at most 3 running turns with equal settings: right, and tested. One customer's own limits, and the caps on readings and simulations, are not loosened. The platform's: E1.
 
 ---
 
