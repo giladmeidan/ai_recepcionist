@@ -170,7 +170,7 @@ No way found to lose a place (errors, cancelled requests, 400 rounds of release 
 AC 1 and 2 at 2729537 (after the gate), the rest at 13d5435. One API process, 10,000 customers, 320,000 messages.
 - AC 1: pass. Medians of 10: list 40 ms (max 61), badge 11 ms (max 14), "סקירה" 36 ms (max 38).
 - AC 2: pass. 12 rounds of 30 lists at once: all 200, the slowest list of a round 352 to 553 ms; the other salon's small request at most 172 ms (11 of 12 rounds at most 56).
-  At 13d5435, before the gate, it was not met: 350 ms in 1 of 13 rounds.
+  The first run, at 13d5435, is why the gate exists: one small request of 13 rounds took 350 ms (Build log).
 - AC 3: pass. `test_conversations_same_answers.py`: 13 passed.
 - AC 4: pass. The same file (a new message on top; the order by arrival) and `test_whatsapp_webhook.py -k same_delivery`: passed.
 - AC 5: pass. In the browser: a customer who starts to wait was in the badge after 28.4 s; hidden for 70 s: 0 requests; seen again: right after 0.3 s. "Hidden" was simulated.
