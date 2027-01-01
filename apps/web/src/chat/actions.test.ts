@@ -47,6 +47,23 @@ describe("startChatAction", () => {
     expect(api.startChat).toHaveBeenCalledWith("tok", ID, 1);
   });
 
+  it("starts it on the draft, and says nothing of a version the draft chat does not have (T368)", async () => {
+    api.startChat.mockResolvedValue({ status: "ok", chat: { ...started, version: null } });
+    expect(await start({ version: "draft" })).toEqual({
+      status: "ok",
+      chat: { id: CHAT, version: null, greeting: "שלום" },
+    });
+    expect(api.startChat).toHaveBeenCalledExactlyOnceWith("tok", ID, "draft");
+  });
+
+  it("a draft asked for and a number got: the draft is the same as that version, and the chat says so", async () => {
+    api.startChat.mockResolvedValue({ status: "ok", chat: started });
+    expect(await start({ version: "draft" })).toEqual({
+      status: "ok",
+      chat: { id: CHAT, version: 2, greeting: "שלום", sameAsDraft: true },
+    });
+  });
+
   it.each(["0", "-1", "1.5", "x", "99999999999", " 2"])(
     "refuses the version %j before it calls anything",
     async (version) => {
@@ -60,6 +77,11 @@ describe("startChatAction", () => {
     [{ status: "not_found" }, { status: "not_found" }],
     [{ status: "unavailable" }, { status: "unavailable" }],
     [{ status: "error" }, { status: "error" }],
+    [{ status: "forbidden" }, { status: "forbidden" }],
+    [
+      { status: "draft_not_ready", blockers: ["no_services"] },
+      { status: "draft_not_ready", blockers: ["no_services"] },
+    ],
   ])("%j is %j", async (result, expected) => {
     api.startChat.mockResolvedValue(result);
     expect(await start()).toEqual(expected);

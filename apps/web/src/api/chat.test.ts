@@ -89,7 +89,40 @@ describe("startChat", () => {
     expect(JSON.parse(String(fetcher.mock.calls[1]![1].body))).toEqual({ version: 1 });
   });
 
+  it("asks for the draft by name, with no version, and takes the null a draft chat has (T368)", async () => {
+    const fetcher = answering(201, { ...started, version: null });
+    expect(await startChat(TOKEN, ID, "draft", options(fetcher))).toEqual({
+      status: "ok",
+      chat: { ...started, version: null },
+    });
+    expect(JSON.parse(String(fetcher.mock.calls[0]![1].body))).toEqual({ draft: true });
+  });
+
+  it("refuses a chat with no version at all: only null is a draft", async () => {
+    const unversioned = { ...started, version: undefined };
+    const result = await startChat(TOKEN, ID, "draft", options(answering(201, unversioned)));
+    expect(result).toEqual({ status: "error" });
+  });
+
+  it("a draft that is not ready gives the code of each thing that stops it", async () => {
+    const body = {
+      error: {
+        code: "draft_not_ready",
+        message: "x",
+        details: [
+          { loc: ["draft"], type: "no_services" },
+          { loc: ["draft"], type: "no_weekly_hours" },
+        ],
+      },
+    };
+    expect(await startChat(TOKEN, ID, "draft", options(answering(409, body)))).toEqual({
+      status: "draft_not_ready",
+      blockers: ["no_services", "no_weekly_hours"],
+    });
+  });
+
   it.each([
+    [403, "forbidden", { status: "forbidden" }],
     [409, "not_published", { status: "not_published" }],
     [404, "not_found", { status: "not_found" }],
     [401, "unauthenticated", { status: "unauthenticated" }],
@@ -120,8 +153,17 @@ describe("readChat", () => {
     expect(fetcher.mock.calls[0]![0]).toBe(`${BASE}/conversations/${CHAT}`);
   });
 
+  it("gives a draft chat, whose version is null (T368)", async () => {
+    const draft = { ...view, version: null };
+    expect(await readChat(TOKEN, ID, CHAT, options(answering(200, draft)))).toEqual({
+      status: "ok",
+      chat: draft,
+    });
+  });
+
   it.each([
     ["another chat's id", { ...view, conversation_id: ID }],
+    ["no version", { ...view, version: undefined }],
     ["no turns list", { ...view, turns: null }],
     ["a turn with no number", { ...view, turns: [{ customer_text: "x", state: "replied" }] }],
     ["no running flag", { ...view, running: undefined }],

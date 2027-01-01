@@ -397,9 +397,23 @@ export function Transcript({
   return (
     <section aria-label={t("transcript")} className="flex flex-col">
       <ChatBar>
-        <p className="text-sm font-medium text-foreground">
-          {t(live ? "chatOnLive" : "chatOnOld", { version: chat.version })}
-        </p>
+        {chat.version === null ? (
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-foreground">{t("chatOnDraft")}</p>
+            <p className="text-small text-muted-foreground">{t("chatOnDraftHelp")}</p>
+          </div>
+        ) : (
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-foreground">
+              {t(live ? "chatOnLive" : "chatOnOld", { version: chat.version })}
+            </p>
+            {chat.sameAsDraft && (
+              <p className="text-small text-muted-foreground">
+                {t("draftSame", { version: chat.version })}
+              </p>
+            )}
+          </div>
+        )}
       </ChatBar>
       <ol className="flex list-none flex-col gap-3.5 p-4.5">
         <li className="flex flex-col gap-2">

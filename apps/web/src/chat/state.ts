@@ -8,7 +8,9 @@ import type { FailureCode, RefusalKind } from "./failure";
 // the chat's id and that key, and is dropped when the page is no longer on that chat or that send: a stream
 // that was left behind by "new chat" can never write into the new one. A read that follows no send of ours
 // (a reload in the middle of a turn, another tab's turn) carries `key: null` and only the chat's id counts.
-export type Chat = { id: string; version: number; greeting: string };
+// `version` is null for a chat on the draft (T368). `sameAsDraft` is a chat asked for on the draft that opened on a
+// published version, which is the same; it is known only when the chat is opened.
+export type Chat = { id: string; version: number | null; greeting: string; sameAsDraft?: boolean };
 
 // A message the browser has sent and not yet seen the end of. `key` is its idempotency key.
 // `before` is how many turns the chat had when it was sent, to tell later whether it was stored.
