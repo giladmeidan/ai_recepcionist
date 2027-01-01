@@ -4,14 +4,14 @@ title: "שיחת ניסיון" can talk to the draft, so the owner tries a chang
 group: upgrades
 track: full
 tags: owner, ai, ui
-depends: T352, T353
+depends: T352
 touches: `apps/api` (receptionist, snapshots), `apps/web`, `docs/decisions`, `tests`
-status: planned
+status: building
 lane:
 branch: task/T368-try-the-draft
 pr:
 done:
-waits:
+waits: #228 (T353) merges first (owner, 2027-01-01)
 spend:
 ---
 # T368 — "שיחת ניסיון" can talk to the draft
@@ -37,7 +37,7 @@ journey D (test, then activate, §4) and leaves the publish conditions as they a
 - An edit of `docs/product/product_plan.md`. Its §8.3 says a conversation pins the *published* snapshot; simulations already differ (ADR-036). The owner decides that line.
 
 ### Steps
-Start only after T353 (#228) is merged and `main` is in this branch: it changes the same files. Each step ends with its checks green.
+Built beside T353 (#228) on the owner's "Approved" (2027-01-01), which shares files with it; merged only after it, with `main` brought in then. Each step ends with its checks green.
 1. API: start, read and send on a draft, the refusals, `make contracts`.
 2. Web: the picker, the draft's marking, what is missing, he and en.
 3. ADR-036 note, the docs below, screenshots, and the Hebrew in the inbox as one `wording` item.
