@@ -6,19 +6,19 @@ track: full
 tags: schema, security, ui
 depends: T353, T386, T390
 touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/integrations/, apps/api/src/aibos_api/modules/tools/contact_bookings.py, apps/api/src/aibos_api/modules/snapshots/gates.py, packages/api-contracts/, apps/web/, tests/, docs/
-status: todo
+status: building
 lane: project
 branch: task/T354-switch-diary
 pr:
 done:
-waits: owner
+waits:
 spend:
 ---
 # T354: Switch to our own diary, and back
 
 Screens: /mnt/project-files/diary-switch/screens (drawings, draft Hebrew). Plan for the owner: https://claude.ai/artifact/AqY196vEzEpgw9DvnjCnrY
 
-## Brief — written by the orchestrator (2027-01-01, at 739ddcee). NOT APPROVED: nothing is built before the owner's yes
+## Brief — written by the orchestrator (2027-01-01, at 739ddcee). Approved, see the end
 
 ### Goal
 An owner or administrator moves a working salon from Google Calendar to our diary, or back. No appointment is lost, none is booked twice, and no customer gets a message.
@@ -67,8 +67,14 @@ Google does not know the diary's appointments. `read_back` asks only the provide
 ### Cloud and Mac
 Cloud: everything marked [T], against the fake Google. Mac: one additive migration (the pause; which appointments were copied under which event id) and one try with the Google account already connected there, on "סטודיו ניסיון". Paid model calls: none planned; if a prompt or a tool has to change, the thread stops and asks.
 
-### Steps
-1. Ports: Google's list (`events.list`) and its fake. 2. The migration, the switch to our diary. 3. The way back. 4. The chat after a switch, gates, orphan events. 5. The page. Review panel: `reviewer`, `security-reviewer`, `qa-reviewer`, `ux-reviewer`.
+### Steps, one builder each; the touched checks are green after each
+Steps 1 to 3 touch no code file of T373, T384, T386 or T390 (`diary/router.py`, `diary/models.py`, `audit/service.py`, `tools/contact_bookings.py`, `tools/service.py`, `tools/diary_change.py`, `receptionist/**`,
+`snapshots/service.py`, the web app). What they need there waits for steps 4 and 5; new models go in new files.
+1. **Google's list.** A read for the switch only, beside `CalendarPort`, not a tool of the receptionist: the busy events ahead (id, start, end, all-day, series, title, version), paged and bounded, in the Google adapter, the fake Google and the fake calendar. Facts checked in Google's own documentation and added to `docs/references/google-calendar.md`.
+2. **To our diary.** The migration (the stored pause; which appointment was copied under which event id), numbered after every open branch's; `diary/switch.py`: the list, the check, the one transaction. Driven by integration tests, no route.
+3. **Back to Google.** The pause in the diary's own write paths, the copy in batches, retry, stay, without Google, and switching again. **`security-reviewer` reads steps 2 and 3 when they are ready.**
+4. **After T373, T384 and T386:** routes, audit actions, contracts, the chat after a switch, the gate, orphan events, the isolation matrix.
+5. **After T373 and T390:** the page and the link from the card. Draft pull request, panel (`reviewer`, `security-reviewer`, `qa-reviewer`, `ux-reviewer`), fix pass, verifier; then the try with the owner's Google account on the Mac.
 
 ### Risks
 - `events.list` accepts the permission we already hold, `calendar.events.owned` (Google's discovery document, read 2027-01-01). Not tried on a real account: step 1 ends with that try on the Mac. If Google refuses, the list shows times without titles (`freeBusy`); a wider permission would be a new question.
@@ -84,4 +90,4 @@ Cloud: everything marked [T], against the fake Google. Mac: one additive migrati
 6. Before the price is decided: build and try it locally, closed to real salons until T355. **Yes.**
 
 ### Owner approval
-Needed: yes (`schema`, `security`, and question 3 changes ADR-046) · Given on: —
+Needed: yes (`schema`, `security`, and question 3 changes ADR-046) · Given on: 2027-01-01 19:39 UTC, the owner chose "Yes, build it, start tonight" on the decision card in T354's thread: the brief and questions 1 to 6 as recommended. Parts that share files with T373, T384, T386 and T390 wait for them; the merge waits for a try with the owner's connected Google account on the Mac.
