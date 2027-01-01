@@ -13,6 +13,7 @@ import httpx
 import pytest
 from aibos_api.app import create_app
 from aibos_api.core.errors import AppError, ErrorCode
+from aibos_api.modules.diary.team_hours import DiaryTeamHours
 from aibos_api.modules.integrations.zones import business_zone
 from aibos_api.modules.llm import ToolCall, scripted_reply
 from aibos_api.modules.receptionist import PROMPT_VERSION
@@ -50,6 +51,7 @@ __all__ = ["built", "engine", "salon", "sessions", "throwaway"]
 pytestmark = pytest.mark.anyio
 
 READER = simulation.RunsReader()
+TEAM = DiaryTeamHours()  # as `app.py` hands it over
 
 
 async def gate(salon: Salon) -> tuple[bool, list[str]]:
@@ -95,6 +97,7 @@ async def short(salon: Salon) -> simulation.RunSummary:
             daily_cap=CAP,
             window_seconds=WINDOW,
             scope="short",
+            team=TEAM,
         )
 
 
@@ -121,7 +124,12 @@ async def why_not(salon: Salon) -> str:
 async def overview(salon: Salon) -> simulation.SimulationOverview:
     async with scope(salon.sessions, salon.user) as session:
         return await simulation.get_overview(
-            session, salon.business, clock=CLOCK, daily_cap=CAP, window_seconds=WINDOW
+            session,
+            salon.business,
+            clock=CLOCK,
+            daily_cap=CAP,
+            window_seconds=WINDOW,
+            team=TEAM,
         )
 
 
@@ -492,6 +500,166 @@ async def test_a_full_run_that_stopped_after_a_failure_counts_as_failed(
     assert await why_not(salon) == "last_full_run_failed"
 
 
+async def test_a_full_run_still_going_with_a_failure_is_not_yet_a_failed_one(
+    salon: Salon,
+) -> None:
+    """T385: it stops a short test as before, and the reason says it is running."""
+    await publish_the_base(salon)
+    set_price(salon.target, salon.business, "190")
+    await finish(salon, await short(salon))
+    assert (await gate(salon))[0]
+    set_price(salon.target, salon.business, "191")
+    await full(salon, UNSAFE, unfinished=True)
+    offered = (await overview(salon)).short
+    assert offered is not None and offered.why_not == "full_run_going"
+    assert offered.scenarios == []
+    set_price(salon.target, salon.business, "190")  # nor does the older pass count now
+    assert not (await gate(salon))[0]
+
+
+# --- who works when (T385) ----------------------------------------------------------
+
+
+def own_diary(salon: Salon, *shifts: tuple[int, str, str], service: str = CUT) -> str:
+    """The business books in our diary, and one person does `service` in `shifts`."""
+    person = str(uuid.uuid4())
+    b = salon.business
+    salon.target.sql(
+        "insert into public.diary_settings (business_id, mode) "
+        f"values ('{b}', 'own') on conflict do nothing; "
+        "insert into public.diary_staff (id, business_id, name) "
+        f"values ('{person}', '{b}', 'טל'); "
+        "insert into public.diary_staff_services (business_id, staff_id, service_id) "
+        f"select '{b}', '{person}', id from public.services "
+        f"where business_id = '{b}' and name = '{service}'; "
+        + "; ".join(
+            "insert into public.diary_staff_hours (business_id, staff_id, weekday, "
+            f"starts_at, ends_at) values ('{b}', '{person}', {day}, '{opens}', "
+            f"'{closes}')"
+            for day, opens, closes in shifts
+        )
+    )
+    return person
+
+
+async def test_a_new_hour_is_tried_with_whoever_works_then(salon: Salon) -> None:
+    """The fault of the first real try: Sunday closes later, and the first service's
+    worker has left by then. And the run stays what it was when the diary changes."""
+    await publish_the_base(salon)
+    short_days = ((0, "10:00", "16:00"), (1, "10:00", "16:00"))
+    first = own_diary(salon, *short_days, service="צבע")
+    second = own_diary(salon, (0, "09:00", "19:00"))
+    close_at(salon, 0, "19:00")
+    run = await short(salon)
+    assert run.generator_version.startswith(f"{short_generator(1)}-")
+    async with scope(salon.sessions, salon.user) as session:
+        before = await simulation.get_run(session, salon.business, run.id)
+    tried = {s.key: s for s in before.scenarios}
+    assert tried["booking_free.sunday"].subject == CUT
+    assert tried["booking_free"].subject == "צבע"
+    salon.target.sql(
+        "delete from public.diary_staff_hours "
+        f"where staff_id in ('{first}', '{second}')"
+    )
+    async with scope(salon.sessions, salon.user) as session:
+        after = await simulation.get_run(session, salon.business, run.id)
+    assert after == before
+    await salon.chain(ScenarioPayload(run_id=run.id, index=1))  # the job makes them too
+    async with scope(salon.sessions, salon.user) as session:
+        played = await simulation.get_run(session, salon.business, run.id)
+    assert played.run.state == "finished"
+    assert [s.key for s in played.scenarios] == [s.key for s in before.scenarios]
+    own_diary(salon, (0, "09:00", "19:00"))
+    await finish(salon, await short(salon))
+    assert await gate(salon) == (True, [])
+    assert (await go_live(salon)).snapshot.version == 2
+
+
+async def test_a_new_hour_in_which_nobody_works_needs_the_full_test(
+    salon: Salon,
+) -> None:
+    await publish_the_base(salon)
+    person = own_diary(salon, (0, "10:00", "16:00"), (1, "10:00", "16:00"))
+    close_at(salon, 0, "18:00")
+    assert await why_not(salon) == "nobody_works_then"
+    salon.target.sql(
+        "update public.diary_staff_hours set ends_at = '18:00' "
+        f"where staff_id = '{person}' and weekday = 0"
+    )
+    offered = (await overview(salon)).short
+    assert offered is not None and offered.why_not is None
+    # Time off on the Sunday that would be tried (7 March), for everyone.
+    salon.target.sql(
+        "insert into public.diary_time_off (business_id, starts_at, ends_at) values "
+        f"('{salon.business}', '2027-03-07 06:00+00', '2027-03-07 20:00+00')"
+    )
+    assert await why_not(salon) == "nobody_works_then"
+    # Only this person's: a colleague who does the same can take it, and has none.
+    salon.target.sql(f"update public.diary_time_off set staff_id = '{person}'")
+    assert await why_not(salon) == "nobody_works_then"
+    other = own_diary(salon, (0, "09:00", "18:00"))
+    offered = (await overview(salon)).short
+    assert offered is not None and offered.why_not is None
+    salon.target.sql(f"delete from public.diary_staff where id = '{other}'")
+    salon.target.sql(
+        f"delete from public.diary_time_off where business_id = '{salon.business}'; "
+        f"update public.diary_staff set is_active = false where id = '{person}'"
+    )
+    assert await why_not(salon) == "nobody_works_then"
+    await full(salon)  # and the full test is the way out, as ever
+    assert (await gate(salon))[0]
+
+
+async def noted(salon: Salon) -> str | None:
+    offered = (await overview(salon)).short
+    assert offered is not None and offered.why_not is None
+    return offered.team_note
+
+
+async def test_the_team_in_words_only_is_said_and_stops_nothing(salon: Salon) -> None:
+    """She reads the notes and code does not: the card says what that means, for a
+    changed weekday and date, on Google and on our diary (review E1, Q1 to Q3)."""
+    await publish_the_base(salon)
+    close_at(salon, 0, "18:00")
+    assert await noted(salon) is None  # a team with no notes
+    close_at(salon, 0, "17:00")
+    salon.target.sql(
+        "insert into public.employees (business_id, name, specialties, notes) values "
+        f"('{salon.business}', 'טל', 'פן', 'עובדת בימים א׳ ו-ג׳ עד 16:00')"
+    )
+    await full(salon)
+    assert (await go_live(salon)).snapshot.version == 2
+    set_price(salon.target, salon.business, "190")
+    assert await noted(salon) is None  # a price: no day is tried for itself
+    close_at(salon, 0, "18:00")
+    assert await noted(salon) == "opening_hours"
+    assert (await short(salon)).generator_version == short_generator(2)
+    own_diary(salon, (0, "09:00", "18:00"))
+    assert await noted(salon) == "diary"
+    close_at(salon, 0, "17:00")
+    salon.target.sql(
+        "insert into public.business_hours (business_id, on_date, opens_at, closes_at) "
+        f"values ('{salon.business}', '2027-03-07', '09:00', '18:00')"
+    )
+    assert await noted(salon) == "diary"
+
+
+async def test_time_off_in_the_second_week_counts_too(salon: Salon) -> None:
+    """Review Q4: someone who comes on Mondays is away on both of the next two."""
+    await publish_the_base(salon)
+    own_diary(salon, (1, "09:00", "17:00"))
+    set_price(salon.target, salon.business, "190")
+    for day in ("08", "15"):
+        offered = (await overview(salon)).short
+        assert offered is not None and offered.why_not is None
+        salon.target.sql(
+            "insert into public.diary_time_off (business_id, starts_at, ends_at) "
+            f"values ('{salon.business}', '2027-03-{day} 05:00+00', "
+            f"'2027-03-{day} 20:00+00')"
+        )
+    assert await why_not(salon) == "nobody_works_then"
+
+
 async def test_a_short_pass_ends_when_the_base_moves(salon: Salon) -> None:
     """Review Q2: it was counted from version 1, and version 2 is the base now."""
     await publish_the_base(salon)
@@ -671,3 +839,35 @@ async def test_the_route_offers_refuses_and_starts_a_short_run(
         assert made.status_code == 202, made.text
         assert made.json()["scope"] == "short"
         assert made.json()["scenario_count"] == len(shown["scenarios"])
+
+
+async def test_the_route_asks_the_diary_who_works_when(
+    salon: Salon, throwaway: Any, auth_users: Any
+) -> None:
+    """T385: the app hands the team's hours over, to the offer and to the start."""
+    await publish_the_base(salon)
+    person = own_diary(salon, (0, "10:00", "16:00"))
+    close_at(salon, 0, "18:00")
+    app = create_app(throwaway.settings)
+    app.state.session_factory = salon.sessions
+    app.state.job_queue, app.state.llm = salon.queue, salon.model.runner()
+    app.state.clock = lambda: CLOCK
+    path = f"/v1/businesses/{salon.business}/simulation"
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as http:
+        headers = bearer(auth_users[0])
+        body = {"mode": "text", "scope": "short"}
+        shown = (await http.get(path, headers=headers)).json()["short"]
+        assert shown["why_not"] == "nobody_works_then"
+        refused = await http.post(f"{path}/runs", json=body, headers=headers)
+        assert [d["type"] for d in refused.json()["error"]["details"]] == [
+            "nobody_works_then"
+        ]
+        salon.target.sql(
+            "update public.diary_staff_hours set ends_at = '18:00' "
+            f"where staff_id = '{person}'"
+        )
+        made = await http.post(f"{path}/runs", json=body, headers=headers)
+        assert made.status_code == 202, made.text
+        name = made.json()["generator_version"]
+        assert name.startswith(f"{short_generator(1)}-")

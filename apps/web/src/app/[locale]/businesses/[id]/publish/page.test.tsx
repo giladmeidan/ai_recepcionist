@@ -612,6 +612,23 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     expect(out).not.toContain(item);
   });
 
+  it("a whole price is said without its .00, and any other as it is (T385)", async () => {
+    const price = (before: string, after: string) => ({
+      kind: "changed",
+      section: "services",
+      item: "פן",
+      field: "price.amount",
+      before,
+      after,
+    });
+    shows({ changes: { rows: [price("100.00", "110.00"), price("99.90", "1200")] } });
+    const out = await draw(locale);
+    for (const text of ["100", "110", "99.90", "1200"]) {
+      expect(out).toContain(`>${text}</bdi>`);
+    }
+    expect(out).not.toContain(".00</bdi>");
+  });
+
   it("a failed scenario of a short test is named and linked (T369)", async () => {
     shows({
       gates: [
@@ -628,6 +645,33 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     );
     expect(out).toContain(`/businesses/${ID}/simulation?scenario=booking_free.sunday`);
     expect(out).not.toContain(esc(m.Publish.gates.unknownItem));
+  });
+
+  it("after a short test that failed the two ways on are said, and only then (T385)", async () => {
+    const after = async (
+      item: string,
+      latest: Record<string, unknown>,
+      why_not: string | null = null,
+    ) => {
+      const last = { scope: "short", state: "finished", passed: 4, scenario_count: 5, ...latest };
+      api.readOverview.mockResolvedValue({
+        status: "ok",
+        overview: {
+          latest_on_draft: { id: ID, generator_version: "scenarios-v2-short-v2", ...last },
+          can_run: true,
+          short: { why_not, base_version: 2, scenarios: [] },
+        },
+      });
+      shows({ gates: [gate("simulation", { passed: false, items: [item] })] });
+      return (await draw(locale)).includes(esc(m.Publish.gates.simulation.afterShort));
+    };
+    expect(await after("simulation_short_failed:booking_free", {})).toBe(true);
+    expect(await after("simulation_safety_failed:booking_busy", {})).toBe(true);
+    expect(await after("simulation_safety_failed:booking_busy", { scope: "full" })).toBe(false);
+    expect(await after("simulation_running", { state: "running", passed: 0 })).toBe(false);
+    expect(await after("simulation_stale", { passed: 5 })).toBe(false);
+    // No second short test now: the card under it says why, and the line does not offer one.
+    expect(await after("simulation_short_failed:booking_free", {}, "closed_now")).toBe(false);
   });
 
   it("a below-the-mark run and a failed safety check say she was tested and failed", async () => {
