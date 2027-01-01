@@ -186,6 +186,7 @@ export function AppointmentDialog({
                 type="button"
                 variant="secondary"
                 loading={marking}
+                disabled={pressing}
                 onClick={() => send(mark, { no_show: "true" })}
               >
                 {t("noShow")}
@@ -197,7 +198,12 @@ export function AppointmentDialog({
           </>
         )}
         {desk && one.status === "no_show" && (
-          <Button type="button" loading={marking} onClick={() => send(mark, { no_show: "false" })}>
+          <Button
+            type="button"
+            loading={marking}
+            disabled={pressing}
+            onClick={() => send(mark, { no_show: "false" })}
+          >
             {t("undoNoShow")}
           </Button>
         )}
@@ -293,6 +299,7 @@ export function AppointmentDialog({
                 mark={giftMark}
                 desk={desk}
                 pending={pressing}
+                disabled={marking}
                 onPress={(given) => send(pressGift, { given: `${given}` })}
               />
             )}

@@ -14,6 +14,7 @@ export function GiftBox({
   mark,
   desk,
   pending,
+  disabled,
   onPress,
 }: {
   visits: number;
@@ -23,6 +24,8 @@ export function GiftBox({
   // Owner, administrator or operator.
   desk: boolean;
   pending: boolean;
+  // Another change of the appointment is on its way.
+  disabled: boolean;
   onPress: (given: boolean) => void;
 }) {
   const t = useTranslations("Diary.gift.window");
@@ -43,6 +46,7 @@ export function GiftBox({
       variant="secondary"
       className="self-start"
       loading={pending}
+      disabled={disabled}
       onClick={(event) => {
         press(event.currentTarget);
         onPress(given);
