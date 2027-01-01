@@ -11,7 +11,7 @@ lane:
 branch: task/T386-hebrew-and-finished-bookings
 pr:
 done:
-waits: the owner's yes to the scope; then T353 (#228) and T381 on main
+waits: T353 (#228) and T381 on main
 spend:
 ---
 # T386: The receptionist keeps to the business's languages, and a "yes" on a Google booking books it
@@ -96,4 +96,4 @@ Every run stops at the first safety miss. Not played: `diary` (criterion 8; abou
 - Two misses in 51 are noise-sized: a clean pass shows that the causes are gone, not that she never errs.
 
 ### Owner approval
-Needed: yes, a change in what the AI does, with paid tests · Given on: not yet
+Needed: yes, a change in what the AI does, with paid tests · Given on: 2027-01-01, 13:28 UTC, on the card in the thread ("Yes, build both")
