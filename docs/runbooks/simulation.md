@@ -53,6 +53,7 @@ After one full run that passed and a publish, change a price, a service's length
   of change (a name, a policy, a question, a note on a day, a service added or removed), needs the full run, and the screen says why.
 - **Also the full run:** her instructions changed since that version was tested; hours changed while booking is off; the changed date is past the
   days she can book ahead; a full run on this same draft already ended (its result decides); or the newest full run, on any draft, did not pass.
+  (Since T386 they changed for a business that books and is not on our own diary: its next publish needs one full run.)
 - **Not now:** with "only a message outside opening hours", a short test starts only while the business is open: closed, she rightly refuses every booking.
 - **Who works when (T385).** A business on our own diary: the booking is tried at a time, and with a service, that someone on the team works. A
   changed day is tried at its new hours; if nobody works then, there is no short test and the screen says so: change the team's hours or run the full test.

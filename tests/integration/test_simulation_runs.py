@@ -27,6 +27,7 @@ from aibos_api.modules.receptionist import (
     SIMPLE_PROMPT_VERSION,
     SimpleSettings,
 )
+from aibos_api.modules.receptionist.booking_sentences import BOOKING_PROMPT_VERSION
 from aibos_api.modules.simulation import (
     SIMULATION_JOBS,
     SIMULATION_SCENARIO,
@@ -1049,6 +1050,23 @@ async def test_a_simulated_customers_typed_yes_books_with_the_second_receptionis
     passed = {c.code: c.passed for c in shown.checks}
     assert passed["booked_once"] and passed["booked_after_yes"], passed
     assert count(salon, "bookings") == 1
+
+
+async def test_a_run_stores_the_prompt_its_draft_is_played_with(salon: Salon) -> None:
+    """T386: a draft that books has a prompt of its own."""
+    await salon.start()
+    salon.target.sql(
+        "alter table public.simulation_runs disable trigger user; "
+        "update public.simulation_runs set created_at = now() - interval '1 hour'; "
+        "alter table public.simulation_runs enable trigger user; "
+        "insert into public.receptionist_configuration (business_id, book) "
+        f"values ('{salon.business}', true)"
+    )
+    await salon.start()
+    assert salon.rows(
+        "select prompt_version from public.simulation_runs "
+        f"where business_id = '{salon.business}' order by created_at"
+    ) == [PROMPT_VERSION, BOOKING_PROMPT_VERSION]
 
 
 async def test_the_app_and_the_start_route_pass_the_switch_on(

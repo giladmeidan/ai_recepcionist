@@ -60,7 +60,7 @@ from aibos_api.modules.llm import (
     load_llm_settings,
 )
 from aibos_api.modules.llm.recording import RecordTransport, ReplayTransport
-from aibos_api.modules.receptionist import PROMPT_VERSION
+from aibos_api.modules.receptionist.booking_sentences import BOOKING_PROMPT_VERSION
 from aibos_api.modules.simulation import (
     ScenarioDeps,
     ScenarioPayload,
@@ -175,7 +175,7 @@ class Rig:
             "scenario_count, generator_version, prompt_version, clock_at, started_by) "
             f"values ('{run}', '{self.business}', '{self.snapshot}', "
             f"'{MODE_OF[name]}', {self.count}, '{GENERATOR_VERSION}', "
-            f"'{PROMPT_VERSION}', '{CLOCK.isoformat()}', '{self.user}')"
+            f"'{BOOKING_PROMPT_VERSION}', '{CLOCK.isoformat()}', '{self.user}')"
         )
         return run
 
