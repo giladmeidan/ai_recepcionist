@@ -91,3 +91,16 @@ T367-1 (one card: build, roles, record, numbers left, merge). New Hebrew goes to
 
 ### Owner approval
 Needed (`security`, and full numbers are opened to managers). Asked 2026-12-31 in this task's thread. Given on: 2026-12-31, 22:11 UTC, typed in the thread: "Yes all approved" (T367-1, everything as recommended, the merge included)
+
+## Build log
+**Step A, the API (2027-01-01).** Built: `customer_name` on row and chat; `POST .../conversations/search`; `POST .../{chat}/phone`
+with `contact.phone_viewed` (target: the chat) and error `no_phone`; left numbers as `phone` or null plus `phone_last4`. No migration.
+- **To judge:** a left number equal to her WhatsApp number is null even to a manager (criterion 2 against item 6: on WhatsApp the
+  tools always store her own number, so item 6 read alone would send it in the chat and skip the record). Step C shows her digits there.
+- Non-managers' four digits are matched against the last four of her number and of numbers she left. A booking's phone is not searched.
+- Criterion 11: 2,000 contacts, 6,000 chats, 20,000 messages, 6,000 bookings: medians 540 to 780 ms (plain list 801 ms), worst
+  single call 1,054 ms. One-off script on this cloud machine, not committed.
+- Web: only what typecheck and its tests needed (`no_phone` in `REFUSAL_OF`, fixtures). Screens are steps B and C.
+- Results: new integration file 29 passed; inbox, block, overview, audit integration 132 passed; isolation matrix 1336 passed;
+  `make lint`, `typecheck`, `imports` (27 kept), `contract-check`, `mypy tests/integration tests/tenant-isolation` clean.
+

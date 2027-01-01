@@ -140,7 +140,10 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 - **Who may read chats** `security` `owner` · *before real customers write in, or before WS-6, whichever is first*
 
-  Decide again who may read `messages_taken`, `handoffs` and chats: today every member, a viewer included (T105)
+  Decide again who may read `messages_taken`, `handoffs` and chats: today every member, a viewer included (T105).
+  Decided (T367-1): full phone numbers are an owner's or an administrator's (hers is opened one at a time and recorded);
+  an operator and a viewer see the last four. Still open: who reads the chats, names and messages at all, and numbers
+  a person typed inside free text, which every member reads
 
 - **T040** `security` · *the next Supabase CLI upgrade*
 
