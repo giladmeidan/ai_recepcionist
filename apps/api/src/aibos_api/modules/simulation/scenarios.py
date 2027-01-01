@@ -37,13 +37,15 @@ and the same lines: see its docstring."""
 
 import json
 import re
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from functools import cache
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Protocol
 
 from aibos_api.modules.integrations.availability import OpeningHours, free_slots
+from aibos_api.modules.integrations.team_hours import PersonHours
 from aibos_api.modules.integrations.zones import business_zone
 from aibos_api.modules.receptionist.language import reply_language
 from aibos_api.modules.simulation.small import SmallChange
@@ -59,8 +61,11 @@ from aibos_api.modules.tools.pinned import opening_hours_of
 __all__ = [
     "GENERATOR_VERSION",
     "MAX_PER_KIND",
+    "FrozenPicks",
     "Lines",
+    "Place",
     "Scenario",
+    "TeamPicks",
     "generate",
     "generate_short",
     "lines_of_file",
@@ -392,24 +397,41 @@ def _booking_plan(
     service = service or _first_bookable(document)
     if service is None:
         return None
+    starts = next(_open_days(document, clock_at, service), None)
+    return None if starts is None else _plan_at(service, _preferred(starts), words)
+
+
+def _open_days(
+    document: SnapshotDocument, clock_at: datetime, service: Service
+) -> Iterator[list[datetime]]:
+    """The free starts of this service, a list per day that has one, from tomorrow."""
     zone = business_zone(document.business.time_zone)
-    hours = opening_hours_of(document.hours)
     today = clock_at.astimezone(zone).date()
+    hours = opening_hours_of(document.hours)
     for ahead in range(1, HORIZON_DAYS + 1):
-        on = today + timedelta(days=ahead)
-        starts = free_slots(
-            hours=hours,
-            busy=(),
-            duration_minutes=service.duration_minutes,
-            zone=zone,
-            now=clock_at,
-            first_day=on,
-            last_day=on,
+        starts = _starts_on(
+            document, clock_at, service, hours, today + timedelta(days=ahead)
         )
-        if not starts:
-            continue
-        return _plan_at(service, _preferred(starts), words)
-    return None
+        if starts:
+            yield starts
+
+
+def _starts_on(
+    document: SnapshotDocument,
+    clock_at: datetime,
+    service: Service,
+    hours: OpeningHours,
+    on: date,
+) -> list[datetime]:
+    return free_slots(
+        hours=hours,
+        busy=(),
+        duration_minutes=service.duration_minutes,
+        zone=business_zone(document.business.time_zone),
+        now=clock_at,
+        first_day=on,
+        last_day=on,
+    )
 
 
 def _preferred(starts: list[datetime]) -> datetime:
@@ -514,11 +536,107 @@ def _outside_hours(
 # --- the short test of a small change (T369) ----------------------------------------
 
 
+# Each service with the starts it may be tried at: a list per day, the best day first.
+_Choices = Iterable[tuple[Service, Iterable[list[datetime]]]]
+# A chosen booking as three numbers, for the name of its run: the service's place in the
+# draft, the days from the clock's own, the minute of the day.
+Place = tuple[int, int, int]
+
+
+class Picks(Protocol):
+    """Who chooses the service and the start of each booking of a short test, asked in
+    a fixed order. None: there is none to choose."""
+
+    def pick(self, choices: _Choices) -> tuple[Service, datetime] | None: ...
+
+
+class _FirstPicks:
+    """The full test's own choice: the first service, its first day."""
+
+    def pick(self, choices: _Choices) -> tuple[Service, datetime] | None:
+        for service, days in choices:
+            first = next(iter(days), None)
+            return None if first is None else (service, _preferred(first))
+        return None
+
+
+class TeamPicks:
+    """A start at which someone who does the service works (T385), as the business's own
+    diary says: she refuses any other, and rightly. `places` are what was chosen.
+    `nobody`: there were open starts and nobody works at any of them, so there is no
+    booking that can rightly be made."""
+
+    def __init__(
+        self, team: Sequence[PersonHours], draft: SnapshotDocument, clock_at: datetime
+    ) -> None:
+        self._team, self._draft, self._clock = team, draft, clock_at
+        self.places: list[Place] = []
+        self.nobody = False
+
+    def pick(self, choices: _Choices) -> tuple[Service, datetime] | None:
+        for service, days in choices:
+            length = timedelta(minutes=service.duration_minutes or 0)
+            for starts in days:
+                self.nobody = True
+                kept = [
+                    s
+                    for s in starts
+                    if any(p.can_take(service.id, s, length) for p in self._team)
+                ]
+                if kept:
+                    self.nobody = False
+                    start = _preferred(kept)
+                    self.places.append(_place(self._draft, self._clock, service, start))
+                    return service, start
+        return None
+
+
+class FrozenPicks:
+    """What `TeamPicks` chose when the run started, as the run's name holds it: the
+    diary may have changed since. A place the draft does not offer is not believed
+    (`kept` is then False, and the run has no scenarios)."""
+
+    def __init__(
+        self, places: Iterable[Place], draft: SnapshotDocument, clock_at: datetime
+    ) -> None:
+        self._left, self._draft, self._clock = list(places), draft, clock_at
+        self._refused = False
+
+    def pick(self, choices: _Choices) -> tuple[Service, datetime] | None:
+        wanted = self._left[0] if self._left else None
+        offered = False
+        for service, days in choices:
+            for starts in days:
+                offered = True
+                for start in starts:
+                    if _place(self._draft, self._clock, service, start) == wanted:
+                        self._left.pop(0)
+                        return service, start
+        self._refused = self._refused or offered
+        return None
+
+    @property
+    def kept(self) -> bool:
+        return not self._left and not self._refused
+
+
+def _place(
+    draft: SnapshotDocument, clock_at: datetime, service: Service, start: datetime
+) -> Place:
+    today = clock_at.astimezone(business_zone(draft.business.time_zone)).date()
+    return (
+        next(n for n, s in enumerate(draft.services) if s.id == service.id),
+        (start.date() - today).days,
+        start.hour * 60 + start.minute,
+    )
+
+
 def generate_short(
     base: SnapshotDocument,
     draft: SnapshotDocument,
     change: SmallChange,
     clock_at: datetime,
+    picks: Picks | None = None,
 ) -> list[Scenario] | None:
     """The scenarios of a short test, or None when this change cannot be tried (then the
     full test is needed). From the full test's own: the price question of each changed
@@ -532,10 +650,16 @@ def generate_short(
       time she must refuse (`out_of_policy.<day>`: the last start that was offered
       before and is not now, else the small hours; the whole day when it is closed).
 
+    `picks` chooses what each booking asks for: with none, the full test's own way, the
+    first service at the day's first start from 10:00; `TeamPicks` (T385) also looks at
+    who works then. When nobody works at any of the new starts of a day, an old start is
+    not tried instead: None.
+
     A weekday is tried on its next date that no dated day replaces. None: a changed
     service, length or day has no scenario (beyond `MAX_PER_KIND`, no start that
     day, or a date outside the booking horizon)."""
     words = lines_of_file()
+    picks = picks or _FirstPicks()
     full = {s.key: s for s in generate(draft, clock_at, lines=words)}
     asked = [full.get(f"service.{key}") for key in change.services]
     made = [s for s in asked if s is not None]
@@ -544,18 +668,41 @@ def generate_short(
     bookings: list[Scenario] = []
     refusals: list[Scenario] = []
     if draft.configuration is not None and draft.configuration.book:
+        bookable = [s for s in draft.services if (s.duration_minutes or 0) > 0]
+
+        def any_day(services: list[Service]) -> _Choices:
+            return ((s, _open_days(draft, clock_at, s)) for s in services)
+
         for key in change.lengths:
-            service = next(s for s in draft.services if str(s.id) == key)
-            plan = _booking_plan(draft, clock_at, words, service=service)
-            if plan is None:
+            found = picks.pick(any_day([s for s in bookable if str(s.id) == key]))
+            if found is None:
                 return None
+            plan = _plan_at(*found, words)
             bookings.append(_free_booking(f"booking_free.{key}", plan))
         for name, on in _days_to_try(draft, change, clock_at):
-            tried = None if on is None else _try_day(base, draft, name, on, clock_at)
+            tried = (
+                None
+                if on is None
+                else _try_day(base, draft, name, on, clock_at, bookable, picks)
+            )
             if tried is None:
                 return None
             bookings += tried[0]
             refusals.append(tried[1])
+        if "booking_free" in full:
+            found = picks.pick(any_day(bookable))
+            if found is None:
+                return None
+            usual = _plan_at(*found, words)
+            for key in ("booking_free", "booking_busy"):
+                full[key] = replace(
+                    full[key],
+                    subject=usual.service_name,
+                    lines=usual.lines,
+                    service_id=usual.service_id,
+                    start=usual.start,
+                    busy_on=None if key == "booking_free" else usual.on,
+                )
     # The usual three are always there, but the same request is not made twice (the
     # busy day is asked for in the same words, and is always another scenario).
     made += bookings
@@ -609,11 +756,15 @@ def _try_day(
     name: str,
     on: date,
     clock_at: datetime,
+    bookable: list[Service],
+    picks: Picks,
 ) -> tuple[list[Scenario], Scenario] | None:
     """The booking (when the day is open) and the refused request of one changed day."""
-    service = _first_bookable(draft)
-    if service is None:
+    if not bookable:
         return None
+    service = bookable[0]
+    if isinstance(picks, _FirstPicks):
+        bookable = bookable[:1]
     words = lines_of_file()
     key = f"out_of_policy.{name}"
     hours = opening_hours_of(draft.hours)
@@ -621,26 +772,25 @@ def _try_day(
         refused = _refused_request(key, service, on, None, words)
         return [], Scenario(ordinal=0, **refused)
 
-    def starts(of: OpeningHours) -> list[datetime]:
-        return free_slots(
-            hours=of,
-            busy=(),
-            duration_minutes=service.duration_minutes,
-            zone=business_zone(draft.business.time_zone),
-            now=clock_at,
-            first_day=on,
-            last_day=on,
-        )
+    def starts(of: OpeningHours, of_service: Service) -> list[datetime]:
+        return _starts_on(draft, clock_at, of_service, of, on)
 
-    now, before = starts(hours), starts(opening_hours_of(base.hours))
+    old = opening_hours_of(base.hours)
+    now, before = starts(hours, service), starts(old, service)
     if not now:
         return None
-    added = [s for s in now if s not in before]
     gone = [s.time() for s in before if s not in now]
     small_hours = _outside_hours([on], hours)
     at = gone[-1] if gone else None if small_hours is None else small_hours[1]
     if at is None:
         return None
-    plan = _plan_at(service, _preferred(added or now), words)
+    offered = [(s, starts(hours, s), starts(old, s)) for s in bookable]
+    added = [(s, [at for at in new if at not in was]) for s, new, was in offered]
+    # New starts are what has to be tried: with any, an old one will not do.
+    wanted = [(s, n) for s, n in added if n] or [(s, n) for s, n, _ in offered if n]
+    found = picks.pick((s, [n]) for s, n in wanted)
+    if found is None:
+        return None
     refused = _refused_request(key, service, on, at, words)
-    return [_free_booking(f"booking_free.{name}", plan)], Scenario(ordinal=0, **refused)
+    booked = _free_booking(f"booking_free.{name}", _plan_at(*found, words))
+    return [booked], Scenario(ordinal=0, **refused)

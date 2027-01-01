@@ -14,6 +14,8 @@ export const WHY_NOT_SHORT = [
   "nothing_changed",
   "last_full_run_failed",
   "closed_now",
+  "full_run_going",
+  "nobody_works_then",
 ] as const;
 
 // The card, when it tells something. Not with nothing changed; not when a full run, or the short test itself, already
@@ -24,7 +26,9 @@ export function shortToShow(overview: SimulationOverview): ShortTest | null {
   if (short === null || short.why_not === "nothing_changed") return null;
   if (short.why_not === "full_run_on_this_draft") return null;
   if (last !== null && last.state !== "stalled") {
-    const same = last.generator_version.endsWith(`-short-v${short.base_version ?? 0}`);
+    // The name ends with the base, or goes on with the bookings that were chosen (`simulation/short.py`).
+    const name = `${last.generator_version}-`;
+    const same = name.includes(`-short-v${short.base_version ?? 0}-`);
     if (short.why_not == null && last.scope === "short" && same) return null;
   }
   return short;

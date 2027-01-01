@@ -44,6 +44,9 @@ export function PublishScreen({
   const nothing = nothingWaits(view);
   // The short test, or why only the full one will do. Before the first publish there is no change to speak of.
   const short = nothing || live === null || simulation === null ? null : shortToShow(simulation);
+  const last = simulation?.latest_on_draft ?? null;
+  const shortFailed =
+    last?.scope === "short" && last.state === "finished" && last.passed < last.scenario_count;
   return (
     <main className="flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("lead")} />
@@ -84,7 +87,9 @@ export function PublishScreen({
       {/* Each part keeps its place when it is left out, so the history and the panel keep their state. */}
       {nothing && <ReconnectAlerts gates={view.gates} businessId={business.id} />}
       <SimulationWatch businessId={business.id} running={running} runId={runId} quiet={nothing} />
-      {!nothing && <PublishGates gates={view.gates} businessId={business.id} />}
+      {!nothing && (
+        <PublishGates gates={view.gates} businessId={business.id} shortFailed={shortFailed} />
+      )}
       {short !== null && simulation !== null && (
         <ShortTestCard
           businessId={business.id}

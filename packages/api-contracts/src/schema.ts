@@ -5546,13 +5546,17 @@ export interface components {
          * ShortTest
          * @description The short test of this draft (T369): `why_not` says why only the full test will
          *     do (None: a short one may start), `base_version` is the version the change is
-         *     counted from, and `scenarios` are what a short test would play.
+         *     counted from, and `scenarios` are what a short test would play. `team_unknown`: a
+         *     changed day is tried at a time taken from the opening hours alone, and the team's
+         *     hours are only in the business's own words, so she may rightly refuse it (T385).
          */
         ShortTest: {
             /** Base Version */
             base_version: number | null;
             /** Scenarios */
             scenarios: components["schemas"]["ScenarioInfo"][];
+            /** Team Unknown */
+            team_unknown: boolean;
             why_not: components["schemas"]["Why"] | null;
         };
         /**
@@ -6722,7 +6726,7 @@ export interface components {
          *     `small.NotSmall`'s.
          * @enum {string}
          */
-        Why: "nothing_changed" | "too_many_changes" | "other_detail_changed" | "hours_without_booking" | "no_full_pass" | "change_cannot_be_tried" | "full_run_on_this_draft" | "last_full_run_failed" | "closed_now";
+        Why: "nothing_changed" | "too_many_changes" | "other_detail_changed" | "hours_without_booking" | "no_full_pass" | "change_cannot_be_tried" | "full_run_on_this_draft" | "last_full_run_failed" | "closed_now" | "full_run_going" | "nobody_works_then";
     };
     responses: never;
     parameters: never;

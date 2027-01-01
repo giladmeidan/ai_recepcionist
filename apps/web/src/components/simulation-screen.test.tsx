@@ -488,6 +488,10 @@ describe.each(LOCALES)("the simulation screen in %s", (locale) => {
       ]),
     });
     expect(draw(locale, going, { status: "started" })).toContain(esc(t.started));
+    // One line on the screen, not two (T385): the other stays for the button it describes.
+    const line = (html: string) => /<p id="simulation-going" class="([^"]*)"/.exec(html)?.[1];
+    expect(line(draw(locale, going, { status: "started" }))).toBe("sr-only");
+    expect(line(draw(locale, going))).not.toContain("sr-only");
     expect(draw(locale, finishedWithFailure(), { status: "started" })).not.toContain(
       esc(t.started),
     );
@@ -562,6 +566,8 @@ describe.each(["he", "en"] as const)("the short test of a small change in %s (T3
     "change_cannot_be_tried",
     "last_full_run_failed",
     "closed_now",
+    "full_run_going",
+    "nobody_works_then",
   ] as const)("says why only the full test will do: %s", (why) => {
     const out = draw(
       locale,
@@ -573,6 +579,14 @@ describe.each(["he", "en"] as const)("the short test of a small change in %s (T3
     expect(card).toContain(esc(m.short.why[why]));
     expect(card).not.toContain("<button");
     expect(card).not.toContain(why);
+  });
+
+  it("says when nobody typed who works at the new hours, and only then (T385)", () => {
+    const withTeam = (team_unknown: boolean) =>
+      cardOf(draw(locale, props({ overview: overview({ short: offer({ team_unknown }) }) })))!;
+    expect(withTeam(true)).toContain(esc(m.short.teamUnknown));
+    expect(withTeam(true)).toContain(esc(m.short.run));
+    expect(withTeam(false)).not.toContain(esc(m.short.teamUnknown));
   });
 
   it("says nothing where there is nothing to say, and never a raw code", () => {

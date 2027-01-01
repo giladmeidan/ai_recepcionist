@@ -3,13 +3,17 @@ no database. What matters is that the rule fails closed: every section and field
 document that is not on the short list needs the full test."""
 
 from copy import deepcopy
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 import pytest
+from aibos_api.modules.integrations.availability import Interval
+from aibos_api.modules.integrations.team_hours import PersonHours
+from aibos_api.modules.integrations.zones import business_zone
 from aibos_api.modules.simulation.scenarios import (
     GENERATOR_VERSION,
     Scenario,
+    TeamPicks,
     generate,
     generate_short,
 )
@@ -364,3 +368,185 @@ def test_the_scenarios_are_made_again_from_the_name_or_not_at_all() -> None:
     assert scenarios_of_run("scenarios-v1", draft, CLOCK, BASE) is None
     renamed = edited("services", 0, "name", "אחר")
     assert scenarios_of_run(name, renamed, CLOCK, BASE) is None
+
+
+# --- who works when (T385) ----------------------------------------------------------
+
+ZONE = business_zone(BASE.business.time_zone)
+
+
+def person(*services: int, off: tuple[Interval, ...] = (), **days: str) -> PersonHours:
+    """Someone who does these services of the demo salon, `sun="10:00-16:00"`."""
+    names = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+    shifts = []
+    for name, hours in days.items():
+        opens, closes = (time.fromisoformat(at) for at in hours.split("-"))
+        shifts.append((names.index(name), opens, closes))
+    ids = frozenset(BASE.services[n].id for n in services)
+    return PersonHours(ids, tuple(shifts), off)
+
+
+def staffed(
+    draft: SnapshotDocument, *team: PersonHours
+) -> tuple[list[Scenario] | None, TeamPicks]:
+    picks = TeamPicks(team, draft, CLOCK)
+    return generate_short(BASE, draft, small(draft), CLOCK, picks), picks
+
+
+def by_key(made: list[Scenario] | None) -> dict[str, Scenario]:
+    assert made is not None
+    return {s.key: s for s in made}
+
+
+def later_sunday() -> tuple[SnapshotDocument, time]:
+    """The demo salon open two hours longer on Sunday, and when it closed before."""
+    closes = BASE.hours.weekly[0].closes_at
+    assert closes is not None
+    was = time.fromisoformat(str(closes))
+    return edited(
+        "hours", "weekly", 0, "closes_at", f"{was.hour + 2:02}:{was.minute:02}"
+    ), was
+
+
+def test_a_new_hour_is_tried_with_a_service_someone_does_then() -> None:
+    draft, was = later_sunday()
+    end = f"{was.hour + 2:02}:00"
+    # The first service's only worker leaves early; the second's stays.
+    made, picks = staffed(
+        draft, person(0, sun="10:00-16:00"), person(1, sun=f"09:00-{end}")
+    )
+    free = by_key(made)["booking_free.sunday"]
+    assert free.service_id == str(BASE.services[1].id)
+    length = BASE.services[1].duration_minutes
+    assert free.start is not None and length is not None
+    assert free.start.date() == date(2027, 3, 7)
+    assert free.start + timedelta(minutes=length) > datetime.combine(
+        date(2027, 3, 7), was, ZONE
+    )
+    assert free.start.strftime("%H:%M") in free.lines[0]
+    assert BASE.services[1].name in free.lines[0]
+    assert not picks.nobody
+
+
+def test_without_a_team_the_first_service_is_asked_for_as_ever() -> None:
+    """Review m3: 15 more minutes give only the longer service a new start."""
+    body = deepcopy(BODY)
+    body["services"][0]["duration_minutes"] = 30
+    body["services"][1]["duration_minutes"] = 45
+    base = read(body)
+    was = time.fromisoformat(body["hours"]["weekly"][0]["closes_at"])
+    body["hours"]["weekly"][0]["closes_at"] = f"{was.hour}:{was.minute + 15:02}"
+    draft = read(body)
+    change = small(draft, base)
+    free = by_key(generate_short(base, draft, change, CLOCK))["booking_free.sunday"]
+    assert free.service_id == FIRST
+    picks = TeamPicks([person(0, 1, sun="08:00-23:00")], draft, CLOCK)
+    made = generate_short(base, draft, change, CLOCK, picks)
+    assert by_key(made)["booking_free.sunday"].service_id == str(BASE.services[1].id)
+
+
+def test_a_new_hour_in_which_nobody_works_is_not_tried_at_an_old_one() -> None:
+    draft, was = later_sunday()
+    made, picks = staffed(draft, person(0, 1, 2, sun=f"09:00-{was:%H:%M}"))
+    assert made is None and picks.nobody
+
+
+def test_the_usual_booking_goes_to_a_day_its_worker_is_there() -> None:
+    """A changed price, and the first service's worker comes on Thursdays only."""
+    draft = edited("services", 0, "price", PRICE)
+    made, _ = staffed(draft, person(0, thu="12:00-15:00"))
+    for key in ("booking_free", "booking_busy"):
+        found = by_key(made)[key]
+        assert found.start == datetime(2027, 3, 4, 12, tzinfo=ZONE)
+        assert found.service_id == FIRST and "12:00" in found.lines[0]
+    assert by_key(made)["booking_busy"].busy_on == date(2027, 3, 4)
+    assert by_key(made)["booking_free"].busy_on is None
+    none, picks = staffed(draft, person(0, thu="12:00-12:10"))
+    assert none is None and picks.nobody
+
+
+def test_a_changed_length_is_tried_with_that_service_or_not_at_all() -> None:
+    draft = edited("services", 1, "duration_minutes", 35)
+    second = str(BASE.services[1].id)
+    made, _ = staffed(draft, person(0, tue="09:00-17:00"), person(1, wed="13:00-17:00"))
+    tried = by_key(made)[f"booking_free.{second}"]
+    assert tried.service_id == second
+    assert tried.start == datetime(2027, 3, 3, 13, tzinfo=ZONE)
+    none, picks = staffed(draft, person(0, tue="09:00-17:00"))
+    assert none is None and picks.nobody
+
+
+def test_time_off_and_the_end_of_a_shift_are_respected() -> None:
+    at = datetime(2027, 3, 4, 12, tzinfo=ZONE)
+    half = timedelta(minutes=30)
+    service = BASE.services[0].id
+    here = person(0, thu="12:00-15:00")
+    assert here.can_take(service, at, half)
+    assert here.can_take(service, at + 5 * half, half)
+    assert not here.can_take(service, at + 5 * half, 2 * half)  # ends too late
+    assert not here.can_take(service, at - half, half)
+    assert not here.can_take(service, at + timedelta(days=1), half)
+    assert not here.can_take(BASE.services[1].id, at, half)
+    # Time off is kept in UTC: 12:30 to 13:00 in Jerusalem.
+    away = (Interval(at.astimezone(UTC) + half, at.astimezone(UTC) + 2 * half),)
+    away_person = person(0, off=away, thu="12:00-15:00")
+    assert away_person.can_take(service, at, half)
+    assert not away_person.can_take(service, at, 2 * half)
+    assert not away_person.can_take(service, at + half, half)
+    assert away_person.can_take(service, at + 2 * half, half)
+    late = PersonHours(frozenset({service}), ((3, time(20), time(23, 59)),))
+    assert not late.can_take(service, at + timedelta(hours=11, minutes=45), half)
+
+
+def test_a_closed_day_and_booking_off_need_nobody() -> None:
+    closed = edited("hours", "dates", [dated("2027-03-02", None, None)])
+    made, _ = staffed(closed, person(0, thu="12:00-15:00"))
+    assert "out_of_policy.2027-03-02" in by_key(made)
+    body = deepcopy(BODY)
+    body["configuration"]["book"] = False
+    base = read(body)
+    body["services"][0]["price"] = PRICE
+    draft = read(body)
+    picks = TeamPicks([], draft, CLOCK)
+    made = generate_short(base, draft, small(draft, base), CLOCK, picks)
+    assert made is not None and picks.places == []
+
+
+def test_the_name_holds_the_bookings_that_were_chosen() -> None:
+    body = deepcopy(BODY)
+    for n in range(3):
+        body["services"][n]["duration_minutes"] = 35
+    for draft in (later_sunday()[0], edited("services", 0, "price", PRICE), read(body)):
+        made, picks = staffed(
+            draft,
+            person(0, 2, sun="10:00-16:00", thu="12:00-15:00"),
+            person(1, sun="09:00-23:30"),
+        )
+        name = short_generator(999_999_999, picks.places)
+        assert made is not None and len(name) <= 64
+        assert base_version_of(name) == 999_999_999
+        # The same scenarios with no team at hand: the diary may have changed since.
+        assert scenarios_of_run(name, draft, CLOCK, BASE) == made
+        assert scenarios_of_run(short_generator(1), draft, CLOCK, BASE) != made
+
+
+def test_a_name_with_bookings_the_draft_does_not_offer_makes_no_scenarios() -> None:
+    draft = edited("services", 0, "price", PRICE)
+    _, picks = staffed(draft, person(0, thu="12:00-15:00"))
+    (place,) = picks.places
+    service, days, minute = place
+    for places in (
+        [place, place],  # one too many
+        [(service, days, 2 * 60)],  # closed then
+        [(service, days, minute + 1)],  # not a start
+        [(service, 0, minute)],  # today
+        [(1295, days, minute)],  # no such service
+    ):
+        name = short_generator(1, places)
+        assert base_version_of(name) == 1
+        assert scenarios_of_run(name, draft, CLOCK, BASE) is None
+    good = short_generator(1, [place])
+    for broken in (good[:-1], f"{good}-", good.upper(), f"{good}0"):
+        assert base_version_of(broken) is None
+    with pytest.raises(ValueError):
+        short_generator(1, [(1296, 1, 600)])

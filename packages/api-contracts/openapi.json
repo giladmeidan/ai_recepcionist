@@ -8361,7 +8361,7 @@
       },
       "ShortTest": {
         "additionalProperties": false,
-        "description": "The short test of this draft (T369): `why_not` says why only the full test will\ndo (None: a short one may start), `base_version` is the version the change is\ncounted from, and `scenarios` are what a short test would play.",
+        "description": "The short test of this draft (T369): `why_not` says why only the full test will\ndo (None: a short one may start), `base_version` is the version the change is\ncounted from, and `scenarios` are what a short test would play. `team_unknown`: a\nchanged day is tried at a time taken from the opening hours alone, and the team's\nhours are only in the business's own words, so she may rightly refuse it (T385).",
         "properties": {
           "base_version": {
             "anyOf": [
@@ -8381,6 +8381,10 @@
             "title": "Scenarios",
             "type": "array"
           },
+          "team_unknown": {
+            "title": "Team Unknown",
+            "type": "boolean"
+          },
           "why_not": {
             "anyOf": [
               {
@@ -8395,7 +8399,8 @@
         "required": [
           "why_not",
           "base_version",
-          "scenarios"
+          "scenarios",
+          "team_unknown"
         ],
         "title": "ShortTest",
         "type": "object"
@@ -11689,7 +11694,9 @@
           "change_cannot_be_tried",
           "full_run_on_this_draft",
           "last_full_run_failed",
-          "closed_now"
+          "closed_now",
+          "full_run_going",
+          "nobody_works_then"
         ],
         "title": "Why",
         "type": "string"

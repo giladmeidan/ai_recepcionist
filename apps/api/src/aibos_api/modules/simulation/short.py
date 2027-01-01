@@ -9,12 +9,18 @@ and for the publish gate, so the three cannot differ. A name this code does not 
 makes no scenarios: a worker that is older refuses a short run, it never plays it as a
 full one.
 
+WHO WORKS WHEN is the diary's, and may change after the run started. So the bookings
+that were chosen by it (T385, `scenarios.TeamPicks`) are in the name too, after the
+base: `-<code><code>..`, six characters each (a day from the clock's, a minute of the
+day, a service's place, in base 36). Without them the run chose by the opening hours.
+
 WHAT A NAME IS WORTH. An owner may insert a run row, so a name is only a claim: the
 gate asks again whether the change is small against the base that counts NOW
 (`service.RunsReader`)."""
 
 import re
 import uuid
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Final
 
@@ -23,6 +29,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.modules.simulation.scenarios import (
     GENERATOR_VERSION,
+    FrozenPicks,
+    Place,
     Scenario,
     generate,
     generate_short,
@@ -42,11 +50,39 @@ __all__ = [
 # No run whose name holds this is ever a full one, whatever else the name says.
 SHORT_MARK: Final = "-short-"
 SHORT_PREFIX: Final = f"{GENERATOR_VERSION}{SHORT_MARK}v"
-_SHORT = re.compile(re.escape(SHORT_PREFIX) + r"([1-9][0-9]{0,8})")
+_SHORT = re.compile(
+    re.escape(SHORT_PREFIX) + r"([1-9][0-9]{0,8})(?:-((?:[0-9a-z]{6}){1,4}))?"
+)
+_DIGITS: Final = "0123456789abcdefghijklmnopqrstuvwxyz"
 
 
-def short_generator(base_version: int) -> str:
-    return f"{SHORT_PREFIX}{base_version}"
+def _base36(number: int, width: int) -> str:
+    made = ""
+    for _ in range(width):
+        number, digit = divmod(number, 36)
+        made = _DIGITS[digit] + made
+    if number:
+        raise ValueError("the number does not fit in the run's name")
+    return made
+
+
+def short_generator(base_version: int, places: Sequence[Place] = ()) -> str:
+    """The name of a short run. `places`: the bookings chosen by the team's hours, at
+    most one for each of a small change's entries and the usual one."""
+    codes = "".join(
+        _base36(days, 1) + _base36(minute, 3) + _base36(service, 2)
+        for service, days, minute in places
+    )
+    return f"{SHORT_PREFIX}{base_version}" + (f"-{codes}" if codes else "")
+
+
+def _places_of(generator_version: str) -> list[Place]:
+    found = _SHORT.fullmatch(generator_version)
+    codes = (found[2] or "") if found is not None else ""
+    return [
+        (int(c[4:], 36), int(c[0], 36), int(c[1:4], 36))
+        for c in (codes[n : n + 6] for n in range(0, len(codes), 6))
+    ]
 
 
 def base_version_of(generator_version: str) -> int | None:
@@ -88,4 +124,9 @@ def scenarios_of_run(
     change = small_change(base, document)
     if isinstance(change, NotSmall):
         return None
-    return generate_short(base, document, change, clock_at)
+    places = _places_of(generator_version)
+    if not places:
+        return generate_short(base, document, change, clock_at)
+    picks = FrozenPicks(places, document, clock_at)
+    made = generate_short(base, document, change, clock_at, picks)
+    return made if picks.kept else None

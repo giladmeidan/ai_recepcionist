@@ -121,6 +121,7 @@ export function SimulationScreen(props: SimulationScreenProps) {
   const scenario = live ? live.scenario : props.scenario;
   const run = detail?.run ?? null;
   const going = run?.state === "running";
+  const saysStarted = ended === null && state.status === "started" && going;
   const runId = run?.id ?? null;
 
   // The scenario the owner is looking at stays the one shown while the run goes on, whatever fails meanwhile: the poll
@@ -255,7 +256,7 @@ export function SimulationScreen(props: SimulationScreenProps) {
           ? t("stalled.title")
           : ended === "finished"
             ? t("finished")
-            : state.status === "started" && going
+            : saysStarted
               ? t("started")
               : null}
       </p>
@@ -264,8 +265,12 @@ export function SimulationScreen(props: SimulationScreenProps) {
           {t("pollFailed")}
         </p>
       )}
+      {/* One line, not two: just after a start the line above says it. This one stays for the button it describes. */}
       {going && (
-        <p id="simulation-going" className="text-small text-muted-foreground">
+        <p
+          id="simulation-going"
+          className={saysStarted ? "sr-only" : "text-small text-muted-foreground"}
+        >
           {t("refusal.simulation_running")}
         </p>
       )}

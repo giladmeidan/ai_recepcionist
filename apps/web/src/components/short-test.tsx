@@ -88,6 +88,11 @@ export function ShortTestCard({
                 ))}
               </ul>
             </div>
+            {short.team_unknown && (
+              <p data-team-unknown className="text-sm text-muted-foreground">
+                {t("teamUnknown")}
+              </p>
+            )}
             <NotTested />
             {canRun && (
               <form action={formAction}>

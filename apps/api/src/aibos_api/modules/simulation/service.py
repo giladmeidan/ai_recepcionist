@@ -28,7 +28,7 @@ start, and `RunsReader` decides again, at publish time, whether one counts."""
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Final, Literal
@@ -42,6 +42,8 @@ from aibos_api.core.jobs.port import JobQueuePort, JobQueueUnavailable
 from aibos_api.core.jobs.user import enqueue_from_user_transaction
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.identity.businesses import Role, require_role
+from aibos_api.modules.integrations.team_hours import TeamHoursPort
+from aibos_api.modules.integrations.zones import business_zone
 from aibos_api.modules.receptionist import (
     PROMPT_VERSION,
     SIMPLE_PROMPT_VERSION,
@@ -55,7 +57,9 @@ from aibos_api.modules.simulation.jobs import (
 )
 from aibos_api.modules.simulation.scenarios import (
     GENERATOR_VERSION,
+    Place,
     Scenario,
+    TeamPicks,
     generate,
     generate_short,
 )
@@ -77,6 +81,7 @@ from aibos_api.modules.snapshots.service import (
     get_pinned_snapshot,
     store_draft,
 )
+from aibos_api.modules.tools.booking import HORIZON_DAYS
 from aibos_api.modules.tools.contracts import ToolRefusal
 from aibos_api.modules.tools.policy import outside_hours_refusal
 
@@ -196,16 +201,21 @@ class Why(StrEnum):
     FULL_RUN_DECIDES = "full_run_on_this_draft"
     LAST_FULL_FAILED = "last_full_run_failed"
     CLOSED_NOW = "closed_now"
+    FULL_RUN_GOING = "full_run_going"
+    NOBODY_WORKS_THEN = "nobody_works_then"
 
 
 class ShortTest(_Model):
     """The short test of this draft (T369): `why_not` says why only the full test will
     do (None: a short one may start), `base_version` is the version the change is
-    counted from, and `scenarios` are what a short test would play."""
+    counted from, and `scenarios` are what a short test would play. `team_unknown`: a
+    changed day is tried at a time taken from the opening hours alone, and the team's
+    hours are only in the business's own words, so she may rightly refuse it (T385)."""
 
     why_not: Why | None
     base_version: int | None
     scenarios: list[ScenarioInfo]
+    team_unknown: bool
 
 
 class SimulationOverview(_Model):
@@ -280,7 +290,8 @@ _BASE = text(
     "where is_finished order by content_hash, created_at desc, id) "
     "select b.id, b.version, coalesce((select n.is_finished and n.safety_failed = 0 "
     "and n.passed * 100 >= n.scenario_count * :mark from newest n), true) "
-    "as last_passed from (select 1) one left join lateral ("
+    "as last_passed, coalesce((select not n.is_finished and not n.is_stalled "
+    "from newest n), false) as going from (select 1) one left join lateral ("
     "select p.id, p.version from latest l join public.snapshots p "
     "on p.business_id = :b and p.content_hash = l.content_hash "
     "and p.version is not null "
@@ -370,6 +381,7 @@ async def get_overview(
     daily_cap: Decimal,
     window_seconds: int,
     prompt_version: str = PROMPT_VERSION,
+    team: TeamHoursPort | None = None,
 ) -> SimulationOverview:
     """What the screen opens with: the draft's hash, the scenarios the draft would be
     played with and whether a short test will do (none while it is not ready), the
@@ -387,6 +399,7 @@ async def get_overview(
             content_hash=draft.content_hash,
             clock=clock,
             prompt_version=prompt_version,
+            team=team,
         )
         if draft.ready
         else None
@@ -405,6 +418,7 @@ async def get_overview(
             why_not=offer.why,
             base_version=offer.base_version,
             scenarios=[_info(s) for s in offer.scenarios],
+            team_unknown=offer.team_unknown,
         ),
         latest_on_draft=_summary(on_draft[0], draft.content_hash) if on_draft else None,
         latest=_summary(latest[0], draft.content_hash) if latest else None,
@@ -556,11 +570,14 @@ def agent_prompt_version(*, receptionist_v2: bool) -> str:
 @dataclass(frozen=True)
 class ShortOffer:
     """Whether a draft may have a short test: `why` says why not (None: it may), and
-    `scenarios` is what would be played."""
+    `scenarios` is what would be played, with the bookings chosen by the diary's team
+    (`places`, for the run's name). `team_unknown` is `ShortTest`'s."""
 
     why: Why | None
     base_version: int | None = None
     scenarios: tuple[Scenario, ...] = ()
+    places: tuple[Place, ...] = ()
+    team_unknown: bool = False
 
 
 async def _base(
@@ -580,7 +597,9 @@ async def _base(
         )
     ).one()
     if not row.last_passed:
-        return Why.LAST_FULL_FAILED
+        # One still running with a failure stops a short test too, and is not yet "the
+        # last full test did not pass" (T385).
+        return Why.FULL_RUN_GOING if row.going else Why.LAST_FULL_FAILED
     return Why.NO_FULL_PASS if row.id is None else (row.id, row.version)
 
 
@@ -592,6 +611,7 @@ async def short_offer(
     content_hash: str,
     clock: datetime,
     prompt_version: str = PROMPT_VERSION,
+    team: TeamHoursPort | None = None,
 ) -> ShortOffer:
     """May this draft be published after a short test, and which scenarios would it
     play at this clock? Any member."""
@@ -616,16 +636,40 @@ async def short_offer(
         return ShortOffer(Why.FULL_RUN_DECIDES, version)
     if isinstance(change, NotSmall):
         return ShortOffer(Why(change.value), version)
-    made = generate_short(before, document, change, clock)
+    people = (
+        None
+        if team is None
+        else await team.team_hours(
+            session,
+            business_id,
+            now=clock,
+            last_day=clock.astimezone(business_zone(document.business.time_zone)).date()
+            + timedelta(days=HORIZON_DAYS),
+        )
+    )
+    picks = None if people is None else TeamPicks(people, document, clock)
+    made = generate_short(before, document, change, clock, picks)
     if made is None:
-        return ShortOffer(Why.NOT_TESTABLE, version)
+        nobody = picks is not None and picks.nobody
+        return ShortOffer(
+            Why.NOBODY_WORKS_THEN if nobody else Why.NOT_TESTABLE, version
+        )
     if any(s.kind == "booking_free" for s in made):
         # "Only a message while closed": she would refuse every booking, and rightly.
         try:
             outside_hours_refusal(document, clock)
         except ToolRefusal:
             return ShortOffer(Why.CLOSED_NOW, version)
-    return ShortOffer(None, version, tuple(made))
+    days = {f"booking_free.{day}" for day in (*change.weekdays, *change.dates)}
+    return ShortOffer(
+        None,
+        version,
+        tuple(made),
+        places=() if picks is None else tuple(picks.places),
+        team_unknown=picks is None
+        and any(e.notes for e in document.employees)
+        and any(s.key in days for s in made),
+    )
 
 
 class RunsReader:
@@ -741,6 +785,7 @@ async def start_run(
     window_seconds: int,
     prompt_version: str = PROMPT_VERSION,
     scope: Scope = "full",
+    team: TeamHoursPort | None = None,
 ) -> RunSummary:
     """Start a simulation of the draft: every scenario, or (`scope` short, T369) the
     short test of a small change. See the module docstring. Raises, with nothing
@@ -792,6 +837,7 @@ async def start_run(
             content_hash=snapshot.content_hash,
             clock=clock,
             prompt_version=prompt_version,
+            team=team,
         )
         if offer.why is not None or offer.base_version is None:
             raise AppError(
@@ -806,7 +852,7 @@ async def start_run(
                     )
                 ],
             )
-        generator = short_generator(offer.base_version)
+        generator = short_generator(offer.base_version, offer.places)
         count = len(offer.scenarios)
     else:
         count = len(generate(snapshot.document, clock))

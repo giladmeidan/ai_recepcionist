@@ -48,6 +48,10 @@ After one full run that passed and a publish, change a price, a service's length
 - **Also the full run:** her instructions changed since that version was tested; hours changed while booking is off; the changed date is past the
   days she can book ahead; a full run on this same draft already ended (its result decides); or the newest full run, on any draft, did not pass.
 - **Not now:** with "only a message outside opening hours", a short test starts only while the business is open: closed, she rightly refuses every booking.
+- **Who works when (T385).** A business on our own diary: the booking is tried at a time, and with a service, that someone on the team works. A
+  changed day is tried at its new hours; if nobody works then, there is no short test and the screen says so: change the team's hours or run the full test.
+  A business on Google has its team only in words: the card says that she may rightly refuse, and that the full test is then the way.
+- **After a short test that failed,** "פרסום" says both ways on: fix and run it again, or run the full test, whose result decides.
 - **Going back to a version of the code from before T369:** that code counts a short run as a full one. After such a revert, run the full test before publishing.
 - **Not tried again:** the other services, policies, complaints, unknown questions and English. An old price that is also written in a
   question or a policy is not found by the short test.

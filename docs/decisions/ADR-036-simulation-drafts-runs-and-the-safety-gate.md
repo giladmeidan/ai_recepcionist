@@ -26,6 +26,15 @@ such a draft only; a full run, its mark and every other gate are as they were.
 - *Accepted limits:* an old price or hour that also stands in an FAQ or a policy, the other services, complaints, unknown questions and English
   are not tried again. Rejected: a lower mark for every draft (a weaker check for all), and no run at all for a price (nothing would show a wrong answer).
 
+T385, 1 January 2027: **a short run tries a booking that can rightly be made.** The first real try changed a day's closing time; the run asked for an
+hour in which nobody on the team works, she refused rightly, and the run failed. No check, mark or condition changed; what is asked did.
+- A business on our own diary: the start and the service are chosen by the diary's hours and time off (`integrations/team_hours.py`, a port the diary
+  implements, as `simulation` may not import it; appointments are not read). A changed day is tried at a new start; if nobody works at any, there is no short run (`nobody_works_then`) and no old start is tried instead.
+- The diary may change after the run started, so the chosen bookings are frozen in the run's name after the base (`short.py`); one the draft does not offer makes no scenarios, so the gate counts nothing.
+- A business on Google has its team in free text, which code does not read: the run goes by the opening hours as before and the card says what that
+  means (`team_unknown`). The full run is as it was, with the same limit (BEFORE_PILOT, T343).
+- A full run that is still going with a failure stops a short run as before, with a reason of its own (`full_run_going`).
+
 ## Context
 
 "סימולציה" runs scenarios, made by code from the owner's draft, through the real receptionist and says pass or fail with a reason.
