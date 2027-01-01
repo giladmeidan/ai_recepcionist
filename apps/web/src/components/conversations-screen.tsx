@@ -39,7 +39,7 @@ import {
   type ChangeDraft,
 } from "./conversations-controls";
 import { ConversationDetails } from "./conversations-details";
-import { Contact, ConversationList, Transcript, useWhen } from "./conversations-parts";
+import { ConversationList, Transcript, useWhen, Who } from "./conversations-parts";
 
 // "שיחות" (T309, the design's Calls; laid out as a workspace by T325): three panels side by side from 1360 px, in reading
 // order the customers (one row each, paused ones first), "פרטי שיחה" (the chat's context, `conversations-details.tsx`)
@@ -216,9 +216,9 @@ function Chat({
         {AVATAR}
         {/* A basis, so that the buttons go under the words before they cover them (T360). */}
         <div className="flex min-w-0 flex-1 basis-48 flex-col">
-          <h2 className="text-h3">
+          <h2 className="flex min-w-0 text-h3">
             <span className="sr-only">{t("detail.title")} </span>
-            <Contact last4={detail.phone_last4} />
+            <Who name={detail.customer_name} last4={detail.phone_last4} />
           </h2>
           <p className="flex flex-wrap items-center gap-x-3 text-small text-muted-foreground">
             {detail.blocked && (
@@ -335,12 +335,12 @@ function Chat({
 function BackBar({
   businessId,
   query,
-  last4,
+  detail,
 }: {
   businessId: string;
   query: { filter: InboxFilter; cursor: string | null };
-  // Undefined when the chat is gone or could not be read.
-  last4: string | null | undefined;
+  // Null when the chat is gone or could not be read.
+  detail: InboxDetail | null;
 }) {
   const t = useTranslations("Conversations.detail");
   return (
@@ -352,14 +352,14 @@ function BackBar({
       <Link
         href={conversationsPath(businessId, query)}
         scroll={false}
-        className="flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-primary hover:bg-secondary"
+        className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-primary hover:bg-secondary"
       >
         <ChevronForwardIcon className="rotate-180" />
         {t("back")}
       </Link>
-      {last4 !== undefined && (
-        <span aria-hidden="true" className="px-2 text-sm font-semibold">
-          <Contact last4={last4} />
+      {detail !== null && (
+        <span aria-hidden="true" className="flex min-w-0 px-2 text-sm">
+          <Who name={detail.customer_name} last4={detail.phone_last4} />
         </span>
       )}
     </div>
@@ -554,7 +554,7 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
             <BackBar
               businessId={businessId}
               query={{ filter: query.filter, cursor: query.cursor }}
-              last4={detail === null ? undefined : detail.phone_last4}
+              detail={detail}
             />
           )}
           {open ? (
