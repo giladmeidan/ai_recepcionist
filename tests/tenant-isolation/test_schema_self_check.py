@@ -40,6 +40,10 @@ accounted for; anything that is not is a finding, and the stage fails. Rules (se
   finding even in the membership shape. Anything else, `using (1 = 1)`,
   `business_id is not null`, `<membership> or true`, is a finding.
 - T7 (registry): every tenant table has an isolation case, every case has a table.
+- F3 for the shared limits (T383): `private` may hold one relation, `limit_uses` (a
+  hit or a held place: an id, a kind and a time; no `business_id`, so no tenant rule),
+  owned by `postgres`, RLS forced, no policy, no grant; F1 and F2 pin its three
+  definers to `authenticated` (`test_shared_limits.py` attacks them).
 - T047, the job principal. A job policy is `to` exactly the job role (`aibos_job`; a
   throwaway name in the fixture's mode B) and exactly `<key> = (select
   private.job_business_id())`: T4 allows the job role only what `JOB_GRANTS` lists and
@@ -80,6 +84,7 @@ from tests.integration.test_queue_schema import Target as QueueTarget
 from tests.support.migration_window import (
     T043_ABSENT,
     flag_is_on,
+    t383_applied,
     worker_login_required,
 )
 from tests.support.throwaway_db import (
@@ -778,6 +783,15 @@ LANE_ENQUEUE_ONCE_SIG = (
     "double precision)"
 )
 DEFINERS = {**DEFINERS_BASE, LOOKUP_SIG: "aibos_api", ENQUEUE_ONCE_SIG: "job"}
+# T383 (ADR-050): the limits every copy of the server shares. Three definers, executable
+# by `authenticated` alone, and the one relation `private` may hold, which nobody but
+# its owner may touch. Expected where `job["limits"]`; allowed nowhere else.
+LIMIT_SIGS = (
+    "private.take_allowance(text, integer, double precision)",
+    "private.take_place(text, uuid, integer, double precision)",
+    "private.leave_place(uuid)",
+)
+LIMITS_TABLE = "private.limit_uses"
 # T043 (ADR-044 decision 7): the sealed WhatsApp token of one connection of the business
 # in the job's own scope, executable by the job role only (the marker `job`). Expected
 # where `job["worker"]` (T043's grants file is applied); allowed nowhere else.
@@ -1481,6 +1495,7 @@ select jsonb_build_object(
     'blocks', to_regclass('public.contact_blocks') is not null,
     'claims_sweep', to_regprocedure(
       'private.calendar_claims_due(integer, integer, integer)') is not null,
+    'limits', to_regclass('private.limit_uses') is not null,
     'lanes', to_regprocedure(
       'procrastinate.aibos_enqueue_v4(text, jsonb, text, integer, integer, text, '
       'double precision)') is not null,
@@ -1726,6 +1741,7 @@ def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
         "blocks": False,
         "claims_sweep": False,
         "lanes": False,
+        "limits": False,
         "diary": False,
         "diary_changes": False,
         "worker": False,
@@ -1784,6 +1800,8 @@ def wanted_definers(job: Mapping[str, Any]) -> dict[str, str | tuple[str, ...]]:
         wanted[LANE_ENQUEUE_ONCE_SIG] = "job"
     if worker:
         wanted[TOKEN_SIG] = "job"
+    if job.get("limits"):
+        wanted.update(dict.fromkeys(LIMIT_SIGS, "authenticated"))
     return wanted
 
 
@@ -1877,6 +1895,8 @@ def classify(facts: Facts) -> Classified:
                 f"{name}: relation kind {rel['kind']!r} (view, materialized view, "
                 "partitioned or foreign table) is not supported by the harness yet"
             )
+        elif name == LIMITS_TABLE:
+            continue  # not tenant data; pinned by `limits_table_findings` [F3]
         elif name in QUEUE_TABLES:
             queue.append(rel)
         elif rel["business_id"] is not None or name == TENANT_ROOT:
@@ -2359,6 +2379,36 @@ def helper_findings(function: Mapping[str, Any], job: Mapping[str, Any]) -> list
     return found
 
 
+def limits_table_findings(relation: Mapping[str, Any]) -> list[str]:
+    """F3 for `private.limit_uses` (T383): owned by `postgres`, RLS forced, no policy,
+    no grant of any kind and no trigger. Only its three functions reach it."""
+    name = qualified(relation)
+    found: list[str] = []
+    if relation["owner"] != OWNER:
+        found.append(f"{name}: owner is {relation['owner']} [F3]")
+    if relation["owner_members"]:
+        found.append(
+            f"{name}: {', '.join(relation['owner_members'])} can act as its owner [F3]"
+        )
+    if not relation["rls"]:
+        found.append(f"{name}: row-level security is off [F3]")
+    if not relation["force"]:
+        found.append(f"{name}: FORCE ROW LEVEL SECURITY is off [F3]")
+    found += [f"{name}: has the policy {p['name']} [F3]" for p in relation["policies"]]
+    found += [
+        f"{name}: {grantee} holds {privilege} [F3]"
+        for grantee, privilege, _ in relation["acl"]
+        if grantee != OWNER
+    ]
+    found += [
+        f"{name}: {grantee} holds {privilege} on {column} [F3]"
+        for column, grantee, privilege, _ in relation["column_acl"]
+    ]
+    if relation["triggers"]:
+        found.append(f"{name}: has user trigger(s) [F3]")
+    return found
+
+
 def function_findings(facts: Facts) -> list[str]:
     functions = facts["functions"]
     job = job_of(facts)
@@ -2399,6 +2449,12 @@ def function_findings(facts: Facts) -> list[str]:
                 f"{sig}: the owner does not bypass row security, so no token would "
                 "ever be read [F2]"
             )
+        if sig in LIMIT_SIGS and not function["owner_bypasses_rls"]:
+            # the table is forced with no policy: such an owner could not count
+            found.append(
+                f"{sig}: the owner does not bypass row security, so no limit could "
+                "be counted [F2]"
+            )
         who = wanted[sig]
         grantees = (who,) if isinstance(who, str) else who
         expected = {(OWNER, "EXECUTE")} | {
@@ -2429,8 +2485,14 @@ def function_findings(facts: Facts) -> list[str]:
                 f"{sig}: private holds only is_business_member and job_business_id [F3]"
             )
     for rel in facts["relations"]:
-        if rel["schema"] == "private":
+        if rel["schema"] != "private":
+            continue
+        if qualified(rel) == LIMITS_TABLE and job.get("limits"):
+            found += limits_table_findings(rel)
+        else:
             found.append(f"{qualified(rel)}: private holds no relation [F3]")
+    if job.get("limits") and LIMITS_TABLE not in map(qualified, facts["relations"]):
+        found.append(f"{LIMITS_TABLE}: the expected table is missing [F3]")
     # functions elsewhere in procrastinate are covered by rule Q
     return found
 
@@ -2673,6 +2735,7 @@ def test_the_schema_self_check_finds_nothing(
     job_role: str,
     role_names: RoleNames,
 ) -> None:
+    t383_applied(target.database)  # fails where T383 is required and absent
     inventory = take_inventory(target, job_role, names=role_names)
     print(inventory.report())
     assert inventory.findings(registry_names) == []
@@ -2795,6 +2858,8 @@ def test_public_and_private_hold_no_other_function(
         expected.add(CLAIMS_DUE_SIG)
     if facts["job"].get("worker"):
         expected.add(TOKEN_SIG)  # T043: the job role's sealed-token read
+    if facts["job"].get("limits"):
+        expected.update(LIMIT_SIGS)
     assert {sig for s, sig in found if s == "private"} == expected
     assert [f for f in function_findings(facts) if "[F3]" in f] == []
 
@@ -3158,6 +3223,29 @@ PLANTS: dict[str, tuple[str, str]] = {
     "relation in private": (
         "create table private.t009_r (x int);",
         "private.t009_r: private holds no relation [F3]",
+    ),
+    "a grant on the limits table": (
+        "grant select on private.limit_uses to authenticated;",
+        "private.limit_uses: authenticated holds SELECT [F3]",
+    ),
+    "a column grant on the limits table": (
+        "grant select (subject_id) on private.limit_uses to anon;",
+        "private.limit_uses: anon holds SELECT on subject_id [F3]",
+    ),
+    "a policy on the limits table": (
+        (
+            "create policy t009_p on private.limit_uses for select to authenticated "
+            "using (true);"
+        ),
+        "private.limit_uses: has the policy t009_p [F3]",
+    ),
+    "the limits table not forced": (
+        "alter table private.limit_uses no force row level security;",
+        "private.limit_uses: FORCE ROW LEVEL SECURITY is off [F3]",
+    ),
+    "a limit function for another role": (
+        "grant execute on function private.leave_place(uuid) to anon;",
+        "private.leave_place(uuid): ACL is",
     ),
     "invoker function in private": (
         "create function private.t009_f() returns int language sql as 'select 1';",
