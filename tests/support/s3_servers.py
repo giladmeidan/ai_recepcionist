@@ -118,7 +118,10 @@ def image(name: str) -> str:
             "scripts/cloud-setup.sh); the storage tests start real servers."
         )
     references = image_references(name)
-    for reference in references:
+    # CI loads the images from its cache under a local tag: `docker load` may drop the
+    # digest (`storage_image_tag` in scripts/storage.sh writes the same name).
+    digest = references[0].rpartition("@sha256:")[2]
+    for reference in (*references, f"aibos-storage-image:sha256-{digest}"):
         if _docker("image", "inspect", reference).returncode == 0:
             return reference
     failure = ""

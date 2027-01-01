@@ -128,6 +128,8 @@ done and open questions.
 - Step 1: `StoragePort` (sign, size, read, delete), fake, S3 adapter, settings per key pair, contract on fake, Versity and Garage (13 passed).
 - The old `put` protocol is now `RelayStoragePort` until step 5 (`app.py`, `router.py`); `core/logs.py` drops botocore and urllib3 below WARNING.
 - Nothing of the machine's AWS configuration is read. Storage tests fail, never skip, without Docker or an image. Not tried: CI, a Mac, an image pull.
+- Step 2: `scripts/storage.sh` runs Versity on 127.0.0.1:54328 with per-machine keys, bucket, policy and cross-origin rule made by `curl --aws-sigv4`; a fault is a `files` FAIL that never restarts Supabase. Stack tests 82 passed, CI and cloud tests 78.
+- A third (root) key pair stays out of `.env`; curl 7.86 or newer is needed (macOS 13.0 ships 7.84, 14 has 8.1.2); CI keeps the images under a local digest tag, because `docker load` may drop digests. Not tried: macOS, `make down`.
 
 ---
 
