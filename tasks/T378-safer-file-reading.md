@@ -6,7 +6,7 @@ track: full
 tags: schema security ui
 depends: T206
 touches: `modules/sources`, `core/storage*.py`, `app.py`, `aibos_workers/extract.py`, `apps/web/src/sources`, a migration on `knowledge_sources`, `scripts/stack.sh`, `ci-images`, `cloud-setup.sh`, ADR-049
-status: building
+status: review
 lane: project thread
 branch: task/T378-safer-file-reading
 pr: 242
@@ -40,7 +40,7 @@ process, so a damaged file harms only itself. Another vendor is a change of sett
 ### What the common base cannot promise (the ADR keeps this table)
 | Limit | At upload | In our code, for every vendor |
 |---|---|---|
-| Size, type | Signed; both servers tried refused another | The worker measures first, stops at 10 MB, and decides the type by the bytes |
+| Size, type | Signed, but not sure: Garage stored more than the signed size when the request was framed oddly, Versity refused | The worker measures while it reads, stops at 10 MB, and decides the type by the bytes: the only sure limit |
 | One write only | Asked for (`If-None-Match: *`); Garage ignored it. After a delete the address works again until it ends | One path, 10 minutes, and a source is read once. What is written later is read by nobody (step 2 cleans it) |
 | Who may read; deletion by age | Private bucket; differs by vendor | No address for reading is ever made; our own cleanup (step 2) |
 
@@ -143,6 +143,7 @@ done and open questions.
 - Found, not changed: the tabs of "מוח עסקי" are full loads, so a tab click during an upload asks to leave and, if accepted, ends it; a menu move keeps it.
 - Lint, typecheck, imports, contract-check green; `make test` 8406 passed, 2 skipped (web 6174); integration, six groups, 4386 passed, 10 skipped; isolation rest 956 passed.
 - Isolation matrix 1335 passed, 1 failed (a removed test's name left in a list), fixed and that check rerun: passed. Not tried: CI, macOS.
+- Step 6: ADR-049, `object-storage.md`, the runbooks; `BEFORE_PILOT.md` holds steps 2 and 3. Guarded lines: `testing.md` 367, `gotchas.md` 76, 132, 137.
 
 ---
 
@@ -158,12 +159,12 @@ only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
-| S1 | minor | `app.py`, `storage_settings.py` | A storage setting the library rejects stops the whole API, or raises while signing, instead of 503 on uploads | open |
-| S2 | minor | `service.py` `finish_upload` | "Finished" writes no audit event, so who started a paid reading is not recorded | open |
-| S3 | minor | the brief's first table, the contract test | Garage stored more than the signed size when the request was framed oddly; Versity refused. The worker's measuring is the only sure size limit | open |
-| S4 | minor | `test_storage_policies.py` | Proves one policy name is gone, not that the bucket has no policy | open |
+| S1 | minor | `app.py`, `storage_settings.py` | A storage setting the library rejects stops the whole API, or raises while signing, instead of 503 on uploads | fixed in 994c146 |
+| S2 | minor | `service.py` `finish_upload` | "Finished" writes no audit event, so who started a paid reading is not recorded | fixed in a2a6714 |
+| S3 | minor | the brief's first table, the contract test | Garage stored more than the signed size when the request was framed oddly; Versity refused. The worker's measuring is the only sure size limit | fixed in 32ea7b6 |
+| S4 | minor | `test_storage_policies.py` | Proves one policy name is gone, not that the bucket has no policy | fixed in f3fa127 |
 | S5 | nit | `finish_upload` | Uploads started over many days can all be finished at once: a burst of jobs | before pilot |
-| S6 | nit | `service.py` locks | A website and a document added at the same moment at 49 can make 51 | open |
+| S6 | nit | `service.py` locks | A website and a document added at the same moment at 49 can make 51 | fixed in aa44b25 |
 
 ### Code — `reviewer`
 
