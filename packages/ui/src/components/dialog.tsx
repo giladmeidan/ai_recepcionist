@@ -93,6 +93,8 @@ function Dialog({
   function closed(event: React.SyntheticEvent<HTMLDialogElement>) {
     if (!ownEvent(event)) return;
     const element = dialog.current;
+    // The browser sends `close` a moment later. Opened again in between: it is the last closing's event, not this one's.
+    if (element?.open) return;
     // Closed by the browser while busy, and still wanted open: open it again, the focus on the dialog.
     if (held.current && wanted.current && element) {
       element.showModal();
