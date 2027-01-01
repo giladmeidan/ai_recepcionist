@@ -323,6 +323,38 @@ async def test_no_body_holds_a_full_whatsapp_number_and_left_numbers_are_by_role
 
 
 @pytest.mark.parametrize("role", ["operator", "viewer"])
+async def test_a_short_run_outside_the_last_four_finds_nobody_for_an_operator_or_viewer(
+    api: Api, role: str
+) -> None:
+    # Four digits or fewer are asked of the last four ONLY: were they looked for
+    # anywhere, overlapping searches would rebuild the whole number.
+    s = Seeder(api)
+    _, hers = customer(s, TARGET_PHONE)  # ...6543
+    named(s, hers, "leads", "Noa", phone=LEFT_PHONE)  # ...2233
+    api.role(role)
+
+    for query in (
+        "972",  # the start, of both numbers
+        "9725",
+        "97",
+        "5298",
+        "9876",
+        "987",
+        "876",
+        "29",
+        "052",
+        "5411",
+        "1112",
+        "9",
+        "8",
+    ):
+        assert await found(api, query) == [], query
+    # Her own, and the left one's, last four still find her.
+    assert await found(api, "543") == [hers]
+    assert await found(api, "223") == [hers]
+
+
+@pytest.mark.parametrize("role", ["operator", "viewer"])
 async def test_five_digits_or_more_find_nobody_by_number_for_an_operator_or_viewer(
     api: Api, role: str
 ) -> None:
