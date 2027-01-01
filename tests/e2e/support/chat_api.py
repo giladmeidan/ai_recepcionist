@@ -29,9 +29,9 @@ in-memory calendar of its own (`FakeCalendar`); times are the real tomorrow and 
     "לקבוע תור"        `check_availability` from tomorrow, then the first three times as
                        choices ("DD.MM HH:MM")
     a choice           asks for a name and a phone
-    "קוראים לי"        reads back the booking, its time included (the code's guard
-                       needs it), and asks for the yes (two choices)
-    "כן, לקבוע"        `create_booking` with the first time offered, then `booked`
+    "קוראים לי"        `propose_booking` with the first time offered, then thanks: code
+                       writes the summary, its question and a yes and a no (T386)
+    "כן"               `create_booking`, then `booked`
     "אין זמן"          `capture_lead`, then `lead_captured`
 
 Without the booking tools in the request (a salon that never turned booking on) the
@@ -572,6 +572,20 @@ def _draft_notes(request: LLMRequest) -> Reply:
     return scripted_reply(text=json.dumps(found, ensure_ascii=False))
 
 
+def _booked(tool: str, request: LLMRequest, slot: str) -> ToolCall:
+    """The call for the summary of a booking, or for the booking itself."""
+    return ToolCall(
+        id=f"toolu_e2e_{tool}",
+        name=tool,
+        input={
+            "service_id": _service_id(request),
+            "start": slot,
+            "name": "דנה כהן",
+            "phone": "050-123-4567",
+        },
+    )
+
+
 class _Script:
     provider = "scripted"
     capabilities = Capabilities(
@@ -601,6 +615,8 @@ class _Script:
             self._slots[request.business_id] = slots[0]
             labels = tuple(f"{x[8:10]}.{x[5:7]} {x[11:16]}" for x in slots)
             return _answer("יש כמה זמנים פנויים. איזה מתאים?", "clarify", labels)
+        if tool == "propose_booking":
+            return _answer("תודה.", "clarify")
         if tool in ("create_booking", "capture_lead"):
             # Said only when the tool said it was done: a refusal is not a success.
             if _tool_result(request.messages).get("status") != "ok":
@@ -629,27 +645,9 @@ class _Script:
         if CHOSEN_TIME.search(text):
             return _answer("מצוין. מה השם והטלפון שלך?", "clarify")
         if "קוראים לי" in text:
-            # The time is read back as digits: the guard of `create_booking` (ADR-030)
-            # refuses a booking whose time her previous reply did not name.
-            return _answer(
-                f"לאשר תספורת אישה, {slot[8:10]}.{slot[5:7]} "
-                f"{slot[11:16]}, דנה כהן, 050-123-4567?",
-                "clarify",
-                ("כן, לקבוע", "לא"),
-            )
-        if "כן, לקבוע" in text:
-            return _asking(
-                ToolCall(
-                    id="toolu_e2e_4",
-                    name="create_booking",
-                    input={
-                        "service_id": _service_id(request),
-                        "start": slot,
-                        "name": "דנה כהן",
-                        "phone": "050-123-4567",
-                    },
-                )
-            )
+            return _asking(_booked("propose_booking", request, slot))
+        if "create_booking" in offered and text.strip() == "כן":
+            return _asking(_booked("create_booking", request, slot))
         if "אין זמן" in text and "capture_lead" in offered:
             found = PHONE.search(text)
             return _asking(

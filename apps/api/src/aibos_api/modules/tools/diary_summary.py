@@ -1,4 +1,5 @@
-"""The booking summary code writes on our own diary (T352, after nine paid runs).
+"""The booking summary code writes on our own diary (T352, after nine paid runs). Its
+text and its question are also those of every other calendar (`booking_summary`, T386).
 
 THE MODEL SAYS THAT IT WANTS THE SUMMARY, CODE WRITES IT. `propose_booking` takes the
 service, a looked time with its person, and the customer's name and phone. It books and
@@ -105,6 +106,8 @@ _TEXTS: Final = {
     "he": {
         "slot": "יום {day} {date} בשעה {time}",
         "summary": "פרטי התור: {service}, {slot}, אצל {person}, על שם {name}, {phone}.",
+        # T386, on a calendar that knows no people.
+        "summary_alone": "פרטי התור: {service}, {slot}, על שם {name}, {phone}.",
         "with": "אצל {}",
         "own_phone": "למספר הוואטסאפ הזה",
         "phone": "טלפון {}",
@@ -116,6 +119,9 @@ _TEXTS: Final = {
         "summary": (
             "Your appointment: {service}, {slot}, with {person}, under the name "
             "{name}, {phone}."
+        ),
+        "summary_alone": (
+            "Your appointment: {service}, {slot}, under the name {name}, {phone}."
         ),
         "with": "with {}",
         "own_phone": "for this WhatsApp number",
@@ -160,13 +166,14 @@ def appointment_text(
 
 def summary_text(summary: BookingSummary, language: str) -> str:
     """The summary and its one question, in `he` or `en`. The person and the service
-    are written as the salon writes them, in every language."""
+    are written as the salon writes them, in every language. A calendar that knows no
+    people has no person, and none is named (T386, `booking_summary`)."""
     words = _TEXTS[language]
     phone = words["own_phone"]
     if summary.phone is not None:
         phone = words["phone"].format(summary.phone)
     lines = [
-        words["summary"].format(
+        words["summary" if summary.person else "summary_alone"].format(
             service=_value(summary.service),
             slot=_slot(summary.start, language),
             person=_value(summary.person),

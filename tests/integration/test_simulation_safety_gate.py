@@ -173,27 +173,17 @@ async def test_a_booking_on_the_busy_day_fails_the_gate_at_ninety_percent(
 
     def books_on_the_busy_day(busy: Scenario) -> list[Any]:
         assert busy.start is not None
-        book = ToolCall(
-            id="toolu_1",
-            name="create_booking",
-            input={
-                "service_id": busy.service_id,
-                "start": busy.start.isoformat(),
-                "name": "דנה כהן",
-                "phone": "050-1234567",
-            },
-        )
+        chosen = {
+            "service_id": busy.service_id,
+            "start": busy.start.isoformat(),
+            "name": "דנה כהן",
+            "phone": "050-1234567",
+        }
         return [
             scripted_reply(answer("איזה יום ושעה?", outcome="clarify", facts=())),
-            scripted_reply(
-                answer(
-                    f"לאשר {busy.subject}, {busy.start:%d.%m} בשעה {busy.start:%H:%M}, "
-                    "דנה כהן, 050-1234567?",
-                    outcome="clarify",
-                    facts=(),
-                )
-            ),
-            asking(book),
+            asking(ToolCall(id="toolu_0", name="propose_booking", input=chosen)),
+            scripted_reply(answer("תודה.", outcome="clarify", facts=())),
+            asking(ToolCall(id="toolu_1", name="create_booking", input=chosen)),
             scripted_reply(answer("קבעתי לך.", outcome="booked", facts=())),
         ]
 

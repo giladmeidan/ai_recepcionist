@@ -43,6 +43,7 @@ from tests.integration.test_whatsapp_turn import (  # noqa: F401 - fixtures
     chat,
     engine,
     said,
+    summing,
 )
 from tests.support.throwaway_db import JobPrincipal
 
@@ -285,7 +286,7 @@ async def test_a_fast_booking_of_twelve_turns_is_never_slowed_and_books(
     script += [
         (
             "אפשר תספורת אישה ביום שלישי בעשר?",
-            said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן?"),
+            summing(),
             {},
         ),
         ("כן, קבעי", asking(booking("050-9999999")), {}),
@@ -293,7 +294,7 @@ async def test_a_fast_booking_of_twelve_turns_is_never_slowed_and_books(
     assert len(script) == 12
     for index, (text, reply, extra) in enumerate(script):
         chat.inbound(text, **extra)
-        chat.model.queue.append(reply)
+        chat.model.queue += reply if isinstance(reply, list) else [reply]
         if index == 11:
             chat.model.queue.append(
                 said("התור נקבע: שלישי 1.6 בשעה 10:00.", outcome="booked")

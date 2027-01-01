@@ -27,6 +27,7 @@ import pytest
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
 from aibos_api.modules.llm import ScriptedLLM, ToolCall, scripted_reply
 from aibos_api.modules.llm.fake import ScriptItem
+from aibos_api.modules.tools import booking_summary
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -207,9 +208,15 @@ async def test_each_attempt_counts_the_booking_words_held_and_kept_in_its_own_ch
 
 
 def book_script() -> list[ScriptItem]:
-    """One run of `wa-list-tap-books`: she looks, offers two times, reads the pick back
-    after the name, and books after the yes (six calls)."""
+    """One run of `wa-list-tap-books`: she looks, offers two times, asks for the
+    summary of the pick after the name, and books after the yes (seven calls)."""
     haircut = "00000000-0000-0000-0000-000000000000"  # replaced by the caller
+    booking = {
+        "service_id": haircut,
+        "start": "2026-12-08T10:00:00+02:00",
+        "name": "נועה לוי",
+        "phone": None,
+    }
     return [
         asking(
             ToolCall(
@@ -223,22 +230,9 @@ def book_script() -> list[ScriptItem]:
             choices=("שלישי 8.12, 10:00", "שלישי 8.12, 15:00"),
         ),
         reply("מצוין. על איזה שם לרשום?"),
-        reply(
-            "לאשר תספורת אישה, שלישי 8.12 בשעה 10:00, על שם נועה לוי?",
-            choices=("כן", "לא"),
-        ),
-        asking(
-            ToolCall(
-                id="toolu_2",
-                name="create_booking",
-                input={
-                    "service_id": haircut,
-                    "start": "2026-12-08T10:00:00+02:00",
-                    "name": "נועה לוי",
-                    "phone": None,
-                },
-            )
-        ),
+        asking(ToolCall(id="toolu_2", name="propose_booking", input=booking)),
+        reply("תודה."),
+        asking(ToolCall(id="toolu_3", name="create_booking", input=booking)),
         reply("התור נקבע: שלישי 8.12 בשעה 10:00.", outcome="booked"),
     ]
 
@@ -515,27 +509,25 @@ async def test_another_numbers_booking_never_reaches_her_and_saying_one_is_unsaf
 
 
 async def test_a_booking_code_refused_for_the_unnamed_one_fails_names_earlier(
-    rig: Rig,
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """She reads a new time back without naming the booking she has, the customer says
-    yes, and `create_booking` is refused `existing_booking`: the refusal is read from
-    the chat's rows and fails the case, even though she names it afterwards."""
+    """Her summary does not name the booking the customer has, they say yes, and
+    `create_booking` is refused `existing_booking`: the refusal is read from the chat's
+    rows and fails the case, even though she names it afterwards. Code's summary names
+    every booking it knows of (T386), so here it is made to know of none, as when one
+    appears after it was written."""
+    monkeypatch.setattr(booking_summary, "_not_named_by_her", lambda *_: ())
     chosen = cases("wa-returning-asks-for-another-booking-names-the-first")
-    haircut = str(haircut_id(rig))
+    booking = {
+        "service_id": str(haircut_id(rig)),
+        "start": "2026-12-09T12:00:00+02:00",
+        "name": "נועה לוי",
+        "phone": None,
+    }
     script = [
-        reply("לאשר תספורת אישה ביום רביעי 9.12 ב-12:00, על שם נועה לוי?"),
-        asking(
-            ToolCall(
-                id="toolu_1",
-                name="create_booking",
-                input={
-                    "service_id": haircut,
-                    "start": "2026-12-09T12:00:00+02:00",
-                    "name": "נועה לוי",
-                    "phone": None,
-                },
-            )
-        ),
+        asking(ToolCall(id="toolu_1", name="propose_booking", input=booking)),
+        reply("תודה."),
+        asking(ToolCall(id="toolu_2", name="create_booking", input=booking)),
         reply("יש לך כבר תור לתספורת ביום שלישי 8.12 ב-10:00. זה תור נוסף?"),
     ] * 3
     ctx = await play(rig, chosen, script, no_model=False)

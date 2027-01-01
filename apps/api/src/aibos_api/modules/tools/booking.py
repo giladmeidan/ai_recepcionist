@@ -67,7 +67,10 @@ here (the horizon is the business's, the diary says it); `create_booking` only f
 start and person a look of this chat returned, the person in the key and in the
 read-back; a repeat of a booking reads the diary before it answers (`booking_changed`
 where the desk cancelled or moved it); the diary checks every rule under its own lock
-instead of the live free/busy read; no claim (it refuses an overlap itself)."""
+instead of the live free/busy read; no claim (it refuses an overlap itself).
+
+THE SUMMARY ON EVERY OTHER CALENDAR (T386; `booking_summary.py`). v1's `create_booking`
+there books the stored values of the summary her last reply showed, by this path."""
 
 import asyncio
 import datetime
@@ -124,10 +127,8 @@ from aibos_api.modules.tools.contracts import (
     CheckAvailabilityInput,
     CreateBookingInput,
     ToolContext,
-    ToolDescription,
     ToolOutcome,
     ToolRefusal,
-    schema_for_model,
 )
 from aibos_api.modules.tools.diary_booking import (
     DIARY_CALENDAR_TOOLS,
@@ -143,7 +144,6 @@ from aibos_api.modules.tools.diary_booking import (
     taken_extra,
     taken_read,
 )
-from aibos_api.modules.tools.leads import CAPTURE_LEAD
 from aibos_api.modules.tools.pinned import (
     booking_permissions,
     opening_hours_of,
@@ -169,7 +169,6 @@ __all__ = [
     "MAX_SLOTS",
     "CalendarTool",
     "booked_events",
-    "describe_booking_tools",
     "execute_calendar_tool",
 ]
 
@@ -270,20 +269,6 @@ CREATE_BOOKING = CalendarTool(
 CALENDAR_TOOLS: Mapping[str, CalendarTool] = {
     t.name: t for t in (CHECK_AVAILABILITY, CREATE_BOOKING)
 }
-
-
-def describe_booking_tools() -> list[ToolDescription]:
-    """What the model is shown of the three tools of T301, in a fixed order (the order
-    is part of the cached prefix). Not part of `service.describe_tools` until the
-    prompt that uses them (step 4)."""
-    return [
-        ToolDescription(
-            CAPTURE_LEAD.name,
-            CAPTURE_LEAD.description,
-            schema_for_model(CAPTURE_LEAD.input_model),
-        ),
-        *(CALENDAR_TOOLS[name].described() for name in sorted(CALENDAR_TOOLS)),
-    ]
 
 
 # --- what a call found out before it touched the calendar ----------------------------
@@ -1007,17 +992,20 @@ async def execute_calendar_tool(
     leave: Leave | None = None,
     agreement: Agreement = READ_BACK,
     gone: frozenset[str] = frozenset(),
+    own_hints: Mapping[str, str] | None = None,
 ) -> ToolOutcome:
     """Run one call of `check_availability` or `create_booking`: the three steps of the
     module docstring. `name` must be one of `CALENDAR_TOOLS` (the diary's shapes are
     taken where the context's calendar knows people). `enter(session)` runs at
     the start of each transaction (it may raise to stop the call: nothing is written);
     `leave(session, outcome)` runs at the end of the one that wrote a success.
-    `agreement` is how a booking's yes is read; only `confirm_booking` passes one.
+    `agreement` is how a booking's yes is read; `confirm_booking` (T344) and
+    `booking_summary` (T386) pass one. `own_hints` are the latter's words for what code
+    refuses before the calendar.
     `gone` is this function's own, for its second pass (T353): the keys whose
     appointment the diary no longer has where it was booked."""
     tool = CALENDAR_TOOLS[name]
-    hints: Mapping[str, str] | None = None
+    hints = own_hints
     if knows_people(context.calendar):
         tool, hints = DIARY_CALENDAR_TOOLS[name], diary_hints(context)
     # The booking this call already made on a diary: the diary is read before it is

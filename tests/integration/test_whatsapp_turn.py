@@ -891,9 +891,21 @@ def booking(phone: str = "050-9999999", start: str = TEN) -> ToolCall:
     )
 
 
-async def read_back_and_yes(chat: Chat, when: str = "10:00") -> None:
+def summing(
+    start: str = TEN, *, name: str = NAME, phone: str | None = None
+) -> list[Any]:
+    """Her two steps of a turn that ends with the summary code writes (T386): its two
+    buttons are the yes and the no."""
+    given = {"service_id": str(HAIRCUT), "start": start, "name": name, "phone": phone}
+    call = ToolCall(
+        id=f"toolu_{uuid.uuid4().hex[:8]}", name="propose_booking", input=given
+    )
+    return [asking(call), said("תודה.")]
+
+
+async def read_back_and_yes(chat: Chat) -> None:
     chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
-    chat.model.queue.append(said(f"לאשר תספורת אישה, שלישי 1.6 בשעה {when}, {NAME}?"))
+    chat.model.queue += summing()
     await chat.run()
     chat.inbound("כן, קבעי")
 
@@ -914,25 +926,6 @@ async def test_the_verified_phone_is_the_one_the_booking_stores(chat: Chat) -> N
 ELEVEN = at(TUESDAY, 11).isoformat()
 
 
-def with_buttons(text: str) -> Any:
-    """A read-back with the two buttons she offers a yes by."""
-    return scripted_reply(
-        json.dumps(
-            {
-                "outcome": "clarify",
-                "text": text,
-                "choices": ["כן, לקבוע", "לא, שינוי"],
-                "facts": [],
-            },
-            ensure_ascii=False,
-        )
-    )
-
-
-def read_back_of(hour: int) -> str:
-    return f"לאשר תספורת אישה, שלישי 1.6 בשעה {hour}:00, {NAME}?"
-
-
 def yes_button(chat: Chat) -> Any:
     """The "כן" button of the last message she sent."""
     message = chat.port.sent[-1].message
@@ -950,20 +943,21 @@ async def test_a_tap_on_an_older_reads_back_yes_books_nothing_and_the_newest_one
     """T330 review S3: the "כן" of the 10:00 read-back, tapped after she wrote the 11:00
     one, is no yes to 11:00. She reads 11:00 back again; a tap on that "כן" books it."""
     chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
-    chat.model.queue.append(with_buttons(read_back_of(10)))
+    chat.model.queue += summing()
     await chat.run()
     old_yes = yes_button(chat)
     chat.inbound("ויש ב-11:00?")
-    chat.model.queue.append(with_buttons(read_back_of(11)))
+    chat.model.queue += summing(ELEVEN)
     await chat.run()
     assert yes_button(chat).id != old_yes.id
 
     tap_yes(chat, old_yes)  # the first reply's "כן", after the second read-back
-    chat.model.queue += [asking(booking(start=ELEVEN)), with_buttons(read_back_of(11))]
+    before = len(chat.model.requests)
+    chat.model.queue += [asking(booking(start=ELEVEN)), *summing(ELEVEN)]
     await chat.run()
     (block,) = [
         b
-        for b in chat.model.requests[-1].messages[-1].content
+        for b in chat.model.requests[before + 1].messages[-1].content
         if isinstance(b, ToolResultBlock)
     ]
     assert json.loads(block.content)["error"] == "not_a_yes"
@@ -987,7 +981,7 @@ async def test_a_tap_on_an_older_reads_back_yes_books_nothing_and_the_newest_one
 
 async def test_a_tap_on_the_last_reads_back_yes_books(chat: Chat) -> None:
     chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
-    chat.model.queue.append(with_buttons(read_back_of(10)))
+    chat.model.queue += summing()
     await chat.run()
     tap_yes(chat, yes_button(chat))
     chat.model.queue += [
@@ -1005,11 +999,9 @@ async def test_a_contact_without_a_phone_cannot_book_with_a_number_never_written
     built: tuple[str, JobPrincipal],
 ) -> None:
     nobody = Chat(throwaway, auth_users, engine, built[1].role, phone=None)
-    await read_back_and_yes(nobody)
-    nobody.model.queue += [
-        asking(booking("050-9999999")),
-        said("אפשר מספר טלפון?"),
-    ]
+    nobody.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
+    call, _ = summing(phone="050-9999999")
+    nobody.model.queue += [call, said("אפשר מספר טלפון?")]
     await nobody.run()
     # E1: a contact with no verified phone is NOT told one is known
     assert "<contact_phone>" not in str(nobody.model.requests[0].messages[-1].content)
@@ -1154,7 +1146,7 @@ async def test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reve
 
     # 1. WhatsApp books 10:00.
     chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
-    chat.model.queue.append(said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן?"))
+    chat.model.queue += summing(ten)
     await chat.run(calendar=whatsapp_calendar)
     chat.inbound("כן, קבעי")
     chat.model.queue += [asking(booking(start=ten)), said("נקבע", outcome="booked")]
@@ -1163,22 +1155,14 @@ async def test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reve
 
     # 2. The playground, with calendar memory of its own, is refused the same time.
     conversation = await playground_chat()
-    chat.model.queue.append(
-        said("לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, דנה כהן, 050-1234567?")
-    )
+    call, _ = summing(ten, phone="050-1234567")
+    chat.model.queue += [call, said("השעה נתפסה", outcome="clarify")]
     await playground_says(conversation, "תספורת אישה בעשר, דנה כהן 050-1234567")
-    chat.model.queue += [
-        asking(booking("050-1234567", ten)),
-        said("השעה נתפסה", outcome="clarify"),
-    ]
-    await playground_says(conversation, "כן, קבעי. דנה כהן 050-1234567")
     assert result_error() == "slot_taken"
     assert chat.number("select count(*) from public.bookings") == 1
 
     # 3. The playground takes 09:00; then WhatsApp is refused it.
-    chat.model.queue.append(
-        said("לאשר תספורת אישה, שלישי 1.6 בשעה 9:00, דנה כהן, 050-1234567?")
-    )
+    chat.model.queue += summing(nine, phone="050-1234567")
     await playground_says(conversation, "מה לגבי תשע? 050-1234567")
     chat.model.queue += [
         asking(booking("050-1234567", nine)),
@@ -1187,10 +1171,8 @@ async def test_a_slot_booked_on_whatsapp_is_taken_in_the_playground_and_the_reve
     await playground_says(conversation, "כן, קבעי")
     assert chat.number("select count(*) from public.bookings") == 2
     chat.inbound("אפשר גם בתשע?")
-    chat.model.queue.append(said("לאשר תספורת אישה, שלישי 1.6 בשעה 9:00, דנה כהן?"))
-    await chat.run(calendar=whatsapp_calendar)
-    chat.inbound("כן")
-    chat.model.queue += [asking(booking(start=nine)), said("השעה נתפסה")]
+    call, _ = summing(nine)
+    chat.model.queue += [call, said("השעה נתפסה")]
     await chat.run(calendar=whatsapp_calendar)
     assert result_error() == "slot_taken"
     assert chat.number("select count(*) from public.bookings") == 2

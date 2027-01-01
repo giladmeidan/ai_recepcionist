@@ -452,6 +452,8 @@ class ToolContext:
     # the proposal whose card her last reply carries (its event's `seq`); whether the
     # customer had been sent that reply when they wrote; and whether something beside
     # their words (a voice note, a picture) was not read. Each default refuses.
+    # T386, v1 on a calendar that knows no people: the first two, of the summary code
+    # writes there (`booking_summary`).
     proposed: Proposed | None = None
     shown_card: int | None = None
     reply_seen: bool = False
@@ -550,13 +552,13 @@ class CalendarTool:
 
 @dataclass(frozen=True)
 class BookingSummary:
-    """What an accepted `propose_booking` found on our own diary
-    (T352, `diary_summary`): the values the summary is written
-    from, and the guard's own word on a text (`accepts`)."""
+    """What an accepted `propose_booking` of v1 found (our own diary: T352,
+    `diary_summary`; any other calendar: T386, `booking_summary`): the values the
+    summary is written from, and the guard's own word on a text (`accepts`)."""
 
     service: str
     start: datetime.datetime  # at the salon's own clock
-    person: str
+    person: str  # "": the calendar knows no people, so the summary names none
     name: str
     phone: str | None  # as the owner dials it; None: the number the chat is with
     earlier: tuple[tuple[str, datetime.datetime], ...]
@@ -591,7 +593,7 @@ class ToolOutcome:
     # `read`: the caller keeps them as a look of the chat beside what it keeps of the
     # refusal, so that a yes to one of them can be booked.
     offered: dict[str, Any] | None = None
-    # T352, `propose_booking` on our own diary, both for this turn only: what the
+    # T352, v1's `propose_booking`, both for this turn only: what the
     # summary is written from, and the salon's questions this chat has not asked yet.
     summary: BookingSummary | None = None
     to_ask: tuple[str, ...] = ()

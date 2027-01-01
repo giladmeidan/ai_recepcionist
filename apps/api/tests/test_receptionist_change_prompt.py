@@ -12,6 +12,7 @@ from typing import Any
 from aibos_api.modules.diary.calendar_adapter import DiaryCalendar
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.receptionist import change_sentences, prompt
+from aibos_api.modules.receptionist.booking_sentences import BOOKING_PROMPT_VERSION
 from aibos_api.modules.receptionist.diary_sentences import DIARY_PROMPT_VERSION
 from aibos_api.modules.tools import EarlierBooking, PresentAppointment
 from aibos_api.modules.tools.diary_change import (
@@ -152,8 +153,8 @@ def test_a_gone_appointment_is_said_under_the_change_s_version_with_no_tool() ->
     assert gone.version == change_sentences.DIARY_CHANGE_PROMPT_VERSION
 
 
-def test_a_google_turn_is_as_it_was() -> None:
+def test_a_google_turn_has_nothing_of_a_change() -> None:
     made = built(FakeCalendar())
-    assert made.version == prompt.PROMPT_VERSION
-    assert made.system[0].text == prompt.RULES
+    assert made.version == BOOKING_PROMPT_VERSION
+    assert made.system[0].text == prompt.RULES_WITH_SUMMARY
     assert "propose_change" not in {t.name for t in made.tools}

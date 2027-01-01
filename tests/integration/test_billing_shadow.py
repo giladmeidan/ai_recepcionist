@@ -41,7 +41,7 @@ from aibos_api.modules.channels import turn as turn_module
 from aibos_api.modules.channels.turn import RECOVER_AFTER_SECONDS
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.llm import ProviderTimeout
-from aibos_api.modules.receptionist import StoredReply, start_conversation
+from aibos_api.modules.receptionist import StoredReply, loop, start_conversation
 from aibos_api.modules.receptionist.conversations import start_simulation_chat
 from aibos_api.modules.receptionist.models import TextPart
 from aibos_api.modules.tools import booking as booking_tool
@@ -62,6 +62,7 @@ from tests.integration.test_whatsapp_turn import (  # noqa: F401
     chat,
     engine,
     said,
+    summing,
 )
 from tests.integration.test_whatsapp_turn_faults import seed_chat, seed_turn
 from tests.support.booking_world import TUESDAY, at
@@ -206,11 +207,9 @@ async def ask_a_question(
 
 
 async def book(chat: Chat, hour: int, question: str, **deps: Any) -> None:
-    """One booking on WhatsApp: the read-back, then the yes that books `hour`."""
+    """One booking on WhatsApp: the summary, then the yes that books `hour`."""
     chat.inbound(question)
-    chat.model.queue.append(
-        said(f"לאשר תספורת אישה, שלישי 1.6 בשעה {hour}:00, דנה כהן?")
-    )
+    chat.model.queue += summing(at(TUESDAY, hour).isoformat())
     await chat.run(**deps)
     chat.inbound(f"כן, קבעי את זה ({hour})")
     chat.model.queue += [
@@ -823,12 +822,14 @@ async def test_of_two_bookings_in_one_turn_only_the_one_past_the_allowance_is_li
 ) -> None:
     """Today the tool allows ONE booking in a reply (`MAX_BOOKINGS_PER_TURN`, review
     S2), so this case cannot happen in production; the cap is lifted here so the
-    judgement is right the day it is raised."""
+    judgement is right the day it is raised. One summary is one booking too (T386), so
+    the last turn reads her own words back, as before it."""
     monkeypatch.setattr(booking_tool, "MAX_BOOKINGS_PER_TURN", 2)
     monkeypatch.setattr(entitlements, "load_catalog", lambda: booking_allowance(2))
     await subscribe(chat)
     await book(chat, 9, "תור אחד?", **SHADOW)  # one of two, nothing limited
     assert limits(chat) == []
+    monkeypatch.setattr(loop, "_sums_up_here", lambda _: False)
     chat.inbound("ועוד שניים, לי ולבת שלי?")
     chat.model.queue.append(
         said(

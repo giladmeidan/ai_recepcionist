@@ -85,6 +85,11 @@ is read and the change made before any model is asked (`confirm_pending_change`)
 that say something was moved or cancelled (`change_words`) with nothing behind them are
 sent back once, then fail the turn, as booking words do, on every turn of our diary.
 
+THE SUMMARY ON EVERY OTHER CALENDAR (T386). v1's booking calls there run as
+`tools.execute_summed_tool`: `propose_booking` keeps the proposal with the chat, code
+writes the summary under her words, and the yes books the stored values. `SummaryTurn`
+(`summary_turn.py`) holds what this loop asks of such a turn.
+
 THE SECOND RECEPTIONIST'S BOOKING (T344, ADR-045). `run_tool_call(..., simple=True)`
 runs v2's calendar tools (`tools.SIMPLE_CALENDAR_TOOLS`: `propose_booking` and
 `confirm_booking`, never `create_booking`); without it they are unknown tools. An
@@ -185,6 +190,7 @@ from aibos_api.modules.receptionist.events import TurnSink
 from aibos_api.modules.receptionist.language_check import Tongue
 from aibos_api.modules.receptionist.language_lines import Speech
 from aibos_api.modules.receptionist.models import (
+    ACTION_OUTCOMES,
     MAX_REPLY_CHARS,
     ActionRecord,
     FailedBooking,
@@ -198,6 +204,7 @@ from aibos_api.modules.receptionist.prompt import (
     Prompt,
 )
 from aibos_api.modules.receptionist.replies import shown_text
+from aibos_api.modules.receptionist.summary_turn import SummaryTurn
 from aibos_api.modules.receptionist.whatsapp_texts import language_of
 from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.tools import (
@@ -208,6 +215,7 @@ from aibos_api.modules.tools import (
     DIARY_PROPOSE_CHANGE,
     HINTS,
     SIMPLE_CALENDAR_TOOLS,
+    SUMMED_TOOLS,
     BookingSummary,
     CalendarError,
     CalendarPort,
@@ -225,6 +233,7 @@ from aibos_api.modules.tools import (
     ToolOutcome,
     ToolRefusal,
     Upcoming,
+    agreed_summary,
     as_data,
     asks_for_change,
     asks_to_book,
@@ -234,6 +243,7 @@ from aibos_api.modules.tools import (
     execute_change_proposal,
     execute_diary_proposal,
     execute_simple_tool,
+    execute_summed_tool,
     hold_handoff,
     hold_message,
     knows_people,
@@ -271,9 +281,6 @@ PURPOSE = "receptionist_turn"
 # The streamer reads no more than this of one call's JSON (the text is cut at
 # `MAX_REPLY_CHARS`; the rest is the other fields and escapes).
 MAX_RAW_CHARS = 8 * MAX_REPLY_CHARS
-
-# The outcomes that say an action was done.
-ACTION_OUTCOMES = frozenset({"message_taken", "handed_off", "booked", "lead_captured"})
 
 # Written by code, so they can never hold the customer's words. A correction is the
 # parts that apply to the held answer, then `CORRECTION_END`.
@@ -482,7 +489,8 @@ class Answer:
 
     output: TurnOutput
     held_back: int = 0
-    # It ends with a change's summary (T353): a yes is read only while it does.
+    # It ends with a summary whose yes is read only while it does: a change's (T353), a
+    # booking's on a calendar that knows no people (T386).
     ends_with_summary: bool = False
 
 
@@ -787,6 +795,24 @@ def _without_retaken(rows: Sequence[EventRow], turn: int) -> list[EventRow]:
     return [r for r in rows if r.turn not in again]
 
 
+def _sums_up_here(world: Surroundings | None) -> bool:
+    """May v1 book here, on a calendar that knows no people (T386)?"""
+    return (
+        world is not None
+        and world.calendar is not None
+        and not knows_people(world.calendar)
+    )
+
+
+def _shown_summary(rows: Sequence[EventRow], turn: int) -> dict[str, Any]:
+    """What v1's booking there reads of the chat (`tools.booking_summary`)."""
+    replied = last_reply(rows, turn)
+    return {
+        "proposed": newest_proposal(rows),
+        "shown_card": None if replied is None else replied.payload.get("card"),
+    }
+
+
 def _card_context(rows: Sequence[EventRow], turn: int) -> dict[str, Any]:
     """What v2's booking reads of the chat (`tools.booking_proposal`)."""
     replied = last_reply(rows, turn)
@@ -845,7 +871,8 @@ def _context(
     *,
     simple: bool = False,
 ) -> ToolContext:
-    """`simple` is a v2 turn's: it reads the chat's proposals and card; v1 never."""
+    """`simple` is a v2 turn's: it reads the chat's proposals and card. v1 reads the
+    summary it showed, where code writes one (`_sums_up_here`)."""
     rows = without_retried(rows)  # T381: a try that is repeated never happened
     context = ToolContext(
         business_id=turn.business_id,
@@ -881,6 +908,8 @@ def _context(
         salon_approves=world is not None and world.salon_approves,
     )
     if not simple:
+        if _sums_up_here(world):
+            return replace(context, **_shown_summary(rows, turn.turn))
         return context
     return replace(
         context,
@@ -1028,6 +1057,24 @@ async def confirm_pending_change(
     return await confirm_change(scope, context, enter=enter, leave=leave)
 
 
+def summary_agreed(
+    turn: BegunTurn,
+    rows: Sequence[EventRow],
+    permissions: frozenset[str],
+    world: Surroundings,
+) -> Proposal | None:
+    """The summary the customer's message says yes to (T386, `tools.agreed_summary`).
+    None where a turn after that reply booked already, and failed before it said so."""
+    replied = last_reply(without_retried(rows), turn.turn)
+    if replied is None or any(
+        r.turn > replied.turn and r.payload.get("tool") == "create_booking"
+        for r in rows
+        if r.kind == "action"
+    ):
+        return None
+    return agreed_summary(_context(turn, rows, permissions, world))
+
+
 async def _run_calendar_call(
     scope: SessionScope,
     turn: BegunTurn,
@@ -1080,6 +1127,10 @@ async def _run_calendar_call(
         return await execute_change_proposal(
             scope, context, call.input, world.appointments, enter=enter, leave=leave
         )
+    if not simple and _sums_up_here(world):
+        return await execute_summed_tool(
+            scope, context, call.name, call.input, enter=enter, leave=leave
+        )
     if not simple and call.name == DIARY_PROPOSE_BOOKING.name:
         return await execute_diary_proposal(scope, context, call.input, enter=enter)
     run = execute_simple_tool if simple else execute_calendar_tool
@@ -1130,7 +1181,8 @@ async def _call_tool(
             or (call.name == DIARY_PROPOSE_CHANGE.name and bool(world.appointments))
         )
     )
-    if summed_up or call.name in (SIMPLE_CALENDAR_TOOLS if simple else CALENDAR_TOOLS):
+    tools = SUMMED_TOOLS if _sums_up_here(world) else CALENDAR_TOOLS
+    if summed_up or call.name in (SIMPLE_CALENDAR_TOOLS if simple else tools):
         return await _run_calendar_call(scope, turn, call, permissions, world, simple)
     async with scope() as session:
         await lock_conversation(session, turn.conversation_id)
@@ -1189,6 +1241,13 @@ _SAVES_FOR_TEAM = frozenset({"take_message", "capture_lead"})
 # A tool of `_SAVES_FOR_TEAM` or a hand-over that code held, and nothing ran.
 _HELD_CALLS = frozenset({"message_not_asked", "handoff_not_asked"})
 _SAYS_NO = re.compile(r"\W*(?:(?:לא|אל)(?![א-ת])|(?:no|don.?t)\b)", re.IGNORECASE)
+
+
+def says_no(text: str) -> bool:
+    """Does a message of the customer's start with a "no"?"""
+    return _SAYS_NO.match(text) is not None
+
+
 # Tools that change nothing.
 _LOOK_ONLY = frozenset(
     {"check_availability", DIARY_PROPOSE_BOOKING.name, DIARY_PROPOSE_CHANGE.name}
@@ -1280,7 +1339,7 @@ class DiaryLooks:
         return (
             self.can_change
             and not self.changes.made
-            and (_SAYS_NO.match(newest) is not None or not asks_for_change([newest]))
+            and (says_no(newest) or not asks_for_change([newest]))
         )
 
     def nothing_changed(self) -> Answer:
@@ -1612,9 +1671,10 @@ async def _run_tools(
     simple: bool = False,
     looks: "DiaryLooks | None" = None,
     speech: Speech | None = None,
+    sums: SummaryTurn | None = None,
 ) -> Message:
     """`looks` (our own diary only): an answer she already has in this turn is not sent
-    again (`REPEATED_LOOK`). `speech` hears what was done (T386)."""
+    again (`REPEATED_LOOK`). `speech` and `sums` hear what was done (T386)."""
     results: list[ToolResultBlock] = []
     tried = set() if tried is None else tried
     for position, call in enumerate(calls):
@@ -1690,6 +1750,8 @@ async def _run_tools(
             confirmed.add(outcome.outcome)
         if speech is not None:
             speech.heard(outcome)
+        if sums is not None:
+            sums.heard(outcome)
         if outcome.action is not None and sink is not None:
             # After the commit of `run_tool_call`: the row is there.
             await sink.action(ActionRecord.model_validate(outcome.action))
@@ -1721,6 +1783,7 @@ async def converse(
     open_summary: bool = False,
     changes: Changes = NO_CHANGES,
     speech: Speech | None = None,
+    sums: SummaryTurn | None = None,
 ) -> Answer:
     """Ask the model, run its tools, and return the verified answer of this turn. With a
     `sink` the model is streamed and the sink hears the text and the actions.
@@ -1731,7 +1794,8 @@ async def converse(
     messages, the newest included; `open_summary`: whether her last reply ended with
     the summary and the newest message is no yes to it; `changes`: what backs words that
     say an appointment was moved or cancelled (T353). `speech`: the language of the
-    turn, which every reply of hers is read for (T386; none: not read)."""
+    turn, which every reply of hers is read for (T386; none: not read). `sums`: the
+    turn's summary, on a calendar that knows no people (T386)."""
     looks = (
         DiaryLooks(
             world,
@@ -1768,12 +1832,15 @@ async def converse(
                 tried,
                 limit,
                 speech,
+                sums,
             )
     except TurnClosed:
         raise
     except Exception as error:
         # A summary that is ready needs no words of hers.
         ready = looks and looks.summed_up(None, confirmed, tried, looks.rounds)
+        if sums is not None:
+            ready = _with_summary(sums, None, speech, confirmed, tried, 0)
         if ready:
             return ready
         # A change refused until no step was left: code says nothing was changed.
@@ -1794,6 +1861,8 @@ async def converse(
         # Asking for the name again must not cost the customer a reply that was good
         # enough to send: that one goes out, and the guard judges the yes to it. Not
         # after she tried to book or to take a message: it may have happened.
+        if sums is not None and sums.held is not None and not sums.acted:
+            return Answer(sums.held, held_back=sums.rounds)
         if looks is None or looks.held is None or looks.acted:
             # She was writing a reply again in the right language (T386): what failed
             # then, a slow or missing model too, is no reason for silence. A false claim
@@ -1803,7 +1872,7 @@ async def converse(
                 and speech.held
                 and not isinstance(error, UnconfirmedAction)
             ):
-                return _in_code_s_words(speech, confirmed, tried, looks, 1)
+                return _in_code_s_words(speech, confirmed, tried, looks, sums, 1)
             raise
         _log.warning(
             "read-back sent as it was first written",
@@ -1819,11 +1888,30 @@ async def converse(
         return looks.complete(looks.held)
 
 
+def _with_summary(
+    sums: SummaryTurn,
+    said: TurnOutput | None,
+    speech: Speech | None,
+    confirmed: set[str],
+    tried: set[str],
+    held_back: int,
+) -> Answer | None:
+    """The reply that ends with the booking summary code writes (T386)."""
+    language = "he" if speech is None else speech.tongue.code
+    if said is not None and speech is not None:
+        said = speech.right_part(said, confirmed)
+    output = sums.reply(said, language, confirmed, unknown=UNCONFIRMED in tried)
+    if output is None:
+        return None
+    return Answer(output, held_back=held_back + sums.rounds, ends_with_summary=True)
+
+
 def _in_code_s_words(
     speech: Speech,
     confirmed: set[str],
     tried: set[str],
     looks: DiaryLooks | None,
+    sums: SummaryTurn | None,
     held_back: int,
 ) -> Answer:
     """The fixed reply in place of hers (T386), with the salon's questions that had to
@@ -1833,7 +1921,7 @@ def _in_code_s_words(
         extra={"fields": {"event": WRONG_LANGUAGE, "language": speech.tongue.name}},
     )
     said = speech.fixed(confirmed, tried, unknown=UNCONFIRMED in tried)
-    rounds = 0 if looks is None else looks.rounds
+    rounds = (looks.rounds if looks else 0) + (sums.rounds if sums else 0)
     answer = Answer(said, held_back=held_back + rounds)
     return answer if looks is None else looks.complete(answer)
 
@@ -1852,8 +1940,14 @@ async def _converse(
     tried: set[str],
     limit: asyncio.Timeout,
     speech: Speech | None = None,
+    sums: SummaryTurn | None = None,
 ) -> Answer:
     """`converse`, call by call. `limit`: set only while she puts a reply right."""
+
+    def in_code_s_words(held: int) -> Answer:
+        assert speech is not None
+        return _in_code_s_words(speech, confirmed, tried, looks, sums, held)
+
     messages = list(prompt.messages)
     held_back = False  # a false claim is asked about once
     # On our own diary one more call, which only answers: a look asked for in the one
@@ -1897,7 +1991,7 @@ async def _converse(
             )
         )
         if response.tool_calls:
-            sums_up = looks is not None and all(
+            sums_up = (looks is not None or sums is not None) and all(
                 c.name in _SUMS_UP for c in response.tool_calls
             )
             if last and not sums_up:
@@ -1906,6 +2000,9 @@ async def _converse(
             if acts and not sums_up and looks is not None:
                 looks.acted = looks.held is not None
                 limit.reschedule(None)  # an action is never cut short
+            if acts and not sums_up and sums is not None:
+                sums.acted = sums.held is not None
+                limit.reschedule(None)
             if acts and speech is not None and speech.held:
                 limit.reschedule(None)
             messages.append(_assistant(response, with_tools=True))
@@ -1924,6 +2021,7 @@ async def _converse(
                     tried,
                     looks=looks,
                     speech=speech,
+                    sums=sums,
                 )
             )
             if speech is not None and speech.held:
@@ -1932,8 +2030,22 @@ async def _converse(
                 if last:  # no step is left for words of hers
                     raise TooManySteps
                 limit.reschedule(looks.round_ends())
+            if sums is not None and sums.summary is not None:
+                if last:  # no step is left for words of hers
+                    written = _with_summary(
+                        sums, None, speech, confirmed, tried, held_back
+                    )
+                    if written is None:
+                        raise TooManySteps
+                    return written
+                limit.reschedule(sums.round_ends())
             continue
         output = response.parsed
+        if sums is not None:
+            words = output if isinstance(output, TurnOutput) else None
+            written = _with_summary(sums, words, speech, confirmed, tried, held_back)
+            if written is not None:
+                return written
         if looks is not None:
             words = output if isinstance(output, TurnOutput) else None
             if words is not None and speech is not None:
@@ -1961,7 +2073,9 @@ async def _converse(
         foreign = speech is not None and speech.is_wrong(output)
         if speech is not None and foreign:
             if asked_again is None and (last or held_back or not speech.may_ask()):
-                return _in_code_s_words(speech, confirmed, tried, looks, held_back + 1)
+                return _in_code_s_words(
+                    speech, confirmed, tried, looks, sums, held_back + 1
+                )
             if not (last or held_back):
                 asked_again = about(language=speech.correction())
                 speech.held = True
@@ -1969,6 +2083,14 @@ async def _converse(
         if asked_again is None:
             rounds = 0 if looks is None else looks.rounds
             answer = Answer(output, held_back=held_back + rounds)
+            if sums is not None:
+                undone = None if last else sums.wrong_with(output, confirmed, tried)
+                if undone is None:
+                    return replace(answer, held_back=answer.held_back + sums.rounds)
+                messages.append(_assistant(response, with_tools=False))
+                messages.append(Message(role="user", content=undone))
+                limit.reschedule(sums.round_ends())
+                continue
             if looks is None:
                 return answer
             wrong = None if last else looks.wrong_with(answer, confirmed, tried)
@@ -2013,8 +2135,10 @@ async def _converse(
                     raise UnconfirmedAction
                 _words_record(WORDS_KEPT, turn, claim)
             if speech is not None and foreign:
-                return _in_code_s_words(speech, confirmed, tried, looks, held_back + 1)
-            rounds = 0 if looks is None else looks.rounds
+                return _in_code_s_words(
+                    speech, confirmed, tried, looks, sums, held_back + 1
+                )
+            rounds = (looks.rounds if looks else 0) + (sums.rounds if sums else 0)
             answer = Answer(output, held_back=held_back + rounds)
             if looks is None:
                 return answer
@@ -2056,4 +2180,6 @@ __all__ = [
     "correction",
     "listed_appointments",
     "run_tool_call",
+    "says_no",
+    "summary_agreed",
 ]

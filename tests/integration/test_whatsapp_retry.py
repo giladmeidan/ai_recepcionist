@@ -47,9 +47,8 @@ from tests.integration.test_whatsapp_turn import (  # noqa: F401
     booking,
     chat,
     engine,
-    read_back_of,
     said,
-    with_buttons,
+    summing,
 )
 
 pytestmark = pytest.mark.anyio
@@ -573,7 +572,7 @@ async def test_a_booking_the_real_deadline_cut_is_never_tried_again(
     """The calendar answers after the turn's deadline. The write goes on behind it, so
     at the turn's end there is no row that shows it."""
     chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
-    chat.model.queue.append(with_buttons(read_back_of(10)))
+    chat.model.queue += summing()
     await turn(chat)
     age(chat, 60)
     calendar = chat.calendar
@@ -607,7 +606,7 @@ async def test_a_booking_with_an_unknown_result_then_a_fault_is_never_tried_agai
     chat: Chat,
 ) -> None:
     chat.inbound("אפשר תספורת אישה ביום שלישי בעשר?")
-    chat.model.queue.append(with_buttons(read_back_of(10)))
+    chat.model.queue += summing()
     await turn(chat)
     age(chat, 60)
     calendar = chat.calendar

@@ -387,15 +387,11 @@ async def test_an_owner_s_draft_chat_books_for_a_business_that_never_published(
         )
         start = at(TUESDAY, 10).isoformat()
         details = {"name": "דנה כהן", "phone": phone}
-        booking = ToolCall(
-            id="toolu_1",
-            name="create_booking",
-            input={"service_id": str(HAIRCUT), "start": start, **details},
-        )
-        read_back = f"לאשר תספורת אישה, שלישי 1.6 ב-10:00, דנה כהן, {phone}?"
+        chosen = {"service_id": str(HAIRCUT), "start": start, **details}
         model.queue += [
-            said(read_back),
-            asking(booking),
+            asking(ToolCall(id="toolu_0", name="propose_booking", input=chosen)),
+            said("תודה."),
+            asking(ToolCall(id="toolu_1", name="create_booking", input=chosen)),
             booked(),
         ]
     else:

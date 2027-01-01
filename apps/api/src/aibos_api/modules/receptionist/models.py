@@ -36,6 +36,8 @@ Outcome = Literal[
     "booked",
     "lead_captured",
 ]
+# The outcomes that say an action was done.
+ACTION_OUTCOMES = frozenset({"message_taken", "handed_off", "booked", "lead_captured"})
 
 MAX_TEXT_CHARS = 2000
 MAX_TURNS = 40
@@ -235,9 +237,10 @@ class StoredReply(_Frozen):
     # (T352).
     # A harness reads it: a corrected claim is not a clean pass.
     held_back: int = 0
-    # T344 (v2 only): the `seq` of the proposal whose booking card this reply carries;
-    # `confirm_booking` books only the one the last reply names. Absent where there is
-    # no card, so a v1 reply is stored as before; code's own, not in the API schema.
+    # The `seq` of the proposal whose booking card (T344, v2) or summary (T386, v1 on a
+    # calendar that knows no people) this reply carries: only the one the last reply
+    # names can be booked. Absent where there is none; code's own, not in the API
+    # schema.
     card: SkipJsonSchema[int | None] = Field(
         default=None, exclude_if=lambda value: value is None
     )

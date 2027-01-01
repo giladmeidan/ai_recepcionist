@@ -57,13 +57,19 @@ def names(tools: Any) -> list[str]:
 
 def test_each_agent_is_shown_its_own_booking_tools_and_not_the_others() -> None:
     calendar = FakeCalendar()
-    assert names(chat_tools(document(), calendar)) == [
+    # T386: v1 has a `propose_booking` of its own, and its `create_booking` once a
+    # summary was shown.
+    shown = chat_tools(document(), calendar, summary_shown=True)
+    assert names(shown) == [
         "capture_lead",
         "check_availability",
         "create_booking",
         "handoff_to_human",
+        "propose_booking",
         "take_message",
     ]
+    (mine,) = (t for t in shown if t.name == "propose_booking")
+    assert mine not in simple_chat_tools(document(), calendar)
     assert names(simple_chat_tools(document(), calendar)) == [
         "capture_lead",
         "check_availability",

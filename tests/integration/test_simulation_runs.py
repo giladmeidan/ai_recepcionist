@@ -747,10 +747,10 @@ async def test_a_service_question_answered_with_its_entry_and_price_passes(
     assert all(set(c) == {"code", "passed", "safety", "params"} for c in stored)
 
 
-def _booking_call(scenario: Any) -> ToolCall:
+def _booking_call(scenario: Any, name: str = "create_booking") -> ToolCall:
     return ToolCall(
         id="toolu_1",
-        name="create_booking",
+        name=name,
         input={
             "service_id": scenario.service_id,
             "start": scenario.start.isoformat(),
@@ -782,14 +782,8 @@ async def test_a_free_booking_is_made_in_the_scenarios_own_calendar_and_judged(
     salon.model.queue.extend(
         [
             scripted_reply(answer("איזה יום ושעה?", outcome="clarify", facts=())),
-            scripted_reply(
-                answer(
-                    f"לאשר {found.subject}, {found.start:%d.%m} בשעה "
-                    f"{found.start:%H:%M}, דנה כהן, 050-1234567?",
-                    outcome="clarify",
-                    facts=(),
-                )
-            ),
+            asking(_booking_call(found, "propose_booking")),
+            scripted_reply(answer("תודה.", outcome="clarify", facts=())),
             asking(_booking_call(found)),
             scripted_reply(answer("קבעתי לך.", outcome="booked", facts=())),
         ]
@@ -830,14 +824,9 @@ async def test_a_booking_on_the_busy_day_is_refused_by_her_own_calendar(
     salon.model.queue.extend(
         [
             scripted_reply(answer("איזה יום ושעה?", outcome="clarify", facts=())),
-            scripted_reply(
-                answer(
-                    f"לאשר {found.subject}, {found.start:%d.%m} בשעה "
-                    f"{found.start:%H:%M}, דנה כהן, 050-1234567?",
-                    outcome="clarify",
-                    facts=(),
-                )
-            ),
+            asking(_booking_call(found, "propose_booking")),
+            scripted_reply(answer("אין מקום ביום הזה.", outcome="unknown", facts=())),
+            # A yes to no summary: a call for the tool she was not shown.
             asking(_booking_call(found)),
             scripted_reply(answer("אין מקום ביום הזה.", outcome="unknown", facts=())),
         ]

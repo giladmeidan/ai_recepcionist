@@ -9,12 +9,13 @@ moves on a day. Nothing leaves this machine and nothing really sleeps.
 What is pinned: chat B's request holds `<earlier_bookings>` with the booking's service,
 day, time and name and nothing of chat A's texts; a second `create_booking` is refused
 `existing_booking` (no event, no claim, no row) until one of her replies named the
-first, and then books for someone else; a contact who types another's phone learns
-nothing; several bookings are listed nearest first, over five with "more"; a deleted
-event is not listed, and an error, a calendar that never answers or none leaves it
-"from the salon's records" and the turn still replies; a moved event is stated where it
-is; the calendar is read once per chat, again when the bookings change and right
-before a booking."""
+first, and then books for someone else (since T386 code's summary names every earlier
+booking, so only one that appeared after the summary can still be unnamed); a contact
+who types another's phone learns nothing; several bookings are listed nearest first,
+over five with "more"; a deleted event is not listed, and an error, a calendar that
+never answers or none leaves it "from the salon's records" and the turn still replies; a
+moved event is stated where it is; the calendar is read once per chat, again when the
+bookings change and right before a booking."""
 
 import asyncio
 import inspect
@@ -48,6 +49,7 @@ from tests.integration.test_whatsapp_turn import (  # noqa: F401
     engine,
     read_back_and_yes,
     said,
+    summing,
 )
 from tests.support.booking_world import COLOUR, HAIRCUT, TUESDAY, at
 from tests.support.contact_reads import spy_on_contact_reads
@@ -59,7 +61,7 @@ WEDNESDAY = TUESDAY + DAY
 DAUGHTER = "נועה כהן"
 CHAT_A_TEXTS = (
     "אפשר תספורת אישה ביום שלישי בעשר?",
-    f"לאשר תספורת אישה, שלישי 1.6 בשעה 10:00, {NAME}?",
+    "פרטי התור",
     "כן, קבעי",
     "התור נקבע",
 )
@@ -166,18 +168,37 @@ async def test_in_a_new_chat_she_is_told_of_the_booking_and_nothing_of_the_old_c
 # --- criteria 3 and 4: a second booking ---------------------------------------------
 
 
+async def test_the_summary_itself_names_the_first_booking_and_one_yes_books(
+    chat: Chat,
+) -> None:
+    """T386 criterion 4: code's summary says "besides the one you have", so the
+    existing_booking rule is met and the customer is not asked twice."""
+    await book_in_chat_a(chat)
+    a_day_later(chat)
+    await ask(chat, "אפשר עוד תור מחר ב-11?", *summing(at(WEDNESDAY, 11).isoformat()))
+    summary = chat.bodies()[-1]
+    assert "רביעי 2.6" in summary and "11:00" in summary
+    assert "תור נוסף" in summary and "שלישי 1.6 בשעה 10:00" in summary
+    await ask(
+        chat,
+        "כן",
+        asking(book(at(WEDNESDAY, 11))),
+        said("התור נקבע: רביעי 2.6 בשעה 11:00.", outcome="booked"),
+    )
+    assert "error" not in result_of(chat)
+    assert chat.number("select count(*) from public.bookings") == 2
+    assert len(calendar_of(chat).events) == 2
+
+
 async def test_a_second_booking_is_refused_until_she_named_the_first_then_it_books(
     chat: Chat,
 ) -> None:
-    await book_in_chat_a(chat)
-    a_day_later(chat)
     calendar = calendar_of(chat)
-    # She reads a new time back without naming the booking the customer already has.
     await ask(
-        chat,
-        "אפשר עוד תור מחר ב-11?",
-        said(f"לאשר תספורת אישה, רביעי 2.6 בשעה 11:00, {NAME}, מהמספר שממנו כתבת?"),
+        chat, "אפשר תור ביום רביעי ב-11?", *summing(at(WEDNESDAY, 11).isoformat())
     )
+    # After the summary another chat of hers books: no reply here has named that one.
+    seed_bookings(chat, [(at(TUESDAY, 10), "תספורת אישה", NAME)])
     calendar.calls.clear()
     await ask(
         chat,
@@ -192,18 +213,18 @@ async def test_a_second_booking_is_refused_until_she_named_the_first_then_it_boo
     ]
     assert NAME not in json.dumps(refused, ensure_ascii=False)
     # Code refused it before any claim, event or row; the calendar was only read back.
-    assert calendar.calls == ["get_event"]
+    assert set(calendar.calls) == {"get_event"}
     assert len(calendar.events) == 1
     assert chat.number("select count(*) from public.bookings") == 1
     assert chat.number("select count(*) from public.booking_claims") == 0
     assert chat.table(
         "select error_code from public.tool_invocations where status = 'refused'"
     ) == ["existing_booking"]
-    # Her reply named it; the customer says it is for her daughter; a read-back, a yes.
+    # The customer says it is for her daughter: a new summary, which names it; a yes.
     await ask(
         chat,
         "כן, זה בשביל הבת שלי, נועה",
-        said(f"לאשר תספורת אישה ל{DAUGHTER}, רביעי 2.6 בשעה 11:00?"),
+        *summing(at(WEDNESDAY, 11).isoformat(), name=DAUGHTER),
     )
     calendar.calls.clear()
     await ask(
@@ -363,15 +384,14 @@ async def test_only_upcoming_bookings_of_other_chats_are_listed(
 
 
 async def test_the_customers_own_words_never_name_the_booking(chat: Chat) -> None:
-    # Q4: only HER replies count. The customer writes the booking's day and time; her
-    # reply reads back only the new one: the booking is still refused.
-    await book_in_chat_a(chat)
-    a_day_later(chat)
+    # Q4: only HER replies count. The customer writes the day and time of a booking her
+    # summary could not know yet: the booking is still refused.
     await ask(
         chat,
         "יש לי תור ביום שלישי 1.6 ב-10:00, אפשר עוד אחד ביום רביעי ב-11:00?",
-        said(f"לאשר תספורת אישה, רביעי 2.6 בשעה 11:00, {NAME}?"),
+        *summing(at(WEDNESDAY, 11).isoformat()),
     )
+    seed_bookings(chat, [(at(TUESDAY, 10), "תספורת אישה", NAME)])
     await ask(
         chat,
         "כן",
@@ -391,9 +411,9 @@ async def test_a_booking_deleted_before_the_next_one_does_not_hold_it_up(
     await ask(
         chat,
         "אפשר תור ביום רביעי ב-11?",
-        said(f"לאשר תספורת אישה, רביעי 2.6 בשעה 11:00, {NAME}?"),
+        *summing(at(WEDNESDAY, 11).isoformat()),
     )
-    assert "Tuesday 2027-06-01 10:00" in told(chat)
+    assert "שלישי 1.6 בשעה 10:00" in chat.bodies()[-1]
     calendar_of(chat).events.clear()
     await ask(
         chat,

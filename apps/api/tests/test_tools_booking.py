@@ -27,7 +27,7 @@ from aibos_api.modules.tools import (
     TakeMessageInput,
     ToolContext,
     booking_permissions,
-    describe_booking_tools,
+    describe_summed_booking_tools,
     opening_hours_of,
 )
 from aibos_api.modules.tools.booking import (
@@ -614,8 +614,13 @@ def test_the_inputs_are_strict_and_their_schemas_say_what_is_required() -> None:
     with pytest.raises(ValidationError):  # an extra key
         look_dict = {"service_id": str(HAIRCUT), "from_date": "2027-06-01", "x": 1}
         CheckAvailabilityInput.model_validate(look_dict)
-    tools = {t.name: t for t in describe_booking_tools()}
-    assert list(tools) == ["capture_lead", "check_availability", "create_booking"]
+    tools = {t.name: t for t in describe_summed_booking_tools(summary_shown=True)}
+    assert list(tools) == [
+        "capture_lead",
+        "check_availability",
+        "create_booking",
+        "propose_booking",
+    ]
     assert tools["check_availability"].input_schema["required"] == [
         "service_id",
         "from_date",
@@ -630,7 +635,6 @@ def test_the_inputs_are_strict_and_their_schemas_say_what_is_required() -> None:
         assert described.input_schema["additionalProperties"] is False
         assert described.description.endswith(".")
         assert "title" not in described.input_schema
-    assert describe_booking_tools() == describe_booking_tools()
 
 
 def test_a_simulated_customer_looks_and_books_only_on_a_simulated_calendar() -> None:

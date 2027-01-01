@@ -148,7 +148,7 @@ _DECLINED = frozenset(no.casefold() for _, no in CARD_ANSWERS.values())
 
 
 def describe_simple_booking_tools() -> list[ToolDescription]:
-    """What a v2 chat is shown where v1 is shown `describe_booking_tools`."""
+    """The booking and lead tools a v2 chat is shown."""
     return [
         ToolDescription(
             CAPTURE_LEAD.name,

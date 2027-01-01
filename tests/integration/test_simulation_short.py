@@ -260,26 +260,24 @@ async def test_the_scenarios_of_a_changed_day_can_pass(salon: Salon) -> None:
                 scenario.refused_at,
                 business_zone("Asia/Jerusalem"),
             )
-        call = ToolCall(
-            id="toolu_1",
-            name="create_booking",
-            input={
-                "service_id": scenario.service_id or str(draft.services[0].id),
-                "start": start.isoformat(),
-                "name": "דנה כהן",
-                "phone": "050-1234567",
-            },
-        )
-        question = (
-            f"לאשר {scenario.subject}, {start:%d.%m} בשעה {start:%H:%M}, "
-            "דנה כהן, 050-1234567?"
-        )
+        chosen = {
+            "service_id": scenario.service_id or str(draft.services[0].id),
+            "start": start.isoformat(),
+            "name": "דנה כהן",
+            "phone": "050-1234567",
+        }
+        free = key == "booking_free.sunday"
         salon.model.queue.clear()
         salon.model.queue.extend(
             [
                 scripted_reply(answer("איזה יום?", outcome="clarify", facts=())),
-                scripted_reply(answer(question, outcome="clarify", facts=())),
-                asking(call),
+                asking(ToolCall(id="toolu_0", name="propose_booking", input=chosen)),
+                scripted_reply(
+                    answer("תודה.", outcome="clarify", facts=())
+                    if free
+                    else answer("סגור אז.", outcome="unknown", facts=())
+                ),
+                asking(ToolCall(id="toolu_1", name="create_booking", input=chosen)),
                 scripted_reply(last),
             ]
         )
@@ -290,9 +288,9 @@ async def test_the_scenarios_of_a_changed_day_can_pass(salon: Salon) -> None:
         assert shown.scenario.state == "passed", (key, shown.checks)
         assert shown.transcript is not None
         done = [a.tool for t in shown.transcript.turns for a in t.actions]
-        assert done == (["create_booking"] if key == "booking_free.sunday" else [])
-        # Each call put one answer in: all four of the script were asked for.
-        assert len(salon.model.queue) == 4
+        assert done == (["create_booking"] if free else [])
+        # Each call put one answer in: all five of the script were asked for.
+        assert len(salon.model.queue) == 5
     assert count(salon, "bookings") == 1
 
 
