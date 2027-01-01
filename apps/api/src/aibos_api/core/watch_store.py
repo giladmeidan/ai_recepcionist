@@ -17,7 +17,6 @@ class Numbers:
     """What one look found: ages, counts and codes, and the refused connections' ids."""
 
     lanes: dict[str, float]  # lane -> seconds since its last beat
-    unanswered: int
     model_calls: int
     model_failures: int
     auth_failures: int
@@ -25,7 +24,8 @@ class Numbers:
     recent_failure: bool
     ok_since_failure: bool
     ok_since_auth_failure: bool
-    jobs_failed: int
+    turn_jobs_failed: int  # a customer's turn
+    jobs_failed: int  # any other job
     connections: tuple[tuple[uuid.UUID, uuid.UUID], ...]  # (business, connection)
     connections_cut: bool
 
@@ -48,9 +48,10 @@ class Raised:
 
 @dataclass(frozen=True)
 class Owed:
-    """One mail that is owed, leased to the caller."""
+    """One mail that is owed, leased to the caller: for one incident, or for all the
+    refused connections that were due together."""
 
-    id: uuid.UUID
+    ids: tuple[uuid.UUID, ...]
     phase: str
     kind: str
     count: int
@@ -88,19 +89,43 @@ async def look_alone(session: AsyncSession) -> bool:
     return bool(result.scalar_one())
 
 
+async def limit_statements(session: AsyncSession, seconds: float) -> None:
+    """How long each statement of the rest of this transaction may take."""
+    await _run(
+        session,
+        "select pg_catalog.set_config('statement_timeout', :limit, true)",
+        limit=f"{int(seconds * 1000)}ms",
+    )
+
+
+async def look_age(session: AsyncSession) -> float | None:
+    """Seconds since a process last read everything and decided; None: never."""
+    result = await _run(session, "select private.watch_look_age()")
+    age = result.scalar_one()
+    return None if age is None else float(age)
+
+
+async def waiting(session: AsyncSession, older_seconds: int) -> int:
+    """How many messages have waited longer than this with no answer."""
+    result = await _run(
+        session,
+        "select private.watch_waiting(cast(:older as integer))",
+        older=older_seconds,
+    )
+    return int(result.scalar_one())
+
+
 async def numbers(
     session: AsyncSession,
     *,
-    unanswered_seconds: int,
     job_failed_seconds: int,
     model_window_seconds: int,
     model_quiet_seconds: int,
 ) -> Numbers:
     result = await _run(
         session,
-        "select private.watch_numbers(cast(:unanswered as integer), "
-        "cast(:jobs as integer), cast(:window as integer), cast(:quiet as integer))",
-        unanswered=unanswered_seconds,
+        "select private.watch_numbers(cast(:jobs as integer), "
+        "cast(:window as integer), cast(:quiet as integer))",
         jobs=job_failed_seconds,
         window=model_window_seconds,
         quiet=model_quiet_seconds,
@@ -109,7 +134,6 @@ async def numbers(
     model = found["model"]
     return Numbers(
         lanes={lane: float(age) for lane, age in found["lanes"].items()},
-        unanswered=found["unanswered"]["count"],
         model_calls=model["calls"],
         model_failures=model["failures"],
         auth_failures=model["auth_failures"],
@@ -117,6 +141,7 @@ async def numbers(
         recent_failure=model["recent_failure"],
         ok_since_failure=model["ok_since_failure"],
         ok_since_auth_failure=model["ok_since_auth_failure"],
+        turn_jobs_failed=found["turn_jobs_failed"],
         jobs_failed=found["jobs_failed"],
         connections=tuple(
             (uuid.UUID(c["business_id"]), uuid.UUID(c["connection_id"]))
@@ -138,16 +163,20 @@ async def open_incidents(session: AsyncSession) -> list[Incident]:
     return [Incident(r.kind, r.business_id, r.connection_id) for r in result]
 
 
-async def open_incident(session: AsyncSession, incident: Incident, count: int) -> bool:
-    """True when this call opened it."""
+async def open_incident(
+    session: AsyncSession, incident: Incident, count: int, reminder_seconds: int
+) -> bool:
+    """True when this call opened one that is to be told."""
     result = await _run(
         session,
         "select private.watch_open(:kind, cast(:business as uuid), "
-        "cast(:connection as uuid), cast(:count as integer))",
+        "cast(:connection as uuid), cast(:count as integer), "
+        "cast(:reminder as integer))",
         kind=incident.kind,
         business=incident.business_id,
         connection=incident.connection_id,
         count=count,
+        reminder=reminder_seconds,
     )
     return bool(result.scalar_one())
 
@@ -182,29 +211,28 @@ async def reminders(
     ]
 
 
-async def claim_mail(
-    session: AsyncSession, *, lease_seconds: int, limit: int
-) -> list[Owed]:
+async def claim_mail(session: AsyncSession, *, lease_seconds: int) -> Owed | None:
+    """The next mail that is owed, leased; None when there is none."""
     result = await _run(
         session,
-        "select * from private.watch_claim_mail("
-        "cast(:lease as integer), cast(:limit as integer))",
+        "select * from private.watch_claim_mail(cast(:lease as integer))",
         lease=lease_seconds,
-        limit=limit,
     )
-    owed = [
-        Owed(r.id, r.phase, r.kind, r.count, r.opened_at, r.closed_at) for r in result
-    ]
-    return sorted(owed, key=lambda one: one.opened_at)
+    row = result.one_or_none()
+    if row is None:
+        return None
+    return Owed(
+        tuple(row.ids), row.phase, row.kind, row.count, row.opened_at, row.closed_at
+    )
 
 
 async def mail_done(
-    session: AsyncSession, incident: uuid.UUID, phase: str, sent: bool
+    session: AsyncSession, incidents: Sequence[uuid.UUID], phase: str, sent: bool
 ) -> None:
     await _run(
         session,
-        "select private.watch_mail_done(cast(:id as uuid), :phase, :sent)",
-        id=incident,
+        "select private.watch_mail_done(cast(:ids as uuid[]), :phase, :sent)",
+        ids=list(incidents),
         phase=phase,
         sent=sent,
     )

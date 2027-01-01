@@ -22,6 +22,19 @@ from fastapi.routing import APIRoute, iter_route_contexts
 OPEN_ROUTES = {
     ("GET", "/health"),
     ("GET", "/health/service"),
+    *(
+        (method, "/health/service")
+        for method in (
+            "CONNECT",
+            "DELETE",
+            "HEAD",
+            "OPTIONS",
+            "PATCH",
+            "POST",
+            "PUT",
+            "TRACE",
+        )
+    ),
     ("GET", "/v1/webhooks/whatsapp"),
     ("POST", "/v1/webhooks/whatsapp"),
 }

@@ -328,12 +328,13 @@ async def tick_forever(
     stop: asyncio.Event | None = None,
     *,
     what: str = "billing",
+    wake: asyncio.Event | None = None,
 ) -> None:
     """`tick` now and then every `interval` seconds, until cancelled or until `stop` is
-    set. A tick that raises (`billing_tick` does not) is one log line, named by `what`,
-    never the end of the loop. The process stops it with `stop`, not by cancelling: a
-    query cut off in flight makes the driver log a warning, and a shutdown ends with its
-    own line."""
+    set; `wake`, once set, ends a wait early. A tick that raises (`billing_tick` does
+    not) is one log line, named by `what`, never the end of the loop. The process stops
+    it with `stop`, not by cancelling: a query cut off in flight makes the driver log a
+    warning, and a shutdown ends with its own line."""
     while stop is None or not stop.is_set():
         try:
             await tick()
@@ -342,10 +343,20 @@ async def tick_forever(
         if stop is None:
             await asyncio.sleep(interval)
             continue
+        if wake is None:
+            try:
+                await asyncio.wait_for(stop.wait(), interval)
+            except TimeoutError:
+                pass
+            continue
+        waits = [asyncio.ensure_future(one.wait()) for one in (stop, wake)]
         try:
-            await asyncio.wait_for(stop.wait(), interval)
-        except TimeoutError:
-            pass
+            await asyncio.wait(
+                waits, timeout=interval, return_when=asyncio.FIRST_COMPLETED
+            )
+        finally:
+            for waiting in waits:
+                waiting.cancel()
 
 
 def watch_transaction(session_factory: db.SessionFactory) -> watch.Transaction:
@@ -371,10 +382,12 @@ def watch_loops(
     stop: asyncio.Event,
     *,
     interval: float,
+    beat_interval: float,
     pick_up: bool,
-) -> list[asyncio.Future[None]]:
-    """The watch's look and, where a mail server is named, the loop that sends what is
-    owed (T381). Apart, so a slow mail server never delays a look."""
+) -> tuple[watch.Watch, list[asyncio.Future[None]]]:
+    """The watch (T381) and its loops: its beat, its look and, where a mail server is
+    named, the one that sends what is owed. Apart, so neither a slow look nor a slow
+    mail server delays the beat, and an alert's mail leaves as the look raises it."""
     transaction = watch_transaction(db.create_session_factory(engine))
 
     async def spent() -> Decimal:
@@ -396,23 +409,45 @@ def watch_loops(
             else None
         ),
     )
+    raised = asyncio.Event()
+
+    async def look() -> None:
+        if await watching.tick():
+            raised.set()
+
     loops: list[asyncio.Future[None]] = [
-        asyncio.ensure_future(tick_forever(watching.tick, interval, stop, what="watch"))
+        asyncio.ensure_future(
+            tick_forever(watching.beat, beat_interval, stop, what="beat")
+        ),
+        asyncio.ensure_future(tick_forever(look, interval, stop, what="watch")),
     ]
     alerts = build_alerts(settings)
     if alerts is None:  # `worker started` says so
-        return loops
+        return watching, loops
+
+    async def send() -> None:
+        raised.clear()  # before the claim, so what is raised meanwhile wakes us again
+        await watch.deliver(transaction, alerts)
+
     loops.append(
         asyncio.ensure_future(
-            tick_forever(
-                lambda: watch.deliver(transaction, alerts),
-                interval,
-                stop,
-                what="alert mail",
-            )
+            tick_forever(send, interval, stop, what="alert mail", wake=raised)
         )
     )
-    return loops
+    return watching, loops
+
+
+async def last_beat(watching: watch.Watch) -> None:
+    """A clean stop says when it was, so the time a deploy takes is counted from the
+    stop and not from the beat before it. Nothing to say where no beat was ever
+    written."""
+    if not watching.has_beaten:
+        return
+    try:
+        async with asyncio.timeout(TICK_STOP_SECONDS):
+            await watching.beat()
+    except Exception as error:  # noqa: BLE001 - only the class goes in the log
+        logger.warning(f"the last beat was not written ({type(error).__name__})")
 
 
 async def run(
@@ -575,6 +610,7 @@ async def _serve(
     billing_interval: float | None = None,
     reconcile_interval: float | None = None,
     watch_interval: float | None = None,
+    beat_interval: float | None = None,
 ) -> None:
     """The run step: check, open, optionally enqueue the sample, run, close.
 
@@ -597,6 +633,7 @@ async def _serve(
             billing_interval=billing_interval,
             reconcile_interval=reconcile_interval,
             watch_interval=watch_interval,
+            beat_interval=beat_interval,
         )
     except Exception:
         task = asyncio.current_task()
@@ -618,6 +655,7 @@ async def _run(
     billing_interval: float | None = None,
     reconcile_interval: float | None = None,
     watch_interval: float | None = None,
+    beat_interval: float | None = None,
 ) -> None:
     # Every definition is known to the queue (any worker sweeps every lane's jobs); only
     # the lane's own handlers run here.
@@ -646,6 +684,7 @@ async def _run(
         sweeper: asyncio.Future[None] | None = None
         biller: asyncio.Future[None] | None = None
         reconciler: asyncio.Future[None] | None = None
+        watching: watch.Watch | None = None
         watchers: list[asyncio.Future[None]] = []
         stop_ticking = asyncio.Event()
         try:
@@ -709,7 +748,7 @@ async def _run(
                         )
                     )
                 # T381: every serving process, whatever its lane.
-                watchers = watch_loops(
+                watching, watchers = watch_loops(
                     settings,
                     options.lane,
                     lookup_engine,
@@ -719,6 +758,9 @@ async def _run(
                     interval=settings.watch_interval_seconds
                     if watch_interval is None
                     else watch_interval,
+                    beat_interval=settings.watch_beat_seconds
+                    if beat_interval is None
+                    else beat_interval,
                     pick_up=any(b.definition == WHATSAPP_TURN for b in handlers),
                 )
             started = {
@@ -754,6 +796,8 @@ async def _run(
                 await stop_ticks(reconciler, stop_ticking)
             for watcher in watchers:
                 await stop_ticks(watcher, stop_ticking)
+            if watching is not None:
+                await last_beat(watching)
             logger.info("worker stopped")
         finally:
             if sweeper is not None:

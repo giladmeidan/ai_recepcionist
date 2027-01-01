@@ -4,7 +4,8 @@ use `/v1/...`.
 `/health` says the process answers and reaches the database. `/health/service` (T381,
 ADR-051) is for an outside monitor and says whether the receptionist is working: 200, or
 503 with the names of the parts that are not, and nothing else. It is absent (404)
-unless `HEALTH_SERVICE_KEY` is set and given in `X-Health-Key`, and its answer is kept
+unless `HEALTH_SERVICE_KEY` is set and given in `X-Health-Key` (to GET and HEAD; every
+other method is a 404), and its answer is kept
 for `HEALTH_SERVICE_CACHE_SECONDS`, so asking it cannot load the database."""
 
 import asyncio
@@ -102,14 +103,17 @@ async def health() -> HealthResponse:
 
 
 async def read_service_parts(
-    factory: SessionFactory, lane_silent_seconds: int
+    factory: SessionFactory, lane_silent_seconds: int, look_stale_seconds: int
 ) -> list[str]:
     """The names of the parts that are not ok, from the one function the API's login may
     call for it (`private.service_health`)."""
     async with session_scope(factory) as session:
         result = await session.execute(
-            text("select private.service_health(cast(:silent as integer))"),
-            {"silent": lane_silent_seconds},
+            text(
+                "select private.service_health("
+                "cast(:silent as integer), cast(:stale as integer))"
+            ),
+            {"silent": lane_silent_seconds, "stale": look_stale_seconds},
         )
         return [str(part) for part in result.scalars()]
 
@@ -149,7 +153,9 @@ async def _service_parts(request: Request) -> list[str]:
         try:
             parts = await _bounded(
                 read_service_parts(
-                    state.session_factory, state.settings.watch_lane_silent_seconds
+                    state.session_factory,
+                    state.settings.watch_lane_silent_seconds,
+                    state.settings.watch_look_stale_seconds,
                 )
             )
         except _UNREACHABLE as exc:
@@ -180,3 +186,21 @@ async def service_health(request: Request) -> ServiceHealthResponse:
             ],
         )
     return ServiceHealthResponse(status="ok")
+
+
+# The address is not there without the key, whatever the method: HEAD with it answers as
+# GET does (a monitor may ask that way), every other method is a 404 like any path that
+# does not exist, and not a 405 that would say it does.
+@router.head(
+    "/health/service", include_in_schema=False, dependencies=[Depends(_require_key)]
+)
+async def service_health_head(request: Request) -> ServiceHealthResponse:
+    return await service_health(request)
+
+
+OTHER_METHODS = ["CONNECT", "DELETE", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"]
+
+
+@router.api_route("/health/service", methods=OTHER_METHODS, include_in_schema=False)
+async def service_health_other_method() -> None:
+    raise StarletteHTTPException(404)

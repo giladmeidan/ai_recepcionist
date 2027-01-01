@@ -2,14 +2,9 @@
 settings. The mail server is a small sink of this file; nothing leaves the machine."""
 
 import asyncio
-import contextlib
 import logging
 import socket
-import socketserver
-import threading
 import time
-from collections.abc import Iterator
-from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email import message_from_bytes, policy
 from typing import Any
@@ -27,6 +22,8 @@ from aibos_api.core.alerts import (
 )
 from aibos_api.core.settings import ENV_FILE, Settings
 from pydantic import SecretStr, ValidationError
+
+from tests.support.smtp_sink import Sink, mail_server
 
 pytestmark = pytest.mark.anyio
 
@@ -50,61 +47,6 @@ MAIL = {
     "alert_mail_from": "watch@aibos.invalid",
     "alert_mail_to": "owner@aibos.invalid",
 }
-
-
-@dataclass
-class Sink:
-    """What a mail server got. `extensions` are the lines it offers after EHLO."""
-
-    port: int = 0
-    extensions: tuple[str, ...] = ()
-    commands: list[str] = field(default_factory=list)
-    mails: list[bytes] = field(default_factory=list)
-
-
-@contextlib.contextmanager
-def mail_server(sink: Sink) -> Iterator[Sink]:
-    class Session(socketserver.StreamRequestHandler):
-        def handle(self) -> None:
-            self.say("220 sink")
-            while line := self.rfile.readline():
-                command = line.decode("utf-8", "replace").strip()
-                sink.commands.append(command)
-                verb = command.split(" ", 1)[0].upper()
-                if verb == "EHLO":
-                    offered = ("sink", *sink.extensions)
-                    for number, extension in enumerate(offered, 1):
-                        dash = " " if number == len(offered) else "-"
-                        self.say(f"250{dash}{extension}")
-                elif verb == "AUTH":
-                    self.say("235 ok")
-                elif verb == "DATA":
-                    self.say("354 go on")
-                    mail = b""
-                    while (part := self.rfile.readline()) not in (b".\r\n", b""):
-                        mail += part
-                    sink.mails.append(mail)
-                    self.say("250 ok")
-                elif verb == "QUIT":
-                    self.say("221 bye")
-                    return
-                else:
-                    self.say("250 ok")
-
-        def say(self, line: str) -> None:
-            self.wfile.write(line.encode() + b"\r\n")
-
-    class Server(socketserver.ThreadingTCPServer):
-        daemon_threads = True
-
-    with Server(("127.0.0.1", sink.port), Session) as server:
-        sink.port = server.server_address[1]
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try:
-            yield sink
-        finally:
-            server.shutdown()
 
 
 def free_port() -> int:
@@ -293,7 +235,12 @@ def test_mail_is_off_unless_a_server_is_named() -> None:
         {**MAIL, "alert_smtp_port": 0},
         {**MAIL, "alert_smtp_timeout_seconds": 31},
         {"watch_interval_seconds": 0},
-        {"watch_lane_silent_seconds": 60},  # under two ticks
+        # under two beats
+        {"watch_beat_seconds": 60, "watch_lane_silent_seconds": 100},
+        {"watch_beat_seconds": 61},
+        {"watch_look_stale_seconds": 59},
+        # under two looks
+        {"watch_interval_seconds": 300, "watch_look_stale_seconds": 500},
         {"watch_unanswered_seconds": 30},
         {"watch_model_min_failures": 0},
         {"watch_model_failure_share": 0},
