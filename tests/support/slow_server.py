@@ -18,16 +18,23 @@ IN_THE_BODY = b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\nfirst"
 
 @contextlib.contextmanager
 def slow_server(
-    start: bytes, *, drip: bool = False, seconds: float = SERVER_SECONDS
+    start: bytes,
+    *,
+    drip: bool = False,
+    seconds: float = SERVER_SECONDS,
+    heard: list[bytes] | None = None,
 ) -> Iterator[str]:
-    """Its address, answering for `seconds` after a request."""
+    """Its address, answering for `seconds` after a request. What the first bytes of
+    each request were goes into `heard`."""
     stop = threading.Event()
     listener = socket.create_server(("127.0.0.1", 0))
     listener.settimeout(0.05)
 
     def answer(connection: socket.socket) -> None:
         with connection, contextlib.suppress(OSError):
-            connection.recv(65536)
+            request = connection.recv(65536)
+            if heard is not None:
+                heard.append(request)
             connection.sendall(start)
             end = time.monotonic() + seconds
             while not stop.wait(0.1) and time.monotonic() < end:

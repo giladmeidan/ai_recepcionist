@@ -1,7 +1,7 @@
 """The one adapter of `StoragePort`, for any server that speaks the S3 protocol (T378).
 
 The only file that imports the signing library (botocore, Apache 2.0). It signs an
-upload with no request to anything, and signs the headers of the three requests this
+upload with no request to anything, and signs the three requests this
 process makes itself, to ask for a file's size, read it and delete it, with the
 process's own key. No address for reading is made. Path-style addresses and version 4
 signatures, which every such server takes; no checksum the caller did not ask for.
@@ -201,9 +201,7 @@ class S3Storage:
         """A successful answer to one request, its body not yet read. Raises
         `StorageMissing` or `StorageUnavailable`."""
         url = f"{self._base}/{quote(path)}"
-        signed = AWSRequest(
-            method=method, url=url, headers={"Accept-Encoding": "identity"}
-        )
+        signed = AWSRequest(method=method, url=url)
         # A client of its own: nothing of it outlives the request or its event loop.
         async with httpx.AsyncClient(
             timeout=self._timeout,
@@ -212,9 +210,12 @@ class S3Storage:
         ) as client:
             with _translated(operation):
                 S3SigV4Auth(self._credentials, "s3", self._region).add_auth(signed)
-                request = client.build_request(
-                    method, url, headers=dict(signed.headers.items())
-                )
+                # Added after the signature: a proxy or a provider may rewrite this
+                # header, and a signed one would then refuse every request. Without
+                # it `httpx` asks for a compressed answer.
+                headers = dict(signed.headers.items())
+                headers["Accept-Encoding"] = "identity"
+                request = client.build_request(method, url, headers=headers)
                 async with asyncio.timeout_at(deadline):
                     answer = await client.send(request, stream=True)
             try:

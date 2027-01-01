@@ -209,6 +209,33 @@ async def test_the_signed_upload_names_one_path_type_size_and_ten_minutes() -> N
     assert signed.url not in repr(signed)  # the address is a secret while it lives
 
 
+@pytest.mark.parametrize(
+    ("call", "method"), [("size", "HEAD"), ("read", "GET"), ("delete", "DELETE")]
+)
+async def test_a_request_signs_only_what_no_one_on_the_way_has_a_reason_to_change(
+    call: str, method: str
+) -> None:
+    """A proxy or a provider that rewrites a signed header makes every request fail.
+    `Accept-Encoding` is one such header: it is sent, and not signed."""
+    answer = b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nx"
+    heard: list[bytes] = []
+    with slow_server(answer, seconds=0, heard=heard) as endpoint:
+        storage = s3(endpoint_url=endpoint)
+        if call == "size":
+            await storage.size("a/b")
+        elif call == "read":
+            await _read_all(storage, [])
+        else:
+            await storage.delete("a/b")
+    line, *lines = heard[0].split(b"\r\n\r\n")[0].decode().split("\r\n")
+    sent = {name.lower(): value for name, value in (x.split(": ", 1) for x in lines)}
+    assert line.split()[0] == method
+    signed = re.search(r"SignedHeaders=([^,]+),", sent["authorization"])
+    assert signed is not None
+    assert signed[1].split(";") == ["host", "x-amz-content-sha256", "x-amz-date"]
+    assert sent["accept-encoding"] == "identity"
+
+
 async def test_nothing_of_the_machines_own_vendor_configuration_is_read(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
