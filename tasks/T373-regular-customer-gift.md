@@ -128,8 +128,15 @@ For the route: `count`/`press` need every appointment of those phones from `gift
 `press(given=True)` writes `gift_given_at` = now. `suggest` takes no transaction and no role check.
 Ran: diary, eval, settings, guard, CI and import tests `866 passed`; `make lint` 0, `make typecheck` 0, `make imports` `27 kept, 0 broken`. No real
 model has seen the prompt.
-**Not done:** migration, routes, audit, contracts, isolation and integration tests, web, demo, `--set gift` in `run_evals.py`, `evals_guard.py`,
-`evals.yml`, `Makefile`, `CLAUDE.md`, the docs, the paid run.
+**Not done:** web, demo, `--set gift` in `run_evals.py`, `evals_guard.py`, `evals.yml`, `Makefile`, `CLAUDE.md`, the docs, the paid run.
+
+**Part 2, server (2027-01-01):** migration `20270101160000_diary_gift`, `diary/gift_desk.py` (new beside the listed files), routes, contracts.
+Routes under `.../diary`: `GET|PUT /gift`, `GET /gift/terms`, `POST /gift/terms/suggest`, `POST /appointments/{id}/gift`; the day list carries `gift`.
+No route for one appointment: its window reads the day's marks; a press answers with the new mark. `due_today` is of the listed appointments.
+Smallest readings: "given" on Google is `gift_off`; little data answers `suggestion: null`, no new error code; the press sets `updated_at`.
+Pins raised, none loosened: column grants, audit actions, diary writes 16 to 19. The migration has no down script (none do).
+Ran: `make test` `10173 passed, 2 skipped`, web `6215 passed`; diary, job-role and audit integration files `561 passed, 2 skipped`;
+`make tenant-isolation` `2313 passed`; lint, typecheck 0; imports `27 kept, 0 broken`; contract-check in sync. The whole integration stage is CI's.
 
 ---
 
