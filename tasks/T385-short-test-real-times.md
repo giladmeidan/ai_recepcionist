@@ -6,11 +6,11 @@ track: full
 tags: ai ui
 depends: T369
 touches: simulation diary integrations web
-status: verifying
+status: done
 lane:
 branch: task/T385-short-test-real-times
-pr:
-done:
+pr: 244
+done: 2027-01-01
 waits:
 spend:
 ---
@@ -112,6 +112,85 @@ Needed? no: fixes inside the scope the owner approved for T369 (option B), no pr
 
 ## Verification — written by `verifier` (full track only)
 
+At c6bf9abc, local stack, 2027-01-01. Browser: a scratch Playwright spec (not committed) on the servers of `tests/e2e`, `--trace off`, with a scripted
+receptionist that really calls the booking tool; no model call, nothing paid. What the real model answers was not tried. 4 passed; its users were removed. `EV` lines are its output.
+
+AC1: met. Our diary, Sunday 17:00 to 19:00; the first service's worker leaves at 16:00, the second's at 19:00. Offered, 16:30 booked (ends 17:15), 7/7, version 2 published.
+```
+[WebServer] BOOK תספורת אישה 95aaeb5d-1707-4189-aba3-fcf36b22c605 2027-01-03T16:30:00+02:00
+[WebServer] TOOL {'status': 'ok', 'result': 'booked', 'already_done': False, 'service_id': '95aaeb5d-1707-4189-aba3-fcf36b22c605', 'start': '2027-01-03T16:30:00+02:00', 'end': '2027-01-03T17:15:00+02:00'}
+```
+```
+EV A run: scenarios-v2-short-v1-20ri0120go00 7 / 7 finished
+EV A published version 2
+```
+
+AC2: met. Nobody there after 16:00, then inactive, then time off: refused, no scenario and no run; the link opens "צוות". With her Sunday to 19:00 it is offered.
+```
+EV B 16:00 on a day to 19:00 why_not: nobody_works_then scenarios: []
+EV B start anyway: Error: POST /v1/businesses/84edd68e-a81c-49b9-b0e8-8bc77cf090eb/simulation/runs answered 409 runs: [ '0' ]
+EV B link opens: /businesses/<id>/diary/staff h1: צוות
+EV B her Sunday to 19:00 why_not: null scenarios: ["booking_free.sunday","booking_free","booking_busy","out_of_policy","out_of_policy.sunday","handoff.asks_for_person"]
+EV B inactive why_not: nobody_works_then scenarios: []
+EV B time off on 2027-01-03 why_not: nobody_works_then scenarios: []
+```
+
+AC3: met. The worker's hours and services were emptied after the run; then the run's name was changed in SQL to a start at 03:00, and back.
+```
+EV A same after the diary changed: true
+EV A gate after the diary changed: true
+EV A forged scenarios-v2-short-v1-20500120go00 gate: false
+EV A restored scenarios-v2-short-v1-20ri0120go00 gate: true
+```
+
+AC4: met. A Google salon with a team note: offered, with the note (Hebrew and English); after the failed run the "after" note; on our diary its own words.
+```
+EV C note: הבדיקה בוחרת שעה לפי שעות הפתיחה, ולא קוראת את מה שכתוב בהערות על הצוות. אם אף אחד לא עובד בשעה הזאת, המזכירה תסרב בצדק והתרחיש לא יעבור. במקרה כזה אפשר להריץ בדיקה מלאה.
+EV C own-diary note: השעה נבחרה לפי שעות הצוות ביומן, והמזכירה עונה לפי ההערות על הצוות. אם כתוב בהן אחרת, היא תסרב והתרחיש לא יעבור. במקרה כזה אפשר להריץ בדיקה מלאה.
+```
+
+AC5: met. A short pass on a price of 120, then a full run on 130 with a failure, still going: a new short run gets 409, and back on 120 the older pass does not open the gate.
+```
+EV D short pass on 120, gate: true
+EV D going: running failed 1 of 10 why_not full_run_going
+EV D short refused: Error: POST /v1/businesses/55e466dd-9f03-4650-827e-ecafc0ea6380/simulation/runs answered 409
+EV D back on 120: full run running gate {"id":"simulation","passed":false,"items":["simulation_stale"],"apart":[]} why_not full_run_going
+```
+```
+$ uv run --locked --all-packages pytest tests/integration/test_simulation_short.py tests/integration/test_simulation_cassettes.py -q -rs
+41 passed, 1 skipped in 54.32s
+```
+
+AC6: met. The cassettes replay (run above; the one skip is the opt-in recording), `GENERATOR_VERSION` is still `scenarios-v2` and no cassette changed.
+```
+$ uv run --locked --all-packages pytest apps/api/tests/test_simulation_small.py -q -rs
+33 passed in 0.31s
+```
+
+AC7: met, in Hebrew and English (the full-run card and the prices in Hebrew only). Two ways on after a failed short test; the language reason; the full run going, its card gone when it ended on the open screen;
+prices; one line after a start (`[w,h]`: the other line is 1 px, for screen readers). No sideways scroll at 390 and 1280.
+```
+EV C two ways en: You can fix it and run the short test again, or run the full test on "Simulation". The result of the full test decides, also when it does not pass.
+EV D reason he למה זה נכשל | העסק לא עונה באנגלית, והתשובה הייתה צריכה להיות בעברית.
+EV D reason en Why it failed | The business does not answer in English, and the reply should have been in Hebrew.
+EV D ended on the open screen; cards: 0
+EV D ended: finished 12 / 14 why_not full_run_on_this_draft
+EV A changes: [ '\t17:00\t19:00', '\t100\t120' ]
+EV A changes 99.9: [ '\t120\t99.90' ]
+EV C after a short start, [w,h]: {"started":[[968,20]],"going":[[1,1]]}
+EV D after a full start, [w,h]: {"started":[[968,20]],"going":[[1,1]]}
+```
+
+Seen beside the criteria, not from this task: when "קביעת תור: יום ראשון" and "קביעת תור" both fail, "פרסום" shows the same sentence and the same link twice (the day is not named).
+
+Definition of done: not seen by me: CI on the latest push and `make e2e`. Still open: the Outcome section, and the status block (`pr`, `done`, `spend`). `make eval` does not apply: no prompt, schema or tool changed.
+
 ---
 
 ## Outcome
+
+- The short test of a changed day asks for an hour that someone on the team works, with a service they do, when the business books in our own
+  diary; with nobody there it says so, links to "צוות" and points to the full test. The four wordings are right.
+- Not measured: the real model has not played these scenarios (no paid run was in scope).
+- Docs: ADR-036 note, `docs/runbooks/simulation.md`, overview, BEFORE_PILOT (the full test's own booking, T343, stays).
+- Seen, older than this task: two failed bookings of one short test read the same on "פרסום", as the day is not named.
