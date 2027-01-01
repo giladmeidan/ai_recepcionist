@@ -142,6 +142,11 @@ In the order they merged. Read as above: GitHub for the merge times and CI, the 
 | T369 | #241 | after 07:47 (the yes: 22:10 the day before) | 09:32 | under 1 h 45 min |
 | T380 | #240 | 08:37 (the yes: 08:36) | 10:51, from the Mac | 2 h 14 min |
 | T385 | #244 | about 09:40, after the try-out on the Mac | 11:28 | about 1 h 48 min; one CI leg re-run: GitHub's checkout timed out before any test |
+| T379 | #243 | 08:36 (the yes) | 12:20, from the Mac | 3 h 44 min |
+| T387 | #246 | 13:28 (the yes) | 14:49 | 1 h 21 min |
+| T353 | #228 | 19:22 the day before (the yes) | 16:19, from the Mac | 20 h 57 min; a migration, $1.2555 of $1.80, and three Google booking misses and two WhatsApp misses accepted by the owner for this task only |
+| T388 | #247 | 14:22 (the go-ahead) | 16:37 | 2 h 15 min, held at the end for #228 |
+| T378 | #242 | 08:43 (the yes to its third scope) | 17:30, from the Mac | 8 h 47 min; a migration |
 
 - **Screens and reads went through alone:** seven of the first ten merged themselves within a minute of green CI, and five of those needed the owner for nothing
   but the one yes to the whole list of tasks (T360 to T371).
