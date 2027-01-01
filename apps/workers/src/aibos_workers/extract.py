@@ -3,6 +3,10 @@ into suggestions. This file only binds it: everything that decides is
 `aibos_api.modules.sources.extract`, which the fake queue and a throwaway database test
 without a process.
 
+THE FILE STORAGE (T378) is set up at the first file that needs it, with the worker's own
+key pair (read and delete), never the API's. A worker with no storage settings starts,
+reads the sources whose pages are stored, and fails the others `storage_unavailable`.
+
 ONE CLIENT PER PROCESS, bounded by the platform cap like the API's (T323, ADR-039): no
 budget in memory, the platform's spend is read from `llm_calls` before each call. The
 Claude port is built at the first job, from the root `.env`; a process with no key has
@@ -13,6 +17,9 @@ spent. Each call's `llm_calls` row is written in a side transaction of the job
 
 from aibos_api.core.jobs.port import JobContext
 from aibos_api.core.settings import Settings
+from aibos_api.core.storage import StoragePort
+from aibos_api.core.storage_s3 import s3_storage
+from aibos_api.core.storage_settings import load_read_storage_settings
 from aibos_api.modules.llm import (
     LLMConfigurationError,
     PlatformSpendGate,
@@ -30,11 +37,13 @@ __all__ = [
     "handle_extract",
     "process_cap",
     "process_gate",
+    "process_storage",
 ]
 
 _port: list[SinkBinder | None] = []
 _gate: list[PlatformSpendGate] = []
 _cap: list[SpendCap] = []
+_storage: list[StoragePort] = []
 
 
 def configure_llm(settings: Settings) -> None:
@@ -72,5 +81,19 @@ def process_llm() -> SinkBinder | None:
     return _port[0]
 
 
+def process_storage() -> StoragePort:
+    """The process's side of the file storage, built once. Raises
+    `StorageNotConfigured` when a setting is missing or wrong."""
+    if not _storage:
+        _storage.append(s3_storage(load_read_storage_settings()))
+    return _storage[0]
+
+
 async def handle_extract(context: JobContext, payload: ExtractPayload) -> None:
-    await extract_source(context, payload, llm=process_llm(), cap=process_cap())
+    await extract_source(
+        context,
+        payload,
+        llm=process_llm(),
+        cap=process_cap(),
+        storage=process_storage,
+    )

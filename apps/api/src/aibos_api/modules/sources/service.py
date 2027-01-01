@@ -39,7 +39,7 @@ WRITERS = frozenset({Role.OWNER, Role.ADMINISTRATOR})
 STALLED_AFTER = "15 minutes"
 UNFINISHED_AFTER = "15 minutes"
 UPLOAD_UNFINISHED = "upload_unfinished"
-_SHA256_KEY = "knowledge_sources_sha256_key"
+SHA256_KEY = "knowledge_sources_sha256_key"
 
 _COLUMNS = (
     "id, kind, name, file_type, size_bytes, status, failure_code, pages, characters, "
@@ -158,7 +158,7 @@ async def register_file(
                 },
             )
     except IntegrityError as error:
-        if not _violates(error, _SHA256_KEY):
+        if not violates(error, SHA256_KEY):
             raise
         raced = True
     if raced:
@@ -198,7 +198,7 @@ async def register_file(
     return await get_source(session, business_id, source_id), True
 
 
-def _violates(error: IntegrityError, constraint: str) -> bool:
+def violates(error: IntegrityError, constraint: str) -> bool:
     orig = error.orig
     return (
         getattr(orig, "sqlstate", None) == "23505"

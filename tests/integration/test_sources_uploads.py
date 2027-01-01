@@ -388,7 +388,7 @@ async def holding(target: Target, sql: str) -> AsyncIterator[Callable[[int], Any
         password=ADMIN_PASSWORD,
         dbname=target.database,
     ) as connection:
-        connection.execute(sql)  # type: ignore[arg-type]
+        connection.execute(sql)
 
         async def waiting(n: int) -> None:
             async with asyncio.timeout(2):
@@ -635,7 +635,7 @@ def insert_source(target: Target, business: uuid.UUID, **values: str) -> str | N
         ) as connection:
             connection.execute(
                 f"insert into public.knowledge_sources (business_id, {', '.join(row)}) "
-                f"values ('{business}', {', '.join(row.values())})"  # type: ignore[arg-type]
+                f"values ('{business}', {', '.join(row.values())})"
             )
     except (psycopg.errors.CheckViolation, psycopg.errors.UniqueViolation) as error:
         return error.diag.constraint_name

@@ -5,6 +5,10 @@ from decimal import Decimal
 
 import pytest
 from aibos_api.core.settings import Settings
+from aibos_api.core.storage_settings import (
+    ReadStorageSettings,
+    StorageNotConfigured,
+)
 from aibos_api.modules.llm import (
     DatabasePlatformSpend,
     LLMConfigurationError,
@@ -188,7 +192,50 @@ async def test_the_extraction_handler_hands_the_job_the_sources_cap_and_the_mode
     monkeypatch.setattr(extract, "extract_source", record)
     monkeypatch.setattr(extract, "process_llm", lambda: fake)
     await extract.handle_extract(object(), object())  # type: ignore[arg-type]
-    assert seen == {"llm": fake, "cap": SpendCap(Decimal("0.3"), 7200)}
+    assert seen == {
+        "llm": fake,
+        "cap": SpendCap(Decimal("0.3"), 7200),
+        # Handed down itself: the storage is set up at the first file, not before.
+        "storage": extract.process_storage,
+    }
+
+
+def test_the_file_storage_is_set_up_once_at_the_first_file_with_the_read_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The worker loads the pair that reads and deletes, and never the API's."""
+    built: list[object] = []
+
+    def adapter(settings: object) -> object:
+        built.append(settings)
+        return object()
+
+    settings = ReadStorageSettings(
+        storage_endpoint_url="http://127.0.0.1:1",
+        storage_region="us-east-1",
+        storage_bucket="documents",
+        storage_read_key_id=SecretStr("read-id"),
+        storage_read_key_secret=SecretStr("read-secret"),
+    )
+    monkeypatch.setattr(extract, "_storage", [])
+    monkeypatch.setattr(extract, "load_read_storage_settings", lambda: settings)
+    monkeypatch.setattr(extract, "s3_storage", adapter)
+    assert built == []  # nothing at import, nothing at the start
+    assert extract.process_storage() is extract.process_storage()
+    assert built == [settings]
+
+
+def test_a_worker_with_no_storage_settings_says_so_at_each_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unset() -> object:
+        raise StorageNotConfigured("STORAGE_BUCKET is not set. Run make up.")
+
+    monkeypatch.setattr(extract, "_storage", [])
+    monkeypatch.setattr(extract, "load_read_storage_settings", unset)
+    for _ in range(2):
+        with pytest.raises(StorageNotConfigured):
+            extract.process_storage()
 
 
 async def test_the_website_handler_hands_the_job_the_same_sources_cap(
