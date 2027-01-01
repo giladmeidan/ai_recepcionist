@@ -26,7 +26,8 @@ before Phase 4.
    `DatabaseLimits`, and `MemoryLimits` as the fake, which the app never picks by itself.
 5. **It fails closed** (owner): a limit that cannot be checked refuses the change, 503. So the migration is applied
    before the code runs.
-6. A place is a lease of 120 s, not renewed, so a copy that died frees its places by itself.
+6. A place is a lease of 120 s, not renewed, so a copy that died frees its places by itself. A member removed while
+   their answer runs cannot give its place back (`leave_place` is for members), so it waits for the lease.
 7. Every copy reads the numbers from its own settings, so **all copies need the same values**.
 8. The database checks only that the numbers are within the settings' bounds; the caller says how many and how long.
    **The numbers therefore bind the application, not a database login that bypasses it.**
