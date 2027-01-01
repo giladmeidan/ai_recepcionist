@@ -20,6 +20,7 @@ Step-by-step scripts a person follows.
 - `google-sign-in.md` — "Continue with Google" (T215): the owner's Google client, the two values in `.env`, the try, and what each error means.
 - `alerts.md` — being told when something stops (T381): each alert and what to do, the fixed log names, the mail settings, trying it on the laptop, and what an outside monitor must cover.
 - `job-queue.md` — the queue's migrations on the shared local database, a Procrastinate upgrade, reading a job's status.
+- `keeping-data.md` — how long data is kept, the switch that deletes old data (off), and erasing one customer on request (T384): `scripts/retention.py`.
 - `large-tables.md` — changing a large table without holding its writes up (T384): an index built `concurrently` in a migration of its own, `scripts/check_indexes.py`, repairing an interrupted build, and the other changes that lock.
 - Operational runbooks (deploy, rollback, incident) arrive in Phase 5.
 

@@ -1,0 +1,73 @@
+# ADR-053: Old data is deleted by bounded database functions, behind a switch in the database
+
+## Status
+
+Accepted, 1 January 2027 (approved with the T384 plan; the owner's yes: "build it, deletion stays off"). Turning the
+switch on, for any data, needs a new yes of the owner. Replaces point 7 of ADR-018 ("No `CONCURRENTLY`"), and narrows
+ADR-018's test with it.
+
+## Context
+
+Chats, names, numbers and uploaded files were kept for ever. Deleting them is not reversible, and it reaches rows of many
+modules that must go together. No role of ours holds DELETE on a tenant table, and a job's writes are the boundary that
+ADR-020 and ADR-044 guard. Customers write at all hours, so deleting may not hold a salon up. And a plain `create index`
+on a large table stops its writes, while a test forbade the other form.
+
+## Decision
+
+1. **The switch is a row, `private.retention_switch`; no row is off.** Only the database's owner can write it
+   (`scripts/retention.py on`, after the numbers and the typed host). Each function that deletes for the daily clean-up
+   refuses without it. So no environment line, and no copied one, turns deletion on. Off, the clean-up only counts.
+2. **What is due is said once for each kind**, by an owner-only function that the count and the deletion both read. So a
+   report can never promise less than what goes. When in doubt a row stays.
+3. **The periods are settings of the worker** (`RETENTION_*_DAYS`), passed in by each call; the database refuses one under
+   30 or over 3,650 days, whoever asks.
+4. **No role gets DELETE.** A salon's rows: `SECURITY DEFINER` functions for the job role alone, the salon only from the
+   job's own business, never an argument. Across salons (which are due a look; the queue's finished jobs): the worker's
+   login alone. Everything else: nobody but the owner.
+5. **Erasing one customer is its own function, for the owner only.** It is the one path below 30 days, and it works with
+   the switch off: a request cannot wait, and needing the daily deletion for it would delete far more. It refuses while she
+   has an appointment to come, or is blocked. It writes one audit row with counts, as SQL: the second exception to "only
+   `record` writes `audit_events`".
+6. **The clean-up waits for nobody.** It locks with `skip locked`, looks again after the lock, and only tries the app's
+   advisory locks (a contact's identity, the Brain's writes, publish, and the new `snapshots.drafts`, which whoever pins a
+   snapshot takes shared). What is in use goes another day.
+7. **A kept row may outlive what it points at:** a booking and a model call lose their chat's id. Bills, usage, the audit
+   log and `llm_calls` lose no row.
+8. **A migration may hold `create index concurrently` or `drop index concurrently` as its only statement.** The Supabase
+   CLI (3.4.0) runs such a file without a transaction, also when other statements stand beside it; a failure then leaves
+   the first ones in place and the file unrecorded. One statement in the file is what keeps "all or nothing".
+
+## Consequences
+
+Good:
+
+- A mistake in a setting, or code on any login of ours, cannot turn deletion on or delete a young row.
+- 300,000 old messages of one salon go in 46 s, and storing a new message and reading the inbox get no slower
+  (`tasks/evidence/T384/`).
+
+Bad:
+
+- Much of the rule lives in SQL, beyond "no business rules in functions": a new table with a customer's data must be added
+  there, and only a test that reads every column for her name says when it was forgotten.
+- Once on, the worker can delete a salon's rows older than 30 days by passing short periods. The switch and the floor are
+  the limits, not the settings.
+- Erasing needs the owner at a terminal. There is no screen for it.
+- Not reached: what somebody else wrote about her in another chat, the salon's own Google Calendar, backups. A one-way
+  code of a booking stays in the usage ledger.
+- An interrupted concurrent build leaves a broken index: `scripts/check_indexes.py` must be run after each.
+
+## Alternatives considered
+
+- **A DELETE grant and policy for the job role.** A handler's mistake could then delete anything of a salon, of any age.
+- **An environment setting as the switch.** One copied `.env` would delete a database.
+- **Cascades from the contact or the chat.** Short, but any delete then reaches rows nobody listed, bills among them.
+- **Partitions by month.** Fast to drop, but a chat's rows do not share an age, and the isolation tests refuse partitioned
+  tables today.
+- **Blanking names and numbers instead of deleting.** The free text of a chat holds them too.
+- **Two new indexes for the deletion.** Measured: 41 s with them, 45 s without; not worth their cost on every write.
+
+## Revisit when
+
+A hosted database is chosen (backups and who its owner is), a salon must erase a customer from a screen, or one salon's
+run no longer ends within a day.

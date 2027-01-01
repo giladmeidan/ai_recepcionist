@@ -9,9 +9,9 @@ touches: `supabase/migrations`, `apps/workers` (a clean-up job), `apps/api/src/a
 status: building
 lane: project thread
 branch: task/T384-large-tables-and-keeping-data
-pr:
+pr: #254
 done:
-waits: T381 (#248) merges first; this branch is on top of it
+waits: #249 (T383), then #250 (T373) merge first
 spend:
 ---
 # T384: Old data is deleted on time, and big tables can change without a pause
@@ -172,3 +172,16 @@ None new.
 - **Criterion 5:** 300,000 messages in 10,000 chats of one salon deleted in 46 s; a message stored 95% under 17.8 ms (20.9 without), the inbox 24.7 ms (29.6 without). `tasks/evidence/T384/a4-delete-300000-beside-the-salon.txt`.
 - **Not done or not verified:** the migration is on throwaway databases only (until it is on the shared stack the background worker logs one warning each 15 minutes); real storage was not used, only the port's fake; `land` calls the file Red ("deletes rows") and will ask for the owner's answered decision.
 - **Limits:** "סקירה" stops comparing with the week before in a salon whose only chats older than two weeks were all deleted; a rejected suggestion that is forgotten may be suggested again; a one-way code of a booking stays in the usage ledger.
+
+**Part B (decision 8).** `test_queue_schema.py`: the word is allowed only as the single, named, schema-qualified `create index concurrently` or `drop index concurrently` of its file (renamed `test_concurrently_is_only_ever_a_migration_of_its_own`);
+`throwaway_db` applies such a file outside a transaction; `scripts/check_indexes.py` names broken indexes, run by a test on the real stack.
+- **Found:** the CLI (3.4.0) already runs a file with that form without a transaction, whatever stands beside it, so a failed mixed file keeps its first statements and is not recorded. ADR-018 point 7 was wrong about the CLI; ADR-053 replaces it.
+- **Criterion 9:** 300,000 rows: a write waits up to 191 ms beside a plain build, 14 ms beside a concurrent one (`tasks/evidence/T384/index.txt`).
+- **Run:** 33 and 111 tests, lint, types. Not verified: a fresh `supabase start` or `db reset` with such a file (none exists yet).
+
+**Main taken in after #248** (the squash equals the branch this stood on): 542 affected tests pass, lint and types clean. Docs: ADR-053, two runbooks, the privacy page, rules, overview, `BEFORE_PILOT.md`.
+
+## Review
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|

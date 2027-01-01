@@ -212,7 +212,14 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   text strips all. (4) A retry after a saved action can write a second row: the booking brief must not take its idempotency key
   from model text
 
-- **Deleted details in old versions** `security` `owner` · *before real customers or staff details, with retention of chats*
+- **T384: turn deletion of old data on** `security` `owner` · *before real customers*
+
+  Built and off (ADR-053, `docs/runbooks/keeping-data.md`). Each database needs the owner's yes and a backup first. Not tried
+  on a real file storage. Erasing a customer is a command for the database's owner, not a screen. Kept for ever still: the
+  file of a reading that failed, and old suggestions of a fact that is still in the Brain. When T373's gift is live, visits
+  older than 24 months stop counting.
+
+- **Deleted details in old versions** `security` `owner` · *partly answered by T384, once it is on: old versions, drafts and suggestions go*
 
   An entry the owner deleted stays readable in older versions, and any member can start a chat on one. `proposals` also keeps the
   text of deleted and replaced facts and of rejected suggestions, with their quotes; the owner accepted that until this is decided
@@ -252,7 +259,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   (1) Meta's terms 4.7 bar "AI Providers" whose AI is the primary function; that a business's own booking assistant is
   allowed is our reading, not Meta's sentence (ADR-031): confirm before real salons. (2) Inbound `channel_messages.body`
-  keeps customer text with no retention rule: decide it with the retention of chats. (3) ~~One worker
+  keeps customer text for 12 months once T384 is on. (3) ~~One worker
   runs every business's WhatsApp turns and its readings, one job at a time~~ (fixed by T379, ADR-047: turns have a lane of their own,
   and a contact's turns never run together). (4) A worker on older code takes job kinds it does not know and
   fails them (seen in T315's verification): deploy or restart workers before the API that queues a new kind. (5) ~~No limit per
@@ -600,8 +607,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
     cost (T323 S1); since T323 a forged row adds at most the per-business ceiling to the platform sum, and stops its own
     business's caps for the window.
   - Retention and deletion: granting DELETE on `businesses` would let an owner erase the whole audit history through
-    the cascade; decide with the cascade question (T010 S3, owner Q2). With it: how long chats, and the names and phones in
-    `messages_taken`, are kept, and how they are deleted (T105).
+    the cascade; decide with the cascade question (T010 S3, owner Q2). (How long chats are kept: T384.)
   - Connection and rate limits for the playground's send handler, next to T065 (T105 PS2).
   - `HEAD /health` returns 405.
   - Trust a client `X-Request-ID` only from the web app or a proxy.

@@ -53,6 +53,9 @@ Follow the `db-migration` skill for every change here.
   `authenticated`, either job role. A secret the job reads is never a table SELECT policy: use a definer function bound to
   `private.job_business_id()` that names the connection and the purpose (`private.job_channel_token`, ADR-044 D7;
   `integration_credentials` is next).
+- Old data is deleted only by the `private.retention_*` functions and `private.erase_customer` (T384, ADR-053): no role gets
+  DELETE for it. A migration that adds a table with a customer's data adds it there too. Code that pins a snapshot (a chat, a
+  run) calls `snapshots.hold_snapshots` first, in the same transaction.
 - User data access goes through `identity.user_session_scope`. `session_scope` alone has no
   privilege on tenant tables.
 - Temporary tables only `ON COMMIT DROP`. No large objects, and no tenant data in `NOTIFY`.
@@ -67,7 +70,9 @@ Follow the `db-migration` skill for every change here.
   One exception: a migration that rewrites rows no person changed inserts its audit rows itself
   (`record` needs `auth.uid()` and a membership, which SQL as `postgres` lacks): `record`'s five
   columns, actor null, a payload within its format, commented in the file as the exception
-  (T223, `20261209120000_onboarding_sources_first.sql`). Nothing else writes `audit_events` by hand.
+  (T223, `20261209120000_onboarding_sources_first.sql`). The second exception:
+  `private.erase_customer` (T384, ADR-053), one row `customer.erased` with counts only, as no member asks for it in the app.
+  Nothing else writes `audit_events` by hand.
 - A tenant-isolation `REGISTRY` entry with `absent_on` means the table must be absent on that
   target. Remove the tolerance in the same change that the merge window applies (T010).
 - Views, materialized views, partitioned tables and foreign tables in our schemas are findings of the tenant-isolation self-check (T009) until the harness is taught them. Rewrite rules on a tenant table are findings too.
