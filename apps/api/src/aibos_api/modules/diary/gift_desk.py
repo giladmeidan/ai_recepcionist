@@ -15,11 +15,17 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aibos_api.core.errors import ErrorCode
+from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.core.settings import Settings
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.diary.appointments import audit_appointment, find_appointment
-from aibos_api.modules.diary.gift import GiftAppointment, Rule, count, press
+from aibos_api.modules.diary.gift import (
+    GiftAppointment,
+    Refusal,
+    Rule,
+    count,
+    press,
+)
 from aibos_api.modules.diary.gift_read import Language, suggest
 from aibos_api.modules.diary.gift_terms import GiftTerms, gift_terms
 from aibos_api.modules.diary.models import (
@@ -236,6 +242,14 @@ async def day_marks(
     )
 
 
+def _cannot(why: Refusal) -> AppError:
+    return refused(
+        ErrorCode.APPOINTMENT_STATE,
+        "The gift cannot be marked this way.",
+        [why.value],
+    )
+
+
 async def press_gift(
     session: AsyncSession,
     business_id: uuid.UUID,
@@ -253,18 +267,12 @@ async def press_gift(
     zone = await _zone(session, business_id)
     stored = await _stored(session, business_id)
     rule = stored.rule
-    history = (
-        []
-        if rule is None
-        else await _counted(session, business_id, rule, zone, [found.phone])
-    )
+    if rule is None or stored.gift is None:
+        raise _cannot(Refusal.OFF)
+    history = await _counted(session, business_id, rule, zone, [found.phone])
     outcome = press(history, rule, zone, now, appointment_id, given=given)
-    if outcome.refusal or rule is None or stored.gift is None:
-        raise refused(
-            ErrorCode.APPOINTMENT_STATE,
-            "The gift cannot be marked this way.",
-            [outcome.refusal.value] if outcome.refusal else [],
-        )
+    if outcome.refusal:
+        raise _cannot(outcome.refusal)
     if outcome.write:
         await session.execute(
             text(
