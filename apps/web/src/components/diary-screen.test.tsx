@@ -2,7 +2,7 @@
 // reader, cancelled and no-show, one appointment's controls, a treatment with no length, and the words for each
 // refusal. Clicks, focus and the dialogs' steps are proven in the browser (`tests/e2e/diary.spec.ts`).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppointmentView, StaffView } from "../api/diary";
+import type { AppointmentView, GiftDay, GiftMarkView, StaffView } from "../api/diary";
 import type { AppointmentProblem } from "../business/diary-appointment-actions";
 import { catalogues, esc, html, ID } from "../test-support/businesses";
 import { AppointmentDialog } from "./diary-appointment";
@@ -21,6 +21,7 @@ vi.mock("../business/diary-appointment-actions", () => ({
   addAppointmentAction: vi.fn(),
   cancelAppointmentAction: vi.fn(),
   freeTimesAction: vi.fn(),
+  giftPressAction: vi.fn(),
   moveAppointmentAction: vi.fn(),
   noShowAction: vi.fn(),
 }));
@@ -60,6 +61,13 @@ const appointment = (over: Partial<AppointmentView> = {}): AppointmentView => ({
   answers: [],
   customer_change: null,
   ...over,
+});
+// The gift beside the one appointment (T373).
+const giftDay = (over: Partial<GiftMarkView> = {}): GiftDay => ({
+  visits: 5,
+  gift: "חפיפה <קטנה>",
+  marks: { a1: { visit: 5, due: true, given: false, refusal: null, ...over } },
+  due_today: 1,
 });
 const OFF = {
   id: "off",
@@ -174,7 +182,7 @@ describe.each(["he", "en"] as const)("the diary in %s", (locale) => {
     expect(out).toContain(esc(m.new.noLengthHint));
   });
 
-  const dialog = (over: Partial<AppointmentView> = {}, desk = true) =>
+  const dialog = (over: Partial<AppointmentView> = {}, desk = true, gift?: GiftDay | null) =>
     html(
       locale,
       <AppointmentDialog
@@ -186,6 +194,7 @@ describe.each(["he", "en"] as const)("the diary in %s", (locale) => {
         staff={STAFF}
         services={SERVICES}
         desk={desk}
+        gift={gift}
         onClose={vi.fn()}
         onDone={vi.fn()}
       />,
@@ -335,6 +344,9 @@ describe.each(["he", "en"] as const)("the diary in %s", (locale) => {
       maybe_saved: m.problems.maybe_saved,
       not_started: m.problems.not_started,
       key_used: m.problems.key_used,
+      gift_off: m.problems.gift_off,
+      gift_not_due: m.problems.gift_not_due,
+      gift_not_started: m.problems.gift_not_started,
     };
     const statuses = Object.keys(all) as AppointmentProblem[];
     function Said() {
@@ -343,6 +355,75 @@ describe.each(["he", "en"] as const)("the diary in %s", (locale) => {
     }
     expect(html(locale, <Said />)).toBe(
       statuses.map((status) => `<p>${esc(all[status])}</p>`).join(""),
+    );
+  });
+
+  // ---- the gift of a regular customer (T373) --------------------------------------------------------------------
+  const g = () => catalogues[locale].Diary.gift.window;
+  const filled = (words: string, visit: number) =>
+    words.replace("{visit}", String(visit)).replace("{visits}", "5");
+  const listOf = (out: string) => /data-list.*?<\/section>/s.exec(out)![0];
+
+  it("marks a due appointment in the grid, to a screen reader too, and in the phone's list", () => {
+    const out = draw({ gift: giftDay() });
+    const [, said, inside] = entry(out);
+    expect(said).toContain(esc(m.day.gift));
+    expect(inside).toMatch(new RegExp(`data-mark="gift"[^>]*>[^<]*${esc(m.day.gift)}`));
+    expect(seen(inside!).startsWith("דנה לוי")).toBe(true);
+    expect(listOf(out)).toMatch(new RegExp(`data-mark="gift"[^>]*>${esc(m.day.gift)}<`));
+  });
+
+  it("keeps the mark in sight on a 15-minute appointment, whatever the name's length", () => {
+    const short = appointment({ ends_at: "2027-01-05T08:15:00Z" });
+    const [, , inside] = entry(draw({ gift: giftDay(), appointments: [short] }));
+    expect(inside).toMatch(/<span class="[^"]*min-w-0[^"]*"><bdi>דנה לוי<\/bdi><\/span>/);
+    expect(inside).toMatch(/<span class="[^"]*shrink-0[^"]*" data-mark="gift">/);
+  });
+
+  it.each([
+    ["off or on Google", null],
+    ["not due", giftDay({ due: false, visit: 3, refusal: "gift_not_due" })],
+    ["given", giftDay({ due: false, given: true })],
+  ])("has no mark on the day when the gift is %s", (_name, gift) => {
+    expect(draw({ gift })).not.toContain('data-mark="gift"');
+  });
+
+  it("shows the visit in the window, and the gift with its button when it is due", () => {
+    const due = dialog({}, true, giftDay());
+    expect(due).toContain(esc(filled(g().due, 5)));
+    expect(due).toContain(`<bdi>${esc("חפיפה <קטנה>")}</bdi>`);
+    expect(due).toContain(`>${esc(g().give)}</button>`);
+    expect(due).toContain(esc(g().waits));
+    expect(due).not.toContain(esc(g().later));
+
+    const counted = dialog({}, true, giftDay({ due: false, visit: 3, refusal: "gift_not_due" }));
+    expect(counted).toContain(esc(filled(g().count, 3)));
+    expect(counted).not.toContain(esc(g().give));
+    expect(counted).not.toContain("<bdi>חפיפה");
+  });
+
+  it("offers no button to a viewer, nor before the appointment's day, and says from when", () => {
+    const viewer = dialog({}, false, giftDay());
+    expect(viewer).toContain(esc(filled(g().due, 5)));
+    expect(viewer).not.toContain(`>${esc(g().give)}</button>`);
+    const early = dialog({}, true, giftDay({ refusal: "not_started" }));
+    expect(early).toContain(esc(g().later));
+    expect(early).not.toContain(`>${esc(g().give)}</button>`);
+  });
+
+  it("says that it was given, with undo at the desk only", () => {
+    const given = giftDay({ due: false, given: true });
+    const desk = dialog({}, true, given);
+    expect(desk).toContain(esc(g().given));
+    expect(desk).toContain(esc(g().restart));
+    expect(desk).toContain(`>${esc(g().undo)}</button>`);
+    expect(dialog({}, false, given)).not.toContain(`>${esc(g().undo)}</button>`);
+  });
+
+  it("says nothing of a gift in the window when there is none", () => {
+    expect(dialog()).not.toContain("data-gift");
+    expect(dialog({ status: "cancelled" }, true, { ...giftDay(), marks: {} })).not.toContain(
+      "data-gift",
     );
   });
 });

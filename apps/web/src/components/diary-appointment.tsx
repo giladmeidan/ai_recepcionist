@@ -4,9 +4,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Alert, Button, Dialog, Input, Label, Select } from "@aibos/ui";
-import type { AppointmentView, StaffView } from "../api/diary";
+import type { AppointmentView, GiftDay, StaffView } from "../api/diary";
 import {
   cancelAppointmentAction,
+  giftPressAction,
   moveAppointmentAction,
   noShowAction,
   type AppointmentState,
@@ -14,6 +15,7 @@ import {
 import type { FreeChoice } from "../business/diary-day";
 import { addDays, DAYS_AHEAD, localDay } from "../business/diary-time";
 import { bookableDay, TimeChoices, useFreeTimes } from "./diary-free-times";
+import { GiftBox } from "./diary-gift-box";
 import { ProblemAlert, useProblemText } from "./diary-problem";
 import type { Treatment } from "./diary-staff-screen";
 import { useActionForm, useDiaryAction } from "./diary-staff-status";
@@ -35,6 +37,7 @@ export function AppointmentDialog({
   staff,
   services,
   desk,
+  gift,
   onClose,
   onDone,
 }: {
@@ -47,6 +50,8 @@ export function AppointmentDialog({
   services: Treatment[];
   // Owner, administrator or operator: the changes.
   desk: boolean;
+  // The gift beside the day's appointments (T373); none while off or on Google.
+  gift?: GiftDay | null;
   onClose: () => void;
   onDone: (change: Change, appointment: AppointmentView) => void;
 }) {
@@ -65,6 +70,7 @@ export function AppointmentDialog({
   // Each opening is a new mount, so this is when it was opened.
   const [openedAt] = useState(() => Date.now());
 
+  const giftMark = gift?.marks[one.id];
   const personName = (staffId: string) => staff.find((p) => p.id === staffId)?.name ?? "";
   const people = staff.filter((p) => p.is_active && p.service_ids.includes(one.service_id));
   const movable = services.some((s) => s.id === one.service_id && s.duration !== null);
@@ -102,7 +108,10 @@ export function AppointmentDialog({
         next.appointment,
       );
     }
+    // The gift's press keeps the window open: the day was read again, and the box says how it stands now.
+    if (next.status === "gift_pressed") return setLast(null);
     setLast(next);
+    if (next.status.startsWith("gift_")) lead.current?.focus();
     if (next.status === "unavailable") unanswered.current = true;
     // It is no longer what this step is about.
     else if (["was_cancelled", "was_no_show", "diary_off", "gone"].includes(next.status)) {
@@ -117,7 +126,8 @@ export function AppointmentDialog({
   const [, move, moving] = useDiaryAction(moveAppointmentAction, answered);
   const [, cancel, cancelling] = useDiaryAction(cancelAppointmentAction, answered);
   const [, mark, marking] = useDiaryAction(noShowAction, answered);
-  const pending = moving || cancelling || marking;
+  const [, pressGift, pressing] = useDiaryAction(giftPressAction, answered);
+  const pending = moving || cancelling || marking || pressing;
 
   const go = (next: Step) => {
     moved.current = true;
@@ -276,6 +286,16 @@ export function AppointmentDialog({
             <p ref={lead} tabIndex={-1} className="sr-only">
               {one.customer_name}
             </p>
+            {gift && giftMark && (
+              <GiftBox
+                visits={gift.visits}
+                gift={gift.gift}
+                mark={giftMark}
+                desk={desk}
+                pending={pressing}
+                onPress={(given) => send(pressGift, { given: `${given}` })}
+              />
+            )}
             <dl className="flex flex-col text-sm">
               {rows.map(([label, value]) => (
                 <div
