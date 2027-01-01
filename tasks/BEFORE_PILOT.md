@@ -205,7 +205,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   text of deleted and replaced facts and of rejected suggestions, with their quotes; the owner accepted that until this is decided
   (T201, 2026-12-04). Decide retention for both, and whether a viewer may chat on an old version. From T306 (ADR-036): a third
   place: a simulated draft is a snapshot row with no version and is kept, so it holds details the owner later deletes; never
-  listed, but any member's simulation transcript reads it.
+  listed, but any member's simulation transcript reads it. T368 adds to it: each draft an owner or administrator tries in
+  "שיחת ניסיון" is kept the same way, and they can read it again through that chat.
   From T328: a booking's Google Calendar event now carries the customer's phone (and, since T301, her name) in the
   business's own calendar, beyond our deletion; say so when retention and deletion are decided, and decide whether
   `docs/legal/privacy-policy.md` names the phone and whether events should be `visibility: "private"`.

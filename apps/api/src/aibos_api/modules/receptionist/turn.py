@@ -85,6 +85,7 @@ from aibos_api.modules.receptionist.conversations import (
     SessionScope,
     append_ending,
     begin_turn,
+    chat_snapshot,
     is_open,
     read_events,
     turn_views,
@@ -118,12 +119,7 @@ from aibos_api.modules.receptionist.prompt import build_prompt
 from aibos_api.modules.receptionist.replies import build_reply
 from aibos_api.modules.receptionist.simple import SimpleSettings, answer_simply
 from aibos_api.modules.snapshots.document import SnapshotDocument
-from aibos_api.modules.snapshots.service import (
-    PinnedSnapshot,
-    Snapshot,
-    get_snapshot,
-    get_snapshot_for_job,
-)
+from aibos_api.modules.snapshots.service import PinnedSnapshot
 from aibos_api.modules.tools import (
     CARD_ANSWERS,
     PERMISSION_BOOK,
@@ -198,7 +194,7 @@ class TurnContext:
     one, and (T324) the contact's upcoming bookings from other chats with the chat's
     stored read-back of them (`earlier.py`)."""
 
-    snapshot: Snapshot | PinnedSnapshot
+    snapshot: PinnedSnapshot
     history: list[TurnView]
     upcoming: Upcoming = field(default_factory=Upcoming)
     stored: dict[uuid.UUID, BookingCheck] | None = None
@@ -221,8 +217,12 @@ async def read_context(
         rows = await read_events(session, turn.business_id, turn.conversation_id)
         if not is_open(rows, turn.turn):
             raise TurnClosed
-        snapshot = await (get_snapshot_for_job if as_job else get_snapshot)(
-            session, turn.business_id, turn.snapshot_id
+        snapshot = await chat_snapshot(
+            session,
+            turn.business_id,
+            turn.snapshot_id,
+            channel=turn.channel,
+            as_job=as_job,
         )
         upcoming = Upcoming()
         if turn.contact_id is not None:

@@ -1,7 +1,9 @@
 """Conversations and the claim of a turn: start, read, `begin_turn` (T105, ADR-023).
 
-A conversation pins one snapshot for good: the live version, or the one named when the
-chat starts (decision 12). Its history is `conversation_events`, append-only. A TURN IS
+A conversation pins one snapshot for good: the live version, the one named when the
+chat starts (decision 12), or, in the playground, the draft as stored then (T368,
+ADR-036). EVERY READ OF A CHAT'S SNAPSHOT goes through `chat_snapshot`, which alone
+says who may see a draft. Its history is `conversation_events`, append-only. A TURN IS
 RUNNING while its customer message has no ending (a `reply` or a `turn_failed`) after
 it.
 
@@ -31,7 +33,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aibos_api.core.errors import AppError, ErrorCode
+from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
 from aibos_api.modules.identity.businesses import Role, require_role
 from aibos_api.modules.receptionist import texts
 from aibos_api.modules.receptionist.models import (
@@ -51,6 +53,8 @@ from aibos_api.modules.receptionist.prompt import Entry, entry_index
 from aibos_api.modules.receptionist.replies import shown_text
 from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.snapshots.service import (
+    DRAFT_WRITERS,
+    DraftNotReady,
     PinnedSnapshot,
     Snapshot,
     get_live_snapshot,
@@ -59,6 +63,7 @@ from aibos_api.modules.snapshots.service import (
     get_snapshot,
     get_snapshot_for_job,
     list_snapshots,
+    store_draft,
 )
 from aibos_api.modules.tools import ATTEMPT, CHANGE
 
@@ -99,6 +104,35 @@ def greeting_of(document: SnapshotDocument) -> str:
     return texts.DEFAULT_GREETING_HE.format(name=document.business.name)
 
 
+async def chat_snapshot(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    snapshot_id: uuid.UUID,
+    *,
+    channel: str,
+    as_job: bool = False,
+) -> PinnedSnapshot:
+    """The snapshot a chat of `channel` pins, for whoever reads it (T368): a signed-in
+    member, or with `as_job` the worker's job principal.
+
+    A VERSION is any member's. A STORED DRAFT (no version) is given only to a
+    `playground` chat whose reader may write a draft (owner, administrator), and to the
+    job's `simulation` chat; anything else gets the usual `not_found`. The database
+    cannot refuse a customer's chat pinned to a draft, so this is what keeps a draft
+    off a customer channel."""
+    if as_job:
+        snapshot = await get_snapshot_for_job(session, business_id, snapshot_id)
+        if snapshot.version is None and channel != "simulation":
+            raise _not_found()
+        return snapshot
+    snapshot = await get_pinned_snapshot(session, business_id, snapshot_id)
+    if snapshot.version is None:
+        member = await require_role(session, business_id, READERS)
+        if channel != "playground" or member.role not in DRAFT_WRITERS:
+            raise _not_found()
+    return snapshot
+
+
 async def greeting_to_send(
     session: AsyncSession, business_id: uuid.UUID, conversation_id: uuid.UUID
 ) -> str | None:
@@ -106,7 +140,9 @@ async def greeting_to_send(
     through the rule of every reply (`replies.shown_text`: no hidden character, no
     Markdown). None when nothing is left. For a session of the JOB principal."""
     row = await _conversation_row(session, business_id, conversation_id)
-    snapshot = await get_snapshot_for_job(session, business_id, row.snapshot_id)
+    snapshot = await chat_snapshot(
+        session, business_id, row.snapshot_id, channel=row.channel, as_job=True
+    )
     return shown_text(greeting_of(snapshot.document)) or None
 
 
@@ -116,12 +152,17 @@ async def start_conversation(
     *,
     channel: Channel,
     version: int | None = None,
+    draft: bool = False,
 ) -> ConversationStart:
-    """Start a chat on the live version, or on `version`, for good. Any member may.
+    """Start a chat on the live version, on `version`, or with `draft` on the Brain as
+    it is now (T368, playground only), for good. Any member may, but `draft`.
     `not_found` for a version the business does not have (and for a non-member),
     409 `not_published` when no version is live and none was named."""
     await require_member(session, business_id)
-    if version is None:
+    snapshot: PinnedSnapshot | Snapshot | None
+    if draft:
+        snapshot = await _draft_to_try(session, business_id, channel)
+    elif version is None:
         snapshot = await get_live_snapshot(session, business_id)
         if snapshot is None:
             raise AppError(
@@ -153,6 +194,29 @@ async def start_conversation(
         version=snapshot.version,
         greeting=greeting_of(snapshot.document),
         channel=channel,
+    )
+
+
+async def _draft_to_try(
+    session: AsyncSession, business_id: uuid.UUID, channel: Channel
+) -> PinnedSnapshot:
+    """The draft stored for a practice chat, in the caller's transaction: the published
+    row when one already holds the same document (`store_draft`). 403 `forbidden`
+    unless owner or administrator, 409 `draft_not_ready` with one detail per reason."""
+    try:
+        stored = await store_draft(session, business_id)
+    except DraftNotReady as error:
+        raise AppError(
+            ErrorCode.DRAFT_NOT_READY,
+            409,
+            "The draft cannot be tried yet.",
+            details=[
+                ErrorDetail(loc=["draft"], msg="The draft is not ready.", type=code)
+                for code in error.blockers
+            ],
+        ) from None
+    return await chat_snapshot(
+        session, business_id, stored.snapshot_id, channel=channel
     )
 
 
@@ -377,7 +441,9 @@ async def get_conversation(
     another business's, or is read by a non-member: one answer for all three."""
     await require_member(session, business_id)
     row = await _conversation_row(session, business_id, conversation_id)
-    snapshot: Snapshot = await get_snapshot(session, business_id, row.snapshot_id)
+    snapshot = await chat_snapshot(
+        session, business_id, row.snapshot_id, channel=row.channel
+    )
     rows = await read_events(session, business_id, conversation_id)
     index = entry_index(snapshot.document)
     return ConversationView(
@@ -456,9 +522,7 @@ async def begin_turn(
     while the last turn runs (younger than `stale_seconds`), 409 `conversation_full`
     after `MAX_TURNS` turns; an older open turn is closed as `interrupted` first."""
     await require_member(session, business_id)
-    return await _claim(
-        session, business_id, inbound, stale_seconds, snapshot_of=get_snapshot
-    )
+    return await _claim(session, business_id, inbound, stale_seconds, as_job=False)
 
 
 async def begin_turn_as_job(
@@ -472,9 +536,7 @@ async def begin_turn_as_job(
     worker has no member to check, and the session's business is the job's own, so
     Row-Level Security already shows it nothing else. Same claim, same lock, same
     refusals. Never call it with a user's session."""
-    return await _claim(
-        session, business_id, inbound, stale_seconds, snapshot_of=get_snapshot_for_job
-    )
+    return await _claim(session, business_id, inbound, stale_seconds, as_job=True)
 
 
 async def _claim(
@@ -483,11 +545,15 @@ async def _claim(
     inbound: Inbound,
     stale_seconds: float,
     *,
-    snapshot_of: Callable[..., Awaitable[Snapshot | PinnedSnapshot]],
+    as_job: bool,
 ) -> BegunTurn:
     row = await _conversation_row(session, business_id, inbound.conversation_id)
     if row.channel != inbound.channel:
         raise _not_found()
+    # Before anything is stored: a draft this caller may not read takes no message.
+    snapshot = await chat_snapshot(
+        session, business_id, row.snapshot_id, channel=row.channel, as_job=as_job
+    )
     await lock_conversation(session, inbound.conversation_id)
     rows = await read_events(session, business_id, inbound.conversation_id)
 
@@ -530,7 +596,6 @@ async def _claim(
         view = next(v for v in turn_views(rows) if v.turn == retried.turn)
         if view.state == "replied":
             # The same turn a first send returns: with the entries its facts point at.
-            snapshot = await snapshot_of(session, business_id, row.snapshot_id)
             view = with_facts(view, entry_index(snapshot.document))
         return begun(retried.turn, stored=view)
 

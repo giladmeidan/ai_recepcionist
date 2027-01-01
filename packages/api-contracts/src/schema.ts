@@ -690,7 +690,8 @@ export interface paths {
         put?: never;
         /**
          * Start Chat
-         * @description Start a chat with the receptionist, on the live version or on `version`.
+         * @description Start a chat with the receptionist: on the live version, on `version`, or on the
+         *     draft. Starts on the draft are limited per account (429).
          */
         post: operations["start_chat"];
         delete?: never;
@@ -3015,7 +3016,10 @@ export interface components {
             /** Authorization Url */
             authorization_url: string;
         };
-        /** ConversationStart */
+        /**
+         * ConversationStart
+         * @description `version` None: the chat is on a stored draft (T368).
+         */
         ConversationStart: {
             /**
              * Channel
@@ -3030,7 +3034,7 @@ export interface components {
             /** Greeting */
             greeting: string;
             /** Version */
-            version: number;
+            version: number | null;
         };
         /** ConversationView */
         ConversationView: {
@@ -3056,7 +3060,7 @@ export interface components {
             /** Turns */
             turns: components["schemas"]["TurnView"][];
             /** Version */
-            version: number;
+            version: number | null;
         };
         /**
          * CreateBusinessRequest
@@ -3435,7 +3439,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "no_phone" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "time_taken" | "time_not_free" | "appointment_state" | "diary_draft_unchecked";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "draft_not_ready" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit" | "address_invalid" | "website_in_progress" | "model_failed" | "preferences_suggest_busy" | "simulation_running" | "simulation_not_ready" | "simulation_cap_reached" | "billing_not_rateable" | "not_paused" | "window_closed" | "already_paused" | "chat_over" | "contact_blocked" | "no_phone" | "request_too_large" | "rate_limited" | "business_limit_reached" | "diary_off" | "diary_mode_refused" | "time_taken" | "time_not_free" | "appointment_state" | "diary_draft_unchecked";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -5850,9 +5854,15 @@ export interface components {
         };
         /**
          * StartConversationRequest
-         * @description `version` None means the live one.
+         * @description `version` None means the live one. `draft` asks for the Brain as it is now
+         *     (T368: owner or administrator), and then no version may be named.
          */
         StartConversationRequest: {
+            /**
+             * Draft
+             * @default false
+             */
+            draft: boolean;
             /** Version */
             version?: number | null;
         };
@@ -9917,6 +9927,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description No such business, chat or version, or not the caller's: one answer. */
             404: {
                 headers: {
@@ -9926,7 +9945,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description error.code is not_published: nothing is live to chat with. */
+            /** @description error.code is not_published: nothing is live to chat with. Or, for a draft, draft_not_ready: one detail per reason. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9937,6 +9956,15 @@ export interface operations {
             };
             /** @description The input is not valid. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

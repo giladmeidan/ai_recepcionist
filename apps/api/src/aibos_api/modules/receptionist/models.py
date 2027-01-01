@@ -328,8 +328,10 @@ class TurnView(_Frozen):
 
 
 class ConversationStart(_Frozen):
+    """`version` None: the chat is on a stored draft (T368)."""
+
     conversation_id: uuid.UUID
-    version: int
+    version: int | None
     greeting: str
     channel: Channel
 
@@ -337,7 +339,7 @@ class ConversationStart(_Frozen):
 class ConversationView(_Frozen):
     conversation_id: uuid.UUID
     channel: Channel
-    version: int
+    version: int | None  # None: a stored draft (T368)
     greeting: str
     started_at: datetime
     turns: list[TurnView]

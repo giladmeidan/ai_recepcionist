@@ -31,8 +31,9 @@ intelligence of the product as a whole.
 3. Run:  `make demo`
    - If the salon has no published version, it makes the salon and publishes it.
    - If it has one, it **changes nothing**. Your edits and deletions stay as they are. If you
-     have changes that are not published, it tells you. The receptionist answers only from the
-     **published** version, so publish them in the app if you want them in the chat.
+     have changes that are not published, it tells you. Customers are answered only from the
+     **published** version. To try the changes before you publish them, pick **טיוטה** in
+     **שיחת ניסיון**.
    - It prints the sign-in details, whether the key is set (never the key itself), and the
      address of the playground.
 4. Run:  `make start`  (keep this window open; Ctrl-C stops it)

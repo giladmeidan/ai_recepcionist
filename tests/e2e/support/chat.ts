@@ -65,11 +65,10 @@ export async function republish(page: Page, businessId: string, serviceId: strin
 
 export const playgroundUrl = (id: string) => `${webUrl}/businesses/${id}/playground`;
 
-// The button that opens a chat names the version it opens ("New chat on version 2").
+// The button that opens a chat names what it opens ("New chat on version 2", or the draft, T368).
+const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const NEW_CHAT = new RegExp(
-  `^${t("newChatOn", { version: "@" })
-    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-    .replace("@", "\\d+")}$`,
+  `^(${literal(t("newChatOn", { version: "@" })).replace("@", "\\d+")}|${literal(t("newChatOnDraft"))})$`,
 );
 
 export function chat(page: Page) {
