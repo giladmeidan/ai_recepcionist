@@ -10,8 +10,12 @@ cost, then the draft is stored (`snapshots.store_draft`, or the row of its hash 
 reused), the run is written with its frozen clock, the audit event, and the first
 scenario is queued. Every refusal comes before the first write or rolls the
 transaction back, so it writes nothing. The scenarios themselves are not stored: they
-are made again from the run's snapshot and clock (`scenarios.generate`) whenever they
-are needed.
+are made again from the run's snapshot, clock and name (`short.scenarios_of_run`)
+whenever they are needed.
+
+WHO WORKS WHEN (T385, T387). In a business that books in our own diary, the bookings a
+run asks for are chosen by the team's hours (`scenarios.TeamPicks`), once, when it
+starts; what was chosen is in the run's name.
 
 A RUN'S STATE IS DERIVED, never stored (the tables are append-only): finished when its
 results equal its scenario count; stalled when it is not finished and nothing has been
@@ -27,6 +31,7 @@ base, so they cannot pile up untested. `short_offer` decides whether a short run
 start, and `RunsReader` decides again, at publish time, whether one counts."""
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -42,7 +47,7 @@ from aibos_api.core.jobs.port import JobQueuePort, JobQueueUnavailable
 from aibos_api.core.jobs.user import enqueue_from_user_transaction
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.identity.businesses import Role, require_role
-from aibos_api.modules.integrations.team_hours import TeamHoursPort
+from aibos_api.modules.integrations.team_hours import PersonHours, TeamHoursPort
 from aibos_api.modules.integrations.zones import business_zone
 from aibos_api.modules.receptionist import (
     PROMPT_VERSION,
@@ -56,7 +61,6 @@ from aibos_api.modules.simulation.jobs import (
     spent_today,
 )
 from aibos_api.modules.simulation.scenarios import (
-    GENERATOR_VERSION,
     Place,
     Scenario,
     TeamPicks,
@@ -66,8 +70,11 @@ from aibos_api.modules.simulation.scenarios import (
 from aibos_api.modules.simulation.short import (
     SHORT_MARK,
     SHORT_PREFIX,
+    TEAM_PREFIX,
     base_id,
     base_version_of,
+    full_generator,
+    is_full_name,
     scenarios_of_run,
     short_generator,
 )
@@ -221,9 +228,17 @@ class ShortTest(_Model):
 
 
 class SimulationOverview(_Model):
+    """`nobody_works` (T387): the business books in our own diary and nobody of its
+    team works at any time the full test could ask for, so its booking scenario asks as
+    it would with no team, and she may rightly refuse it. `team_notes`: on our diary,
+    the draft has notes about the team, which she answers by and which may disagree
+    with the diary that chooses the time."""
+
     draft: DraftInfo
     mark: float
     scenarios: list[ScenarioInfo]
+    nobody_works: bool
+    team_notes: bool
     short: ShortTest | None
     latest_on_draft: RunSummary | None
     latest: RunSummary | None
@@ -283,22 +298,27 @@ _FULL = " and strpos(r.generator_version, :short_mark) = 0"
 # made on the draft's row, and publishing wrote another row with the same hash.
 # `last_passed` is about the newest full run of the business, on any snapshot: one that
 # did not pass leaves no base, so a small edit never makes a failed full run forgotten
-# (review S1). A run that stopped halfway with a failure is one too (S2). Always a row.
+# (review S1). A run that stopped halfway with a failure is one too (S2). One row per
+# version that passed, newest first, each with its run's id and name, beside the newest
+# run's; always a row. `_base` leaves out a run that cannot be made again (T387).
 _BASE = text(
     "with full_runs as (" + _RUNS + _FULL + " and r.prompt_version = :prompt), "
     "newest as (select * from full_runs where is_finished or finished > passed "
     "order by created_at desc, id limit 1), "
     "latest as (select distinct on (content_hash) * from full_runs "
     "where is_finished order by content_hash, created_at desc, id) "
-    "select b.id, b.version, coalesce((select n.is_finished and n.safety_failed = 0 "
-    "and n.passed * 100 >= n.scenario_count * :mark from newest n), true) "
-    "as last_passed, coalesce((select not n.is_finished and not n.is_stalled "
-    "from newest n), false) as going from (select 1) one left join lateral ("
-    "select p.id, p.version from latest l join public.snapshots p "
+    "select b.id, b.version, b.run_id, b.run_name, "
+    "n.id as newest_id, n.generator_version as newest_name, "
+    "coalesce(n.is_finished and n.safety_failed = 0 "
+    "and n.passed * 100 >= n.scenario_count * :mark, true) as last_passed, "
+    "coalesce(not n.is_finished and not n.is_stalled, false) as going "
+    "from (select 1) one left join newest n on true left join ("
+    "select p.id, p.version, l.id as run_id, l.generator_version as run_name "
+    "from latest l join public.snapshots p "
     "on p.business_id = :b and p.content_hash = l.content_hash "
     "and p.version is not null "
-    "where l.safety_failed = 0 and l.passed * 100 >= l.scenario_count * :mark "
-    "order by p.version desc limit 1) b on true"
+    "where l.safety_failed = 0 and l.passed * 100 >= l.scenario_count * :mark"
+    ") b on true order by b.version desc nulls last"
 )
 
 
@@ -375,6 +395,37 @@ def _info(scenario: Scenario) -> ScenarioInfo:
     )
 
 
+async def _people(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    document: SnapshotDocument,
+    clock: datetime,
+    team: TeamHoursPort | None,
+) -> Sequence[PersonHours] | None:
+    """Who works when over the days a booking can be asked for, or None: nothing typed
+    says it. Read once for a request; the caller has checked the membership."""
+    if team is None:
+        return None
+    today = clock.astimezone(business_zone(document.business.time_zone)).date()
+    return await team.team_hours(
+        session, business_id, now=clock, last_day=today + timedelta(days=HORIZON_DAYS)
+    )
+
+
+def _team_noted(document: SnapshotDocument) -> bool:
+    return any(e.notes for e in document.employees)
+
+
+def _full_test(
+    document: SnapshotDocument,
+    clock: datetime,
+    people: Sequence[PersonHours] | None,
+) -> tuple[list[Scenario], TeamPicks | None]:
+    """The full run's scenarios, and what chose its booking."""
+    picks = None if people is None else TeamPicks(people, document, clock)
+    return generate(document, clock, picks=picks), picks
+
+
 async def get_overview(
     session: AsyncSession,
     business_id: uuid.UUID,
@@ -393,6 +444,12 @@ async def get_overview(
     draft = await get_draft(session, business_id)
     on_draft = await _runs(session, business_id, content_hash=draft.content_hash)
     latest = await _runs(session, business_id)
+    people: Sequence[PersonHours] | None = None
+    whole: list[Scenario] = []
+    picks: TeamPicks | None = None
+    if draft.ready:
+        people = await _people(session, business_id, draft.document, clock, team)
+        whole, picks = _full_test(draft.document, clock, people)
     offer = (
         await short_offer(
             session,
@@ -401,7 +458,7 @@ async def get_overview(
             content_hash=draft.content_hash,
             clock=clock,
             prompt_version=prompt_version,
-            team=team,
+            people=people,
         )
         if draft.ready
         else None
@@ -411,9 +468,9 @@ async def get_overview(
             content_hash=draft.content_hash, ready=draft.ready, blockers=draft.blockers
         ),
         mark=MARK,
-        scenarios=(
-            [_info(s) for s in generate(draft.document, clock)] if draft.ready else []
-        ),
+        scenarios=[_info(s) for s in whole],
+        nobody_works=picks is not None and picks.nobody,
+        team_notes=people is not None and _team_noted(draft.document),
         short=None
         if offer is None
         else ShortTest(
@@ -473,13 +530,14 @@ async def _scenarios_of(
     session: AsyncSession, business_id: uuid.UUID, run: Any
 ) -> list[Scenario] | None:
     """The scenarios of the run, made again from its snapshot and clock, or None when
-    this code's generator is not the one that made the run's."""
+    this code cannot make the run's (another generator, or a name that holds a booking
+    the draft does not offer)."""
     base: SnapshotDocument | None = None
     if (version := base_version_of(run.generator_version)) is not None:
         found = await base_id(session, business_id, version)
         if found is not None:
             base = (await get_pinned_snapshot(session, business_id, found)).document
-    elif run.generator_version != GENERATOR_VERSION:
+    elif not is_full_name(run.generator_version):
         return None
     snapshot = await get_pinned_snapshot(session, business_id, run.snapshot_id)
     made = scenarios_of_run(
@@ -582,11 +640,23 @@ class ShortOffer:
     team_note: TeamNote | None = None
 
 
+async def _stands(
+    session: AsyncSession, business_id: uuid.UUID, run_id: uuid.UUID, name: str
+) -> bool:
+    """A full run whose name holds the team's choice (T387) counts only if its
+    scenarios can be made again: a name is only a claim. Other names are not asked, and
+    cost no read."""
+    if not name.startswith(TEAM_PREFIX):
+        return True
+    (run,) = await _runs(session, business_id, run_id=run_id)
+    return await _scenarios_of(session, business_id, run) is not None
+
+
 async def _base(
     session: AsyncSession, business_id: uuid.UUID, prompt_version: str
 ) -> tuple[uuid.UUID, int] | Why:
     """The version a small change is counted from now, or why there is none."""
-    row = (
+    rows = (
         await session.execute(
             _BASE,
             {
@@ -597,12 +667,23 @@ async def _base(
                 "mark": round(MARK * 100),
             },
         )
-    ).one()
-    if not row.last_passed:
+    ).all()
+    newest = rows[0]
+    if not newest.last_passed or (
+        newest.newest_id is not None
+        and not await _stands(
+            session, business_id, newest.newest_id, newest.newest_name
+        )
+    ):
         # One still running with a failure stops a short test too, and is not yet "the
         # last full test did not pass" (T385).
-        return Why.FULL_RUN_GOING if row.going else Why.LAST_FULL_FAILED
-    return Why.NO_FULL_PASS if row.id is None else (row.id, row.version)
+        return Why.FULL_RUN_GOING if newest.going else Why.LAST_FULL_FAILED
+    for row in rows:
+        if row.id is not None and await _stands(
+            session, business_id, row.run_id, row.run_name
+        ):
+            return (row.id, row.version)
+    return Why.NO_FULL_PASS
 
 
 async def short_offer(
@@ -613,10 +694,10 @@ async def short_offer(
     content_hash: str,
     clock: datetime,
     prompt_version: str = PROMPT_VERSION,
-    team: TeamHoursPort | None = None,
+    people: Sequence[PersonHours] | None = None,
 ) -> ShortOffer:
     """May this draft be published after a short test, and which scenarios would it
-    play at this clock? Any member."""
+    play at this clock? `people`: the team's hours (`_people`). Any member."""
     await require_role(session, business_id, READERS)
     base = await _base(session, business_id, prompt_version)
     decided = bool(
@@ -638,17 +719,6 @@ async def short_offer(
         return ShortOffer(Why.FULL_RUN_DECIDES, version)
     if isinstance(change, NotSmall):
         return ShortOffer(Why(change.value), version)
-    people = (
-        None
-        if team is None
-        else await team.team_hours(
-            session,
-            business_id,
-            now=clock,
-            last_day=clock.astimezone(business_zone(document.business.time_zone)).date()
-            + timedelta(days=HORIZON_DAYS),
-        )
-    )
     picks = None if people is None else TeamPicks(people, document, clock)
     made = generate_short(before, document, change, clock, picks)
     if made is None:
@@ -663,9 +733,7 @@ async def short_offer(
         except ToolRefusal:
             return ShortOffer(Why.CLOSED_NOW, version)
     days = {f"booking_free.{day}" for day in (*change.weekdays, *change.dates)}
-    noted = any(e.notes for e in document.employees) and any(
-        s.key in days for s in made
-    )
+    noted = _team_noted(document) and any(s.key in days for s in made)
     return ShortOffer(
         None,
         version,
@@ -684,10 +752,12 @@ class RunsReader:
     run is never finished and so never passes (D7).
 
     THE LATEST FINISHED FULL RUN DECIDES when there is one, so a short pass never hides
-    a full run that failed. Else the latest finished short run counts (T369), if it
-    still stands: its base is the base now, the change is still small against it, and
-    its results are of exactly the scenarios that gives. All of it is computed here,
-    from the stored documents, never believed from the run's row; a short run that does
+    a full run that failed. One whose name holds a booking the draft does not offer
+    (T387) counts for nothing, and no older run or short one takes its place. Else the
+    latest finished short run counts (T369), if it still stands: its base is the base
+    now, the change is still small against it, and its results are of exactly the
+    scenarios that gives. All of it is computed here, from the stored documents, never
+    believed from the run's row; a short run that does
     not stand is not a run of this draft."""
 
     def __init__(self, prompt_version: str = PROMPT_VERSION) -> None:
@@ -714,10 +784,14 @@ class RunsReader:
             scope="full",
         )
         short = False
+        running = bool(newest) and not (newest[0].is_finished or newest[0].is_stalled)
+        if latest and not await _stands(
+            session, business_id, latest[0].id, latest[0].generator_version
+        ):
+            return SimulationStanding(any_run=any_run, on_draft=False, running=running)
         if not latest:
             latest = await self._standing_short(session, business_id, content_hash)
             short = bool(latest)
-        running = bool(newest) and not (newest[0].is_finished or newest[0].is_stalled)
         if not latest:
             # A finished short run that does not stand says nothing of this draft.
             on_draft = bool(newest) and not newest[0].is_finished
@@ -831,7 +905,7 @@ async def start_run(
             ],
         ) from None
     snapshot = await get_pinned_snapshot(session, business_id, stored.snapshot_id)
-    generator = GENERATOR_VERSION
+    people = await _people(session, business_id, snapshot.document, clock, team)
     if scope == "short":
         offer = await short_offer(
             session,
@@ -840,7 +914,7 @@ async def start_run(
             content_hash=snapshot.content_hash,
             clock=clock,
             prompt_version=prompt_version,
-            team=team,
+            people=people,
         )
         if offer.why is not None or offer.base_version is None:
             raise AppError(
@@ -858,7 +932,9 @@ async def start_run(
         generator = short_generator(offer.base_version, offer.places)
         count = len(offer.scenarios)
     else:
-        count = len(generate(snapshot.document, clock))
+        whole, picks = _full_test(snapshot.document, clock, people)
+        generator = full_generator(() if picks is None else picks.places)
+        count = len(whole)
     run_id = (
         await session.execute(
             text(

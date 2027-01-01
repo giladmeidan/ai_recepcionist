@@ -23,18 +23,20 @@ const START: StartState = { status: "idle" };
 const start = orUnavailable<StartState>(startRunAction, () => ({ status: "unavailable" }));
 
 // Why only the full test will do, in words; a code this screen does not know is said without its name.
-export function useWhyNotShort() {
-  const t = useTranslations("Simulation.short.why");
+// `nobodyAtAll` (T387): nobody of the team works at any open time, so the full test finds no time either.
+export function useWhyNotShort(nobodyAtAll = false) {
+  const t = useTranslations("Simulation.short");
   return (code: string): string => {
+    if (code === "nobody_works_then" && nobodyAtAll) return t("nobodyAtAll");
     const known = WHY_NOT_SHORT.find((item) => item === code);
-    return known ? t(known) : t("unknown");
+    return known ? t(`why.${known}`) : t("why.unknown");
   };
 }
 
 // What a start that was refused says.
-function Refused({ state }: { state: StartState }) {
+function Refused({ state, nobodyAtAll }: { state: StartState; nobodyAtAll: boolean }) {
   const t = useTranslations("Simulation");
-  const why = useWhyNotShort();
+  const why = useWhyNotShort(nobodyAtAll);
   if (state.status === "idle" || state.status === "started") return null;
   const text =
     state.status !== "refused"
@@ -55,6 +57,7 @@ export function ShortTestCard({
   canRun,
   going,
   onStarted,
+  nobodyAtAll = false,
 }: {
   businessId: string;
   short: ShortTest;
@@ -63,11 +66,13 @@ export function ShortTestCard({
   going: boolean;
   // The card is gone once its test runs, so the screen around it says that it started.
   onStarted?: () => void;
+  // The overview's `nobody_works`.
+  nobodyAtAll?: boolean;
 }) {
   const t = useTranslations("Simulation.short");
   const locale = useLocale();
   const title = useScenarioTitle();
-  const why = useWhyNotShort();
+  const why = useWhyNotShort(nobodyAtAll);
   const [state, formAction] = useActionState(async (was: StartState, form: FormData) => {
     const now = await start(was, form);
     if (now.status === "started") onStarted?.();
@@ -124,7 +129,7 @@ export function ShortTestCard({
             )}
           </>
         )}
-        <Refused state={state} />
+        <Refused state={state} nobodyAtAll={nobodyAtAll} />
       </Card>
     </section>
   );

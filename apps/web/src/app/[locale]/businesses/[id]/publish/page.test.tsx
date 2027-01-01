@@ -249,6 +249,26 @@ describe.each(["he", "en"] as const)("the publish screen in %s", (locale) => {
     expect(api.readOverview).not.toHaveBeenCalled();
   });
 
+  it("says on the card that nobody works at any time, and promises none (T387)", async () => {
+    shows({ gates: [...PASSED.slice(0, 6), gate("simulation", { passed: false, items: [] })] });
+    const shown = async (nobody_works: boolean) => {
+      api.readOverview.mockResolvedValue({
+        status: "ok",
+        overview: {
+          latest_on_draft: null,
+          can_run: true,
+          nobody_works,
+          short: { why_not: "nobody_works_then", base_version: 2, scenarios: [] },
+        },
+      });
+      return draw(locale);
+    };
+    const all = await shown(true);
+    expect(all).toContain(esc(m.Simulation.short.nobodyAtAll));
+    expect(all).not.toContain(esc(m.Simulation.short.why.nobody_works_then));
+    expect(await shown(false)).toContain(esc(m.Simulation.short.why.nobody_works_then));
+  });
+
   it("never published: no table to compare with, the first version's words, an empty history", async () => {
     shows({ live: null, changes: null, history: [], next_version: 1 });
     const out = await draw(locale);
