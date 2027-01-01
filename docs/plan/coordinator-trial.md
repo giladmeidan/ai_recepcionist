@@ -151,6 +151,7 @@ In the order they merged. Read as above: GitHub for the merge times and CI, the 
 | T389 | #251 | 18:42 (the pull request) | 19:43 | 1 h 1 min, held for #248 |
 | T390 | #253 | 19:40 (the pull request) | 20:54 | 1 h 14 min |
 | T383 | #249 | 13:15 (the yes) | 22:30, from the Mac | 9 h 15 min; a migration; its test set-up used up the Mac's database connections, which took two fixes and two more CI rounds |
+| T373 | #250 | 07:48 (first part), 15:42 (the rest, after #228) | 23:27, from the Mac | 15 h 39 min with the wait for #228; $0.0208 in two paid runs: the first missed (16 of 18, mark 90%), the second passed |
 
 - **Screens and reads went through alone:** seven of the first ten merged themselves within a minute of green CI, and five of those needed the owner for nothing
   but the one yes to the whole list of tasks (T360 to T371).
