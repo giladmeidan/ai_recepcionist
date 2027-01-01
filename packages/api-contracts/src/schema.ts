@@ -5600,7 +5600,12 @@ export interface components {
              */
             type: "entry" | "suggestion";
         };
-        /** SimulationOverview */
+        /**
+         * SimulationOverview
+         * @description `nobody_works` (T387): the business books in our own diary and nobody of its
+         *     team works at any time the full test could ask for, so its booking scenario asks as
+         *     it would with no team, and she may rightly refuse it.
+         */
         SimulationOverview: {
             /** Can Run */
             can_run: boolean;
@@ -5611,6 +5616,8 @@ export interface components {
             latest_on_draft: components["schemas"]["RunSummary"] | null;
             /** Mark */
             mark: number;
+            /** Nobody Works */
+            nobody_works: boolean;
             /** Scenarios */
             scenarios: components["schemas"]["ScenarioInfo"][];
             short: components["schemas"]["ShortTest"] | null;

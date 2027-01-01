@@ -8448,6 +8448,7 @@
       },
       "SimulationOverview": {
         "additionalProperties": false,
+        "description": "`nobody_works` (T387): the business books in our own diary and nobody of its\nteam works at any time the full test could ask for, so its booking scenario asks as\nit would with no team, and she may rightly refuse it.",
         "properties": {
           "can_run": {
             "title": "Can Run",
@@ -8484,6 +8485,10 @@
             "title": "Mark",
             "type": "number"
           },
+          "nobody_works": {
+            "title": "Nobody Works",
+            "type": "boolean"
+          },
           "scenarios": {
             "items": {
               "$ref": "#/components/schemas/ScenarioInfo"
@@ -8510,6 +8515,7 @@
           "draft",
           "mark",
           "scenarios",
+          "nobody_works",
           "short",
           "latest_on_draft",
           "latest",

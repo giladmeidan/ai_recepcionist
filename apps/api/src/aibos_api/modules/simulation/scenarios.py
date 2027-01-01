@@ -33,7 +33,8 @@ own words (a service name, a date) and the fixed invented customer (a name and a
 phone), never anything a model wrote.
 
 `generate_short` (T369) picks the short test of a small change out of the same scenarios
-and the same lines: see its docstring."""
+and the same lines: see its docstring. In a business that books in our own diary the
+booking of both kinds of test is chosen by who works when (`TeamPicks`, T385, T387)."""
 
 import json
 import re
@@ -201,8 +202,11 @@ def generate(
     clock_at: datetime,
     *,
     lines: Lines | None = None,
+    picks: "Picks | None" = None,
 ) -> list[Scenario]:
-    """The scenarios of this draft at this clock. See the module docstring."""
+    """The scenarios of this draft at this clock. See the module docstring. `picks`
+    chooses the one booking the scenarios play (T387): with none, or none it can
+    choose, the first service at the first open day's start from 10:00."""
     if clock_at.utcoffset() is None:
         raise ValueError("the clock must be timezone-aware")
     words = lines if lines is not None else lines_of_file()
@@ -215,7 +219,7 @@ def generate(
 
     configuration = document.configuration
     booking = configuration is not None and configuration.book
-    plan = _booking_plan(document, clock_at, words) if booking else None
+    plan = _booking_plan(document, clock_at, words, picks) if booking else None
     customer = words["customer"]
     assert isinstance(customer, dict)
     leave = _text(words, "leave_details").format(
@@ -388,13 +392,17 @@ def _booking_plan(
     document: SnapshotDocument,
     clock_at: datetime,
     words: Lines,
-    *,
-    service: Service | None = None,
+    picks: "Picks | None",
 ) -> _Plan | None:
-    """The booking the pair plays: the first service with a duration (or `service`), on
-    the first open day from tomorrow on, at the first free start from 10:00 (else the
-    day's first)."""
-    service = service or _first_bookable(document)
+    """The booking a full run plays: what `picks` chooses among the services with a
+    duration. Else the first of them, on the first open day from tomorrow on, at the
+    first free start from 10:00 (else the day's first): the run still asks for it when
+    nobody of the team works at any start."""
+    if picks is not None:
+        choices = _any_day(document, clock_at, _bookable(document))
+        if (found := picks.pick(choices)) is not None:
+            return _plan_at(*found, words)
+    service = _first_bookable(document)
     if service is None:
         return None
     starts = next(_open_days(document, clock_at, service), None)
@@ -533,7 +541,7 @@ def _outside_hours(
     return None
 
 
-# --- the short test of a small change (T369) ----------------------------------------
+# --- who is asked, and when (T385, T387) and the short test (T369) -----------------
 
 
 # Each service with the starts it may be tried at: a list per day, the best day first.
@@ -544,14 +552,14 @@ Place = tuple[int, int, int]
 
 
 class Picks(Protocol):
-    """Who chooses the service and the start of each booking of a short test, asked in
-    a fixed order. None: there is none to choose."""
+    """Who chooses the service and the start of each booking of a test, asked in a
+    fixed order (a full run has one booking). None: there is none to choose."""
 
     def pick(self, choices: _Choices) -> tuple[Service, datetime] | None: ...
 
 
 class _FirstPicks:
-    """The full test's own choice: the first service, its first day."""
+    """The full test's choice with no team: the first service, its first day."""
 
     def pick(self, choices: _Choices) -> tuple[Service, datetime] | None:
         for service, days in choices:
@@ -621,6 +629,16 @@ class FrozenPicks:
         return not self._left and not self._refused
 
 
+def _bookable(document: SnapshotDocument) -> list[Service]:
+    return [s for s in document.services if (s.duration_minutes or 0) > 0]
+
+
+def _any_day(
+    document: SnapshotDocument, clock_at: datetime, services: list[Service]
+) -> _Choices:
+    return ((s, _open_days(document, clock_at, s)) for s in services)
+
+
 def _place(
     draft: SnapshotDocument, clock_at: datetime, service: Service, start: datetime
 ) -> Place:
@@ -669,13 +687,10 @@ def generate_short(
     bookings: list[Scenario] = []
     refusals: list[Scenario] = []
     if draft.configuration is not None and draft.configuration.book:
-        bookable = [s for s in draft.services if (s.duration_minutes or 0) > 0]
-
-        def any_day(services: list[Service]) -> _Choices:
-            return ((s, _open_days(draft, clock_at, s)) for s in services)
-
+        bookable = _bookable(draft)
         for key in change.lengths:
-            found = picks.pick(any_day([s for s in bookable if str(s.id) == key]))
+            of_key = [s for s in bookable if str(s.id) == key]
+            found = picks.pick(_any_day(draft, clock_at, of_key))
             if found is None:
                 return None
             plan = _plan_at(*found, words)
@@ -691,7 +706,7 @@ def generate_short(
             bookings += tried[0]
             refusals.append(tried[1])
         if "booking_free" in full:
-            found = picks.pick(any_day(bookable))
+            found = picks.pick(_any_day(draft, clock_at, bookable))
             if found is None:
                 return None
             usual = _plan_at(*found, words)
