@@ -73,7 +73,7 @@ export async function loadDashboard(
               startOfDay(addDays(today, 2), zone),
               options,
             ),
-          (ok) => ok.entries,
+          (ok) => ({ entries: ok.entries, gift: ok.gift ?? null }),
         ),
   );
 
@@ -132,7 +132,7 @@ export async function loadDashboard(
       publish === null
         ? null
         : publish.live != null && !nothingWaits(publish) && { version: publish.live.version },
-    today: todayList(booksIn, overview, diary, today, zone),
+    today: todayList(booksIn, overview, diary?.entries ?? null, today, zone, diary?.gift),
     overview,
   };
 }
