@@ -130,8 +130,8 @@ def test_another_database_is_opened_by_its_owner_s_address_alone_and_encrypted(
         "connect_timeout": 10,
     }
     said = capsys.readouterr().out
-    assert "db.example.com" in said
-    assert "s3cret" not in said and "own@er" not in said
+    assert "user own@er, host db.example.com, port 6543, database app\n" in said
+    assert "s3cret" not in said
 
 
 @pytest.mark.parametrize(
@@ -160,8 +160,10 @@ def test_an_address_that_could_go_elsewhere_is_refused_and_not_repeated(
 COUNTS = {"private.retention_counts": {"chats": 3, "drafts": 0}, "select id": SALON}
 
 
-@pytest.mark.parametrize("typed", [(), ("",), ("yes",), ("127.0.0.2",)])
-def test_on_needs_the_host_typed(
+@pytest.mark.parametrize(
+    "typed", [(), ("",), ("yes",), ("127.0.0.1",), ("127.0.0.1/app",)]
+)
+def test_on_needs_the_host_and_the_database_typed(
     typed: tuple[str, ...], capsys: pytest.CaptureFixture[str]
 ) -> None:
     code, database = run("on", database=Database(**COUNTS), answers=typed)
@@ -170,8 +172,10 @@ def test_on_needs_the_host_typed(
     assert "chats 3" in capsys.readouterr().out  # shown before the question
 
 
-def test_on_with_the_host_typed_writes_the_switch() -> None:
-    code, database = run("on", database=Database(**COUNTS), answers=("127.0.0.1",))
+def test_on_with_both_typed_writes_the_switch() -> None:
+    code, database = run(
+        "on", database=Database(**COUNTS), answers=("127.0.0.1/postgres",)
+    )
     assert (code, database.ends) == (0, ["commit"])
     assert "insert into private.retention_switch" in database.asked[-1][0]
 
@@ -188,6 +192,31 @@ def test_a_number_is_not_an_argument() -> None:
 
 HERS = {"private.erase_customer": {"contacts": 1, "chats": 2, "leads": 0}}
 ERASE = ("erase", "--business", SALON)
+
+
+@pytest.mark.parametrize("flag", [(), ("--calendar-cancelled",)])
+def test_erase_says_that_the_calendar_was_cancelled_only_when_told(
+    flag: tuple[str, ...],
+) -> None:
+    _, database = run(
+        *ERASE, *flag, database=Database(**HERS), answers=("0501234567", "erase")
+    )
+    assert [values[3] for _, values in database.asked] == [bool(flag)] * 2
+
+
+def test_erase_says_twice_that_her_bookings_hold_other_numbers(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    found = {"bookings": 2, "other_numbers": 1}
+    code, _ = run(
+        *ERASE,
+        database=Database(**{"private.erase_customer": found}),
+        answers=("0501234567", "erase"),
+    )
+    said = capsys.readouterr().out
+    assert code == 0
+    assert said.count("Other numbers on her bookings: 1. If one is an old number") == 2
+    assert "other numbers 1" not in said  # not counted among what is hers
 
 
 def test_erase_shows_how_much_then_asks_then_does_it(

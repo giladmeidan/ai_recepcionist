@@ -32,6 +32,7 @@ from tests.support.throwaway_db import (
     psql,
     throwaway_database,
 )
+from tests.support.whatsapp_sim_script import load_sim
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts/check_indexes.py"
@@ -153,6 +154,7 @@ def test_the_local_database_has_no_unfinished_index() -> None:
 
 
 def load_check() -> Any:
+    load_sim()  # puts the scripts folder on the path: the check reads `demo_salon`
     spec = importlib.util.spec_from_file_location("check_indexes", SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -178,6 +180,31 @@ def test_a_database_that_cannot_be_checked_is_exit_2_and_says_no_secret(
     assert "NOT checked" in text and CLEAN not in text
     for secret in ("hunter2", "postgresql://", "who"):
         assert secret not in text
+
+
+@pytest.mark.parametrize(
+    "environ",
+    [
+        {VARIABLE: "postgresql://who:hunter2@127.0.0.1:1/x?hostaddr=10.0.0.9"},
+        {VARIABLE: "postgresql://who:hunter2@127.0.0.1:1/x?host="},
+        {"PGHOSTADDR": "10.0.0.9"},
+        {"PGSERVICE": "elsewhere"},
+        {"DATABASE_URL": "postgresql://who:hunter2@127.0.0.1:1/x?hostaddr=10.0.0.9"},
+    ],
+    ids=["a part", "an empty part", "a variable", "a service", "the default"],
+)
+def test_an_address_that_could_go_elsewhere_is_refused(
+    environ: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    if "DATABASE_URL" in environ:
+        monkeypatch.setenv("DATABASE_URL", environ["DATABASE_URL"])
+    check = load_check()
+    monkeypatch.setattr(check, "unfinished", lambda url: pytest.fail("it connected"))
+    assert check.main(environ) == 2
+    text = capsys.readouterr().out
+    assert "elsewhere." in text and "hunter2" not in text and "10.0.0.9" not in text
 
 
 def test_a_database_url_on_another_host_is_not_the_default(

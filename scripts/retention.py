@@ -6,16 +6,19 @@
     uv run python scripts/retention.py off
     uv run python scripts/retention.py erase --business <salon id>
 
-`report` changes nothing. `on` shows the same numbers, then asks to type the database's
-host; from the next hour the worker deletes what is due, for good, in that database.
+`report` changes nothing. `on` shows the same numbers, then asks to type the host and
+the name of the database; from the next hour the worker deletes what is due, for good,
+in that database.
 `off` is at once: a run in progress stops at its next step. `erase` asks for the
 customer's number here (an argument would stay in the shell's history), shows how much
-is hers, and erases after a typed word; it works with the switch off.
+is hers, and erases after a typed word; it works with the switch off. An appointment to
+come stops it; `--calendar-cancelled` says that one in an outside calendar (Google's)
+was cancelled there, which this app is never told.
 
 THE DATABASE is the local stack's. Another one only through
 `RETENTION_ADMIN_DATABASE_URL` in the environment, the address of the database's OWNER
-(never in `.env`, never printed): no role of ours may do any of this. The host is always
-shown first.
+(never in `.env`): no role of ours may do any of this. The user, host, port and name of
+the database are always shown first, the password never.
 
 Nothing printed holds a name or a number: salons are ids, and the rest is counts.
 """
@@ -50,8 +53,13 @@ LOCAL_OWNER, LOCAL_PASSWORD = "postgres", "postgres"
 ENCRYPTED = ("require", "verify-ca", "verify-full")
 ERASE_WORD = "erase"
 NOT_REACHED = (
-    "Not reached: what somebody else wrote about her in another chat, the salon's own "
-    "Google Calendar, and backups made before today."
+    "Not reached: what somebody else wrote about her in another chat, what was left "
+    "there under another number, the salon's own Google Calendar, and backups made "
+    "before today."
+)
+OTHER_NUMBERS = (
+    "Other numbers on her bookings: {}. If one is an old number of hers, erase again "
+    "with it: what is left under it in other chats stays until then."
 )
 
 
@@ -61,10 +69,23 @@ class Stopped(Exception):
 
 @dataclass(frozen=True)
 class Owner:
-    """Where to connect as the database's owner. `host` is what is shown."""
+    """Where to connect as the database's owner."""
 
-    host: str
     conninfo: Mapping[str, Any]
+    note: str = ""
+
+    @property
+    def named(self) -> str:
+        """What is typed to turn deleting on: one host may hold several databases."""
+        return f"{self.conninfo['host']}/{self.conninfo['dbname']}"
+
+    @property
+    def shown(self) -> str:
+        of = self.conninfo
+        return (
+            f"user {of['user']}, host {of['host']}, port {of['port']}, "
+            f"database {of['dbname']}{self.note}"
+        )
 
 
 def owner_of(environ: Mapping[str, str], settings: Callable[[], Settings]) -> Owner:
@@ -83,7 +104,6 @@ def _local(settings: Settings) -> Owner:
             f"owner's address in {ADDRESS}."
         )
     return Owner(
-        f"{url.host} (the local stack)",
         {
             "host": url.host,
             "port": url.port or 5432,
@@ -91,6 +111,7 @@ def _local(settings: Settings) -> Owner:
             "user": LOCAL_OWNER,
             "password": LOCAL_PASSWORD,
         },
+        " (the local stack)",
     )
 
 
@@ -110,7 +131,6 @@ def _named(address: str) -> Owner:
         if options["sslmode"] not in ENCRYPTED:
             raise Stopped(f"{ADDRESS} must be encrypted (sslmode=require or stricter).")
     return Owner(
-        host,
         {
             **options,
             "host": host,
@@ -174,12 +194,11 @@ def turn_on(
 ) -> None:
     report(connection, days, say)
     say("")
-    say(f"Turning it on deletes this, and what becomes due later, in {owner.host}.")
+    say(f"Turning it on deletes this, and what becomes due later, in {owner.named}.")
     say("It is FOR GOOD.")
     say("The worker deletes by its own RETENTION_* settings; the days above are from")
     say("this computer's.")
-    host = str(owner.conninfo["host"])
-    if ask(f"To turn it on, type the host ({host}): ").strip() != host:
+    if ask(f"To turn it on, type {owner.named}: ").strip() != owner.named:
         raise Stopped("It was not turned on.")
     connection.execute(
         "insert into private.retention_switch default values on conflict do nothing"
@@ -200,31 +219,38 @@ def erase(
     contact: uuid.UUID | None,
     say: Say,
     ask: Ask,
+    *,
+    calendar_cancelled: bool = False,
 ) -> None:
     phone = normalize_phone(ask("The customer's number: "))
     if phone is None:
         raise Stopped("That is not a phone number.")
 
-    def run() -> dict[str, int]:
+    def run() -> tuple[dict[str, int], int]:
+        """What went, and how many other numbers stood on her bookings."""
         counts: dict[str, int] = _one(
             connection,
-            "select private.erase_customer(%s, %s, %s)",
+            "select private.erase_customer(%s, %s, %s, %s)",
             business,
             contact,
             phone,
+            calendar_cancelled,
         )
-        return counts
+        hers = {kind: n for kind, n in counts.items() if kind != "other_numbers"}
+        return hers, counts.get("other_numbers", 0)
 
     try:
-        found = run()
+        found, others = run()
         connection.rollback()  # only to see how much: the same function, taken back
         if not any(found.values()):
             raise Stopped("This salon has nothing of a customer with that number.")
         say(f"Hers in this salon: {said(found)}.")
+        if others:
+            say(OTHER_NUMBERS.format(others))
         say("Erasing is FOR GOOD. Bills and the log keep numbers and ids, no name.")
         if ask(f"To erase it, type {ERASE_WORD}: ").strip() != ERASE_WORD:
             raise Stopped("Nothing was erased.")
-        gone = run()
+        gone, others = run()
         connection.commit()
     except psycopg.Error as error:
         why = _refused(error)
@@ -232,6 +258,8 @@ def erase(
             raise
         raise Stopped(why) from None
     say(f"Erased: {said(gone)}.")
+    if others:
+        say(OTHER_NUMBERS.format(others))
     say(NOT_REACHED)
 
 
@@ -241,7 +269,9 @@ def _refused(error: psycopg.Error) -> str | None:
     if error.sqlstate in ("55P03", "40P01"):
         return "Nothing was erased: she is being answered now. Try again in a minute."
     if error.sqlstate in ("55000", "22023"):
-        return f"Nothing was erased: {error.diag.message_primary}."
+        hint = error.diag.message_hint
+        why = f"Nothing was erased: {error.diag.message_primary}."
+        return f"{why} {hint}" if hint else why
     return None
 
 
@@ -261,6 +291,11 @@ def parser() -> argparse.ArgumentParser:
     one.add_argument(
         "--contact", type=uuid.UUID, help="her id, if WhatsApp gave no number"
     )
+    one.add_argument(
+        "--calendar-cancelled",
+        action="store_true",
+        help="her appointments to come in an outside calendar are cancelled there",
+    )
     return made
 
 
@@ -278,7 +313,7 @@ def main(
     try:
         owner = owner_of(os.environ if environ is None else environ, settings)
         days = load_retention_settings().days()
-        say(f"Database: {owner.host}")
+        say(f"Database: {owner.shown}")
         with connect(**owner.conninfo, connect_timeout=10) as connection:
             if args.command == "report":
                 report(connection, days, say)
@@ -287,7 +322,14 @@ def main(
             elif args.command == "off":
                 turn_off(connection, say)
             else:
-                erase(connection, args.business, args.contact, say, ask)
+                erase(
+                    connection,
+                    args.business,
+                    args.contact,
+                    say,
+                    ask,
+                    calendar_cancelled=args.calendar_cancelled,
+                )
     except (Stopped, RetentionNotConfigured) as stopped:
         say(f"Stopped: {stopped}")
         return 1

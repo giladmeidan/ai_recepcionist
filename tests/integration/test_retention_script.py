@@ -53,8 +53,12 @@ def test_report_on_and_off(
     assert "finished jobs 1." in said
     assert NAME not in said and WORDS not in said and "+972" not in said
     host = str(settings.engine_url.host)
-    assert run(world, settings, "on", answers=(host,)) == 0
-    assert run(world, settings, "on", answers=(host,)) == 0  # on already
+    # Another database of the same host.
+    assert run(world, settings, "on", answers=(f"{host}/postgres",)) == 1
+    assert world.count("private.retention_switch") == 0
+    here = f"{host}/{world.database}"
+    assert run(world, settings, "on", answers=(here,)) == 0
+    assert run(world, settings, "on", answers=(here,)) == 0  # on already
     assert world.count("private.retention_switch") == 1
     assert "ON since" in capsys.readouterr().out
     assert run(world, settings, "off") == 0
@@ -80,6 +84,25 @@ def test_one_customer_is_erased_and_a_refusal_says_why(
     said = capsys.readouterr().out
     assert "Erased: " in said and "Not reached: " in said
     assert NAME not in said and PHONE[1:] not in said
+
+
+def test_a_booking_in_an_outside_calendar_is_erased_once_the_owner_says_so(
+    world: World, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    salon = world.salon()
+    old = "+972507777123"
+    customer = world.customer(salon, phone=PHONE)
+    chat = world.chat(salon, customer, days=3)
+    world.booking(salon, customer=customer, chat=chat, phone=old, ended=-20, made=3)
+    command = ("erase", "--business", str(salon.business))
+    assert run(world, settings, *command, answers=(PHONE, "erase")) == 1
+    said = capsys.readouterr().out
+    assert "in an outside calendar. Cancel it there" in said
+    flag = said.split()[-1].rstrip(".")
+    assert run(world, settings, *command, flag, answers=(PHONE, "erase")) == 0
+    said = capsys.readouterr().out
+    assert said.count("Other numbers on her bookings: 1.") == 2
+    assert old[1:] not in said and world.count("public.bookings") == 0
 
 
 def test_a_role_that_is_not_the_owner_may_do_none_of_it(

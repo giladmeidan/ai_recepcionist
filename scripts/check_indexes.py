@@ -8,22 +8,28 @@ running looks the same. The repair is in `docs/runbooks/large-tables.md`.
 
 Reads the catalog only, which the API's own login may do. The database is the local
 stack's (`DATABASE_URL`); any other one only from `INDEX_CHECK_DATABASE_URL`, and no URL
-or password is ever printed. Exit 0: all usable; 1: some are not; 2: not checked.
+or password is ever printed. An address or a variable that could send the connection
+elsewhere is refused, as in `retention.py`. Exit 0: all usable; 1: some are not; 2: not
+checked.
 """
 
 from __future__ import annotations
 
+import importlib
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 
 import psycopg
 from aibos_api.core.settings import load_settings
 from pydantic import ValidationError
 
+demo_salon: Any = importlib.import_module("demo_salon")
+
 URL_VARIABLE = "INDEX_CHECK_DATABASE_URL"
 SCHEMAS = ("public", "private", "procrastinate")
-LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 CLEAN = "Every index of public, private and procrastinate is valid and ready."
 UNFINISHED = """
 select n.nspname, c.relname, t.relname, i.indisvalid, i.indisready
@@ -42,11 +48,19 @@ class NotChecked(Exception):
 
 def database_url(environ: Mapping[str, str]) -> tuple[str, str]:
     """The libpq URL to check, and what to call that database."""
+    moved = [name for name in demo_salon.CONNECTION_VARIABLES if environ.get(name)]
+    if moved:
+        raise NotChecked(f"{moved[0]} is set: it could send the connection elsewhere.")
     given = environ.get(URL_VARIABLE)
     if given is not None:
         if not given.strip():
             raise NotChecked(f"{URL_VARIABLE} is set and empty.")
         url = given.replace("postgresql+psycopg://", "postgresql://", 1)
+        try:
+            parts = [name for name, _ in parse_qsl(urlsplit(url).query, True)]
+        except ValueError:
+            raise NotChecked(f"{URL_VARIABLE} is not an address.") from None
+        _harmless(URL_VARIABLE, parts)
         return url, f"the database of {URL_VARIABLE}"
     try:
         engine_url = load_settings().engine_url
@@ -55,13 +69,19 @@ def database_url(environ: Mapping[str, str]) -> tuple[str, str]:
             "The settings could not be read. Run make up, which writes DATABASE_URL "
             "to the root .env."
         ) from None
-    if engine_url.host not in LOCAL_HOSTS:
+    if not demo_salon.is_loopback(engine_url.host):
         raise NotChecked(
             f"DATABASE_URL is not on this computer. To check another database, put its "
             f"URL in {URL_VARIABLE}."
         )
+    _harmless("DATABASE_URL", engine_url.query)
     local = engine_url.set(drivername="postgresql")
     return local.render_as_string(hide_password=False), "the local database"
+
+
+def _harmless(variable: str, parts: Iterable[str]) -> None:
+    if {part.lower() for part in parts} - demo_salon.HARMLESS_URL_PARTS:
+        raise NotChecked(f"{variable} has extra settings that could send it elsewhere.")
 
 
 def unfinished(url: str) -> list[str]:
