@@ -21,7 +21,7 @@ from aibos_api.core.openapi import (
     ROLE_RESPONSES,
 )
 from aibos_api.core.settings import Settings
-from aibos_api.modules.diary import appointments, draft, staff
+from aibos_api.modules.diary import appointments, draft, gift_desk, staff
 from aibos_api.modules.diary.draft_models import (
     DraftConfirmed,
     DraftPersonRequest,
@@ -37,6 +37,13 @@ from aibos_api.modules.diary.models import (
     Day,
     DiarySettings,
     FreeTimes,
+    GiftPressRequest,
+    GiftRuleRequest,
+    GiftRuleView,
+    GiftSuggestionAnswer,
+    GiftSuggestRequest,
+    GiftTermsView,
+    GiftWindow,
     Instant,
     ModeRequest,
     MoveRequest,
@@ -308,12 +315,14 @@ async def list_diary_appointments(
     staff_id: uuid.UUID | None = None,
 ) -> AppointmentList:
     """Every appointment that overlaps the range (at most 62 days), cancelled ones and
-    no-shows too. Any member."""
+    no-shows too, and the gift's marks beside them. Any member."""
     _range(request, start, end)
+    listed = await appointments.list_appointments(
+        session, business_id, start, end, staff_id=staff_id
+    )
     return AppointmentList(
-        appointments=await appointments.list_appointments(
-            session, business_id, start, end, staff_id=staff_id
-        )
+        appointments=listed,
+        gift=await gift_desk.day_marks(session, business_id, listed, _now(request)),
     )
 
 
@@ -406,6 +415,101 @@ async def mark_diary_no_show(
     return await appointments.mark_no_show(
         session, business_id, appointment_id, body.no_show, _now(request)
     )
+
+
+# T373: a small gift for a regular customer.
+
+_GIFT_OWN: dict[int | str, dict[str, Any]] = {
+    409: {"model": ErrorEnvelope, "description": "diary_off."}
+}
+
+
+@router.post(
+    "/appointments/{appointment_id}/gift",
+    dependencies=_LIMITED,
+    responses={
+        **_WRITE,
+        409: {
+            "model": ErrorEnvelope,
+            "description": (
+                "appointment_state, `type` is gift_off (off, or not our diary), "
+                "gift_not_due or not_started. Nothing was written."
+            ),
+        },
+    },
+)
+async def mark_diary_gift(
+    business_id: uuid.UUID,
+    appointment_id: uuid.UUID,
+    body: GiftPressRequest,
+    request: Request,
+    session: UserSessionDep,
+) -> GiftWindow:
+    """The desk gave the gift, from the start of the appointment's day, or takes that
+    back. Again: the same answer. Owner, administrator or operator."""
+    return await gift_desk.press_gift(
+        session, business_id, appointment_id, body.given, _now(request)
+    )
+
+
+@router.get("/gift", responses=BUSINESS_RESPONSES)
+async def get_diary_gift(
+    business_id: uuid.UUID, request: Request, session: UserSessionDep
+) -> GiftRuleView:
+    """The gift as set, and how many customers are in the middle. Any member."""
+    return await gift_desk.read_rule(session, business_id, _now(request))
+
+
+@router.put("/gift", dependencies=_LIMITED, responses={**_WRITE, **_GIFT_OWN})
+async def save_diary_gift(
+    business_id: uuid.UUID,
+    body: GiftRuleRequest,
+    request: Request,
+    session: UserSessionDep,
+) -> GiftRuleView:
+    """Set the number, the words, and on or off. Owner or administrator only."""
+    return await gift_desk.save_rule(session, business_id, body, _now(request))
+
+
+@router.get("/gift/terms", responses={**BUSINESS_RESPONSES, **_GIFT_OWN})
+async def get_diary_gift_terms(
+    business_id: uuid.UUID, request: Request, session: UserSessionDep
+) -> GiftTermsView:
+    """The number of visits code suggests from the last year, and what each number
+    would have given. No model is asked. Any member."""
+    return await gift_desk.read_terms(session, business_id, _now(request))
+
+
+async def ask_gift_terms(
+    business_id: uuid.UUID,
+    body: GiftSuggestRequest,
+    request: Request,
+    scope: UserScopeDep,
+) -> GiftSuggestionAnswer:
+    """The model's call, a dependency that runs BEFORE `UserSessionDep`: no
+    transaction is open while the model works."""
+    llm = getattr(request.app.state, "llm", None)
+    return await gift_desk.ai_terms(
+        scope,
+        llm,
+        business_id,
+        body.language,
+        _now(request),
+        settings=_settings(request),
+    )
+
+
+@router.post(
+    "/gift/terms/suggest", dependencies=_LIMITED, responses={**_WRITE, **_GIFT_OWN}
+)
+async def suggest_diary_gift_terms(
+    business_id: uuid.UUID,
+    answer: Annotated[GiftSuggestionAnswer, Depends(ask_gift_terms, scope="function")],
+    session: UserSessionDep,
+) -> GiftSuggestionAnswer:
+    """The AI's suggestion, on a press: one call at most, nothing saved; none with
+    little data. Owner or administrator only."""
+    return answer
 
 
 # T351: the draft of our diary that the setup offers. Owner or administrator only.

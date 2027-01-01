@@ -64,7 +64,7 @@ Built so far: three frames (their look, after T216: `docs/design-system.md`, sec
   the product; the business with its city (its category until there is one) and "כל העסקים" in one box; "סקירה",
   "שיחות" (with the badge of who waits) and "יומן" (our diary only) with icons and no heading; "המזכירה": הגדרות
   המזכירה, שיחת ניסיון, סימולציה, פרסום; "העסק": סוכן הקמה, מוח עסקי (with the badge of what waits, for who can decide),
-  צוות and הגדרת התורים (our diary only), חיבורים, חיוב; at the foot "החשבון שלי", the language and "התנתקות" (T075).
+  צוות, הגדרת התורים and מתנה ללקוח קבוע (our diary only), חיבורים, חיוב; at the foot "החשבון שלי", the language and "התנתקות" (T075).
   232 px from 768 px up. On a phone it is above the page and closed: the product and a "תפריט" button, then the business
   with "כל העסקים"; the menu opens under them, the two groups in two columns and the foot in one row.
 - **Header** (T063), on every other page: the logo (`BrandLogo`: the mark and the product name),
@@ -115,6 +115,7 @@ Built so far: three frames (their look, after T216: `docs/design-system.md`, sec
 | –   | The booking diary's day: the grid per person, on a phone a week strip and a list; one appointment, adding by hand, blocking time | no canvas screen (layout: `tasks/evidence/T349/demo-*.png`; no week view, notes or "booked by") | diary (ADR-046) | T349 at `/businesses/<id>/diary?day=YYYY-MM-DD` ("יומן" in the sidebar with our own diary); screenshots `tasks/evidence/T349/diary-*.png`, the Hebrew is a draft. T353 marks what the customer moved or cancelled (`tasks/evidence/T353/`) |
 | –   | The booking settings: four ready templates, the review before one is applied, every rule in one form with an example chat beside it | no canvas screen (layout: `tasks/evidence/T350/demo-*.png`; no "save" in the header) | diary (ADR-046) | T350 at `/businesses/<id>/diary/settings` ("הגדרת התורים" in the sidebar with our own diary; the receptionist uses them since T352 and T353); screenshots `tasks/evidence/T350/settings-*.png`, the Hebrew is a draft |
 | –   | The draft of our diary: the offer on the setup's last chapter (only when the API says so; no price), the check screen (what waits first, each beside the owner's words with "right" and "fix"; then team, treatments, rules, each saying where it came from), the confirmed view | no canvas screen (layout: `tasks/evidence/T351/demo-*.png`; no price, no "another template", no switch on this screen) | diary (ADR-046) | T351 at `/businesses/<id>/diary/draft` (linked from our diary's card on "חיבורים", which also names what is still to check when the switch is refused, and from "צוות" while somebody in the Brain is not in the diary, or while a draft is open); screenshots `tasks/evidence/T351/draft-*.png`, the Hebrew is a draft |
+| –   | The regular customer's gift: the page (the number of visits, the gift, on or off, the suggestion from the diary and by AI), the "מתנה" mark in the day and its lines in the appointment window | no canvas screen (layout: `tasks/evidence/T373/design-*.png`; the AI and "given" buttons are secondary here) | diary (ADR-046) | T373 at `/businesses/<id>/diary/gift` ("מתנה ללקוח קבוע" in the sidebar with our own diary, on or off); screenshots `tasks/evidence/T373/`, the Hebrew is a draft |
 
 Screens not drawn yet (sign-in, sign-up, password recovery, account, business list, the
 customer chat): build them from `docs/design-system.md` and the patterns below, and say in the task
@@ -496,7 +497,8 @@ The business's home, after the drawing the owner approved on 2026-12-31 rather t
   (the first 6 of the day and how many more; our diary's booked appointments; with Google only what she booked, said so,
   with a link to Google Calendar and no end time; with no calendar connected, or one that needs reconnecting, a line that
   she cannot book and the way to "חיבורים" instead of the link; with the local demo calendar or the calendar unread,
-  neither). The calendar is what the Brain says is behind booking.
+  neither). The calendar is what the Brain says is behind booking. With the gift on (T373), a due appointment has the
+  "מתנה" mark, and one line under the list counts the customers due today, those past the shown rows included.
 - **"7 הימים האחרונים":** four numbers, two to a row on a phone, each with the change in per cent (only when the week before had
   at least 5), the week before and a plain meaning, then one bar a day. Not drawn before the first publish.
 - **A quiet line:** time zone (Israel's by its name), category, role. The sidebar holds the links to the pages.

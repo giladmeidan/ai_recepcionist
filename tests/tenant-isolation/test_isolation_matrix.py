@@ -1812,6 +1812,8 @@ class RouteCase(NamedTuple):
     # (`SEED_DRAFT`), everything checked.
     draft: bool = False
     query: Mapping[str, str] = MappingProxyType({})
+    # T373: and the gift on, with the seeded appointment due (`SEED_GIFT`).
+    gift: bool = False
 
 
 BUSINESS = "/v1/businesses/{business_id}"
@@ -1853,6 +1855,24 @@ def diary_case(
     query: Mapping[str, str] = MappingProxyType({}),
 ) -> RouteCase:
     return RouteCase(ok, body, table, tables=DIARY_TABLES, diary=True, query=query)
+
+
+# T373: the gift after 3 visits, and two past visits of the seeded appointment's phone,
+# so that it is due. Their ids sort after any random one: the walk takes the first.
+SEED_GIFT = (
+    "update public.diary_settings set gift_visits = 3, gift_text = 'private', "
+    "gift_from = current_date - 10 where business_id = '{business}'; "
+    "insert into public.diary_appointments (business_id, id, staff_id, service_id, "
+    "service_name, starts_at, ends_at, customer_name, phone, request_key) select "
+    "'{business}', cast('ffffffff-ffff-4fff-bfff-fffffffffff' || d as uuid), "
+    "'{business}', '{business}', 'private', now() - make_interval(days => d), "
+    "now() - make_interval(days => d) + interval '30 minutes', 'private', "
+    "'+972509999999', gen_random_uuid() from unnest(array[3, 5]) d"
+)
+
+
+def gift_case(body: Any = None, table: str | None = None) -> RouteCase:
+    return diary_case(body=body, table=table)._replace(gift=True)
 
 
 # T351: an employee the diary does not have, whose id is the business's, and an open
@@ -2267,6 +2287,14 @@ ROUTE_CASES: dict[str, RouteCase] = {
     ),
     f"POST {DIARY}/appointments/{{appointment_id}}/no-show": diary_case(
         body={"no_show": True}, table="public.diary_appointments"
+    ),
+    # T373: the gift of a regular customer.
+    f"GET {DIARY}/gift": gift_case(),
+    f"PUT {DIARY}/gift": gift_case({"visits": 5, "gift": "x", "on": True}),
+    f"GET {DIARY}/gift/terms": gift_case(),
+    f"POST {DIARY}/gift/terms/suggest": gift_case({"language": "he"}),
+    f"POST {DIARY}/appointments/{{appointment_id}}/gift": gift_case(
+        {"given": True}, table="public.diary_appointments"
     ),
     # T351: the draft of our diary.
     f"GET {DIARY}/draft": draft_case(),
@@ -2781,6 +2809,8 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
         seen = dict(case.query)
         for business in (business_a, business_b):
             target.sql(SEED_DIARY.format(business=business))
+            if case.gift:
+                target.sql(SEED_GIFT.format(business=business))
             if case.draft:
                 target.sql(SEED_DRAFT.format(business=business))
     if case.said_none:

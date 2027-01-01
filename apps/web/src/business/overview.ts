@@ -1,6 +1,6 @@
 // What "סקירה" works out from what it read (T366). Plain functions: no React, no server code.
 import type { Calendar } from "../api/brain";
-import type { AppointmentView, DiaryMode } from "../api/diary";
+import type { AppointmentView, DiaryMode, GiftDay } from "../api/diary";
 import type { Overview } from "../api/overview";
 import type { WhatsappView } from "../api/whatsapp";
 import { addDays, localDay } from "./diary-time";
@@ -116,9 +116,17 @@ export type TodayEntry = {
   ends_at: string | null;
   customer_name: string;
   service_name: string;
+  // A gift is due on it (T373), with our own diary only.
+  gift?: boolean;
 };
 
-export type TodayList = { items: TodayEntry[]; total: number; tomorrow: number };
+export type TodayList = {
+  items: TodayEntry[];
+  total: number;
+  tomorrow: number;
+  // The customers due a gift today, those past the rows shown too.
+  giftsDue?: number;
+};
 
 // Today's list. With our own diary it is the diary's booked appointments (what the desk added too); with Google it is
 // what she booked, from the overview. Null: the read it needs did not come.
@@ -128,6 +136,7 @@ export function todayList(
   appointments: AppointmentView[] | null,
   today: string,
   timeZone: string,
+  gift: GiftDay | null = null,
 ): TodayList | null {
   if (mode === "google" && overview !== null) {
     const items = overview.today.items.map((booking) => ({ ...booking, ends_at: null }));
@@ -136,6 +145,11 @@ export function todayList(
   if (mode !== "own" || appointments === null) return null;
   const booked = appointments.filter((one) => one.status === "booked");
   const on = (day: string) => booked.filter((one) => localDay(one.starts_at, timeZone) === day);
-  const items = on(today);
-  return { items, total: items.length, tomorrow: on(addDays(today, 1)).length };
+  const items = on(today).map((one) => ({ ...one, gift: gift?.marks[one.id]?.due === true }));
+  return {
+    items,
+    total: items.length,
+    tomorrow: on(addDays(today, 1)).length,
+    giftsDue: gift?.due_today ?? 0,
+  };
 }

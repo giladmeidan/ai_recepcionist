@@ -24,6 +24,8 @@ export const SIDEBAR_ITEMS = [
   { path: "/diary/staff", group: "business", label: "staff", diary: true },
   // The booking rules and their templates (T350).
   { path: "/diary/settings", group: "business", label: "diarySettings", diary: true },
+  // A small gift for a regular customer (T373): with our diary, on or off.
+  { path: "/diary/gift", group: "business", label: "diaryGift", diary: true },
   { path: "/integrations", group: "business", label: "integrations" },
   // The subscription and the details of the tax invoice (T452).
   { path: "/billing", group: "business", label: "billing" },

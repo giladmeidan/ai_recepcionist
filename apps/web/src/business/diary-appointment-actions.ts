@@ -11,6 +11,7 @@ import {
   type AppointmentFailure,
   type AppointmentView,
 } from "../api/diary";
+import { pressGift, type PressFailure } from "../api/diary-gift";
 import { redirectToSignIn } from "../auth/session";
 import { openAction, type ActionContext } from "./action-context";
 import { freeChoices, isDay, type FreeChoice } from "./diary-day";
@@ -35,6 +36,10 @@ export type AppointmentProblem =
   | "key_used"
   // A no-show mark that cannot be taken back: the time was booked again meanwhile.
   | "mark_kept"
+  // The gift's press (T373): off by now, not due by now, or before the appointment's day.
+  | "gift_off"
+  | "gift_not_due"
+  | "gift_not_started"
   // The form's own words, after a lost answer: the time may be taken by what it just sent.
   | "maybe_saved"
   | "error";
@@ -43,6 +48,7 @@ export type AppointmentState =
   | { status: "idle" }
   | { status: "added" | "moved" | "cancel_done" | "marked"; appointment: AppointmentView }
   | { status: "times"; times: FreeChoice[] }
+  | { status: "gift_pressed"; given: boolean }
   | { status: "invalid"; fields: string[] }
   | { status: AppointmentProblem };
 
@@ -62,9 +68,15 @@ const STALE = [
   "not_started",
   "key_used",
   "diary_off",
+  "gift_off",
+  "gift_not_due",
+  "gift_not_started",
 ];
 
-async function failed(context: Context, result: AppointmentFailure): Promise<AppointmentState> {
+async function failed(
+  context: Context,
+  result: AppointmentFailure | PressFailure,
+): Promise<AppointmentState> {
   switch (result.status) {
     case "unauthenticated":
       return redirectToSignIn(context.locale, context.path);
@@ -201,4 +213,24 @@ export async function noShowAction(
   }
   refresh();
   return { status: "marked", appointment: result.appointment };
+}
+
+// "Given" (`given` "true") or its undo ("false") on one appointment (T373). The day is read again: it says what the
+// appointment, and any other of that phone on that day, shows now.
+export async function giftPressAction(
+  _previous: AppointmentState,
+  form: FormData,
+): Promise<AppointmentState> {
+  const context = await openAction(form, diaryPath);
+  if (context.status !== "ok") return context;
+  const appointmentId = parseBusinessId(form.get("appointment_id"));
+  const asked = text(form, "given");
+  if (appointmentId === null || (asked !== "true" && asked !== "false")) {
+    return { status: "error" };
+  }
+  const given = asked === "true";
+  const result = await pressGift(context.accessToken, context.businessId, appointmentId, given);
+  if (result.status !== "ok") return failed(context, result);
+  refresh();
+  return { status: "gift_pressed", given };
 }
