@@ -33,6 +33,7 @@ on:
           - whatsapp
           - keepable
           - diary
+          - probes
           - conversation
           - all
       agent:

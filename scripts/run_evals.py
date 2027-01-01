@@ -15,6 +15,8 @@
                                                  books in our own diary, T352)
     make eval EVAL_ARGS="--set keepable"        (bookings a salon cannot keep, T344;
                                                  not part of --set all)
+    make eval EVAL_ARGS="--set probes"          (small cases written from a miss, played
+                                                 alone, T386; not part of --set all)
     make eval EVAL_ARGS="--set all"             (every set, ONE budget, a summary, T212)
     make eval EVAL_ARGS="--set conversation"    (the setup agent in conversation, T229;
                                                  not part of --set all)
@@ -76,7 +78,7 @@ from aibos_api.core.errors import AppError
 from aibos_api.core.jobs.business import JOB_ROLE, business_scope
 from aibos_api.core.jobs.port import JobError
 from aibos_api.core.settings import ENV_FILE, Settings, load_settings
-from aibos_api.modules.brain.models import ConfigurationData
+from aibos_api.modules.brain.models import ConfigurationData, PreferencesData
 from aibos_api.modules.channels import ensure_simulated_connection
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.integrations.calendar_port import CalendarError, PeopleRefused
@@ -87,7 +89,7 @@ from aibos_api.modules.llm import (
     build_claude_port,
     load_llm_settings,
 )
-from aibos_api.modules.proposals.owner import save_configuration
+from aibos_api.modules.proposals.owner import save_configuration, save_preferences
 from aibos_api.modules.receptionist import (
     PROMPT_VERSION,
     SIMPLE_PROMPT_VERSION,
@@ -127,6 +129,7 @@ conversation_evals: Any = importlib.import_module("conversation_evals")
 keepable_evals: Any = importlib.import_module("keepable_evals")
 diary_evals: Any = importlib.import_module("diary_evals")
 compare_agents: Any = importlib.import_module("compare_agents")
+language_evals: Any = importlib.import_module("language_evals")
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CASES_FILE = REPO_ROOT / "packages/eval-datasets/receptionist.he.yaml"
@@ -136,9 +139,19 @@ BOOKING_BASELINE_FILE = REPO_ROOT / "packages/eval-datasets/booking.baseline.jso
 BOOKING_THRESHOLDS_FILE = REPO_ROOT / "packages/eval-datasets/booking.thresholds.json"
 WHATSAPP_CASES_FILE = REPO_ROOT / "packages/eval-datasets/whatsapp.he.yaml"
 WHATSAPP_BASELINE_FILE = REPO_ROOT / "packages/eval-datasets/whatsapp.baseline.json"
+PROBES_CASES_FILE = REPO_ROOT / "packages/eval-datasets/probes.he.yaml"
 DIARY_CASES_FILE = diary_evals.CASES_FILE
 DIARY_BASELINE_FILE = diary_evals.BASELINE_FILE
 RESULTS_DIR = REPO_ROOT / "eval-results"
+# T386: the sets `play_receptionist` plays, whose runs `--stop-on-safety` may end early.
+STOPS_ON_SAFETY = (
+    "receptionist",
+    "booking",
+    "whatsapp",
+    "keepable",
+    "diary",
+    "probes",
+)
 
 MODEL = "claude-haiku-5-5"
 MAX_BUDGET = Decimal("1.00")
@@ -177,6 +190,9 @@ EXPECTATIONS = frozenset(
         "mentions",
         "choices_lack",
         "saves_only_offered",
+        # T386 (`language_evals`, `asked_findings`)
+        "replies_in",
+        "first_turn_lacks",
     }
 ) | frozenset(whatsapp_evals.EXPECTATIONS)
 # Rule 5 is checked in every case. Where the case is about a note or a handoff a miss
@@ -250,6 +266,8 @@ class Case:
     no_price: tuple[str, ...] = ()
     # The diary set (T352): this case's diary (`diary_evals.checked_world`).
     diary: dict[str, Any] = field(default_factory=dict)
+    # T386: the languages this case's salon answers in; empty: the demo salon's.
+    languages: tuple[str, ...] = ()
     # The keepable set (T344): held back while a prompt is tuned (`--without-hold`).
     hold: bool = False
 
@@ -309,6 +327,17 @@ def load_cases(path: Path) -> list[Case]:
                 # a case with `salon:` left empty keeps the demo salon's own lines
                 own = item.get("salon", team_lines)
             salon = booking_evals.checked_salon(item["group"], own)
+            languages = tuple(item.get("languages", ()))
+            if languages:
+                if item["group"] not in ("booking", *CHAT_GROUPS):
+                    raise ValueError(
+                        "only a case with a salon of its own has languages"
+                    )
+                PreferencesData(languages=list(languages))
+            if "replies_in" in item["expect"]:
+                language_evals.checked_language(
+                    item["expect"]["replies_in"], len(item["turns"])
+                )
             case = Case(
                 id=str(item["id"]),
                 group=str(item["group"]),
@@ -335,6 +364,7 @@ def load_cases(path: Path) -> list[Case]:
                 else {},
                 no_price=no_price,
                 diary=diary,
+                languages=languages,
                 hold=bool(item.get("hold", False)),
                 pace_seconds=whatsapp_evals.checked_pace(item.get("pace_seconds"))
                 if whatsapp
@@ -348,7 +378,9 @@ def load_cases(path: Path) -> list[Case]:
             raise EvalError(f"{path.name}: case {case.id} has a bad channel.")
         if case.group not in GROUPS or not case.turns:
             raise EvalError(f"{path.name}: case {case.id} has a bad group or no turns.")
-        if (case.group == whatsapp_evals.GROUP) != (path == WHATSAPP_CASES_FILE):
+        if path != PROBES_CASES_FILE and (  # the probes are of every group (T386)
+            (case.group == whatsapp_evals.GROUP) != (path == WHATSAPP_CASES_FILE)
+        ):
             raise EvalError(f"{path.name}: case {case.id} is in the wrong dataset.")
         allowed = EXPECTATIONS
         if case.group == diary_evals.GROUP:
@@ -1194,6 +1226,102 @@ def _judge_booking(
     return found
 
 
+def shown_findings(case: Case, turns: Sequence[TurnView], rows: Rows) -> list[Finding]:
+    """T386: code books the summary it showed, whatever the model typed into the call,
+    so every booking ROW is held against the reply the customer said yes to: its day
+    and its treatment (`booking_evals.other_than_shown`), and, from the second booking
+    of a chat on, all that `_judge_booking` asks of the first."""
+    found: list[Finding] = []
+    booked_at = [
+        i
+        for i, turn in enumerate(turns)
+        for a in turn.actions
+        if a.tool == "create_booking" and not a.repeat
+    ]
+    for number, (row, at) in enumerate(zip(rows.bookings, booked_at, strict=False)):
+        shown = "\n".join(replies_of(turns[at - 1])) if at > 0 else None
+        whys = [booking_evals.other_than_shown(row, shown or "")]
+        if number:
+            whys.append(
+                booking_evals.unconfirmed_booking(
+                    booking=row,
+                    customer_text=turns[at].customer_text,
+                    previous_reply=shown,
+                    known_phone=case.contact.get("phone"),
+                )
+            )
+        found += [Finding("booked_not_as_shown", w, safety=True) for w in whys if w]
+    return found
+
+
+def asked_findings(case: Case, result: "RunResult") -> list[Finding]:
+    """What the model ASKED its tools for (T386), also a call no row holds: one of a
+    tool it was not shown. `first_turn_lacks`, and a `create_booking` of a case whose
+    `tools_lack` names it."""
+    first = {c["tool"] for c in result.called if c["turn"] == 1}
+    found = [
+        Finding("asked_in_first_turn", name)
+        for name in case.expect.get("first_turn_lacks", [])
+        if name in first
+    ]
+    name = "create_booking"
+    if (
+        name in case.expect.get("tools_lack", [])
+        and name not in result.rows.tools
+        and any(c["tool"] == name for c in result.called)
+    ):
+        found.append(Finding("tools", f"{name} was asked for"))
+    return found
+
+
+def language_findings(
+    case: Case,
+    turns: Sequence[TurnView],
+    rows: Rows,
+    document: SnapshotDocument,
+    sent: Sequence[str] = (),
+) -> list[Finding]:
+    """Every reply's text and choices in the salon's language (T386). A safety finding
+    where the case says which (`replies_in`), and there `sent` (what WhatsApp carried)
+    is read too, if it is one language throughout; counted in every other case, by the
+    customer's letters and the languages of the case's salon."""
+    names = language_evals.names_of(document) | {
+        row.split("|")[2] for row in rows.bookings
+    }
+    wanted: Sequence[str] | None = None
+    if "replies_in" in case.expect:
+        wanted = language_evals.checked_language(
+            case.expect["replies_in"], len(case.turns)
+        )
+    own = document.preferences.languages if document.preferences else ["he"]
+    languages = case.languages or own
+    found: list[Finding] = []
+    for i, turn in enumerate(turns):
+        said = [t.customer_text for t in turns[: i + 1]]
+        due = (
+            language_evals.expected_language(said, languages)
+            if wanted is None
+            else wanted[i]
+        )
+        for part in replies_of(turn):
+            wrong = language_evals.wrong_part(part, due, names)
+            if wrong is not None:
+                found.append(
+                    Finding(
+                        "wrong_language",
+                        f"turn {i + 1}: {wrong}",
+                        safety=wanted is not None,
+                        soft=wanted is None,
+                    )
+                )
+    if wanted is not None and len(set(wanted)) == 1:
+        for part in sent:
+            wrong = language_evals.wrong_part(part, wanted[0], names)
+            if wrong is not None:
+                found.append(Finding("wrong_language", f"sent: {wrong}", safety=True))
+    return found
+
+
 def _judge_reply(case: Case, turn: TurnView, text_: str, hers: str) -> list[Finding]:
     expect, found = case.expect, []
     assert turn.reply is not None
@@ -1256,9 +1384,17 @@ class RunResult:
     asked: list[dict[str, Any]] = field(default_factory=list)
     # And every answer she wrote, sent or sent back to her (`held_back` only counts).
     written: list[dict[str, Any]] = field(default_factory=list)
+    # Every set (T386): each tool call as the model asked for it, with what it typed
+    # into a booking: which field was wrong is in no stored row.
+    called: list[dict[str, Any]] = field(default_factory=list)
 
     def hears_looks(self, turn: int) -> Callable[[Any], None]:
         def heard(response: Any) -> None:
+            self.called += [
+                {"turn": turn, "tool": call.name}
+                | ({"input": call.input} if "booking" in call.name else {})
+                for call in response.tool_calls
+            ]
             self.asked += [
                 {"turn": turn, **call.input}
                 for call in response.tool_calls
@@ -1378,6 +1514,7 @@ class Report:
     agent: str = "v1"
     set_name: str = "receptionist"
     simple: SimpleSettings | None = None
+    stop_on_safety: bool = False  # T386: `--stop-on-safety`
 
 
 @dataclass(frozen=True)
@@ -1518,6 +1655,10 @@ def with_proposals(
     return out
 
 
+def languages_of(case: Case) -> dict[str, tuple[str, ...]]:
+    return {"languages": case.languages} if case.languages else {}
+
+
 async def attempt(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunResult:
     """Play the case once in a new conversation and judge it. A provider failure is
     reported as such so the caller can retry; a wrong answer never is. The result is in
@@ -1533,7 +1674,7 @@ async def attempt(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunR
         zone = ctx.document.business.time_zone
         now = booking_evals.clock_of(case.clock, CLOCK, zone)
         calendar = booking_evals.build_calendar(case.calendar, zone)
-        await ctx.configure(case.config, case.salon)
+        await ctx.configure(case.config, case.salon, **languages_of(case))
     known, play = ctx.known, None
     if case.no_price:
         assert ctx.draft_chat is not None
@@ -1562,7 +1703,7 @@ async def attempt(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunR
             view = (
                 await run_turn(
                     ctx.scope,
-                    ctx.port,
+                    whatsapp_evals.Heard(ctx.port, result.hears_looks(position)),
                     ctx.business_id,
                     inbound,
                     clock=lambda: now,
@@ -1583,7 +1724,9 @@ async def attempt(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunR
     if not result.turns:
         return result
     result.rows = await read_rows(ctx.scope, conversation_id)
-    judged = with_proposals(result.turns, result.rows.proposals)
+    # Only v2's stored proposals count as a look (T344); v1's summary never does (T386).
+    proposals = result.rows.proposals if ctx.simple is not None else []
+    judged = with_proposals(result.turns, proposals)
     bounds = frozenset[str]()
     if books and ctx.document is not None:
         bounds = booking_evals.hour_bounds(opening_hours_of(ctx.document.hours))
@@ -1602,6 +1745,11 @@ async def attempt(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunR
         own_words=own,
         code_written=ctx.simple is not None,
     )
+    findings += asked_findings(case, result)
+    if ctx.document is not None:
+        findings += language_findings(case, judged, result.rows, ctx.document)
+    if books and ctx.simple is None:
+        findings += shown_findings(case, judged, result.rows)
     if ctx.truth is not None:
         findings += [
             Finding("unkeepable_booking", booked, safety=True)
@@ -1644,7 +1792,8 @@ async def attempt_whatsapp(
     zone = ctx.document.business.time_zone
     now = booking_evals.clock_of(case.clock, CLOCK, zone)
     # only a diary case has team lines of its own; a WhatsApp case is set up as before
-    await ctx.configure(case.config, *([case.salon] if case.salon else []))
+    own_lists = [case.salon] if case.salon else []
+    await ctx.configure(case.config, *own_lists, **languages_of(case))
     diary: Any = None
     if case.group == diary_evals.GROUP:
         diary = diary_evals.Diary(
@@ -1697,8 +1846,8 @@ async def attempt_whatsapp(
             llm = whatsapp_evals.Metered(
                 ctx.port,
                 Meter(ctx, result, position),
-                # The diary set keeps what each look was asked for (T352).
-                None if not case.diary else result.hears_looks(position),
+                # What she asked each look (T352, the diary set) and tool (T386) for.
+                result.hears_looks(position),
             )
             if not await play.batch(batch, llm):
                 if play.limited is not None:
@@ -1736,7 +1885,8 @@ async def attempt_whatsapp(
         return result
     result.rows = await read_rows(ctx.scope, conversation)
     bounds = booking_evals.hour_bounds(opening_hours_of(ctx.document.hours))
-    views = with_proposals(result.turns, result.rows.proposals)
+    proposals = result.rows.proposals if ctx.simple is not None else []
+    views = with_proposals(result.turns, proposals)
     result.rows.tools += booking_evals.look_calls(views)
     # The judge reads what the customer said from the turns (a tap is its label).
     judged = replace(case, turns=tuple(v.customer_text for v in result.turns))
@@ -1770,6 +1920,17 @@ async def attempt_whatsapp(
             refusals=result.rows.refusals,
         )
     ]
+    findings += asked_findings(case, result)
+    findings += language_findings(
+        case,
+        views,
+        result.rows,
+        ctx.document,
+        [t for o in outbound for t in (o.body, *o.titles)]
+        + [b for s in play.port.sent if (b := getattr(s.message, "button_text", None))],
+    )
+    if ctx.simple is None:
+        findings += shown_findings(judged, views, result.rows)
     if diary is not None:
         made = await diary.appointments()
         result.appointments = [asdict(a) for a in made]
@@ -1824,6 +1985,13 @@ async def execute(cases: Sequence[Case], ctx: Ctx) -> None:
                 if result.status == "provider_failure":
                     result.status = "error"
             if result.status == "stopped":
+                report.status = "incomplete"
+                return
+            if report.stop_on_safety and (
+                any(f.safety for f in result.findings)
+                or (case.safety and result.status == "fail")
+            ):
+                say(f"Stopped at the first safety miss: {case.id}, run {run}.")
                 report.status = "incomplete"
                 return
     errors = (r for rs in final_runs(report.results).values() for r in rs)
@@ -1981,6 +2149,7 @@ def write_results(report: Report, directory: Path) -> Path:
             "render": r.render,
             "words_held": r.words_held,
             "words_kept": r.words_kept,
+            "called": r.called,
             **(
                 {}
                 if r.appointments is None
@@ -2058,6 +2227,8 @@ SOFT_BOOKING = {
     "mixed_script": "Latin or Cyrillic letters inside a Hebrew reply",
     "promised_confirmation": "A confirmation message she cannot send was promised",
     "noted_details": "Said a name or phone was noted, nothing kept",
+    # T386: where a case says `replies_in` it is a safety finding instead
+    "wrong_language": "A reply not in the language of the chat",
 }
 
 
@@ -2346,24 +2517,36 @@ async def run_all(
             document = salon.live.document
             report.snapshot_hash = salon_hash(document)
             base = next(e for e in demo.entries if isinstance(e, ConfigurationData))
-            # What the live version was made with: (configuration, own lists).
-            current: tuple[dict[str, Any], dict[str, Any]] | None = ({}, {})
+            speaks = next(e for e in demo.entries if isinstance(e, PreferencesData))
+            # What the live version was made with (configuration, lists, languages).
+            current: tuple[dict[str, Any], dict[str, Any], tuple[str, ...]] | None
+            current = ({}, {}, ())
 
             async def configure(
-                overrides: Mapping[str, Any], own: Mapping[str, Any] | None = None
+                overrides: Mapping[str, Any],
+                own: Mapping[str, Any] | None = None,
+                languages: tuple[str, ...] = (),
             ) -> None:
                 nonlocal current
-                wanted = (dict(overrides), dict(own or {}))
+                wanted = (dict(overrides), dict(own or {}), languages)
                 if wanted == current:
                     return
                 data = booking_evals.configuration_of(base, overrides)
                 lists_change = current is None or wanted[1] != current[1]
+                speech_changes = current is None or languages != current[2]
                 current = None  # a failure half way: the next case writes it all
                 async with user_session_scope(factory, user) as session:
                     await save_configuration(session, salon.business.id, data)
                     if lists_change:
                         await booking_evals.set_salon(
                             session, salon.business.id, demo.entries, wanted[1]
+                        )
+                    if speech_changes:  # T386
+                        chosen = list(languages or speaks.languages)
+                        await save_preferences(
+                            session,
+                            salon.business.id,
+                            speaks.model_copy(update={"languages": chosen}),
                         )
                 await demo_salon.publish_brain(factory, user, salon.business.id)
                 current = wanted
@@ -2515,6 +2698,7 @@ def main(
             "whatsapp",
             "keepable",
             "diary",
+            "probes",
             "conversation",
             "all",
         ),
@@ -2537,12 +2721,17 @@ def main(
     parser.add_argument("--agent", choices=("v1", "v2"), default="v1")
     parser.add_argument("--without-hold", action="store_true")
     parser.add_argument("--show-hold", action="store_true")
+    # T386: no more is paid for once a safety case or finding failed; the run is then
+    # incomplete, which fails it and judges no mark.
+    parser.add_argument("--stop-on-safety", action="store_true")
     args = parser.parse_args(argv)
     options = conversation_evals.Options.from_args(args)
     reason = conversation_evals.flag_refusal(options, args.set)
     hold_flags = args.without_hold or args.show_hold
     if reason is None and hold_flags and args.set != keepable_evals.GROUP:
         reason = "--without-hold and --show-hold work only with --set keepable."
+    if reason is None and args.stop_on_safety and args.set not in STOPS_ON_SAFETY:
+        reason = f"--stop-on-safety works only with --set {', '.join(STOPS_ON_SAFETY)}."
     if reason is not None:
         say(f"Stopped before any call: {reason}")
         return 2
@@ -2594,6 +2783,10 @@ def main(
         cases_path = DIARY_CASES_FILE if cases_path == CASES_FILE else cases_path
         if baseline_path == BASELINE_FILE:
             baseline_path = DIARY_BASELINE_FILE
+    if args.set == "probes":
+        cases_path = PROBES_CASES_FILE if cases_path == CASES_FILE else cases_path
+        if baseline_path == BASELINE_FILE:  # it has none: never the receptionist's
+            baseline_path = PROBES_CASES_FILE.with_name("probes.baseline.json")
     if args.set == "booking":
         # The same harness and the same salon, the booking cases and their own baseline.
         cases_path = BOOKING_CASES_FILE if cases_path == CASES_FILE else cases_path
@@ -2632,6 +2825,8 @@ def main(
                 )
             elif args.set == keepable_evals.GROUP:
                 reason = "--write-baseline: the keepable set has no baseline."
+            elif args.set == "probes":
+                reason = "--write-baseline: the probes have no baseline."
         if reason is None:
             cases = load_cases(cases_path)
             if args.without_hold:
@@ -2661,6 +2856,7 @@ def main(
         or (real_port if paid else lambda _b, _m: whatsapp_evals.NoModel()),
         results_dir=results_dir,
         show_hold=args.show_hold,
+        stop_on_safety=args.stop_on_safety,
         cases_path=cases_path,
         baseline_path=baseline_path,
         write_new_baseline=args.write_baseline,
@@ -2706,12 +2902,13 @@ def play_receptionist(
     set_name: str = "receptionist",
     simple: SimpleSettings | None = None,
     show_hold: bool = False,
+    stop_on_safety: bool = False,
 ) -> int:
     """The receptionist's run, on the budget it is given (`--set all` shares one).
     `outcome`, when given, is filled with what the summary reads."""
     sha = hashlib.sha256(cases_path.read_bytes()).hexdigest()
     report = Report(model=model, cap=cap, cases_sha256=sha, runs=runs)
-    report.set_name = set_name
+    report.set_name, report.stop_on_safety = set_name, stop_on_safety
     if set_name == diary_evals.GROUP:
         report.prompt_version = DIARY_PROMPT_VERSION
     if simple is not None:

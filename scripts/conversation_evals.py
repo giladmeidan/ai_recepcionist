@@ -1370,10 +1370,10 @@ def flag_refusal(opts: Options, set_name: str) -> str | None:
                 return f"{flag} works only with --set conversation."
         if opts.runs is None:
             return None
-        if set_name not in (*RUNS_SETS, "diary"):
+        if set_name not in (*RUNS_SETS, "diary", "probes"):  # probes: T386
             return (
                 "--runs works only with --set conversation, booking, whatsapp, "
-                "keepable, diary or the receptionist's own."
+                "keepable, diary, probes or the receptionist's own."
             )
         # T344: v2 writes no baseline and `keepable` has none, so once is allowed;
         # T352: so is one run of the diary set while its text is tuned
