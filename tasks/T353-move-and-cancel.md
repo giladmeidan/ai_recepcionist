@@ -12,7 +12,7 @@ branch: task/T353-move-and-cancel
 pr: 228
 done:
 waits: the Mac (paid runs, guarded read, migration, merge)
-spend: 2027-01-01 0.027
+spend: 2027-01-01 0.027; 2027-01-01 0.0104; 2027-01-01 0.1911
 ---
 # T353: Customers move or cancel an appointment in our own diary
 
@@ -154,7 +154,7 @@ done and open questions.
 - Open: the claim words are untried on real replies; no "show it again" guard for a change summary; the send-back does not run on a turn that booked. Not run: whole integration and isolation stages, `make e2e` (CI).
 
 **Fix pass (2026-12-31).** Every row fixed but R7, U1-U5 (web builder) and S7. No paid call; no prompt text changed.
-- A change's yes is an allowlist ("תבטלי" alone counts; "כן אני מבטלת" does not) and needs a summary she was sent. A mark is kept before the write, so a repeated turn only reads.
+- A change's yes is an allowlist ("כן, תבטלי" counts; "תבטלי" alone, since paid run 2, and "כן אני מבטלת" do not) and needs a summary she was sent. A mark is kept before the write, so a repeated turn only reads.
 - False-claim guard: its excuses are word lists; after an action of the turn the claiming sentence is dropped, not the reply. The diary is asked about appointments not ahead (5 at most a turn).
 - Also: an emoji-only yes to a diary booking crashed (also on `main`); `scripts/whatsapp_evals.py` (Guarded) reports "delivered" for every receptionist. "היום" with no weekday is still not read by the booking-word guard (as on `main`).
 - Merge base rerun: Google/v1 0 differ. `lint`, `typecheck`, `imports`, `contract-check` 0; `make test` 8736 passed, 2 skipped; `make tenant-isolation` 2287 passed; `llm-replay` 35, 1 skipped; integration, 55 chat, tool, diary and job-role files: 1932 passed, 7 skipped.
@@ -176,6 +176,8 @@ done and open questions.
 Prompt `receptionist-diary-change-v3`; other turns' bytes unchanged. Not done: `to_date`, `from_time` (`check_availability`) and `answers` (`create_booking`) are still optional: requiring them changes booking turns' bytes. The fallback's Hebrew is a draft. Rerun (Mac): datasets README.
 Offline replay of run 1 through the judge: only the two `two-appointments` findings are gone. `lint`, `typecheck`, `mypy tests/integration`, `imports`, `contract-check` 0; `apps/api/tests` 9037 passed, 2 skipped; `llm-replay` 35, 1 skipped; integration diary, receptionist, WhatsApp and eval files 1704 passed, 6 skipped.
 The Mac's read of 7750277a found a second `_CLOCK` in `scripts/diary_evals.py` that loosened the check of times in a case file ("25:99" passed). Renamed `_LABEL_CLOCK`, with a test for every place a case gives a time.
+
+**Paid runs 1b and 2 (2027-01-01).** The six reruns 6 of 6 (0.0104 USD); the whole `diary` set, 3 runs, 98 of 99 with one safety finding (0.1911 USD), so no baseline (`paid-run-1b-rerun.json`, `paid-run-2-diary-3-runs.json`). `cancel-and-book-another`, run 3: after the summary "ותבטלי בבקשה את התספורת ביום שלישי" cancelled with no yes. Against point 6, where the change's word stands beside the yes. Fixed in the product, for both changes: a yes to a change must hold one of a booking's yes words; else the message is hers and she shows the summary again (the prompt already says so, unchanged). So "sounds good", "great" and "confirmed" alone, no yes to a booking either, are asked once more. Judge unchanged. Offline, the 40 answers to a summary in the three saved runs: 39 read as before, only that one differs.
 
 ---
 

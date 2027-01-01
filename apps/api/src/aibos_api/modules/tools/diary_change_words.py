@@ -4,14 +4,16 @@ the customer's yes to one (T353).
 THE HEBREW IS A DRAFT for the owner, as the booking summary's is. Nobody is addressed as
 a man or a woman.
 
-THE YES to a change is stricter than a booking's: an ALLOWLIST. A yes word, thanks and
-politeness, this change's own words ("תבטלי אותו", "מאשרת את הביטול", "move it") and
-the appointment's own details may stand in it, and nothing else; beside a cancellation
-the details only next to a cancel word. So every word of wishing for, approving or
-keeping the appointment ("מאשרת את התור", "התור מתאים לי", "that time works" to a
-cancellation) is no yes. A move also takes "מתאים" or "מעולה", since its summary offers
-the new time. When in doubt it is no yes: the message is the model's, and she shows the
-summary again. An earlier message with no reply must change nothing by the same list."""
+THE YES to a change is stricter than a booking's: one of the booking's yes words
+(`_YES`) has to be there, and around it an ALLOWLIST. Thanks and politeness, this
+change's own words ("תבטלי אותו", "move it") and the appointment's own details may stand
+beside the yes, never instead of it ("כן, תבטלי" is a yes, "תבטלי" alone is not), and
+nothing else; beside a cancellation the details only next to a cancel word. So every
+word of wishing for, approving or keeping the appointment ("מאשרת את התור", "התור מתאים
+לי", "that time works" to a cancellation) is no yes. A move also takes "מתאים" or
+"מעולה", since its summary offers the new time. When in doubt it is no yes: the message
+is the model's, and she shows the summary again. An earlier message with no reply must
+change nothing by the same list."""
 
 import datetime
 import re
@@ -28,6 +30,7 @@ from aibos_api.modules.tools.confirmation import (
     _RELATIVE,
     _SAD,
     _WEEKDAYS,
+    _YES,
     HARMLESS_EMOJI,
     YES_EMOJI,
     _Booking,
@@ -221,8 +224,9 @@ def _p(*patterns: str) -> re.Pattern[str]:
     )
 
 
-# A word that is a yes to either change, and those only a move's summary takes (it
-# offers the new time).
+# The words of agreement that may stand in a yes to either change, and those only a
+# move's summary takes (it offers the new time). One of them that is no yes to a booking
+# ("great", "מאשרים") is none here by itself either (`_read`).
 _YES_EITHER: Final = _w(
     "כן בטח אשר אשרי אשרו מאשר מאשרת מאשרים לאשר אישור סגור סבבה יאללה אוקיי אוקי "
     "בסדר נכון בהחלט yes yeah yep sure confirm confirmed ok okay correct"
@@ -244,7 +248,7 @@ _POLITE_PHRASES: Final = _p(
     r"(?:אין|בלי)\s+בעיה",
     r"no\s+(?:problem|worries)",
 )
-# Phrases that are a yes as a whole.
+# Phrases of agreement, by the same rule.
 _YES_PHRASES: Final = {
     "cancel": _p(r"go\s+ahead(?:\s+and)?", r"that'?s\s+(?:right|correct)"),
     "move": _p(
@@ -351,13 +355,16 @@ def _without_details(message: str, booking: _Booking) -> str:
 
 def _read(message: str, booking: _Booking, action: str) -> tuple[bool, bool]:
     """Of a (normalised) message: does it hold nothing but what the change's allowlist
-    takes, and does anything in it say yes."""
+    takes, and is one of a booking's yes words in it. The change's own word is none, and
+    neither is one that only the appointment's name holds ("אשר")."""
     no = (False, False)
     if _QUESTION.search(message) or _SAD.search(message) or _UNDOES.search(message):
         return no
     rest = _POLITE_PHRASES.sub(" ", _GREETING.sub(" ", message))
-    rest, own = _OWN_PHRASES[action].subn(" ", rest)
-    rest, phrases = _YES_PHRASES[action].subn(" ", rest)
+    own = [m[0] for m in _OWN_PHRASES[action].finditer(rest)]
+    rest = _OWN_PHRASES[action].sub(" ", rest)
+    phrases = [m[0] for m in _YES_PHRASES[action].finditer(rest)]
+    rest = _YES_PHRASES[action].sub(" ", rest)
     words = _POLITE | _YES_WORDS[action]
     if own or action == "move":
         if not _changes_nothing(rest, booking, lambda _: True):
@@ -370,7 +377,7 @@ def _read(message: str, booking: _Booking, action: str) -> tuple[bool, bool]:
         not c.isascii() and c not in HARMLESS_EMOJI for c in symbols
     ):
         return no
-    yes = own or phrases or _YES_WORDS[action].intersection(said)
+    yes = _YES.search(" ".join((*own, *phrases, *said)))
     return True, bool(yes) or any(c in YES_EMOJI for c in symbols)
 
 

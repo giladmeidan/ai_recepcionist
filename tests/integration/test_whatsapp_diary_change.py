@@ -433,6 +433,29 @@ async def test_what_is_no_yes_to_a_move_goes_to_her(salon: Salon, message: str) 
     assert moves(salon) == 0
 
 
+@pytest.mark.parametrize(
+    ("ask", "bare", "after"),
+    [
+        (cancelling(), "ותבטלי בבקשה את התור ביום שני", "12 10 נועה cancelled"),
+        (moving(at(12)), "ותעבירי בבקשה את התור", "12 12 נועה booked"),
+    ],
+)
+async def test_the_change_s_word_with_no_yes_is_asked_once_more(
+    salon: Salon, ask: Reply, bare: str, after: str
+) -> None:
+    """Paid run 2: after the summary "ותבטלי בבקשה ..." cancelled with no yes."""
+    await books(salon)
+    await salon.turn("אפשר לשנות את התור?", ask, said(""))
+    summary = last(salon)
+    await salon.turn(bare, ask, said(""))
+    assert (moves(salon), stands(salon)) == (0, ["12 10 נועה booked"])
+    assert last(salon) == summary
+    asked = len(salon.model.requests)
+    await salon.turn("כן")
+    assert len(salon.model.requests) == asked
+    assert stands(salon) == [after]
+
+
 async def test_a_stale_tap_is_no_yes(salon: Salon) -> None:
     await books(salon)
     await asked_to_move(salon, 12)

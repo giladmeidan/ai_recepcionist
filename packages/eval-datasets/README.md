@@ -650,6 +650,15 @@ hand the chats back.
 
 Optional, only if `spend` + 0.36 is at most 1.50: step 2 once more (without `--write-baseline`).
 
+**After run 2 (98 of 99, one safety finding; 0.2285 spent so far):** first the case that failed, three runs, cap 0.04; then
+step 2 once more with `keep 2c-diary-3-runs`, then steps 3 to 5. With these caps the sum is at most 1.36, so there is no
+room for another whole `diary` set.
+
+```
+EVAL_BUDGET_USD=0.04 uv run python tests/e2e/support/throwaway_run.py \
+  --cmd "make eval EVAL_ARGS='--set diary --runs 3 --case diary-cancel-and-book-another --case diary-cancel'"; keep 2b-rerun
+```
+
 Once, in a checkout of this branch (Docker running, the key in `.env`). Every run is on a throwaway database that has the
 diary's migrations; the shared stack's rows are not touched.
 
@@ -691,7 +700,7 @@ EVAL_BUDGET_USD=0.28 uv run python tests/e2e/support/throwaway_run.py --cmd 'mak
 EVAL_BUDGET_USD=0.20 uv run python tests/e2e/support/throwaway_run.py --cmd 'make eval EVAL_ARGS="--set whatsapp"'; keep 5-whatsapp
 ```
 
-Evidence to commit in `tasks/evidence/T353/`: the four `paid-run-*.json` files (invented people only), and in the task
+Evidence to commit in `tasks/evidence/T353/`: the `paid-run-*.json` files (invented people only), and in the task
 file's build log the line each run ends with and its cost. Commit `diary.baseline.json` with step 2's evidence.
 
 ## The conversation benchmark (T229)

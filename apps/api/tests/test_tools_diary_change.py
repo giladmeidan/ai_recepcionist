@@ -11,7 +11,7 @@ import pytest
 from aibos_api.modules.llm import LLMRequest, Message, ToolSpec
 from aibos_api.modules.llm._claude import build_params
 from aibos_api.modules.tools import accepts_change, asks_to_book, change_text
-from aibos_api.modules.tools.confirmation import require_read_back
+from aibos_api.modules.tools.confirmation import _YES, _message, require_read_back
 from aibos_api.modules.tools.contracts import (
     Change,
     CreateBookingInput,
@@ -77,24 +77,26 @@ def yes(action: str, message: str, **more: Any) -> bool:
     return reads_yes(context(message, **more), change(action), ZONE, ("מיכל",))
 
 
-# THE YES, both ways (T353's review: R1, R6, S2, S6). An allowlist: a bare yes,
-# thanks, this change's own words, and the appointment's own details (beside a
-# cancellation only next to a cancel word). Any wish for, approval of or keeping of the
-# appointment is no yes. The move is to Tuesday 13.1 at 12:00 with דנה; the
-# appointment is Monday 12.1 at 10:00 with נועה; today is Sunday.
+# THE YES, both ways (T353's review: R1, R6, S2, S6). An allowlist: a bare yes, thanks,
+# this change's own words beside a yes (never alone: paid run 2), and the appointment's
+# own details (beside a cancellation only next to a cancel word). Any wish for, approval
+# of or keeping of the appointment is no yes. The move is to Tuesday 13.1 at 12:00 with
+# דנה; the appointment is Monday 12.1 at 10:00 with נועה; today is Sunday.
 _CANCEL_YES = """
 כן|כן.|כן 👍|👍|כן תודה|כן, תודה רבה|כן בבקשה|בטח|בטח, תודה|מאשרת|מאשר|אוקיי|אוקי, תודה
-בסדר|בסדר, תודה|כן כן|כןןן תודה|כן 🙏|תבטלי|תבטלי אותו|כן תבטלי אותו|כן, תבטלי
-כן, תבטלי את זה|כן, תבטלי את התור|כן ותבטלי בבקשה|תבטל בבקשה|תבטלו, תודה
-אפשר לבטל|כן אפשר לבטל|כן, לבטל|לבטל בבקשה|כן, ביטול|כן, אני רוצה לבטל
+בסדר|בסדר, תודה|כן כן|כןןן תודה|כן 🙏|כן תבטלי אותו|כן, תבטלי
+כן, תבטלי את זה|כן, תבטלי את התור|כן ותבטלי בבקשה
+כן אפשר לבטל|כן, לבטל|כן, ביטול|כן, אני רוצה לבטל
 מאשרת את הביטול|כן, מאשרת את הביטול|אני מאשרת את ביטול התור|כן, את התור תבטלי
 כן, תבטלי את התור ביום שני בשעה 10:00|כן, תבטלי את התור של אורית כהן
-כן, תבטלי אצל נועה|אין בעיה, תבטלי|כן, אני בטוחה|תודה רבה, כן|יאללה תבטלי
-yes|Yes.|yes please|yes, thanks|sure|ok|okay, thank you|confirm|confirmed
-yes cancel it|yes, cancel it please|Yes, cancel the appointment|please cancel it
-cancel it|yes, go ahead and cancel it|go ahead|yes, I'm sure|yes, please do
+כן, תבטלי אצל נועה|כן, אני בטוחה|תודה רבה, כן|יאללה תבטלי
+yes|Yes.|yes please|yes, thanks|sure|ok|okay, thank you|confirm
+yes cancel it|yes, cancel it please|Yes, cancel the appointment
+yes, go ahead and cancel it|go ahead|yes, I'm sure|yes, please do
 I confirm the cancellation|yes, I want to cancel
 yes cancel my appointment on Monday at 10:00
+כן, אין בעיה, תבטלי|בסדר, תבטלי|אוקיי לבטל|מאשרת, תבטלי בבקשה
+ok cancel it|sure, please cancel it
 """
 _CANCEL_NO = """
 לא|לא, תודה|כן?|אפשר לבטל?|כן, אני רוצה את התור|מאשרת את התור|כן, מאשרת את התור
@@ -113,19 +115,24 @@ no|no, don't cancel|yes, don't cancel it|cancel the cancellation
 yes, cancel the other one
 yes cancel my appointment on Wednesday|cancel?|yes, but not now|yes, and book another
 yes that works|yes, change the name|thank you
+תבטלי|תבטלי אותו|תבטל בבקשה|תבטלו, תודה|אפשר לבטל|לבטל בבקשה|אין בעיה, תבטלי
+ותבטלי בבקשה את התור ביום שני|אני רוצה לבטל|ביטול|confirmed|cancel it|please cancel it
+I want to cancel
 """
 _MOVE_YES = """
 כן|כן 👍|👍|כן, תודה|כן בבקשה|בטח|מאשרת|אוקיי|בסדר|סבבה|מעולה|כן, מעולה|מתאים
-כן, מתאים|מתאים לי, תודה|כן, זה מתאים לי|השעה מתאימה|כן, השעה החדשה מתאימה|מושלם
-יופי, תודה|כן, תעבירי|כן, תעבירי אותו|תעבירי בבקשה|כן, להזיז|תזיזי את התור
-כן, תשני|להעביר, תודה|כן, תעבירי את התור לשם|מאשרת את ההעברה|כן, מאשרת את השינוי
+כן, מתאים|מתאים לי, תודה|כן, זה מתאים לי|כן, השעה החדשה מתאימה|מושלם
+יופי, תודה|כן, תעבירי|כן, תעבירי אותו|כן, להזיז
+כן, תשני|כן, תעבירי את התור לשם|מאשרת את ההעברה|כן, מאשרת את השינוי
 כן, ביום שלישי ב-12:00|כן, בשעה 12:00|כן, ב-12|כן, אצל דנה|כן, ביום שלישי אצל דנה
-כן, 13.1 ב-12:00 מתאים|כן, תעבירי לשלישי ב-12:00 אצל דנה|אין בעיה, תעבירי
-כן, נשמע טוב|כן, תעבירי את התור שלי|אפשר להעביר|כן, ביום ג' ב-12:00
-yes|yes please|yes, thanks|sure|ok|confirm|perfect|great, thank you|yes, move it
-yes move the appointment|please move it|yes, reschedule it|yes, change it|go ahead
-yes that time works|yes, that works for me|sounds good|yes, the new time works
+כן, 13.1 ב-12:00 מתאים|כן, תעבירי לשלישי ב-12:00 אצל דנה
+כן, נשמע טוב|כן, תעבירי את התור שלי|כן, ביום ג' ב-12:00
+yes|yes please|yes, thanks|sure|ok|confirm|perfect|yes, move it
+yes move the appointment|yes, reschedule it|yes, change it|go ahead
+yes that time works|yes, that works for me|yes, the new time works
 yes, Tuesday at 12:00|yes, move it to Tuesday at 12:00|yes, at 12|yes, please do
+אוקיי תעבירי|כן, אין בעיה, תעבירי|בסדר, להעביר|מאשרת, תזיזי את התור
+ok, move it|sure, please move it
 """
 _MOVE_NO = """
 לא|לא, תודה|כן?|כן, אבל ב-12:00|כן, ב-13:00|כן, מיום שני|כן, ביום שני|כן, אצל נועה
@@ -146,6 +153,9 @@ yes with Noa|thank you|yes, and change the service|no thanks|yes, see you there
 yes, at 1|yes, move my daughter's too|yes, pass a message|yes, register me
 yes, also Friday
 yes on Monday|yes, later|yes, maybe
+תעבירי|תעבירי בבקשה|תזיזי את התור|להעביר, תודה|אין בעיה, תעבירי|אפשר להעביר
+ותעבירי בבקשה את התור ליום שלישי|אני רוצה להעביר|השעה מתאימה|great, thank you
+move it|please move it|I want to move it|sounds good
 """
 
 
@@ -178,6 +188,23 @@ def test_a_yes(action: str, message: str) -> None:
 @pytest.mark.parametrize(("action", "message"), _NO_TABLE)
 def test_anything_else_is_no_yes(action: str, message: str) -> None:
     assert not yes(action, message)
+
+
+@pytest.mark.parametrize(("action", "message"), _YES_TABLE)
+def test_a_yes_to_a_change_holds_a_yes_of_a_booking(action: str, message: str) -> None:
+    """The change's own word stands beside the yes, never instead of it (the brief,
+    point 6; paid run 2)."""
+    assert _YES.search(_message(message))
+
+
+def test_a_yes_word_that_is_only_the_appointments_name_is_no_yes() -> None:
+    def of_asher(action: str, message: str) -> bool:
+        shown = change(action, name="אשר כהן")
+        return reads_yes(context(message), shown, ZONE, ("מיכל",))
+
+    for action, verb in (("cancel", "תבטלי"), ("move", "תעבירי")):
+        assert not of_asher(action, f"{verb} את התור של אשר כהן")
+        assert of_asher(action, f"כן, {verb} את התור של אשר כהן")
 
 
 def test_a_stale_tap_and_an_unanswered_message_are_no_yes() -> None:
