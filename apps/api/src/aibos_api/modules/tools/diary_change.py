@@ -49,6 +49,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aibos_api.modules.integrations.calendar_port import (
     CalendarCode,
     CalendarError,
+    CalendarPort,
     OwnAppointment,
     PeopleCalendarPort,
     PeopleRefused,
@@ -114,6 +115,7 @@ __all__ = [
     "execute_change_proposal",
     "hold_handoff",
     "present_appointments",
+    "team_names",
 ]
 
 _log = logging.getLogger(__name__)
@@ -373,6 +375,19 @@ async def present_appointments(
     )
     gone, passed = await _not_ahead(calendar, rows, {a.event_id for a in found}, now)
     return PresentAppointments(items, len(found) > MAX_LISTED, gone, passed)
+
+
+async def team_names(
+    calendar: CalendarPort | None, now: datetime.datetime
+) -> tuple[str, ...] | None:
+    """The names of the people who work there now; None where they cannot be read."""
+    if not knows_people(calendar):
+        return None
+    try:
+        team = await bounded(calendar.team(now), CALENDAR_CALL_SECONDS)
+    except CalendarError:
+        return None
+    return tuple(m.name for m in team)
 
 
 async def _not_ahead(

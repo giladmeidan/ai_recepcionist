@@ -111,6 +111,7 @@ from aibos_api.modules.tools.diary_change import (
     execute_change_proposal,
     hold_handoff,
     present_appointments,
+    team_names,
 )
 from aibos_api.modules.tools.diary_change_words import accepts_change, change_text
 from aibos_api.modules.tools.diary_summary import (
@@ -291,6 +292,7 @@ __all__ = [
     "simple_chat_tools",
     "strip_invisible",
     "summary_text",
+    "team_names",
     "times_named",
     "unlooked_time",
     "upcoming_bookings",

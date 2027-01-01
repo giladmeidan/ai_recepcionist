@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from aibos_api.modules.receptionist.models import MAX_CHOICE_CHARS
-from aibos_api.modules.tools import named_choices
+from aibos_api.modules.tools import LookedTime, named_choices
 from aibos_api.modules.tools.appointment_choices import _LONGEST
 from aibos_api.modules.tools.diary_change import PresentAppointment
 
@@ -37,10 +37,34 @@ TWO = [item(1, 13, 10, "תמר לוי", "מיכל"), item(2, 15, 14, "נועם �
 
 TODAY = date(2037, 1, 11)  # Sunday
 WHICH = "איזה תור לבטל?"
+SAVED = (  # paid run 2c, as she wrote it
+    "אפשר לעזור בביטול. איזה תור לבטל? יש שני תורים: ביום שלישי 13.1 בשעה 10:00 "
+    "עם מיכל, על שם תמר לוי, או ביום חמישי 15.1 בשעה 14:00 עם דנה, על שם נועם לוי."
+)
 
 
-def named(*labels: str, asks: str = WHICH, **more: object) -> list[str]:
-    return named_choices(labels, TWO, ZONE, asks=asks, today=TODAY, **more)  # type: ignore[arg-type]
+def named(
+    *labels: str,
+    asks: str = WHICH,
+    hers: list[object] = TWO,
+    team: tuple[str, ...] = ("מיכל", "דנה"),
+    looked: tuple[LookedTime, ...] = (),
+) -> list[str]:
+    return named_choices(
+        labels,
+        hers,  # type: ignore[arg-type]
+        ZONE,
+        asks=asks,
+        team=team,
+        looked=looked,
+        today=TODAY,
+    )
+
+
+def free(day: int, hour: int, person: str = "מיכל") -> LookedTime:
+    """A free time a look of this chat returned."""
+    start = datetime(2037, 1, day, hour, tzinfo=ZONE)
+    return LookedTime(uuid.uuid4(), start, uuid.uuid4(), person)
 
 
 @pytest.mark.parametrize(
@@ -133,17 +157,92 @@ def test_under_words_that_offer_nothing_is_named(asks: str) -> None:
     assert named(*labels, asks=asks) == list(labels)
 
 
-def test_a_time_a_look_returned_is_an_offer() -> None:
+@pytest.mark.parametrize(
+    "asks",
+    [
+        "",
+        "לאיזה זמן להעביר?",
+        "לאיזה תור להעביר?",
+        "מה מתאים?",
+        "איזה תור מתאים לכם?",
+        "איזה תור תעדיפו במקום זה שלבטל?",
+        "אפשר להעביר את התור. איזה תור תרצו?",
+        "איזה מהם תרצו, כדי להעביר את התור?",
+        "איזה יום נוח להעביר את התור?",
+        "מתי להעביר את התור?",
+        "When should I move it to?",
+        "Which appointment works better to move to?",
+    ],
+)
+def test_only_a_question_which_appointment_names_them(asks: str) -> None:
+    for labels in (
+        ("שלישי 10:00", "חמישי 14:00"),
+        ("שלישי 13.1, 10:00 (מיכל)", "חמישי 15.1, 14:00 (דנה)"),
+    ):
+        assert named(*labels, asks=asks) == list(labels)
+
+
+@pytest.mark.parametrize(
+    "asks",
+    [
+        SAVED,
+        "אילו מהתורים האלה לבטל?",
+        "איזה תור להעביר?",
+        "Which of your two appointments should I cancel?",
+    ],
+)
+def test_such_a_question_does(asks: str) -> None:
+    assert named("שלישי 10:00", "חמישי 14:00", asks=asks) == [MOTHER, CHILD]
+
+
+def test_a_free_time_of_another_week_is_not_hers() -> None:
+    """The Mac's read of 44cbf5dc, 1: a weekday and an hour say no week."""
+    hers = [item(1, 20, 10, "תמר לוי", "מיכל"), item(2, 22, 14, "נועם לוי", "דנה")]
+    looked = (free(13, 10), free(15, 14, "דנה"))
+    for asks in ("לאיזה זמן להעביר?", "מה מתאים?", WHICH):
+        for labels in (
+            ("שלישי 10:00", "חמישי 14:00"),
+            ("שלישי 10:00 (מיכל)", "חמישי 14:00 (דנה)"),
+        ):
+            assert named(*labels, asks=asks, hers=hers, looked=looked) == list(labels)
+    # One that says its date is no other week's.
+    labels = ("שלישי 20.1, 10:00", "חמישי 22.1, 14:00")
+    written = ["תמר לוי, 20.1, 10:00", "נועם לוי, 22.1, 14:00"]
+    assert named(*labels, hers=hers, looked=looked) == written
+
+
+def test_a_free_time_with_another_person_is_not_hers() -> None:
+    """The Mac's read of 44cbf5dc, 2."""
+    looked = (free(13, 10, "דנה"), free(15, 14, "מיכל"))
     labels = ("שלישי 13.1, 10:00", "חמישי 15.1, 14:00")
-    free = [datetime(2037, 1, 13, 10, tzinfo=ZONE)]
-    assert named(*labels, offered=free) == list(labels)
+    assert named(*labels, looked=looked) == list(labels)
+    assert named(*labels, looked=looked[:1]) == list(labels)
+    # Each says who does it: not the one who is free.
+    assert named("שלישי 10:00 (מיכל)", "חמישי 14:00 (דנה)", looked=looked) == [
+        MOTHER,
+        CHILD,
+    ]
+
+
+def test_a_name_the_team_has_too_is_not_the_customer_s() -> None:
+    """The Mac's read of 44cbf5dc, 3."""
+    hers = [item(1, 13, 10, "דנה לוי", "מיכל"), item(2, 15, 14, "נועם לוי", "מיכל")]
+    alone = ("שלישי 13.1, 10:00 (דנה)", "לא")
+    both = ("שלישי 13.1, 10:00 (דנה)", "חמישי 15.1, 14:00 (מיכל)")
+    for labels in (alone, both):
+        assert named(*labels, hers=hers) == list(labels)
+    full = ("דנה לוי, שלישי 10:00", "נועם לוי, חמישי 14:00")
+    assert named(*full, hers=hers) == ["דנה לוי, 13.1, 10:00", CHILD]
 
 
 def test_two_at_one_time_are_told_apart_or_left() -> None:
-    both = [item(1, 13, 10, "תמר לוי", "מיכל"), item(2, 13, 10, "נועם לוי", "דנה")]
+    both: list[object] = [
+        item(1, 13, 10, "תמר לוי", "מיכל"),
+        item(2, 13, 10, "נועם לוי", "דנה"),
+    ]
 
     def of(*labels: str) -> list[str]:
-        return named_choices(labels, both, ZONE, asks=WHICH)  # type: ignore[arg-type]
+        return named(*labels, hers=both)
 
     written = ["תמר לוי, 13.1, 10:00", "נועם לוי, 13.1, 10:00"]
     assert of("10:00 אצל מיכל", "10:00 אצל דנה") == written
@@ -155,7 +254,7 @@ def test_a_name_that_is_a_weekday_is_never_read_as_the_day_or_over_it() -> None:
     hers = [item(1, 13, 10, "שני לוי", "מיכל"), item(2, 15, 14, "נועם לוי", "דנה")]
 
     def of(*labels: str) -> list[str]:
-        return named_choices(labels, hers, ZONE, asks=WHICH)  # type: ignore[arg-type]
+        return named(*labels, hers=hers)
 
     assert of("שני לוי, 10:00", "נועם לוי, 14:00") == ["שני לוי, 13.1, 10:00", CHILD]
     assert of("שני 10:00", "חמישי 14:00") == ["שני 10:00", "חמישי 14:00"]  # Monday
@@ -164,7 +263,7 @@ def test_a_name_that_is_a_weekday_is_never_read_as_the_day_or_over_it() -> None:
 def test_a_long_name_is_left_as_she_wrote_it() -> None:
     long = [item(1, 13, 10, "א" * 30, "מיכל"), item(2, 15, 14, "נועם לוי", "דנה")]
     labels = ["שלישי 13.1, 10:00", "חמישי 15.1, 14:00"]
-    assert named_choices(labels, long, ZONE) == labels  # type: ignore[arg-type]
+    assert named(*labels, hers=long) == labels
 
 
 def test_the_longest_choice_is_the_receptionists() -> None:

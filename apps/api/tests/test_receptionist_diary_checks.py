@@ -5,7 +5,8 @@ says something was saved (`loop.says_saved`), that the customer has said yes
 import asyncio
 import time
 import uuid
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -31,6 +32,7 @@ from aibos_api.modules.receptionist.turn import (
     said_yes_to,
 )
 from aibos_api.modules.tools.contracts import BookingSummary, LookedTime, ToolOutcome
+from aibos_api.modules.tools.diary_change import PresentAppointment
 
 from tests.support.booking_world import HAIRCUT, TUESDAY, document
 
@@ -348,3 +350,48 @@ def test_a_time_nobody_looked_for_is_told_but_not_where_the_salon_approves() -> 
     state = looks(None)
     state.approval = True
     assert state.wrong_with(offer, set(), set()) is None
+
+
+def which(
+    appointments: tuple[PresentAppointment, ...],
+    looked: list[LookedTime],
+    *choices: str,
+    team: tuple[str, ...] | None = ("מיכל", "דנה"),
+) -> list[str]:
+    """The choices as the customer gets them, under "which one to cancel?"."""
+    world = Surroundings(document(), lambda: NOW, appointments=appointments, team=team)
+    output = TurnOutput(
+        outcome="clarify", text="איזה תור לבטל?", choices=list(choices), facts=[]
+    )
+    state = DiaryLooks(world, looked, can_change=True)
+    return state.complete(Answer(output)).output.choices
+
+
+def test_choices_are_named_only_where_none_could_be_a_time_of_any_look() -> None:
+    def hers(number: int, name: str, start: datetime) -> PresentAppointment:
+        return PresentAppointment(
+            number,
+            uuid.uuid4(),
+            str(number),
+            name,
+            LOOKED.service_id,
+            "תספורת אישה",
+            start,
+            start + timedelta(hours=1),
+            LOOKED.person_id,
+            LOOKED.person,
+            True,
+        )
+
+    first, second = LOOKED.start, LOOKED.start + timedelta(days=1)
+    two = (hers(1, "תמר לוי", first), hers(2, "נועם לוי", second))
+    said = [f"{t:%H:%M}, {t.day}.{t.month}" for t in (first, second)]
+    named = [f"{a.name}, {a.start.day}.{a.start.month}, {a.start:%H:%M}" for a in two]
+    other = replace(LOOKED, person_id=uuid.uuid4(), person="דנה")
+    assert which(two, [], *said) == named
+    # The time of an earlier look that the customer has booked since is theirs.
+    assert which(two, [LOOKED], *said) == named
+    # The same hour with somebody else, from a look of an earlier turn.
+    assert which(two, [other], *said) == said
+    # Who works there could not be read: a name may be one of theirs.
+    assert which(two, [], *said, team=None) == said

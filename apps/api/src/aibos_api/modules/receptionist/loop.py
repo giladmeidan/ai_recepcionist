@@ -616,6 +616,8 @@ class Surroundings:
     # T353: the customer's appointments this turn's list showed, which `propose_change`
     # names by number; empty where the tool is not shown.
     appointments: tuple[PresentAppointment, ...] = ()
+    # T353: the names of the salon's people now; None where they could not be read.
+    team: tuple[str, ...] | None = None
     # T353: a `handoff_to_human` now waits once (`DiaryLooks.holds_handoff`).
     hold_handoff: bool = False
 
@@ -1281,18 +1283,30 @@ class DiaryLooks:
         none = TurnOutput(outcome="clarify", text="", choices=[], facts=[])
         return Answer(with_questions(none, self.to_ask), held_back=self.rounds)
 
+    def _maybe_free(self) -> list[LookedTime]:
+        """The times of this chat's looks that a choice could offer: not one of an
+        earlier turn that the customer has since booked, with that same person."""
+        hers = {(a.person_id, a.start) for a in self.world.appointments}
+        return [
+            t
+            for i, t in enumerate(self.looked)
+            if i >= self.looked_before or (t.person_id, t.start) not in hers
+        ]
+
     def complete(self, answer: Answer) -> Answer:
         """`answer`, with the salon's questions that had to be asked and it left out.
         Choices that name the customer's appointments say whose each is (T353)."""
-        if self.can_change and answer.output.choices:
+        team = self.world.team
+        if self.can_change and team is not None and answer.output.choices:
             zone = ZoneInfo(self.world.document.business.time_zone)
             choices = named_choices(
                 answer.output.choices,
                 self.world.appointments,
                 zone,
-                [t.start for t in self.looked[self.looked_before :]],
-                shown_text(answer.output.text),
-                self.world.clock().astimezone(zone).date(),
+                asks=shown_text(answer.output.text),
+                team=[*team, *(a.person for a in self.world.appointments)],
+                looked=self._maybe_free(),
+                today=self.world.clock().astimezone(zone).date(),
             )
             output = answer.output.model_copy(update={"choices": choices})
             answer = replace(answer, output=output)

@@ -140,6 +140,7 @@ from aibos_api.modules.tools import (
     holds_summary,
     knows_people,
     looked_times,
+    team_names,
     upcoming_bookings,
 )
 
@@ -556,6 +557,7 @@ async def _ask(
             clock,
             calendar,
             appointments=present.items if present and changing else (),
+            team=await team_names(calendar, now) if changing else None,
         ),
         known=known,
         looked=looked,
