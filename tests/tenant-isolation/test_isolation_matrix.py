@@ -1664,7 +1664,6 @@ NOT_PER_TABLE = {
     "test_b_gets_the_same_404_on_the_inbox_routes_as_for_a_missing_one",
     "test_a_customer_of_b_with_a_s_bsuid_never_appears_in_a_s_list",
     "test_b_gets_the_same_404_on_the_interview_send_as_for_a_missing_one",
-    "test_b_gets_the_same_404_on_the_upload_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_both_upload_routes_and_signs_nothing",
     "test_b_gets_the_same_404_on_the_website_as_for_a_missing_one",
     "test_b_naming_a_s_ids_in_a_link_or_a_settle_is_answered_as_a_random_id",
