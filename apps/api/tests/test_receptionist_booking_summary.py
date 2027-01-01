@@ -18,16 +18,21 @@ from aibos_api.modules.receptionist.booking_sentences import (
     BOOKING_ON_SUMMED,
     BOOKING_PROMPT_VERSION,
     CALL_PROPOSE,
+    EARLIER_ASK,
+    EARLIER_ASK_BEFORE,
+    NO_BOOKING_YET,
     RULE_6_HEAD,
     RULE_6_HEAD_BEFORE,
     RULE_6B,
     SHOW_IT_AGAIN,
 )
 from aibos_api.modules.receptionist.booking_words import Known, slot_of
+from aibos_api.modules.receptionist.loop import CORRECTION_CLAIM_NO_YES, correction
 from aibos_api.modules.receptionist.models import TurnOutput
 from aibos_api.modules.receptionist.summary_turn import SummaryTurn
 from aibos_api.modules.tools import (
     BookingSummary,
+    EarlierBooking,
     LookedTime,
     Proposal,
     ToolOutcome,
@@ -60,7 +65,7 @@ def sent(**given: Any) -> prompt.Prompt:
 # (`PROMPT_VERSION`), bump `BOOKING_PROMPT_VERSION` and put the new digest here.
 SENTENCES_OF = {
     "receptionist-v12": (
-        "1818ab050b2a5d99257936cbddd463207fddfff2984db6e464a6479c03e674d0"
+        "e89847e08118c23077c707f6edc1ab3d02a4db32cf1f9b00b9381cbb78b252fa"
     )
 }
 
@@ -70,6 +75,8 @@ def test_a_changed_sentence_needs_a_new_version_name() -> None:
     shown = describe_summed_booking_tools(summary_shown=True)
     parts += [f"{t.name} {t.description}" for t in shown]
     parts += [BOOK_IT_NOW, CALL_PROPOSE, SHOW_IT_AGAIN, _ACCEPTED, NOT_CHECKED_RULE]
+    parts += [after for _, after in booking_sentences._PLACES]
+    parts += [EARLIER_ASK, NO_BOOKING_YET, CORRECTION_CLAIM_NO_YES]
     parts += [f"{code} {hint}" for code, hint in sorted(SUMMED_HINTS.items())]
     digest = hashlib.sha256("\n".join(parts).encode()).hexdigest()
     assert digest == SENTENCES_OF[BOOKING_PROMPT_VERSION]
@@ -86,13 +93,19 @@ def test_create_booking_is_sent_only_once_a_summary_was_shown() -> None:
     assert before.version == after.version == BOOKING_PROMPT_VERSION
 
 
-def test_the_rules_differ_in_rule_6_s_head_and_its_b_and_nowhere_else() -> None:
+def test_the_rules_differ_only_where_she_read_a_booking_back_herself() -> None:
     rules = sent().system[0].text
     assert rules == prompt.RULES_WITH_SUMMARY
     start = prompt.RULES.index(booking_sentences.RULE_6B_STARTS)
     end = prompt.RULES.index(booking_sentences.RULE_6B_ENDS)
-    back = rules.replace(RULE_6B, prompt.RULES[start:end])
-    assert back.replace(RULE_6_HEAD, RULE_6_HEAD_BEFORE) == prompt.RULES
+    plain = prompt.RULES[:start] + RULE_6B + prompt.RULES[end:]
+    plain = plain.replace(RULE_6_HEAD_BEFORE, RULE_6_HEAD)
+    for before, after in booking_sentences._PLACES:
+        assert plain.count(before) == 1
+        plain = plain.replace(before, after)
+    assert rules == plain
+    for leftover in ("a yes and a no to a confirmation", "phone or a yes"):
+        assert leftover not in rules
     assert BOOKING_ON_SUMMED in sent().system[1].text
     assert len(rules) < 12_000  # the cap of `test_receptionist_rules.py`
 
@@ -107,11 +120,45 @@ def test_a_turn_that_cannot_book_sends_v11(given: dict[str, Any]) -> None:
     assert not {"propose_booking", "create_booking"} & {t.name for t in made.tools}
 
 
-def test_the_looks_result_says_when_a_missing_name_is_no_reason_to_refuse() -> None:
-    """In scope 5 (B2): where she reads the times. A line that says who does it, or who
-    is away, still decides."""
-    assert "is no reason to refuse" in " ".join(NOT_CHECKED_RULE.split())
-    assert "who is away, go by it" in NOT_CHECKED_RULE
+def test_every_place_says_to_read_the_team_s_lines_before_the_summary() -> None:
+    """E1: she could sum up what the salon cannot keep."""
+    shown = describe_summed_booking_tools(summary_shown=True)
+    (tool,) = [t for t in shown if t.name == "propose_booking"]
+    for text in (RULE_6B, tool.description):
+        flat = " ".join(text.split())
+        assert "find in the team lines who does this treatment that day" in flat
+        assert "off or away, or a note closes that time, do not call" in flat
+        assert "even if the customer insists" in flat
+    assert "cannot keep that time, send the same reply again" in CALL_PROPOSE
+    look = NOT_CHECKED_RULE
+    assert look.index("is off or away") < look.index("no reason to refuse")
+    assert "Only if no line covers it, or there is no team" in look
+
+
+def test_the_summary_asks_about_another_booking_and_she_does_not() -> None:
+    """E2, and only here: every other turn keeps its sentence."""
+    one = EarlierBooking(uuid.UUID(int=7), "פן", "ליה כהן", TEN, TEN, True)
+    here = str(sent(earlier=[one]).messages[-1].content)
+    there = str(sent(earlier=[one], calendar=None).messages[-1].content)
+    assert EARLIER_ASK in here and EARLIER_ASK_BEFORE not in here
+    assert EARLIER_ASK_BEFORE in there and EARLIER_ASK not in there
+    assert "do not ask that first" in BOOKING_ON_SUMMED
+
+
+@pytest.mark.parametrize("outcome", ["booked", "clarify"])
+def test_with_no_yes_a_correction_never_says_to_call_create_booking(
+    outcome: str,
+) -> None:
+    """E3: the tool is not in the request then, or it is refused."""
+    claim = said("קבעתי לך תור לשלישי.", outcome=outcome)
+    told = correction(claim, set(), no_yes=True)
+    assert told is not None and "call propose_booking now" in told
+    assert "call create_booking" not in told and "explicit yes" not in told
+    before = correction(claim, set())
+    assert before is not None and "call create_booking now" in before
+    # Tried and refused: as it was, her hint says what to do.
+    tried = correction(claim, set(), tried={"create_booking"}, no_yes=True)
+    assert tried == correction(claim, set(), tried={"create_booking"})
 
 
 # --- the summary ----------------------------------------------------------------------

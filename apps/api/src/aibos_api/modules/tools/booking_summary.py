@@ -106,7 +106,10 @@ SUMMED_PROPOSE_BOOKING = CalendarTool(
         "yourself. Call it as soon as the customer chose a time that "
         "check_availability returned and you have their name (and their phone, unless "
         "you were told the number is already known); if something is missing, ask for "
-        "it instead. It books nothing: only create_booking does, after the customer's "
+        "it instead. Before calling, find in the team lines who does this treatment "
+        "that day (rule 11): if the one who does it is off or away, or a note closes "
+        "that time, do not call it, even if the customer insists: say so and offer "
+        "another day. It books nothing: only create_booking does, after the customer's "
         "next message says yes. Call it again when the customer changes something, or "
         "answers the summary with something that is neither a yes nor a no."
     ),
@@ -188,12 +191,14 @@ SUMMED_HINTS: Mapping[str, str] = {
     ),
 }
 # What a look says it did not check, for v1 here. The second receptionist's look says
-# `booking.NOT_CHECKED`. The last two sentences are rule 11's, where she reads the
-# times: in a paid run she refused a treatment because no line named it.
+# `booking.NOT_CHECKED`. The rest is rule 11's, where she reads the times: in the paid
+# runs she refused a treatment because no line named it, and offered one whose only
+# worker was away.
 NOT_CHECKED_RULE = (
-    f"{NOT_CHECKED} Where a line says who does this treatment, or who is away, go by "
-    "it. Where no line names this treatment, or there is no team here, that is no "
-    "reason to refuse: offer these times."
+    f"{NOT_CHECKED} First find the line whose specialties cover this treatment (a "
+    "woman's haircut is covered by women's haircuts). If that person is off or away "
+    "that day, do not offer it. Only if no line covers it, or there is no team, that "
+    "is no reason to refuse."
 )
 
 
@@ -444,5 +449,5 @@ _ACCEPTED = (
     "system adds the summary, its question and a yes and a no under your reply. Now "
     "write the reply: at most one or two short sentences with what the customer still "
     "needs to hear (an answer to something they asked), or only a short thanks in "
-    'their language. No details, no question, no choices."}'
+    'the reply language. No details, no question, no choices."}'
 )

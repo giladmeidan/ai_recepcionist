@@ -117,10 +117,12 @@ It is a prompt, not a guarantee: the team is free text, so no code checks it.
 `receptionist-v12` (T386, `booking_sentences`) is what a turn that may book on a
 calendar that knows no people sends (Google's, the demo's, a simulation's), and only
 such a turn: code writes the summary and the yes books it, so the head of rule 6's
-booking part, its (b) and the booking line of the permissions block are others,
-`propose_booking` is shown, and `create_booking` only once a summary was shown in the
-chat: the one change of the saved prefix within a chat. A turn that cannot book still
-sends v11.
+booking part, its (b), the places that speak of a read-back of hers
+(`booking_sentences._PLACES`), the end of `EARLIER_HEAD`, `<reply_language>` after a
+lone "ok" or a name (`language.spoken_language`) and the booking line of the permissions
+block are others, `propose_booking` is shown, and `create_booking` only once a summary
+was shown in the chat: the one change of the saved prefix within a chat. A turn that
+cannot book still sends v11.
 """
 
 import json
@@ -134,6 +136,7 @@ from aibos_api.modules.llm import Message, SystemBlock, ToolSpec
 from aibos_api.modules.receptionist import change_sentences, texts
 from aibos_api.modules.receptionist.booking_sentences import (
     BOOKING_PROMPT_VERSION,
+    with_summary_earlier,
     with_summary_rule,
 )
 from aibos_api.modules.receptionist.configuration import render_configuration
@@ -740,6 +743,7 @@ EARLIER_HEAD = (
     "it lists (its service, day and time) and ask whether this is an additional "
     "booking."
 )
+EARLIER_HEAD_WITH_SUMMARY = with_summary_earlier(EARLIER_HEAD)
 EARLIER_HELD = "the calendar holds it at this time"
 EARLIER_UNCONFIRMED = (
     "not confirmed: the calendar could not be checked, so this is from the salon's "
@@ -755,10 +759,15 @@ def _quoted(value: str) -> str:
 
 
 def earlier_block(
-    bookings: Sequence[EarlierBooking], time_zone: str, *, more: bool = False
+    bookings: Sequence[EarlierBooking],
+    time_zone: str,
+    *,
+    more: bool = False,
+    summed: bool = False,
 ) -> str:
     """The block of decision 4: one line per booking, in the order given (nearest
-    first), at the salon's own time; an empty string when there is none."""
+    first), at the salon's own time; an empty string when there is none. `summed`:
+    code's summary names them (T386)."""
     if not bookings:
         return ""
     zone = business_zone(time_zone)
@@ -775,7 +784,7 @@ def earlier_block(
         lines.append(EARLIER_MORE)
     return (
         "<earlier_bookings>\n"
-        + EARLIER_HEAD
+        + (EARLIER_HEAD_WITH_SUMMARY if summed else EARLIER_HEAD)
         + "\n"
         + "\n".join(lines)
         + "\n</earlier_bookings>"
@@ -987,7 +996,7 @@ def build_prompt(
     booked = (
         appointments_block(appointments, zone, more=more_appointments, others=earlier)
         if change
-        else earlier_block(earlier, zone, more=more_earlier)
+        else earlier_block(earlier, zone, more=more_earlier, summed=summed)
     )
     if gone and not change:
         booked = "\n".join(filter(None, [booked, change_sentences.APPOINTMENT_GONE]))

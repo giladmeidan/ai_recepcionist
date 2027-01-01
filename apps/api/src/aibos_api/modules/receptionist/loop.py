@@ -129,6 +129,7 @@ from aibos_api.modules.llm import (
     ToolResultBlock,
     ToolUseBlock,
 )
+from aibos_api.modules.receptionist.booking_sentences import NO_BOOKING_YET
 from aibos_api.modules.receptionist.booking_words import (
     BookingClaim,
     Known,
@@ -291,6 +292,12 @@ CORRECTION_CLAIM = (
     "whole answer at this step, and reply with {outcome} only after its result says it "
     "worked. {need}Otherwise use another outcome and do not say or suggest that it was "
     "done. "
+)
+# The same for a booking where code writes the summary and nobody said yes to one: she
+# has no `create_booking` then, or it would be refused (T386).
+CORRECTION_CLAIM_NO_YES = (
+    "Your reply used the outcome booked, but nothing was booked in this turn. "
+    f"{NO_BOOKING_YET}Use another outcome and do not say or suggest that it was done. "
 )
 # The same, when that tool WAS called in this turn and did not succeed (it was refused
 # or it failed, whatever the code): calling it again is not what she should do first.
@@ -592,7 +599,10 @@ def failed_tools(tried: set[str], confirmed: set[str]) -> frozenset[str]:
 
 
 def _words_message(
-    output: TurnOutput, known: Known | None, failed: frozenset[str]
+    output: TurnOutput,
+    known: Known | None,
+    failed: frozenset[str],
+    no_yes: bool = False,
 ) -> str:
     """The fixed message for words that claim a booking nothing backs. A tool that was
     tried and did not succeed: say so. A customer who has a booking: do not say that
@@ -604,6 +614,8 @@ def _words_message(
     base = CORRECTION_WORDS_KNOWN if known and known.has_booking else CORRECTION_WORDS
     if asks_a_question(shown_text(output.text)):
         return base
+    if no_yes:
+        return base + NO_BOOKING_YET.removeprefix("No booking exists. ")
     return (
         base
         + CORRECTION_WORDS_INVITE
@@ -620,6 +632,7 @@ def correction(
     tried: set[str] | None = None,
     changes: Changes | None = None,
     language: str | None = None,
+    no_yes: bool = False,
 ) -> str | None:
     """What is wrong with a well-formed answer, as the fixed message that asks for it
     again, or None when it is usable. Three things are wrong: it claims an action no
@@ -631,7 +644,9 @@ def correction(
     holds `UNCONFIRMED`, or `known.unknown`) is never told as "nothing was booked".
     `changes` (our own diary only): what backs words that say something was moved or
     cancelled (T353). `language`: what to say of a reply in another language, when it is
-    in one (T386, `language_lines`)."""
+    in one (T386, `language_lines`). `no_yes`: code writes the summary here and the
+    customer's message is a yes to none, so she is never told to call
+    `create_booking`."""
     tried = set() if tried is None else tried
     failed = failed_tools(tried, confirmed)
     unknown = UNCONFIRMED in tried or (known is not None and known.unknown)
@@ -646,6 +661,8 @@ def correction(
             parts.append(
                 CORRECTION_CLAIM_REFUSED.format(outcome=output.outcome, tool=tool)
             )
+        elif claimed_booked and no_yes:
+            parts.append(CORRECTION_CLAIM_NO_YES)
         else:
             need = {
                 "take_message": CORRECTION_NEED_NAME_AND_PHONE,
@@ -657,7 +674,9 @@ def correction(
             )
     if not claimed_booked and unbacked_words(output, confirmed, known, tried):
         parts.append(
-            CORRECTION_UNKNOWN if unknown else _words_message(output, known, failed)
+            CORRECTION_UNKNOWN
+            if unknown
+            else _words_message(output, known, failed, no_yes)
         )
     if changes is not None and unbacked_change(shown_text(output.text), changes):
         parts.append(CORRECTION_CHANGE_WORDS)
@@ -2086,6 +2105,7 @@ async def _converse(
             known=known,
             tried=tried,
             changes=None if looks is None else looks.changes_now(tried, confirmed),
+            no_yes=sums is not None and sums.agreed is None,
         )
         asked_again = about()
         # T386: in another language than the one code chose. It is asked about in the
