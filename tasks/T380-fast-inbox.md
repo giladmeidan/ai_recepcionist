@@ -97,6 +97,9 @@ Built by the thread's own session, not by a `builder` agent; the panel and the v
 - The old statements are kept in `tests/support/inbox_before_t380/` and `test_conversations_same_answers.py` compares old and new over 90 varied customers, every filter and five
   searches; four deliberate mistakes in the new SQL each made it fail. They can go once the new read has served for a while.
 - Run: the inbox, search, overview, block and same-answer tests 134 passed; tenant isolation 2,295 passed; web unit tests, lint, typecheck, imports (27 kept), contracts in sync.
+- After the verifier's run: **one user reads three pages of the list at once, more wait their turn** (`inbox_gate.py`, the search too; 503 after 10 s). 30 lists at once used every
+  core and connection, and the other salon's small request went over 300 ms in 1 of the verifier's 13 rounds and in 6 of 12 on a busier machine. With the limit, the same 12 rounds:
+  at most 62 ms in 11 of them and 264 ms in one; all lists answered, slowest 711 ms. It is per user, so a stranger cannot fill a salon's places, and per API process (T383).
 - Not run here: e2e and the other integration groups (CI runs them). The migration is not applied to the shared database.
 
 ---

@@ -1908,9 +1908,9 @@ export interface paths {
         /**
          * Get Simulation
          * @description What the simulation screen opens with: the draft's hash and whether it can be
-         *     played, the scenarios it would be played with, the latest run on this draft and the
-         *     latest run at all, and what the day's simulations have cost against the cap. Any
-         *     member.
+         *     played, the scenarios it would be played with, whether a short test will do (T369),
+         *     the latest run on this draft and the latest run at all, and what the day's
+         *     simulations have cost against the cap. Any member.
          */
         get: operations["get_simulation"];
         put?: never;
@@ -5383,6 +5383,11 @@ export interface components {
             safety_failed: number;
             /** Scenario Count */
             scenario_count: number;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "full" | "short";
             /** Started By You */
             started_by_you: boolean;
             /**
@@ -5559,6 +5564,19 @@ export interface components {
             weekday: number;
         };
         /**
+         * ShortTest
+         * @description The short test of this draft (T369): `why_not` says why only the full test will
+         *     do (None: a short one may start), `base_version` is the version the change is
+         *     counted from, and `scenarios` are what a short test would play.
+         */
+        ShortTest: {
+            /** Base Version */
+            base_version: number | null;
+            /** Scenarios */
+            scenarios: components["schemas"]["ScenarioInfo"][];
+            why_not: components["schemas"]["Why"] | null;
+        };
+        /**
          * Similar
          * @description What a suggestion's name is near (T209): an entry of the Brain or another waiting
          *     suggestion, by its id and its name. Only a service or an employee has any.
@@ -5590,6 +5608,7 @@ export interface components {
             mark: number;
             /** Scenarios */
             scenarios: components["schemas"]["ScenarioInfo"][];
+            short: components["schemas"]["ShortTest"] | null;
             /** Spent Today Usd */
             spent_today_usd: number;
         };
@@ -5878,13 +5897,22 @@ export interface components {
             /** Version */
             version?: number | null;
         };
-        /** StartRun */
+        /**
+         * StartRun
+         * @description `scope` short is the short test of a small change (T369).
+         */
         StartRun: {
             /**
              * Mode
              * @enum {string}
              */
             mode: "text" | "whatsapp";
+            /**
+             * Scope
+             * @default full
+             * @enum {string}
+             */
+            scope: "full" | "short";
         };
         /**
          * StatementView
@@ -6183,6 +6211,19 @@ export interface components {
             unit: string;
             /** Used */
             used: number;
+        };
+        /**
+         * WaitingChats
+         * @description How many customers wait for a person: `totals.waiting` of the list.
+         */
+        WaitingChats: {
+            /** Waiting */
+            waiting: number;
+        };
+        /** WaitingCount */
+        WaitingCount: {
+            /** Waiting */
+            waiting: number;
         };
         /** WaitingEmployee */
         WaitingEmployee: {
@@ -6705,18 +6746,12 @@ export interface components {
             whatsapp: components["schemas"]["WhatsappNumberCard"] | null;
         };
         /**
-         * WaitingCount
-         * @description How many customers wait for a person: `totals.waiting` of the list.
+         * Why
+         * @description Why a draft cannot have a short test. Codes, never Brain text; the first four are
+         *     `small.NotSmall`'s.
+         * @enum {string}
          */
-        aibos_api__modules__channels__inbox_reads__WaitingCount: {
-            /** Waiting */
-            waiting: number;
-        };
-        /** WaitingCount */
-        aibos_api__modules__proposals__schemas__WaitingCount: {
-            /** Waiting */
-            waiting: number;
-        };
+        Why: "nothing_changed" | "too_many_changes" | "other_detail_changed" | "hours_without_booking" | "no_full_pass" | "change_cannot_be_tried" | "full_run_on_this_draft" | "last_full_run_failed" | "closed_now";
     };
     responses: never;
     parameters: never;
@@ -10100,7 +10135,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["aibos_api__modules__channels__inbox_reads__WaitingCount"];
+                    "application/json": components["schemas"]["WaitingChats"];
                 };
             };
             /** @description No valid access token. */
@@ -14216,7 +14251,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["aibos_api__modules__proposals__schemas__WaitingCount"];
+                    "application/json": components["schemas"]["WaitingCount"];
                 };
             };
             /** @description No valid access token. */
@@ -15391,7 +15426,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description simulation_running: a run of this business has not finished; or simulation_not_ready: the draft cannot be played (one detail per reason of the `document` gate). */
+            /** @description simulation_running: a run of this business has not finished; or simulation_not_ready: the draft cannot be played (one detail per reason of the `document` gate), or a short test was asked for where only the full one will do (one detail at `short`, its type the reason). */
             409: {
                 headers: {
                     [name: string]: unknown;

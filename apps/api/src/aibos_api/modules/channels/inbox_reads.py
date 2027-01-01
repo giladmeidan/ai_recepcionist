@@ -106,7 +106,7 @@ __all__ = [
     "InboxRow",
     "NumberTerms",
     "SearchRequest",
-    "WaitingCount",
+    "WaitingChats",
     "count_waiting",
     "decode_cursor",
     "encode_cursor",
@@ -184,7 +184,7 @@ class InboxTotals(_Model):
     blocked: int
 
 
-class WaitingCount(_Model):
+class WaitingChats(_Model):
     """How many customers wait for a person: `totals.waiting` of the list."""
 
     waiting: int
@@ -816,12 +816,12 @@ async def read_page(
     )
 
 
-async def count_waiting(session: AsyncSession, business_id: uuid.UUID) -> WaitingCount:
+async def count_waiting(session: AsyncSession, business_id: uuid.UUID) -> WaitingChats:
     """The badge's number (T380), with no page, no name and no cost read. Any member; a
     stranger or another business's id is 404."""
     await require_role(session, business_id, READERS)
     found = await session.execute(_WAITING, {"b": business_id})
-    return WaitingCount(waiting=found.scalar_one())
+    return WaitingChats(waiting=found.scalar_one())
 
 
 def _row(r: Row[Any]) -> InboxRow:

@@ -22,11 +22,12 @@ const pathOf = (id: string) => `/businesses/${id}/simulation`;
 export type StartState =
   | { status: "idle" }
   | { status: "started" }
-  // The API refused and wrote nothing; `blockers` are the reasons of the `document` gate (not ready).
+  // The API refused and wrote nothing; `blockers` are the reasons of the `document` gate (not ready), or why a short
+  // test will not do.
   | { status: "refused"; code: StartRefusalCode; blockers: string[] }
   | { status: "forbidden" | "unavailable" | "error" };
 
-// Starts a run of the draft in the mode of the form's radio (`text` or `whatsapp`). `refresh()` draws the page again, so the
+// Starts a run of the draft (the form's `scope`: the short test, T369, or else every scenario) in the mode of the form's radio (`text` or `whatsapp`). `refresh()` draws the page again, so the
 // new run, or the one that was already running (a refusal 409), is in front of the owner.
 export async function startRunAction(
   _previous: StartState,
@@ -34,9 +35,10 @@ export async function startRunAction(
 ): Promise<StartState> {
   const mode = formData.get("mode");
   if (!isMode(mode)) return { status: "error" };
+  const scope = formData.get("scope") === "short" ? "short" : "full";
   const context = await openAction(formData, pathOf);
   if (context.status !== "ok") return context;
-  const result = await startRun(context.accessToken, context.businessId, mode);
+  const result = await startRun(context.accessToken, context.businessId, mode, scope);
   switch (result.status) {
     case "ok":
       refresh();

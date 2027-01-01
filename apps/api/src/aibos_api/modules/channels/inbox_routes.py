@@ -1,7 +1,6 @@
 """The HTTP edge of "שיחות" (T309 step 3, ADR-042). Only `app.py` imports this. The
-routes
-that queue the channel's job live here, in `channels`, because `receptionist` imports no
-channel code.
+routes that queue the channel's job live here, in `channels`, because `receptionist`
+imports no channel code.
 
 Any member reads the list, a chat and how many wait (T380), searches them
 (`inbox_reads`) and reads the dashboard's numbers (`overview_reads`, T366); an owner or
@@ -28,13 +27,14 @@ from aibos_api.modules.channels import (
     staff,
 )
 from aibos_api.modules.channels.block_actions import BlockRequest, BlockResult
+from aibos_api.modules.channels.inbox_gate import OneListRead
 from aibos_api.modules.channels.inbox_reads import (
     InboxDetail,
     InboxFilter,
     InboxPage,
     SearchRequest,
     StaffReplyView,
-    WaitingCount,
+    WaitingChats,
 )
 from aibos_api.modules.channels.overview_reads import OverviewView
 from aibos_api.modules.channels.phone_reveal import PhoneView
@@ -79,6 +79,7 @@ async def get_overview(
 async def list_conversations(
     business_id: uuid.UUID,
     request: Request,
+    place: OneListRead,  # before the session: it waits without a connection
     session: UserSessionDep,
     filter: Annotated[
         InboxFilter,
@@ -106,7 +107,7 @@ async def list_conversations(
 @router.get("/conversations/waiting/count", responses=BUSINESS_RESPONSES)
 async def count_waiting_conversations(
     business_id: uuid.UUID, session: UserSessionDep
-) -> WaitingCount:
+) -> WaitingChats:
     """How many customers wait for a person: the list's `totals.waiting`, and nothing
     else. Any member."""
     return await inbox_reads.count_waiting(session, business_id)
@@ -117,6 +118,7 @@ async def search_conversations(
     business_id: uuid.UUID,
     body: SearchRequest,
     request: Request,
+    place: OneListRead,
     session: UserSessionDep,
 ) -> InboxPage:
     """The customers of the list that `query` matches, in the list's order, pages and

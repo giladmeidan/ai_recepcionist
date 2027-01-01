@@ -6,6 +6,7 @@ are the old ones, word for word (`tests/support/inbox_before_t380/`), run as the
 member. Then the badge's number, and a message that arrives between two pages.
 THROWAWAY ONLY, as `test_conversations_inbox.py`."""
 
+import asyncio
 import base64
 import json
 import random
@@ -16,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from aibos_api.modules.channels import inbox_reads
+from aibos_api.modules.channels import inbox_gate, inbox_reads
 from aibos_api.modules.channels.inbox_reads import InboxFilter, InboxRow
 from aibos_api.modules.channels.turn import IDLE_SECONDS
 from aibos_api.modules.identity.service import UserContext, user_session_scope
@@ -312,6 +313,48 @@ async def test_a_hand_made_cursor_is_an_answer_or_a_422(
     body = {"query": "a", "filter": "all", "cursor": cursor}
     searched = await api.call("POST", "/conversations/search", body)
     assert (listed.status_code, searched.status_code) == (status, status)
+
+
+async def test_one_user_s_many_lists_leave_room_for_the_others(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Three are read at once; the rest wait without a database connection, and another
+    user's list goes straight in. One that waits too long is a 503."""
+    reading, go_on = 0, asyncio.Event()
+    real = inbox_reads.read_page
+
+    async def slow(*args: Any, **kwargs: Any) -> Any:
+        nonlocal reading
+        reading += 1
+        await go_on.wait()
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(inbox_reads, "read_page", slow)
+    body = {"query": "a", "filter": "all", "cursor": None}
+    many = [asyncio.create_task(api.call("GET", "/conversations")) for _ in range(5)]
+    many.append(asyncio.create_task(api.call("POST", "/conversations/search", body)))
+
+    async def settled(expected: int) -> None:
+        async with asyncio.timeout(20):  # a busy machine is slow, not wrong
+            while reading < expected:
+                await asyncio.sleep(0.02)
+        await asyncio.sleep(0.3)  # nobody else gets in
+        assert reading == expected
+
+    await settled(3)
+    pool = api.app.state.session_factory.kw["bind"].pool
+    assert pool.checkedout() == 3
+    other = asyncio.create_task(
+        api.call("GET", "/conversations", user=api.b, business=api.other)
+    )
+    await settled(4)
+    monkeypatch.setattr(inbox_gate, "WAIT_SECONDS", 0.05)
+    late = await api.call("GET", "/conversations")
+    assert (late.status_code, late.json()["error"]["code"]) == (503, "unavailable")
+    go_on.set()
+    answers = await asyncio.gather(*many, other)
+    assert [a.status_code for a in answers] == [200] * 7
+    assert (await api.call("GET", "/conversations")).status_code == 200
 
 
 INDEXES = {

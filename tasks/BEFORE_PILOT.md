@@ -685,6 +685,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   A search in "שיחות" still looks at every customer of the salon (about 0.3 s with 10,000), and a user's searches have no limit of their own.
   The numbers over the tabs count all the salon's chats: about 10 ms with 20,000 chats, and growing with them.
 
+- **T369** `ai` · *before the pilot, or when a salon publishes a "from" price*
+
+  `price_stated` looks only at a fixed price: a changed "from" price, a range or "depends" is asked about, but no test, full or short, checks what
+  she says about it. With booking off, a changed length is not tried by any scenario either. And a run row written in SQL with a future
+  `created_at` reads as running for ever (it fails closed; not reachable from the app).
+
 ## Polish and tooling, when someone is in the area anyway
 
 - **T326** `ai` · *when a turn often runs past 25 seconds*
