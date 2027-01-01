@@ -6,9 +6,10 @@ import type { GiftRuleView, GiftTermsView } from "../api/diary-gift";
 import { catalogues, esc, html, ID } from "../test-support/businesses";
 import { AiSuggestion, DiaryGiftGoogle, DiaryGiftScreen } from "./diary-gift-screen";
 
-vi.mock("../business/diary-gift-actions", () => ({
-  saveGiftAction: vi.fn(),
-  suggestGiftAction: vi.fn(),
+vi.mock("../business/diary-gift-actions", () => ({ saveGiftAction: vi.fn() }));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
 
 const OFF: GiftRuleView = { visits: null, gift: null, on: false, since: null, in_the_middle: 0 };
@@ -85,6 +86,8 @@ describe.each(["he", "en"] as const)("the gift's page in %s", (locale) => {
     expect(dialog).toContain(esc(m.leave.title));
     expect(dialog).toContain(esc(m.leave.text));
     expect(dialog).toContain("3");
+    // Nothing was typed over it, so nothing is said to be dropped.
+    expect(dialog).not.toContain(esc(m.leave.dropped));
   });
 
   it("says the plain terms for the chosen number, from the replay", () => {
@@ -108,6 +111,32 @@ describe.each(["he", "en"] as const)("the gift's page in %s", (locale) => {
     expect(checked(out)).toEqual(["5"]);
   });
 
+  it("says where it started from only when nothing is stored", () => {
+    // The neutral sentence is the tail of the other one: each is looked for as a whole paragraph.
+    const neutral = `>${esc(m.suggestion.littleStored)}</p>`;
+    const started = `>${esc(m.suggestion.littleText.replace("{count}", "5"))}</p>`;
+    const stored = draw({ terms: LITTLE, rule: ON });
+    expect([stored.includes(neutral), stored.includes(started)]).toEqual([true, false]);
+    const fresh = draw({ terms: LITTLE });
+    expect([fresh.includes(neutral), fresh.includes(started)]).toEqual([false, true]);
+    // A reader of a gift never set sees no number chosen, so none is said to be.
+    expect(draw({ terms: LITTLE, manage: false })).toContain(neutral);
+  });
+
+  it("keeps the form when only the terms did not load, and says so in their box", () => {
+    const out = draw({ terms: null, rule: ON });
+    expect(out).toContain(`data-terms="failed"`);
+    expect(out).toContain(esc(m.suggestion.loadError));
+    expect(checked(out)).toEqual(["4"]);
+    expect([button(out, m.save), button(out, m.disable), button(out, m.ai.ask)]).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    // Never set, and no number to suggest: none is chosen.
+    expect(checked(draw({ terms: null }))).toEqual([]);
+  });
+
   it("gives an operator and a viewer the page to read and nothing to press", () => {
     const out = draw({ manage: false, rule: ON });
     expect(out).toContain(esc(m.readOnly));
@@ -116,6 +145,13 @@ describe.each(["he", "en"] as const)("the gift's page in %s", (locale) => {
       expect(button(out, label), label).toBe(false);
     }
     expect(out).not.toContain("<dialog");
+    // The numbers look read, not pressed, and no advice to change them.
+    expect(out).toContain("data-read-only-visits");
+    expect(out).not.toContain("cursor-pointer");
+    expect(out).not.toContain(esc(m.giftHint));
+    expect(out).not.toContain(esc(m.giftPlaceholder));
+    expect(draw({ rule: ON })).toContain(esc(m.giftHint));
+    expect(draw({ rule: ON })).not.toContain("data-read-only-visits");
     // Never set: no number looks chosen.
     expect(checked(draw({ manage: false }))).toEqual([]);
   });

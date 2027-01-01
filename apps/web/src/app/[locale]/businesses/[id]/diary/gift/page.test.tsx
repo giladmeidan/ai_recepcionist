@@ -21,7 +21,12 @@ vi.mock("../../../../../../api/diary-gift", () => ({
   readGiftTerms: api.readGiftTerms,
 }));
 vi.mock("../../../../../../components/diary-gift-screen", () => ({
-  DiaryGiftScreen: ({ manage }: { manage: boolean }) => <main>the screen {String(manage)}</main>,
+  DiaryGiftScreen: ({ manage, terms }: { manage: boolean; terms: unknown }) => (
+    <main>
+      the screen {String(manage)}
+      {terms === null && " with no terms"}
+    </main>
+  ),
   DiaryGiftGoogle: () => <main>on google</main>,
 }));
 vi.mock("next-intl/server", () => ({
@@ -62,7 +67,12 @@ describe.each(["he", "en"] as const)("the gift page in %s", (locale) => {
     expect(api.readGiftTerms).not.toHaveBeenCalled();
   });
 
-  it.each(["getBusiness", "readDiaryMode", "readGiftRule", "readGiftTerms"] as const)(
+  it("draws the screen without the terms when only they fail", async () => {
+    api.readGiftTerms.mockResolvedValue({ status: "error" });
+    expect(await draw(locale)).toContain("the screen true with no terms");
+  });
+
+  it.each(["getBusiness", "readDiaryMode", "readGiftRule"] as const)(
     "says that it could not load, with a retry, when %s fails",
     async (read) => {
       api[read].mockResolvedValue({ status: "error" });

@@ -1,5 +1,5 @@
-// The gift page's server actions (T373): what is sent for a save and for the AI's suggestion, and when the page is
-// read again.
+// The gift page's server action (T373): what is sent for a save, that a stale page writes nothing, and when the page
+// is read again. The AI's suggestion is not an action: its route has tests of its own.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { redirectTarget } from "../auth/test-support";
 import { ID } from "../test-support/businesses";
@@ -9,13 +9,14 @@ vi.mock("../auth/session", async (original) => ({
   ...(await original<typeof import("../auth/session")>()),
   requireUser: session.requireUser,
 }));
-const api = vi.hoisted(() => ({ saveGiftRule: vi.fn(), suggestGiftTerms: vi.fn() }));
+const api = vi.hoisted(() => ({ saveGiftRule: vi.fn(), readGiftRule: vi.fn() }));
 vi.mock("../api/diary-gift", () => api);
 const next = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/cache", () => next);
 
 import { AuthUnavailableError } from "../auth/session";
-import { saveGiftAction, suggestGiftAction } from "./diary-gift-actions";
+import { ruleKey } from "./diary-gift";
+import { saveGiftAction } from "./diary-gift-actions";
 
 const START = { status: "idle" } as const;
 const form = (fields: Record<string, string> = {}) => {
@@ -25,12 +26,15 @@ const form = (fields: Record<string, string> = {}) => {
   }
   return data;
 };
-const RULE = { visits: "5", gift: " x ", on: "true" };
+// What is stored, and what the page started from.
+const STORED = { visits: 5, gift: "old", on: true, since: "2027-01-01", in_the_middle: 2 };
+const RULE = { visits: "5", gift: " x ", on: "true", was: ruleKey(STORED) };
 
 beforeEach(() => {
   vi.resetAllMocks();
   session.requireUser.mockResolvedValue({ claims: { sub: "u" }, accessToken: "tok" });
   api.saveGiftRule.mockResolvedValue({ status: "ok" });
+  api.readGiftRule.mockResolvedValue({ status: "ok", rule: STORED });
 });
 
 describe("a save", () => {
@@ -73,6 +77,34 @@ describe("a save", () => {
     expect(next.refresh).toHaveBeenCalledTimes(2);
   });
 
+  // Turned off, or changed, on another screen since this page was drawn.
+  it.each([
+    ["turned off", { ...STORED, on: false, since: null }],
+    ["another number", { ...STORED, visits: 6 }],
+    ["other words", { ...STORED, gift: "new" }],
+  ])("writes nothing when the gift was %s meanwhile, and reads again", async (_name, rule) => {
+    api.readGiftRule.mockResolvedValue({ status: "ok", rule });
+    for (const on of ["true", "false"]) {
+      expect(await saveGiftAction(START, form({ ...RULE, on }))).toEqual({ status: "changed" });
+    }
+    expect(api.saveGiftRule).not.toHaveBeenCalled();
+    expect(next.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("writes although customers in the middle changed, which is no setting", async () => {
+    api.readGiftRule.mockResolvedValue({ status: "ok", rule: { ...STORED, in_the_middle: 9 } });
+    expect(await saveGiftAction(START, form(RULE))).toEqual({ status: "saved" });
+  });
+
+  it.each([
+    ["error", "error"],
+    ["not_found", "gone"],
+  ])("writes nothing when the rule cannot be read again (%s)", async (status, said) => {
+    api.readGiftRule.mockResolvedValue({ status });
+    expect(await saveGiftAction(START, form(RULE))).toEqual({ status: said });
+    expect(api.saveGiftRule).not.toHaveBeenCalled();
+  });
+
   it("sends a dead session to sign-in, back to the page", async () => {
     api.saveGiftRule.mockResolvedValue({ status: "unauthenticated" });
     const to = await redirectTarget(() => saveGiftAction(START, form(RULE)));
@@ -83,28 +115,4 @@ describe("a save", () => {
     session.requireUser.mockRejectedValue(new AuthUnavailableError());
     expect(await saveGiftAction(START, form(RULE))).toEqual({ status: "unavailable" });
   });
-});
-
-describe("the AI's suggestion", () => {
-  it("is asked in the page's language, and nothing is saved or read again", async () => {
-    const suggestion = { visits: 4, gift: "y", reason: "z" };
-    for (const answer of [suggestion, null]) {
-      api.suggestGiftTerms.mockResolvedValue({ status: "ok", suggestion: answer });
-      expect(await suggestGiftAction(START, form())).toEqual({
-        status: "suggested",
-        suggestion: answer,
-      });
-    }
-    expect(api.suggestGiftTerms).toHaveBeenCalledWith("tok", ID, "en");
-    expect(api.saveGiftRule).not.toHaveBeenCalled();
-    expect(next.refresh).not.toHaveBeenCalled();
-  });
-
-  it.each(["too_many", "forbidden", "unavailable", "error", "diary_off"])(
-    "says %s",
-    async (status) => {
-      api.suggestGiftTerms.mockResolvedValue({ status });
-      expect(await suggestGiftAction(START, form())).toEqual({ status });
-    },
-  );
 });

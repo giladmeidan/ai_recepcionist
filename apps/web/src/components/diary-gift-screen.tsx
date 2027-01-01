@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import {
   Alert,
   Button,
@@ -14,8 +15,10 @@ import {
   PageHeader,
 } from "@aibos/ui";
 import type { GiftRuleView, GiftTermsView, SuggestedGift } from "../api/diary-gift";
-import { gapOf, GIFT_LENGTH, monthsUntil, VISITS } from "../business/diary-gift";
-import { saveGiftAction, suggestGiftAction, type GiftState } from "../business/diary-gift-actions";
+import { gapOf, GIFT_LENGTH, monthsUntil, ruleKey, VISITS } from "../business/diary-gift";
+import { saveGiftAction, type GiftState } from "../business/diary-gift-actions";
+import { askGiftSuggestion, type AiState } from "../business/diary-gift-suggest";
+import { getPathname } from "../i18n/navigation";
 import { DiaryStatus, useActionForm, useDiaryAction, useFocusBack } from "./diary-staff-status";
 
 // "מתנה ללקוח קבוע" (T373): after how many visits, what is given, and on or off. The owner and an administrator save;
@@ -24,6 +27,11 @@ import { DiaryStatus, useActionForm, useDiaryAction, useFocusBack } from "./diar
 // of the count are said before a changed number is saved and before the gift is turned off. No customer is told.
 
 const BOX = "flex flex-col gap-2 rounded-xl border border-accent-border bg-accent-faint p-4";
+// A number to choose, and the same numbers for who only reads: flat, with the stored one marked.
+const CHOICE =
+  "cursor-pointer border-input bg-card text-foreground has-checked:border-primary has-checked:bg-primary has-checked:text-primary-foreground has-disabled:cursor-default";
+const READ =
+  "border-transparent text-muted-foreground has-checked:border-input has-checked:bg-muted has-checked:text-foreground";
 
 export function DiaryGiftGoogle() {
   const t = useTranslations("Diary.gift");
@@ -37,20 +45,39 @@ export function DiaryGiftGoogle() {
   );
 }
 
-// The terms code worked out, for the number chosen now.
-function PlainTerms({ terms, visits }: { terms: GiftTermsView; visits: number }) {
+// The terms code worked out, for the number chosen now. `started`: nothing is stored, and the number chosen for the
+// owner is the suggested one.
+function PlainTerms({
+  terms,
+  visits,
+  started,
+}: {
+  terms: GiftTermsView | null;
+  visits: number | null;
+  started: boolean;
+}) {
   const t = useTranslations("Diary.gift.suggestion");
+  if (terms === null) {
+    return (
+      <div className={BOX} data-terms="failed">
+        <p className="text-sm">{t("loadError")}</p>
+      </div>
+    );
+  }
   if (terms.little_data) {
     return (
       <div className={BOX} data-terms="little">
         <h3 className="text-h3 text-foreground">{t("littleTitle")}</h3>
-        <p className="text-sm">{t("littleText", { count: terms.suggested })}</p>
+        <p className="text-sm">
+          {started ? t("littleText", { count: terms.suggested }) : t("littleStored")}
+        </p>
       </div>
     );
   }
   const gap = terms.gap_days === null ? null : gapOf(terms.gap_days);
-  const months = terms.gap_days === null ? null : monthsUntil(visits, terms.gap_days);
-  const replay = terms.replay.find((row) => row.visits === visits);
+  const number = visits ?? terms.suggested;
+  const months = terms.gap_days === null ? null : monthsUntil(number, terms.gap_days);
+  const replay = terms.replay.find((row) => row.visits === number);
   return (
     <div className={BOX} data-terms="data">
       <h3 className="text-h3 text-foreground">{t("title", { count: terms.suggested })}</h3>
@@ -61,11 +88,11 @@ function PlainTerms({ terms, visits }: { terms: GiftTermsView; visits: number })
       )}
       {/* In the page from the start: these two change with the number, and are said when they do. */}
       <div aria-live="polite" className="flex flex-col gap-2 text-sm">
-        {months !== null && <p>{t("wait", { visits, months })}</p>}
+        {months !== null && <p>{t("wait", { visits: number, months })}</p>}
         {replay !== undefined && (
           <p data-replay>
             {t.rich("replay", {
-              visits,
+              visits: number,
               gifts: replay.gifts,
               total: terms.recent_visits,
               b: (chunks) => <b className="font-semibold">{chunks}</b>,
@@ -81,17 +108,24 @@ function PlainTerms({ terms, visits }: { terms: GiftTermsView; visits: number })
 // What the AI suggested. The gift and the reason are a model's text: drawn as text only.
 export function AiSuggestion({
   suggestion,
+  busy = false,
   onUse,
   onDrop,
 }: {
   suggestion: SuggestedGift;
+  // A save is on its way: the fields it would fill are held.
+  busy?: boolean;
   onUse: () => void;
   onDrop: () => void;
 }) {
   const t = useTranslations("Diary.gift.ai");
   const title = useRef<HTMLHeadingElement>(null);
-  // It comes long after the press: the focus goes to it.
-  useEffect(() => title.current?.focus(), []);
+  // It comes long after the press. The focus goes to it only from where the press left it (the button that asked is
+  // gone, so that is the page itself): whoever went on to a field stays there.
+  useEffect(() => {
+    const at = document.activeElement;
+    if (at === null || at === document.body) title.current?.focus();
+  }, []);
   return (
     <div className={BOX} data-ai="suggestion">
       <h3 ref={title} tabIndex={-1} className="text-h3 text-foreground">
@@ -104,7 +138,7 @@ export function AiSuggestion({
         {suggestion.reason}
       </p>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" onClick={onUse}>
+        <Button type="button" disabled={busy} onClick={onUse}>
           {t("use")}
         </Button>
         <Button type="button" variant="ghost" onClick={onDrop}>
@@ -126,15 +160,18 @@ export function DiaryGiftScreen({
   // The owner or an administrator.
   manage: boolean;
   rule: GiftRuleView;
-  terms: GiftTermsView;
+  // Null: they could not be read. The form is still here.
+  terms: GiftTermsView | null;
 }) {
   const t = useTranslations("Diary.gift");
+  const locale = useLocale();
+  const router = useRouter();
   const format = useFormatter();
   const actionForm = useActionForm(businessId);
   const id = useId();
   // Never set: the suggestion is chosen for who can save; a reader sees no number as if it were set.
-  const chosen = () => rule.visits ?? (manage ? terms.suggested : null);
-  const stored = JSON.stringify([rule.visits, rule.gift, rule.on]);
+  const chosen = () => rule.visits ?? (manage ? (terms?.suggested ?? null) : null);
+  const stored = ruleKey(rule);
   const [base, setBase] = useState(stored);
   const [visits, setVisits] = useState<number | null>(chosen);
   const [words, setWords] = useState(rule.gift ?? "");
@@ -159,8 +196,21 @@ export function DiaryGiftScreen({
     setTurningOff(false);
     if (next.status === "invalid") setProblems(next.fields);
   });
-  const [ai, suggest, suggesting, resetAi] = useDiaryAction<GiftState>(suggestGiftAction);
+  const [ai, setAi] = useState<AiState>({ status: "idle" });
+  const [suggesting, setSuggesting] = useState(false);
   const press = useFocusBack(saving);
+  // No suggestion: the button that asked is still there, and gets the focus it lost while it loaded.
+  const pressAsk = useFocusBack(suggesting);
+  const resetAi = () => setAi({ status: "idle" });
+  const suggest = async () => {
+    setSuggesting(true);
+    const url = getPathname({ href: `/businesses/${businessId}/diary/gift/suggest`, locale });
+    const next = await askGiftSuggestion(url);
+    setAi(next);
+    setSuggesting(false);
+    // The page is not what it was: read it again, which says why (or goes to sign-in).
+    if (["signed_out", "gone", "diary_off"].includes(next.status)) router.refresh();
+  };
   const suggestion = ai.status === "suggested" ? ai.suggestion : null;
   const noSuggestion =
     (ai.status === "suggested" && suggestion === null) ||
@@ -168,7 +218,7 @@ export function DiaryGiftScreen({
 
   // The button that turned it off is gone with the state it was in: the focus goes to what is said.
   useEffect(() => {
-    if (state.status !== "saved") return;
+    if (state.status !== "saved" && state.status !== "changed") return;
     const at = document.activeElement;
     if (at === null || at === document.body) said.current?.focus();
   }, [state, stored]);
@@ -188,7 +238,7 @@ export function DiaryGiftScreen({
   const send = (on: boolean, values: { visits: number | null; gift: string }) => {
     setProblems([]);
     setUsed(false);
-    save(actionForm({ visits: `${values.visits}`, gift: values.gift, on: `${on}` }));
+    save(actionForm({ visits: `${values.visits}`, gift: values.gift, on: `${on}`, was: stored }));
   };
   const use = (one: SuggestedGift) => {
     change();
@@ -209,6 +259,8 @@ export function DiaryGiftScreen({
           timeZone: "UTC",
         });
   const changed = rule.on && visits !== rule.visits;
+  // Typed or chosen and not saved: turning off saves the stored values only.
+  const unsaved = visits !== rule.visits || words.trim() !== (rule.gift ?? "");
   const problem = (field: "visits" | "gift") => (
     <FieldError id={`${id}-${field}-error`} role="alert">
       {problems.includes(field) ? t(`problems.${field}`) : null}
@@ -251,13 +303,15 @@ export function DiaryGiftScreen({
               {VISITS.map((n) => (
                 <label
                   key={n}
-                  className="relative flex size-12 cursor-pointer items-center justify-center rounded-lg border border-input bg-card text-base font-semibold text-foreground tabular-nums has-checked:border-primary has-checked:bg-primary has-checked:text-primary-foreground has-disabled:cursor-default"
+                  data-read-only-visits={manage ? undefined : ""}
+                  className={`relative flex size-12 items-center justify-center rounded-lg border text-base font-semibold tabular-nums ${manage ? CHOICE : READ}`}
                 >
                   <input
                     type="radio"
                     name="visits"
                     value={n}
                     checked={visits === n}
+                    disabled={saving}
                     onChange={() => {
                       change();
                       setVisits(n);
@@ -278,8 +332,8 @@ export function DiaryGiftScreen({
                 </Alert>
               )}
             </div>
-            <PlainTerms terms={terms} visits={visits ?? terms.suggested} />
-            {manage && !terms.little_data && (
+            <PlainTerms terms={terms} visits={visits} started={manage && rule.visits === null} />
+            {manage && terms !== null && !terms.little_data && (
               <div className="flex flex-col items-start gap-2">
                 {suggestion === null ? (
                   <Button
@@ -287,10 +341,11 @@ export function DiaryGiftScreen({
                     type="button"
                     variant="secondary"
                     loading={suggesting}
-                    onClick={() => {
+                    onClick={(event) => {
                       change();
                       resetAi();
-                      suggest(actionForm());
+                      pressAsk(event.currentTarget);
+                      void suggest();
                     }}
                   >
                     {t("ai.ask")}
@@ -299,6 +354,7 @@ export function DiaryGiftScreen({
                   <div className="w-full">
                     <AiSuggestion
                       suggestion={suggestion}
+                      busy={saving}
                       onUse={() => use(suggestion)}
                       onDrop={() => {
                         dropped.current = true;
@@ -310,7 +366,7 @@ export function DiaryGiftScreen({
                 <p role="status" className={suggesting || noSuggestion ? "text-sm" : "sr-only"}>
                   {suggesting ? t("ai.working") : noSuggestion ? t("ai.none") : null}
                 </p>
-                {!noSuggestion && <DiaryStatus state={ai} />}
+                {!noSuggestion && ai.status !== "signed_out" && <DiaryStatus state={ai} />}
               </div>
             )}
           </Card>
@@ -326,22 +382,26 @@ export function DiaryGiftScreen({
                 autoComplete="off"
                 maxLength={GIFT_LENGTH}
                 dir={words === "" ? undefined : "auto"}
-                placeholder={t("giftPlaceholder")}
+                placeholder={manage ? t("giftPlaceholder") : undefined}
                 value={words}
+                // Held while a save is on its way: what is typed then would be written over by what comes back.
+                readOnly={saving}
                 onChange={(event) => {
                   change();
                   setWords(event.target.value);
                 }}
                 aria-invalid={problems.includes("gift") ? true : undefined}
                 aria-describedby={
-                  problems.includes("gift") ? `${id}-gift-error ${id}-hint` : `${id}-hint`
+                  [problems.includes("gift") && `${id}-gift-error`, manage && `${id}-hint`]
+                    .filter(Boolean)
+                    .join(" ") || undefined
                 }
               />
-              <FieldHint id={`${id}-hint`}>{t("giftHint")}</FieldHint>
+              {manage && <FieldHint id={`${id}-hint`}>{t("giftHint")}</FieldHint>}
               {problem("gift")}
             </div>
             <p role="status" className={used ? "text-sm" : "sr-only"}>
-              {used ? t("ai.used") : null}
+              {used ? t("ai.used", { button: t(rule.on ? "save" : "enable") }) : null}
             </p>
           </Card>
 
@@ -358,6 +418,11 @@ export function DiaryGiftScreen({
             {state.status === "diary_off" && (
               <p role="alert" className="text-sm text-destructive">
                 {t("problems.diary_off")}
+              </p>
+            )}
+            {state.status === "changed" && (
+              <p role="alert" className="text-sm text-destructive">
+                {t("problems.changed")}
               </p>
             )}
             <DiaryStatus state={state} />
@@ -402,7 +467,11 @@ export function DiaryGiftScreen({
             send(false, { visits: rule.visits, gift: rule.gift ?? "" });
           }}
           title={t("leave.title")}
-          description={`${t("middle", { count: rule.in_the_middle })} ${t("leave.text")}`}
+          description={[
+            t("middle", { count: rule.in_the_middle }),
+            t("leave.text"),
+            ...(unsaved ? [t("leave.dropped")] : []),
+          ].join(" ")}
           confirmLabel={t("leave.confirm")}
           cancelLabel={t("leave.cancel")}
           focusCancel

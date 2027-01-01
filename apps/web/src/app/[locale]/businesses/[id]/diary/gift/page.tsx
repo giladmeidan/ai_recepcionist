@@ -24,8 +24,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 // "מתנה ללקוח קבוע" (T373). `loadBusiness` decides 404 and sign-in here too: a move from the menu does not run the
-// layout. A business that books through Google has no count, and its terms are not asked. There is no `loading.tsx`
-// here or above (`route-boundaries.test.ts`).
+// layout. A business that books through Google has no count, and its terms are not asked. Terms that cannot be read
+// leave the form: their box alone says so. There is no `loading.tsx` here or above (`route-boundaries.test.ts`).
 export default async function GiftPage({ params }: Props) {
   const { locale, id } = await businessParams(params);
   const t = await getTranslations({ locale, namespace: "Diary" });
@@ -44,13 +44,13 @@ export default async function GiftPage({ params }: Props) {
   if (mode === "google") return <DiaryGiftGoogle />;
 
   const [rule, terms] = await Promise.all([loadGiftRule(locale, id), loadGiftTerms(locale, id)]);
-  if (rule.status === "error" || terms.status === "error") return failed;
+  if (rule.status === "error") return failed;
   return (
     <DiaryGiftScreen
       businessId={id}
       manage={canEdit(business.business.role)}
       rule={rule.rule}
-      terms={terms.terms}
+      terms={terms.status === "ok" ? terms.terms : null}
     />
   );
 }

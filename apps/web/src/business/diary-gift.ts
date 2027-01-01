@@ -18,6 +18,14 @@ export function giftProblems(visits: string, gift: string): ("visits" | "gift")[
   return bad;
 }
 
+// The three settings of a rule as one string: what a page started from, and what is stored when it saves. The customers
+// in the middle are no setting.
+export const ruleKey = (rule: {
+  visits: number | null;
+  gift: string | null;
+  on: boolean;
+}): string => JSON.stringify([rule.visits, rule.gift, rule.on]);
+
 // The median gap in the words a person would use: weeks when it is about whole ones.
 export function gapOf(days: number): { unit: "weeks" | "days"; count: number } {
   const weeks = Math.round(days / 7);
