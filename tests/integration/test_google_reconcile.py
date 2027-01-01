@@ -53,6 +53,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from tests.integration.test_booking_tools import body
 from tests.integration.test_businesses import (
     AuthUsers,
     Seed,
@@ -62,9 +63,11 @@ from tests.integration.test_businesses import (
 )
 from tests.integration.test_google_booking import (
     Google,
+    all_ended,
     engine,
     google,
     google_built,
+    one_claim_at_a_time,
     sessions,
     throwaway,
     throwaway_db,
@@ -81,6 +84,7 @@ __all__ = [
     "engine",
     "google",
     "google_built",
+    "one_claim_at_a_time",
     "sessions",
     "throwaway",
     "throwaway_db",
@@ -893,6 +897,21 @@ async def test_hold_is_refused_only_by_the_overlap_constraint_any_other_error_ra
         f"from public.booking_claims where booking_key = '{key}'"
     )
     assert await store.hold(claim) is None
+
+
+@pytest.mark.usefixtures("one_claim_at_a_time")
+async def test_hold_and_a_booking_at_the_same_instant_wait_for_each_other(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T388: the reconciler's claim and a customer's, on one hour, never deadlock."""
+    key, _ = await rig.died_after_create(monkeypatch)
+    rig.age(key, 30)
+    store = rig.store()
+    (claim,) = await store.candidates(grace=GRACE, limit=10)
+    held, told = await all_ended(store.hold(claim), booking(rig.google))
+    assert body(told)["error"] == "slot_taken"
+    if held is not None:
+        await store.release(held)
 
 
 async def test_the_store_deletes_only_what_it_says(

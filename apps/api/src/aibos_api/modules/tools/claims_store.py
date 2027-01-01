@@ -44,7 +44,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
-from aibos_api.modules.tools.booking import CREATE_BOOKING_KEY_PREFIX
+from aibos_api.modules.tools.booking import CREATE_BOOKING_KEY_PREFIX, lock_claims
 from aibos_api.modules.tools.claims import (
     RECONCILE_KEY_PREFIX,
     REMOVABLE_PROVIDER,
@@ -278,6 +278,7 @@ class SqlClaimStore:
         # cost is counted against the lease, so the instant below is never too late.
         started = self._monotonic()
         async with self._side() as session:
+            await lock_claims(session, self._business)
             try:
                 async with session.begin_nested():
                     row = (
