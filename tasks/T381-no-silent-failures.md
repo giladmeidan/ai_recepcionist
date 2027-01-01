@@ -6,7 +6,7 @@ track: full
 tags: ai, schema, security, ui
 depends: T353, T379, T380
 touches: `apps/api` (`channels`, a little of `receptionist` and `core`), `apps/workers`, a migration, the words of one handoff reason in `apps/web`, runbook, an ADR
-status: building
+status: review
 lane: project thread
 branch: task/T381-no-silent-failures
 pr:
@@ -117,3 +117,25 @@ The new Hebrew (one line to customers, one reason) goes to the inbox as `wording
 
 ### Owner approval
 Needed: yes (`schema`, `security`). Given on: 2027-01-01, 09:38 UTC, "Yes, build it, with email alerts" on the card for this plan (project thread "Notice failures nobody hears about").
+
+---
+
+## Build log
+
+Two builders side by side: A1 to A3 and B; the migration, A4 and C. Started on the owner's yes before T353 merged, on top of its branch (the coordinator's ask); `main` with T353 is in since.
+- **Retry:** `turn_failed` with `retry: true`; `NOT_TAKEN_SQL` and everything that reads the chat treat those tries as absent. Attempts, the first failure and the gap come from the events. Safe means: no succeeded tool row, no write attempt
+  in the log, no writing call cut by the deadline (that one is known in memory only, as it leaves no row). `model_error` got no new code: `may_pass` decides by the kind of error.
+- **Token and account:** `MessagingCode` names both. `reconnect.py` confirms with the button's read, locks the row and compares the sealed token. Marked and still refused: no model call, a person.
+- **Watch:** every serving lane, three tables in `private` (the third counts pick-ups, at most 3 a message), bounded definer functions. It shares the ticks' two connections; the sum is 96 of 97.
+- **Numbers:** migrations `20270101180000_watch.sql` and `20270101180001_watch_job_grants.sql`, ADR-051 (050 and 20270101170000 are T383's).
+- Outside the list: `tools/service.py` (`turn_wrote`), `channels/inbox_reads.py`, `core/watch_store.py`, an index on the queue's failed events, the WhatsApp reference, `job-queue.md`.
+- Old expectations changed on purpose: a refused token is `token_refused`; the job role may now write `last_check_code`, so the isolation test tries `verified_name`; `/health/service` joins the open routes.
+- **Run:** WhatsApp files 464 passed (3 old expectations then fixed), receptionist 539, diary, inbox and simulation 508, unit tests of api and workers 9,945 (one timing test passed only alone), isolation and worker 1,215.
+  On the joined tree with the real migration's grants: retry and reconnect 120 passed, watch and job role 62; lint, typecheck, imports clean. Cassettes and prompt pins unedited.
+- By hand: a real customers process mailed "background lane silent" and its end to the local mailbox, through a forwarder (port 54325 opens at the stack's next restart).
+- **Not verified:** real Meta, a real mail server, the mailbox port after a restart.
+- **Limits:** a message near 24 hours old when a fault starts expires with no handoff; a member can raise a false `model_failing` through `llm_calls`, which tells only the operator; an existing `.env` has no `ALERT_*` lines, so mail is off there until they are copied.
+
+---
+
+## Review — one round
