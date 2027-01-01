@@ -30,6 +30,12 @@ Haiku only. **At most 1.50 USD a task and 8 USD in any seven days, all tasks tog
 monthly API limit (owner, 2026-12-11) still holds; whichever is reached first stops the runs. One run stays capped by `EVAL_BUDGET_USD` (at most 1.00).
 Write each run into the task's status block (`spend: 2026-12-28 0.42; 2026-12-29 0.30`); `make flow` adds them up.
 
+## The owner's Mac (owner, 2027-01-01)
+
+"Yes , they can use Mac always." So a task may use the Mac, without asking again, for what the question named: its paid tests, approved or inside the budget above, its database change,
+and its merge when every check and quality mark passes. It gives no other yes: the budgets above, the approval of a task's scope, everything Red, and who reads
+and merges a Guarded change stay as they are. A missed mark still goes back to the owner.
+
 ## Small choices (owner, 2026-12-28)
 
 A choice that is **easy to undo** goes ahead on the recommendation two hours after it was put in the inbox. Easy to undo means a normal pull
