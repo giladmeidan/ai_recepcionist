@@ -299,6 +299,18 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     );
   });
 
+  // T380: the number of customers who wait is there from the first draw, and an unread one breaks nothing.
+  it.each([
+    [{ status: "ok", waiting: 3 }, true],
+    [{ status: "ok", waiting: 0 }, false],
+    [{ status: "error" }, false],
+  ])("layout: waiting chats %j: badge %s", async (count, badge) => {
+    pageApi.countWaitingChats.mockResolvedValue(count);
+    const out = html(locale, await layout(locale, ID));
+    expect(/data-slot="badge"[^>]*>(?:<[^>]*>)*3</.test(out)).toBe(badge);
+    expect(out).toContain("<main>page body</main>");
+  });
+
   // T203 owner decision 5: until the setup is READY the dashboard links to the setup agent; a reader (who cannot start or
   // answer) gets no button. Before the first publish the checklist does (T365).
   const LIVE = { status: "ok", live: { version: 1, created_at: "2026-12-06T10:00:00Z" } };

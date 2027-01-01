@@ -63,7 +63,7 @@ import re
 import unicodedata
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Final, Literal
 
@@ -472,10 +472,12 @@ def decode_cursor(value: str) -> Cursor:
         at = datetime.fromisoformat(found[1])
         if at.tzinfo is None:
             raise CursorError("zone")
+        # In UTC: Python reads offsets that Postgres refuses (`+23:00`).
+        at = at.astimezone(UTC)
         return Cursor(rank=int(found[0]), at=at, contact_id=uuid.UUID(found[2]))
     except CursorError:
         raise
-    except (ValueError, binascii.Error, UnicodeDecodeError, TypeError):
+    except (ValueError, OverflowError, binascii.Error, TypeError):
         raise CursorError("cursor") from None
 
 

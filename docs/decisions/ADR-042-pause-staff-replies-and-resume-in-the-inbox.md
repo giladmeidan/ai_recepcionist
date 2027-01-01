@@ -58,6 +58,13 @@ rest; the cursor carries the rank) follow it. The pause rule itself and what the
 (`apps/web/src/conversations/poller.ts`), which stops, in every tab, when sign-out is pressed. Polling, not a push channel: one owner, one
 screen; revisit with messages outside the app (T407) or if the reads cost too much.
 
+## Note, 2027-01-01 (T380: fast with thousands of customers)
+
+The web's count comes from `GET /v1/businesses/{id}/conversations/waiting/count`, a number alone, any member. A tab nobody
+looks at does not ask. The list finds its page by a statement of its own, the newest message first through an index; the
+filters and the search look for theirs among all who fit. Every page is still one statement with the same order, cursor
+and numbers; no time is kept on the contact.
+
 ## Note, 2026-12-31 (T367: find a customer and call her)
 
 - **The name** in the list and the chat is the newest one she gave, by the row's time, over her WhatsApp chats' bookings

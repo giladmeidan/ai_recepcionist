@@ -5,12 +5,11 @@ channel code.
 
 Any member reads the list, a chat and how many wait (T380), searches them
 (`inbox_reads`) and reads the dashboard's numbers (`overview_reads`, T366); an owner or
-an administrator opens a
-customer's full number (`phone_reveal`, T367), writes to a customer, gives a chat back
-and takes one over (`staff`), blocks a contact and lifts the block (`block_actions`,
-T321). The business is a path value the database's membership checks, never trusted:
-another business's id, a playground's or a simulation's chat, and a non-member are all
-404."""
+an administrator opens a customer's full number (`phone_reveal`, T367), writes to a
+customer, gives a chat back and takes one over (`staff`), blocks a contact and lifts the
+block (`block_actions`, T321). The business is a path value the database's membership
+checks, never trusted: another business's id, a playground's or a simulation's chat, and
+a non-member are all 404."""
 
 import uuid
 from datetime import datetime

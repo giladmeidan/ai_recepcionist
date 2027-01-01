@@ -6,7 +6,10 @@ are the old ones, word for word (`tests/support/inbox_before_t380/`), run as the
 member. Then the badge's number, and a message that arrives between two pages.
 THROWAWAY ONLY, as `test_conversations_inbox.py`."""
 
+import base64
+import json
 import random
+import re
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -227,38 +230,151 @@ async def test_the_badge_is_a_number_and_nothing_else_for_any_member(api: Api) -
         api.role(role)
         answer = await api.call("GET", "/conversations/waiting/count")
         assert (answer.status_code, answer.json()) == (200, {"waiting": 1})
-    for who in ({"user": api.b}, {"business": uuid.uuid4()}):
-        refused = await api.call("GET", "/conversations/waiting/count", **who)  # type: ignore[arg-type]
-        assert refused.status_code == 404
+    path = "/conversations/waiting/count"
+    assert (await api.call("GET", path, user=api.b)).status_code == 404
+    assert (await api.call("GET", path, business=uuid.uuid4())).status_code == 404
 
 
-INDEXES = (
-    "channel_messages_answerable_idx",
-    "conversation_events_recent_idx",
-    "conversation_events_unknown_idx",
-    "conversations_started_idx",
-    "tool_invocations_refused_idx",
+async def test_a_member_of_two_salons_sees_each_salon_s_own_customers(
+    api: Api,
+) -> None:
+    """The access rules let this user read both, so only the statements' own condition
+    keeps one salon's customers out of the other's list and numbers."""
+    await paused_chat(api)
+    here = (await rows_of(api))["totals"]
+    assert here["contacts"] == here["waiting"] == 1
+    api.target.sql(
+        "insert into public.business_members (business_id, user_id, role) values "
+        f"('{api.other}', '{api.a.id}', 'owner')"
+    )
+    for query in ({}, {"query": "a", "filter": "all", "cursor": None}):
+        if query:
+            there = await api.call(
+                "POST", "/conversations/search", query, business=api.other
+            )
+        else:
+            there = await api.call("GET", "/conversations", business=api.other)
+        assert there.status_code == 200
+        assert there.json()["rows"] == []
+        assert set(there.json()["totals"].values()) == {0}
+    count = "/conversations/waiting/count"
+    assert (await api.call("GET", count, business=api.other)).json() == {"waiting": 0}
+    assert (await rows_of(api))["totals"] == here
+
+
+async def test_her_place_and_last_words_follow_what_arrived_last(api: Api) -> None:
+    """The order is by when a message reached us, and two that arrived at one instant
+    (one delivery) by when she sent them. So an older message that arrives late counts
+    as new, as it did before T380: nobody has read it yet."""
+    s = Seeder(api)
+    first, second = s.contact("+972500000001"), s.contact("+972500000002")
+    for contact in (first, second):
+        s.turn(s.chat(contact), 1, "answered")
+    # One delivery holds three of her messages, stored out of their order.
+    for body, sent_ago in (("אמצע", 50.0), ("אחרונה", 40.0), ("ראשונה", 60.0)):
+        s.world.inbound(body, age=600.0, sent_ago=sent_ago, contact=first)
+    s.sql(
+        "update public.channel_messages set received_at = now() - interval '10 min' "
+        f"where contact_id = '{first}'"
+    )
+    # The row's own id, the last way to tell them apart, says otherwise.
+    s.sql(
+        f"update public.channel_messages set id = '{uuid.UUID(int=2**128 - 1)}' "
+        "where body = 'ראשונה'"
+    )
+    s.world.inbound("מהשנייה", age=300.0, sent_ago=300.0, contact=second)
+
+    async def shown() -> list[tuple[str, str]]:
+        rows = (await rows_of(api))["rows"]
+        return [(r["contact_id"], r["last_message_preview"]) for r in rows]
+
+    assert await shown() == [(str(second), "מהשנייה"), (str(first), "אחרונה")]
+    s.world.inbound("מאוחרת", age=0.0, sent_ago=3000.0, contact=first)
+    assert await shown() == [(str(first), "מאוחרת"), (str(second), "מהשנייה")]
+
+
+@pytest.mark.parametrize(
+    ("at", "status"),
+    [
+        ("2027-01-01T00:00:00+00:00", 200),
+        ("2027-01-01T00:00:00+23:00", 200),
+        ("2027-01-01T00:00:00+05:30:15.123456", 200),
+        ("9999-12-31T23:59:59-23:59", 422),
+        ("0001-01-01T00:00:00+10:00", 422),
+    ],
 )
+async def test_a_hand_made_cursor_is_an_answer_or_a_422(
+    api: Api, at: str, status: int
+) -> None:
+    raw = json.dumps([0, at, str(uuid.uuid4())]).encode()
+    cursor = base64.urlsafe_b64encode(raw).decode().rstrip("=")
+    listed = await api.call("GET", f"/conversations?cursor={cursor}")
+    body = {"query": "a", "filter": "all", "cursor": cursor}
+    searched = await api.call("POST", "/conversations/search", body)
+    assert (listed.status_code, searched.status_code) == (status, status)
+
+
+INDEXES = {
+    "channel_messages_answerable_idx": "channel_messages",
+    "conversation_events_recent_idx": "conversation_events",
+    "conversation_events_unknown_idx": "conversation_events",
+    "conversations_started_idx": "conversations",
+    "tool_invocations_refused_idx": "tool_invocations",
+}
+
+
+def first_page(api: Api, size: int) -> tuple[str, dict[str, Any]]:
+    binds = {"b": api.business, "quiet": ["paused"], "n": size}
+    return inbox_reads._PAGES["all", False].text, {
+        **binds,
+        **inbox_reads._page_binds(None),
+    }
 
 
 async def test_each_read_can_use_the_index_made_for_it(api: Api) -> None:
     """A partial index serves only a statement that says its condition: one reworded
-    here or in the migration would read everything again, and no answer would differ."""
-    page = inbox_reads._PAGES["all", False]
-    binds = {
-        "b": api.business,
-        "quiet": ["paused"],
-        "n": 26,
-        **inbox_reads._page_binds(None),
-    }
+    here or in the migration would read everything again, and no answer would differ.
+    Asked on empty copies of the tables that have these indexes only, so that the plan
+    does not depend on what the database has measured of its rows."""
+    page, binds = first_page(api, 26)
+    shown = {"b": f"'{api.business}'::uuid", "quiet": "array['paused']"}
+    shown |= {k: f"'{v}'" for k, v in binds.items() if k not in shown}
+    page = re.sub(r"(?<!:):([a-z]+)\b", lambda m: shown[m[1]], page)
+    script = ["begin", "set local enable_seqscan = off"]
+    for table in sorted(set(INDEXES.values())):
+        script.append(f"create temp table {table} (like public.{table})")
+        page = re.sub(rf"\bpublic\.{table}\b", f"pg_temp.{table}", page)
+    for name in INDEXES:
+        (made,) = api.target.sql(f"select pg_get_indexdef('public.{name}'::regclass)")
+        script.append(made.replace("ON public.", "ON pg_temp."))
+    lines = api.target.sql(";\n".join([*script, f"explain {page}", "rollback"]))
+    plan = "\n".join(lines)
+    assert [name for name in INDEXES if name not in plan] == []
+    # Her messages (`m` the walk, `i` the newest): said in other words, a read has
+    # nothing here but the whole table.
+    assert re.findall(r"Seq Scan on channel_messages [im](?:_\d+)?  .*", plan) == []
+    assert "Seq Scan on tool_invocations" not in plan
+
+
+async def test_only_the_page_s_customers_are_counted(api: Api) -> None:
+    """What made the list slow: counting every chat of the salon for each page."""
+    mix(Seeder(api), 60)
+    page, binds = first_page(api, 8)
     factory = api.app.state.session_factory
     context = UserContext(user_id=api.a.id)
     async with user_session_scope(factory, context) as session:
-        await session.execute(text("set local enable_seqscan = off"))
-        plan = "\n".join(
-            row[0] for row in await session.execute(text(f"explain {page.text}"), binds)
+        explained = await session.execute(
+            text(f"explain (analyze, format json) {page}"), binds
         )
-    assert [name for name in INDEXES if name not in plan] == []
+        nodes = [explained.scalar_one()[0]["Plan"]]
+    counted = None
+    while nodes:
+        node = nodes.pop()
+        nodes += node.get("Plans", [])
+        if node.get("Subplan Name") == "CTE stats":
+            counted = node["Actual Rows"] * node["Actual Loops"]
+    # A customer of the mix has three chats at most.
+    assert counted is not None and 8 <= counted <= 8 * 3
 
 
 def test_the_cursor_of_the_first_page_is_above_every_row() -> None:
