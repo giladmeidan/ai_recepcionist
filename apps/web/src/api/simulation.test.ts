@@ -29,14 +29,14 @@ describe("startRun", () => {
 
   it("posts the mode to the business's runs with the token and gives the run back on 202", async () => {
     const fetcher = answering(202, RUN_BODY);
-    expect(await startRun("tok", ID, "whatsapp", options(fetcher))).toMatchObject({
+    expect(await startRun("tok", ID, "whatsapp", "full", options(fetcher))).toMatchObject({
       status: "ok",
       run: { id: RUN },
     });
     const [url, init] = fetcher.mock.calls[0]!;
     expect(url).toBe(`http://127.0.0.1:8046/v1/businesses/${ID}/simulation/runs`);
     expect(init.method).toBe("POST");
-    expect(init.body).toBe(JSON.stringify({ mode: "whatsapp" }));
+    expect(init.body).toBe(JSON.stringify({ mode: "whatsapp", scope: "full" }));
     expect((init.headers as Record<string, string>).authorization).toBe("Bearer tok");
   });
 
@@ -45,8 +45,28 @@ describe("startRun", () => {
     [429, "simulation_cap_reached"],
     [503, "model_unavailable"],
   ] as const)("says %s %s as that refusal", async (status, code) => {
-    const result = await startRun("tok", ID, "text", options(answering(status, error(code))));
+    const result = await startRun(
+      "tok",
+      ID,
+      "text",
+      "full",
+      options(answering(status, error(code))),
+    );
     expect(result).toEqual({ status: "refused", code, blockers: [] });
+  });
+
+  it("asks for the short test, and gives the one reason it will not do (T369)", async () => {
+    const fetcher = answering(
+      409,
+      error("simulation_not_ready", [{ loc: ["short"], type: "too_many_changes", msg: "SECRET" }]),
+    );
+    const result = await startRun("tok", ID, "text", "short", options(fetcher));
+    expect(fetcher.mock.calls[0]![1].body).toBe(JSON.stringify({ mode: "text", scope: "short" }));
+    expect(result).toEqual({
+      status: "refused",
+      code: "simulation_not_ready",
+      blockers: ["too_many_changes"],
+    });
   });
 
   it("gives the reasons of a draft that is not ready, as codes only", async () => {
@@ -54,7 +74,7 @@ describe("startRun", () => {
       { loc: ["draft"], type: "no_services", msg: "SECRET-TEXT" },
       { loc: ["draft"], type: "no_weekly_hours", msg: "SECRET-TEXT" },
     ]);
-    const result = await startRun("tok", ID, "text", options(answering(409, body)));
+    const result = await startRun("tok", ID, "text", "full", options(answering(409, body)));
     expect(result).toEqual({
       status: "refused",
       code: "simulation_not_ready",
@@ -65,7 +85,7 @@ describe("startRun", () => {
 
   it("tells the others apart: 403, 404, 401, a queue that is down (503 unavailable), a 422", async () => {
     const status = async (code: number, body?: unknown) =>
-      (await startRun("tok", ID, "text", options(answering(code, body)))).status;
+      (await startRun("tok", ID, "text", "full", options(answering(code, body)))).status;
     expect(await status(403, error("forbidden"))).toBe("forbidden");
     expect(await status(404, error("not_found"))).toBe("not_found");
     expect(await status(401, error("unauthenticated"))).toBe("unauthenticated");
@@ -75,8 +95,10 @@ describe("startRun", () => {
 
   it("sends nothing for an id or a mode that is not one", async () => {
     const fetcher = answering(202, RUN_BODY);
-    expect(await startRun("tok", "../x", "text", options(fetcher))).toEqual({ status: "error" });
-    expect(await startRun("tok", ID, "voice" as never, options(fetcher))).toEqual({
+    expect(await startRun("tok", "../x", "text", "full", options(fetcher))).toEqual({
+      status: "error",
+    });
+    expect(await startRun("tok", ID, "voice" as never, "full", options(fetcher))).toEqual({
       status: "error",
     });
     expect(fetcher).not.toHaveBeenCalled();

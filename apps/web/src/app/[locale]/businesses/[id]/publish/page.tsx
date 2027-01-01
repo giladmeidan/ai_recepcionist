@@ -5,7 +5,7 @@ import {
   businessParams,
   loadBusiness,
   loadPublishView,
-  loadRunOnDraft,
+  loadSimulationOverview,
 } from "../../../../../business/load";
 import { nothingWaits, simulationRunning } from "../../../../../business/publish-state";
 import { publishPath } from "../../../../../business/sections";
@@ -25,8 +25,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 // Publishing (T307). The layout above has decided 404, sign-in and the state where the business itself cannot be
 // read. The view (the draft's hash, the gates, the changes, the history) is the page's one read: with no view there
 // is nothing to approve, so the page says so and offers a retry instead of a publish button. There is no
-// `loading.tsx` here or above (`route-boundaries.test.ts`). While the view says a simulation is running (T363), the
-// latest run on the draft is read too, for the screen to follow.
+// `loading.tsx` here or above (`route-boundaries.test.ts`). While the simulation's condition is not met, the simulation is
+// read too: the run to follow while one is going (T363), and whether a short test will do (T369).
 export default async function PublishPage({ params }: Props) {
   const { locale, id } = await businessParams(params);
   const [business, read] = await Promise.all([
@@ -45,9 +45,17 @@ export default async function PublishPage({ params }: Props) {
     );
   }
   const { view } = read;
-  const following = !nothingWaits(view) && view.gates.some(simulationRunning);
-  const runId = following ? await loadRunOnDraft(locale, id) : null;
+  const waits = !nothingWaits(view);
+  const following = waits && view.gates.some(simulationRunning);
+  const untested = waits && view.gates.some((gate) => gate.id === "simulation" && !gate.passed);
+  const simulation = untested ? await loadSimulationOverview(locale, id) : null;
   return (
-    <PublishScreen business={business.business} view={view} running={following} runId={runId} />
+    <PublishScreen
+      business={business.business}
+      view={view}
+      running={following}
+      runId={following ? (simulation?.latest_on_draft?.id ?? null) : null}
+      simulation={simulation}
+    />
   );
 }

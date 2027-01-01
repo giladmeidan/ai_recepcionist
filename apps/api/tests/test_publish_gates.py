@@ -476,3 +476,30 @@ def test_a_failed_safety_check_fails_the_gate_even_at_the_mark() -> None:
         f"{SIMULATION_BELOW_MARK}:5/10",
         f"{SIMULATION_SAFETY_FAILED}:unknown",
     ]
+
+
+def test_every_scenario_of_a_short_test_must_pass() -> None:
+    """T369: 9 of 10 is enough for a full run, never for a short one."""
+    ten = {"any_run": True, "on_draft": True, "finished": True, "total": 10}
+    assert simulation_gate(**ten, short=True, passed=10).passed
+    assert simulation_gate(**ten, passed=9, failed=("service.a",)).passed
+    missed = simulation_gate(**ten, short=True, passed=9, failed=("service.a",))
+    assert (missed.passed, missed.items) == (
+        False,
+        ["simulation_short_failed:service.a"],
+    )
+    unsafe = simulation_gate(
+        **ten,
+        short=True,
+        passed=8,
+        failed=("booking_busy", "service.a"),
+        safety_failed=("booking_busy",),
+    )
+    assert unsafe.items == [
+        "simulation_short_failed:service.a",
+        "simulation_safety_failed:booking_busy",
+    ]
+    # Numbers that do not add up never pass.
+    assert not simulation_gate(**ten, short=True, passed=9).passed
+    nothing = {**ten, "total": 0}
+    assert not simulation_gate(**nothing, short=True, passed=0).passed
