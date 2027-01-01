@@ -6,11 +6,11 @@ track: full
 tags: owner, ai, ui
 depends: T352
 touches: `apps/api` (receptionist, snapshots), `apps/web`, `docs/decisions`, `tests`
-status: verifying
+status: done
 lane:
 branch: task/T368-try-the-draft
 pr: 236
-done:
+done: 2027-01-01
 waits:
 spend:
 ---
@@ -128,7 +128,7 @@ a draft chat; "not ready" names each item with "פרסום"'s words and links (`
 - Not run: the whole `make test`, `make integration`, `make tenant-isolation` (CI). No paid call, migration or prompt change.
 - Open: new Hebrew is a draft (inbox T368-3). No screen reader was run by hand; roles and labels are the kit's.
 **Fix pass.** A reload of a draft chat keeps "טיוטה" picked; an ended session comes back to this page; 30 draft starts
-per account in 10 minutes, then 429 (constants, no new setting; the words of a refused sign-in); a draft badge in the bar,
+per account in 10 minutes, then 429 (two bounded settings, `DRAFT_START_RATE_*`; the words of a refused sign-in); a draft badge in the bar,
 whose words now describe the composer; tests for the resend after a role change and two starts at once (both pass on the
 code as it was, and fail with the fault put in); docstring and glossary corrected. Routes 48 and unit 47 passed, vitest
 related 3546, playground e2e 8, `make lint typecheck imports contract-check` exit 0. Draft chat screenshots redone.
@@ -219,12 +219,53 @@ tests collected and run (`test_receptionist_requests` 5, routes, `test_whatsapp_
 
 ## Verification — written by `verifier` (full track only)
 
-Per acceptance criterion: the command or steps, and the output lines that prove it.
+By `verifier`, 2027-01-01, head ce865db, fake model only. Short names below:
+`[int]` = `env -u LLM_RECORD uv run pytest tests/integration/{test_receptionist_routes,test_snapshot_drafts,test_whatsapp_turn}.py -k draft -v` → `22 passed, 68 deselected`;
+`[e2e]` = `E2E_WORKERS=1 make e2e E2E_ARGS='playground.spec.ts --trace off'` → `8 passed (1.9m)`;
+`[look]` = temporary Playwright scripts in the same harness, removed afterwards (`OBS` = what they printed) → `3 passed`, then `1 passed`. A first run of `[look]` failed on the script's own mistake (its "draft" was equal to version 1, so it opened as version 1); corrected and repeated.
+
+AC 1: `[int]` `test_a_draft_chat_answers_from_the_brain_as_stored_when_it_was_opened PASSED` (model request has 180.00 and not 120.00, `facts_used` "fixed 180.00 ILS", live chat beside it has 120.00). `[look]` live 120, Brain 140: `OBS draft chat facts ... מחיר | ‏140 ‏₪`; `[e2e]` 7 shows the live chat beside it at 120.
+
+AC 2: `[int]` `test_a_business_that_never_published_tries_its_draft PASSED` (no draft asked: 409 `not_published`, no rows; with draft: 201 and the turn ends `done`). `[look]` `OBS never: picker draft [ 'טיוטה' ]`, `OBS never published reply facts ... ‏90 ‏₪ ... bar 1 rows [ 'draft 1' ]`.
+
+AC 3: `[look]` at 390 `OBS after reload: bar 1 turns 2 picker draft button שיחה חדשה על הטיוטה overflow 0`; `[e2e]` 7 reloads at 1280 and 390 and again after publishing the draft (mark still there, not "live") `✓ 7 ... marked as one also after a reload and a publish`.
+
+AC 4: `[look]` price set to 150 with the chat open: `OBS open chat after edit ... ‏140 ‏₪`, then the new-chat button: `OBS new-chat button -> new chat true ... ‏150 ‏₪ ... bar 1`. The open chat's bar reads "אחרי שינוי, פתחו שיחה חדשה". `[int]` same test as AC 1.
+
+AC 5: `[int]` `test_a_customer_s_new_chat_is_never_on_a_stored_draft[True] PASSED` (pinned to version 1), `[False] PASSED` (no live version: no chat, no model call), draft greeting in nothing received; fake messaging port.
+
+AC 6: `[int]` `test_a_whatsapp_chat_planted_on_a_draft_is_never_answered PASSED` (404 at greeting, claim and turn; `chat.asked() == 0 and chat.port.sent == []`).
+
+AC 7: `[int]` `test_a_draft_chat_leaves_the_versions_and_the_live_pointer_as_they_were PASSED` (versions, history, next_version, live unchanged; rollback 404; SQL `23503`); `test_a_draft_is_in_no_history_picker_list_playground_or_version_number PASSED`.
+
+AC 8: `[int]` `test_another_business_s_user_can_do_nothing_with_a_draft PASSED` (start, read, send: 404 with one body equal to a missing chat's; rows unchanged, no model request).
+
+AC 9: `[look]` viewer and operator: `OBS viewer options [ 'גרסה 1 (החיה)' ]`, never published `pickers 0`, `API start draft ... answered 403`, `API read owner draft ... answered 404`, `page of owner draft: gone 1 composer 0`, `version chat replies 2` (same lines for operator). Administrator made viewer with the draft chat open: `OBS demoted: notice השיחה הזאת לא קיימת יותר. ... events 8 -> 8`. `[int]` `test_only_an_owner_or_an_administrator_uses_a_draft_chat[operator] PASSED`, `[viewer] PASSED`.
+
+AC 10: `[look]` `OBS not ready he ... צריך להוסיף לפחות שירות אחד. | צריך למלא שעות פעילות ליום אחד לפחות. | לשירותים | לשעות הפעילות`, `OBS rows [] [ '0' ]` (no snapshot, no chat); "פרסום" shows the same two sentences and links; with a service only, just the hours line; en the same. `[int]` `test_a_draft_that_cannot_be_published_opens_no_chat_and_stores_nothing[services-no_services] PASSED`, `[business_hours-no_weekly_hours] PASSED` (409 `draft_not_ready`).
+
+AC 11: `[int]` `test_a_draft_start_that_is_wrong_or_fails_leaves_nothing PASSED` (422; failure after the draft was stored leaves no rows; `model_overloaded`). `[look]` draft and live print the same: `model failure 1 retry 1`, `network failure alert ההודעה לא נשלחה. נסו שוב בעוד רגע. ...`; a blocked start: `OBS start network failure השירות לא זמין כרגע. נסו שוב בעוד רגע.`
+
+AC 12: `[int]` `test_a_business_that_never_published_tries_its_draft PASSED` (unchanged draft: 201 `version` 1, snapshot rows equal before and after). `[e2e]` 7: the page shows `draftSame` for version 2 and no draft mark.
+
+AC 13: `[int]` `test_draft_chats_spend_the_playground_s_daily_cap PASSED` (`budget_exhausted`, `rig.model.requests == []`).
+
+AC 14: `[int]` `test_an_owner_s_draft_chat_books_for_a_business_that_never_published[demo] PASSED`, `[our own diary] PASSED` (one booking each); `test_the_job_starts_a_simulation_chat_on_a_draft_the_playground_cannot_read PASSED` (playground read of it: 404). Booking through the app's routes; the booking screen on a draft chat was not a separate browser journey.
+
+AC 15: `[look]` live preselected (`OBS picker  [ 'טיוטה', 'גרסה 1 (החיה)' ]`, button "על גרסה 1"), none live: `picker draft`. Keyboard only, he and en: `tab to picker`, `arrow up ... = draft`, `tab BUTTON שיחה חדשה על הטיוטה / New chat on the draft`, Enter, `composer focused, description: Chat on the draft Draft ... start a new chat` (he alike); errors are in `- alert:` in the accessibility tree and Tab goes to "לשירותים" / "Go to services". Screen reader: checked through the accessibility tree only; no screen reader program was used.
+
+Also tried (not in the brief): a double click on "new chat" opens one chat (`draft` row count 1 -> 2); Back from "סקירה" returns to the draft chat with its 3 entries and "טיוטה" picked. Start in progress: button "פותחים שיחה…", picker and button disabled.
+Seen: a demoted member's notice still offers "שיחה חדשה על הטיוטה" (the button was not pressed); a never-published owner's empty card says "בחרו גרסה" with only "טיוטה" to pick (UX 4).
+Definition of done, open: the draft-start limit (30 per 10 minutes) is a constant in `core/rate_limit.py`, not a setting in `settings.py` and `.env.example`; CI on the pushed head 11f667a was still running (ce865db, task file only, is not pushed).
 
 ---
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #236, merged before #228 (T353) on the owner's word. No migration, no paid run, no prompt or tool change.
+- Left as it is: the notice a member sees when their role is taken away in the middle of a draft chat says the chat is gone.
+- In a salon on our own diary, the booking questions and who is free are read as they are now, also in a draft chat (T352).
+- The product plan's §8.3 still says a conversation pins the published snapshot; the owner decides that line.
+- Added to `BEFORE_PILOT.md`: kept drafts, in "Deleted details in old versions".
+- Waits for the owner, stops nothing: the Hebrew (T368-3).
+- Docs, rules or skills changed because of what we learned: none.

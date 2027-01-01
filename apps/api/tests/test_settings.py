@@ -154,6 +154,8 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "brain_write_rate_window_seconds",
         "publish_rate_limit",
         "publish_rate_window_seconds",
+        "draft_start_rate_limit",
+        "draft_start_rate_window_seconds",
         "max_businesses_per_account",
     }
     assert "sentinel" not in repr(settings)

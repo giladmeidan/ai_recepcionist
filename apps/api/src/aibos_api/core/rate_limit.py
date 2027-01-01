@@ -61,12 +61,6 @@ class SlidingWindow:
         return len(self._hits)
 
 
-# T368: a draft chat's start keeps a snapshot row for good and calls no model, so no
-# spending cap counts it. Room for a person trying changes; a script is stopped.
-DRAFT_START_LIMIT = 30
-DRAFT_START_WINDOW_SECONDS = 600.0
-
-
 @dataclass(frozen=True)
 class RequestLimits:
     """The counters of the process: Brain writes, diary writes (T347: the same numbers,
@@ -98,8 +92,8 @@ class RequestLimits:
                 clock=clock,
             ),
             draft_starts=SlidingWindow(
-                limit=DRAFT_START_LIMIT,
-                window_seconds=DRAFT_START_WINDOW_SECONDS,
+                limit=settings.draft_start_rate_limit,
+                window_seconds=settings.draft_start_rate_window_seconds,
                 clock=clock,
             ),
         )
