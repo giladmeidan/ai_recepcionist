@@ -142,9 +142,73 @@ only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| 1 | minor | `apps/web/src/app/[locale]/businesses/[id]/playground/page.tsx:36` | `loadBusiness` now runs beside `loadPlayground`, and its sign-in redirect (`next=/businesses/<id>`) wins. A move inside the business does not run the layout (T371), so a session that ended now returns to "סקירה", not to "שיחת ניסיון" as on `main`. The page test misses it: it mocks `loadBusiness`. | In `page.test.tsx` use the real `loadBusiness` and let `requireUser` redirect with the path it is given: `next` is `/businesses/<id>`, expected `/businesses/<id>/playground` (run, he and en). Load the playground first, then the business. | |
+| 2 | minor | `apps/web/src/components/playground.tsx:173` | After a reload of a draft chat the picker is back on the live version, while the bar above the chat says "after a change, start a new chat". The button then opens the live version, which still has the old price. | Draft chat, change the price, return to `?chat=`, press the new-chat button: version N with the old price (`draft-chat-he-390.png` shows the two together). Start `pick` at `draft` when the open chat is a draft chat; with no chat open the live version stays the choice (criterion 15). | |
+| 3 | minor | `docs/architecture/overview.md` §7, "Snapshot" | The glossary still says a snapshot is "published for use"; the brief lists this row among the docs to change. | Read the row: a stored draft is a snapshot that was never published. | |
 
-Verdict:
+Verdict: ready (0 blockers, 0 majors, 3 minors). Checked: every reader of a chat's snapshot (`get_conversation`, `_claim`, `read_context`,
+`greeting_to_send` use `chat_snapshot`; `read_simulation_chat` and the inbox's version label are as before); draft storing beside another start or a publish;
+the merge with T353 at 383edae: no conflict, and on that tree mypy, ruff and the import contracts pass, and 6 draft tests (criteria 6, 7, 9, 14).
+With both guards of `chat_snapshot` removed, the tests of criteria 6, 9 and 14 (simulation id) fail, as they should. CI was still running on 35055bf.
+
+### Security — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| S1 | minor | `receptionist/router.py` `start_chat` (with `store_draft`) | The first route that writes a snapshot row with no bound. Publish has 20 per 10 minutes, a simulation has one run at a time and a daily cap; a draft start has neither and calls no model, so no cap counts it. An owner's script that edits and starts keeps one permanent row (up to 60,000 characters) per edit, held only by the 120 edits a minute, in the database every tenant shares. Nothing deletes them. Fix: with `draft: true`, take a per-account counter (`identity/limits.py`, its own window, as `diary_write_limit` has) before `store_draft`, 429 `rate_limited`, and a text for it on the page. | Temporary probe, not committed: 40 times `set_price` then `POST /conversations {"draft": true}` gave 40 × 201 and 40 draft rows; 25 `POST /snapshots` by the same account gave 20 × 409 then 5 × 429. | |
+| S2 | note | `snapshots/service.py` `store_draft` docstring | It says "Writes no audit event: the run that pins it does", which is not true of a practice chat: none is written. Invariant 13 does not ask for one, and the rows hold who and when (`published_by`, the chat's own row). Correct the sentence. | By reading. | |
+| S3 | note | `conversations.chat_snapshot` | The role rule hides the chat, not the facts: a viewer may still read the Brain, and a simulation's transcript on the same draft (as before). Do not treat it as a secrecy boundary inside one business; across businesses RLS is the boundary. | By reading: `brain.service.READERS`, `read_simulation_chat`. | |
+
+Verdict: ready (no blocker or major; S1 is worth the small fix). Head 35055bf. Who can reach a stored draft:
+- **Routes.** `get_conversation`, `_claim` and `read_context` all go through `chat_snapshot`; `get_snapshot`, the lists, rollback and the live readers still filter
+  `version is not null`. The other reads of `public.snapshots` in `apps/api` are the inbox head (the version number only) and the simulation's. Another
+  business's user gets the same 404 body everywhere. An administrator made a viewer after the claim and before the model call (my probe): `turn_failed`, 0 model calls.
+- **Customer channels.** `start_contact_conversation` reads the live version only, the live pointer cannot name a draft (23503), and the greeting, the claim and the
+  turn each refuse a planted WhatsApp chat. No other code in `channels` reads a snapshot's document.
+- **RLS.** Any member can select a draft row, but the Data API is off (`supabase/config.jsonc`), so the API is the only way in; no policy or grant changed.
+- **Spend.** A draft chat's turns count in the playground's daily cap, also before a first publish. The draft is the approved Brain: no open suggestion is in it.
+- Ran: the 20 tests matching `draft` in `test_receptionist_routes`, `test_whatsapp_turn` and `test_snapshot_drafts` (20 passed), and the two probes.
+
+### AI — `eval-engineer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | note | `receptionist/turn.py` `_usable`; `chatOnDraftHelp` in `apps/web/messages/{he,en}.json` | In a salon on our own diary, its booking questions, whether the customer chooses who, and who is free are read as they are now on every turn, not from the pinned draft. So "answers from the details as they were when it started" is not true of those. A chat on a version does the same (T352); nothing new in the model request. | Open a draft chat on a diary salon, add a booking question, send the next message: the last message of the request holds the new question. | |
+
+Verdict: pass; no eval case and no paid run needed. Head 35055bf. `git diff --stat origin/main...HEAD` is empty for `prompt.py`, `loop.py`, `simple*.py`,
+`replies.py`, `configuration.py`, `texts.py`, `modules/{tools,llm,channels,simulation}`, `apps/workers`, `packages/domain-schemas`, `packages/eval-datasets`
+and `scripts`, so prompt, tools and schemas are the same bytes. A draft is compiled by the publish path's `compile_document` and reaches `build_prompt`
+as the same `SnapshotDocument`; nothing in the turn or its guards reads the version or the live pointer. `make llm-replay`: 35 passed, 1 skipped (no key).
+The receptionist cassettes are replayed in the integration stage: CI on 35055bf was still running when this was written.
+
+### UX — `ux-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | major | `apps/web/src/components/playground.tsx:173` (`pick`) | A reload or browser Back on a draft chat sets the picker to the live version. The bar says "שיחה על הטיוטה … אחרי שינוי, פתחו שיחה חדשה", but the only new-chat button above it says "שיחה חדשה על גרסה 1" (on a phone the picker has no visible label, so it also reads as the open chat's version). Doing what the screen says opens a live chat with the old price. Fix: start `pick` as "draft" when the chat opened from the address is a draft and `canTryDraft`; with no chat, live stays preselected (AC 15). | 390, he: change a price, open a draft chat, reload (or go to the details and press Back), press the new-chat button: "שיחה על גרסה 1 (החיה)". `tasks/evidence/T368/review/ux-he390-draft-chat-after-reload.png`, `…-after-new-chat-button.png`. Without a reload the picker stays on "טיוטה" and is fine. | |
+| 2 | nit | `apps/web/src/components/playground-parts.tsx:399` (`ChatBar`) | A draft chat's bar looks like a live one (same cobalt dot and weight); only the words differ. A small kit `Badge` "טיוטה" would make it read at a glance. | Compare the two `review/` screenshots. | |
+| 3 | nit | `playground.tsx` (focus to the composer after a start), `playground-parts.tsx:400-415` | After opening, a screen reader lands in the composer and hears neither "chat on the draft" nor `draftSame` (asked for the draft, got version N). Both are reachable by reading back; neither is announced. | Open a chat on an unchanged draft with a screen reader (checked from focus and the ARIA tree, no screen reader run). | |
+| 4 | note | `Playground.empty` in `messages/he.json` (owner, wording) | A never-published owner has only "טיוטה" in the picker, and the empty card says "בחרו גרסה". It may read oddly. | `tasks/evidence/T368/draft-not-ready-he-390.png`. | |
+
+Verdict: changes needed (1 major). Checked on 35055bf in Chromium, he and en at 390 and 1280: which chat is open is said in words in its bar; the not-ready
+state names both gaps with links, is in the alert region, and Tab after it reaches the first link; focus goes to the composer after a start; RTL and LTR are
+right; no sideways scroll at 390.
+
+### Tests — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | minor | `tests/integration/test_receptionist_routes.py:1613-1620` (AC 9, retry) | The demoted member only sends a NEW message key. A resend of a key that was already answered has no test, and that path returns the stored draft reply (`_claim`, the `retried` branch). It is safe today only because `chat_snapshot` runs above that branch. | Move the `chat_snapshot` call in `_claim` to just before `write_event` (and read the snapshot again for a replied retry without the role check): every test stays green and a viewer's resend is 200 with the draft turn. Give the first send a `key=` and send it again after the role change: 404. | |
+| 2 | minor | `apps/api/.../snapshots/service.py:807` (`store_draft`, concurrent) | No test starts two drafts of one hash at once, so the race loser's path (`on conflict ... do nothing`, then reread) never runs. T368 puts it behind a button that two tabs or two administrators can press together (before T368, only a simulation run called it). | Delete the `on conflict` clause: all tests pass, and the second of two overlapping draft starts is a 500 on the unique index. Two sessions through `asyncio.gather` on a changed Brain (as the publish race in `test_snapshots.py`): two chats, one draft row. | |
+| 3 | note | `page.test.tsx:198`; `tests/e2e/playground.spec.ts` (the reload of a draft chat) | Nothing reads the picker after a reload of a draft chat, which is why UX 1 got through. Its fix should come with that assertion (page test: a view with `version: null` beside versions, the draft selected). | By reading. | |
+
+Verdict: ready for the tests (0 blockers, 0 majors, 2 minors, 1 note); UX 1 is a separate major. Judged by reading, no file mutated. Every criterion has a test that
+goes red if it breaks, at the right layer: AC 1, 4 `test_a_draft_chat_answers_from...` (model request and `facts_used`, beside a live chat); AC 2, 12 `test_a_business_that_never_published...`;
+AC 3 that API test, the page test and e2e (390, 1280, after a publish); AC 5, 6 `test_whatsapp_turn` (greeting, claim and turn each on their own); AC 7, 14
+`test_snapshot_drafts` (both calendars; a simulation's chat id stays 404); AC 8, 9, 10, 11, 13 `test_receptionist_routes` (refusals also check rows and model calls; AC 9
+roles also in the page test); AC 15 page test by role and the e2e (keyboard to the button, errors in `role="alert"`; no screen reader run, as the build log says).
+All DB tests use a throwaway database and a fake model; no sleeps or real provider. CI on 35055bf: all ten legs and `verify` passed, and the logs show the new
+tests collected and run (`test_receptionist_requests` 5, routes, `test_whatsapp_turn`, `test_snapshot_drafts`, both e2e draft journeys); none of them skipped.
 
 ---
 
