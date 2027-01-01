@@ -91,3 +91,16 @@ Steps 1 to 3 touch no code file of T373, T384, T386 or T390 (`diary/router.py`, 
 
 ### Owner approval
 Needed: yes (`schema`, `security`, and question 3 changes ADR-046) · Given on: 2027-01-01 19:39 UTC, the owner chose "Yes, build it, start tonight" on the decision card in T354's thread: the brief and questions 1 to 6 as recommended. Parts that share files with T373, T384, T386 and T390 wait for them; the merge waits for a try with the owner's connected Google account on the Mac.
+
+## Build log — written by `builder`
+
+### Step 1: Google's list (2027-01-01)
+- `integrations/calendar_list.py`: `list_events(start, end, *, keep=())` on `GoogleCalendar` and `FakeCalendar` gives `ListedEvent(event_id, start, end, all_day, series_id, version, title)`; UTC, earliest first, title out of the repr.
+- Refusals: `ListTooLarge` (`too_many_days`: a window over 180 days; `too_many_events`: over 500, or over 40 pages); a failed page is `CalendarError`, never a shorter list.
+- The 500 counts instances, not series lines: a daily series is about 180 of them.
+- 180 days bounds the window asked for; an event after `end` is not looked for. So the page must say how far it looked, and step 2 must not take a booking missing from the list as gone.
+- `keep` (added): a booking's event the owner marked "free" is still listed. Also left out: events of no length.
+- An instance id is not a `CalendarPort` id (`get_event` answers None for it). The caller bounds the whole read's time (each request has only its own timeout).
+- `events.list` facts and their sources: `docs/references/google-calendar.md`. The fake Google now lists, pages, expands daily/weekly series, and its free/busy skips "free" events.
+- Run: `pytest` on test_google_calendar, test_calendar, test_calendar_claims, test_tools_booking, test_google_oauth: 262 passed; integration test_google_booking, test_worker_google, test_integrations_routes: 67 passed; `make lint`, `make typecheck` (512 files), `make imports` (27 kept, 0 broken): green.
+- NOT done: the try on a real Google account (the Mac). Not observed there: the read with only `calendar.events.owned`; declined invitations (they would be listed).

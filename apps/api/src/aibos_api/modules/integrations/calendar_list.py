@@ -1,0 +1,111 @@
+"""The list of what is ahead in a business's calendar, for the switch to our own diary
+and for nothing else (T354 step 1).
+
+BESIDE `CalendarPort`, NOT PART OF IT. The receptionist, her tools and her prompts see
+`CalendarPort` and never this: a chat must not learn the owner's events.
+`GoogleCalendar` and `FakeCalendar` answer it too (`EventLister`); the caller is the
+switch.
+
+WHAT IS LISTED: every event that takes time and overlaps [`start`, `end`), earliest
+first. Left out: cancelled events, events marked free (`transparent`) unless the caller
+names them in `keep` (an event our own booking made still stands when the owner marks it
+free), and events of no length. A series comes as its instances, each at its own time,
+with the series' id in `series_id`. An all-day event runs from midnight to midnight in
+the business's zone, its end exclusive. Times are in UTC.
+
+AN INSTANCE'S ID IS ONLY A NAME. It is not an id `CalendarPort` accepts
+(`valid_event_id`): `get_event` would answer None for it.
+
+ALL OR NOTHING. A window over `MAX_LIST_DAYS` or more than `MAX_LIST_EVENTS` events is
+`ListTooLarge`; a page that fails is a `CalendarError`. Never a shorter list. Events
+after `end` are outside the question, not cut: the caller says how far it looked.
+
+A TITLE IS SHOWN AND THROWN AWAY. It is the owner's text and may hold a customer's name
+and phone (diary migration, decision 7): never stored, logged or audited, and left out
+of `ListedEvent`'s repr.
+"""
+
+from collections.abc import Collection
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from enum import StrEnum
+from typing import Protocol
+
+from aibos_api.modules.integrations.calendar_port import CalendarCode, CalendarError
+
+__all__ = [
+    "MAX_LIST_DAYS",
+    "MAX_LIST_EVENTS",
+    "EventLister",
+    "ListLimit",
+    "ListTooLarge",
+    "ListedEvent",
+    "check_window",
+    "in_window",
+    "is_kept",
+    "listing",
+]
+
+# The approved brief's bounds (T354, in scope 2): what one switch can show and write.
+MAX_LIST_DAYS = 180
+MAX_LIST_EVENTS = 500
+
+
+class ListLimit(StrEnum):
+    DAYS = "too_many_days"
+    EVENTS = "too_many_events"
+
+
+class ListTooLarge(Exception):
+    """More than one list may hold. The message is the code; nothing was listed."""
+
+    def __init__(self, code: ListLimit) -> None:
+        super().__init__(code.value)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class ListedEvent:
+    """Two lists are equal when nothing changed between them: `version` is the
+    calendar's own (`""` when unknown)."""
+
+    event_id: str
+    start: datetime
+    end: datetime
+    all_day: bool = False
+    series_id: str | None = None
+    version: str = ""
+    title: str = field(default="", repr=False)
+
+
+class EventLister(Protocol):
+    async def list_events(
+        self, start: datetime, end: datetime, *, keep: Collection[str] = ()
+    ) -> list[ListedEvent]:
+        """The events ahead (see the module docstring). `keep`: event or series ids
+        listed even when marked free. Raises `ListTooLarge` or `CalendarError`."""
+        ...
+
+
+def check_window(start: datetime, end: datetime) -> None:
+    """Refuse a window no list is read for, before any call."""
+    if start.utcoffset() is None or end.utcoffset() is None or not start < end:
+        raise CalendarError(CalendarCode.BAD_REQUEST)
+    if end - start > timedelta(days=MAX_LIST_DAYS):
+        raise ListTooLarge(ListLimit.DAYS)
+
+
+def in_window(event: ListedEvent, start: datetime, end: datetime) -> bool:
+    """Does it take time inside [`start`, `end`)?"""
+    return event.start < event.end and event.start < end and event.end > start
+
+
+def is_kept(event_id: str, series_id: str | None, keep: Collection[str]) -> bool:
+    return event_id in keep or (series_id is not None and series_id in keep)
+
+
+def listing(found: list[ListedEvent]) -> list[ListedEvent]:
+    """The events earliest first, or `ListTooLarge`."""
+    if len(found) > MAX_LIST_EVENTS:
+        raise ListTooLarge(ListLimit.EVENTS)
+    return sorted(found, key=lambda e: (e.start, e.end, e.event_id))

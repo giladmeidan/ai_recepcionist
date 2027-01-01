@@ -4,10 +4,12 @@ One adapter per connection and turn, made by `connections.GoogleCalendars`: free
 `primary`, `events.insert` under the id made from the booking key with
 `sendUpdates=none` and no attendees, `events.get` for the read-back, and (T331)
 `events.delete` with `sendUpdates=none` for the one caller that removes an orphan event
-(`tools.claims`). Every time is sent as RFC3339 in the business's IANA zone WITH that
-zone's offset, and the zone's name goes with it (`timeZone`), so both clock changes of a
-year come out right (criterion 15). Facts: `docs/references/google-calendar.md`
-(verified 2026-12-12).
+(`tools.claims`), and (T354) `events.list` for the switch to our own diary
+(`calendar_list.py`: no part of the port the receptionist uses).
+Every time is sent as RFC3339 in the business's IANA zone WITH that zone's offset, and
+the zone's name goes with it (`timeZone`), so both clock changes of a year come out
+right (criterion 15). Facts: `docs/references/google-calendar.md` (verified
+2026-12-12).
 
 WHAT GOOGLE'S ANSWERS MEAN HERE:
 
@@ -23,6 +25,8 @@ WHAT GOOGLE'S ANSWERS MEAN HERE:
   little jitter, inside the 10 s one call has in `tools.booking`, ADR-030), then
   `UNAVAILABLE`;
 - 401: the access token is dropped and refreshed once;
+- `events.list` (T354): `singleEvents=true`, so Google expands a series into instances;
+  pages are followed to the last one or the whole read fails;
 - a timeout: `TIMEOUT`; a 5xx or anything else: `UNAVAILABLE` (an insert's result is
   then unknown, and the caller reads it back);
 - `invalid_grant` at the refresh (the owner revoked the app, or 7 days passed in
@@ -41,15 +45,24 @@ import asyncio
 import logging
 import random
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, date, datetime, time
 from typing import Any
 from urllib.parse import quote
 
 import httpx
 from pydantic import SecretStr
 
+from aibos_api.modules.integrations.calendar_list import (
+    ListedEvent,
+    ListLimit,
+    ListTooLarge,
+    check_window,
+    in_window,
+    is_kept,
+    listing,
+)
 from aibos_api.modules.integrations.calendar_port import (
     MAX_DESCRIPTION_CHARS,
     MAX_SUMMARY_CHARS,
@@ -84,6 +97,10 @@ CALENDAR_ID = "primary"
 # 4.25 s of waiting, inside the 10 s bound of one calendar call (ADR-030).
 BACKOFF_SECONDS = (0.5, 1.0, 2.0)
 JITTER_SECONDS = 0.25
+# `events.list` (T354): 250 is Google's own default page. A page may hold fewer, or
+# none, and still name a next one, so pages are bounded too, far past what 500 need.
+LIST_PAGE_SIZE = 250
+MAX_LIST_PAGES = 40
 _RATE_LIMITS = frozenset({"rateLimitExceeded", "userRateLimitExceeded"})
 
 _log = logging.getLogger(__name__)
@@ -325,7 +342,88 @@ class GoogleCalendar:
             raise CalendarError(CalendarCode.UNAVAILABLE)
         return True
 
+    # --- the switch's list, beside the port (`calendar_list.py`) ---
+
+    async def list_events(
+        self, start: datetime, end: datetime, *, keep: Collection[str] = ()
+    ) -> list[ListedEvent]:
+        check_window(start, end)
+        params = {
+            "singleEvents": "true",
+            "showDeleted": "false",
+            "maxResults": str(LIST_PAGE_SIZE),
+            "timeMin": self._rfc3339(start),
+            "timeMax": self._rfc3339(end),
+            "timeZone": self._zone_name,
+        }
+        found: list[ListedEvent] = []
+        for _ in range(MAX_LIST_PAGES):
+            answer = await self._send(
+                "GET",
+                f"{CALENDAR_API}/calendars/{CALENDAR_ID}/events",
+                params=params,
+            )
+            if answer.status_code == 400:
+                raise CalendarError(CalendarCode.BAD_REQUEST)
+            if answer.status_code != 200:
+                raise CalendarError(CalendarCode.UNAVAILABLE)
+            body = _json(answer)
+            items = body.get("items", []) if isinstance(body, dict) else None
+            if not isinstance(items, list):
+                raise CalendarError(CalendarCode.UNAVAILABLE)
+            for item in items:
+                event = self._listed(item, keep)
+                if event is not None and in_window(event, start, end):
+                    found.append(event)
+            page = body.get("nextPageToken")
+            # Refuses as soon as there are too many, without reading the rest.
+            ordered = listing(found)
+            if not page:
+                return ordered
+            params = {**params, "pageToken": str(page)}
+        raise ListTooLarge(ListLimit.EVENTS)
+
     # --- inside ---
+
+    def _listed(self, item: Any, keep: Collection[str]) -> ListedEvent | None:
+        """One item of `events.list`, or None for one the list leaves out. An event
+        that takes time and cannot be read fails the whole list."""
+        if _get(item, "status") == "cancelled":
+            return None
+        event_id, series = _get(item, "id"), _get(item, "recurringEventId")
+        series = series if isinstance(series, str) else None
+        if not isinstance(event_id, str):
+            raise CalendarError(CalendarCode.UNAVAILABLE)
+        if _get(item, "transparency") == "transparent" and not is_kept(
+            event_id, series, keep
+        ):
+            return None
+        all_day = _get(item, "start", "date") is not None
+        read = self._midnight if all_day else _moment
+        begins, ends = read(_get(item, "start")), read(_get(item, "end"))
+        if begins is None or ends is None:
+            raise CalendarError(CalendarCode.UNAVAILABLE)
+        etag, summary = _get(item, "etag"), _get(item, "summary")
+        return ListedEvent(
+            event_id,
+            begins.astimezone(UTC),
+            ends.astimezone(UTC),
+            all_day=all_day,
+            series_id=series,
+            version=etag if isinstance(etag, str) else "",
+            title=summary if isinstance(summary, str) else "",
+        )
+
+    def _midnight(self, edge: Any) -> datetime | None:
+        """The start of an all-day event's `date` in the business's zone."""
+        value = _get(edge, "date")
+        if not isinstance(value, str):
+            return None
+        try:
+            day = date.fromisoformat(value)
+        except ValueError:
+            return None
+        return datetime.combine(day, time(), tzinfo=self._zone)
 
     def _rfc3339(self, moment: datetime) -> str:
         """The instant in the business's zone, with that zone's offset at that

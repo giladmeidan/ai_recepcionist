@@ -1,6 +1,7 @@
 """A fake Google (T303): OAuth (authorize, token, revoke) and Calendar (freeBusy,
-events.insert, events.get, events.delete) behind an `httpx.MockTransport`, so every
-test runs the real adapter (`google_calendar.py`, `google_oauth.py`) with no network.
+events.insert, events.get, events.delete, events.list) behind an
+`httpx.MockTransport`, so every test runs the real adapter (`google_calendar.py`,
+`google_oauth.py`) with no network.
 The API and the worker use it only with `GOOGLE_CALENDAR_FAKE=1` and an explicit
 `APP_ENV=local` (`Settings` refuses it otherwise), for the e2e test.
 
@@ -24,16 +25,16 @@ is accepted in any process until revoked; an access token is valid only in the p
 that issued it (each process refreshes on its own, as with Google).
 
 SCRIPTED FAILURES (`fail`): per operation (`token`, `refresh`, `free_busy`, `insert`,
-`get`, `delete`, `revoke`), the next `times` calls answer `invalid_grant`, `conflict`
-(409), `rate_limit` (429), `rate_limit_403`, `server_error` (500), `unauthorized` (401),
-`timeout` (raised before anything happens), `timeout_after` (an insert that stored its
-event, or a delete that removed it, then timed out) or `calendar_errors` (free/busy
-answers 200 with `calendars.primary.errors` and no busy times, as Google does when it
-could not read the calendar). Revoking a refresh token ends the access tokens issued
-with it; revoking a token it does not know, or no longer, answers 400 `invalid_token`.
-With `redirect_uri` set, an exchange naming another one is refused
-(`redirect_uri_mismatch`), as Google refuses an unregistered one. Grants: `full`,
-`partial` (no `calendar.events.owned`), `partial_freebusy` (no
+`get`, `delete`, `list`, `revoke`), the next `times` calls answer `invalid_grant`,
+`conflict` (409), `rate_limit` (429), `rate_limit_403`, `server_error` (500),
+`unauthorized` (401), `timeout` (raised before anything happens), `timeout_after` (an
+insert that stored its event, or a delete that removed it, then timed out) or
+`calendar_errors` (free/busy answers 200 with `calendars.primary.errors` and no busy
+times, as Google does when it could not read the calendar). Revoking a refresh token
+ends the access tokens issued with it; revoking a token it does not know, or no longer,
+answers 400 `invalid_token`. With `redirect_uri` set, an exchange naming another one is
+refused (`redirect_uri_mismatch`), as Google refuses an unregistered one. Grants:
+`full`, `partial` (no `calendar.events.owned`), `partial_freebusy` (no
 `calendar.events.freebusy`), `norefresh`. `before`, when set, is awaited at the start of
 each operation with its name (a test looks at the world while a call is in flight, or
 slows one down).
@@ -45,12 +46,21 @@ a new etag, `updated` moves on. A delete must carry `If-Match` (without it: 400 
 `problems` entry `if_match`); an etag that is not the event's current one answers 412
 (`conditionNotMet`) and deletes nothing. `insert_gap` is how long after `created` a
 fresh insert's `updated` reads (zero: real Google's gap has not been observed).
+
+THE LIST (T354): `events.list` answers the events that overlap `timeMin` to `timeMax`,
+cancelled ones only with `showDeleted=true`, `page_size` at a time when it is set (else
+`maxResults`), with a `nextPageToken` while there are more. With `singleEvents=true` a
+series is expanded into instances at the same wall-clock time in its zone (an
+`RRULE:FREQ=DAILY` or `WEEKLY`, with or without `COUNT`: no other rule), each with
+`recurringEventId` and `originalStartTime`; free/busy expands it the same way and
+leaves out an event marked free (`transparent`).
 """
 
 import json
+import re
 import secrets
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -80,6 +90,11 @@ _EVENTS = f"{_CALENDAR}/calendars/primary/events"
 GRANTS = ("full", "partial", "partial_freebusy", "norefresh")
 ACCESS_SECONDS = 3600
 
+# The only recurrence the fake expands; without a COUNT it goes on past any window.
+_RRULE = re.compile(r"RRULE:FREQ=(DAILY|WEEKLY)(?:;COUNT=(\d+))?")
+_ENDLESS = 400
+_PERIOD = {"DAILY": timedelta(days=1), "WEEKLY": timedelta(weeks=1)}
+
 Hook = Callable[[str], Awaitable[None]]
 
 
@@ -108,6 +123,9 @@ class FakeEvent:
     version: int = 1
     recurrence: tuple[str, ...] = ()
     all_day: bool = False
+    # Marked free (T354), and for an instance the series it was expanded from.
+    transparent: bool = False
+    series_id: str | None = None
 
     def __post_init__(self) -> None:
         if self.updated is None:
@@ -147,6 +165,10 @@ class FakeGoogle:
     # How long after `created` a fresh insert's `updated` reads (real Google's gap on an
     # insert has not been observed, T331): zero until a test says otherwise.
     insert_gap: timedelta = timedelta(0)
+    # Every list's query as received (no token), and the most events one page holds
+    # when a test wants fewer than `maxResults` (T354).
+    lists: list[dict[str, str]] = field(default_factory=list)
+    page_size: int | None = None
     revoked: set[str] = field(default_factory=set, repr=False)
     # The registered redirect URI; None accepts any non-empty one.
     redirect_uri: str | None = None
@@ -228,6 +250,8 @@ class FakeGoogle:
             return await self._calendar("free_busy", request, self._free_busy)
         if request.method == "POST" and url == _EVENTS:
             return await self._calendar("insert", request, self._insert)
+        if request.method == "GET" and url == _EVENTS:
+            return await self._calendar("list", request, self._list)
         if request.method == "GET" and url.startswith(_EVENTS + "/"):
             return await self._calendar("get", request, self._get)
         if request.method == "DELETE" and url.startswith(_EVENTS + "/"):
@@ -360,9 +384,10 @@ class FakeGoogle:
         taken = [
             *self.busy,
             *(
-                (event.start, event.end)
+                (instance.start, instance.end)
                 for event in self.events.values()
-                if not event.cancelled
+                if not event.cancelled and not event.transparent
+                for instance in _instances(event)
             ),
         ]
         busy = sorted((s, e) for s, e in taken if s < end.astimezone(UTC) and e > start)
@@ -437,6 +462,35 @@ class FakeGoogle:
         if event is None:
             return _calendar_error(404, "notFound")
         return httpx.Response(200, json=_event_json(event))
+
+    def _list(self, request: httpx.Request) -> httpx.Response:
+        query = dict(request.url.params)
+        self.lists.append(query)
+        zone = self._zone(query.get("timeZone"))
+        start = self._moment(query.get("timeMin"), zone, "timeMin")
+        end = self._moment(query.get("timeMax"), zone, "timeMax")
+        if start is None or end is None or not start < end:
+            return _calendar_error(400, "badRequest")
+        single = query.get("singleEvents") == "true"
+        deleted = query.get("showDeleted") == "true"
+        found = [
+            instance
+            for event in self.events.values()
+            if deleted or not event.cancelled
+            for instance in (_instances(event) if single else [event])
+            if instance.start < end and instance.end > start
+        ]
+        size = int(query.get("maxResults", "250"))
+        if self.page_size is not None:
+            size = min(size, self.page_size)
+        first = int(query.get("pageToken", "0"))
+        body: dict[str, Any] = {
+            "kind": "calendar#events",
+            "items": [_event_json(event) for event in found[first : first + size]],
+        }
+        if first + size < len(found):
+            body["nextPageToken"] = str(first + size)
+        return httpx.Response(200, json=body)
 
     def _delete(self, request: httpx.Request) -> httpx.Response:
         event_id = str(request.url.path).rsplit("/", 1)[-1]
@@ -570,6 +624,34 @@ def _rfc3339(moment: datetime, zone: ZoneInfo) -> str:
     return moment.astimezone(zone).isoformat(timespec="seconds")
 
 
+def _instances(event: FakeEvent) -> list[FakeEvent]:
+    """A series' events, each at the first one's wall-clock time in its zone (so a
+    clock change moves the instant, never the hour), or the event itself."""
+    if not event.recurrence:
+        return [event]
+    rule = _RRULE.fullmatch(event.recurrence[0])
+    if rule is None:
+        raise AssertionError("the fake does not expand this recurrence rule")
+    zone = business_zone(event.time_zone)
+    start, end = event.start.astimezone(zone), event.end.astimezone(zone)
+    period = _PERIOD[rule[1]]
+    found = []
+    for n in range(int(rule[2] or _ENDLESS)):
+        # Aware arithmetic inside one zone is wall-clock arithmetic.
+        begins = (start + period * n).astimezone(UTC)
+        found.append(
+            replace(
+                event,
+                event_id=f"{event.event_id}_{begins:%Y%m%dT%H%M%SZ}",
+                start=begins,
+                end=(end + period * n).astimezone(UTC),
+                recurrence=(),
+                series_id=event.event_id,
+            )
+        )
+    return found
+
+
 def _event_json(event: FakeEvent) -> dict[str, Any]:
     if event.cancelled:  # what Google returns for a deleted event: no times, no text
         return {"kind": "calendar#event", "id": event.event_id, "status": "cancelled"}
@@ -598,6 +680,12 @@ def _event_json(event: FakeEvent) -> dict[str, Any]:
         "start": start,
         "end": end,
         **({"recurrence": list(event.recurrence)} if event.recurrence else {}),
+        **({"transparency": "transparent"} if event.transparent else {}),
+        **(
+            {"recurringEventId": event.series_id, "originalStartTime": start}
+            if event.series_id
+            else {}
+        ),
     }
 
 

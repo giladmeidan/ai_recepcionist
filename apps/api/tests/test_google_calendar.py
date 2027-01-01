@@ -4,15 +4,23 @@ Google's answers mean (409, rate limits with a bounded backoff, 401, 5xx, timeou
 `invalid_grant`), the access token kept in memory, and both 2027 clock changes of
 `Asia/Jerusalem` (criterion 15: the fake refuses an offset that is not the zone's)."""
 
+import logging
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
 from aibos_api.app import create_app
 from aibos_api.core.settings import Settings
+from aibos_api.modules.integrations.calendar_list import (
+    MAX_LIST_DAYS,
+    MAX_LIST_EVENTS,
+    ListedEvent,
+    ListLimit,
+    ListTooLarge,
+)
 from aibos_api.modules.integrations.calendar_port import (
     MAX_DESCRIPTION_CHARS,
     CalendarCode,
@@ -20,7 +28,7 @@ from aibos_api.modules.integrations.calendar_port import (
     event_id_from_key,
 )
 from aibos_api.modules.integrations.connections import GoogleCalendars
-from aibos_api.modules.integrations.fake_google import FakeGoogle
+from aibos_api.modules.integrations.fake_google import FakeEvent, FakeGoogle
 from aibos_api.modules.integrations.google_calendar import (
     BACKOFF_SECONDS,
     GOOGLE_CAPABILITIES,
@@ -616,3 +624,242 @@ async def test_a_delete_of_an_event_changed_since_it_was_read_is_refused(
     assert error.value.code is CalendarCode.CHANGED
     assert not rig.fake.events[EVENT].cancelled
     assert rig.fake.deletes[-1]["if_match"] == V1 and rig.fake.problems == []
+
+
+# --- the list of what is ahead, for the switch to our diary (T354 step 1) ---
+
+AHEAD = NOW + timedelta(days=MAX_LIST_DAYS)
+TITLE = "רותם לוי 050-1234567"
+
+
+def owners(
+    rig: Rig,
+    event_id: str,
+    start: datetime,
+    *,
+    hours: float = 1,
+    title: str = "ספק מוצרים",
+    **fields: object,
+) -> None:
+    """An event the owner wrote in Google."""
+    rig.fake.events[event_id] = FakeEvent(
+        event_id,
+        start.astimezone(UTC),
+        (start + timedelta(hours=hours)).astimezone(UTC),
+        title,
+        ZONE,
+        **fields,  # type: ignore[arg-type]
+    )
+
+
+async def test_the_list_gives_the_busy_events_ahead_and_nothing_else(
+    rig: Rig,
+) -> None:
+    calendar = rig.calendar()
+    start = local(2027, 6, 1, 10, 0)
+    await calendar.create_event(
+        event_id=EVENT, start=start, end=start + timedelta(hours=1), summary="תספורת"
+    )
+    owners(rig, "supplier", local(2027, 4, 5, 9, 0), title="ספק")
+    owners(rig, "running", NOW - timedelta(minutes=30))  # started, not over
+    owners(rig, "over", NOW - timedelta(hours=2))
+    owners(rig, "far", AHEAD + timedelta(hours=1))
+    owners(rig, "free", local(2027, 4, 6, 9, 0), transparent=True)
+    owners(rig, "gone", local(2027, 4, 7, 9, 0), cancelled=True)
+    owners(rig, "instant", local(2027, 4, 8, 9, 0), hours=0)  # takes no time
+
+    listed = await calendar.list_events(NOW, AHEAD)
+
+    assert [e.event_id for e in listed] == ["running", "supplier", EVENT]
+    assert listed[1] == ListedEvent(
+        "supplier",
+        local(2027, 4, 5, 9, 0),
+        local(2027, 4, 5, 10, 0),
+        version=V1,
+        title="ספק",
+    )
+    assert listed[2].start.utcoffset() == timedelta(0)  # UTC: safe to subtract
+    assert rig.fake.lists == [
+        {
+            "singleEvents": "true",
+            "showDeleted": "false",
+            "maxResults": "250",
+            "timeMin": "2027-03-20T09:00:00+02:00",
+            "timeMax": "2027-09-16T10:00:00+03:00",
+            "timeZone": ZONE,
+        }
+    ]
+    assert rig.fake.problems == []
+
+
+async def test_an_event_marked_free_is_listed_when_the_caller_keeps_it(
+    rig: Rig,
+) -> None:
+    """A booking's own event the owner marked "free" still stands."""
+    owners(rig, EVENT, local(2027, 4, 5, 9, 0), transparent=True)
+    owners(rig, "other", local(2027, 4, 5, 11, 0), transparent=True)
+    listed = await rig.calendar().list_events(NOW, AHEAD, keep={EVENT})
+    assert [e.event_id for e in listed] == [EVENT]
+
+
+@pytest.mark.parametrize(
+    ("first", "offsets"),
+    [
+        (date(2027, 3, 16), [2, 2, 3, 3]),  # summer time begins 26 March
+        (date(2027, 10, 19), [3, 3, 2, 2]),  # and ends 31 October
+    ],
+)
+async def test_a_series_comes_as_its_instances_across_the_clock_changes(
+    rig: Rig, first: date, offsets: list[int]
+) -> None:
+    """13:00 on the wall every week, and one `series_id` to group them by."""
+    start = local(first.year, first.month, first.day, 13, 0)
+    owners(rig, "lesson", start, recurrence=("RRULE:FREQ=WEEKLY;COUNT=4",))
+    window = (start - timedelta(days=1), start + timedelta(days=60))
+    calendar = rig.calendar()
+
+    listed = await calendar.list_events(*window)
+
+    assert [e.series_id for e in listed] == ["lesson"] * 4
+    assert len({e.event_id for e in listed}) == 4
+    on_the_wall = [e.start.astimezone(JERUSALEM) for e in listed]
+    assert [(m.date(), m.hour) for m in on_the_wall] == [
+        (first + timedelta(weeks=n), 13) for n in range(4)
+    ]
+    assert [m.utcoffset() for m in on_the_wall] == [timedelta(hours=h) for h in offsets]
+    assert [e.end - e.start for e in listed] == [timedelta(hours=1)] * 4
+    busy = await calendar.free_busy(*window)  # the fake's two reads agree
+    assert [(b.start, b.end) for b in busy] == [(e.start, e.end) for e in listed]
+    assert rig.fake.problems == []
+
+
+async def test_an_all_day_event_runs_from_midnight_to_midnight_in_the_zone(
+    rig: Rig,
+) -> None:
+    """26 March 2027 has 23 hours in Israel; `end.date` is exclusive."""
+    rig.fake.events["holiday"] = FakeEvent(
+        "holiday",
+        local(2027, 3, 26, 0, 0),
+        local(2027, 3, 27, 0, 0),
+        "חופש",
+        ZONE,
+        all_day=True,
+    )
+    (listed,) = await rig.calendar().list_events(NOW, AHEAD)
+    assert listed.all_day is True
+    assert listed.start == datetime(2027, 3, 25, 22, 0, tzinfo=UTC)
+    assert listed.end == datetime(2027, 3, 26, 21, 0, tzinfo=UTC)
+
+
+async def test_the_list_is_read_page_by_page(rig: Rig) -> None:
+    for n in range(5):
+        owners(rig, f"e{n}", local(2027, 4, 1 + n, 9, 0))
+    rig.fake.page_size = 2  # Google may answer fewer than was asked for
+    listed = await rig.calendar().list_events(NOW, AHEAD)
+    assert [e.event_id for e in listed] == ["e0", "e1", "e2", "e3", "e4"]
+    assert rig.fake.calls.count("list") == 3
+    assert [q.get("pageToken") for q in rig.fake.lists] == [None, "2", "4"]
+
+
+async def test_more_than_the_bound_is_refused_never_cut(rig: Rig) -> None:
+    for n in range(MAX_LIST_EVENTS):
+        owners(rig, f"e{n}", NOW + timedelta(hours=2 * n + 1))
+    owners(rig, "free", NOW + timedelta(hours=1), transparent=True)  # not counted
+    assert len(await rig.calendar().list_events(NOW, AHEAD)) == MAX_LIST_EVENTS
+    owners(rig, "one-more", NOW + timedelta(hours=1))
+    with pytest.raises(ListTooLarge) as many:
+        await rig.calendar().list_events(NOW, AHEAD)
+    assert many.value.code is ListLimit.EVENTS
+    rig.fake.calls.clear()
+    with pytest.raises(ListTooLarge) as long:
+        await rig.calendar().list_events(NOW, AHEAD + timedelta(seconds=1))
+    assert long.value.code is ListLimit.DAYS
+    assert rig.fake.calls == []
+
+
+async def test_pages_without_an_end_are_refused(rig: Rig) -> None:
+    for n in range(41):
+        owners(rig, f"free{n}", NOW + timedelta(hours=n + 1), transparent=True)
+    rig.fake.page_size = 1
+    with pytest.raises(ListTooLarge) as error:
+        await rig.calendar().list_events(NOW, AHEAD)
+    assert error.value.code is ListLimit.EVENTS
+    assert rig.fake.calls.count("list") == 40
+
+
+@pytest.mark.parametrize(
+    ("kind", "code"),
+    [
+        ("server_error", CalendarCode.UNAVAILABLE),
+        ("timeout", CalendarCode.TIMEOUT),
+        ("rate_limit", CalendarCode.UNAVAILABLE),
+        ("unauthorized", CalendarCode.UNAVAILABLE),
+    ],
+)
+async def test_a_page_that_fails_gives_no_list_at_all(
+    rig: Rig, kind: str, code: CalendarCode
+) -> None:
+    for n in range(3):
+        owners(rig, f"e{n}", local(2027, 4, 1 + n, 9, 0))
+    rig.fake.page_size = 2
+
+    async def second_page(operation: str) -> None:
+        if operation == "list" and rig.fake.calls.count("list") == 2:
+            rig.fake.fail("list", kind, times=10)
+
+    rig.fake.before = second_page
+    with pytest.raises(CalendarError) as error:
+        await rig.calendar().list_events(NOW, AHEAD)
+    assert error.value.code is code
+
+
+async def test_a_401_or_one_rate_limit_is_tried_again(rig: Rig) -> None:
+    owners(rig, "e", local(2027, 4, 1, 9, 0))
+    rig.fake.fail("list", "unauthorized")
+    rig.fake.fail("list", "rate_limit")
+    assert len(await rig.calendar().list_events(NOW, AHEAD)) == 1
+    assert rig.fake.calls.count("refresh") == 2 and len(rig.slept) == 1
+
+
+async def test_an_event_that_cannot_be_read_gives_no_list(rig: Rig) -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "oauth2.googleapis.com":
+            return httpx.Response(200, json={"access_token": "a", "expires_in": 3600})
+        return httpx.Response(
+            200, json={"items": [{"id": "x", "summary": TITLE, "start": {}}]}
+        )
+
+    calendar = GoogleCalendar(
+        httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        GoogleOAuth(
+            httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+            OAuthClient("id", SecretStr("s"), "http://x/cb"),
+            clock=lambda: NOW,
+        ),
+        AccessTokens(lambda: NOW),
+        rig.connection,
+        on_invalid_grant=rig.mark,
+    )
+    with pytest.raises(CalendarError) as error:
+        await calendar.list_events(NOW, AHEAD)
+    assert error.value.code is CalendarCode.UNAVAILABLE
+    assert TITLE not in repr(error.value)
+
+
+async def test_a_title_reaches_no_log_error_or_repr(
+    rig: Rig, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    for n in range(2):
+        owners(rig, f"e{n}", local(2027, 4, 1 + n, 9, 0), title=TITLE)
+    rig.fake.page_size = 1
+    listed = await rig.calendar().list_events(NOW, AHEAD)
+    assert listed[0].title == TITLE
+    assert TITLE not in repr(listed) and TITLE not in str(listed[0])
+    rig.fake.before = None
+    rig.fake.fail("list", "server_error")
+    with pytest.raises(CalendarError) as error:
+        await rig.calendar().list_events(NOW, AHEAD)
+    assert TITLE not in repr(error.value)
+    assert TITLE not in caplog.text
+    assert all(TITLE not in str(record.__dict__) for record in caplog.records)

@@ -8,6 +8,13 @@ from pathlib import Path
 
 import pytest
 from aibos_api.core.settings import Settings
+from aibos_api.modules.integrations.calendar_list import (
+    MAX_LIST_DAYS,
+    MAX_LIST_EVENTS,
+    ListedEvent,
+    ListLimit,
+    ListTooLarge,
+)
 from aibos_api.modules.integrations.calendar_port import (
     MAX_DESCRIPTION_CHARS,
     BusyInterval,
@@ -571,3 +578,50 @@ async def test_the_fake_reads_state_and_refuses_the_delete_of_a_changed_event() 
     assert error.value.code is CalendarCode.CHANGED
     assert EVENT in fake.events
     assert await fake.delete_event(EVENT, version=changed.version) is True
+
+
+# --- the fake's list of what is ahead (T354 step 1) ---
+
+
+async def test_fake_lists_the_busy_events_with_their_series_and_versions() -> None:
+    fake = FakeCalendar()
+    await fake.create_event(event_id=EVENT, start=at(5), end=at(6), summary="ours")
+    for n, hour in enumerate((1, 25)):
+        fake.add_event(f"lesson_{n}", at(hour), at(hour + 1), series_id="lesson")
+    fake.add_event("holiday", at(30), at(54), all_day=True, summary="חופש")
+    fake.add_event("free", at(2), at(3), transparent=True)
+    fake.add_event("over", at(-5), at(-4))
+
+    listed = await fake.list_events(START, START + timedelta(days=MAX_LIST_DAYS))
+
+    assert [(e.event_id, e.series_id, e.all_day) for e in listed] == [
+        ("lesson_0", "lesson", False),
+        (EVENT, None, False),
+        ("lesson_1", "lesson", False),
+        ("holiday", None, True),
+    ]
+    assert listed[1] == ListedEvent(EVENT, at(5), at(6), version="1", title="ours")
+    assert BusyInterval(at(2), at(3)) not in await fake.free_busy(at(0), at(10))
+    fake.touch(EVENT, summary="renamed")
+    again = await fake.list_events(START, at(48), keep={"free"})
+    assert [(e.event_id, e.version) for e in again if e.event_id == EVENT] == [
+        (EVENT, "2")
+    ]
+    assert "free" in [e.event_id for e in again]
+
+
+async def test_fake_list_has_the_ports_bounds_and_scripted_failures() -> None:
+    fake = FakeCalendar()
+    end = START + timedelta(days=MAX_LIST_DAYS)
+    for n in range(MAX_LIST_EVENTS + 1):
+        fake.add_event(f"e{n}", at(n), at(n + 1))
+    with pytest.raises(ListTooLarge) as many:
+        await fake.list_events(START, end)
+    assert many.value.code is ListLimit.EVENTS
+    with pytest.raises(ListTooLarge) as long:
+        await fake.list_events(START, end + timedelta(seconds=1))
+    assert long.value.code is ListLimit.DAYS
+    fake.fail("list_events", CalendarCode.TIMEOUT)
+    with pytest.raises(CalendarError) as error:
+        await fake.list_events(START, at(1))
+    assert error.value.code is CalendarCode.TIMEOUT
