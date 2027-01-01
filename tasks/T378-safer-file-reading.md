@@ -31,7 +31,7 @@ process, so a damaged file harms only itself. Choosing or changing the vendor is
 1. The API checks the role, the daily limit, the name, the type and the size, writes the source as `uploading`, and signs an address for one path, type and exact size, valid 10 minutes.
 2. The browser uploads with progress. A signed S3 `PUT`, not a form `POST`: Cloudflare R2, for one, has no form `POST`.
 3. The worker checks the stored size, copies the file in small pieces to a temporary file on disk, hashes it, and reads it in a separate process (20 s, 512 MB on Linux, empty environment, checked
-   answer), at most two at a time and never in the way of customers' messages. Only then does the model see text, as today.
+   answer). Only then does the model see text, as today.
 4. The screen: uploading with a percentage, being read, ready with its counts, or failed with the reason. A refused file is deleted from storage at once.
 5. **One storage part behind `StoragePort`** (sign an upload, size, read in pieces, delete), with a fake and one S3 adapter. Address, region, bucket and keys come from settings; two key pairs, so that a
    vendor that can limit keys gives the API only writing and the worker only reading and deleting. No vendor's name or own feature in the code.
@@ -49,6 +49,10 @@ process, so a damaged file harms only itself. Choosing or changing the vendor is
 | One write only | Asked for; Garage ignored it | The address ends after 10 minutes, points at one path of one business, and a source is read once |
 | Who may read | Private bucket | No address for reading is ever made |
 | Deletion after a time | Differs by vendor | Our own cleanup (step 2), no vendor rule |
+
+### The split with T379 (the worker's two lanes, planned in another thread)
+T378 owns one reading, from storage to its result. T379 owns how many jobs run at once and that customers' messages have a lane of their own; T378 builds no pool or lane. Today the worker does one job at
+a time (`WORKER_CONCURRENCY`), so until T379 lands a customer's message can wait behind a document, as it can now. "A customer's message is answered meanwhile" in criterion 6 is tested by whichever lands second.
 
 ### Later steps (each its own yes)
 - Step 2: the owner deletes a document; a cleanup of unfinished uploads after 24 hours and of files whose business or document is gone. No route deletes a business today.
