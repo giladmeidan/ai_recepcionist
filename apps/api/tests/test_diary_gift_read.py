@@ -144,6 +144,18 @@ async def test_the_request_holds_totals_and_treatment_names_and_no_customer() ->
     assert PHONE not in everything and str(IDS[0]) not in everything
 
 
+async def test_the_prompt_asks_for_nothing_the_check_would_drop() -> None:
+    llm = answering()
+    await ask(llm, Session("0"))
+    rules = llm.requests[0].system[0].text
+    for asked in (
+        "nothing about cost, price or money",
+        '"חצי שנה" or "half a year", never in months',
+        "no rates, per-month figures, ranges or other visit numbers",
+    ):
+        assert asked in rules
+
+
 async def test_at_most_50_treatments_are_sent() -> None:
     llm = answering()
     await ask(llm, Session("0"), treatments=[f"t{n}" for n in range(60)])

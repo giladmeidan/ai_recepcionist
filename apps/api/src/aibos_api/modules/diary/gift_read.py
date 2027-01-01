@@ -78,7 +78,9 @@ money off, a discount, a price, a percent, anything called free, a link or a pho
 4. reason: one or two short sentences to the owner, at most 200 characters, with the \
 same limits. The only numbers it may state are your visits, the gifts of that number \
 in <replay>, and values in <totals>, exactly as written: never compute or round \
-another. Write them as digits.
+another. Write them as digits. Say nothing about cost, price or money. Say half a \
+year only as "חצי שנה" or "half a year", never in months. State no rates, per-month \
+figures, ranges or other visit numbers.
 5. Write gift and reason in the language of <language>: "he" is natural everyday \
 Israeli Hebrew that speaks to the owner in the plural; "en" is English.
 With no usable treatment, suggest a small gesture that fits the <category>.
