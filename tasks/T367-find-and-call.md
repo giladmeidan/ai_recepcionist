@@ -6,13 +6,13 @@ track: full
 tags: security, ui
 depends: T362
 touches: `apps/api` (channels, tools, audit), `packages/api-contracts`, `apps/web`, `tests`
-status: verifying
+status: done
 lane: project thread
 branch: task/T367-find-and-call
 pr: 232
-done:
+done: 2027-01-01
 waits:
-spend:
+spend: 0
 ---
 # T367: find a customer and call them
 
@@ -219,10 +219,12 @@ chat and back: `hidden again, tel 0 show buttons 1`; viewer: `show buttons 0 tel
 AC 9: pass. `redraw: new match appeared true after s 7.88 rows 2 value Ver focused true`; on a phone after her chat and back
 `{"value":"Verify","rows":1,"focusOnRow":true}`.
 
-AC 10: not met in one case (the review's U4, dropped); the rest passes. he and en at 375 and 1440: page overflow 0 on list,
-results, chat, number, nothing found, could not search (also with the API really frozen), no number; list name cut with the
-masked number whole. But a long name with no space, at 375, in "פרטי שיחה" > "פרטי לקוח" is not cut and the dialog scrolls
-sideways: `details dialog {"page":0,"scrollers":[["DIALOG",590,341]]}` (`details-long-name-he-375.png`).
+AC 10: pass (bf35f89). he and en at 375 and 1440: page overflow 0 on list, results, chat, number, nothing found, could not
+search (also with the API really frozen), no number; list name cut with the masked number whole. The first run found a
+100-letter unbroken name making "פרטי שיחה" scroll sideways (590 in 341); run again after the fix, he and en at 375, with a
+message and a lead under that name, customer fold, activity fold and both: `with {"dialog":"341/341","wider":0,"page":0}`;
+the same page with `wrap-anywhere` taken off: `{"dialog":"738/341","wider":397}`; put back: `wider 0`. The name wraps whole
+in the dialog (`details-long-name-he-375.png`).
 
 AC 11: pass. 2,000 customers, 6,000 chats, 24,000 messages, 6,000 bookings, tables analysed, 9 queries x owner and viewer x 6:
 `AC11 worst single search 229 ms over 108 calls` (plain list 181 ms).
@@ -231,4 +233,15 @@ Tried besides the brief: a triple press on "הצגת המספר" wrote one event
 third press landing on the new link; a double tap at 375 made none); reload after showing: `tel 0 button back 1`.
 
 Definition of done, not ticked: the limit line (`MAX_QUERY_CHARS = 100` and the 300 ms pause are constants, not settings);
-`make e2e` and the rest of the gate are CI's run, not repeated here; status `done`/Outcome are not written yet (the lander's).
+`make e2e` and the rest of the gate are CI's run, not repeated here, and CI on
+5ddbdce was red in `checks`: `tests/e2e/conversations-find.spec.ts(298,14): error TS2488` (the new check's spread of a `NodeListOf`; the next commit fixes it); status `done`/Outcome are not written yet (the lander's).
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request: #232. The owner finds a customer by name, number or last message across all chats, sees the name she gave, and calls her from her chat.
+- No migration, grant, policy or paid run.
+- Added to `BEFORE_PILOT.md`: a per-user limit on the search and the phone route; the diary's full numbers, which every member still sees, under "Who may read chats".
+- Left as it is (R3): for a customer who is not on the list's current page, the details count handoffs, failures and unanswered questions of the open chat only.
+- Not tried on a real phone. New Hebrew is a draft (inbox T367-2).

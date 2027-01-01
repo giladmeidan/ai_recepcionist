@@ -295,7 +295,7 @@ test("שיחות: a customer beyond page one is found by name and number, and ca
   }
   await expect(dialog.getByText("ארוך".repeat(25)).last()).toBeVisible();
   const wider = await dialog.evaluate((box) =>
-    [box, ...box.querySelectorAll("*")]
+    [box, ...Array.from(box.querySelectorAll("*"))]
       .filter((one) => /auto|scroll/.test(getComputedStyle(one).overflowX))
       .map((one) => one.scrollWidth - one.clientWidth),
   );
