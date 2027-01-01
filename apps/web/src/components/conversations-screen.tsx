@@ -530,6 +530,7 @@ export function ConversationsScreen(props: ConversationsScreenProps) {
           query={query}
           chosen={chosen}
           timeZone={timeZone}
+          manage={manage}
         />
         {open && (
           <section

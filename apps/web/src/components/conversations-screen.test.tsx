@@ -965,14 +965,37 @@ describe.each(LOCALES)("the name and the search on שיחות in %s (T367)", (lo
     expect(empty({})).not.toContain('role="search"');
   });
 
-  const status = (found: Found | null, filter: "all" | "paused" = "all", blocked = 0) =>
-    html(locale, <SearchStatus businessId={ID} found={found} filter={filter} blocked={blocked} />);
+  const status = (
+    found: Found | null,
+    filter: "all" | "paused" = "all",
+    blocked = 0,
+    lastFourOnly = false,
+  ) =>
+    html(
+      locale,
+      <SearchStatus
+        businessId={ID}
+        found={found}
+        filter={filter}
+        blocked={blocked}
+        lastFourOnly={lastFourOnly}
+      />,
+    );
   const found = (over: Partial<Found> = {}): Found => ({
     status: "found",
     rows: [],
     next: null,
     more: "idle",
     ...over,
+  });
+
+  it("tells who may search the last four digits only that a longer number finds nobody", () => {
+    const hint = esc(t.list.searchLastFour);
+    expect(status(found(), "all", 0, true)).toContain(hint);
+    // Words can still match the digits: the line stands beside the count too.
+    expect(status(found({ rows: [row()] }), "paused", 0, true)).toContain(hint);
+    expect(status(found({ status: "searching" }), "all", 0, true)).not.toContain(hint);
+    expect(status(found())).not.toContain(hint);
   });
 
   it("says in one status region what the search came to: how many, nothing (naming the tab), blocked ones, or that it could not", () => {

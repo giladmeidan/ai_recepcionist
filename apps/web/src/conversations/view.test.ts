@@ -8,6 +8,7 @@ import {
   headerControl,
   pausedShown,
   kindWord,
+  longNumber,
   lastActivity,
   latestHandoff,
   namesGiven,
@@ -23,6 +24,17 @@ import {
   WINDOW_CLOSED_MARKER,
 } from "./view";
 import { conversationsPath, parseQuery } from "./params";
+
+describe("a number only a manager can search (T367)", () => {
+  it.each(["76543", "052-987-6543", "+972 52 987 6543", "(052) 9876543", "\u202a05298\u202c"])(
+    "%s is five digits or more",
+    (typed) => expect(longNumber(typed)).toBe(true),
+  );
+  it.each(["6543", "+ (65) 43", "Noa 76543", "76543.", "", "\u0667\u0666\u0665\u0664\u0663"])(
+    "%s is not",
+    (typed) => expect(longNumber(typed)).toBe(false),
+  );
+});
 
 describe("who sees which control", () => {
   const chat = (over = {}) => ({

@@ -293,9 +293,9 @@ test("שיחות: a customer beyond page one is found by name and number, and ca
   const theirs = viewer.getByRole("list", { name: c("list.label") }).getByRole("link");
   const theirSearch = viewer.getByLabel(c("list.search"));
   await theirSearch.fill("0500000123");
-  await expect(viewer.locator('[data-panel="list"]').getByRole("status")).toContainText(
-    c("list.searchEmpty"),
-  );
+  const told = viewer.locator('[data-panel="list"]').getByRole("status");
+  await expect(told).toContainText(c("list.searchEmpty"));
+  await expect(told).toContainText(c("list.searchLastFour"));
   await theirSearch.fill("0123");
   await expect(theirs).toHaveCount(1);
   await theirs.first().click();

@@ -26,6 +26,7 @@ import {
   hasNumber,
   isWaiting,
   kindWord,
+  longNumber,
   timeline,
   whatSaid,
   type CountKey,
@@ -193,10 +194,13 @@ export function ConversationList({
   query,
   chosen,
   timeZone,
+  manage,
   hiddenOnPhone,
   ref,
 }: {
   businessId: string;
+  // Who may search a whole number; anyone else, its last four digits.
+  manage: boolean;
   page: InboxPage;
   query: { filter: InboxFilter; cursor: string | null };
   chosen: string | null;
@@ -292,6 +296,7 @@ export function ConversationList({
           found={found}
           filter={query.filter}
           blocked={page.totals.blocked}
+          lastFourOnly={!manage && longNumber(typed)}
         />
         {found === null && page.rows.length === 0 ? (
           <EmptyState

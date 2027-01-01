@@ -27,6 +27,13 @@ export function kindWord(kind: string | null): "audio" | "image" | "other" {
   return kind === "audio" || kind === "image" ? kind : "other";
 }
 
+// Whether what was typed is a number of five digits or more (T367): an operator or a viewer is searched by the last
+// four only, so it finds nobody by number for them. The API's own rule for what is a number (`number_terms`).
+export function longNumber(typed: string): boolean {
+  const kept = typed.replace(/[\s\p{Cf}]/gu, "");
+  return /^[0-9+()-]*$/.test(kept) && kept.replace(/[^0-9]/g, "").length > 4;
+}
+
 // The customer as the owner reads her: the last four digits of her number, or nothing when she has none.
 export const hasNumber = (phoneLast4: string | null): phoneLast4 is string =>
   phoneLast4 !== null && phoneLast4 !== "";

@@ -42,6 +42,7 @@ export function SearchStatus({
   found,
   filter,
   blocked,
+  lastFourOnly,
 }: {
   businessId: string;
   // Null: nothing is typed.
@@ -49,6 +50,8 @@ export function SearchStatus({
   filter: InboxFilter;
   // How many customers are blocked: they are searched under their own tab only.
   blocked: number;
+  // A long number was typed by someone who may search the last four digits only.
+  lastFourOnly: boolean;
 }) {
   const t = useTranslations("Conversations");
   const locale = useLocale();
@@ -73,6 +76,7 @@ export function SearchStatus({
           </p>
         );
     }
+    const digitsHint = lastFourOnly && <p>{t("list.searchLastFour")}</p>;
     if (found.rows.length > 0) {
       const count = { count: found.rows.length };
       return (
@@ -80,6 +84,7 @@ export function SearchStatus({
           <p>
             {found.next === null ? t("list.searchFound", count) : t("list.searchFoundMore", count)}
           </p>
+          {digitsHint}
           {found.more === "failed" && <p className="text-warning">{t("list.searchMoreFailed")}</p>}
         </>
       );
@@ -87,10 +92,14 @@ export function SearchStatus({
     return filter === "all" ? (
       <>
         <p>{t("list.searchEmpty")}</p>
+        {digitsHint}
         {blocked > 0 && <p>{t("list.searchBlockedHint")}</p>}
       </>
     ) : (
-      <p>{t("list.searchEmptyIn", { tab: t(`list.${filter}`) })}</p>
+      <>
+        <p>{t("list.searchEmptyIn", { tab: t(`list.${filter}`) })}</p>
+        {digitsHint}
+      </>
     );
   };
   return (

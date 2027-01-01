@@ -2894,7 +2894,8 @@
       "searchEmptyIn": "No customers under “{tab}” match the search.",
       "searchBlockedHint": "Blocked customers are searched under “Blocked”.",
       "searchFailed": "We couldn’t search. We’ll try again in a moment.",
-      "searchMoreFailed": "We couldn’t get more customers. You can try again."
+      "searchMoreFailed": "We couldn’t get more customers. You can try again.",
+      "searchLastFour": "You can search a number by its last 4 digits only."
     },
     "kind": {
       "audio": "Voice note",
