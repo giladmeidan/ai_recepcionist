@@ -394,7 +394,7 @@ Each is testable, and a violating change must fail CI or a named test.
 | Requirement catalog | The vertical template's list of what the Brain should know, each with a tier, a group, dependencies and what satisfies it; data in `packages/domain-schemas` (ADR-025). |
 | Coverage | What the catalog says about one Brain: per requirement answered, none, waiting, missing or not applicable; readiness and the next question's candidates. Computed every time, never stored. |
 | None | What the owner said there is none of (`brain_nones`); counts as answered, never reaches the snapshot. |
-| Snapshot | An immutable compiled copy of the approved Brain and receptionist configuration, published for use. |
+| Snapshot | An immutable compiled copy of the approved Brain and receptionist configuration, published for use. One with no version is a stored draft: never published, pinned only by a simulation or by an owner's or administrator's practice chat (ADR-036). |
 | Conversation core | The channel-agnostic receptionist logic in the API that handles one turn at a time. |
 | Channel | A way customers reach the receptionist: playground, simulation, web chat, WhatsApp (M2), voice (M4). A business chooses which are enabled. |
 | Channel connection | A business's account on a channel provider (for example its WhatsApp number), with encrypted credentials and health. |

@@ -127,6 +127,11 @@ a draft chat; "not ready" names each item with "פרסום"'s words and links (`
   again after a screenshot and lint fix: 2 passed. Screenshots: `tasks/evidence/T368/`.
 - Not run: the whole `make test`, `make integration`, `make tenant-isolation` (CI). No paid call, migration or prompt change.
 - Open: new Hebrew is a draft (inbox T368-3). No screen reader was run by hand; roles and labels are the kit's.
+**Fix pass.** A reload of a draft chat keeps "טיוטה" picked; an ended session comes back to this page; 30 draft starts
+per account in 10 minutes, then 429 (constants, no new setting; the words of a refused sign-in); a draft badge in the bar,
+whose words now describe the composer; tests for the resend after a role change and two starts at once (both pass on the
+code as it was, and fail with the fault put in); docstring and glossary corrected. Routes 48 and unit 47 passed, vitest
+related 3546, playground e2e 8, `make lint typecheck imports contract-check` exit 0. Draft chat screenshots redone.
 
 ---
 
