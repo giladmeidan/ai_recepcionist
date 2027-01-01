@@ -665,6 +665,25 @@ describe.each(["he", "en"] as const)("the short test of a small change in %s (T3
     expect(out).not.toContain(esc(m.refusal.simulation_not_ready));
   });
 
+  it("says why the booking scenario may fail when nobody works, with the team's screen (T387)", () => {
+    const out = draw(locale, props({ overview: overview({ nobody_works: true }) }));
+    expect(out).toContain(esc(m.nobodyWorks.title));
+    expect(out).toContain(esc(m.nobodyWorks.text));
+    expect(out).toContain(`href="${prefix(locale)}/businesses/${ID}/diary/staff"`);
+    expect(out).toContain(esc(m.short.toStaff));
+    // Beside a failed run too, and gone when somebody works then.
+    const ran = (nobody_works: boolean) =>
+      draw(
+        locale,
+        finishedWithFailure({
+          overview: overview({ nobody_works, latest_on_draft: run(), latest: run() }),
+        }),
+      );
+    expect(ran(true)).toContain(esc(m.nobodyWorks.text));
+    expect(ran(false)).not.toContain(esc(m.nobodyWorks.text));
+    expect(ran(false)).not.toContain("/diary/staff");
+  });
+
   it("a result links to the detail it is about", () => {
     const out = draw(locale, finishedWithFailure());
     const prefix = locale === "he" ? "" : "/en";

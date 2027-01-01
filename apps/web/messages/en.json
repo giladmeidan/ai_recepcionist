@@ -2579,6 +2579,10 @@
     "chat": {
       "offered": "Ready answers offered to the customer"
     },
+    "nobodyWorks": {
+      "title": "The booking scenario may fail",
+      "text": "According to the diary, there is no open time in the next 14 days at which someone on the team works and gives a bookable service. The receptionist may rightly refuse to book, and the scenario then counts as failed. Update the hours and services on \"Team\"."
+    },
     "short": {
       "title": "A short test is enough for this change",
       "refusedTitle": "This change needs the full test",
@@ -2608,7 +2612,7 @@
         "last_full_run_failed": "The last full test did not pass. A full test that passes is needed first.",
         "closed_now": "The business is closed now, and the receptionist only takes messages outside opening hours. Run the short test when the business is open, or the full test now.",
         "full_run_going": "A full test is running now, and at least one scenario in it did not pass. When it ends it will be clear whether a short test is possible.",
-        "nobody_works_then": "According to the diary, nobody on the team gives the service at the times the short test has to try, so no appointment can be booked then. Update the hours and services on \"Team\", or run the full test. The full test does not look at the team's hours in the diary.",
+        "nobody_works_then": "According to the diary, nobody on the team gives the service at the times the short test has to try, so no appointment can be booked then. Update the hours and services on \"Team\", or run the full test, which looks for a time when someone on the team does work.",
         "nothing_changed": "Nothing changed since the last version that passed the full test.",
         "unknown": "This change needs all the scenarios to be run."
       }

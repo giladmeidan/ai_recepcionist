@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { Alert, buttonVariants, Card, PageHeader, SegmentedControl } from "@aibos/ui";
 import type { RunDetail, RunMode, ScenarioDetail, SimulationOverview } from "../api/simulation";
 import { orUnavailable } from "../business/or-unavailable";
-import { detailsPath, publishPath } from "../business/sections";
+import { detailsPath, publishPath, staffPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { readRunAction, startRunAction, type StartState } from "../simulation/actions";
 import { cannotRefresh, endedAs, type Ended, watchRun } from "../simulation/poll";
@@ -302,6 +302,19 @@ export function SimulationScreen(props: SimulationScreenProps) {
       {detailError && (
         <Alert tone="danger" role="alert">
           {t("unreadable")}
+        </Alert>
+      )}
+
+      {/* T387: by the diary, no booking the full test asks for can rightly be made. It runs and counts as ever. */}
+      {overview.nobody_works && (
+        <Alert tone="warning" title={t("nobodyWorks.title")}>
+          {t("nobodyWorks.text")}
+          <a
+            href={getPathname({ href: staffPath(businessId), locale })}
+            className={buttonVariants({ variant: "secondary", size: "sm", className: "mt-2" })}
+          >
+            {t("short.toStaff")}
+          </a>
         </Alert>
       )}
 
