@@ -183,4 +183,52 @@ Verdict: ready. No blocker or major.
 
 ## Verification — written by `verifier` (full track only)
 
-(pending verifier)
+Run on the cloud machine on 2027-01-01 against `make start` (API, worker, `next dev`) and the local database; the screens in
+Chromium. Code as on 28769b0 (CI `verify` success; the one later local commit changes this file only). Invented customers,
+seeded by scratch SQL and removed afterwards. Pictures: `evidence/T367/verify/`. The production build was not used here.
+
+AC 1: pass (API for owner and administrator, and the screen). The customer is not on page one of 25.
+`AC1 page1 rows 25 more True target on page1 False`; `AC1 administrator '+972500000321' hit= True 200 rows=1`, the same for
+part of the name, `0321`, `050-000-0321`, `972...`, `+972 (0)50...`, `00972...`; screen: `"050-000-0321" rows 1 ... url unchanged true`.
+
+AC 2: pass. Raw bodies of list, blocked list, search (all pages), overview and every WhatsApp chat, checked against all 32
+WhatsApp numbers in E.164, no-plus and `05...` forms: `AC2 owner bodies 43 ... found in raw bodies: none`, the same for
+administrator, operator, viewer. By design a manager's chat body holds a number she LEFT that differs from her own (item 6).
+
+AC 3: pass. `AC3 owner 200 {"phone":"+972500000321"} cache-control= no-store events 0 -> 1`; administrator `1 -> 2`;
+operator and viewer 403, stranger, another business, its chat, playground, simulation 404, no number `404 no_phone`, all
+`events 2 -> 2`. Row: `"target_type":"conversation" ... "payload":{"contact_id": "d709c15d-..."}`; `digits of number present: False`.
+
+AC 4: pass. Operator and viewer: `00321`, `500000321`, `0500000321`, `+972500000321`, `0500000654` all `200 rows=0`;
+`0321` rows=1. Raw chat body: `left target [(None, '0654')] nophone lead [(None, '0987')]`.
+
+AC 5: pass. Another business's name and `0555`: `rows=0`; `%`, `_`, quote, `' or 1=1 --`, 100 characters: 200; `100%`, `כן_לא`,
+`O'Brien` find their message and `100_`, `כן%לא` find none; 101 characters, spaces only, empty, NUL: `422`; no token `401`.
+
+AC 6: pass. `AC6 all name 200 rows=0 | number 200 rows=0` (also paused, unanswered); `blocked ... rows=1 [('חסומה Blocked', '0432')]`;
+`AC6 pages 2 rows 30 unique 30 expected from db 30 same set True`.
+
+AC 7: pass, on the running servers. 2443 log lines of API, worker and `next dev`, 227 web search lines, e.g.
+`POST /businesses/<id>/conversations/search 200 in 69ms`; a grep for the words typed and the numbers: no hit, nor in
+`apps/web/.next/dev/logs/`. No http address the browser asked for holds either (a `tel:` link itself does, as it must).
+
+AC 8: pass. Row and header `יעל Verify •••-0321`; one press then the link: `tap1 -> header link tel:+972500000321`; another
+chat and back: `hidden again, tel 0 show buttons 1`; viewer: `show buttons 0 tel links 0`. Of the viewer's 80 web responses,
+`containing any full number []`. A failed press (API frozen) says so after about 8 s and the next press works.
+
+AC 9: pass. `redraw: new match appeared true after s 7.88 rows 2 value Ver focused true`; on a phone after her chat and back
+`{"value":"Verify","rows":1,"focusOnRow":true}`.
+
+AC 10: not met in one case (the review's U4, dropped); the rest passes. he and en at 375 and 1440: page overflow 0 on list,
+results, chat, number, nothing found, could not search (also with the API really frozen), no number; list name cut with the
+masked number whole. But a long name with no space, at 375, in "פרטי שיחה" > "פרטי לקוח" is not cut and the dialog scrolls
+sideways: `details dialog {"page":0,"scrollers":[["DIALOG",590,341]]}` (`details-long-name-he-375.png`).
+
+AC 11: pass. 2,000 customers, 6,000 chats, 24,000 messages, 6,000 bookings, tables analysed, 9 queries x owner and viewer x 6:
+`AC11 worst single search 229 ms over 108 calls` (plain list 181 ms).
+
+Tried besides the brief: a triple press on "הצגת המספר" wrote one event (a `tel:` request showed in that run, most likely the
+third press landing on the new link; a double tap at 375 made none); reload after showing: `tel 0 button back 1`.
+
+Definition of done, not ticked: the limit line (`MAX_QUERY_CHARS = 100` and the 300 ms pause are constants, not settings);
+`make e2e` and the rest of the gate are CI's run, not repeated here; status `done`/Outcome are not written yet (the lander's).

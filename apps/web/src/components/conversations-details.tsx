@@ -125,7 +125,7 @@ function Pair({ term, children }: { term: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
       <dt className="text-small text-muted-foreground">{term}</dt>
-      <dd className="font-medium">{children}</dd>
+      <dd className="min-w-0 font-medium wrap-anywhere">{children}</dd>
     </div>
   );
 }
@@ -382,7 +382,7 @@ export function ConversationDetails({
               <ul className="flex list-none flex-col gap-2 p-0">
                 {detail.messages_taken.map((taken) => (
                   <li key={taken.id}>
-                    <span dir="auto" className="font-medium">
+                    <span dir="auto" className="font-medium wrap-anywhere">
                       {taken.customer_name}
                     </span>{" "}
                     <LeftNumber left={taken} />
@@ -398,7 +398,7 @@ export function ConversationDetails({
               <ul className="flex list-none flex-col gap-2 p-0">
                 {detail.leads.map((lead) => (
                   <li key={lead.id}>
-                    <span dir="auto" className="font-medium">
+                    <span dir="auto" className="font-medium wrap-anywhere">
                       {lead.customer_name}
                     </span>{" "}
                     <LeftNumber left={lead} />
@@ -427,7 +427,7 @@ export function ConversationDetails({
             <ul aria-label={outcome("bookings")} className="flex list-none flex-col gap-1.5 p-0">
               {bookings.map((booking) => (
                 <li key={booking.id} className="flex flex-col">
-                  <span dir="auto" className="font-medium">
+                  <span dir="auto" className="font-medium wrap-anywhere">
                     {booking.service_name}
                   </span>
                   <bdi className="text-small text-muted-foreground">

@@ -281,6 +281,26 @@ test("שיחות: a customer beyond page one is found by name and number, and ca
     await noSidewaysScroll(page, where);
     if (path === "") await shot(page, `waiting-row-he-${width}`, false);
   }
+
+  // A very long name with no space wraps in "פרטי שיחה" on a phone: the dialog does not scroll sideways (criterion 10).
+  customer(id, "+972500000777", 0, "ארוך".repeat(25), LEFT);
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto(url);
+  await rows.filter({ hasText: "ארוךארוך" }).click();
+  await chat.getByRole("button", { name: c("details.title") }).click();
+  const dialog = page.getByRole("dialog");
+  for (const fold of ["customer", "activity"]) {
+    const section = dialog.locator(`[data-details-section="${fold}"]`);
+    if ((await section.getAttribute("open")) === null) await section.locator("summary").click();
+  }
+  await expect(dialog.getByText("ארוך".repeat(25)).last()).toBeVisible();
+  const wider = await dialog.evaluate((box) =>
+    [box, ...box.querySelectorAll("*")]
+      .filter((one) => /auto|scroll/.test(getComputedStyle(one).overflowX))
+      .map((one) => one.scrollWidth - one.clientWidth),
+  );
+  expect(Math.max(0, ...wider), "the details dialog scrolls sideways").toBe(0);
+
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // A viewer finds her by name and by the last four digits only, and is offered no number.
