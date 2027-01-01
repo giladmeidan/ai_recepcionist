@@ -11,7 +11,7 @@ lane: project thread
 branch: task/T381-no-silent-failures
 pr:
 done:
-waits: the owner's yes to the goal, the scope and the acceptance criteria
+waits: T353 (#228), T379 and T380 (#240) to be merged
 spend:
 ---
 # T381: Somebody is told when the receptionist stops working
@@ -116,4 +116,4 @@ One card (T381-1): the goal, scope and criteria, with these recommendations: ema
 The new Hebrew (one line to customers, one reason) goes to the inbox as `wording` when it is built.
 
 ### Owner approval
-Needed: yes (`schema`, `security`). Given on: —
+Needed: yes (`schema`, `security`). Given on: 2027-01-01, 09:38 UTC, "Yes, build it, with email alerts" on the card for this plan (project thread "Notice failures nobody hears about").
