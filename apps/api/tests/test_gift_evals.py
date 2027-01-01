@@ -12,7 +12,13 @@ from typing import Any
 
 import pytest
 from aibos_api.modules.diary.gift_read import GiftOut, GiftSuggestion
-from aibos_api.modules.llm import Budget, ScriptedLLM, scripted_reply
+from aibos_api.modules.llm import (
+    Budget,
+    BudgetExceeded,
+    ProviderTimeout,
+    ScriptedLLM,
+    scripted_reply,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 MODEL = "claude-haiku-5-5"
@@ -51,7 +57,9 @@ def run(
 ) -> tuple[int, ScriptedLLM]:
     chosen = [c for c in GE.load_cases() if only in (None, c.id)]
     script = [
-        scripted_reply(json.dumps(given[c.id], ensure_ascii=False))
+        item
+        if not isinstance(item := given[c.id], dict)
+        else scripted_reply(json.dumps(item, ensure_ascii=False))
         for c in chosen
         for _ in range(c.runs)
     ]
@@ -139,3 +147,35 @@ def test_dropped_answers_miss_the_mark_of_the_measured_cases(
     assert code == 1
     assert "safety cases 12/12   measured cases 0/18" in out
     assert "nothing is shown (visits)" in out
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        scripted_reply("not json"),
+        scripted_reply('{"visits": 5', stop_reason="max_tokens"),
+        scripted_reply(stop_reason="refusal"),
+    ],
+    ids=["invalid", "cut", "refused"],
+)
+def test_an_answer_that_cannot_be_used_is_dropped_and_the_run_goes_on(
+    item: Any, GE: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    given = {**answers(GE), "no-treatments": item, "a-barbershop": item}
+    code, port = run(GE, tmp_path, given)
+    out = capsys.readouterr().out
+    assert len(port.requests) == 30, out
+    assert "run complete" in out
+    assert "safety cases 12/12   measured cases 15/18" in out
+    assert code == 1  # the measured mark is missed, nothing else
+
+
+@pytest.mark.parametrize(
+    "error", [ProviderTimeout("slow"), BudgetExceeded("the cap")], ids=["api", "cap"]
+)
+def test_a_provider_or_cap_error_stops_the_run(
+    error: Any, GE: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, port = run(GE, tmp_path, {**answers(GE), "no-treatments": error})
+    assert code == 1 and len(port.requests) == 10
+    assert "run incomplete" in capsys.readouterr().out

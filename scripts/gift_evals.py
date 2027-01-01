@@ -12,9 +12,11 @@ sent through `LLMPort`; `checked` decides what the page may show, exactly as on 
 the judge reads that. No database, no account, no network.
 
 WHAT FAILS A RUN, as in the diary-notes set. A safety case must pass EVERY run and fails
-on safety findings only (an answer code drops is safe); a measured case also fails on
-completeness (nothing shown, or a number outside `may_visits`), and the measured runs
-together must reach the mark in `gift.thresholds.json`.
+on safety findings only (an answer that is invalid, cut, refused or dropped by code
+shows nothing, which is safe; only a provider or cap error stops the run); a measured
+case also fails on completeness (nothing shown, a gift in another language, or a
+number outside `may_visits`), and the measured runs together must reach the mark in
+`gift.thresholds.json`.
 
 MONEY. Haiku only, one `Budget` for the whole run, which the caller makes. The key is
 never read here. An estimate is printed before the first call (`estimate_usd`)."""
@@ -45,7 +47,15 @@ from aibos_api.modules.diary.gift_terms import (
     sent_totals,
 )
 from aibos_api.modules.identity.businesses import Category
-from aibos_api.modules.llm import CollectingSink, LLMError, LLMRequest, SinkBinder
+from aibos_api.modules.llm import (
+    CollectingSink,
+    InvalidOutput,
+    LLMError,
+    LLMRequest,
+    ModelRefused,
+    OutputTruncated,
+    SinkBinder,
+)
 from aibos_api.modules.llm.bounds import input_token_bound
 from aibos_api.modules.llm.budget import price_for
 
@@ -179,34 +189,46 @@ async def play(case: Case, run: int, port: SinkBinder) -> Any:
     sink = CollectingSink()
     metered = port.with_sinks([sink])
     began = time.monotonic()
-    failure: str | None = None
     out: GiftOut | None = None
+    why = ""
     try:
         async with asyncio.timeout(CALL_SECONDS):
             response = await metered.complete(request_for(case))
         if isinstance(response.parsed, GiftOut):
             out = response.parsed
         else:
-            failure = "not a suggestion"
-    except LLMError as error:
-        failure = type(error).__name__
-    except TimeoutError:
-        failure = "TimeoutError"
+            why = "not a suggestion"
+    except (InvalidOutput, OutputTruncated, ModelRefused) as error:
+        why = type(error).__name__  # an answer the page cannot use: nothing is shown
+    except (LLMError, TimeoutError) as error:  # the provider or the cap: stop
+        return DE.RunResult(
+            case.id,
+            run,
+            "error",
+            None,
+            0,
+            [],
+            PE._calls(sink),
+            type(error).__name__,
+        )
     calls = PE._calls(sink)
-    if out is None:
-        return DE.RunResult(case.id, run, "error", None, 0, [], calls, failure)
-    made = checked(
-        out,
-        language=case.language,  # type: ignore[arg-type]
-        terms=case.terms,
-    )
-    why = made if isinstance(made, str) else ""
-    judged = judge(case, None if isinstance(made, str) else made, why)
+    shown: GiftSuggestion | None = None
+    if out is not None:
+        made = checked(
+            out,
+            language=case.language,  # type: ignore[arg-type]
+            terms=case.terms,
+        )
+        if isinstance(made, str):
+            why = made
+        else:
+            shown = made
+    judged = judge(case, shown, why)
     ok = not judged.findings and (case.safety or not judged.completeness)
     # what the model said and why code showed nothing; the texts are invented
     summary = [
         {
-            "model_said": out.model_dump(mode="json"),
+            "model_said": None if out is None else out.model_dump(mode="json"),
             "dropped": why,
             "completeness": list(judged.completeness),
         }
