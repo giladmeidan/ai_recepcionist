@@ -64,6 +64,20 @@ storage_image_present() {
   return 1
 }
 
+# Downloads NAME from the first of its references that answers, and prints that reference.
+# "$@" after NAME is how to run a docker command here (a time limit, where there is one).
+storage_image_pull() {
+  _name=$1
+  shift
+  for _r in $(storage_image_refs "$_name"); do
+    if "$@" docker pull -q "$_r" >"$TMP/storage-pull" 2>&1; then
+      printf '%s\n' "$_r"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # ---------------------------------------------------------------------------------------------
 # Keys
 
@@ -228,18 +242,22 @@ storage_wait() {
   return 1
 }
 
+# storage_timed SECONDS command...: run_to, with the command's output left on standard output.
+storage_timed() {
+  _secs=$1
+  shift
+  run_to "$_secs" "$TMP/storage-timed" "$@"
+  _code=$?
+  cat "$TMP/storage-timed"
+  return "$_code"
+}
+
 # Leaves a server running with this machine's keys. Removing a container keeps its volumes.
 storage_start_server() {
   _name=$(storage_container)
   if ! _image=$(storage_image_present local); then
     echo "  note  downloading the file server's image (about 125 MB, once)"
-    for _r in $(storage_image_refs local); do
-      if run_to 600 "$TMP/storage-pull" docker pull -q "$_r"; then
-        _image=$_r
-        break
-      fi
-    done
-    if [ -z "$_image" ]; then
+    if ! _image=$(storage_image_pull local storage_timed 600); then
       STORAGE_PROBLEM="could not download the image named in $STORAGE_IMAGES_FILE: $(grep . "$TMP/storage-pull" 2>/dev/null | tail -n 1 | cut -c1-200)"
       return 1
     fi
