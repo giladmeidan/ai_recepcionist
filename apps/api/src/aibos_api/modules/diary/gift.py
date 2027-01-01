@@ -66,7 +66,9 @@ class Count:
     marks: Mapping[uuid.UUID, Mark] = field(default_factory=dict)
     # Customers with a counted visit since their last gift.
     in_the_middle: int = 0
-    due_today: int = 0  # customers with a due appointment today
+    # Customers with a due appointment today, of the phones `count` was given: the
+    # listed ones on a day's read, not the whole business.
+    due_today: int = 0
 
 
 @dataclass(frozen=True)

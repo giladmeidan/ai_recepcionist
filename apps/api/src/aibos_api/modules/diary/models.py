@@ -255,7 +255,7 @@ class GiftDay(_Model):
     visits: int
     gift: str
     marks: dict[uuid.UUID, GiftMarkView]
-    # Customers of the listed appointments with a due one today: read it of a range
+    # Customers of the listed phones with a due appointment today: read it of a range
     # that holds today.
     due_today: int
 
