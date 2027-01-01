@@ -34,7 +34,7 @@ process, so a damaged file harms only itself. Another vendor is a change of sett
 ### Out of scope
 - Step 2 (own yes): deleting a document; cleaning unfinished uploads after 24 hours and files nothing names. Step 3, with hosting: the vendor, its account, keys and cost; a malware scan.
 - Opening an original. Reading web pages in a separate process. Another system user or no network for the reading process. A limit per person. Any prompt or model change, or paid run.
-- **T379 owns how many jobs run at once.** No pool, lane or gate here; `sources/jobs.py`, `worker.py` and `scripts/start.sh` do not change. Until T379 lands, a customer's message can wait behind a document, as now.
+- **T379 owns how many jobs run at once.** No pool, lane or gate here; `sources/jobs.py`, `worker.py` and `scripts/start.sh` do not change. Until T379 lands, a customer's message can wait behind a document, as now. Agreed with its thread: up to two readings of two businesses run side by side there (1 GB for both), a process must not outlive a killed worker, and T378's migration is dated after 20270101090001.
 - `core/settings.py` and `.env.example` (T373), `Makefile` (T353), and every other code file of T353, T368, T369, T373 and T376. T353 and T379 also edit the lists of job rights: change only entries of your own tables.
 
 ### What the common base cannot promise (the ADR keeps this table)
