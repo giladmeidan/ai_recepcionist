@@ -97,3 +97,24 @@ Every run stops at the first safety miss. Not played: `diary` (criterion 8; abou
 
 ### Owner approval
 Needed: yes, a change in what the AI does, with paid tests · Given on: 2027-01-01, 13:28 UTC, on the card in the thread ("Yes, build both")
+
+---
+
+## Build log — product code (in scope 1 to 5), written by `builder`
+
+**Built.** (1) Every finished reply is read for its letters against the language code chose, before it is sent or streamed: one correction (the one she has), then a fixed line or the news of what was done. (2) On a calendar that knows no people `propose_booking` stores the booking, code writes the summary, and the yes books the stored values; `create_booking` is shown only after a summary. (3) The free times say that an unnamed treatment is no reason to refuse.
+**Decisions.**
+- `confirmation.py`, the judges and the thresholds are unchanged. The guard reads code's text; the reply names the proposal (`StoredReply.card`, as v2's does), so no migration.
+- v1 on Google, demo and simulation is `receptionist-v12`; a salon that may not book still sends v11; diary and v2 requests are pinned byte for byte to the state before (`test_receptionist_request_pins.py`).
+- A salon with no languages set answers in Hebrew only, so several tests had pinned an English answer that breaks criterion 1: they now give the salon English, or a Hebrew reply.
+- Our own marker lines ("[The customer sent ...]") no longer count as the customer's English.
+- The summary names earlier bookings, so `existing_booking` is met only for one that appears after it (tested so).
+- The evals' sentence set, written apart, found five misread by the check; fixed (8389152), all 104 agree.
+**Deviations.** Outside "Files likely touched": `tests/e2e/playground.spec.ts` and its scripted model (the new step), `book-in-playground.md`, the scripted read-backs of 20 integration files (now `summing()`), and new modules to keep `loop.py` small. Two tests reach by monkeypatch what the product no longer allows (two bookings in one turn; a summary that misses an earlier booking).
+**Cost of two saved prompts** (estimate, no call): about 12,100 tokens written instead of read once a chat, 0.0014 USD, 0 when another chat of the salon warmed it in the last 5 minutes; the extra step for the summary about 0.0004. So a booking chat goes from about 0.0022 to at most 0.0040 USD.
+**Commands** (at 8389152): `make lint`, `make typecheck`, `make imports` (27 kept), `make contract-check` (in sync), `mypy tests/integration`: pass. Unit tests of receptionist, tools, simulation, evals, llm: 4756 passed, 2 skipped. Integration, group receptionist: 1355 passed, 14 skipped, 1 failed (a test that v1 has no `propose_booking`; it has one now, test changed, its file passes). Group rest (at 9f8a571, in a second checkout): 2340 passed, 19 failed for lack of the Supabase CLI there; that file passes here. Merged with the evals branch on trial: its judges' and eval tests, 754 passed. Playground browser spec: 8 passed. `make verify` not run (CI's).
+**Pending.** Eight cassettes of v11 are deleted and named in `PENDING_RECORDING`: receptionist price, message, booking; whatsapp burst, list_booking, returning; simulation text, whatsapp. No paid run was made, so criteria 1 (its eval cases) and 9 are open.
+**Open questions.**
+- A simulation run still stores v11 as its version, so a full test made before this change still opens the publish gate. Renaming it makes every salon test again once; not in the brief, so not done.
+- `channels/turn.py`'s own fixed lines (voice note, cap) still answer an English customer of a Hebrew-only salon in English; not in my files.
+- French is not told from English; Russian and Arabic have no fixed line (Hebrew is sent). The Hebrew lines are drafts for the owner to read.
