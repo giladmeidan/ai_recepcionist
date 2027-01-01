@@ -121,8 +121,11 @@ Needed: yes (`schema`, `security`). Given on: 2027-01-01, 13:15 UTC, "Yes, build
 
 ## Build log — written by `builder`
 
-What was built · decisions and deviations from the brief · commands run and their result lines · not
-done and open questions.
+**Step 1 (migration).** `private.limit_uses`, the three functions, self-check pins (`t383_applied`), `test_shared_limits.py`, `test_limit_functions.py`.
+Deviation, stricter: `leave_place` deletes only for a member of the place's salon (call it through the user's scope); else it does nothing.
+The count is one query (the `p_limit`-th newest live row), same answer as design 3. Lock or a `pg_catalog.` type removed by hand: the tests fail.
+Results: limit functions 30 passed; tenant-isolation without `matrix` (unchanged) 205 + 768 passed; job role subset 83; `make lint`, `typecheck`, `imports` clean.
+For step 2: counts now outlive an app object, so fixtures that reuse a user must empty the table. ADR-050 is named in files and written in step 5.
 
 ---
 
