@@ -1,0 +1,87 @@
+---
+id: T354
+title: A salon moves to our own diary and back without losing an appointment (local until the price, T355)
+group: later
+track: full
+tags: schema, security, ui
+depends: T353, T386, T390
+touches: supabase/migrations/, apps/api/src/aibos_api/modules/diary/, apps/api/src/aibos_api/modules/integrations/, apps/api/src/aibos_api/modules/tools/contact_bookings.py, apps/api/src/aibos_api/modules/snapshots/gates.py, packages/api-contracts/, apps/web/, tests/, docs/
+status: todo
+lane: project
+branch: task/T354-switch-diary
+pr:
+done:
+waits: owner
+spend:
+---
+# T354: Switch to our own diary, and back
+
+Screens: /mnt/project-files/diary-switch/screens (drawings, draft Hebrew). Plan for the owner: https://claude.ai/artifact/AqY196vEzEpgw9DvnjCnrY
+
+## Brief — written by the orchestrator (2027-01-01, at 739ddcee). NOT APPROVED: nothing is built before the owner's yes
+
+### Goal
+An owner or administrator moves a working salon from Google Calendar to our diary, or back. No appointment is lost, none is booked twice, and no customer gets a message.
+
+### What is true today
+`set_mode` flips one value, and the card says that no appointment moves. After the flip to `own` the diary does not know what is booked in Google, so the same hour can be booked again; after the flip back,
+Google does not know the diary's appointments. `read_back` asks only the provider that made a booking, so a returning customer's appointment becomes "unconfirmed" after a switch.
+
+### In scope
+1. **A page of its own** (`.../diary/switch`), opened from the card on "חיבורים". The card itself belongs to T390 (`integrations-calendar-choice.tsx`): its one button becomes a link here, its line "המעבר לא מזיז ולא מבטל אף תור" changes, and `UseBand` gets two wordings, copying and copy stopped.
+2. **To our diary, first a list** of what is ahead in Google, at most 180 days and 500 events: (a) appointments in `bookings` whose event still stands, at the event's time now; (b) the calendar's other busy events, a series as one line.
+   Events marked "free" in Google are left out. Above the bound the page says so and refuses; it never cuts silently.
+3. **Each (a) gets a person** who is active, chosen by the owner, and becomes a diary appointment. Its request key is made from the booking's event id, so the same customer's "when is my appointment?" finds it. Nobody is suggested as certain; with one active person, that person is filled in.
+4. **Each (b) blocks time** as time off: everyone (the default), one person, or not at all. Its title is shown on the page and never stored, logged or audited (diary migration, decision 7).
+5. **One press, one transaction:** under the diary's write lock and the booking lock of T388, appointments, blocks and mode are written together or not at all. Google is read again just before; if something changed, the new list is shown and nothing is written. An open booking claim is waited for, then refused with "try again".
+6. **Refused** when nobody active has hours and a treatment with a length, when a draft has an item to check (today's rule), or when a connected Google cannot be read. No Google connection: no list, and it says so.
+7. **Back to Google, copy first.** A pause is stored, and every path that books or changes an appointment refuses while it is on; she takes a message. Upcoming booked appointments are created in Google (customer, phone, treatment, person), in batches the page asks for.
+   A receptionist's booking keeps its own event id; others get one made from the appointment. Only when every copy was read back does the mode change.
+8. **A copy that fails** is named on the page. "Try again" never makes a second event. "Stay" removes the copies made by this attempt (`delete_event`, conditional on the version: an event the owner edited stays and is named) and ends the pause. Leaving the page keeps the pause, and the page and the card say so.
+9. **Back without Google:** allowed after its own confirmation. She takes messages; nothing is copied.
+10. **After going back,** "יומן", "צוות" and "הגדרת התורים" stay readable while appointments are ahead, without changes. Going to our diary a second time matches the copies by event id: unchanged ones are kept silently, moved or removed ones are listed with Google's state, because Google was the record meanwhile.
+11. **A chat in the middle of a booking:** a summary or a time offered before the switch books nothing after it. She looks again and offers times from the diary that is now in use. No model text, tool or prompt changes.
+12. **`BEFORE_PILOT`, T352 point 2:** in mode `own` an expired Google connection no longer blocks "פרסום"; an event our booking left in Google without a row is still removed after the switch.
+
+### Out of scope
+- **The running copy to Google, and Google's busy time blocking ours after the switch.** ADR-046 promised both; they become their own task (number from the coordinator), and the ADR gets a dated note.
+- The price and the real opening: `allowed_here` stays as it is until T355. Messages to customers (T357). Customers moving or cancelling an appointment that came from Google: she takes a message, as for one typed at the desk (T353, question 3).
+- Turning Google titles into appointments (no phone or treatment to read); a second Google calendar; the design of the card on "חיבורים".
+
+### Acceptance criteria ([T] automatic · [M] on the owner's Mac with the real Google)
+1. To our diary with 3 receptionist appointments, 2 own events and 1 series: each has its person or block, the times equal Google's, and she offers none of them. Google is unchanged. [T, M]
+2. Until every (a) has a person, the switch is refused by the API too. Two appointments at one hour for one person are refused by name. [T]
+3. An event added, moved or deleted between the list and the press: nothing is written, the new list shows. A forced failure at any write leaves mode, appointments and blocks as they were. [T]
+4. Twenty rounds of a customer's "כן" in the same instant as the switch, both directions: the appointment is in the record now in use, or she says it was not booked. Never both, never neither after "booked". [T]
+5. Back to Google with 12 appointments, two at one hour: 12 events, once each, also after a timeout before or after Google saved, a second press, and a reload in the middle. The mode changes only after the twelfth is read back. [T, M]
+6. One copy fails: still on our diary, paused, the appointment is named. "Stay" removes this attempt's copies, leaves one the owner edited, and she books again. [T]
+7. During the pause no path changes an appointment: chat, desk, customer's move or cancellation. Each says why. [T]
+8. To, back and to again: no duplicate. One moved and one deleted in Google meanwhile are listed as Google has them. [T]
+9. After a switch in either direction the same WhatsApp customer hears the right time for an earlier appointment, and "כן" to an old summary books nothing. [T]
+10. No customer gets a message because of a switch; the fake messaging port's count is zero. [T]
+11. Operator and viewer: 403, no controls. Another business: 404, and the isolation matrix covers what the migration adds. [T]
+12. No customer name, phone or event title in an audit event or log line; no title in the database. [T]
+13. Outside the local setup `own` is refused as today. With `google` and no switch, recorded conversations replay unchanged. [T]
+14. Hebrew at 390 and 1280, keyboard only, English once; loading, empty, lost answer, 403 and 429 have words. [T]
+
+### Cloud and Mac
+Cloud: everything marked [T], against the fake Google. Mac: one additive migration (the pause; which appointments were copied under which event id) and one try with the Google account already connected there, on "סטודיו ניסיון". Paid model calls: none planned; if a prompt or a tool has to change, the thread stops and asks.
+
+### Steps
+1. Ports: Google's list (`events.list`) and its fake. 2. The migration, the switch to our diary. 3. The way back. 4. The chat after a switch, gates, orphan events. 5. The page. Review panel: `reviewer`, `security-reviewer`, `qa-reviewer`, `ux-reviewer`.
+
+### Risks
+- `events.list` accepts the permission we already hold, `calendar.events.owned` (Google's discovery document, read 2027-01-01). Not tried on a real account: step 1 ends with that try on the Mac. If Google refuses, the list shows times without titles (`freeBusy`); a wider permission would be a new question.
+- An owner who goes on writing in Google after the switch is not protected until the running copy exists. The page says so before the press.
+- T386 edits the receptionist's booking path, so this starts after it. T390 redraws the card: it merges first.
+
+### Questions for the owner (each with what I recommend)
+1. Appointments already in Google: the owner gives each one to a person before the switch. **Yes.**
+2. Going back: copy everything ahead to Google first, and change only when all arrived. **Yes.**
+3. The running copy to Google: a later task, not this one. **Yes, later.**
+4. She takes messages for the minute or two of the copy. **Yes.**
+5. Who may switch: owner and administrator, as today and as for billing. **Yes.**
+6. Before the price is decided: build and try it locally, closed to real salons until T355. **Yes.**
+
+### Owner approval
+Needed: yes (`schema`, `security`, and question 3 changes ADR-046) · Given on: —
