@@ -198,7 +198,7 @@ S1 to S4 and S6 are confirmed fixed.
 
 ### Tests: `qa-reviewer` (changes needed, now made)
 
-A test that fails was found for every criterion except the two majors.
+A test that can fail was found for every criterion except Q1 and Q2's.
 
 | # | Severity | Where | What is wrong | Status |
 |---|---|---|---|---|
