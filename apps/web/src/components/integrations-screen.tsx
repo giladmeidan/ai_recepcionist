@@ -7,8 +7,8 @@ import type { IntegrationsView } from "../api/integrations";
 import type { WhatsappView } from "../api/whatsapp";
 import type { Notice } from "../business/calendar-callback";
 import { canEdit } from "../business/labels";
-import { DiaryModeCard } from "./diary-mode-card";
 import { CalendarCard } from "./integrations-calendar-card";
+import { CalendarChoice } from "./integrations-calendar-choice";
 import { WhatsappCard, WhatsappLoadError } from "./integrations-whatsapp-card";
 
 // "חיבורים" (T303, the design's Integrations): the header and its line about secrets, then the Google Calendar card
@@ -30,33 +30,51 @@ export function IntegrationsScreen({
   diary?: { mode: DiaryMode | null; draft: DraftStatus | null } | null;
 }) {
   const t = useTranslations("Integrations");
+  const calendar = {
+    businessId: business.id,
+    timeZone: business.time_zone,
+    manage: canEdit(business.role),
+    configured: view.configured,
+    card: view.google_calendar ?? null,
+    notice,
+  };
+  const number =
+    whatsapp === null ? (
+      <WhatsappLoadError />
+    ) : (
+      <WhatsappCard
+        businessId={business.id}
+        timeZone={business.time_zone}
+        manage={canEdit(business.role)}
+        configured={whatsapp.configured}
+        card={whatsapp.whatsapp ?? null}
+        wide={diary !== null}
+      />
+    );
   return (
-    <main className="flex flex-col gap-6">
+    <main className="flex flex-col gap-8">
       <PageHeader title={t("title")} description={t("lead")} />
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <CalendarCard
-          businessId={business.id}
-          timeZone={business.time_zone}
-          manage={canEdit(business.role)}
-          configured={view.configured}
-          card={view.google_calendar ?? null}
-          notice={notice}
-        />
-        {whatsapp === null ? (
-          <WhatsappLoadError />
-        ) : (
-          <WhatsappCard
+      {diary === null ? (
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          <CalendarCard {...calendar} />
+          {number}
+        </div>
+      ) : (
+        <>
+          <CalendarChoice
             businessId={business.id}
-            timeZone={business.time_zone}
-            manage={canEdit(business.role)}
-            configured={whatsapp.configured}
-            card={whatsapp.whatsapp ?? null}
+            mode={diary.mode}
+            draft={diary.draft}
+            google={calendar}
           />
-        )}
-        {diary !== null && (
-          <DiaryModeCard businessId={business.id} mode={diary.mode} draft={diary.draft} />
-        )}
-      </div>
+          <section aria-labelledby="customer-channel" className="flex flex-col gap-4">
+            <h2 id="customer-channel" className="text-h2 text-foreground">
+              {t("channel")}
+            </h2>
+            {number}
+          </section>
+        </>
+      )}
     </main>
   );
 }

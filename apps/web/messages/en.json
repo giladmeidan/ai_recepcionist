@@ -2325,6 +2325,11 @@
           "title": "The service is unavailable",
           "text": "It is not known whether the calendar was connected. Reload the page to see."
         }
+      },
+      "canTitleUnused": "What she will do if you switch to this calendar",
+      "unusedText": {
+        "needs_reconnect": "Access to the calendar expired or was revoked. Appointments are not affected now: they are booked in our diary.",
+        "not_connected": "Appointments are booked in our diary. To switch to Google, connect the business calendar first."
       }
     },
     "whatsapp": {
@@ -2348,7 +2353,7 @@
         "text": "Answers text messages",
         "buttons": "Sends quick-reply buttons",
         "lists": "Sends choice lists, such as free times",
-        "booking": "Books appointments, when Google Calendar is connected"
+        "booking": "Books in the business calendar, when it is connected"
       },
       "cannotTitle": "What she does not do yet",
       "notSupported": "Not supported yet",
@@ -2416,7 +2421,8 @@
         "title": "We could not load the WhatsApp connection",
         "text": "The calendar card is not affected. Refresh the page and try again."
       }
-    }
+    },
+    "channel": "Where customers write"
   },
   "Simulation": {
     "pageTitle": "Simulation – AI Business OS",
@@ -3314,8 +3320,8 @@
       "unblocked": "The block was removed."
     },
     "mode": {
-      "title": "Which diary is used",
-      "local": "For this local setup only, to try things out.",
+      "title": "The calendar for appointments",
+      "local": "Local trial",
       "google": "Now: Google Calendar.",
       "own": "Now: our diary.",
       "note": "Switching moves and cancels no appointment.",
@@ -3333,7 +3339,24 @@
       "toDraft": "Check the draft",
       "draftWaits": "{count, plural, one {A draft waits: one thing to check} other {A draft waits: # things to check}}",
       "draftReady": "A draft waits for your confirmation",
-      "draftDone": "The confirmed draft"
+      "draftDone": "The confirmed draft",
+      "lead": "The receptionist books in one calendar only.",
+      "use": {
+        "here": "In use: appointments are booked here",
+        "waiting": "Chosen, but not connected: no appointments are booked now",
+        "other": "Not in use"
+      },
+      "ownName": "Our diary",
+      "ownWhat": "A built-in diary, by team member",
+      "canNow": "What the receptionist can do in the diary",
+      "canLater": "What she will do if you switch to this diary",
+      "can": {
+        "check_availability": "Check free times of each team member",
+        "create_booking": "Book an appointment",
+        "change_booking": "Cancel and move appointments"
+      },
+      "ownEvents": "Appointments appear on the \"Diary\" screen, with the customer's name and phone.",
+      "openDiary": "Open the diary"
     },
     "day": {
       "pageTitle": "Diary – AI Business OS",

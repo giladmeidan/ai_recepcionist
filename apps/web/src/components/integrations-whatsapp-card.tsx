@@ -131,6 +131,7 @@ export function WhatsappCard({
   manage,
   configured,
   card,
+  wide = false,
 }: {
   businessId: string;
   timeZone: string;
@@ -138,6 +139,8 @@ export function WhatsappCard({
   manage: boolean;
   configured: boolean;
   card: WhatsappNumber | null;
+  // Across the page, under the choice of a calendar (T390): what she does and does not do stand side by side.
+  wide?: boolean;
 }) {
   const t = useTranslations("Integrations.whatsapp");
   const format = useFormatter();
@@ -261,41 +264,48 @@ export function WhatsappCard({
         </p>
       )}
 
-      <div className="flex flex-col gap-2" data-capabilities={available ? "now" : "later"}>
-        <h3 className="text-sm font-medium text-foreground">
-          {t(available ? "canTitle" : "canTitleLater")}
-        </h3>
-        <ul className="flex flex-col gap-1.5 text-sm">
-          {CAPABILITIES.map((capability) => (
-            <li
-              key={capability}
-              className={
-                available
-                  ? "flex items-start gap-2"
-                  : "flex items-start gap-2 text-muted-foreground"
-              }
-            >
-              {available ? (
-                <CheckIcon className="mt-0.5 size-3.5 shrink-0 text-brand" />
-              ) : (
-                <LaterIcon className="mt-0.5 size-3.5 shrink-0" />
-              )}
-              {t(`can.${capability}`)}
-            </li>
-          ))}
-        </ul>
-        <h3 className="mt-1 flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
-          {t("cannotTitle")}
-          <Badge tone="neutral">{t("notSupported")}</Badge>
-        </h3>
-        <ul className="flex flex-col gap-1.5 text-sm text-muted-foreground">
-          {LIMITS.map((limit) => (
-            <li key={limit} className="flex items-start gap-2">
-              <CrossIcon className="mt-0.5 size-3.5 shrink-0" />
-              {t(`cannot.${limit}`)}
-            </li>
-          ))}
-        </ul>
+      <div
+        className={wide ? "grid gap-4 md:grid-cols-2" : "flex flex-col gap-3"}
+        data-capabilities={available ? "now" : "later"}
+      >
+        <div className="flex flex-col gap-2">
+          <h3 className="text-sm font-medium text-foreground">
+            {t(available ? "canTitle" : "canTitleLater")}
+          </h3>
+          <ul className="flex flex-col gap-1.5 text-sm">
+            {CAPABILITIES.map((capability) => (
+              <li
+                key={capability}
+                className={
+                  available
+                    ? "flex items-start gap-2"
+                    : "flex items-start gap-2 text-muted-foreground"
+                }
+              >
+                {available ? (
+                  <CheckIcon className="mt-0.5 size-3.5 shrink-0 text-brand" />
+                ) : (
+                  <LaterIcon className="mt-0.5 size-3.5 shrink-0" />
+                )}
+                {t(`can.${capability}`)}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="flex flex-col gap-2">
+          <h3 className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
+            {t("cannotTitle")}
+            <Badge tone="neutral">{t("notSupported")}</Badge>
+          </h3>
+          <ul className="flex flex-col gap-1.5 text-sm text-muted-foreground">
+            {LIMITS.map((limit) => (
+              <li key={limit} className="flex items-start gap-2">
+                <CrossIcon className="mt-0.5 size-3.5 shrink-0" />
+                {t(`cannot.${limit}`)}
+              </li>
+            ))}
+          </ul>
+        </div>
       </div>
 
       {card !== null && (
@@ -321,7 +331,12 @@ export function WhatsappCard({
       )}
 
       {form && (
-        <form action={connectAction} className="flex flex-col gap-3" autoComplete="off" noValidate>
+        <form
+          action={connectAction}
+          className="flex max-w-lg flex-col gap-3"
+          autoComplete="off"
+          noValidate
+        >
           <Hidden businessId={businessId} />
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="whatsapp-number-id">{t("form.numberId")}</Label>
