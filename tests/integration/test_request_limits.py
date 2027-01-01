@@ -1,16 +1,15 @@
 """T051: the per-account rate limits, through HTTP on a throwaway database.
 
-The real app, a real token, the real policies, and a clock the test moves. What the
-limiter does with its windows is a unit test (`apps/api/tests/test_request_limits.py`);
-here: that a refused request writes nothing, that the count is the account's and not the
-business's, that no token is a 401 and never a 429, and that a stranger under the limit
-still gets 404.
+The real app, a real token, the real policies, and the count in the database, where time
+passes by ageing its rows. What the limiter does with its windows is a unit test
+(`apps/api/tests/test_request_limits.py`); here: that a refused request writes nothing,
+that the count is the account's and not the business's, that no token is a 401 and never
+a 429, and that a stranger under the limit still gets 404.
 """
 
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AsyncExitStack
-from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -36,15 +35,12 @@ pytestmark = pytest.mark.anyio
 DB_PREFIX = "t051_"
 
 
-class Clock:
-    def __init__(self) -> None:
-        self.now = datetime(2026, 12, 17, 9, 0, tzinfo=UTC)
-
-    def __call__(self) -> datetime:
-        return self.now
-
-    def move(self, seconds: float) -> None:
-        self.now += timedelta(seconds=seconds)
+def time_passes(target: Target, seconds: float) -> None:
+    """Every hit counted so far is now `seconds` older (the database's clock)."""
+    target.sql(
+        "update private.limit_uses "
+        f"set expires_at = expires_at - make_interval(secs => {seconds})"
+    )
 
 
 @pytest.fixture(scope="session")
@@ -61,12 +57,12 @@ Make = Callable[..., httpx.AsyncClient]
 
 @pytest.fixture
 async def make_http(throwaway: Target) -> AsyncIterator[Make]:
-    """`make(clock, **limits)`: a client of the real app with the limits given."""
+    """`make(**limits)`: a client of the real app with the limits given."""
     async with AsyncExitStack() as stack:
 
-        def make(clock: Clock | None = None, **limits: Any) -> httpx.AsyncClient:
+        def make(**limits: Any) -> httpx.AsyncClient:
             settings = throwaway.settings.model_copy(update=limits)
-            app = create_app(settings, clock=clock)
+            app = create_app(settings)
             engine = create_engine(settings)
             app.state.session_factory = create_session_factory(engine)
             stack.push_async_callback(engine.dispose)
@@ -104,8 +100,7 @@ def location(target: Target, business: uuid.UUID) -> list[str]:
 async def test_the_121st_brain_write_of_an_account_is_429_and_writes_nothing(
     make_http: Make, throwaway: Target, auth_users: AuthUsers
 ) -> None:
-    clock = Clock()
-    salon = Salon(make_http(clock), throwaway, auth_users[0], "owner")
+    salon = Salon(make_http(), throwaway, auth_users[0], "owner")
     for i in range(120):
         await salon.call("PUT", "/brain/location", {"city": f"c{i}"}, ok=200)
     events, rows = audit_events(throwaway, salon.id), location(throwaway, salon.id)
@@ -131,14 +126,14 @@ async def test_the_121st_brain_write_of_an_account_is_429_and_writes_nothing(
     assert proposals(throwaway, salon.id) == suggested
     assert audit_events(throwaway, salon.id) == events
 
-    clock.move(60)  # the first of the 120 left the window long ago
+    time_passes(throwaway, 60)  # the first of the 120 left the window
     await salon.call("PUT", "/brain/location", {"city": "again"}, ok=200)
 
 
 async def test_an_account_at_its_limit_does_not_limit_another_and_a_stranger_is_404(
     make_http: Make, throwaway: Target, auth_users: AuthUsers
 ) -> None:
-    http = make_http(Clock(), brain_write_rate_limit=2)
+    http = make_http(brain_write_rate_limit=2)
     a = Salon(http, throwaway, auth_users[0], "owner")
     b = Salon(http, throwaway, auth_users[1], "owner")
     for _ in range(2):
@@ -153,7 +148,7 @@ async def test_an_account_at_its_limit_does_not_limit_another_and_a_stranger_is_
     assert stranger.status_code == 429
     await a.call("PUT", "/brain/location", {"city": "a2"}, ok=200)
     # A stranger UNDER the limit still gets the 404 of a business that is not theirs.
-    fresh = make_http(Clock(), brain_write_rate_limit=5)
+    fresh = make_http(brain_write_rate_limit=5)
     # (A valid body: the body is checked before the handler's membership check.)
     under = await fresh.put(on_a, json={"city": "b"}, headers=bearer(auth_users[1]))
     assert refused(under)[:2] == (404, "not_found")
@@ -162,7 +157,7 @@ async def test_an_account_at_its_limit_does_not_limit_another_and_a_stranger_is_
 async def test_no_token_is_401_and_never_429(
     make_http: Make, throwaway: Target, auth_users: AuthUsers
 ) -> None:
-    http = make_http(Clock(), brain_write_rate_limit=1, publish_rate_limit=1)
+    http = make_http(brain_write_rate_limit=1, publish_rate_limit=1)
     salon = Salon(http, throwaway, auth_users[0], "owner")
     for _ in range(3):
         for method, path in (
@@ -187,8 +182,7 @@ async def test_no_token_is_401_and_never_429(
 async def test_the_21st_publish_or_rollback_in_ten_minutes_is_429_and_writes_nothing(
     make_http: Make, throwaway: Target, auth_users: AuthUsers
 ) -> None:
-    clock = Clock()
-    salon = Salon(make_http(clock), throwaway, auth_users[0], "owner")
+    salon = Salon(make_http(), throwaway, auth_users[0], "owner")
     for _ in range(20):  # refused by the gate (409), and counted all the same
         assert refused(await salon.call(*PUBLISH))[:2] == (409, "publish_refused")
     before = (state(throwaway, salon.id), audit_events(throwaway, salon.id))
@@ -202,5 +196,5 @@ async def test_the_21st_publish_or_rollback_in_ten_minutes_is_429_and_writes_not
     # Brain writes are another counter.
     await salon.call("PUT", "/brain/location", {"city": "c"}, ok=200)
 
-    clock.move(600)
+    time_passes(throwaway, 600)
     assert refused(await salon.call(*PUBLISH))[:2] == (409, "publish_refused")

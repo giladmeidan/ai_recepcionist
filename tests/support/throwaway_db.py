@@ -983,6 +983,9 @@ API_LOGIN_OF: dict[str, tuple[str, str]] = {}
 # The same for the worker's stand-in login (T043 step 5): `settings_for` puts it in
 # `worker_database_url`, so `create_engine(settings, login="worker")` on a throwaway
 # database logs in as the stand-in.
+# T383: the throwaway databases this process has open now. The counts of the per-user
+# limits are rows, which the integration fixtures empty in those that a test used.
+OPEN_DATABASES: set[str] = set()
 WORKER_LOGIN_OF: dict[str, tuple[str, str]] = {}
 
 
@@ -1386,8 +1389,10 @@ def throwaway_database_with_principal(
             # Roles and memberships are cluster-wide: applying the earlier migrations to
             # a second database must have changed none of them.
             assert cluster_snapshot().text == before.text
+        OPEN_DATABASES.add(name)
         yield name, principal
     finally:
+        OPEN_DATABASES.discard(name)
         API_LOGIN_OF.pop(name, None)
         WORKER_LOGIN_OF.pop(name, None)
         psql("postgres", f'drop database if exists "{name}" with (force)')

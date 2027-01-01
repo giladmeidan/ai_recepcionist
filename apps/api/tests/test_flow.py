@@ -1375,6 +1375,9 @@ RED_MIGRATIONS = {
     # closes the old upload into Supabase's bucket (T378: documents go to the S3
     # storage); the originals there stay
     "20270101120000_direct_uploads.sql": ["drops a policy for good"],
+    # T383: the new functions of the shared limits delete rows of their own new table
+    # (hits that are over, a place given back); no older data is touched
+    "20270101170000_shared_limits.sql": ["deletes rows"],
 }
 
 

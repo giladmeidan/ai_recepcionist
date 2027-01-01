@@ -164,8 +164,15 @@ export function failureWords(code: FailureCode | null | undefined): FailureWords
 
 // A send that was refused with this code (null: no envelope at all): did the API possibly get the message
 // and store it? The relay's "nothing answered" and "the answer was not ours" can come after the API committed
-// the message, so a second try must be the same message (the same key). A code the API itself sent, or one the
-// relay sent before it called, means nothing was stored.
+// the message, and so can the API's own `database_unavailable` (T383: the answer starts before the request's
+// own session opens), so a second try must be the same message (the same key): it gets the stored turn, and a
+// key that stored nothing sends as usual. Any other code the API itself sent, or one the relay sent before it
+// called, means nothing was stored.
 export function isUnclear(code: string | null): boolean {
-  return code === null || code === "api_unreachable" || code === "upstream_error";
+  return (
+    code === null ||
+    code === "api_unreachable" ||
+    code === "upstream_error" ||
+    code === "database_unavailable"
+  );
 }

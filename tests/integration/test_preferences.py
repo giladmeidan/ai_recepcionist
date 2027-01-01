@@ -121,6 +121,23 @@ def interview(salon: Salon, *texts: str) -> None:
         )
 
 
+def a_press_is_running(salon: Salon) -> str:
+    """A press of this business elsewhere: its place, as another copy would take it."""
+    (place,) = salon.target.sql(
+        "insert into private.limit_uses (kind, subject_id, expires_at) values "
+        f"('preferences_suggest', '{salon.id}', now() + interval '120 seconds') "
+        "returning id"
+    )
+    return place
+
+
+def held(salon: Salon) -> bool:
+    return salon.target.sql(
+        "select count(*) from private.limit_uses "
+        f"where kind = 'preferences_suggest' and subject_id = '{salon.id}'"
+    ) != ["0"]
+
+
 async def press(salon: Salon, *, ok: int | None = 200) -> httpx.Response:
     return await salon.call("POST", ROUTE, ok=ok)
 
@@ -403,7 +420,7 @@ async def test_a_call_that_never_answers_is_stopped_by_the_backstop(
         assert tables(salon) == before
         assert "'code': 'model_timeout'" in logged(caplog)
         assert SECRET not in logged(caplog)
-        assert not preferences.GATE.held(salon.id)
+        assert not held(salon)
 
 
 async def test_with_no_model_and_something_to_ask_the_answer_is_503(
@@ -426,7 +443,7 @@ async def test_a_business_has_one_press_at_a_time_a_second_gets_429(
         salon = Salon(http, throwaway, auth_users[0], "owner")
         interview(salon, CASUAL)
         before = tables(salon)
-        preferences.GATE.enter(salon.id)  # a press of this business is running
+        running = a_press_is_running(salon)
         try:
             busy = await press(salon, ok=None)
             assert refused(busy) == (429, "preferences_suggest_busy", [])
@@ -436,13 +453,13 @@ async def test_a_business_has_one_press_at_a_time_a_second_gets_429(
             viewer = Salon(http, throwaway, auth_users[1], "viewer")
             assert refused(await press(viewer, ok=None)) == (403, "forbidden", [])
         finally:
-            preferences.GATE.leave(salon.id)
+            salon.target.sql(f"delete from private.limit_uses where id = '{running}'")
         # Another business is not held up, and the slot is free again at once.
         other = Salon(http, throwaway, auth_users[0], "owner")
         interview(other, CASUAL)
         assert (await press(other)).json()["reason"] == "suggested"
         assert (await press(salon)).json()["reason"] == "suggested"
-        assert not preferences.GATE.held(salon.id)
+        assert not held(salon)
         assert len(open_ones(salon)) == 1
 
 
@@ -465,7 +482,7 @@ async def test_two_presses_at_once_leave_one_open_suggestion_per_field(
         assert {one.status_code, two.status_code} <= {200, 429}
         (only,) = open_ones(salon)
         assert only["status"] == "proposed"
-        assert not preferences.GATE.held(salon.id)
+        assert not held(salon)
 
 
 # --- one user, two salons: a suggestion reads only its own business (review Q1) -------
@@ -668,7 +685,7 @@ async def test_a_description_that_is_too_short_or_too_long_is_422_and_asks_nothi
         )
         assert refused(other)[:2] == (422, "validation_error")
         assert model.requests == [] and calls(salon) == []
-        assert tables(salon) == before and not preferences.GATE.held(salon.id)
+        assert tables(salon) == before and not held(salon)
         # An empty body is the interview's press, and the button is usable again.
         assert (await salon.call("POST", ROUTE, {}, ok=200)).json()["reason"] == (
             "suggested"
