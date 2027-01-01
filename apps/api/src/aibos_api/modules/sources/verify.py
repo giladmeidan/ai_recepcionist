@@ -122,14 +122,10 @@ def _date(value: str, uploaded_on: datetime.date) -> str:
     if found is None:
         raise Unreadable("on_date")
     month, day = int(found.group(1)), int(found.group(2))
-    for year in (uploaded_on.year, uploaded_on.year + 1, uploaded_on.year + 4):
-        try:
-            candidate = datetime.date(year, month, day)
-        except ValueError:
-            continue
-        if candidate >= uploaded_on:
-            return candidate.isoformat()
-    raise Unreadable("on_date")
+    found_date = numbers.next_date(month, day, uploaded_on)
+    if found_date is None:
+        raise Unreadable("on_date")
+    return found_date.isoformat()
 
 
 def _value(name: str, raw: str, uploaded_on: datetime.date) -> Any:

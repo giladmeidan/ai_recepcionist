@@ -175,6 +175,8 @@ def with_set_aside(item: Any) -> Any:
     if not isinstance(text, str) or not text.startswith('{"facts"'):
         return item
     body = json.loads(text)
+    body.pop("dates", None)  # v1's alone (T364)
+    body.pop("extras", None)
     body.setdefault("set_aside", [])
     body.setdefault("like_days", [])
     return dataclasses.replace(item, text=json.dumps(body, ensure_ascii=False))

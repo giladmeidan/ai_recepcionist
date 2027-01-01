@@ -215,6 +215,9 @@ describe("the open question", () => {
     expect(endsAfterReply([], [])).toBe(false);
     // the owner moved the setup after it ("ממשיכים", "לפרק הקודם"): that chapter's own card, not this reply's
     expect(endsAfterReply([answered], [move("2026-12-12T10:05:00Z")])).toBe(false);
+    // a follow-up asked where nothing else is left (T364): the box stays, so it can be answered
+    const followUp = turn({ reply: null, asked: "clarify.date", fallback: "follow_up" });
+    expect(endsAfterReply([followUp], [])).toBe(true);
     // a turn made up in memory has no time: it is the newest
     expect(endsAfterReply([{ ...answered, at: null }], [move("2026-12-12T10:05:00Z")])).toBe(true);
   });
@@ -233,6 +236,7 @@ describe("the open question", () => {
     expect(skippable("location.phone", session({ skipped: ["location.phone"] }))).toBe(false);
     expect(skippable("location.street", session())).toBe(true);
     expect(skippable(null, session())).toBe(false);
+    expect(skippable("clarify.date", session())).toBe(false); // no requirement: never put off (T364)
   });
 });
 

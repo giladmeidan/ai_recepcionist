@@ -694,7 +694,7 @@ def test_the_sources_wording_is_documents_and_never_invites_a_photo() -> None:
     )
 
     assert (EXTRACT_VERSION, ASK_VERSION) == (
-        "interview-extract-v6",
+        "interview-extract-v10",
         "interview-ask-v8",
     )
     assert "business documents" in _STEPS["sources"]
