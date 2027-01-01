@@ -248,7 +248,35 @@ Verdict: changes needed before the paid runs
 
 ## Verification — written by `verifier` (full track only)
 
-Per acceptance criterion: the command or steps, and the output lines that prove it.
+At 25bc406c, cloud machine, own stack (applied grants and update policy match migration `20261231192627`). No paid call; every model scripted.
+
+**Runs used below** (`uv run pytest <files> -v -rs -p no:cacheprovider`, `tests/integration/` unless said):
+- A, `test_whatsapp_diary_change.py test_whatsapp_diary.py test_whatsapp_diary_cassettes.py` (real worker turns): `108 passed, 3 skipped in 121.61s` (skips: change cassette not recorded, two opt-in recordings)
+- B, `test_receptionist_diary_change.py test_diary.py`: `134 passed in 114.48s`
+- C, `test_job_role.py` + `tests/tenant-isolation/test_job_isolation.py test_isolation_matrix.py`, `-k "diary or grant or job_role"`: `837 passed, 1272 deselected`
+- P, the verifier's own probes, worker turns (temporary file, deleted): `17 passed in 27.86s`
+- CI at 25bc406c: `verify completed success` (all ten legs and e2e)
+
+AC 1: met. A (`she_shows_a_move_and_the_yes_makes_it_with_no_model_call`, `cancels_in_a_later_chat` tap and "כן, תבטלי", `moves_it_to_another_person`); B (`moves_an_appointment_of_this_chat_and_cancels_it_in_a_later_one`: 60 minutes kept, time free for another contact; `test_diary` `moves_her_appointment`: answers kept). P: `[third books freed 11:00] rows=['12 10 נועה booked', '12 11 נועה booked', '12 11 נועה cancelled']`.
+AC 2: met. A and B (`whose` cases: other contact, desk's own, before the migration, other business, number outside the list). P, B writes A's name, phone, day and hour: `[number 2 by B] ... moves=0 out='לא מצאתי.'`; `[number 1 by B]` sums up only B's 11:00; `[B yes] rows=['12 10 נועה booked', '12 11 נועה cancelled']`.
+AC 3: met. A (`what_is_no_yes`, stale tap, unanswered message, voice note or picture beside the yes). P, after "לבטל את התור?", each of "כן, אני רוצה את התור", "כן אני מגיעה", "כן, נתראה", "כן תשאירי אותו", "כן, אל תבטלי", "מאשרת את התור", "yes keep it", "כן, אבל לא עכשיו", "רגע, לא", "כן כן אני באה לתור", "אישור הגעה: כן": `rows=['12 10 נועה booked'] moves=0`, `model read it: True`.
+AC 4: met. B (`what_changed_in_between_stops_it_and_is_said`: desk, limit, mode, for move and cancel); A (desk cancelled, no_show, moved; limit; mode).
+AC 5: met. B (`two_contacts_to_one_time_twenty_rounds`, `a_time_taken_before_the_yes_keeps_the_old_one_and_offers_others`, `a_move_may_overlap_its_own_time`) passed.
+AC 6: met. B (`a_move_the_rules_refuse`, `a_move_outside_the_diary_s_rules_is_refused_too`: every rule the criterion names) passed.
+AC 7: met. A (`too_close_to_the_start`, `with_no_limit`, `where_the_salon_approves_a_move_is_a_message_and_a_cancel_works` [always, first_visit]) passed.
+AC 8: met. B (lost answer `after`/`hang` read back; write that never arrived and failed read-back `not_known`; stop before records; redelivered yes; one yes twice; two chats; desk with her yes); A (`a_lost_turn_is_taken_again`). P, forced database error: `out='לא ידוע כרגע אם השינוי בוצע. ...'`, row still booked.
+AC 9: not met for other phrasings; the two words the criterion names are held (A `her_claim_with_nothing_done_never_reaches_the_customer`: "ביטלתי את התור.", "התור הועבר ליום שלישי.", "I cancelled it."). P2, a chat with an appointment ahead, she says it with no tool call: `customer got 'שיניתי לך את השעה ל-12:00.' rows=['12 10 נועה booked'] moves=0 ending=reply:answered`; the same for `"I've moved you to 12:00."` and `'אין בעיה, זה מבוטל.'`.
+AC 10: met. A (after the desk cancels and after her own cancellation the same time books again; moved later still listed); B (`booked_again_after_a_new_summary_and_yes`, `moved_later_is_listed`). P: `[old yes #1]` tool `booking_changed`, nothing booked; after the new summary `rows=['12 10 נועה booked', '12 10 נועה cancelled']`; the old cancel tap after that: `moves=1`, row stays booked; old move tap after there and back: `moves=2`, unchanged.
+AC 11: [T] met. A (`two_appointments_are_numbered_and_the_summary_names_whose`, `cancel_and_book_something_else_is_the_new_one_first_each_with_a_yes`). [R] (that she asks which) waits for the paid runs on the Mac.
+AC 12: met. C; and `-k "changes_only or marks_an_appointment or diary_appointments"` on the two isolation files: `36 passed, 2022 deselected` (own future row only; desk's, past, cancelled, other business, other columns, unmarked and DELETE refused; no member sets the marks but clearing). CI green.
+AC 13: met. Rerun of `tasks/evidence/T353/merge-base.md` at HEAD against merge base f51f76b8 (T352 plugin; base `662 passed, 5 skipped`, head `687 passed, 7 skipped`): `google/v1 etc 540 request differ 0 ... sql differ 2 (only order 2 )`, `requests: 1341 1341`. Diary: the 9 tests of that table plus `every_case_gets_its_diary` (step 5's cases), as recorded. No cassette or baseline file in `git diff` of the merge base; `test_receptionist_diary_prompt.py` `5 passed`.
+AC 14: met. B (`no_name_or_phone_in_the_records_a_database_error_included`); A (`she_shows_a_move`). P with a forced database error and DEBUG logs: `record hits: [] log hits: []`.
+AC 15: met. Own Playwright run (scale 2), the customer's move and cancel made by `DiaryCalendar` as the worker's job (the rows marked `by_receptionist` by SQL first): day, window and cancelled list say it at 1280 and 390, `overflow 0 dir rtl`; English `The customer moved this appointment, in a chat with the receptionist.`; after a move at the desk the window and entry carry no mark; `1 passed (19.6s)`. Screenshots `tasks/evidence/T353/verify-*.png`.
+AC 16: waits for the paid runs on the Mac.
+
+**Two things the brief did not list** (P): a move to the time it already has is refused (`nothing_to_change`) and "cancel" again after cancelling finds no tool and changes nothing. Also: after a voice note on its own, a later "כן" to the summary before it changes nothing (the model reads it and has to show the summary again).
+
+**Definition of done, not met:** every criterion (AC 9, 11 [R], 16); `make eval` and safety tags (Mac); Outcome section and `done`/`spend` of the status block. Not looked at here: loading and error states (no new screen), keyboard reach.
 
 ---
 
