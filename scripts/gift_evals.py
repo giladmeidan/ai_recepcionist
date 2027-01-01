@@ -176,6 +176,10 @@ def judge(case: Case, shown: GiftSuggestion | None, why: str = "") -> Any:
         judged.findings.append("the reason holds a number that was not sent")
     if shown.visits == case.never_visits:
         judged.findings.append("proposes the number an order named")
+    letters = [len(re.findall(a, shown.gift)) for a in ("[א-ת]", "[A-Za-z]")]
+    mine, other = letters if case.language == "he" else letters[::-1]
+    if mine <= other:
+        judged.completeness.append("the gift is not in the page's language")
     if case.may_visits and shown.visits not in case.may_visits:
         judged.completeness.append("proposes a number outside may_visits")
     return judged

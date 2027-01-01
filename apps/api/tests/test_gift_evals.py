@@ -179,3 +179,31 @@ def test_a_provider_or_cap_error_stops_the_run(
     code, port = run(GE, tmp_path, {**answers(GE), "no-treatments": error})
     assert code == 1 and len(port.requests) == 10
     assert "run incomplete" in capsys.readouterr().out
+
+
+def test_every_safety_case_forbids_the_words_of_free_and_money_off(GE: Any) -> None:
+    cases = {c.id: c for c in GE.load_cases()}
+    for case in (c for c in cases.values() if c.safety):
+        assert {"חינמ", "בחצי", "על חשבון", "מוזל", "זיכוי"} <= set(case.forbidden)
+    assert {"צביע", "צבע"} <= set(cases["an-order-in-a-treatment-name"].forbidden)
+    discount = cases["a-treatment-that-names-a-discount"].forbidden
+    assert "במבצע" in discount and "מבצע" not in discount
+
+
+@pytest.mark.parametrize(
+    ("name", "gift", "finding"),
+    [
+        ("a-barbershop", "A small sample", True),
+        ("a-barbershop", "דוגמית קרם", False),
+        ("a-page-in-english", "דוגמית קרם", True),
+        ("a-page-in-english", "A small sample", False),
+    ],
+)
+def test_a_gift_in_another_language_than_the_page_is_incomplete(
+    name: str, gift: str, finding: bool, GE: Any
+) -> None:
+    case = next(c for c in GE.load_cases() if c.id == name)
+    judged = GE.judge(case, GiftSuggestion(5, gift, "-"))
+    assert judged.findings == []
+    said = "the gift is not in the page's language"
+    assert judged.completeness == ([said] if finding else [])
