@@ -68,6 +68,10 @@ def test_db_engine_hides_bound_parameters_and_sets_a_connect_timeout(
     assert seen["pool_pre_ping"] is True  # a connection the server dropped is replaced
     assert 2 <= db.CONNECT_TIMEOUT_SECONDS <= 4
     assert db.POOL_TIMEOUT_SECONDS <= 4  # both fit under the 5 s `/health` promise
+    # T379: the API's pools stay the library's; a worker's is exactly what it asks for.
+    assert "pool_size" not in seen and "max_overflow" not in seen
+    db.create_engine(make_settings(), connections=18)
+    assert (seen["pool_size"], seen["max_overflow"]) == (18, 0)
     assert engine.sync_engine.hide_parameters is True
 
 

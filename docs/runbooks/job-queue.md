@@ -82,7 +82,7 @@ needs the local stack (`make up`) and the root `.env`.
 - `make worker` enqueues one `sample.ping` for `DEV_SAMPLE_BUSINESS_ID`
   (`34343434-3434-4343-8343-343434343434`; the sample touches no table, so it need not be a
   `businesses` row), runs it, then keeps waiting for jobs. Output is one JSON object per line:
-  `worker started` (schema, job names, `mode`, `concurrency`, `shutdown_timeout_seconds`; logged only once the signal handlers are installed, so a signal after it is a graceful stop), the
+  `worker started` (schema, job names, `mode`, `lane`, `concurrency`, `shutdown_timeout_seconds`; logged only once the signal handlers are installed, so a signal after it is a graceful stop), the
   `sample job ran` line with the business id, and after Ctrl-C `worker stopped`.
 - `python -m aibos_workers` runs without enqueueing anything. `--drain` runs what is queued, then
   exits 0 instead of waiting. `--enqueue-sample` is refused unless `APP_ENV=local` is set explicitly (the setting defaults to `local`, so an unset one does not count). The command
@@ -90,7 +90,13 @@ needs the local stack (`make up`) and the root `.env`.
 - Each `make worker` run leaves one `succeeded` `sample.ping` row in the real
   `procrastinate.procrastinate_jobs` (Procrastinate keeps finished jobs; read it as in section 3).
   Two worktrees running `make worker` at once may run each other's sample job, which is harmless.
-- Concurrency is 1: the worker runs one job at a time (`WORKER_CONCURRENCY`).
+- **Lanes (T379, ADR-047).** `--lane customers` answers customers on WhatsApp and nothing else, `--lane background` does
+  the rest (readings, simulations, billing, the calendar clean-up and the ticks), and `--lane all`, also what no flag
+  means, does both in one process. Only two processes promise a customer that she never waits behind a reading.
+  `make start` runs both lanes and stops everything when one of its parts ends; section 4a says how to run one by hand.
+- Jobs at once: `WORKER_CUSTOMER_JOBS` (8) and `WORKER_BACKGROUND_JOBS` (2); `all` runs the sum. Of one business: at most
+  `WORKER_TURNS_PER_BUSINESS` (3) turns, and one background job. That value must be the same in every process, the API
+  too (section 4a). `--drain` always runs one job at a time.
 - After Ctrl-C, `make` reports the interrupt, not the worker's exit code (it may print nothing
   after `worker stopped`). To see the exit code, run `uv run --locked --all-packages python -m aibos_workers --drain; echo $?`.
 
@@ -203,6 +209,72 @@ The bypass check runs twice: once in the startup check, with the line above, and
 on every new connection (the second layer). The business scope's engine refuses a bypass login a
 third time, per connection.
 
+### 4a. The two lanes: restart, one by hand, connections, busy salons (T379, ADR-047)
+
+**The order to restart in, when this version replaces an older one.**
+
+1. The migrations (`*_procrastinate_enqueue_lanes.sql`, `*_enqueue_lanes_job_grants.sql`; section 1). Running code does
+   not change: the older functions stay.
+2. The API and, where it is a process of its own, the webhook listener. They now write each job with its lane.
+3. Stop the old worker (one SIGTERM) and start the two lanes.
+
+An old worker may run until step 3, and beside the lanes: it reads every queue and obeys the locks, because they are in
+the database. A lane started before the API works too: jobs the old API writes to `default` are moved to their lane at
+each start and every 60 s (`old jobs moved to their lane`), so they wait at most a minute. Going back is the same list
+with the old code: its worker takes the lanes' jobs. Two small things are seen only while both versions run: a job that
+old code queued has no lock until it is moved, so two jobs of one contact can start together (the second sees her open
+turn and comes back later; nothing is answered twice), and a job of a name no lane knows waits in `default` until a
+process of `all` fails it.
+
+**One lane by hand** (to restart or stop one without the other, or to look at one alone), from the repository's root
+with the stack up; start the other lane in another terminal with its own name:
+
+`uv run --locked --all-packages python -m aibos_workers --lane customers`
+
+It takes what `make start` gives a worker from the environment, so for the demo salon put the same values before it
+(`APP_ENV=local CALENDAR_DEMO=1 ...`, in `scripts/start.sh`). A lane that is not running loses nothing: its jobs wait, and
+the other lane still puts back what it left `doing` when it was killed (up to about 90 s: a heartbeat 30 s old, a sweep
+every 60 s). Until then those jobs hold their places, and each place held keeps a third of that salon's customers waiting.
+
+**Connections, at most.** Postgres allows 100 here (`max_connections`) and keeps 3 for superusers, so 97 are for
+everyone. With the default settings:
+
+| Process | Jobs | Spend gate | Queue pool + LISTEN | Ticks | Sum |
+|---|---|---|---|---|---|
+| `customers` (8 jobs) | 2 × 8 + 2 = 18 | 2 | 3 + 4, + 1 | none | 28 |
+| `background` (2 jobs) | 2 × (1 + 3) + 2 = 10 | 2 | 3 + 1, + 1 | 2 | 19 |
+| The API (three engines of 15, T383) | | | | | 45 |
+| Supabase's sign-in and storage services, at rest | | | | | 2 |
+| **All of it** | | | | | **94** |
+
+`all` in one process is 39 instead of 47. One more customer job adds about 2.5, one more background job about 4.5, and a
+second customers process 28: **with the defaults only 3 are left (Supabase's storage service
+has been seen with 2 instead of 1), so raise `max_connections` or shrink the API's pools before any of them.** This is
+the most the pools allow. Measured at full work (8 turns, 2 readings of 3 parts; T379):
+`customers` 23, `background` 15, both together 38. Nothing waited for a connection of the jobs' pool, and at most 26 ms for
+one of the spend gate's two (13 ms with four). The API's side was not measured. Look at the moment's count, by login:
+`select usename, count(*) from pg_stat_activity where backend_type = 'client backend' group by 1;`
+
+**When three salons are busy at once** they can hold all 8 customer places (3 + 3 + 2), and the next customer of a fourth
+salon waits until one of those turns ends, the oldest first. To see it, count the running and the due turns:
+
+`select split_part(lock, ':', 1) as business, status, count(*) from procrastinate.procrastinate_jobs where queue_name =
+'customers' and status in ('todo', 'doing') and coalesce(scheduled_at, now()) <= now() group by 1, 2 order by 3 desc;`
+
+Eight `doing` and a `todo` that stays is a full lane. What helps, in this order: a second `--lane customers` process
+beside the first (safe: the places are the database's; 8 more at once) or a higher `WORKER_CUSTOMER_JOBS`, each after the
+connections above; a lower `WORKER_TURNS_PER_BUSINESS` (2), so that it takes four busy salons, at the price of a slower
+answer inside a busy one.
+
+**`WORKER_TURNS_PER_BUSINESS` must be the same in the API, the webhook listener and every worker process:** change it for
+all of them and restart them all. Whoever queues a turn chooses its place, so while two processes differ the highest value
+is the real limit (a worker alone at 2 changes nothing for the webhook's turns), and two turns of one contact can start
+together; her open turn keeps the second one waiting, so nothing is answered twice.
+
+**The numbers** of a run by hand, `python -m tests.load.worker_lanes <scenario>`, are in `tasks/evidence/T379/`.
+
+---
+
 `worker.py` is the only module of `aibos_workers` that may open the queue or build the database
 door (`open_business_scope`); `apps/workers/tests/test_entrypoint.py` fails any other.
 
@@ -224,7 +296,11 @@ later table grants more.
   that waits `delay_seconds` on the database's clock, with at most one `todo` job per business
   and lock (a second call returns nothing and writes nothing). Its only EXECUTE is the job
   role's, in the WhatsApp migration. A job that must wait schedules itself again with it
-  instead of sleeping on the one worker (ADR-032 decision 6).
+  instead of sleeping in its place (ADR-032 decision 6).
+- **Lane, priority and place (T379).** `aibos_enqueue_v3` is v1 and `aibos_enqueue_v4` is v2, each with three more
+  arguments: lane, priority and place, refused when they are not on the fixed lists. They write the job's `lock`
+  (`<business>:<lane>:<place>`, mode `mutex`) themselves. The adapter calls these two; v1 and v2 stay for processes of an
+  older version and are dropped once none runs (`tasks/BEFORE_PILOT.md`).
 - **Task names.** `aibos_enqueue_v1` refuses a name that starts with `procrastinate.` (the
   library's own built-in tasks) with the same fixed error, `job rejected` (22023). Job names
   are `domain.name` and never start with that word.
@@ -236,7 +312,7 @@ later table grants more.
   savepoint).
 - **The worker's own login (T043, ADR-044).** The worker logs in as `aibos_worker`, the only login (with the
   migration role) that is a member of `aibos_job` and `aibos_queue`; `aibos_api` holds `authenticated` only, so code
-  serving a signed-in owner cannot become either role. A user route still enqueues, through `aibos_enqueue_v1`, which
+  serving a signed-in owner cannot become either role. A user route still enqueues, through `aibos_enqueue_v3` (v1 before T379), which
   needs no membership (`core/jobs/user.py`). `WORKER_DATABASE_URL` is written by `make up` once; the worker, the
   webhook listener and the demo scripts (`billing_*`, `demo_salon`, the eval runner) use it for the job scope and the
   lookups that run before a business is chosen (`billing_due_businesses`, `billing_collect_due`,

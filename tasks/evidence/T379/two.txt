@@ -1,0 +1,14 @@
+$ python -m tests.load.worker_lanes two    # at f1b3187, 2027-01-01T10:18Z
+cluster snapshot: 0 row(s) left out (roles matching ^t[0-9]{3})
+throwaway fixture: 20261128164213_queue_role.sql left out (the worker login's file supersedes it; its roles exist, mode A)
+throwaway fixture: 20261201144440_job_role.sql left out (the worker login's file supersedes it; its roles exist, mode A)
+Criterion 4: two customer processes, 200 messages of 20 contacts: none
+answered twice or lost, no turns of a contact overlap, replies in order.
+  held   200 messages: 0 lost, 0 taken twice
+  held   148 replies to 20 contacts, out of order, repeated or short of the last message: 0
+  jobs: {'succeeded': 89}
+  held   every job succeeded
+  held   answers made by each process: [73, 75]
+  held   turns of one contact that overlapped: 0
+  took 14 s
+exit 0

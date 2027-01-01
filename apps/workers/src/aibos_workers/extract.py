@@ -46,12 +46,13 @@ _cap: list[SpendCap] = []
 _storage: list[StoragePort] = []
 
 
-def configure_llm(settings: Settings) -> None:
+def configure_llm(settings: Settings, *, connections: int | None = None) -> None:
     """The process's platform cap, from its settings (`worker.run_process`, once, before
     the first job). Raises `ValueError` naming `LLM_PLATFORM_DAILY_CAP_USD` when the cap
     is not set outside an explicit `APP_ENV=local`: the worker does not start. Also the
-    business's cap on reading sources (T323: documents and websites are one path)."""
-    _gate[:] = [build_platform_gate(settings, login="worker")]
+    business's cap on reading sources (T323: documents and websites are one path).
+    `connections` is the most the gate's own engine may open (T379)."""
+    _gate[:] = [build_platform_gate(settings, login="worker", connections=connections)]
     _cap[:] = [
         SpendCap.of(settings.sources_daily_cap_usd, settings.llm_spend_window_seconds)
     ]

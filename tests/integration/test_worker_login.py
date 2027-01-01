@@ -820,12 +820,15 @@ def test_the_worker_login_holds_exactly_the_grants_of_the_design(
         "t",
         "t",
     )
-    enqueue = "procrastinate.aibos_enqueue_v1(text, jsonb)"
-    assert (
-        can_execute(names.api, enqueue),
-        can_execute(names.job, enqueue),
-        can_execute(names.worker, enqueue),
-    ) == ("t", "t", "f")  # a user route enqueues; the worker login does so as the job
+    for enqueue in (
+        "procrastinate.aibos_enqueue_v1(text, jsonb)",
+        "procrastinate.aibos_enqueue_v3(text, jsonb, text, integer, integer)",
+    ):
+        assert (
+            can_execute(names.api, enqueue),
+            can_execute(names.job, enqueue),
+            can_execute(names.worker, enqueue),
+        ) == ("t", "t", "f"), enqueue  # a user route enqueues; the worker does as a job
     token = "private.job_channel_token(uuid, uuid, text)"
     assert [can_execute(r, token) for r in (names.job, names.worker, names.api)] == [
         "t",

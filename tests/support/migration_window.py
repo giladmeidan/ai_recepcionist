@@ -298,6 +298,27 @@ def t324_applied(database: str) -> bool:
     return applied
 
 
+# --- T379: the lane-aware enqueue functions and the job role's two EXECUTE ------------
+
+
+def t379_applied(database: str) -> bool:
+    """T379's two migrations are on `database`: the lane-aware enqueue functions exist.
+    A test that pins the functions or a role's ACL accepts the older shape where they
+    are not: `real` until the merge window. Under CI, or `REQUIRE_T379=1`, an unapplied
+    database FAILS the test, as T206's gate does."""
+    applied = psql(
+        database,
+        "select to_regprocedure('procrastinate.aibos_enqueue_v4(text, jsonb, text, "
+        "integer, integer, text, double precision)') is not null",
+    ) == ["t"]
+    if not applied and (flag_is_on("CI") or flag_is_on("REQUIRE_T379")):
+        pytest.fail(
+            "the T379 migrations are not applied to this database (CI or REQUIRE_T379 "
+            "is set)"
+        )
+    return applied
+
+
 # --- T043: the worker login, its grants, the sealed-token function, the kind limit ----
 
 T043_ABSENT = (

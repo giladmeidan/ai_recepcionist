@@ -166,13 +166,56 @@ only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `
 | S5 | nit | `finish_upload` | Uploads started over many days can all be finished at once: a burst of jobs | before pilot |
 | S6 | nit | `service.py` locks | A website and a document added at the same moment at 49 can make 51 | fixed in aa44b25 |
 
-### Code — `reviewer`
+All four below read 3ff60f3, once.
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
-|---|---|---|---|---|---|
-| | | | | | |
+### Code: `reviewer` (0 blockers, 2 majors: changes needed)
 
-Verdict:
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| C1 | major | `storage_s3.py` `read`, `_pieces` | Giving up a slow read closes it on the event loop and can stop the whole worker for over a minute | open |
+| C2 | major | criterion 6, ADR-049, the upload runbook | T379 landed first, so the test that a customer is answered during a reading is T378's, and two sentences are out of date | open |
+| C3 | minor | `sources/upload.ts` | Stored, but "finished" answers 401: the screen says it was not saved and offers no retry | open |
+| C4 | minor | `intake.py`, `extract.py` `fail` | A late refusal of one run can fail a source another run has already stored | open |
+| C5 | minor | `test_storage_policies.py` | Tests of the dropped policy are left | open |
+| C6 | minor | `limits.py` | An old comment on `CONTENT_TYPES` | open |
+
+### Security, steps 4 to 6 and the fixes: `security-reviewer` (0 blockers, 0 majors; ready)
+
+S1 to S4 and S6 are confirmed fixed.
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| S7 | minor | `parse_process.py` `_end` | Only the child is killed, and its output is drained with no time limit | open |
+| S8 | minor | `parse_process.py`, the answer's schema | Accepts text that is not clean and a page count that cannot be | open |
+| S9 | minor | `parse_process.py` `confine` | The child may write to its input, with no limit on size | open |
+| S10 | note | `parse_process.py` | The child is the same system user: no wall. In ADR-049 and before the pilot | before pilot |
+| S11 | note | the worker | Readings held the single worker: answered by T379, on main | dropped |
+
+### Tests: `qa-reviewer` (0 blockers, 2 majors: changes needed)
+
+A test that fails was found for every criterion except the two majors.
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| Q1 | major | `app.py` | No test of how the real API and the webhook listener load the storage keys | open |
+| Q2 | major | `test_parse_process.py`, `test_document_intake.py` | No test can fail for the child's errors, or for a name or content in the log of a failure | open |
+| Q3 | minor | both files | The stand-in must start within 1 to 2 s: may be flaky | open |
+| Q4 | minor | `test_parse_process.py` | The "too long" case does not prove the size limit | open |
+| Q5 | minor | `intake.py` `_store` | No test for a source that leaves the queue while its first run works | open |
+| Q6 | minor | `parse_process.py` | No test for the limit on core files | open |
+
+### Screens: `ux-reviewer` (0 blockers, 2 majors: changes needed)
+
+| # | Severity | Where | What is wrong | Status |
+|---|---|---|---|---|
+| U1 | major | `sources-panel.tsx` | A refused file empties the upload card; the reason is only in a row off the screen | open |
+| U2 | major | `setup-screen.tsx`, `setup/view.ts` | After "ממשיכים", a lost upload is shown as a source that was read, with no words or retry | open |
+| U3 | minor | `sources-panel.tsx` | Rows not yet read say "0 עמודים" | open |
+| U4 | minor | `details-overview.tsx` | Tabs and links are full loads and end an upload | open |
+| U5 | minor | `Documents.notFinished` | No next step for an upload that stands still | open |
+| U6 | minor | `sources-panel.tsx` `nameOf` | A long name breaks the sentence into three lines | open |
+| U7 | minor | the retry button | "Upload again" although only the last step is sent again | open |
+| U8 | note | `messages/he.json` | Doubts about the Hebrew, for the owner (T378-7) | dropped |
 
 ---
 

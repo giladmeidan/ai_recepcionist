@@ -1,0 +1,18 @@
+$ python -m tests.load.worker_lanes burst    # at f1b3187, 2027-01-01T10:16Z
+cluster snapshot: 0 row(s) left out (roles matching ^t[0-9]{3})
+throwaway fixture: 20261128164213_queue_role.sql left out (the worker login's file supersedes it; its roles exist, mode A)
+throwaway fixture: 20261201144440_job_role.sql left out (the worker login's file supersedes it; its roles exist, mode A)
+Criterion 2: 24 customers of 12 salons write at the same moment, each answer
+takes 5 s of model time: all are answered within 30 s (one at a time: 120 s).
+  a quiet gap of 0 s:
+  fastest 5.62 s, median 11.07 s, slowest 16.51 s (24 customers)
+  held   the last of 24 after 16.5 s (30 s)
+  turns at once: 8
+  connections at most: customers gap 0 23; together at one moment 23 (767 looks at pg_stat_activity)
+  a quiet gap of 3 s (the default):
+  fastest 10.86 s, median 16.23 s, slowest 21.56 s (24 customers)
+  held   the last of 24 after 21.6 s (30 s)
+  turns at once: 8
+  connections at most: customers gap 3 23; together at one moment 23 (1002 looks at pg_stat_activity)
+  took 43 s
+exit 0

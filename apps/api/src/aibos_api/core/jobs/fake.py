@@ -1,7 +1,8 @@
 """`InMemoryJobQueue`: the synchronous in-process queue for tests (overview section 4).
 
-It validates exactly like the real adapter and runs jobs inline, retries included (the
-wait is ignored, the attempt count is honoured). It ignores the `session`, so it has no
+It validates exactly like the real adapter and runs jobs inline, the highest priority
+first as the real fetch does, retries included (the wait is ignored, the attempt count
+is honoured). It ignores the `session`, so it has no
 rollback semantics: transaction behaviour is proven against Postgres only.
 
 `unscoped` is the fake's default scope. It lives here and nowhere else, so a real worker
@@ -18,14 +19,17 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.jobs.port import (
+    PAYLOAD_KEY,
     Binding,
     BusinessScope,
     JobDefinition,
     JobId,
     JobStatus,
+    Lane,
     UnknownJob,
     bindings_by_name,
     execute_job,
+    place_of,
     should_retry,
     validate_enqueue,
     validate_once,
@@ -60,11 +64,17 @@ class JobRecord:
     last_error: str | None = None
     queueing_lock: str | None = None
     delay_seconds: float = 0.0
+    lane: Lane = Lane.BACKGROUND
+    priority: int = 20
+    place: int = 0
 
 
 class InMemoryJobQueue:
-    def __init__(self, definitions: Iterable[JobDefinition[Any]]) -> None:
+    def __init__(
+        self, definitions: Iterable[JobDefinition[Any]], *, turns_per_business: int = 3
+    ) -> None:
         self._known = {d.name: d for d in definitions}
+        self._turns_per_business = turns_per_business
         self._jobs: list[JobRecord] = []
 
     @property
@@ -85,6 +95,9 @@ class InMemoryJobQueue:
             name=job.name,
             business_id=business_id,
             stored=stored,
+            lane=job.lane,
+            priority=job.priority,
+            place=self._place(job, stored),
         )
         self._jobs.append(record)
         return record.id
@@ -113,22 +126,29 @@ class InMemoryJobQueue:
             stored=stored,
             queueing_lock=scoped,
             delay_seconds=delay_seconds,
+            lane=job.lane,
+            priority=job.priority,
+            place=self._place(job, stored),
         )
         self._jobs.append(record)
         return record.id
 
+    def _place(self, job: JobDefinition[Any], stored: Mapping[str, Any]) -> int:
+        return place_of(job, stored[PAYLOAD_KEY], self._turns_per_business)
+
     async def run_pending(
         self, handlers: Iterable[Binding[Any]], scope: BusinessScope = unscoped
     ) -> None:
-        """Run queued jobs, in order, until none is runnable.
+        """Run queued jobs until none is runnable, by priority and then in order.
 
         A job's `retry_wait_seconds` is ignored on purpose: waiting is the real queue's
         scheduling, and a unit test must not sleep. The attempt count is honoured.
         """
         table = bindings_by_name(handlers)
-        for record in self._jobs:
-            while record.status is JobStatus.TODO:
-                await self._run_once(record, table, scope)
+        while waiting := [r for r in self._jobs if r.status is JobStatus.TODO]:
+            await self._run_once(
+                min(waiting, key=lambda r: (-r.priority, r.id)), table, scope
+            )
 
     async def _run_once(
         self,
