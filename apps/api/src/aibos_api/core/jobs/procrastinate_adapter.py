@@ -20,9 +20,11 @@ Two sides, and an API process uses only the first:
   schema on their `search_path`. Every new connection (the pool's and Procrastinate's
   LISTEN connection) is checked with the API's bypass-role decision, then narrowed with
   a switch to `aibos_queue`, the one role with rights on the queue tables. `run_worker`
-  runs one Procrastinate task per handler. `preflight()` is the worker process's startup
-  check (T034): it reaches the database, refuses a login that can bypass RLS and checks
-  that the queue is installed, each with one plain message, before the pool opens.
+  runs one Procrastinate task per handler, as many jobs at once as the queue was built
+  for (`jobs`), from one lane or from all (`lane`, T379, ADR-047). `preflight()` is the
+  worker process's startup check (T034): it reaches the database, refuses a login that
+  can bypass RLS and checks that the queue is installed, each with one plain message,
+  before the pool opens.
 
 The queue connection is cross-tenant by nature (it fetches every business's jobs), so
 only a worker may open it. The worker builds it with `login="worker"`: the pool and the
@@ -48,6 +50,7 @@ import math
 import os
 import re
 import socket
+import time
 from collections import OrderedDict
 from collections.abc import Callable, Coroutine, Iterable
 from dataclasses import dataclass
@@ -72,6 +75,7 @@ from aibos_api.core.db import (
 )
 from aibos_api.core.jobs.business import BUSINESS_SETTING
 from aibos_api.core.jobs.port import (
+    BUSINESS_ID_KEY,
     PAYLOAD_KEY,
     Binding,
     BusinessScope,
@@ -82,6 +86,7 @@ from aibos_api.core.jobs.port import (
     JobQueueUnavailable,
     JobRejected,
     JobStatus,
+    Lane,
     bindings_by_name,
     execute_job,
     place_of,
@@ -94,6 +99,8 @@ from aibos_api.core.settings import Settings
 DEFAULT_SCHEMA = "procrastinate"
 # A queue connection waits no longer than the engine's connections do to be served.
 POOL_MIN_SIZE = 1
+# The pool of a worker that runs one job at a time; one more for every two jobs more
+# (T379), which each need a connection for a moment as they start and as they end.
 POOL_MAX_SIZE = 3
 # T066: a job is stalled when it is `doing` and its worker's last heartbeat is older
 # than this (the library's default `stalled_worker_timeout`, and what the start-up prune
@@ -101,6 +108,13 @@ POOL_MAX_SIZE = 3
 # `STALLED_SWEEP_SECONDS`.
 STALLED_WORKER_SECONDS = 30.0
 STALLED_SWEEP_SECONDS = 60.0
+# T379: a job whose run ended here this long ago and is still `doing` has lost the write
+# of its end, and nothing else would ever free its place (`recover_stalled_jobs`).
+UNWRITTEN_END_SECONDS = 30.0
+# The queue the older enqueue functions (v1, v2) write to, and how many of its jobs one
+# statement moves to their lanes.
+_OLD_QUEUE = "default"
+_MOVE_BATCH = 500
 # A retry with no wait is stamped at this instant, which every database clock has
 # passed (see `_RetryByDefinition`).
 RETRY_AT_ONCE = datetime(1970, 1, 1, tzinfo=UTC)
@@ -122,9 +136,6 @@ _RESERVED_SCHEMAS = frozenset(
         "vault",
     }
 )
-# One Procrastinate worker task at a time (W10). Concurrency above 1 needs a design of
-# its own (pool size, handler isolation), so it is a constant, not an option.
-WORKER_CONCURRENCY = 1
 # How long a stopping worker waits for a running job before it cancels it (the library
 # default waits forever). Under the common 30 s termination grace of container hosts,
 # so the worker records its jobs itself before a SIGKILL arrives (T034 O5).
@@ -287,9 +298,16 @@ class ProcrastinateJobQueue:
         queue_role: str = QUEUE_ROLE,
         clock: Callable[[], datetime] = utc_now,
         login: db.Login = "api",
+        lane: Lane | None = None,
+        jobs: int = 1,
     ) -> None:
+        """`lane` and `jobs` are the worker's: the queue it reads (None: every one) and
+        how many jobs it runs at once. `definitions` are ALL the jobs there are,
+        whatever the lane: any worker sweeps every lane's stalled jobs."""
         _check_schema(schema)
         _check_role(queue_role)
+        if jobs < 1:
+            raise ValueError("jobs must be at least 1")
         self._schema = schema
         # Stamps a retry that waits (tests move it; see `_RetryByDefinition`).
         self._clock = clock
@@ -297,6 +315,11 @@ class ProcrastinateJobQueue:
         self._queue_role = queue_role
         self._known = {d.name: d for d in definitions}
         self._turns_per_business = settings.worker_turns_per_business
+        self._lane = lane
+        self._jobs = jobs
+        # The runs that ended in this process since the last sweep, by job id: which run
+        # it was (the attempts before it) and when it ended, on this process's clock.
+        self._ended: dict[int, tuple[int, float]] = {}
         # Held only here, and never in `repr`. The worker side (`open`, `preflight`)
         # uses the URL of `login`; with `login="worker"` and no `WORKER_DATABASE_URL`
         # this raises `WorkerDatabaseUrlMissing` (fixed text). The API's enqueue side
@@ -435,7 +458,7 @@ class ProcrastinateJobQueue:
             conninfo="",
             kwargs=self._connect_args,
             min_size=POOL_MIN_SIZE,
-            max_size=POOL_MAX_SIZE,
+            max_size=POOL_MAX_SIZE + self._jobs // 2,
             timeout=POOL_TIMEOUT_SECONDS,
             configure=guard,
         )
@@ -570,7 +593,8 @@ class ProcrastinateJobQueue:
         shutdown_timeout: float = SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS,
         on_ready: Callable[[], None] | None = None,
     ) -> None:
-        """Run jobs for the given handlers; `wait=False` returns once drained.
+        """Run the lane's jobs, as many at once as the queue was built for, with the
+        given handlers; `wait=False` returns once drained.
 
         `scope` has no default: a worker that runs without a business scope would hand a
         handler no session. The process builds it with `business.open_business_scope`.
@@ -592,7 +616,9 @@ class ProcrastinateJobQueue:
           round trips before that point. It fires on the library's start record, keyed
           on its documented `action` attribute (`start_worker`, pinned 3.12; T053), not
           on its text, through `call_soon`, so it runs after the handlers are in.
-        - Concurrency is 1 (`WORKER_CONCURRENCY`).
+        - A drained run (`wait=False`) takes one job at a time, whatever `jobs` says:
+          with more, the library stops at the first fetch that finds nothing, also when
+          a job only waits for its place.
         - A failure while running ends the run (T053, D4): a side task that failed
           (the library then stops and returns normally) or an exception out of the
           library. It raises `JobQueueUnavailable`, naming `host:port`, the failing
@@ -623,16 +649,21 @@ class ProcrastinateJobQueue:
             # businesses' job rows, so the worker's table holds only our bindings.
             app.tasks.clear()
             for binding in table.values():
-                self._register(app, binding, scope, self._clock)
+                self._register(app, binding, scope)
             records = _WorkerRecords(on_ready)
             guard = self._guard
             _WORKER_LOGGER.addFilter(records)
+            # No `queues` at all is the library's "every queue".
+            only_lane: dict[str, Any] = (
+                {} if self._lane is None else {"queues": [self._lane.value]}
+            )
             try:
                 failure = await _run_until_refused(
                     app.run_worker_async(
                         wait=wait,
                         listen_notify=wait,
-                        concurrency=WORKER_CONCURRENCY,
+                        **only_lane,
+                        concurrency=self._jobs if wait else 1,
                         shutdown_graceful_timeout=float(shutdown_timeout),
                         install_signal_handlers=install_signal_handlers,
                     ),
@@ -671,33 +702,37 @@ class ProcrastinateJobQueue:
             raise JobQueueUnavailable("the job queue is not open")
         return self._connector
 
-    @staticmethod
     def _register(
-        app: procrastinate.App,
-        binding: Binding[Any],
-        scope: BusinessScope,
-        clock: Callable[[], datetime],
+        self, app: procrastinate.App, binding: Binding[Any], scope: BusinessScope
     ) -> None:
         definition = binding.definition
 
         @app.task(
             name=definition.name,
             pass_context=True,
-            retry=_RetryByDefinition(definition, clock),
+            retry=_RetryByDefinition(definition, self._clock),
         )
         async def run(context: procrastinate.JobContext, /, **stored: Any) -> None:
             job = context.job
             assert job.id is not None
-            await execute_job(
-                binding,
-                scope,
-                stored,
-                job_id=JobId(job.id),
-                attempt=job.attempts + 1,
-            )
+            try:
+                await execute_job(
+                    binding,
+                    scope,
+                    stored,
+                    job_id=JobId(job.id),
+                    attempt=job.attempts + 1,
+                )
+            finally:
+                # The library writes the job's end after this. Should that write fail,
+                # the next sweep finds the job here (`_unwritten_ends`).
+                self._ended[job.id] = (job.attempts, time.monotonic())
 
     async def recover_stalled_jobs(
-        self, *, seconds_since_heartbeat: float = STALLED_WORKER_SECONDS
+        self,
+        *,
+        seconds_since_heartbeat: float = STALLED_WORKER_SECONDS,
+        seconds_since_end: float = UNWRITTEN_END_SECONDS,
     ) -> StalledSweep:
         """T066: put back the jobs a worker left `doing` when it died (SIGKILL, a second
         SIGTERM, a host kill, a lost database): Procrastinate's own `get_stalled_jobs`
@@ -705,6 +740,11 @@ class ProcrastinateJobQueue:
         (`attempts + 1 >= max_attempts`) is finished `failed` instead, so a job that
         keeps killing its worker cannot loop; a job of a name this process has no
         definition for is left alone.
+
+        T379: also the jobs whose run ended in THIS process `seconds_since_end` ago and
+        that are still `doing`, because the write of their end failed (a short database
+        fault). Their worker is alive, so nothing else takes them, and their place would
+        stay shut until a restart. They are treated the same way.
 
         ONE SWEEP AT A TIME: the sweep holds an advisory lock (per queue schema) on a
         connection of its own, and a worker that cannot take it returns at once with
@@ -729,9 +769,16 @@ class ProcrastinateJobQueue:
             if row is None or not row[0]:
                 return StalledSweep(skipped=True)
             try:
-                for job in await manager.get_stalled_jobs(
-                    seconds_since_heartbeat=seconds_since_heartbeat
-                ):
+                stalled = {
+                    job.id: job
+                    for job in [
+                        *await manager.get_stalled_jobs(
+                            seconds_since_heartbeat=seconds_since_heartbeat
+                        ),
+                        *await self._unwritten_ends(manager, seconds_since_end),
+                    ]
+                }
+                for job in stalled.values():
                     assert job.id is not None
                     definition = self._known.get(job.task_name)
                     if definition is None:
@@ -758,6 +805,91 @@ class ProcrastinateJobQueue:
                     (self._schema,),
                 )
         return StalledSweep(retried=tuple(retried), failed=tuple(failed))
+
+    async def _unwritten_ends(
+        self, manager: procrastinate.manager.JobManager, seconds: float
+    ) -> list[procrastinate.jobs.Job]:
+        """The jobs still `doing` whose run ended here at least `seconds` ago. A run is
+        named by the attempts before it, which every end and every retry raises, so a
+        job that started again, here or elsewhere, is not one of them. One of them stays
+        in the list until a later sweep finds it ended, so a sweep that fails loses
+        none."""
+        now = time.monotonic()
+        due = {
+            job_id: attempts
+            for job_id, (attempts, ended) in self._ended.items()
+            if now - ended >= seconds
+        }
+        if not due:
+            return []
+        unwritten = {
+            job.id: job
+            for job in await manager.list_jobs_async(
+                id=list(due), status=procrastinate.jobs.Status.DOING.value
+            )
+            if job.id is not None and due[job.id] == job.attempts
+        }
+        for job_id in due.keys() - unwritten.keys():
+            if self._ended[job_id][0] == due[job_id]:  # not a later run's entry
+                del self._ended[job_id]
+        return list(unwritten.values())
+
+    async def move_old_jobs(self) -> int:
+        """T379 (ADR-047): give the jobs that older code queued (v1 and v2 write to the
+        queue `default`, which no lane reads) the lane, priority and lock a new job of
+        their kind gets. Returns how many were moved.
+
+        Only the waiting jobs of this worker's own lane: a job of another lane is that
+        lane's, a name this process does not know stays where it is, and one that an
+        older worker runs is finished by it (or swept, and then moved). A row that is no
+        valid job moves without a lock, and fails when it runs, as it always did.
+        Nothing tells a worker of a moved job: it is fetched by the library's next look,
+        within its 5 s. Two workers may move at once: each takes the rows the other has
+        not locked."""
+        mine = {
+            name: definition
+            for name, definition in self._known.items()
+            if self._lane in (None, definition.lane)
+        }
+        moved = 0
+        while True:
+            async with self._open_connector().pool.connection() as connection:
+                rows = await (
+                    await connection.execute(
+                        "select id, task_name, args from procrastinate_jobs "
+                        "where queue_name = %s and status = 'todo' "
+                        "and task_name = any(%s) "
+                        "order by id limit %s for update skip locked",
+                        (_OLD_QUEUE, list(mine), _MOVE_BATCH),
+                    )
+                ).fetchall()
+                async with connection.cursor() as cursor:
+                    await cursor.executemany(
+                        "update procrastinate_jobs set queue_name = %s, "
+                        "priority = %s, lock = %s, lock_mode = 'mutex' where id = %s",
+                        [
+                            (
+                                mine[name].lane.value,
+                                mine[name].priority,
+                                self._lock_of(mine[name], args),
+                                job_id,
+                            )
+                            for job_id, name, args in rows
+                        ],
+                    )
+            moved += len(rows)
+            if len(rows) < _MOVE_BATCH:
+                return moved
+
+    def _lock_of(self, job: JobDefinition[Any], args: Any) -> str | None:
+        """The lock `aibos_enqueue_v3` and `_v4` write for this job; None for stored
+        arguments that are not a valid job's."""
+        try:
+            business = UUID(args[BUSINESS_ID_KEY])
+            place = place_of(job, args[PAYLOAD_KEY], self._turns_per_business)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return None
+        return f"{business}:{job.lane.value}:{place}"
 
     # Operations and test helper (not on the port) -----------------------------
 

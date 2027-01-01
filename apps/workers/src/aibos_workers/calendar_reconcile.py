@@ -8,9 +8,10 @@ it, and deletes old booking claims. The decisions are in `claims.py` and the SQL
 THE JOB uses the job principal's SIDE transactions only (`JobContext.side_transaction`):
 the `SqlClaimStore` and the calendar lookup each open one short transaction per call, so
 no transaction of ours is open while Google is called (ADR-030 decision 6). The
-attempt's own transaction is never used. The calendar comes from the process's
-`CalendarDirectory` (the WhatsApp turn's one: a connected Google calendar, opened under
-the job principal, else the demo's, which the reconciler never removes from). The run's
+attempt's own transaction is never used. The calendar comes from a `CalendarDirectory`
+made like the WhatsApp turn's (a connected Google calendar, opened under the job
+principal, else the demo's, which the reconciler never removes from): the background
+process has one of its own, a process that serves both lanes shares one. The run's
 one line is `calendar reconcile ran`, with the business id and counts only.
 
 THE TICK finds businesses with claims to settle; it settles nothing. A serving worker
@@ -19,7 +20,7 @@ only) every `CALENDAR_RECONCILE_TICK_SECONDS` and queues one job per business in
 business's own job-principal transaction. `worker.py` builds the lookup's session (a
 handler module may not) and passes it here as a function.
 
-WHAT THE QUEUE'S TWO LOCKS REALLY GUARANTEE (read in `aibos_enqueue_v4`, the adapter):
+WHAT THE QUEUE'S TWO LOCKS GUARANTEE (read in `aibos_enqueue_v4`, the adapter):
 
 - The QUEUEING lock (`calendar-reconcile`) allows at most one WAITING (`todo`) job per
   business and lock: the function puts the business id in front of the name, so one
@@ -27,15 +28,15 @@ WHAT THE QUEUE'S TWO LOCKS REALLY GUARANTEE (read in `aibos_enqueue_v4`, the ada
   therefore right: a tick queues one job per due business, and a second tick while a
   business's job still waits queues nothing. A job that is RUNNING does not hold it: a
   tick during a long run queues the next job, which waits behind it.
-- There is NO per-business `lock` ("never run two at once"): the adapter registers none
-  and `core/jobs` is out of this task's scope. What keeps two runs for one business
-  apart today is `WORKER_CONCURRENCY = 1`: a worker process runs one job at a time, so
-  the waiting job starts only when the running one has ended. Two worker processes could
-  overlap, and the job is safe then, because nothing depends on exclusion for SAFETY: a
-  delete is protected by the reconciler's own claim (a lease the database enforces
-  against every same-slot booking), not by a lock. Two runs both hold `reconcile:<key>`
-  (the same key does not exclude itself); each `finish` deletes only its own claim row;
-  the second's delete of an event already gone reads `False` ("gone", still audited).
+- The LOCK (T379, ADR-047) lets one background job of a business run at a time, in
+  every worker process together, so the waiting job starts only when the running one has
+  ended. Two runs can still overlap when a worker whose heartbeat
+  stopped is swept and is not dead after all, and the job is safe then, because nothing
+  depends on exclusion for SAFETY: a delete is protected by the reconciler's own claim
+  (a lease the database enforces against every same-slot booking), not by the lock. Two
+  such runs both hold `reconcile:<key>` (the same key does not exclude itself); each
+  `finish` deletes only its own claim row; the second's delete of an event already gone
+  reads `False` ("gone", still audited).
   The worst overlap is one duplicate `calendar_event.removed` audit event, and only
   between a `read_event_state` and a `delete_event` of the same key. A transaction-level
   advisory lock would exclude them, but only by holding a transaction open during every
