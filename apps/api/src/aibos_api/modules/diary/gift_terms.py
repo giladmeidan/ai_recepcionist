@@ -225,8 +225,13 @@ _FORBIDDEN = {
         r"\b(?:free|complimentary|gratis|on the house|buy one)\b",
         r"\b(?:no|without)(?: any)?(?: extra| additional)? (?:charge|cost|payment)\b",
     ),
-    # A word, a dot and a Latin ending with no space: never a sentence's full stop.
-    "link": _any(r"https?:|www\.|@", r"[^\W_]\.[a-z]{2,}(?!\w)"),
+    # A word, a dot and an ending with no space: never a sentence's full stop. A
+    # Latin ending, also with Hebrew written onto it, or one of the two Hebrew ones.
+    "link": _any(
+        r"https?:|www\.|@",
+        r"[^\W_]\.[a-z]{2,}(?![a-z0-9_])",
+        r"[^\W_]\.(?:קום|ישראל)(?!\w)",
+    ),
 }
 
 
@@ -276,4 +281,9 @@ def refused_answer(
     for problem, pattern in _FORBIDDEN.items():
         if pattern.search(folded_gift) or pattern.search(folded):
             return problem
+    # The gift states no number of its own: none from three up, in words either.
+    if _numbers(folded_gift):
+        return "gift_number"
+    if not _in_language(folded_gift, language):
+        return "language"
     return None

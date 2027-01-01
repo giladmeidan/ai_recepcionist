@@ -73,8 +73,9 @@ it. "&lt;" stands for "<" and "&amp;" for "&".
 half a year. See median_days_between_visits, and <replay>: the gifts each number would \
 have given in the recent months.
 3. gift: something small that costs the business little, such as a short extra that \
-goes with what it already offers. One line, at most 60 characters, no digits. Never \
-money off, a discount, a price, a percent, anything called free, a link or a phone.
+goes with what it already offers. One line, at most 60 characters, no digits and no \
+numbers in words. Never money off, a discount, a price, a percent, anything called \
+free, a link or a phone.
 4. reason: one or two short sentences to the owner, at most 200 characters, with the \
 same limits. The only numbers it may state are your visits, the gifts of that number \
 in <replay>, and values in <totals>, exactly as written: never compute or round \

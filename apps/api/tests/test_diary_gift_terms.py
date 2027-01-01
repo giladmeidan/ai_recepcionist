@@ -190,15 +190,24 @@ def test_a_good_answer_passes() -> None:
         {"reason": "כך המתנה מגיעה בערך אחרי חצי שנה."},
         {"reason": "בחצי השנה האחרונה הלקוחות חזרו."},
         {"reason": "כל שלשה חודשים נבדוק."},  # 3, the months we sent
-        {"gift": "a wash, e.g. with a mask"},
+        {"gift": "a wash, e.g. with a mask", "reason": ENGLISH, "language": "en"},
+        {"gift": "דוגמית Opi"},  # a brand in a Hebrew gift
+        {"gift": "שני פינוקים קטנים"},  # below three
+        {"reason": "הלקוחות חוזרים.זה נעים להם."},  # a missing space is no link
+        {"reason": "כך הלקוחות חוזרים.ישראלים אוהבים מתנות."},
         {"gift": "מדידת משקל ושיחה קצרה"},
         {"reason": "מי שמבצע את הטיפול יכול לתת את זה."},
         {"gift": "מסכה ממי שמבצעים את הצבע"},
         {"reason": "בהנחה שהלקוחות ימשיכו לחזור, זה משתלם."},
         {"reason": "כך הלקוחות נשארים שבעים רצון."},
-        {"gift": "a hand massage that rounds off the visit"},
-        {"gift": "a gentle gel take-off"},
         {
+            "gift": "a hand massage that rounds off the visit",
+            "reason": ENGLISH,
+            "language": "en",
+        },
+        {"gift": "a gentle gel take-off", "reason": ENGLISH, "language": "en"},
+        {
+            "gift": "a small shampoo",
             "reason": "They return every 5 weeks. Gifts bring them back. Half a year.",
             "language": "en",
         },
@@ -238,6 +247,19 @@ def test_true_numbers_in_digits_and_words(reason: str) -> None:
         ({"reason": "א" * 201}, "reason_length"),
         ({"reason": ENGLISH}, "language"),
         ({"language": "en"}, "language"),
+        # the gift's own language, whatever the reason's
+        ({"gift": "A small shampoo"}, "language"),
+        ({"reason": ENGLISH, "language": "en"}, "language"),
+        ({"gift": "✨"}, "language"),
+        # a number in the gift's words, from three up
+        ({"gift": "שלוש דוגמיות"}, "gift_number"),
+        ({"gift": "פינוק בביקור החמישי"}, "gift_number"),
+        ({"gift": "עיסוי של כעשר דקות"}, "gift_number"),
+        ({"gift": "פינוק כפול"}, "gift_number"),
+        (
+            {"gift": "a five minute massage", "reason": ENGLISH, "language": "en"},
+            "gift_number",
+        ),
         # a number that is not ours
         ({"reason": "תקבלו 50 לקוחות חדשים."}, "number"),
         ({"reason": "זה יוצא 48 מתנות."}, "number"),  # another number's row
@@ -287,6 +309,10 @@ def test_true_numbers_in_digits_and_words(reason: str) -> None:
         ({"gift": "יורו לקנייה"}, "money"),
         ({"gift": "כנסו אל dana.shop"}, "link"),
         ({"gift": "כנסו אל dana.salon"}, "link"),
+        # a Hebrew ending, and Hebrew written onto the ending
+        ({"gift": "כנסו אל מספרה.קום"}, "link"),
+        ({"gift": "כנסו אל dana.ישראל"}, "link"),
+        ({"reason": "כל הפרטים נמצאים באתר שלכם dana.comשלנו"}, "link"),
         # near the allowed phrases, and still a promise
         ({"reason": "בהנחה שנתית ללקוחות."}, "discount"),
         ({"gift": "פן בהנחה של ממש"}, "discount"),
