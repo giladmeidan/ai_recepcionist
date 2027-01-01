@@ -46,6 +46,21 @@ _TELLING_HE_TEXT: Final = """
 סגורה תודה שלום היי מצטערת מצטערים אשמח נשמח אוכל נוכל מחר היום ביום בשעה
 """
 _TELLING_HE: Final = frozenset(_TELLING_HE_TEXT.split())
+# Words a customer writes in any chat: none is a name because she wrote it.
+_NO_NAME_TEXT: Final = """
+monday tuesday wednesday thursday friday saturday sunday mon tue wed thu fri sat sun
+january february march april may june july august september october november december
+morning noon afternoon evening tonight night day days week month hour hours minute
+minutes time now later soon early late first last next any anything something another
+other more less none all both great good ok okay sure fine perfect nice right welcome
+correct confirm confirmed cancel change move book booking booked appointments price
+prices cost costs free available taken service services treatment treatments hair cut
+haircuts color colour men man men's women woman women's ladies kids child children boy
+girl name phone number address message team staff salon help info parking payment cash
+card network password website email link english hebrew no the
+a an and or of to for with at on in by from
+"""
+_NO_NAME: Final = frozenset(_NO_NAME_TEXT.split())
 # How code's own stand-ins for a message open (`whatsapp_texts`, never the customer's).
 _MARKERS: Final = ("[The customer sent a message", "[The customer's message arrived")
 # From here a run of another language's words is a sentence, whatever its words.
@@ -105,13 +120,29 @@ def _is_prose(run: Sequence[str], alone: bool) -> bool:
     return len(run) >= _LONG_RUN or (len(run) >= 2 and (telling or other_script))
 
 
-def wrong_part(text: str, wanted: str, names: Iterable[str] = ()) -> str | None:
+def _her_own_word(words: Sequence[str], said: Iterable[str]) -> bool:
+    """Is the whole segment ONE Latin word the customer wrote herself ("highlights"),
+    and not a word of any chat ("Sunday", "yes")? Two words never are."""
+    if len(words) != 1 or not _LATIN.search(words[0]):
+        return False
+    word = _bare(words[0])
+    if word in _TELLING or word in _NO_NAME:
+        return False
+    return any(word == _bare(w) for text in said for w in _WORD.findall(text))
+
+
+def wrong_part(
+    text: str, wanted: str, names: Iterable[str] = (), said: Iterable[str] = ()
+) -> str | None:
     """The first piece of `text` (a reply's text, or one choice) that is not in `wanted`
     (`he` or `en`), or None. `names`: what the salon and the customer wrote, which may
-    stand in any letters."""
+    stand in any letters. `said`: the customer's messages so far, for a line or a choice
+    that is one word of hers (`_her_own_word`)."""
     for segment in _SEGMENT.split(without_names(text, names)):
         words = [w for w in _WORD.findall(segment) if _bare(w) not in _ALWAYS]
         alone = not any(_is(w, wanted) for w in words)
+        if alone and _her_own_word(words, said):
+            continue
         for run in _foreign_runs(segment, wanted):
             if _is_prose(run, alone):
                 return " ".join(run)

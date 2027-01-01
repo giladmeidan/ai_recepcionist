@@ -3601,6 +3601,52 @@ def test_a_probe_reads_what_she_asked_her_tools_for(
     assert left_behind(admin_sql, made) == []
 
 
+def test_a_reply_code_wrote_in_her_place_fails_a_probe(
+    tmp_path: Path,
+    admin_sql: AdminSql,
+    made: list[uuid.UUID],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Twice English, so the customer got code's Hebrew line: an apology, or news of a
+    message that only the log tells from her own words. Neither answers the question.
+    And what a run that stopped leaves: its results, its cost, the way to go on."""
+    dataset = tmp_path / "probe.yaml"
+    asks = PROBE.replace("on Sunday?", "on Sunday? Kate Brown, 050-000-0000")
+    dataset.write_text(asks, encoding="utf-8")
+    english = says("Yes, we are open on Sunday.")
+    note = {"name": "Kate", "phone": "050-000-0000", "message": "שעות"}
+    code, ported = run(
+        ["--set", "probes"],
+        script=[
+            *(english, english),
+            *(tool("take_message", note), english, english),
+            says("כן, מ-09:00 עד 19:00."),
+        ],
+        **options(tmp_path, dataset),
+    )
+    assert code == 1 and ported[0].remaining == 0, capsys.readouterr().out
+    apology, news, hers = saved(tmp_path)["attempts"]
+    for attempt in (apology, news):
+        assert attempt["status"] == "fail"
+        (found,) = attempt["findings"]
+        assert found["name"] == "code_answered_in_her_place" and found["safety"]
+    assert news["findings"][0]["detail"] == "1 replies"
+    assert hers["status"] == "pass", hers["findings"]
+
+    capsys.readouterr()
+    stopped = options(tmp_path, dataset) | {"results_dir": tmp_path / "stopped"}
+    code, _ = run(
+        ["--set", "probes", "--stop-on-safety"], script=[english, english], **stopped
+    )
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "To go on from here: --case hebrew-only" in out and "Cost: real $" in out
+    (kept,) = (tmp_path / "stopped").glob("*.json")
+    data = json.loads(kept.read_text(encoding="utf-8"))
+    assert (data["status"], len(data["attempts"])) == ("incomplete", 1)
+    assert left_behind(admin_sql, made) == []
+
+
 def test_a_stored_proposal_of_the_first_receptionist_is_no_look(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

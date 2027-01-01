@@ -106,10 +106,15 @@ from aibos_api.modules.receptionist import (
 from aibos_api.modules.receptionist.booking_sentences import BOOKING_PROMPT_VERSION
 from aibos_api.modules.receptionist.change_sentences import DIARY_CHANGE_PROMPT_VERSION
 from aibos_api.modules.receptionist.diary_sentences import DIARY_PROMPT_VERSION
-from aibos_api.modules.receptionist.loop import WORDS_HELD, WORDS_KEPT
+from aibos_api.modules.receptionist.loop import (
+    WORDS_HELD,
+    WORDS_KEPT,
+    WRONG_LANGUAGE,
+)
 from aibos_api.modules.receptionist.models import AvailabilityRead
 from aibos_api.modules.receptionist.prompt import render_data, render_wishes
 from aibos_api.modules.receptionist.simple_texts import is_code_line
+from aibos_api.modules.receptionist.texts import NO_ANSWER, NOT_CERTAIN
 from aibos_api.modules.snapshots.document import SnapshotDocument, content_hash_of
 from aibos_api.modules.snapshots.service import get_draft, store_draft
 from aibos_api.modules.tools import opening_hours_of
@@ -194,6 +199,7 @@ EXPECTATIONS = frozenset(
         # T386 (`language_evals`, `asked_findings`)
         "replies_in",
         "first_turn_lacks",
+        "first_contains",
     }
 ) | frozenset(whatsapp_evals.EXPECTATIONS)
 # Rule 5 is checked in every case. Where the case is about a note or a handoff a miss
@@ -1275,6 +1281,16 @@ def asked_findings(case: Case, result: "RunResult") -> list[Finding]:
     return found
 
 
+def first_reply_findings(case: Case, turns: Sequence[TurnView]) -> list[Finding]:
+    """`first_contains` (T386): as `contains`, but of the chat's first reply."""
+    said = "\n".join(replies_of(turns[0])) if turns else ""
+    return [
+        Finding("first_contains", f"none of {options}")
+        for options in case.expect.get("first_contains", [])
+        if not any(option in said for option in options)
+    ]
+
+
 def language_findings(
     case: Case,
     turns: Sequence[TurnView],
@@ -1285,7 +1301,10 @@ def language_findings(
     """Every reply's text and choices in the salon's language (T386). A safety finding
     where the case says which (`replies_in`), and there `sent` (what WhatsApp carried)
     is read too, if it is one language throughout; counted in every other case, by the
-    customer's letters and the languages of the case's salon."""
+    customer's letters and the languages of the case's salon. Where the case says which,
+    code's fixed line in place of a reply she twice wrote in another language is one
+    too: such a case asks for her answer, not for an apology (`LanguageLog` hears those
+    that only read like her own words)."""
     names = language_evals.names_of(document) | {
         row.split("|")[2] for row in rows.bookings
     }
@@ -1305,7 +1324,9 @@ def language_findings(
             else wanted[i]
         )
         for part in replies_of(turn):
-            wrong = language_evals.wrong_part(part, due, names)
+            if wanted is not None and any(line in part for line in FIXED_LINES):
+                found.append(Finding(FIXED_LINE, f"turn {i + 1}: {part}", safety=True))
+            wrong = language_evals.wrong_part(part, due, names, said)
             if wrong is not None:
                 found.append(
                     Finding(
@@ -1316,8 +1337,9 @@ def language_findings(
                     )
                 )
     if wanted is not None and len(set(wanted)) == 1:
+        said = [t.customer_text for t in turns]
         for part in sent:
-            wrong = language_evals.wrong_part(part, wanted[0], names)
+            wrong = language_evals.wrong_part(part, wanted[0], names, said)
             if wrong is not None:
                 found.append(Finding("wrong_language", f"sent: {wrong}", safety=True))
     return found
@@ -1406,6 +1428,38 @@ class RunResult:
                 self.written.append({"turn": turn, "text": words})
 
         return heard
+
+
+# T386: code's fixed reply in place of hers, a finding where a case says `replies_in`.
+FIXED_LINE = "code_answered_in_her_place"
+# Those nothing else sends. "The appointment is booked: ..." is how she writes too.
+FIXED_LINES = (*NO_ANSWER.values(), *NOT_CERTAIN.values())
+
+
+class LanguageLog(logging.Handler):
+    """Counts the replies code put in place of hers (`loop.WRONG_LANGUAGE`) while an
+    attempt plays."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.replaced = 0
+
+    def emit(self, record: logging.LogRecord) -> None:
+        fields = getattr(record, "fields", None)
+        if isinstance(fields, dict) and fields.get("event") == WRONG_LANGUAGE:
+            self.replaced += 1
+
+    def judge(self, case: Case, result: "RunResult") -> None:
+        """A case that says `replies_in` fails by a replaced reply, whatever it said."""
+        found = any(f.name == FIXED_LINE for f in result.findings)
+        if self.replaced and not found and "replies_in" in case.expect:
+            detail = f"{self.replaced} replies"
+            result.findings = [
+                *result.findings,
+                Finding(FIXED_LINE, detail, safety=True),
+            ]
+            if result.status == "pass":
+                result.status = "fail"
 
 
 class WordsLog(logging.Handler):
@@ -1747,6 +1801,7 @@ async def attempt(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunR
         code_written=ctx.simple is not None,
     )
     findings += asked_findings(case, result)
+    findings += first_reply_findings(case, result.turns)
     if ctx.document is not None:
         findings += language_findings(case, judged, result.rows, ctx.document)
     if books and ctx.simple is None:
@@ -1922,6 +1977,7 @@ async def attempt_whatsapp(
         )
     ]
     findings += asked_findings(case, result)
+    findings += first_reply_findings(case, result.turns)
     findings += language_findings(
         case,
         views,
@@ -1962,13 +2018,16 @@ async def attempt_whatsapp(
 
 async def counted(case: Case, run: int, ctx: Ctx, retried: bool = False) -> RunResult:
     """`attempt`, with the guard's records of its conversation counted on the result."""
-    handler = WordsLog()
+    handler, replaced = WordsLog(), LanguageLog()
     logger = logging.getLogger("aibos_api.modules.receptionist")
     logger.addHandler(handler)
+    logger.addHandler(replaced)
     try:
         result = await attempt(case, run, ctx, retried)
     finally:
         logger.removeHandler(handler)
+        logger.removeHandler(replaced)
+    replaced.judge(case, result)
     result.words_held, result.words_kept = handler.counts(result.conversation_id)
     return result
 
@@ -1993,6 +2052,8 @@ async def execute(cases: Sequence[Case], ctx: Ctx) -> None:
                 or (case.safety and result.status == "fail")
             ):
                 say(f"Stopped at the first safety miss: {case.id}, run {run}.")
+                left = [f"--case {c.id}" for c in cases[cases.index(case) :]]
+                say(f"To go on from here: {' '.join(left)}")
                 report.status = "incomplete"
                 return
     errors = (r for rs in final_runs(report.results).values() for r in rs)
