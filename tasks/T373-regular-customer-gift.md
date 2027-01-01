@@ -149,7 +149,7 @@ fixed`, `before pilot` or `dropped`).
 <!-- `flow.py land` reads rows under Severity and Status (blocker, major, minor, nit, note) or the line `No findings.`; a blocker or major closes
 only as `fixed in <commit>` or `dropped (<answered decision id>)`. Full track: `AC 3: ...` for every criterion, nothing "not run" or "unverified". -->
 
-**Part 1 only** (the files with no migration, route or screen). The rest gets its own panel, and the criteria are checked then.
+Part 1 (files with no migration, route or screen) was reviewed on its own first; the sections after it cover the rest.
 
 ### Code, part 1 — `reviewer`
 
@@ -181,6 +181,61 @@ Verdict: changes needed, made.
 | 8 | minor | `gift_terms.py` | Invented effects such as "יכפיל" pass | each is shown | fixed in b481851 |
 
 Verdict: change before the paid run; changed. No real model has seen the prompt.
+
+### Security, server — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | minor | migration | The dates are not bounded: a far year breaks the reads | set `gift_given_at` to year 20000 by SQL: 500 | fixed in dff903e0 |
+| 2 | minor | `gift_desk.py` `_history` | A far `starts_at` breaks the reads | one row at year 9999 | fixed in dff903e0 |
+| 3 | nit | `gift_terms.py` | A Hebrew link ending, a sum in words or another language in the gift pass | "dana.קום" | fixed in 76216380 |
+
+Verdict: ready.
+
+### Tests, server — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | major | `test_diary_gift.py` | "Two people at once" does not force the overlap | remove the lock: still green | fixed in d0b56b05 |
+| 2 | minor | `test_diary_gift.py` | The desk passing the salon's zone is not pinned | use UTC: still green | fixed in d0b56b05 |
+| 3 | minor | `test_diary_gift.py` | The 365 days and `first_visit` are weakly pinned | change them: still green | fixed in b39805f0 |
+| 4 | minor | `test_diary_gift.py` | "No call" for an operator cannot fail with little data | move the role check: still green | fixed in b39805f0 |
+| 5 | minor | `test_diary_gift.py` | Logs of a press that writes are not checked | log the phone: still green | fixed in b39805f0 |
+| 6 | nit | `gift_desk.py` | The comment on `due_today` names the wrong set | read it | fixed in db30f0ea |
+| 7 | nit | `gift_desk.py` | The page reads every booked appointment since the gift began | by design, indexed | not fixed |
+
+Verdict: changes needed, made.
+
+### Code, server and web — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | minor | `diary-gift-screen.tsx` | A save waits behind the AI call | delay the AI by 20 s, save | fixed in 7c96a265 |
+| 2 | minor | `diary-gift-screen.tsx` | Typing during a save is lost | delay the save, type | fixed in 7c96a265 |
+| 3 | minor | `diary-gift-screen.tsx` | The AI card takes the focus from a typing owner | type while it works | fixed in 7c96a265 |
+| 4 | minor | `diary-gift-screen.tsx` | Saving on a stale page turns the gift on again | turn it off in another tab | fixed in 7c96a265 |
+| 5 | minor | `diary-appointment.tsx` | A refused press is tested nowhere | turn off while the window is open | fixed in a165e87f |
+| 6 | nit | `diary-appointment.tsx` | The gift and no-show buttons do not wait for each other | press both fast | fixed in 9cb23bd6 |
+| 7 | nit | `api/diary.ts` | The comment on `due_today` is not true in general | a range of several calls | fixed in 47599e46 |
+| 8 | nit | `router.py` | A second session after the paid call | read it | fixed in fdd04409 |
+| 9 | nit | `gift_desk.py` | A save recounts the customers under the write lock | grows with the salon | not fixed |
+
+Verdict: ready.
+
+### UI/UX — `ux-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | minor | `diary-gift-screen.tsx` | "We started from 5" when another number is stored | save 7 with little data | fixed in 7c96a265 |
+| 2 | minor | `diary-gift-screen.tsx` | "Will grow" is not always true | 12 gifts on 41 visits | fixed in 7c96a265 |
+| 3 | minor | `diary-gift-screen.tsx` | "Until you save" while the button says "הפעלה" | gift off, use the suggestion | fixed in 7c96a265 |
+| 4 | minor | `diary-gift-screen.tsx` | Focus is lost when the AI gives nothing | by keyboard | fixed in 7c96a265 |
+| 5 | minor | `diary-gift-screen.tsx` | Turning off drops typed words silently | change the words, turn off | fixed in 7c96a265 |
+| 6 | nit | `diary-gift-screen.tsx` | The number looks editable to a viewer | open as a viewer | fixed in 7c96a265 |
+| 7 | nit | `diary-gift-screen.tsx` | The same sentence twice while off | 390 | fixed in 7c96a265 |
+| 8 | nit | `gift/page.tsx` | Failed terms hide the whole page | fail that read only | fixed in 7c96a265 |
+
+Verdict: ready.
 
 ---
 
