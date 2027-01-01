@@ -3,9 +3,9 @@ import path from "node:path";
 import { expect, test, type Page, type Request, type Route } from "@playwright/test";
 import { addMember, emailOf, stallSource } from "./support/admin-sql";
 import { accessToken } from "./support/api";
-import { expectHebrewRtl, randomPassword, signUp } from "./support/auth";
+import { expectHebrewRtl, randomPassword, signIn, signUp } from "./support/auth";
 import { newBusiness } from "./support/details";
-import { he, msg, type Locale } from "./support/messages";
+import { en, he, msg, type Locale } from "./support/messages";
 import { ports, webUrl } from "./support/ports";
 import { shot } from "./support/shots";
 
@@ -100,6 +100,8 @@ function ui(page: Page, locale: Locale = "he") {
     // The first one: the upload's. The website form (T207) has a status of its own below it.
     status: section.locator('p[role="status"]').first(),
     tryAgain: page.getByRole("button", { name: d("tryUpload", undefined, locale), exact: true }),
+    // "Try again", when the file is there and only "finished" is left to send.
+    sendAgain: section.getByRole("button", { name: d("retry", undefined, locale), exact: true }),
     percent: async (name: string) =>
       Number(
         await page
@@ -224,6 +226,14 @@ test("documents: the file goes from the browser to storage alone; refusals on th
   await view.input.setInputFiles(pdf("scan.pdf", SCAN));
   await expect(view.row("scan.pdf")).toContainText(d("refusal.fileNoText"), { timeout: 60_000 });
   await expect(view.row("scan.pdf")).toContainText(d("status.failed"));
+  // A row with no pages counts none, and the card of the upload keeps the file, why, and what to do.
+  await expect(view.row("scan.pdf")).not.toContainText("0 עמודים");
+  await expect(view.alert).toContainText("scan.pdf");
+  await expect(view.alert).toContainText(d("refusal.fileNoText"));
+  await page.setViewportSize({ width: 375, height: 812 });
+  await noSidewaysScroll(page);
+  await shot(page, "refused-he-375");
+  await page.setViewportSize({ width: 1280, height: 720 });
   await view.input.setInputFiles(text("refused.txt", "מחירון\nתקלה-קבועה\nתספורת נשים 120 ש״ח"));
   await expect(view.row("refused.txt")).toContainText(d("failure.modelRefused"), {
     timeout: 60_000,
@@ -327,7 +337,8 @@ for (const locale of ["he", "en"] as const) {
 
     // Tried again: the file is there, so only "finished" is sent, and the file is read.
     const puts = count(isPut);
-    await view.tryAgain.click();
+    await expect(view.tryAgain).toHaveCount(0);
+    await view.sendAgain.click();
     await expect(row).toContainText(
       new RegExp(
         `${d("status.queued", undefined, locale)}|${d("status.reading", undefined, locale)}`,
@@ -345,6 +356,25 @@ for (const locale of ["he", "en"] as const) {
     expect(count(isStart)).toBe(1);
     await expect(view.rows).toHaveCount(1);
 
+    // The row's way to the suggestions is a move in the browser (no full load), and the menu's badge is asked again
+    // although only the tab changed.
+    const say = locale === "he" ? he : en;
+    const brain = page
+      .getByRole("navigation", { name: say("Sidebar.navLabel") })
+      .getByRole("link", { name: new RegExp(`^${say("Sidebar.details")}`) });
+    await expect(brain).not.toContainText(/\d/);
+    await page.evaluate(() => void Object.assign(window, { moved: true }));
+    await row.getByRole("link", { name: d("found.review", undefined, locale) }).click();
+    await expect(page).toHaveURL(`${webUrl}${prefix}/businesses/${id}/details`);
+    await expect(brain).toContainText(/\d/);
+    await page
+      .getByRole("navigation", { name: say("Details.tabsLabel") })
+      .getByRole("link", { name: say("Details.tabs.sources") })
+      .click();
+    await expect(page).toHaveURL(`${webUrl}${prefix}/businesses/${id}/details?view=sources`);
+    await expect(row).toContainText(d("status.done", undefined, locale));
+    expect(await page.evaluate(() => "moved" in window), "no full load").toBe(true);
+
     // The same file again is not read again, and its row says why.
     await view.input.setInputFiles(pdf(name, file));
     await expect(view.rows).toHaveCount(2);
@@ -352,6 +382,8 @@ for (const locale of ["he", "en"] as const) {
       timeout: 60_000,
     });
     await expect(view.rows.first()).toContainText(d("status.failed", undefined, locale));
+    await expect(view.alert).toContainText(name);
+    await expect(view.alert).toContainText(d("failure.duplicate", undefined, locale));
     await atBothWidths(page, locale, "failed");
   });
 }
@@ -384,34 +416,118 @@ test("documents: an upload goes on through a move in the menu and through ממש
   // "ממשיכים" while it is still on its way: it counts as a source, the setup moves on, and the upload ends.
   await chat.getByRole("button", { name: he("Setup.sourcesStep.continue") }).click();
   await expect(chat.getByText(he("Setup.sourcesStep.intro"))).toHaveCount(0);
+  // It is not said to have been read, and the next step shows it on its way.
+  await expect(chat.locator('[data-recap="sources"]')).toHaveCount(0);
+  await expect(chat.locator("[data-upload]")).toContainText(d("uploading", { name: "first.pdf" }));
   const finished = page.waitForResponse((response) => response.url().endsWith("/finished"));
   release();
   expect((await finished).status()).toBe(200);
   await page.unroute(isStorage);
 
-  // A full load would end an upload (the tabs of "מוח עסקי" are whole pages): the browser asks first, and staying
-  // keeps it going.
+  // A move between the tabs of "מוח עסקי" keeps it too (T378). A full load would end it: the browser asks first, and
+  // staying keeps it going.
   await page.goto(`${webUrl}/businesses/${id}/details?view=sources`);
   await expect(view.row("first.pdf")).toContainText(d("status.done"), { timeout: 60_000 });
   release = await holdUpload(page);
   await view.input.setInputFiles(pdf("second.pdf", padded(50_000)));
   await uploading("second.pdf");
+  await page.evaluate(() => void Object.assign(window, { moved: true }));
+  const tabs = page.locator("main").getByRole("navigation", { name: he("Details.tabsLabel") });
+  await tabs.getByRole("link", { name: he("Details.tabs.facts") }).click();
+  await expect(page).toHaveURL(`${webUrl}/businesses/${id}/details?view=facts`);
+  await expect(view.upload).toHaveCount(0);
+  await tabs.getByRole("link", { name: he("Details.tabs.sources") }).click();
+  await expect(page).toHaveURL(`${webUrl}/businesses/${id}/details?view=sources`);
+  await uploading("second.pdf");
+  expect(await page.evaluate(() => "moved" in window), "no full load").toBe(true);
   const asked = page.waitForEvent("dialog");
-  const tab = page
-    .locator("main")
-    .getByRole("navigation", { name: he("Details.tabsLabel") })
-    .getByRole("link", { name: he("Details.tabs.facts") });
-  // The click waits for a navigation that is not to happen: it is not awaited before the question is answered.
-  const clicked = tab.click({ noWaitAfter: true });
+  // The reload waits for a navigation that is not to happen: it is not awaited before the question is answered.
+  const reloaded = page.evaluate(() => location.reload()).catch(() => undefined);
   const dialog = await asked;
   expect(dialog.type()).toBe("beforeunload");
   await dialog.dismiss();
-  await clicked;
-  await expect(page).toHaveURL(`${webUrl}/businesses/${id}/details?view=sources`);
+  await reloaded;
   await uploading("second.pdf");
   release();
   await expect(view.row("second.pdf")).toContainText(d("status.done"), { timeout: 60_000 });
   await expect(view.rows).toHaveCount(2);
+});
+
+test("documents: a lost or refused upload is not counted as read after ממשיכים, and is said on the next step", async ({
+  page,
+}) => {
+  const id = await newBusiness(page, "docnext");
+  const chat = page.getByRole("region", { name: he("Setup.chatLabel") });
+  const card = chat.locator("[data-upload]");
+  const recap = chat.locator('[data-recap="sources"]');
+  const next = chat.getByRole("button", { name: he("Setup.sourcesStep.continue") });
+  const view = ui(page);
+  const name = "prices.pdf";
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${webUrl}/businesses/${id}/setup`);
+  await page.getByRole("button", { name: he("Setup.start.button") }).click();
+
+  await page.route(isStorage, (route) => route.abort("connectionfailed"));
+  await view.input.setInputFiles(pdf(name));
+  await expect(view.alert).toHaveText(d("interrupted.lost", { name }));
+  await next.click();
+  await expect(chat.getByText(he("Setup.sourcesStep.intro"))).toHaveCount(0);
+  await expect(recap).toHaveCount(0);
+  await expect(card.getByRole("alert")).toHaveText(d("interrupted.lost", { name }));
+  await noSidewaysScroll(page);
+  await shot(page, "lost-next-step-he-375");
+  await page.unroute(isStorage);
+
+  await card.getByRole("button", { name: d("tryUpload") }).click();
+  await expect(chat.getByText(msg("he", "Setup.source.readFile", { name }))).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(card).toHaveCount(0);
+
+  // A file the screen refused is said on the next step too.
+  const other = await newBusiness(page, "docnextrefused");
+  await page.goto(`${webUrl}/businesses/${other}/setup`);
+  await page.getByRole("button", { name: he("Setup.start.button") }).click();
+  await view.input.setInputFiles({
+    name: "photo.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.from("JFIF"),
+  });
+  await expect(view.alert).toHaveText(d("refusal.fileTypeUnsupported"));
+  await next.click();
+  await expect(chat.getByText(he("Setup.sourcesStep.intro"))).toHaveCount(0);
+  await expect(card.getByRole("alert")).toHaveText(d("refusal.fileTypeUnsupported"));
+});
+
+test('documents: signed out before "finished", the file waits; after signing in again in a new tab it is read', async ({
+  page,
+}) => {
+  const password = randomPassword();
+  const id = await newBusiness(page, "docsignedout", password);
+  await page.goto(`${webUrl}/businesses/${id}/details?view=sources`);
+  const view = ui(page);
+  const name = "prices.pdf";
+  const release = await holdUpload(page);
+  await view.input.setInputFiles(pdf(name));
+  await expect(view.status).toContainText(d("uploading", { name }));
+  await page.context().clearCookies();
+  release();
+
+  await expect(view.alert).toHaveText(d("interrupted.signedOut", { name }));
+  // Two polls' time (the row is still "uploading", which is asked about every 2 s): signed out, asking would leave for
+  // the sign-in page and take the words with it, so nothing is asked.
+  await page.waitForTimeout(5_000);
+  const popup = page.waitForEvent("popup");
+  await view.alert.getByRole("link").click();
+  const other = await popup;
+  await signIn(other, emailOf("docsignedout"), password);
+  await expect(other).not.toHaveURL(/sign-in/);
+  await other.close();
+
+  // Still on the sources tab, with its words.
+  await expect(page).toHaveURL(`${webUrl}/businesses/${id}/details?view=sources`);
+  await view.sendAgain.click();
+  await expect(view.row(name)).toContainText(d("status.done"), { timeout: 60_000 });
 });
 
 test("documents: a viewer sees the list and no upload, on the tab and in the setup step", async ({
