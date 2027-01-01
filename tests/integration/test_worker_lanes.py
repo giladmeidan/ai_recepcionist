@@ -983,6 +983,29 @@ async def test_fifty_customers_of_one_salon_keep_no_other_salon_waiting(
     assert len(turns.started) == 51
 
 
+@pytest.mark.parametrize("places", [2, 5])
+async def test_the_setting_is_how_many_of_one_salon_are_answered_at_once(
+    places: int, town: Town
+) -> None:
+    """`WORKER_TURNS_PER_BUSINESS` of whoever queues: the places her salon's customers
+    get, and so how many of them run together."""
+    town.queue = ProcrastinateJobQueue(
+        town.settings.model_copy(update={"worker_turns_per_business": places}),
+        [WHATSAPP_TURN],
+    )
+    for number in range(12):
+        await town.wake(Customer(number, BUSINESS, OTHER))
+    assert set(town.jobs("lock, 0 as id")) == {
+        f"{BUSINESS}:customers:{place}|0" for place in range(places)
+    }
+    turns = Watched(hold=True)
+    async with town.serve(Lane.CUSTOMERS, (turns.of(WHATSAPP_TURN),)):
+        await until(lambda: len(turns.started) == places)
+        turns.go.set()
+        await town.idle()
+    assert (len(turns.started), turns.most) == (12, places)
+
+
 async def test_two_customer_processes_answer_every_message_once_and_in_order(
     town: Town, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1420,6 +1443,35 @@ raise SystemExit(
 )
 """
 
+# The command line itself, with the process's own set-up and handlers. Ours are only the
+# throwaway roles, the scripted model (no key is read) and the fake WhatsApp.
+COMMAND_CHILD = """
+import functools, os, sys
+from aibos_api.modules.channels.fake import FakeMessaging
+from aibos_workers import extract, worker
+from tests.integration.test_worker_lanes import scripted_port
+extract.build_claude_port = scripted_port
+fake = FakeMessaging()
+worker.simulator_messaging = lambda settings: fake
+worker.run_process = functools.partial(
+    worker.run_process,
+    queue_role=os.environ["T379_QUEUE_ROLE"],
+    job_role=os.environ["T379_JOB_ROLE"],
+)
+raise SystemExit(worker.main(["--lane", *sys.argv[1:]]))
+"""
+
+
+class Greeter(Model):
+    async def send(self, request: LLMRequest, model: str) -> Any:
+        return reply(f"שלום {word_of(request)}, במה אפשר לעזור?")
+
+
+def scripted_port(*, platform: PlatformSpendGate) -> CallRunner:
+    return CallRunner(
+        Greeter(), default_model="claude-haiku-5-5", platform=platform, sinks=()
+    )
+
 
 def child_handlers(*, hang: bool) -> tuple[Binding[Any], ...]:
     """A job of each lane that says what becomes of it. With `hang` it never ends by
@@ -1450,9 +1502,10 @@ def start(town: Town) -> Iterator[Callable[..., Child]]:
     processes: list[subprocess.Popen[str]] = []
     url = town.settings.worker_database_url.get_secret_value()
 
-    def child(lane: Lane, *, hang: bool = False) -> Child:
+    def child(lane: Lane, *, hang: bool = False, script: str = LANE_CHILD) -> Child:
+        more = ["hang" if hang else "run"] if script == LANE_CHILD else []
         process = subprocess.Popen(
-            [sys.executable, "-c", LANE_CHILD, lane.value, "hang" if hang else "run"],
+            [sys.executable, "-c", script, lane.value, *more],
             cwd=REPO_ROOT,
             env={
                 "PATH": os.environ["PATH"],
@@ -1461,6 +1514,8 @@ def start(town: Town) -> Iterator[Callable[..., Child]]:
                 "SUPABASE_URL": town.settings.supabase_url,
                 "APP_ENV": "local",
                 "LOG_LEVEL": "INFO",
+                "ANTHROPIC_API_KEY": "",  # whatever the root .env holds
+                "WHATSAPP_QUIET_GAP_SECONDS": "0",
                 "T379_QUEUE_ROLE": town.principal.queue_role,
                 "T379_JOB_ROLE": town.principal.role,
             },
@@ -1476,6 +1531,32 @@ def start(town: Town) -> Iterator[Callable[..., Child]]:
         if process.poll() is None:
             process.kill()
         process.wait(timeout=10)
+
+
+async def test_the_customers_command_answers_a_customer(
+    town: Town, start: Callable[..., Child]
+) -> None:
+    """`--lane customers` as production runs it, whose process sets itself up: two
+    customers get their reply on WhatsApp, each her own."""
+    (customers,) = town.salons(2)
+    child = start(Lane.CUSTOMERS, script=COMMAND_CHILD)
+    now = datetime.now(UTC) - timedelta(minutes=1)
+    await town.write(customers, "שלום, {word}", since=now)
+    await town.idle()
+    child.process.send_signal(signal.SIGTERM)
+    assert child.finish(10) == 0
+    child.assert_clean_output()
+    sent = town.sql(
+        "select m.contact_id, e.payload -> 'parts' -> 0 ->> 'text' "
+        "from public.channel_messages m join public.conversation_events e "
+        "using (conversation_id, turn) where m.direction = 'outbound' "
+        "and m.delivery_status = 'sent' and e.kind = 'reply' order by 1"
+    )
+    assert sent == [
+        f"{customer.contact}|שלום {customer.word}, במה אפשר לעזור?"
+        for customer in customers
+    ]
+    assert town.jobs() == ["succeeded"] * 2
 
 
 def jobs_of(child: Child, message: str) -> list[int]:
@@ -1521,6 +1602,42 @@ async def test_killing_one_lane_s_process_leaves_the_other_working(
     assert town.jobs("status, attempts", f"id = {lost}") == ["succeeded|2"]
     assert jobs_of(living, "lane job started") == [done]
     assert jobs_of(again, "lane job started") == [lost]
+
+
+async def test_a_killed_turn_gives_its_place_to_the_customer_who_writes_again(
+    town: Town, start: Callable[..., Child]
+) -> None:
+    """Her turn is queued as the webhook does, one waiting job for a customer, and dies
+    with its process; she writes again. The dead job cannot wait again beside her new
+    one, so the sweep closes it, or the two would hold each other and everyone in her
+    place: she and the salon's next customer there are both answered."""
+    her, next_one = (Customer(n, BUSINESS, OTHER) for n in (0, 3))  # one place
+    await town.wake(her)
+    dead = start(Lane.CUSTOMERS, hang=True)
+    await asyncio.to_thread(dead.wait_for_line, "lane job started")
+    dead.process.send_signal(signal.SIGKILL)
+    assert dead.finish(5) == -signal.SIGKILL
+    await town.wake(her)
+    await town.wake(next_one)
+    assert len(set(town.jobs("lock, 0 as id"))) == 1
+    assert town.jobs() == ["doing", "todo", "todo"]
+    lost, again, after = (int(job) for job in town.jobs("id"))
+
+    town.sql(
+        "update procrastinate.procrastinate_workers set last_heartbeat = "
+        "now() - interval '1 minute'"
+    )
+    living = start(Lane.CUSTOMERS)
+    await town.idle()
+    living.process.send_signal(signal.SIGTERM)
+    assert living.finish(5) == 0
+    living.assert_clean_output()
+    assert town.jobs("id, status") == [
+        f"{lost}|failed",
+        f"{again}|succeeded",
+        f"{after}|succeeded",
+    ]
+    assert jobs_of(living, "lane job done") == [again, after]
 
 
 @pytest.mark.parametrize("lane", list(Lane))
