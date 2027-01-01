@@ -376,6 +376,10 @@ class Settings(BaseSettings):
     brain_write_rate_window_seconds: float = Field(default=60.0, ge=1, le=86400)
     publish_rate_limit: int = Field(default=20, ge=1, le=100000)
     publish_rate_window_seconds: float = Field(default=600.0, ge=1, le=86400)
+    # T368: starts of a practice chat on the draft. Each may keep a snapshot row for
+    # good and calls no model, so no spending cap counts it.
+    draft_start_rate_limit: int = Field(default=30, ge=1, le=100000)
+    draft_start_rate_window_seconds: float = Field(default=600.0, ge=1, le=86400)
     max_businesses_per_account: int = Field(default=10, ge=1, le=1000)
     # T303 (ADR-033): the key that seals a connection's secrets, a card's token (T457)
     # and a card setup's attempt (T460), made once per machine by `make up`

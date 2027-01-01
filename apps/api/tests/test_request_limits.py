@@ -13,7 +13,7 @@ import pytest
 from aibos_api.app import create_app
 from aibos_api.core.body_limit import EXEMPT, BodyLimitMiddleware, is_exempt
 from aibos_api.core.errors import AppError, ErrorCode
-from aibos_api.core.rate_limit import SlidingWindow
+from aibos_api.core.rate_limit import RequestLimits, SlidingWindow
 from aibos_api.core.settings import ENV_FILE, Settings
 from aibos_api.modules.identity.businesses import require_room_for_one_more
 from aibos_api.modules.identity.limits import (
@@ -280,6 +280,8 @@ _LIMIT_SETTINGS = (
     ("brain_write_rate_window_seconds", 60, 1, 86400),
     ("publish_rate_limit", 20, 1, 100000),
     ("publish_rate_window_seconds", 600, 1, 86400),
+    ("draft_start_rate_limit", 30, 1, 100000),
+    ("draft_start_rate_window_seconds", 600, 1, 86400),
     ("max_businesses_per_account", 10, 1, 1000),
 )
 
@@ -477,6 +479,22 @@ def test_rate_the_publish_window_is_a_setting(
     assert (
         client.post(ROLLBACK, json={"version": 1}, headers=headers).status_code != 429
     )
+
+
+def test_rate_the_draft_starts_are_settings(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """T368: 2 in 30 s, not the defaults. That the route counts a start on the draft,
+    and only that, needs the database: `test_receptionist_routes.py`."""
+    now = [0.0]
+    settings = make_settings(
+        draft_start_rate_limit=2, draft_start_rate_window_seconds=30
+    )
+    starts = RequestLimits.from_settings(settings, clock=lambda: now[0]).draft_starts
+    user = USER_A
+    assert [starts.take(user) for _ in range(3)] == [None, None, 30]
+    now[0] = 30.0
+    assert starts.take(user) is None
 
 
 def test_rate_the_limits_are_settings(limited: Callable[..., TestClient]) -> None:

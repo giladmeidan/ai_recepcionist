@@ -123,36 +123,44 @@ export function useItemNames(gate: GateId) {
     });
 }
 
+// Where each thing that stops the `document` gate is put right. "שיחת ניסיון" refuses a draft for the same codes
+// (T368) and links the same way.
+export function useDocumentFixes(businessId: string) {
+  const t = useTranslations("Publish.gates");
+  const locale = useLocale();
+  return (items: readonly string[]): { label: string; href: string }[] => {
+    const to = (path: string) => getPathname({ href: path, locale });
+    const fixes = [];
+    if (items.includes("no_services")) {
+      fixes.push({
+        label: t("document.toServices"),
+        href: to(detailsPath(businessId, "services")),
+      });
+    }
+    if (items.includes("no_weekly_hours")) {
+      fixes.push({ label: t("document.toHours"), href: to(detailsPath(businessId, "hours")) });
+    }
+    if (items.includes("document_too_large")) {
+      fixes.push({ label: t("document.toDetails"), href: to(detailsPath(businessId)) });
+    }
+    return fixes;
+  };
+}
+
 function GateRow({ gate, businessId }: { gate: Gate; businessId: string }) {
   const t = useTranslations("Publish.gates");
   const locale = useLocale();
   const names = useItemNames(gate.id)(gate.items);
   const apart = useItemNames(gate.id)(gate.apart ?? []);
   const href = (path: string) => getPathname({ href: path, locale });
+  const documentFixes = useDocumentFixes(businessId);
   // A run that has not ended has not failed (T363).
   const running = simulationRunning(gate);
   const fixes: { label: string; href: string }[] = [];
   if (!gate.passed) {
     switch (gate.id) {
       case "document":
-        if (gate.items.includes("no_services")) {
-          fixes.push({
-            label: t("document.toServices"),
-            href: href(detailsPath(businessId, "services")),
-          });
-        }
-        if (gate.items.includes("no_weekly_hours")) {
-          fixes.push({
-            label: t("document.toHours"),
-            href: href(detailsPath(businessId, "hours")),
-          });
-        }
-        if (gate.items.includes("document_too_large")) {
-          fixes.push({
-            label: t("document.toDetails"),
-            href: href(detailsPath(businessId)),
-          });
-        }
+        fixes.push(...documentFixes(gate.items));
         break;
       case "critical_facts":
         fixes.push(

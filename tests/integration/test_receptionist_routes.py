@@ -25,20 +25,23 @@ import httpx
 import pytest
 from aibos_api.app import create_app
 from aibos_api.core.db import create_session_factory
+from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.integrations.calendars import same_calendar_for_all
 from aibos_api.modules.integrations.fake_calendar import FakeCalendar
 from aibos_api.modules.llm import (
     Capabilities,
     LLMError,
     LLMRequest,
+    ProviderOverloaded,
     ProviderUnavailable,
     Reply,
     ToolCall,
     scripted_reply,
 )
 from aibos_api.modules.llm.runner import CallRunner, StreamSink
-from aibos_api.modules.receptionist import events
+from aibos_api.modules.receptionist import conversations, events
 from aibos_api.modules.receptionist.texts import REPLY_LENGTH_HE
+from aibos_api.modules.snapshots import service as snapshots
 from aibos_api.modules.snapshots.document import canonical_text, content_hash_of
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -61,8 +64,13 @@ from tests.integration.test_receptionist_turn import (
     take,
     throwaway_db,
 )
+from tests.integration.test_snapshots import CUT, fill, set_price
 from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at, document
-from tests.support.publishable import complete_critical_facts, run_on_draft_of
+from tests.support.publishable import (
+    complete_critical_facts,
+    publish_draft,
+    run_on_draft_of,
+)
 
 __all__ = ["engine", "throwaway", "throwaway_db"]
 
@@ -1437,3 +1445,294 @@ async def test_the_playground_cap_counts_only_its_own_path_business_and_window(
 
 async def rig_chat_of_b(rig: Rig) -> uuid.UUID:
     return other_chat(rig, rig.b, "playground")
+
+
+# --- a chat on the draft (T368) -------------------------------------------------------
+
+
+def stored(rig: Rig, business: uuid.UUID) -> list[str]:
+    """Every snapshot row, then every chat and every stored event, of the business."""
+    return rig.sql(
+        "select coalesce(version::text, 'draft') from public.snapshots "
+        f"where business_id = '{business}' order by version nulls last"
+    ) + rig.sql(
+        "select (select count(*) from public.conversations "
+        f"where business_id = '{business}') || '/' || (select count(*) "
+        f"from public.conversation_events where business_id = '{business}')"
+    )
+
+
+async def start_as(rig: Rig, business: uuid.UUID, **body: Any) -> httpx.Response:
+    return await rig.client.post(
+        f"{rig.base(business)}/conversations", json=body, headers=bearer(rig.user_a)
+    )
+
+
+async def view_of(
+    rig: Rig, conversation: uuid.UUID, business: uuid.UUID | None = None
+) -> httpx.Response:
+    return await rig.client.get(
+        f"{rig.base(business)}/conversations/{conversation}",
+        headers=bearer(rig.user_a),
+    )
+
+
+def all_services() -> Any:
+    keys = tuple(f"services/{n}" for n in range(1, 5))
+    return scripted_reply(answer("כן, יש תספורת.", facts=keys))
+
+
+def cut_price(done: dict[str, Any]) -> str:
+    (price,) = [
+        f["fields"]["price"]
+        for f in done["facts_used"]
+        if f["fields"].get("name") == CUT
+    ]
+    return str(price)
+
+
+async def asked(rig: Rig, conversation: uuid.UUID) -> tuple[str, dict[str, Any]]:
+    """One turn of the chat: what the model was told, and the stored turn."""
+    rig.model.queue.append(all_services())
+    sent = await rig.send(conversation)
+    assert sent.status_code == 200, sent.text
+    found, _ = parse(sent.text)
+    assert names(found)[-1] == "done", found[-1]
+    return rig.model.system_texts[-1], found[-1][1]["turn"]
+
+
+async def test_a_draft_chat_answers_from_the_brain_as_stored_when_it_was_opened(
+    rig: Rig, throwaway: Target
+) -> None:
+    """Criteria 1, 3 (the API's part) and 4."""
+    fill(throwaway, rig.a)  # the Brain says 180; the live version 1 says 120
+    live = await rig.start()
+    made = await start_as(rig, rig.a, draft=True)
+    assert made.status_code == 201, made.text
+    assert (made.json()["version"], made.json()["channel"]) == (None, "playground")
+    draft = uuid.UUID(made.json()["conversation_id"])
+
+    told, done = await asked(rig, draft)
+    assert "180.00" in told and "120.00" not in told
+    assert cut_price(done) == "fixed 180.00 ILS"
+    told, _ = await asked(rig, live)
+    assert "120.00" in told and "180.00" not in told
+
+    set_price(throwaway, rig.a, "190")  # an edit after the chat opened
+    told, done = await asked(rig, draft)
+    assert "180.00" in told and cut_price(done) == "fixed 180.00 ILS"
+    told, _ = await asked(rig, await rig.start(draft=True))
+    assert "190.00" in told and "180.00" not in told
+
+    # A reload: the same turns, still a draft, also after that draft was published.
+    set_price(throwaway, rig.a, "180")
+    async with user_session_scope(
+        rig.app.state.session_factory, UserContext(user_id=rig.user_a.id)
+    ) as session:
+        assert (await publish_draft(session, rig.a)).snapshot.version == 2
+    view = (await view_of(rig, draft)).json()
+    assert view["version"] is None and len(view["turns"]) == 2
+
+
+async def test_a_business_that_never_published_tries_its_draft(
+    rig: Rig, throwaway: Target
+) -> None:
+    """Criteria 2 and 12."""
+    (business,) = seed(throwaway, Seed(rig.user_a.id, "New"))
+    fill(throwaway, business)
+    refused = await start_as(rig, business)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (
+        409,
+        "not_published",
+    )
+    assert stored(rig, business) == ["0/0"]
+    made = await start_as(rig, business, draft=True)
+    assert made.status_code == 201 and made.json()["version"] is None
+    conversation = made.json()["conversation_id"]
+    rig.model.queue.append(all_services())
+    url = rig.send_url(uuid.UUID(conversation), business)
+    body = {"message_key": str(uuid.uuid4()), "text": "יש תספורת?"}
+    sent = await rig.client.post(url, json=body, headers=bearer(rig.user_a))
+    assert names(parse(sent.text)[0])[-1] == "done"
+
+    # A draft with no changes is the published row: that version, and no new row.
+    async with user_session_scope(
+        rig.app.state.session_factory, UserContext(user_id=rig.user_a.id)
+    ) as session:
+        assert (await publish_draft(session, business)).snapshot.version == 1
+    rows = stored(rig, business)[:-1]
+    same = await start_as(rig, business, draft=True)
+    assert (same.status_code, same.json()["version"]) == (201, 1)
+    assert stored(rig, business)[:-1] == rows
+    again = await view_of(rig, uuid.UUID(same.json()["conversation_id"]), business)
+    assert again.json()["version"] == 1
+
+
+async def test_another_business_s_user_can_do_nothing_with_a_draft(
+    rig: Rig, throwaway: Target
+) -> None:
+    """Criterion 8."""
+    fill(throwaway, rig.a)
+    mine = await rig.start(draft=True)
+    before = stored(rig, rig.a)
+    body = {"message_key": str(uuid.uuid4()), "text": "שלום"}
+    missing = rig.send_url(uuid.uuid4(), rig.b)
+    cases: list[tuple[str, str, dict[str, Any] | None]] = [
+        ("POST", f"{rig.base(rig.a)}/conversations", {"draft": True}),
+        ("GET", f"{rig.base(rig.a)}/conversations/{mine}", None),
+        ("POST", rig.send_url(mine, rig.a), body),
+        ("GET", f"{rig.base(rig.b)}/conversations/{mine}", None),
+        ("POST", rig.send_url(mine, rig.b), body),
+        ("POST", missing, body),  # a missing chat: the one body they all match
+    ]
+    answers = []
+    for method, path, payload in cases:
+        response = await rig.client.request(
+            method, path, json=payload, headers=bearer(rig.user_b)
+        )
+        assert response.status_code == 404, (method, path, response.text)
+        error = response.json()["error"]
+        error.pop("request_id")
+        answers.append(error)
+    assert all(a == answers[-1] for a in answers)
+    assert stored(rig, rig.a) == before and rig.model.requests == []
+
+
+@pytest.mark.parametrize("role", ["operator", "viewer"])
+async def test_only_an_owner_or_an_administrator_uses_a_draft_chat(
+    role: str, rig: Rig, throwaway: Target
+) -> None:
+    """Criterion 9: also an administrator who lost the role since the chat opened."""
+    fill(throwaway, rig.a)
+    member = (
+        "update public.business_members set role = '{}' "
+        f"where business_id = '{rig.a}'"
+    )
+    rig.sql(member.format("administrator"))
+    draft = await rig.start(draft=True)
+    live = await rig.start()
+    answered = uuid.uuid4()
+    assert names(parse((await rig.send(draft, key=answered)).text)[0])[-1] == "done"
+    rig.sql(member.format(role))
+    before, calls = stored(rig, rig.a), len(rig.model.requests)
+
+    refused = await start_as(rig, rig.a, draft=True)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (403, "forbidden")
+    read = await view_of(rig, draft)
+    sent = await rig.send(draft)  # the message is not stored
+    resent = await rig.send(draft, key=answered)  # nor is the stored reply given again
+    for response in (read, sent, resent):
+        assert (response.status_code, response.json()["error"]["code"]) == (
+            404,
+            "not_found",
+        )
+    assert stored(rig, rig.a) == before and len(rig.model.requests) == calls
+    # Their chats on a version work as before.
+    assert (await view_of(rig, live)).status_code == 200
+    assert names(parse((await rig.send(live)).text)[0])[-1] == "done"
+
+
+@pytest.mark.parametrize(
+    ("missing", "blocker"),
+    [("services", "no_services"), ("business_hours", "no_weekly_hours")],
+)
+async def test_a_draft_that_cannot_be_published_opens_no_chat_and_stores_nothing(
+    missing: str, blocker: str, rig: Rig, throwaway: Target
+) -> None:
+    """Criterion 10."""
+    fill(throwaway, rig.a)
+    rig.sql(f"delete from public.{missing} where business_id = '{rig.a}'")
+    before = stored(rig, rig.a)
+    refused = await start_as(rig, rig.a, draft=True)
+    assert refused.status_code == 409, refused.text
+    error = refused.json()["error"]
+    assert error["code"] == "draft_not_ready"
+    assert [d["type"] for d in error["details"]] == [blocker]
+    assert stored(rig, rig.a) == before and rig.model.requests == []
+
+
+async def test_a_draft_start_that_is_wrong_or_fails_leaves_nothing(
+    rig: Rig, throwaway: Target, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Criterion 11."""
+    fill(throwaway, rig.a)
+    before = stored(rig, rig.a)
+    both = await start_as(rig, rig.a, draft=True, version=1)
+    assert (both.status_code, both.json()["error"]["code"]) == (422, "validation_error")
+    assert stored(rig, rig.a) == before
+
+    def broken(_: Any) -> str:  # after the draft row and the chat's row were written
+        raise RuntimeError(SECRET)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(conversations, "greeting_of", broken)
+        failed = await start_as(rig, rig.a, draft=True)
+    assert failed.status_code == 500 and SECRET not in failed.text
+    assert stored(rig, rig.a) == before
+
+    # A model or network failure ends a draft chat's turn as it ends any other.
+    conversation = await rig.start(draft=True)
+    rig.model.queue.append(ProviderOverloaded("busy"))
+    found, _ = parse((await rig.send(conversation)).text)
+    assert found[-1][1]["turn"]["failure_code"] == "model_overloaded"
+
+
+async def test_two_draft_starts_at_once_give_two_chats_on_one_draft_row(
+    rig: Rig, throwaway: Target, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two tabs, or two administrators: both read that no row of the draft's hash is
+    there before either has inserted one."""
+    fill(throwaway, rig.a)
+    read = snapshots._row_of_hash
+    both, reads = asyncio.Barrier(2), 0
+
+    async def together(*args: Any) -> Any:
+        nonlocal reads
+        reads += 1
+        mine = reads
+        found = await read(*args)
+        if mine <= 2:
+            await both.wait()
+        return found
+
+    monkeypatch.setattr(snapshots, "_row_of_hash", together)
+    made = await asyncio.wait_for(
+        asyncio.gather(
+            start_as(rig, rig.a, draft=True), start_as(rig, rig.a, draft=True)
+        ),
+        20,
+    )
+    assert [r.status_code for r in made] == [201, 201], [r.text for r in made]
+    assert len({r.json()["conversation_id"] for r in made}) == 2
+    assert reads == 3  # the loser read again, for the winner's row
+    assert stored(rig, rig.a) == ["1", "draft", "2/0"]
+
+
+async def test_one_account_starts_a_limited_number_of_draft_chats(
+    rig: Rig, throwaway: Target
+) -> None:
+    """A draft start keeps a row for good and calls no model, so no spending cap holds
+    it: 30 in 10 minutes. A chat on a version is not counted."""
+    fill(throwaway, rig.a)
+    for _ in range(30):
+        await rig.start(draft=True)
+    before = stored(rig, rig.a)
+    refused = await start_as(rig, rig.a, draft=True)
+    assert refused.status_code == 429, refused.text
+    assert refused.json()["error"]["code"] == "rate_limited"
+    assert 1 <= int(refused.headers["retry-after"]) <= 600
+    assert stored(rig, rig.a) == before
+    assert (await start_as(rig, rig.a)).status_code == 201
+
+
+async def test_draft_chats_spend_the_playground_s_daily_cap(
+    rig: Rig, throwaway: Target
+) -> None:
+    """Criterion 13."""
+    fill(throwaway, rig.a)
+    with_playground_cap(rig, 0.05)
+    conversation = await rig.start(draft=True)
+    spend_row(rig, rig.a, conversation, "0.05")  # a draft chat's own spend counts
+    found, _ = parse((await rig.send(conversation)).text)
+    assert found[-1][1]["turn"]["failure_code"] == "budget_exhausted"
+    assert rig.model.requests == []

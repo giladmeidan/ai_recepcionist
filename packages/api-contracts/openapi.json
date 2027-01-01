@@ -1804,6 +1804,7 @@
       },
       "ConversationStart": {
         "additionalProperties": false,
+        "description": "`version` None: the chat is on a stored draft (T368).",
         "properties": {
           "channel": {
             "enum": [
@@ -1824,8 +1825,15 @@
             "type": "string"
           },
           "version": {
-            "title": "Version",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
@@ -1875,8 +1883,15 @@
             "type": "array"
           },
           "version": {
-            "title": "Version",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
@@ -2940,6 +2955,7 @@
           "proposal_incomplete",
           "publish_refused",
           "not_published",
+          "draft_not_ready",
           "turn_in_progress",
           "conversation_full",
           "model_unavailable",
@@ -9089,8 +9105,13 @@
       },
       "StartConversationRequest": {
         "additionalProperties": false,
-        "description": "`version` None means the live one.",
+        "description": "`version` None means the live one. `draft` asks for the Brain as it is now\n(T368: owner or administrator), and then no version may be named.",
         "properties": {
+          "draft": {
+            "default": false,
+            "title": "Draft",
+            "type": "boolean"
+          },
           "version": {
             "anyOf": [
               {
@@ -15944,7 +15965,7 @@
         ]
       },
       "post": {
-        "description": "Start a chat with the receptionist, on the live version or on `version`.",
+        "description": "Start a chat with the receptionist: on the live version, on `version`, or on the\ndraft. Starts on the draft are limited per account (429).",
         "operationId": "start_chat",
         "parameters": [
           {
@@ -15996,6 +16017,16 @@
             },
             "description": "No valid access token."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -16014,7 +16045,7 @@
                 }
               }
             },
-            "description": "error.code is not_published: nothing is live to chat with."
+            "description": "error.code is not_published: nothing is live to chat with. Or, for a draft, draft_not_ready: one detail per reason."
           },
           "422": {
             "content": {
@@ -16025,6 +16056,16 @@
               }
             },
             "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "rate_limited: this account made too many of these in a short time. Nothing was written; `Retry-After` says in seconds when to try again."
           },
           "503": {
             "content": {
