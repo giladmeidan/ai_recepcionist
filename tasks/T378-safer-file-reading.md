@@ -9,7 +9,7 @@ touches: `modules/sources`, `core/storage*.py`, `app.py`, `aibos_workers/extract
 status: building
 lane: project thread
 branch: task/T378-safer-file-reading
-pr:
+pr: 242
 done:
 waits:
 spend:
