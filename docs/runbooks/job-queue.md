@@ -263,6 +263,9 @@ busy waits up to 3 s and then fails (503, or a turn that fails), so measure afte
 needs the same values, these and the request limits** (`*_RATE_LIMIT*` in `.env.example`): the copies share the counts
 in the database, and each judges them by its own numbers.
 
+**The migration goes before the code** (`20270101170000_shared_limits.sql`, T383): a limit that cannot be checked
+refuses, so on a database without it every counted change and every answer is 503.
+
 **Measured** with `uv run --all-packages python -m tests.load.two_copies full` (two copies behind a local balancer, 20
 answers at once on each, saves, lists, webhooks and both lanes busy; scripted model; T383, `tasks/evidence/T383/`):
 76 connections at one moment (18 + 18 for the copies, `customers` 22, `background` 15, sign-in and storage 3), 21 free,

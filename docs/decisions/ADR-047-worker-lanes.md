@@ -6,6 +6,11 @@ Accepted, 1 January 2027 (the owner approved the T379 brief the same day: 3 cust
 salon's daily cap may be passed by the turns already running, simulations last). Changes ADR-016's "one job at a time";
 dated notes in ADR-016, 030, 032, 036 and 039.
 
+T383, 1 January 2027 (ADR-050): a copy of the API now holds at most 18 connections (12, 2 and 4, all settings), not 45.
+Two copies of the API, both lanes and Supabase's own services take at most 87 of Postgres's 97, which leaves 10;
+measured with everything at full work: 76 (`tasks/evidence/T383/full.txt`). The "3 of 97 free" below is the number
+before it. Decision text is not edited.
+
 ## Context
 
 One worker ran one job at a time for every salon. A reading may take 300 s and a WhatsApp turn 90 s, so one salon's

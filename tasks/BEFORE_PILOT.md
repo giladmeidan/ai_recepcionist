@@ -149,8 +149,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 - **First customer chat** `security` · *before the web chat link (T308, Later); WhatsApp has its own principal since T315 (ADR-032)*
 
   A narrow customer principal pinned to one business and one conversation, never the service role (`require_role` and
-  `get_snapshot` ask for a member today). The send route holds two pool connections while it claims a turn, so about 15
-  sends at the same instant can answer 503 after 3 s (T105)
+  `get_snapshot` ask for a member today). (T105's other point, two pool connections held by a send while it claims a turn,
+  is done in T383.)
 
 - **Who may read chats** `security` `owner` · *before real customers write in, or before WS-6, whichever is first*
 
@@ -411,10 +411,10 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   changed, and from version 2 the box reads "קראתי את השינויים ואני מאשר/ת שהמזכירה תענה לפיהם"; step 6, she greets twice after a bare "שלום", and
   the example second customer needs new numbers if used before; the last line, "The phase closes when you say so".
 
-- **T051 limits, what is left** `security` · *before a second API process, or public sign-up*
+- **T051 limits, what is left** `security` · *before public sign-up*
 
-  (1) The Brain-write and publish counters live in the API process's memory (owner Q2): N processes allow N times the limit
-  and a restart forgets; move them to Postgres or the edge before a second API process. (2) Per-account spend (owner Q3,
+  (1) Done in T383 (ADR-050): the per-user limits are counted in the database, one count for every copy of the API, and
+  a restart forgets none. (2) Per-account spend (owner Q3,
   T323 Q4): an account's 10 businesses can add 10 × `LLM_PLATFORM_PER_BUSINESS_CEILING_USD` to the platform sum.
   (3) Rate limits on the other write routes (chat, setup, simulation, inbox, billing) before public sign-up.
 
@@ -707,7 +707,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 - **T380** `ui` · *when a salon has over 10,000 customers, or searches often*
 
   A search in "שיחות" still looks at every customer of the salon (about 0.3 s with 10,000). One user reads three lists or searches at once,
-  but several users of one big salon can still fill the database's 15 connections together, and each API process counts for itself (T383).
+  but several users of one big salon can still fill the database's 12 connections together, and each API process counts for itself (T383).
   The numbers over the tabs count all the salon's chats: about 10 ms with 20,000 chats, and growing with them.
 
 - **T369** `ai` · *before the pilot, or when a salon publishes a "from" price*

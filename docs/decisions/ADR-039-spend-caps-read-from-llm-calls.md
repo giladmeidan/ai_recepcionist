@@ -8,6 +8,8 @@ T043, 18 December 2026 (ADR-044), Decision 2's "executable by `aibos_api` only" 
 
 T379, 1 January 2027 (ADR-047): the worker is two processes, so there is one more gate that the others cannot see, and the customers' process runs 8 turns at once instead of 1. The platform's total can pass the cap by what the other processes have in flight and by the later calls of every turn that runs, in the same process too: for the customers' process 8 turns × 4 calls = 32 at most (40 on our own diary); ADR-047 has the other processes. A business's WhatsApp cap can be passed by all the calls of its running turns, at most `WORKER_TURNS_PER_BUSINESS` (3) turns instead of 1, when every process has the same value. Both are tested (`tests/integration/test_worker_lanes.py`).
 
+T383, 1 January 2027 (ADR-050): two copies of the API are two more gates that cannot see each other. The platform's total can pass the cap by what the other copy has in flight and by the later calls of the turns it is running (at most 20 a copy); the owner accepted this with the T383 plan. Tested (`tests/integration/test_spend_caps.py`, two gates on one database). The per-user and per-salon counts of the API are now in the database; the platform's gate stays in each process.
+
 ## Context
 
 Until T323 the API and the worker each held a lifetime `Budget(LLM_RUN_BUDGET_USD)` in memory: a
