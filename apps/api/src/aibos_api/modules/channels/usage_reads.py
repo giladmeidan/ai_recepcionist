@@ -4,7 +4,11 @@
 in `[start, end)` (by `created_at`; `sent`, or `delivered` / `read` after it), the same
 ids `channels/outbox.py` records as the source of a `whatsapp.outbound_part` usage row.
 A part of the owner's own tools' conversations is left out, as the ledger leaves it out.
-`unknown` and `failed` are not parts the ledger counts. Read only.
+`unknown` and `failed` are not parts the ledger counts. A part whose chat was deleted as
+old is missed here while the ledger has it (T384): where chats are kept for less than
+the billing period and the time until its close, that much of the comparison is blind
+(`docs/runbooks/keeping-data.md`). The bill is made from the ledger and does not change.
+Read only.
 """
 
 from __future__ import annotations

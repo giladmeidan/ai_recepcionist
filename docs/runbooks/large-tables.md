@@ -47,7 +47,8 @@ uv run --all-packages python scripts/check_indexes.py
 ```
 
 It checks the local stack. For another database, put its URL in `INDEX_CHECK_DATABASE_URL`;
-the URL is never printed. Exit 0: every index can be used. Exit 1: it names those that
+the URL is never printed. It refuses an address or a variable (`PGHOSTADDR`) that could
+send it to another database than it says. Exit 0: every index can be used. Exit 1: it names those that
 cannot. Exit 2: nothing was checked.
 
 The build waits for transactions that were open when it started, so a forgotten open
