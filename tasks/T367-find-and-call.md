@@ -12,7 +12,7 @@ branch: task/T367-find-and-call
 pr: 232
 done: 2027-01-01
 waits:
-spend: 0
+spend:
 ---
 # T367: find a customer and call them
 
