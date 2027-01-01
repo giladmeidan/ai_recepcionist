@@ -6,10 +6,10 @@ track: full
 tags: ai ui
 depends: T385
 touches: simulation web
-status: building
+status: review
 lane:
 branch: task/T387-full-test-real-times
-pr:
+pr: 246
 done:
 waits:
 spend:
