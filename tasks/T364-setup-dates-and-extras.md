@@ -110,11 +110,71 @@ Built by the orchestrator in the project thread (no separate `planner` or `build
 Checked here: `make lint`, `make typecheck`, `make contract-check`, `make imports`; interview, onboarding and owner-change tests; `src/setup` and messages tests;
 `setup.spec.ts` in Chromium (3 passed). Screens: `tasks/evidence/T364/`. The whole gate is CI's.
 Not done yet: any run on the real model (needs the Mac), and `interview.baseline.json`.
-Limits: "January 3" in English, a range of dates, and "סוגרים" with a date but no hour or "closed" are not saved as one-off days.
+Limits: "January 3" in English and a range of days are asked about, not saved. After "on which treatment?" the owner must say the amount again.
 
 ---
 
 ## Review — one round
+
+On 3a943097, all four in parallel; 0 blockers.
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| C1 | major | `one_off.py`, `numbers.py` | A year on one date is used for another in the same sentence | "ב-31.12 וב-1.1.2027 סגור" | fixed in eea4395 |
+| C2 | major | `one_off.py` | A weekday said beside a date is lost | "בשבת וב-25 בדצמבר סגור" | fixed in eea4395 |
+| C3 | major | `with_extra` | 15 is "already there" inside 150 | "תוספת 15" over "תוספת 150" | fixed in eea4395 |
+| C4 | major | `with_extra` | Two amounts for one extra kept as sure; a third hair extra replaces a waiting one | "התוספת היא 70 ש״ח" over 50 | fixed in eea4395 |
+| C5 | major | `one_off.py` | An extra with no amount is stored and can erase one | "תוספת לשיער ארוך" over 50 | fixed in eea4395 |
+| C6 | major | `treatment_of` | With one treatment known, another one's extra lands on it | men's haircut, women's known | fixed in eea4395 |
+| C7 | major | `one_off.py` | "Closed" wins over a stated hour | "נסגור ב-14:00", `is_closed` | fixed in eea4395 |
+| C8 | minor | `one_off.py` | A closing that passed is stored for next year | "ב-10 בדצמבר היינו סגורים" | fixed in eea4395 |
+| C9 | minor | `interview.py` | Two unclear things: the second is silent | date and extra in one message | fixed in eea4395 |
+| C10 | minor | `one_off.py` | A base price in the charge's quote is dropped | "צבע 300, תוספת 50" | fixed in eea4395 |
+| C11 | minor | `one_off.py` | A cut two-digit year is missed | "14.2.30" quoted "14.2" | fixed in eea4395 |
+| C12 | minor | `interview_evals.py` | The results file hides what became of dates and extras | `reading` | fixed in eea4395 |
+
+### AI behaviour — `eval-engineer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| E1 | major | `interview.he.yaml` | The doubt case cannot fail (no hour in it) | hedge check off: passes | fixed in eea4395 |
+| E2 | major | prompt rule 8 | "Depends on the customer" reads as an extra and drops a price | `price-from` | fixed in eea4395 |
+| E3 | major | `one_off.py` | After our question a treatment's name alone is stored as a charge | "בצבע מלא" | fixed in eea4395 |
+| E4 | major | cases | The expected text depends on where the quote is cut | "יש תוספת 50" | fixed in eea4395 |
+| E5 | major | `one_off.py` | A date the model made up is not asked about | "בערב פסח" with 04-01 | fixed in eea4395 |
+| E6 | major | rule 7, `one_off.py` | Of a range only its two ends are stored | "מ-1.8 עד 10.8" | fixed in eea4395 |
+| E7 | major | rule 7 | A missing hour may be filled from the week | by reading | fixed in eea4395 |
+| E8 | minor | rule 7 | "ביום שישי" may be read as one Friday | by reading | fixed in eea4395 |
+| E9 | minor | `_same_day` | C2 |  | fixed in eea4395 |
+| E10 | minor | rule 5 | An add-on with no price may come as an extra too | "תוספת של מסכה" | fixed in eea4395 |
+| E11 | minor | `interview_evals.py:615` | A follow-up is still printed as a soft `fell_back` | by reading | dropped |
+
+### Tests — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| Q1 | major | `_same_day` | The closed branch and the overlap have no test | two mutations stay green | fixed in eea4395 |
+| Q2 | major | `_add_date` | No test that the quote is the owner's | mutation | fixed in eea4395 |
+| Q3 | major | `_add_extra` | Code's own doubt check has no test | mutation | fixed in eea4395 |
+| Q4 | major | `owner.py:630` | The date's row before the weekday's has no test | mutation | fixed in eea4395 |
+| Q5 | major | `interview.py` | C9 |  | fixed in eea4395 |
+| Q6 | minor | tests | Merge of two items, past day, judge, hostile text, e2e date | by reading | fixed in eea4395 |
+
+### Security — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| S1 | major | `_add_extra` | C5: any sentence with "יותר" is stored as the owner's words | "אל תגבי יותר כסף" | fixed in eea4395 |
+| S2 | minor | `one_off.py` | A quote cut inside a number passes | "4 בדצמבר" of "24 בדצמבר" | fixed in eea4395 |
+| S3 | minor | `interview.py` | A suggested description undoes an extra of the same message | two extras, one unsure | fixed in eea4395 |
+| S4 | minor | `with_extra` | The wrong sentence can be replaced | "ארוך מאוד" and "ארוך" | fixed in eea4395 |
+| S5 | note | `CLOSED_WORDS` | "לא סגורים" counts as closed | dated days only here | fixed in eea4395 |
+
+E11: the soft line stays, it shows a question nobody needed on an old case. S3 across two messages stays possible: a waiting suggestion is the description as it was;
+the screen shows before and after. S5 stays as it was for a document's facts. The code and security reviewers: the judge in `scripts/` gets weaker nowhere; the fix adds
+only a diagnostic list there (`_one_offs_read`), which must be read too.
 
 ---
 
