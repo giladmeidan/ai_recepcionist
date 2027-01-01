@@ -39,6 +39,8 @@ from aibos_api.core.credentials import (
 )
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
 from aibos_api.core.errors import AppError
+from aibos_api.modules.identity import _auth_context
+from aibos_api.modules.identity import service as identity_service
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.integrations.calendar_port import CalendarPort, event_id_from_key
 from aibos_api.modules.integrations.calendars import CalendarDirectory, demo_directory
@@ -60,6 +62,7 @@ from aibos_api.modules.receptionist.router import _calendar_of
 from aibos_api.modules.tools import ToolOutcome
 from aibos_api.modules.tools.booking import BOOKING_SECONDS
 from pydantic import SecretStr
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from tests.integration.test_booking_tools import SAID, World, body
@@ -1164,6 +1167,141 @@ async def test_two_chats_racing_for_one_slot_make_one_booking_and_one_event(
     assert len(google.fake.events) == 1 and google.world.count("bookings") == 1
     refused = next(o for o in outcomes if o.outcome is None)
     assert body(refused)["slots"]  # other times are offered
+
+
+# A trigger of this throwaway database only. `claim_tries` counts the tries (a sequence
+# is not rolled back); `aibos.rival` marks the other customer's own insert.
+CLAIM_TRIGGER = """
+create sequence public.claim_tries;
+grant usage on sequence public.claim_tries to public;
+create function public.claim_probe() returns trigger language plpgsql
+security definer set search_path = '' as $$
+declare tried bigint;
+begin
+  if current_setting('aibos.rival', true) = 'yes' then return new; end if;
+  tried := nextval('public.claim_tries');
+  {body}
+  return new;
+end $$;
+create trigger claim_probe before insert on public.booking_claims
+  for each row execute function public.claim_probe();
+"""
+LOCK_388 = (
+    "select from pg_catalog.pg_locks where locktype = 'advisory' and objid = 388 and "
+    "database = (select oid from pg_catalog.pg_database "
+    "where datname = pg_catalog.current_database())"
+)
+# The first try holds lock 388 until the rival, whose claim is in and not committed, has
+# waited for it longer than `deadlock_timeout` (1 s): the rival's own check has then run
+# and found nothing, so the database stops the booking's insert and never the rival's.
+REAL_DEADLOCK = f"""
+  if tried = 1 then
+    perform pg_catalog.pg_advisory_xact_lock(388);
+    for i in 1..500 loop
+      exit when exists ({LOCK_388} and not granted
+        and waitstart < pg_catalog.clock_timestamp() - interval '1.3 seconds');
+      perform pg_catalog.pg_sleep(0.02);
+    end loop;
+  end if;
+"""
+# Each insert stays open a moment; one that starts while another is open is refused.
+ONE_AT_A_TIME = """
+  if not pg_catalog.pg_try_advisory_xact_lock(388) then
+    raise exception 'two claims were being inserted at once';
+  end if;
+  perform pg_catalog.pg_sleep(0.2);
+"""
+
+
+@pytest.fixture
+def claim_trigger(google: Google) -> Iterator[Callable[[str], None]]:
+    def put(body: str) -> None:
+        google.target.sql(CLAIM_TRIGGER.replace("{body}", body))
+
+    yield put
+    google.target.sql(
+        "drop trigger if exists claim_probe on public.booking_claims; "
+        "drop function if exists public.claim_probe(); "
+        "drop sequence if exists public.claim_tries"
+    )
+
+
+@pytest.mark.parametrize(
+    ("rival_ends", "expected", "rows"),
+    [("commit", "slot_taken", 0), ("rollback", "booked", 1)],
+)
+async def test_a_claim_stopped_in_a_deadlock_is_tried_again_and_gets_a_real_answer(
+    google: Google,
+    claim_trigger: Callable[[str], None],
+    monkeypatch: pytest.MonkeyPatch,
+    rival_ends: str,
+    expected: str,
+    rows: int,
+) -> None:
+    """T388: a claim that deadlocks with one that did not take the lock (the calendar
+    reconciler's). The customer hears "taken" (or is booked, when the other claim went
+    away), never "could not confirm". A real deadlock of a real database, every time."""
+    # The forced wait is one statement of about 2.3 s; a slow machine needs over 3 s.
+    monkeypatch.setattr(_auth_context, "USER_STATEMENT_TIMEOUT", "15s")
+    monkeypatch.setattr(identity_service, "USER_TRANSACTION_DEADLINE_SECONDS", 20)
+    await google.connect()
+    claim_trigger(REAL_DEADLOCK)
+    start, end = TEN.isoformat(), (TEN + timedelta(hours=1)).isoformat()
+    rival = asyncio.create_task(
+        asyncio.to_thread(
+            google.target.sql,
+            "begin; set local aibos.rival = 'yes'; "
+            "insert into public.booking_claims (business_id, booking_key, starts_at, "
+            f"ends_at) values ('{google.business}', 'create_booking:rival', "
+            f"'{start}', '{end}'); "
+            # Wait until the booking's first try holds the lock, then ask for it.
+            f"do $$ begin for i in 1..500 loop exit when exists ({LOCK_388} and "
+            "granted); perform pg_sleep(0.02); end loop; end $$; "
+            f"select pg_advisory_xact_lock(388); {rival_ends}",
+        )
+    )
+    try:
+        outcome = await booking(google)
+    finally:
+        await rival  # its own error, if it has one, is the one to see
+    assert (outcome.outcome or body(outcome)["error"]) == expected
+    assert google.one("select last_value from public.claim_tries") == "2"
+    assert google.world.count("bookings") == rows
+    assert len(google.fake.events) == rows
+    if expected == "slot_taken":
+        assert body(outcome)["slots"]  # other times are offered
+        assert "insert" not in google.fake.calls
+
+
+async def test_three_customers_at_the_same_instant_are_answered_one_after_another(
+    google: Google, claim_trigger: Callable[[str], None]
+) -> None:
+    """T388, review 1: with three claims at once the retry alone can run out of tries.
+    The claims of one business wait for each other, so none ever deadlocks."""
+    await google.connect()
+    claim_trigger(ONE_AT_A_TIME)
+    chats = [await google.world.conversation() for _ in range(3)]
+    outcomes = await asyncio.gather(*(booking(google, conversation=c) for c in chats))
+    results = sorted(o.outcome or body(o)["error"] for o in outcomes)
+    assert results == ["booked", "slot_taken", "slot_taken"]
+    assert google.one("select last_value from public.claim_tries") == "3"
+    assert len(google.fake.events) == 1 and google.world.count("bookings") == 1
+
+
+@pytest.mark.parametrize(
+    ("state", "tries"), [("40P01", "3"), ("55P03", "1"), ("40001", "1")]
+)
+async def test_only_a_deadlock_is_tried_again_and_at_most_twice(
+    google: Google, claim_trigger: Callable[[str], None], state: str, tries: str
+) -> None:
+    await google.connect()
+    claim_trigger(f"raise exception using errcode = '{state}', message = 'no';")
+    with pytest.raises(OperationalError) as raised:
+        await booking(google)
+    assert getattr(raised.value.orig, "sqlstate", None) == state
+    assert google.one("select last_value from public.claim_tries") == tries
+    assert "insert" not in google.fake.calls and google.fake.events == {}
+    assert (google.count("bookings"), google.count("booking_claims")) == (0, 0)
 
 
 async def test_a_stale_claim_blocks_nobody_and_a_live_one_refuses_without_asking_google(
