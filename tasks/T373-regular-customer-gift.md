@@ -116,42 +116,28 @@ Needed: yes (`schema`, `paid`, scope) · Given on: 2026-12-31 in the project cha
 
 ## Build log — written by `builder`
 
-**Part 1 (2027-01-01, before T353 lands; no migration, stack or paid call):** `diary/gift.py` (count, press), `gift_terms.py` (plain number, replay,
-answer check), `gift_read.py` (the one call, cap `DIARY_GIFT_DAILY_CAP_USD`), the `gift` eval set (10 cases, `scripts/gift_evals.py`, no baseline yet).
-Decided: the model gets the median gap (in weeks only when about whole), returning customers, visits, "3" months, the replay and names; a reason with
-any other number is dropped. A true number under a false claim can pass. Undo clears the counting marks of that phone's day; `count` returns `due_today`.
-Moves: a mark counts only if `gift_given_at`'s local day is on or after the appointment's day, so one moved later is not given. Tests outside the brief's
-files: `tests/test_settings.py`. The count's first tests and code were written in one step, not test first.
-After review of part 1: more free, money-off, link and number words dropped; "הנחת ג'ל" stays dropped (not told apart from a gel discount by a simple
-rule). The eval runner is not shared with `diary_notes_evals.py`: its `run_all`, `show` and `main` read that module's own cases and files.
-For the route: `count`/`press` need every appointment of those phones from `gift_from` on; `gift_terms` takes the last 365 days and `first_visit`;
-`press(given=True)` writes `gift_given_at` = now. `suggest` takes no transaction and no role check.
-Ran: diary, eval, settings, guard, CI and import tests `866 passed`; `make lint` 0, `make typecheck` 0, `make imports` `27 kept, 0 broken`. No real
-model has seen the prompt.
-
-**Part 2, server (2027-01-01):** migration `20270101160000_diary_gift`, `diary/gift_desk.py` (new beside the listed files), routes, contracts.
-Routes under `.../diary`: `GET|PUT /gift`, `GET /gift/terms`, `POST /gift/terms/suggest`, `POST /appointments/{id}/gift`; the day list carries `gift`.
-No route for one appointment: its window reads the day's marks; a press answers with the new mark. `due_today` is of the listed appointments.
-Smallest readings: "given" on Google is `gift_off`; little data answers `suggestion: null`, no new error code; the press sets `updated_at`.
-Pins raised, none loosened: column grants, audit actions, diary writes 16 to 19. The migration has no down script (none do).
-Ran: `make test` `10173 passed, 2 skipped`, web `6215 passed`; diary, job-role and audit integration files `561 passed, 2 skipped`;
-`make tenant-isolation` `2313 passed`; lint, typecheck 0; imports `27 kept, 0 broken`; contract-check in sync. The whole integration stage is CI's.
-
-**Part 3, web (2027-01-01):** the page and menu line, the mark and window (give, undo), "סקירה", `he`/`en`, `diary-gift.spec.ts`.
-Client in new `api/diary-gift.ts`. The AI's answer in that test is scripted in `tests/e2e/support/chat_api.py` (no paid call).
-Kit over canvas: the AI and "given" buttons are secondary; the wait says months for the chosen number, not "half a year".
-The menu's expected count in `app-sidebar.test.tsx` went 6 to 7. Wording question: T373-1. Pictures: `evidence/T373/` (`design-*` are the canvas).
-Ran: web `6317 passed`; `diary`, `overview` and `diary-gift` browser tests `5 passed`, then `diary-gift` again `1 passed`; lint,
-typecheck, build 0; imports `27 kept, 0 broken`.
-
-**Part 4 (2027-01-01):** server review fixes (dates held to 2020-2100, the migration edited in place and this machine's two
-constraints replaced; far rows bounded; the gift's own language, number words and Hebrew link endings refused; tests of
-the overlap, red without the lock, 00:30, the year, roles and logs). `make demo-gift`, `--set gift`, docs, runbook, BEFORE_PILOT.
-Readings: a Hebrew gift with a longer Latin brand name is dropped; on a later day demo-gift adds that day's two only.
-Outside the files: `tests/integration/test_evals.py` loads `gift_evals`, as it does each set.
-Ran: unit `1490 passed`; integration `203` and `519 passed`; isolation `921` and matrix diary `184 passed`; lint,
-typecheck 0; imports `27 kept, 0 broken`; contract-check in sync. Second `make demo-gift`: nothing written.
-**Not done:** the paid run.
+**Part 1 (2027-01-01; no migration, stack or paid call):** `diary/gift.py` (count, press), `gift_terms.py` (plain number, replay, answer check),
+`gift_read.py` (the one call, cap `DIARY_GIFT_DAILY_CAP_USD`), the `gift` eval set (10 cases, `scripts/gift_evals.py`, no baseline yet). The model gets
+the median gap (in weeks only when about whole), returning customers, visits, "3" months, the replay and names; a reason with any other number is
+dropped; a true number under a false claim can pass. Undo clears the counting marks of that phone's day; `count` returns `due_today`. A mark counts
+only if `gift_given_at`'s local day is on or after the appointment's day. `press(given=True)` writes `gift_given_at` = now. The count's first tests and
+code were one step, not test first. More free, money-off, link and number words are dropped, "הנחת ג'ל" too (no simple rule tells it from a discount).
+The eval runner is not shared with `diary_notes_evals.py` (it reads its own cases). Outside the brief's files: `tests/test_settings.py`. Ran: `866 passed`.
+**Part 2, server:** migration `20270101160000_diary_gift` (no down script, as all), `diary/gift_desk.py`, routes, contracts. Under `.../diary`:
+`GET|PUT /gift`, `GET /gift/terms`, `POST /gift/terms/suggest`, `POST /appointments/{id}/gift`; the day list carries `gift` (no one-appointment route).
+"given" on Google is `gift_off`; little data answers `suggestion: null`; the press sets `updated_at`. Pins raised, none loosened: column grants, audit
+actions, diary writes 16 to 19. Ran: `make test` `10173 passed`, isolation `2313 passed`, contracts in sync.
+**Part 3, web:** page, menu line, mark, window (give, undo), "סקירה", `he`/`en`, `diary-gift.spec.ts` (AI answer scripted in `support/chat_api.py`).
+Client in `api/diary-gift.ts`; AI and "given" buttons are secondary; the menu count in `app-sidebar.test.tsx` 6 to 7. Wording: T373-1; pictures
+`evidence/T373/`. After review: the AI is a route (`diary/gift/suggest`), not an action, so no save waits behind it; a save reads the rule first and
+writes nothing when it changed; fields held while saving; failed terms leave the form; the route opens no second session. "Said twice" read as the
+counting-from-enable words, cut from "how". Suggest action tests moved to the route and client. Browser steps for focus, held fields and the dialog
+came after their code. Ran: web `6433 passed`; diary, overview, gift browser `5 passed`; `test_diary_gift.py` `42 passed`; lint, typecheck, build 0.
+**Part 4:** server review fixes (dates held to 2020-2100, the migration edited in place and this machine's two constraints replaced; far rows bounded;
+the gift's language, number words and Hebrew link endings refused; tests of the overlap, 00:30, the year, roles, logs). `make demo-gift`, `--set gift`,
+docs, runbook, BEFORE_PILOT. A Hebrew gift with a longer Latin brand name is dropped; on a later day demo-gift adds that day's two only. Also
+`tests/integration/test_evals.py` loads `gift_evals`. Ran: unit `1490`, integration `203` and `519`, isolation `921` and `184 passed`; imports
+`27 kept`; a second `make demo-gift` wrote nothing. **Not done:** the paid run.
 
 ---
 
