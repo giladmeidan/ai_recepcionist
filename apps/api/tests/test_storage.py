@@ -1,11 +1,18 @@
 """The storage port (T378): settings, signing and the fake. The adapter against real
 servers is `tests/integration/test_storage_contract.py`."""
 
+import asyncio
+import contextlib
 import re
 import socket
+import subprocess
+import sys
+import threading
 import time
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Self
 from urllib.parse import parse_qsl, urlsplit
 
 import pytest
@@ -258,6 +265,160 @@ async def test_a_server_that_says_nothing_ends_in_the_time_limit() -> None:
         assert time.monotonic() - started < 1.5
     finally:
         listener.close()
+
+
+# --- review C1: a server that stalls or drips inside an answer ---
+
+# How long such a server goes on before it gives up itself, so that a failing test ends.
+SERVER_SECONDS = 8.0
+# A header line that never ends, and a body shorter than it says.
+IN_THE_HEADERS = b"HTTP/1.1 200 OK\r\nX-Slow: "
+IN_THE_BODY = b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\nfirst"
+
+
+@contextlib.contextmanager
+def slow_server(start: bytes, *, drip: bool) -> Iterator[str]:
+    """Answers any request with `start`, then says nothing more (or one byte at a time).
+    It runs in threads of its own, so a test can see the loop stand still."""
+    stop = threading.Event()
+    listener = socket.create_server(("127.0.0.1", 0))
+    listener.settimeout(0.05)
+
+    def answer(connection: socket.socket) -> None:
+        with connection, contextlib.suppress(OSError):
+            connection.recv(65536)
+            connection.sendall(start)
+            end = time.monotonic() + SERVER_SECONDS
+            while not stop.wait(0.1) and time.monotonic() < end:
+                if drip:
+                    connection.sendall(b"x")
+
+    def serve() -> None:
+        while not stop.is_set():
+            with contextlib.suppress(TimeoutError, OSError):
+                connection, _ = listener.accept()
+                threading.Thread(target=answer, args=(connection,), daemon=True).start()
+
+    serving = threading.Thread(target=serve, daemon=True)
+    serving.start()
+    try:
+        yield f"http://127.0.0.1:{listener.getsockname()[1]}"
+    finally:
+        stop.set()
+        serving.join()
+        listener.close()
+
+
+class Heartbeat:
+    """The longest the event loop went without turning."""
+
+    def __init__(self) -> None:
+        self.longest = 0.0
+
+    async def __aenter__(self) -> Self:
+        self._beating = asyncio.ensure_future(self._beat())
+        await asyncio.sleep(0)
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        await asyncio.sleep(0.05)  # one more beat, which sees the last gap
+        self._beating.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await self._beating
+
+    async def _beat(self) -> None:
+        last = time.monotonic()
+        while True:
+            await asyncio.sleep(0.02)
+            now = time.monotonic()
+            self.longest, last = max(self.longest, now - last), now
+
+
+async def _read_all(storage: S3Storage, got: list[bytes]) -> None:
+    async with storage.read("a/b") as pieces:
+        async for piece in pieces:
+            got.append(piece)
+
+
+@pytest.mark.parametrize("drip", [False, True], ids=["stalls", "drips"])
+@pytest.mark.parametrize("given_up", ["by the limit", "by a cancel"])
+async def test_giving_up_a_body_keeps_the_loop_running_and_the_limit(
+    given_up: str, drip: bool
+) -> None:
+    limit = 1.0 if given_up == "by the limit" else 60.0
+    with slow_server(IN_THE_BODY, drip=drip) as endpoint:
+        storage = s3(endpoint_url=endpoint, total_seconds=limit, silence_seconds=4.0)
+        async with Heartbeat() as heart:
+            started = time.monotonic()
+            reading = asyncio.ensure_future(_read_all(storage, []))
+            if given_up == "by a cancel":
+                await asyncio.sleep(1.0)
+                reading.cancel()
+            ends = (
+                StorageUnavailable
+                if given_up == "by the limit"
+                else asyncio.CancelledError
+            )
+            with pytest.raises(ends):
+                await reading
+            seconds = time.monotonic() - started
+    assert seconds < 2.5, seconds
+    assert heart.longest < 0.5, heart.longest
+
+
+@pytest.mark.parametrize("call", ["size", "read", "delete"])
+def test_a_server_that_drips_holds_no_thread_and_no_process_exit(call: str) -> None:
+    """A process that gave the request up ends at once: nothing is still reading."""
+    asks = {
+        "size": "await storage.size('a/b')",
+        "read": "async with storage.read('a/b'):\n            pass",
+        "delete": "await storage.delete('a/b')",
+    }[call]
+    script = f"""
+import asyncio, sys
+from pydantic import SecretStr
+from aibos_api.core.storage import StorageUnavailable
+from aibos_api.core.storage_s3 import S3Storage
+
+async def main():
+    storage = S3Storage(
+        endpoint_url=sys.argv[1], region="us-east-1", bucket="documents",
+        key_id="id", key_secret=SecretStr("secret"),
+        total_seconds=0.5, silence_seconds=4.0,
+    )
+    try:
+        {asks}
+    except StorageUnavailable:
+        print("unavailable")
+
+asyncio.run(main())
+"""
+    with slow_server(IN_THE_HEADERS, drip=True) as endpoint:
+        started = time.monotonic()
+        done = subprocess.run(
+            [sys.executable, "-c", script, endpoint],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        )
+        seconds = time.monotonic() - started
+    assert "unavailable" in done.stdout
+    assert seconds < 6, seconds  # the server goes on for 8 s
+
+
+async def test_a_file_is_read_as_it_is_stored_whatever_it_says_of_itself() -> None:
+    """Whoever uploads chooses the file's headers, and the size limit counts what is
+    stored: nothing is decompressed on the way."""
+    stored = b"\x1f\x8b not opened here"
+    head = (
+        b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n"
+        b"Content-Length: %d\r\n\r\n" % len(stored)
+    )
+    got: list[bytes] = []
+    with slow_server(head + stored, drip=False) as endpoint:
+        await _read_all(s3(endpoint_url=endpoint), got)
+    assert b"".join(got) == stored
 
 
 async def test_the_fakes_address_takes_one_exact_upload_until_it_ends() -> None:

@@ -14,7 +14,8 @@ Almost every file store speaks the S3 protocol; its servers differ in what they 
 ## Decision
 
 1. **One port, one adapter, any vendor.** `StoragePort` signs an upload, and reports the size of, reads and deletes a
-   file. The one adapter uses `botocore` (Apache 2.0, imported in one file). Address, region, bucket and two key pairs
+   file. The one adapter signs with `botocore` (Apache 2.0, imported in one file) and sends its own requests with
+   `httpx` on the event loop, so that a server that stalls holds nothing. Address, region, bucket and two key pairs
    are settings. No code names a vendor or uses one vendor's own feature.
 2. **The browser uploads.** The API checks role, daily cap, name, type and size, writes the source as `uploading`, and
    signs one `PUT` for a path it makes itself, with one type and size, for 10 minutes. The browser then says

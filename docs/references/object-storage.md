@@ -8,7 +8,7 @@ and any hosted vendor were not tried. Vendor pages were read through a summarizi
 Changing `core/storage.py`, `core/storage_s3.py`, `core/storage_settings.py`, `scripts/storage.sh` or
 `scripts/storage-images.txt`, or choosing a provider.
 
-## Signing with botocore
+## Signing with botocore, sending with httpx
 
 - botocore 1.45.11 (Apache 2.0). `generate_presigned_url` is arithmetic only, no request.
 - With `signature_version="s3v4"`, path-style addressing and `ContentType`, `ContentLength` and `IfNoneMatch` in the
@@ -17,6 +17,10 @@ Changing `core/storage.py`, `core/storage_s3.py`, `core/storage_settings.py`, `s
 - `request_checksum_calculation` and `response_checksum_validation` are `when_required`: the newer defaults add a
   checksum that not every S3 server takes.
 - The library reads the machine's own vendor files and environment unless stopped; the adapter stops it.
+- The library only signs. `HEAD`, `GET` and `DELETE` carry `S3SigV4Auth` headers and are sent by `httpx` on the event
+  loop (tried on both servers): a limit or a cancel ends a request at once. The library's own blocking read in a thread
+  could not be given up: closing its body waited for the read, on the event loop (measured).
+- The body is read raw (`aiter_raw`): a file stored with a `Content-Encoding` is not decompressed.
 - Its DEBUG records hold signed addresses and key ids: `core/logs.py` drops `botocore` and `urllib3` below WARNING.
 - A `HEAD` answer has no body, so a missing bucket looks like a missing file; the following read tells them apart.
 - Docs: [botocore client reference](https://botocore.amazonaws.com/v1/documentation/api/latest/reference/services/s3/client/generate_presigned_url.html)
