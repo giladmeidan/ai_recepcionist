@@ -130,6 +130,9 @@ done and open questions.
 - Nothing of the machine's AWS configuration is read. Storage tests fail, never skip, without Docker or an image. Not tried: CI, a Mac, an image pull.
 - Step 2: `scripts/storage.sh` runs Versity on 127.0.0.1:54328 with per-machine keys, bucket, policy and cross-origin rule made by `curl --aws-sigv4`; a fault is a `files` FAIL that never restarts Supabase. Stack tests 82 passed, CI and cloud tests 78.
 - A third (root) key pair stays out of `.env`; curl 7.86 or newer is needed (macOS 13.0 ships 7.84, 14 has 8.1.2); CI keeps the images under a local digest tag, because `docker load` may drop digests. Not tried: macOS, `make down`.
+- Step 3: migration `20270101120000_direct_uploads`, `POST .../sources/uploads` (201, `no-store`) and `.../{source_id}/finished` (200); list statuses `uploading` and `upload_unfinished`. Not applied to the shared stack; `flow.py land` calls it Red (drops a policy).
+- Outside the brief: 4 lines in the web so the new status compiles, `test_flow.py`'s Red list, `storage_settings.py` reads `ENV_FILE` when called. No audit event for "finished". Once applied, the old upload on the real stack is refused (until step 5).
+- Isolation: `rest` 960 passed, `matrix` 1337 passed (1 skip each on `real`); routes, jobs, extraction, job role: 236 passed.
 
 ---
 
