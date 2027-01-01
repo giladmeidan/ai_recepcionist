@@ -59,7 +59,7 @@ import {
   type OpenQuestion,
 } from "../setup/view";
 import { countsAsSource } from "../setup/view";
-import { signedOutMidway, uploader } from "../sources/upload";
+import { listForm, signedOutMidway, uploader } from "../sources/upload";
 import {
   heardOf,
   isActive,
@@ -341,7 +341,8 @@ export function SetupScreen(props: SetupScreenProps) {
     if (!reading || onSourcesStep) return;
     return watchSources({
       read: async () => {
-        const result = await readSourcesAction(form(locale, businessId)).catch(() => null);
+        const read = listForm(locale, businessId, uploader.get(businessId));
+        const result = await readSourcesAction(read).catch(() => null);
         return result !== null && result.status === "ok" ? result.sources : null;
       },
       known: () => heardSources.current,

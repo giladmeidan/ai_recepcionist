@@ -31,8 +31,23 @@ export type Upload =
 // Our own two routes, with the locale already on them (`paths.ts`).
 export type UploadPaths = { start: string; finished: (sourceId: string) => string };
 
-// Stopped because the sign-in ran out. Until it is tried again the screens ask for no list: signed out, asking leaves for
-// the sign-in page, and the words and the button would go with it.
+// The form the list of sources is read with (`actions.ts`). Signed out, that read leaves for the sign-in page, which would
+// take along the words of an upload this tab holds and its way to try again: while one is going or stopped, by the
+// sign-in too, the form asks to be answered instead.
+export function listForm(locale: string, businessId: string, upload: Upload | null): FormData {
+  const data = new FormData();
+  data.set("locale", locale);
+  data.set("business", businessId);
+  const stays =
+    upload?.phase === "sending" ||
+    upload?.phase === "interrupted" ||
+    (upload?.phase === "refused" && upload.code === "unauthenticated");
+  if (stays) data.set("stay", "1");
+  return data;
+}
+
+// Stopped because the sign-in ran out. Until it is tried again the screens ask for no list: there is nobody to read it
+// for.
 export const signedOutMidway = (upload: Upload | null): boolean =>
   upload?.phase === "interrupted" && upload.why === "signedOut";
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_FILE_BYTES } from "./limits";
-import { createUploader, type UploadPaths } from "./upload";
+import { createUploader, listForm, type Upload, type UploadPaths } from "./upload";
 import type { SourceView } from "./view";
 
 // The browser's end of an upload straight to storage (T378), with our two routes and the storage server stood in for.
@@ -405,5 +405,29 @@ describe("what did not work, and trying again", () => {
     expect(w.state()).toMatchObject({ phase: "done" });
     w.uploader.dismiss(BUSINESS, ID);
     expect(w.state()).toBeNull();
+  });
+});
+
+describe("the form the list is read with", () => {
+  const source = view();
+  it.each<[string, Upload | null, boolean]>([
+    ["no upload", null, false],
+    ["going", { phase: "sending", name: "a.pdf", percent: 5, source: null }, true],
+    ["stopped", { phase: "interrupted", name: "a.pdf", why: "lost", source }, true],
+    ["sent", { phase: "done", name: "a.pdf", source }, false],
+    ["refused", { phase: "refused", name: "a.pdf", code: "upload_limit", source: null }, false],
+    // Stopped by the sign-in itself: its words say so.
+    [
+      "signed out",
+      { phase: "refused", name: "a.pdf", code: "unauthenticated", source: null },
+      true,
+    ],
+  ])("%s: asks to stay: %s", (_, upload, stays) => {
+    const form = listForm("he", BUSINESS, upload);
+    expect(Object.fromEntries(form)).toEqual({
+      locale: "he",
+      business: BUSINESS,
+      ...(stays ? { stay: "1" } : {}),
+    });
   });
 });

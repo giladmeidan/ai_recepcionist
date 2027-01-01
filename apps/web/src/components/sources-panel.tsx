@@ -17,7 +17,7 @@ import { getPathname, Link } from "../i18n/navigation";
 import { addWebsiteAction, readSourcesAction } from "../sources/actions";
 import { ACCEPT, DAILY_UPLOAD_CAP, LIMIT_VALUES } from "../sources/limits";
 import { finishedPath, uploadsPath } from "../sources/paths";
-import { signedOutMidway, uploader, type Upload } from "../sources/upload";
+import { listForm, signedOutMidway, uploader, type Upload } from "../sources/upload";
 import { watchSources } from "../sources/watch";
 import {
   canReadAgain,
@@ -432,7 +432,8 @@ export function SourcesPanel({
     if (!polling) return;
     return watchSources({
       read: async () => {
-        const result = await readSourcesAction(form(locale, businessId)).catch(() => null);
+        const read = listForm(locale, businessId, uploader.get(businessId));
+        const result = await readSourcesAction(read).catch(() => null);
         return result !== null && result.status === "ok" ? result.sources : null;
       },
       known: () => known.current,
@@ -453,7 +454,7 @@ export function SourcesPanel({
   useEffect(() => {
     if (!refresh) return;
     let current = true;
-    void readSourcesAction(form(locale, businessId))
+    void readSourcesAction(listForm(locale, businessId, uploader.get(businessId)))
       .then((result) => {
         if (current && result.status === "ok") setSources(result.sources);
       })
@@ -464,7 +465,8 @@ export function SourcesPanel({
   }, [refresh, locale, businessId]);
 
   async function retry() {
-    const result = await readSourcesAction(form(locale, businessId)).catch(() => null);
+    const read = listForm(locale, businessId, uploader.get(businessId));
+    const result = await readSourcesAction(read).catch(() => null);
     setPollFailed(result === null || result.status !== "ok");
     if (result !== null && result.status === "ok") setSources(result.sources);
   }

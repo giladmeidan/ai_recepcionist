@@ -511,11 +511,16 @@ test('documents: signed out before "finished", the file waits; after signing in 
   await view.input.setInputFiles(pdf(name));
   await expect(view.status).toContainText(d("uploading", { name }));
   await page.context().clearCookies();
+  // Longer than a poll while the file is still on its way: the list is asked, is answered that nobody is signed in, and
+  // says only that it may be out of date. The page stays.
+  const main = page.locator("main");
+  await expect(main).toContainText(d("pollFailed"), { timeout: 10_000 });
+  await expect(page).toHaveURL(`${webUrl}/businesses/${id}/details?view=sources`);
+  await expect(view.status).toContainText(d("uploading", { name }));
   release();
 
   await expect(view.alert).toHaveText(d("interrupted.signedOut", { name }));
-  // Two polls' time (the row is still "uploading", which is asked about every 2 s): signed out, asking would leave for
-  // the sign-in page and take the words with it, so nothing is asked.
+  // Two polls' time: the row is still "uploading", and nothing leaves for the sign-in page.
   await page.waitForTimeout(5_000);
   const popup = page.waitForEvent("popup");
   await view.alert.getByRole("link").click();
@@ -528,6 +533,7 @@ test('documents: signed out before "finished", the file waits; after signing in 
   await expect(page).toHaveURL(`${webUrl}/businesses/${id}/details?view=sources`);
   await view.sendAgain.click();
   await expect(view.row(name)).toContainText(d("status.done"), { timeout: 60_000 });
+  await expect(main).not.toContainText(d("pollFailed"));
 });
 
 test("documents: a viewer sees the list and no upload, on the tab and in the setup step", async ({
