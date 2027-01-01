@@ -147,7 +147,9 @@ _TEXTS: Final = {
     },
 }
 _CHANGE_ASKED: Final = re.compile(
-    r"בטל|ביטול|להזיז|תזיז|הזז|להעביר את התור|לדחות|תדח|להקדימ|תקדימ|לשנות את התור"
+    # Not "בטלפון" (by phone), nor "בטל 050-...".
+    r"בטל(?!פונ|\W*[0-9])|ביטול|להזיז|תזיז|הזז|להעביר את התור"
+    r"|לדחות|תדח|להקדימ|תקדימ|לשנות את התור"
     r"|\b(?:cancel|move|reschedul|postpone)"
 )
 # A refusal's code and the line that tells it; any other is "not_possible".

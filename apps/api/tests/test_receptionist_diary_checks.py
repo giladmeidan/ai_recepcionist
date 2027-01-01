@@ -446,6 +446,11 @@ def test_any_other_turn_with_a_message_keeps_her_words() -> None:
     assert left() is None
     assert left(TOO_LATE, TOO_LATE) is None
     assert left(TOO_LATE, texts=("תגידי להם שאאחר קצת",)) is None
+    assert left(TOO_LATE, texts=("אפשר שיתקשרו אליי בטלפון?",)) is None
+    assert left(TOO_LATE, texts=("תתקשרו אליי בטל' 050-0000000",)) is None
+    # The change was asked about earlier, and they have moved on since.
+    earlier = ("אפשר לבטל את התור?", "טוב, אגיע", "תשאירי הודעה לגבי קרטין")
+    assert left(TOO_LATE, texts=earlier) is None
     assert left(TOO_LATE, confirmed=frozenset()) is None
     assert left(TOO_LATE, confirmed=frozenset({"message_taken", "booked"})) is None
     assert left(TOO_LATE, tried=frozenset({"booking_unconfirmed"})) is None

@@ -1302,7 +1302,8 @@ class DiaryLooks:
             or len(self.world.appointments) != 1
             or self.world.appointments[0].changeable
             or any(not key.startswith("policies/") for key in said.facts)
-            or not asks_for_change(self.customer_texts)
+            # The message it was left for, and the one before.
+            or not asks_for_change(self.customer_texts[-2:])
         ):
             return None
         (one,) = self.world.appointments
