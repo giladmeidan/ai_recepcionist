@@ -105,3 +105,27 @@ typed answer, the checks in code and the draft they are stored in are one thing,
 would make `diary` depend on the setup's module. The rules stay as they are: the model reads only approved Brain text, as
 data; it writes nothing (code keeps a value only when the owner's own words say it, the owner confirms, and the diary's
 own services write); no transaction is held during the call; it has its own spend cap (ADR-039).
+
+## Note, 2026-12-31 (T353: a customer moves or cancels)
+
+- **The split** (the owner's yes, 2026-12-31). T353 is moving and cancelling only. Approving a booking while its time is
+  held, and a message to the customer after the desk changed something, are T357: an approval is worth nothing until
+  the customer hears of it. Until then she takes a message where the salon approves bookings itself; there a customer
+  may cancel alone, but not move where the approval would cover the new time.
+- **Code reads the yes and makes the change; the model is not asked.** The model may only call `propose_change`, which
+  changes nothing. Code writes the summary and one question, keeps its values with the chat, and calls the diary only
+  where the next message holds nothing but the words of a yes (any other message is the model's), and only where the
+  provider reports the question delivered before it was written, or it is a tap on that question. A mark kept before
+  the write means a repeated turn reads the diary and never writes twice.
+- **The worker's update.** The job role now updates `diary_appointments`: person, times, status, `customer_change` and
+  `updated_at`, by column grant, under one policy. It reaches only its own job's business, only a row the receptionist
+  booked (`by_receptionist`, which nobody may set by hand) that is still booked and ahead, and only as (`booked`,
+  `moved`) or (`cancelled`, `cancelled`). No delete. A change at the desk clears `customer_change`.
+- **The members' insert.** A member's table-wide INSERT on `diary_appointments` is replaced by an INSERT on the thirteen
+  columns it had before, so neither `by_receptionist` nor `customer_change` can be named in one. A column added later
+  must be granted to members by its own migration.
+- **What the database does not hold:** that the appointment is the writing contact's, the salon's time limit and the
+  free-time rules. Code does. Rejected: a policy through `bookings`, whose event id leads to the appointment only by a
+  hash and would guard no more.
+- **Residual** (ADR-020 decision 6, ADR-044): tampered code on the worker's login could move or cancel any salon's
+  future appointments that she booked. Never the desk's, never past ones, never a customer's details.

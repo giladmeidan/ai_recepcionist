@@ -17,8 +17,24 @@ from fastapi.routing import APIRoute, iter_route_contexts
 # The one route that may take no user: it checks the database itself, for anyone.
 # T315: and the WhatsApp webhook, which no user calls: Meta does, and every request is
 # checked by its signature or its verify token instead (`channels/router.py`).
+# T381: and `/health/service`, which an outside monitor asks; it takes a key of its own
+# and answers 404 without it (`test_health_service.py`).
 OPEN_ROUTES = {
     ("GET", "/health"),
+    ("GET", "/health/service"),
+    *(
+        (method, "/health/service")
+        for method in (
+            "CONNECT",
+            "DELETE",
+            "HEAD",
+            "OPTIONS",
+            "PATCH",
+            "POST",
+            "PUT",
+            "TRACE",
+        )
+    ),
     ("GET", "/v1/webhooks/whatsapp"),
     ("POST", "/v1/webhooks/whatsapp"),
 }
@@ -54,7 +70,7 @@ def violations(app: FastAPI) -> list[str]:
     return found
 
 
-def test_user_routes_every_route_but_health_is_served_through_the_user_scope(
+def test_user_routes_every_route_but_the_open_ones_is_served_through_the_user_scope(
     app: FastAPI,
 ) -> None:
     paths = {r.path for r in iter_route_contexts(app.routes)}

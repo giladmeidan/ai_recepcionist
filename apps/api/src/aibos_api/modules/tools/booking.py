@@ -738,6 +738,80 @@ async def _existing_booking(
     )
 
 
+def _after(key: str, booking_id: uuid.UUID) -> str:
+    """The key of the next booking of the same chat, service, time and person."""
+    wanted = f"{key}|{booking_id}"
+    return CREATE_BOOKING_KEY_PREFIX + hashlib.sha256(wanted.encode()).hexdigest()
+
+
+async def _booking_id(
+    session: AsyncSession, context: ToolContext, key: str
+) -> uuid.UUID | None:
+    return await session.scalar(  # type: ignore[no-any-return]
+        text(
+            "select id from public.bookings where business_id = :b and booking_key = :k"
+        ),
+        {"b": context.business_id, "k": key},
+    )
+
+
+async def _latest(
+    session: AsyncSession, context: ToolContext, plan: _Plan, gone: frozenset[str]
+) -> _Plan:
+    """On a diary (T353, point 11): the plan under the newest key this very booking was
+    made with, or, where that one's appointment is in `gone`, under the next key. With
+    no row of the first key, and on any other calendar, the plan as it is."""
+    while plan.diary is not None:
+        booking_id = await _booking_id(session, context, plan.key)
+        if booking_id is None:
+            break
+        key = _after(plan.key, booking_id)
+        if plan.key not in gone and await _booking_id(session, context, key) is None:
+            break
+        plan = replace(plan, key=key, event_id=event_id_from_key(key))
+    return plan
+
+
+async def _answered_since(
+    session: AsyncSession, context: ToolContext, key: str
+) -> bool:
+    """Is her last reply, the one this message answers, of a later turn than the one
+    that made the booking of `key`?"""
+    return bool(
+        await session.scalar(
+            text(
+                "select (select max(turn) from public.conversation_events where "
+                "business_id = :b and conversation_id = :c and kind = 'reply' "
+                "and turn < :turn) > (select min(turn) from public.tool_invocations "
+                "where business_id = :b and conversation_id = :c "
+                "and idempotency_key = :k and status = 'succeeded')"
+            ),
+            {
+                "b": context.business_id,
+                "c": context.conversation_id,
+                "turn": context.turn,
+                "k": key,
+            },
+        )
+    )
+
+
+async def _gone(plan: _Plan) -> bool:
+    """Does the diary say that the appointment of this plan's key is no longer booked
+    with that person at that time? Not where it cannot say."""
+    assert plan.diary is not None and plan.diary.person is not None
+    assert plan.start is not None
+    try:
+        found = await _call(plan.diary.calendar.read_booking(plan.event_id))
+    except CalendarError:
+        return False
+    return found is not None and not (
+        found.booked
+        and found.person_id == plan.diary.person.person_id
+        and found.start.timestamp() == plan.start.timestamp()
+    )
+
+
 def _person_of(plan: _Plan) -> str | None:
     """Who does the booking of this plan, on a calendar that knows people."""
     if plan.diary is None or plan.diary.person is None:
@@ -932,13 +1006,16 @@ async def execute_calendar_tool(
     enter: Enter | None = None,
     leave: Leave | None = None,
     agreement: Agreement = READ_BACK,
+    gone: frozenset[str] = frozenset(),
 ) -> ToolOutcome:
     """Run one call of `check_availability` or `create_booking`: the three steps of the
     module docstring. `name` must be one of `CALENDAR_TOOLS` (the diary's shapes are
     taken where the context's calendar knows people). `enter(session)` runs at
     the start of each transaction (it may raise to stop the call: nothing is written);
     `leave(session, outcome)` runs at the end of the one that wrote a success.
-    `agreement` is how a booking's yes is read; only `confirm_booking` passes one."""
+    `agreement` is how a booking's yes is read; only `confirm_booking` passes one.
+    `gone` is this function's own, for its second pass (T353): the keys whose
+    appointment the diary no longer has where it was booked."""
     tool = CALENDAR_TOOLS[name]
     hints: Mapping[str, str] | None = None
     if knows_people(context.calendar):
@@ -946,6 +1023,8 @@ async def execute_calendar_tool(
     # The booking this call already made on a diary: the diary is read before it is
     # said again.
     made: ToolOutcome | None = None
+    # Whether a yes to a newer read-back may book that very time again (T353).
+    again = False
     # Who the read-back guard could take a name for, read before any transaction.
     team: tuple[TeamMember, ...] | None = None
     calendar = context.calendar
@@ -990,6 +1069,7 @@ async def execute_calendar_tool(
                 hints=hints,
             )
         if isinstance(parsed, CreateBookingInput):
+            plan = await _latest(session, context, plan, gone)
             already = await _existing_booking(session, context, plan)
             if already is None and plan.held is not None:
                 return await refuse(
@@ -1011,6 +1091,8 @@ async def execute_calendar_tool(
                 # this is its repeat, not a new booking over the limit.
                 already = await _existing_booking(session, context, plan)
             made = already if plan.diary is not None else None
+            if made is not None and plan.held is None:
+                again = await _answered_since(session, context, plan.key)
             if already is not None and made is None:
                 if leave is not None:
                     await leave(session, already)
@@ -1025,6 +1107,19 @@ async def execute_calendar_tool(
 
     # --- B: the calendar; no transaction, no connection, no lock ---
     if made is not None:
+        # "An old yes books nothing": only a yes to a reply newer than the booking,
+        # and only where the diary says that one is gone.
+        if again and await _gone(plan):
+            return await execute_calendar_tool(
+                scope,
+                context,
+                name,
+                given,
+                enter=enter,
+                leave=leave,
+                agreement=agreement,
+                gone=gone | {plan.key},
+            )
         return await _repeat_from_diary(scope, context, plan, made, enter, leave)
     if isinstance(parsed, CreateBookingInput):
         # B and C of a booking are shielded from the turn's deadline (review R2).
@@ -1223,12 +1318,29 @@ class _Claim:
     id: uuid.UUID | None
 
 
+async def lock_claims(session: AsyncSession, business_id: uuid.UUID) -> None:
+    """Live claims of one business are written one at a time (T388): whoever inserts one
+    or settles one as kept takes this first (`create_booking` and the calendar
+    reconciler's hold). Written at the same instant, two would each wait for the other
+    at the constraint, and the database would stop one with a deadlock, which says
+    nothing about the slot. Held until the transaction ends; no such transaction calls a
+    calendar. Order: the conversation's lock, where one is taken, comes before it."""
+    await session.execute(
+        text(
+            "select pg_advisory_xact_lock(hashtext('tools.booking_claims'), "
+            "hashtext(:b))"
+        ),
+        {"b": str(business_id)},
+    )
+
+
 async def _take_claim(
     session: AsyncSession, context: ToolContext, plan: _Plan
 ) -> _Claim:
     """Hold the slot for this booking key, in A's transaction, in a savepoint so a
     refusal leaves the transaction usable (the refusal is written in C)."""
     assert plan.start is not None and plan.end is not None
+    await lock_claims(session, context.business_id)
     try:
         async with session.begin_nested():
             made = (
@@ -1269,6 +1381,10 @@ async def _settle(
 ) -> None:
     if claim is None or claim.id is None:
         return
+    if kept:
+        # A kept claim stays live, so the database may check it against others again.
+        # A released one overlaps nothing.
+        await lock_claims(session, context.business_id)
     await session.execute(
         text(_SETTLE_KEPT if kept else _SETTLE_RELEASED),
         {"b": context.business_id, "id": claim.id},
@@ -1292,14 +1408,14 @@ async def _release_alone(
         )
 
 
-def _retrieved(task: "asyncio.Future[ToolOutcome]") -> None:
+def _retrieved(task: "asyncio.Future[Any]") -> None:
     """Looks at a finished task nobody awaits any more, so its error is not left
     unretrieved."""
     if not task.cancelled():
         task.exception()
 
 
-async def _shielded(work: Awaitable[ToolOutcome]) -> ToolOutcome:
+async def _shielded[T](work: Awaitable[T]) -> T:
     """Run `work` so that the turn's deadline (a cancellation of the caller) does not
     stop it halfway, between the calendar creating the event and the row being written:
     that left an event with no booking behind it, which blocks the slot (review R2). The
@@ -1313,6 +1429,6 @@ async def _shielded(work: Awaitable[ToolOutcome]) -> ToolOutcome:
         raise
 
 
-async def _bounded(work: Awaitable[ToolOutcome]) -> ToolOutcome:
+async def _bounded[T](work: Awaitable[T]) -> T:
     async with asyncio.timeout(BOOKING_SECONDS):
         return await work

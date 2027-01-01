@@ -11,6 +11,9 @@ At the start of **every** session, from the repository (about half a minute the 
 sh scripts/cloud-setup.sh
 ```
 
+It also pulls the two S3 servers' images of `scripts/storage-images.txt` (T378): `make up` runs one (its `files` line),
+and the storage tests start both and fail, not skip, without Docker or an image.
+
 It must end with `CLOUD SETUP: ready`; a `FAIL` line names what is missing. Run it once more then; if Docker is what fails, read `/var/log/dockerd.log`. Then:
 
 ```bash

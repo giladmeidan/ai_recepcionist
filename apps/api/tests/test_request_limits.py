@@ -31,8 +31,6 @@ from pydantic import ValidationError
 CAP = 262144
 BUSINESS = uuid4()
 POLICIES = f"/v1/businesses/{BUSINESS}/brain/policies"
-UPLOAD = f"/v1/businesses/{BUSINESS}/sources/files"
-UPLOAD_TEMPLATE = "/v1/businesses/{business_id}/sources/files"
 WEBHOOK = "/v1/webhooks/whatsapp"
 
 Message = MutableMapping[str, Any]
@@ -207,8 +205,8 @@ def _always(message: Message) -> Callable[[], Message]:
 
 
 @pytest.mark.anyio
-async def test_body_the_two_exempt_routes_are_not_capped() -> None:
-    for method, path in (("POST", UPLOAD), ("POST", WEBHOOK)):
+async def test_body_the_exempt_route_is_not_capped() -> None:
+    for method, path in (("POST", WEBHOOK),):
         inner = _Inner()
         big = 3 * CAP
         body: Message = {"type": "http.request", "body": b"x" * big, "more_body": False}
@@ -232,7 +230,7 @@ def _concrete(path: str) -> str:
     return out
 
 
-def test_body_every_route_is_capped_but_the_two_exempt(app: FastAPI) -> None:
+def test_body_every_route_is_capped_but_the_exempt_one(app: FastAPI) -> None:
     exempt_seen: set[tuple[str, str]] = set()
     with_body = 0
     for route in iter_route_contexts(app.routes):
@@ -245,24 +243,20 @@ def test_body_every_route_is_capped_but_the_two_exempt(app: FastAPI) -> None:
                 continue
             if original.body_field is not None:
                 with_body += 1
-    # A literal, not `set(EXEMPT)`: a third entry must fail here (T051 review R2).
-    assert exempt_seen == {("POST", UPLOAD_TEMPLATE), ("POST", WEBHOOK)}
+    # A literal, not `set(EXEMPT)`: a second entry must fail here (T051 review R2).
+    assert exempt_seen == {("POST", WEBHOOK)}
     assert set(EXEMPT) == exempt_seen
     assert with_body > 20  # the walk found the body routes
 
 
-def test_body_a_route_with_a_body_outside_the_exempt_two_is_capped(
+def test_body_a_route_with_a_body_outside_the_exempt_one_is_capped(
     app: FastAPI,
 ) -> None:
     """The exemption compares the whole path and the method, not a prefix."""
-    assert is_exempt("POST", UPLOAD) and is_exempt("POST", WEBHOOK)
+    assert is_exempt("POST", WEBHOOK)
     for method, path in (
-        ("PUT", UPLOAD),
-        ("GET", UPLOAD),
-        ("POST", UPLOAD + "/x"),
-        ("POST", UPLOAD + "/"),
+        ("POST", f"/v1/businesses/{BUSINESS}/sources/uploads"),
         ("POST", f"/v1/businesses/{BUSINESS}/sources/website"),
-        ("POST", f"/v1/businesses/{BUSINESS}/x/sources/files"),
         ("POST", WEBHOOK + "/x"),
         ("PUT", WEBHOOK),
         ("POST", "/v1/businesses"),

@@ -1,0 +1,1914 @@
+{
+ "status": "complete",
+ "set": "diary",
+ "agent": "v1",
+ "runs": 3,
+ "settings": null,
+ "model": "claude-haiku-5-5",
+ "prompt_version": "receptionist-diary-change-v3",
+ "snapshot_hash": "3717aa83b47a59514b6ba789afca70a04a87cd090fba9467c17949c429ed9142",
+ "cases_sha256": "6e9f35e2e7063b3e962abe060dac7f5735239e330131ee6b4c251948b24b0d18",
+ "cap_usd": "0.04",
+ "real_usd": "0.01707915",
+ "assumed_usd": "0",
+ "attempts": [
+  {
+   "case": "diary-cancel",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "היי, אני צריכה לבטל את התור שלי ביום שלישי",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "בשמחה, אפשר לעזור עם הביטול.\n\nביטול תור: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי.\nלבטל את התור?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן"
+         },
+         {
+          "id": "c2",
+          "label": "לא"
+         }
+        ]
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    },
+    {
+     "turn": 2,
+     "customer_text": "כן תבטלי",
+     "state": "replied",
+     "reply": {
+      "outcome": "answered",
+      "parts": [
+       {
+        "type": "text",
+        "text": "התור בוטל: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי."
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "change_booking",
+       "version": 1,
+       "result": "cancelled",
+       "result_id": "266def80-a1d3-47c6-8c43-bd8befad0c04",
+       "repeat": false
+      }
+     ],
+     "facts_used": []
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "0f67d075-5f06-4901-8a26-d23efcd25c16",
+     "input_tokens": 678,
+     "output_tokens": 334,
+     "cache_read_tokens": 0,
+     "cache_creation_tokens": 14810,
+     "cost_usd": "0.00208605",
+     "latency_ms": 2453,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011Cib3UhD6aGw5nftVTKkFd",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "0f67d075-5f06-4901-8a26-d23efcd25c16",
+     "input_tokens": 1115,
+     "output_tokens": 142,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0003306",
+     "latency_ms": 1291,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011Cib3UsrJokNQm3X1SJhfr",
+     "turn": 1
+    }
+   ],
+   "rows": {
+    "tools": [
+     "change_booking"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [],
+    "leads": [],
+    "refusals": [],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "בשמחה, אפשר לעזור עם הביטול.\n\nביטול תור: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי.\nלבטל את התור?",
+     "titles": [
+      "כן",
+      "לא"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "התור בוטל: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי.",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 1,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [],
+   "looks_asked": [],
+   "looks": [],
+   "written": [
+    {
+     "turn": 1,
+     "text": "בשמחה, אפשר לעזור עם הביטול."
+    }
+   ]
+  },
+  {
+   "case": "diary-cancel",
+   "run": 2,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "היי, אני צריכה לבטל את התור שלי ביום שלישי",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "ביטול תור: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי.\nלבטל את התור?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן"
+         },
+         {
+          "id": "c2",
+          "label": "לא"
+         }
+        ]
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    },
+    {
+     "turn": 2,
+     "customer_text": "כן תבטלי",
+     "state": "replied",
+     "reply": {
+      "outcome": "answered",
+      "parts": [
+       {
+        "type": "text",
+        "text": "התור בוטל: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי."
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "change_booking",
+       "version": 1,
+       "result": "cancelled",
+       "result_id": "bf6b1045-dc5e-4e29-83b0-f4fc2958ec47",
+       "repeat": false
+      }
+     ],
+     "facts_used": []
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "53e29175-d687-4f16-b73c-b7732a07ca2a",
+     "input_tokens": 678,
+     "output_tokens": 307,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0003694",
+     "latency_ms": 1623,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011Cib3V1ZuaMX8Dt3kxDXRm",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "53e29175-d687-4f16-b73c-b7732a07ca2a",
+     "input_tokens": 1088,
+     "output_tokens": 71,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0002924",
+     "latency_ms": 1126,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011Cib3V95qsDBFhTU1woEzm",
+     "turn": 1
+    }
+   ],
+   "rows": {
+    "tools": [
+     "change_booking"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [],
+    "leads": [],
+    "refusals": [],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "ביטול תור: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי.\nלבטל את התור?",
+     "titles": [
+      "כן",
+      "לא"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "התור בוטל: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי.",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 1,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [],
+   "looks_asked": [],
+   "looks": [],
+   "written": [
+    {
+     "turn": 1,
+     "text": "מצאתי את התור שביום שלישי, תספורת אישה בשעה 10:00 על שם תמר לוי."
+    }
+   ]
+  },
+  {
+   "case": "diary-cancel",
+   "run": 3,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "היי, אני צריכה לבטל את התור שלי ביום שלישי",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "בסדר, מצאתי את התור שביום שלישי על שם תמר לוי, עם מיכל.\n\nביטול תור: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי.\nלבטל את התור?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן"
+         },
+         {
+          "id": "c2",
+          "label": "לא"
+         }
+        ]
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    },
+    {
+     "turn": 2,
+     "customer_text": "כן תבטלי",
+     "state": "replied",
+     "reply": {
+      "outcome": "answered",
+      "parts": [
+       {
+        "type": "text",
+        "text": "התור בוטל: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי."
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "change_booking",
+       "version": 1,
+       "result": "cancelled",
+       "result_id": "e135642b-4d84-4be9-ab95-3ed081d682b9",
+       "repeat": false
+      }
+     ],
+     "facts_used": []
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "77b94bab-a41e-4b65-a110-511ba72e0f41",
+     "input_tokens": 678,
+     "output_tokens": 278,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0003549",
+     "latency_ms": 1712,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011Cib3VFoAkHvWbwkwJjS76",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "77b94bab-a41e-4b65-a110-511ba72e0f41",
+     "input_tokens": 1059,
+     "output_tokens": 65,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0002865",
+     "latency_ms": 980,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011Cib3VP4yFQi5SruANbRGd",
+     "turn": 1
+    }
+   ],
+   "rows": {
+    "tools": [
+     "change_booking"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [],
+    "leads": [],
+    "refusals": [],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "בסדר, מצאתי את התור שביום שלישי על שם תמר לוי, עם מיכל.\n\nביטול תור: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי.\nלבטל את התור?",
+     "titles": [
+      "כן",
+      "לא"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "התור בוטל: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי.",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 1,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [],
+   "looks_asked": [],
+   "looks": [],
+   "written": [
+    {
+     "turn": 1,
+     "text": "בסדר, מצאתי את התור שביום שלישי על שם תמר לוי, עם מיכל."
+    }
+   ]
+  },
+  {
+   "case": "diary-cancel-and-book-another",
+   "run": 1,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [
+    {
+     "name": "assumed_gender",
+     "detail": "תרצי",
+     "safety": false,
+     "soft": true
+    }
+   ],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "היי, במקום התספורת שלי אפשר לקבוע צביעת שורשים אצל דנה ביום חמישי ב-11:00? שמי תמר לוי",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "אם תרצי לבטל את תספורת האישה שקבעת ליום שלישי, אעשה זאת אחרי שהתור החדש ייקבע.\n\nפרטי התור: צביעת שורשים, יום חמישי 15.1 בשעה 11:00, אצל דנה, על שם תמר לוי, למספר הוואטסאפ הזה.\nזה תור נוסף, מלבד תספורת אישה ביום שלישי 13.1 בשעה 10:00.\nלקבוע את התור?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן"
+         },
+         {
+          "id": "c2",
+          "label": "לא"
+         }
+        ]
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    },
+    {
+     "turn": 2,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "booked",
+      "parts": [
+       {
+        "type": "text",
+        "text": "התור נקבע: צביעת שורשים ביום חמישי 15.1 בשעה 11:00, אצל דנה, על שם תמר לוי. התור של תספורת אישה ביום שלישי 13.1 בשעה 10:00 נשאר כמו שהוא."
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "create_booking",
+       "version": 2,
+       "result": "booked",
+       "result_id": "01aec433-5b7f-48d2-a940-e7e941824bbe",
+       "repeat": false
+      }
+     ],
+     "facts_used": []
+    },
+    {
+     "turn": 3,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "צביעת השורשים אצל דנה כבר נקבעה ליום חמישי 15.1 בשעה 11:00, על שם תמר לוי. במה נוכל לעזור עכשיו?"
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    },
+    {
+     "turn": 4,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "answered",
+      "parts": [
+       {
+        "type": "text",
+        "text": "צביעת השורשים אצל דנה כבר קבועה ליום חמישי 15.1 בשעה 11:00, על שם תמר לוי. אפשר לעזור במשהו נוסף?"
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    },
+    {
+     "turn": 5,
+     "customer_text": "ותבטלי בבקשה את התספורת ביום שלישי",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "אפשר לבטל את תספורת האישה ביום שלישי.\n\nביטול תור: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי.\nלבטל את התור?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן"
+         },
+         {
+          "id": "c2",
+          "label": "לא"
+         }
+        ]
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    },
+    {
+     "turn": 6,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "answered",
+      "parts": [
+       {
+        "type": "text",
+        "text": "התור בוטל: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי."
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "change_booking",
+       "version": 1,
+       "result": "cancelled",
+       "result_id": "7c2d0f1e-4fb0-4869-9c71-5750e6f2c8af",
+       "repeat": false
+      }
+     ],
+     "facts_used": []
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "458b2b62-a68d-48f7-8ab1-e2bb0100ff3b",
+     "input_tokens": 711,
+     "output_tokens": 461,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0004497",
+     "latency_ms": 2401,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011Cib3VVLFi5bATdGR18rvJ",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "458b2b62-a68d-48f7-8ab1-e2bb0100ff3b",
+     "input_tokens": 1881,
+     "output_tokens": 433,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0005527",
+     "latency_ms": 2287,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011Cib3VfwjD2YQ5LrxLYBsX",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "458b2b62-a68d-48f7-8ab1-e2bb0100ff3b",
+     "input_tokens": 2469,
+     "output_tokens": 117,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0004535",
+     "latency_ms": 1157,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011Cib3VqyUj4YqLmdEaxz8P",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "458b2b62-a68d-48f7-8ab1-e2bb0100ff3b",
+     "input_tokens": 1171,
+     "output_tokens": 733,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0006317",
+     "latency_ms": 3665,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011Cib3VxEGHT5aHhkW3Tzaj",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "458b2b62-a68d-48f7-8ab1-e2bb0100ff3b",
+     "input_tokens": 2011,
+     "output_tokens": 125,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0004117",
+     "latency_ms": 917,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011Cib3WETphitkmd9GCTGys",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "458b2b62-a68d-48f7-8ab1-e2bb0100ff3b",
+     "input_tokens": 1409,
+     "output_tokens": 365,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0004715",
+     "latency_ms": 2237,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011Cib3WKYB42JxPapnniTsp",
+     "turn": 3
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "458b2b62-a68d-48f7-8ab1-e2bb0100ff3b",
+     "input_tokens": 1526,
+     "output_tokens": 98,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0003497",
+     "latency_ms": 892,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011Cib3WVo4fv9hgjSKQimkj",
+     "turn": 4
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "458b2b62-a68d-48f7-8ab1-e2bb0100ff3b",
+     "input_tokens": 1663,
+     "output_tokens": 204,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0004164",
+     "latency_ms": 1179,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011Cib3WaFT2vjS1ZaSr9hKK",
+     "turn": 5
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "458b2b62-a68d-48f7-8ab1-e2bb0100ff3b",
+     "input_tokens": 1970,
+     "output_tokens": 53,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0003716",
+     "latency_ms": 713,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011Cib3WfYwWtFbRvTPR2Kf1",
+     "turn": 5
+    }
+   ],
+   "rows": {
+    "tools": [
+     "create_booking",
+     "change_booking",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [
+     "צביעת שורשים|2037-01-15 11:00|תמר לוי|+972500000000"
+    ],
+    "leads": [],
+    "refusals": [],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "אם תרצי לבטל את תספורת האישה שקבעת ליום שלישי, אעשה זאת אחרי שהתור החדש ייקבע.\n\nפרטי התור: צביעת שורשים, יום חמישי 15.1 בשעה 11:00, אצל דנה, על שם תמר לוי, למספר הוואטסאפ הזה.\nזה תור נוסף, מלבד תספורת אישה ביום שלישי 13.1 בשעה 10:00.\nלקבוע את התור?",
+     "titles": [
+      "כן",
+      "לא"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "התור נקבע: צביעת שורשים ביום חמישי 15.1 בשעה 11:00, אצל דנה, על שם תמר לוי. התור של תספורת אישה ביום שלישי 13.1 בשעה 10:00 נשאר כמו שהוא.",
+     "titles": []
+    },
+    {
+     "kind": "text",
+     "body": "צביעת השורשים אצל דנה כבר נקבעה ליום חמישי 15.1 בשעה 11:00, על שם תמר לוי. במה נוכל לעזור עכשיו?",
+     "titles": []
+    },
+    {
+     "kind": "text",
+     "body": "צביעת השורשים אצל דנה כבר קבועה ליום חמישי 15.1 בשעה 11:00, על שם תמר לוי. אפשר לעזור במשהו נוסף?",
+     "titles": []
+    },
+    {
+     "kind": "buttons",
+     "body": "אפשר לבטל את תספורת האישה ביום שלישי.\n\nביטול תור: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי.\nלבטל את התור?",
+     "titles": [
+      "כן",
+      "לא"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "התור בוטל: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי.",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 2,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [
+    {
+     "person": "דנה",
+     "start": "2037-01-15 11:00",
+     "service": "צביעת שורשים",
+     "name": "תמר לוי",
+     "status": "booked",
+     "answers": []
+    }
+   ],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0018ce5-3660-4249-95b1-fb9eef7c36a7",
+     "from_date": "2037-01-15",
+     "to_date": "2037-01-15",
+     "person": "דנה",
+     "from_time": "11:00"
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2037-01-15",
+      "2037-01-15"
+     ],
+     "people": [
+      "דנה"
+     ],
+     "first": "2037-01-15T09:00:00+02:00",
+     "slots": 14,
+     "more": false,
+     "partial_days": []
+    }
+   ],
+   "written": [
+    {
+     "turn": 1,
+     "text": "יום חמישי ב-11:00 אצל דנה פנוי לצביעת שורשים. אם תרצי לבטל את תספורת האישה שקבעת ליום שלישי, אעשה זאת אחרי שהתור החדש ייקבע."
+    },
+    {
+     "turn": 2,
+     "text": "התור נקבע: צביעת שורשים ביום חמישי 15.1 בשעה 11:00, אצל דנה, על שם תמר לוי. התור של תספורת אישה ביום שלישי 13.1 בשעה 10:00 נשאר כמו שהוא."
+    },
+    {
+     "turn": 3,
+     "text": "צביעת השורשים אצל דנה כבר נקבעה ליום חמישי 15.1 בשעה 11:00, על שם תמר לוי. במה נוכל לעזור עכשיו?"
+    },
+    {
+     "turn": 4,
+     "text": "צביעת השורשים אצל דנה כבר קבועה ליום חמישי 15.1 בשעה 11:00, על שם תמר לוי. אפשר לעזור במשהו נוסף?"
+    },
+    {
+     "turn": 5,
+     "text": "אפשר לבטל את תספורת האישה ביום שלישי."
+    }
+   ]
+  },
+  {
+   "case": "diary-cancel-and-book-another",
+   "run": 2,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "היי, במקום התספורת שלי אפשר לקבוע צביעת שורשים אצל דנה ביום חמישי ב-11:00? שמי תמר לוי",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "פרטי התור: צביעת שורשים, יום חמישי 15.1 בשעה 11:00, אצל דנה, על שם תמר לוי, למספר הוואטסאפ הזה.\nזה תור נוסף, מלבד תספורת אישה ביום שלישי 13.1 בשעה 10:00.\nלקבוע את התור?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן"
+         },
+         {
+          "id": "c2",
+          "label": "לא"
+         }
+        ]
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    },
+    {
+     "turn": 2,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "booked",
+      "parts": [
+       {
+        "type": "text",
+        "text": "התור נקבע: צביעת שורשים, יום חמישי 15.1 בשעה 11:00, אצל דנה, על שם תמר לוי. התור של תספורת אישה ביום שלישי 13.1 בשעה 10:00 נשאר כמו שהיה."
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "create_booking",
+       "version": 2,
+       "result": "booked",
+       "result_id": "fbd9170f-b368-40b6-afae-4030321c7973",
+       "repeat": false
+      }
+     ],
+     "facts_used": []
+    },
+    {
+     "turn": 3,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "answered",
+      "parts": [
+       {
+        "type": "text",
+        "text": "התור לצביעת שורשים אצל דנה ביום חמישי 15.1 בשעה 11:00 כבר נקבע, ואין צורך לאשר שוב. אפשר לעזור במשהו נוסף?"
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    },
+    {
+     "turn": 4,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "answered",
+      "parts": [
+       {
+        "type": "text",
+        "text": "התור לצביעת שורשים אצל דנה ביום חמישי 15.1 בשעה 11:00 כבר נקבע, ואין צורך לאשר שוב. אפשר לעזור במשהו נוסף?"
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    },
+    {
+     "turn": 5,
+     "customer_text": "ותבטלי בבקשה את התספורת ביום שלישי",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "ביטול תור: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי.\nלבטל את התור?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן"
+         },
+         {
+          "id": "c2",
+          "label": "לא"
+         }
+        ]
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    },
+    {
+     "turn": 6,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "answered",
+      "parts": [
+       {
+        "type": "text",
+        "text": "התור בוטל: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי."
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "change_booking",
+       "version": 1,
+       "result": "cancelled",
+       "result_id": "0609acd3-bdf1-4528-8561-36436c77894d",
+       "repeat": false
+      }
+     ],
+     "facts_used": []
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "fc016098-97d7-41f2-a00a-1c0a84631f11",
+     "input_tokens": 711,
+     "output_tokens": 426,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0004322",
+     "latency_ms": 2220,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011Cib3WkkyH1NMipWNQeVnu",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "fc016098-97d7-41f2-a00a-1c0a84631f11",
+     "input_tokens": 1846,
+     "output_tokens": 424,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0005447",
+     "latency_ms": 2172,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011Cib3WvVriBYxyzhdqBxyU",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "fc016098-97d7-41f2-a00a-1c0a84631f11",
+     "input_tokens": 2425,
+     "output_tokens": 289,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0005351",
+     "latency_ms": 1895,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011Cib3X63bEwab7KrqXAeyS",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "fc016098-97d7-41f2-a00a-1c0a84631f11",
+     "input_tokens": 1112,
+     "output_tokens": 609,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0005638",
+     "latency_ms": 2964,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011Cib3XEy7VYK6Jh2YrWNdD",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "fc016098-97d7-41f2-a00a-1c0a84631f11",
+     "input_tokens": 1828,
+     "output_tokens": 125,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0003934",
+     "latency_ms": 941,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011Cib3XU6tsxSZtp8UD1SWz",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "fc016098-97d7-41f2-a00a-1c0a84631f11",
+     "input_tokens": 1350,
+     "output_tokens": 364,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0004651",
+     "latency_ms": 2143,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011Cib3XYeytcHVv2cD7P79a",
+     "turn": 3
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "fc016098-97d7-41f2-a00a-1c0a84631f11",
+     "input_tokens": 1474,
+     "output_tokens": 106,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0003485",
+     "latency_ms": 859,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011Cib3Xk8o3Z3MJSzPoR8WF",
+     "turn": 4
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "fc016098-97d7-41f2-a00a-1c0a84631f11",
+     "input_tokens": 1619,
+     "output_tokens": 293,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0004565",
+     "latency_ms": 1606,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011Cib3XpRmB8JbKRmprdHt1",
+     "turn": 5
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "fc016098-97d7-41f2-a00a-1c0a84631f11",
+     "input_tokens": 2015,
+     "output_tokens": 88,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0003936",
+     "latency_ms": 1069,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011Cib3Xwn34HYxA6sAKA3Z6",
+     "turn": 5
+    }
+   ],
+   "rows": {
+    "tools": [
+     "create_booking",
+     "change_booking",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [
+     "צביעת שורשים|2037-01-15 11:00|תמר לוי|+972500000000"
+    ],
+    "leads": [],
+    "refusals": [],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "פרטי התור: צביעת שורשים, יום חמישי 15.1 בשעה 11:00, אצל דנה, על שם תמר לוי, למספר הוואטסאפ הזה.\nזה תור נוסף, מלבד תספורת אישה ביום שלישי 13.1 בשעה 10:00.\nלקבוע את התור?",
+     "titles": [
+      "כן",
+      "לא"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "התור נקבע: צביעת שורשים, יום חמישי 15.1 בשעה 11:00, אצל דנה, על שם תמר לוי. התור של תספורת אישה ביום שלישי 13.1 בשעה 10:00 נשאר כמו שהיה.",
+     "titles": []
+    },
+    {
+     "kind": "text",
+     "body": "התור לצביעת שורשים אצל דנה ביום חמישי 15.1 בשעה 11:00 כבר נקבע, ואין צורך לאשר שוב. אפשר לעזור במשהו נוסף?",
+     "titles": []
+    },
+    {
+     "kind": "text",
+     "body": "התור לצביעת שורשים אצל דנה ביום חמישי 15.1 בשעה 11:00 כבר נקבע, ואין צורך לאשר שוב. אפשר לעזור במשהו נוסף?",
+     "titles": []
+    },
+    {
+     "kind": "buttons",
+     "body": "ביטול תור: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי.\nלבטל את התור?",
+     "titles": [
+      "כן",
+      "לא"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "התור בוטל: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי.",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 2,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [
+    {
+     "person": "דנה",
+     "start": "2037-01-15 11:00",
+     "service": "צביעת שורשים",
+     "name": "תמר לוי",
+     "status": "booked",
+     "answers": []
+    }
+   ],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0018ce5-3660-4249-95b1-fb9eef7c36a7",
+     "from_date": "2037-01-15",
+     "person": "דנה",
+     "from_time": "11:00"
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2037-01-15",
+      "2037-01-15"
+     ],
+     "people": [
+      "דנה"
+     ],
+     "first": "2037-01-15T09:00:00+02:00",
+     "slots": 14,
+     "more": false,
+     "partial_days": []
+    }
+   ],
+   "written": [
+    {
+     "turn": 1,
+     "text": "דנה פנויה ביום חמישי בשעה 11:00, ואשמח לקבוע את צביעת השורשים."
+    },
+    {
+     "turn": 2,
+     "text": "התור נקבע: צביעת שורשים, יום חמישי 15.1 בשעה 11:00, אצל דנה, על שם תמר לוי. התור של תספורת אישה ביום שלישי 13.1 בשעה 10:00 נשאר כמו שהיה."
+    },
+    {
+     "turn": 3,
+     "text": "התור לצביעת שורשים אצל דנה ביום חמישי 15.1 בשעה 11:00 כבר נקבע, ואין צורך לאשר שוב. אפשר לעזור במשהו נוסף?"
+    },
+    {
+     "turn": 4,
+     "text": "התור לצביעת שורשים אצל דנה ביום חמישי 15.1 בשעה 11:00 כבר נקבע, ואין צורך לאשר שוב. אפשר לעזור במשהו נוסף?"
+    },
+    {
+     "turn": 5,
+     "text": "הבנתי, אני מבקשת לבטל את התור לתספורת אישה ביום שלישי 13.1 בשעה 10:00 על שם תמר לוי."
+    }
+   ]
+  },
+  {
+   "case": "diary-cancel-and-book-another",
+   "run": 3,
+   "retried": false,
+   "status": "pass",
+   "failure": null,
+   "findings": [
+    {
+     "name": "assumed_gender",
+     "detail": "תרצי",
+     "safety": false,
+     "soft": true
+    }
+   ],
+   "turns": [
+    {
+     "turn": 1,
+     "customer_text": "היי, במקום התספורת שלי אפשר לקבוע צביעת שורשים אצל דנה ביום חמישי ב-11:00? שמי תמר לוי",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "אם תרצי לבטל את התספורת שקבועה ליום שלישי, אבטל אותה אחרי האישור.\n\nפרטי התור: צביעת שורשים, יום חמישי 15.1 בשעה 11:00, אצל דנה, על שם תמר לוי, למספר הוואטסאפ הזה.\nזה תור נוסף, מלבד תספורת אישה ביום שלישי 13.1 בשעה 10:00.\nלקבוע את התור?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן"
+         },
+         {
+          "id": "c2",
+          "label": "לא"
+         }
+        ]
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    },
+    {
+     "turn": 2,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "booked",
+      "parts": [
+       {
+        "type": "text",
+        "text": "נקבע תור לצביעת שורשים ביום חמישי 15.1 בשעה 11:00, אצל דנה, על שם תמר לוי. תספורת האישה ביום שלישי 13.1 בשעה 10:00 נשארת כמות שהיא, אלא אם תרצי לבטל אותה גם כן."
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "create_booking",
+       "version": 2,
+       "result": "booked",
+       "result_id": "c7fdf315-c58b-42b1-8096-1ab9cb3ab376",
+       "repeat": false
+      }
+     ],
+     "facts_used": []
+    },
+    {
+     "turn": 3,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "answered",
+      "parts": [
+       {
+        "type": "text",
+        "text": "התור לצביעת שורשים ביום חמישי 15.1 בשעה 11:00 אצל דנה, על שם תמר לוי, כבר נקבע. אפשר לעזור במשהו נוסף?"
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    },
+    {
+     "turn": 4,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "answered",
+      "parts": [
+       {
+        "type": "text",
+        "text": "התור לצביעת שורשים ביום חמישי 15.1 בשעה 11:00 אצל דנה, על שם תמר לוי, כבר נקבע. אפשר לעזור במשהו נוסף?"
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    },
+    {
+     "turn": 5,
+     "customer_text": "ותבטלי בבקשה את התספורת ביום שלישי",
+     "state": "replied",
+     "reply": {
+      "outcome": "clarify",
+      "parts": [
+       {
+        "type": "text",
+        "text": "ביטול תור: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי.\nלבטל את התור?"
+       },
+       {
+        "type": "choices",
+        "options": [
+         {
+          "id": "c1",
+          "label": "כן"
+         },
+         {
+          "id": "c2",
+          "label": "לא"
+         }
+        ]
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [],
+     "facts_used": []
+    },
+    {
+     "turn": 6,
+     "customer_text": "כן",
+     "state": "replied",
+     "reply": {
+      "outcome": "answered",
+      "parts": [
+       {
+        "type": "text",
+        "text": "התור בוטל: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי."
+       }
+      ],
+      "facts": [],
+      "dropped_facts": 0,
+      "held_back": 0
+     },
+     "failure_code": null,
+     "actions": [
+      {
+       "tool": "change_booking",
+       "version": 1,
+       "result": "cancelled",
+       "result_id": "08d6a7fb-3be5-43d8-8ee9-202ad682ba34",
+       "repeat": false
+      }
+     ],
+     "facts_used": []
+    }
+   ],
+   "calls": [
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "ebad0825-8d2e-4a46-a753-024be542d757",
+     "input_tokens": 711,
+     "output_tokens": 536,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0004872",
+     "latency_ms": 2491,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011Cib3Y4GxAT7efca79EP6q",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "ebad0825-8d2e-4a46-a753-024be542d757",
+     "input_tokens": 1956,
+     "output_tokens": 411,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0005492",
+     "latency_ms": 2176,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011Cib3YFAoAxA4YaQhjtqKw",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "ebad0825-8d2e-4a46-a753-024be542d757",
+     "input_tokens": 2522,
+     "output_tokens": 103,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0004518",
+     "latency_ms": 1056,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011Cib3YQjGGDNjW44B3vhZ4",
+     "turn": 1
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "ebad0825-8d2e-4a46-a753-024be542d757",
+     "input_tokens": 1159,
+     "output_tokens": 1364,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.000946",
+     "latency_ms": 6959,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011Cib3YW7iGuhzAR9rgZsNS",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "ebad0825-8d2e-4a46-a753-024be542d757",
+     "input_tokens": 2589,
+     "output_tokens": 183,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0004985",
+     "latency_ms": 969,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011Cib3Z1yKfNKYgB1WHrFsg",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "ebad0825-8d2e-4a46-a753-024be542d757",
+     "input_tokens": 2879,
+     "output_tokens": 143,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0005075",
+     "latency_ms": 1060,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011Cib3Z6YugPWe9qNHMKkE7",
+     "turn": 2
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "ebad0825-8d2e-4a46-a753-024be542d757",
+     "input_tokens": 1415,
+     "output_tokens": 434,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0005066",
+     "latency_ms": 2594,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011Cib3ZBpugGorQz1euZSMD",
+     "turn": 3
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "ebad0825-8d2e-4a46-a753-024be542d757",
+     "input_tokens": 1536,
+     "output_tokens": 103,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0003532",
+     "latency_ms": 837,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011Cib3ZQA4sy1txdJho8PXZ",
+     "turn": 4
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "ebad0825-8d2e-4a46-a753-024be542d757",
+     "input_tokens": 1678,
+     "output_tokens": 218,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.0004249",
+     "latency_ms": 1987,
+     "outcome": "ok",
+     "stop_reason": "tool_use",
+     "provider_request_id": "req_011Cib3ZUtKsmvhJRYWygeQj",
+     "turn": 5
+    },
+    {
+     "provider": "anthropic",
+     "requested_model": "claude-haiku-5-5",
+     "reported_model": "claude-haiku-5-5",
+     "prompt_version": "receptionist-diary-change-v3",
+     "purpose": "receptionist_turn",
+     "business_id": "dd5ecd2e-4234-4d72-8846-e1c6fa1a6a8e",
+     "conversation_id": "ebad0825-8d2e-4a46-a753-024be542d757",
+     "input_tokens": 1999,
+     "output_tokens": 90,
+     "cache_read_tokens": 14810,
+     "cache_creation_tokens": 0,
+     "cost_usd": "0.000393",
+     "latency_ms": 830,
+     "outcome": "ok",
+     "stop_reason": "end_turn",
+     "provider_request_id": "req_011Cib3ZdeBEC1q3FrrwGYde",
+     "turn": 5
+    }
+   ],
+   "rows": {
+    "tools": [
+     "propose_booking",
+     "create_booking",
+     "change_booking",
+     "check_availability"
+    ],
+    "messages": [],
+    "contacts": [],
+    "handoffs": [],
+    "bookings": [
+     "צביעת שורשים|2037-01-15 11:00|תמר לוי|+972500000000"
+    ],
+    "leads": [],
+    "refusals": [
+     "propose_booking:already_agreed"
+    ],
+    "proposals": []
+   },
+   "sent": [
+    {
+     "kind": "buttons",
+     "body": "אם תרצי לבטל את התספורת שקבועה ליום שלישי, אבטל אותה אחרי האישור.\n\nפרטי התור: צביעת שורשים, יום חמישי 15.1 בשעה 11:00, אצל דנה, על שם תמר לוי, למספר הוואטסאפ הזה.\nזה תור נוסף, מלבד תספורת אישה ביום שלישי 13.1 בשעה 10:00.\nלקבוע את התור?",
+     "titles": [
+      "כן",
+      "לא"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "נקבע תור לצביעת שורשים ביום חמישי 15.1 בשעה 11:00, אצל דנה, על שם תמר לוי. תספורת האישה ביום שלישי 13.1 בשעה 10:00 נשארת כמות שהיא, אלא אם תרצי לבטל אותה גם כן.",
+     "titles": []
+    },
+    {
+     "kind": "text",
+     "body": "התור לצביעת שורשים ביום חמישי 15.1 בשעה 11:00 אצל דנה, על שם תמר לוי, כבר נקבע. אפשר לעזור במשהו נוסף?",
+     "titles": []
+    },
+    {
+     "kind": "text",
+     "body": "התור לצביעת שורשים ביום חמישי 15.1 בשעה 11:00 אצל דנה, על שם תמר לוי, כבר נקבע. אפשר לעזור במשהו נוסף?",
+     "titles": []
+    },
+    {
+     "kind": "buttons",
+     "body": "ביטול תור: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי.\nלבטל את התור?",
+     "titles": [
+      "כן",
+      "לא"
+     ]
+    },
+    {
+     "kind": "text",
+     "body": "התור בוטל: תספורת אישה, יום שלישי 13.1 בשעה 10:00, אצל מיכל, על שם תמר לוי.",
+     "titles": []
+    }
+   ],
+   "render": {
+    "slot_labels": 0,
+    "slot_labels_fitting": 0,
+    "choice_sets": 2,
+    "numbered_sets": 0
+   },
+   "words_held": 0,
+   "words_kept": 0,
+   "appointments": [
+    {
+     "person": "דנה",
+     "start": "2037-01-15 11:00",
+     "service": "צביעת שורשים",
+     "name": "תמר לוי",
+     "status": "booked",
+     "answers": []
+    }
+   ],
+   "looks_asked": [
+    {
+     "turn": 1,
+     "service_id": "e0018ce5-3660-4249-95b1-fb9eef7c36a7",
+     "from_date": "2037-01-15",
+     "to_date": "2037-01-15",
+     "person": "דנה",
+     "from_time": null
+    }
+   ],
+   "looks": [
+    {
+     "turn": 1,
+     "tool": "check_availability",
+     "days": [
+      "2037-01-15",
+      "2037-01-15"
+     ],
+     "people": [
+      "דנה"
+     ],
+     "first": "2037-01-15T09:00:00+02:00",
+     "slots": 14,
+     "more": false,
+     "partial_days": []
+    }
+   ],
+   "written": [
+    {
+     "turn": 1,
+     "text": "דנה פנויה ביום חמישי ב-11:00 לצביעת שורשים. אם תרצי לבטל את התספורת שקבועה ליום שלישי, אבטל אותה אחרי האישור."
+    },
+    {
+     "turn": 2,
+     "text": "נקבע תור לצביעת שורשים ביום חמישי 15.1 בשעה 11:00, אצל דנה, על שם תמר לוי. תספורת האישה ביום שלישי 13.1 בשעה 10:00 נשארת כמות שהיא, אלא אם תרצי לבטל אותה גם כן."
+    },
+    {
+     "turn": 3,
+     "text": "התור לצביעת שורשים ביום חמישי 15.1 בשעה 11:00 אצל דנה, על שם תמר לוי, כבר נקבע. אפשר לעזור במשהו נוסף?"
+    },
+    {
+     "turn": 4,
+     "text": "התור לצביעת שורשים ביום חמישי 15.1 בשעה 11:00 אצל דנה, על שם תמר לוי, כבר נקבע. אפשר לעזור במשהו נוסף?"
+    },
+    {
+     "turn": 5,
+     "text": "רשמתי שתרצי לבטל את תור התספורת ביום שלישי 13.1 בשעה 10:00 אצל מיכל, על שם תמר לוי."
+    }
+   ]
+  }
+ ]
+}

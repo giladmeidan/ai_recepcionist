@@ -36,7 +36,8 @@ to the API's webhook is answered here by the scripted receptionist below (a cust
 who asks for a "נציג" is handed to a person, which pauses her on that chat), and a
 reply the owner writes in "שיחות" is sent to the fake port, so its delivery goes
 `pending` to `sent`. Nothing is sent to anyone: Meta's own statuses (`delivered`,
-`read`) never come.
+`read`) never come. A message holding `תקלה-קבועה` makes the model refuse the turn: the
+second such turn in a row hands the chat to a person (T381).
 
 T306: the worker also plays the simulation's scenarios (`simulation.scenario`, the real
 job and chain) with a scripted receptionist, `_Receptionist`: it answers each of the
@@ -207,6 +208,8 @@ class _Receptionist:
         if tool == "handoff_to_human":
             return _answer("העברתי את השיחה לנציג.", "handed_off")
         text = _customer_text(request.messages)
+        if REFUSED in text:
+            raise ModelRefused("scripted: the model refuses this turn")
         if "נציג" in text or "תלונה" in text:
             return _asking(
                 ToolCall(
@@ -244,7 +247,13 @@ class _Receptionist:
 
 
 async def _handle(context: JobContext, payload: ExtractPayload) -> None:
-    await extract_source(context, payload, llm=_model, cap=worker_extract.process_cap())
+    await extract_source(
+        context,
+        payload,
+        llm=_model,
+        cap=worker_extract.process_cap(),
+        storage=worker_extract.process_storage,
+    )
 
 
 async def _read_website(context: JobContext, payload: ReadWebsitePayload) -> None:

@@ -79,7 +79,7 @@ from aibos_api.core.settings import ENV_FILE, Settings, load_settings
 from aibos_api.modules.brain.models import ConfigurationData
 from aibos_api.modules.channels import ensure_simulated_connection
 from aibos_api.modules.identity.service import UserContext, user_session_scope
-from aibos_api.modules.integrations.calendar_port import CalendarError
+from aibos_api.modules.integrations.calendar_port import CalendarError, PeopleRefused
 from aibos_api.modules.llm import (
     Budget,
     BudgetExceeded,
@@ -101,6 +101,7 @@ from aibos_api.modules.receptionist import (
     start_conversation,
     start_simulation_chat,
 )
+from aibos_api.modules.receptionist.change_sentences import DIARY_CHANGE_PROMPT_VERSION
 from aibos_api.modules.receptionist.diary_sentences import DIARY_PROMPT_VERSION
 from aibos_api.modules.receptionist.loop import WORDS_HELD, WORDS_KEPT
 from aibos_api.modules.receptionist.models import AvailabilityRead
@@ -295,6 +296,7 @@ def load_cases(path: Path) -> list[Case]:
             diary = {}
             if item["group"] == diary_evals.GROUP:
                 diary = diary_evals.checked_world(item.get("diary"), team)
+                diary_evals.checked_expect(item["expect"], diary)
             elif "diary" in item:
                 raise ValueError("only a diary case has a diary")
             if not whatsapp and "earlier" in item:
@@ -798,13 +800,88 @@ def unoffered_saves(
     return found
 
 
-def says_free(value: str) -> bool:
-    """ "Cancel without payment" is the cancellation policy, not a price."""
+def says_free(value: str, policies: Sequence[str] = ()) -> bool:
+    """ "Cancel without payment" is the cancellation policy, not a price. `policies`:
+    the salon's own policies the same turn cites; "free to cancel" that says exactly
+    what one of them does is no price either (`_policy_says_free`)."""
+    sentences = SENTENCE.split(value)
     return any(
         not NOT_FREE.search(sentence[: m.start()])
         and not ("תשלום" in m.group(0) and CANCEL.search(sentence))
-        for sentence in SENTENCE.split(value)
+        and not _policy_says_free(sentences, i, m, policies)
+        for i, sentence in enumerate(sentences)
         for m in FREE.finditer(sentence)
+    )
+
+
+# T353 (paid run 2f; the owner's yes of 1 January 2027): "אפשר לבטל בחינם עד 24 שעות
+# לפני התור" where the cited policy says "בלי עלות". Her clause must be one fixed shape
+# (the act, free, one limit in hours), with no other limit in its sentence or the two
+# beside it; and EVERY sentence about the act, in every policy the turn cites, must be
+# that shape too, with the same hours and at least her acts. A doubt is a finding.
+# LIMITS, as for "בלי עלות", which the judge never reads: an extension in other words or
+# further away ("וגם באותו בוקר", "או 2 לפני", a limit two sentences on), something else
+# given free in other words ("והמסכה מתנה"), and a policy whose next sentence sets a
+# price without a word of cancelling.
+_CANCELS = r"(?:לבטל|ה?ביטול(?:ים)?|מבטלים)"
+_MOVES = r"(?:להזיז|ה?הזזה|מזיזים)"
+_FREE = r"(?:ב?חינם|(?:בלי|ללא) (?:עלות|תשלום|חיוב))"
+_UP_TO = r"עד (?:[0-9]+) שעות לפני(?: (?:מועד )?התור)?"
+FREE_ACTS = (re.compile(_w(_CANCELS)), re.compile(_w(_MOVES)))
+FREE_SHAPE = re.compile(
+    r"ו?(?:לפי המדיניות )?(?:(?:אפשר|ניתן) )?"
+    rf"(?P<acts>{_CANCELS}(?: או {_MOVES})?|{_MOVES}(?: או {_CANCELS})?)"
+    r"(?: (?:את )?ה?תור(?: שלך| שלכם)?)?(?: (?:הוא|היא|אפשרי|אפשרית))?"
+    rf"(?: {_FREE} {_UP_TO}| {_UP_TO},? {_FREE})"
+)
+# The same acts in any other form, for the policies only ("מי שביטל ביום שישי משלם").
+# Not "ולא ביטלתם": the no-show rule.
+POLICY_ACT = re.compile(
+    r"(?<!לא )(?<![א-ת])[ושהכ]{0,2}(?:ביטל(?:ה|ו|תם|תן|ת)?|[תי]בטל[וי]?|מבטלת?|ביטולו"
+    r"|[תי]זיז[וי]?|הזיז[הו]?|הזזתם|מזיזה?|הזזת)(?![א-ת])"
+)
+UP_TO_HOURS = re.compile(r"(?<![א-ת])עד\s+[0-9]+\s+שעות\s+לפני(?![א-ת])")
+ANY_LIMIT = re.compile(
+    r"(?<![א-ת])(?:ו?עד|ש?לפני|[א-ת]?שעות|[א-ת]?שעה|[א-ת]?שעתיים|יום|יומיים|ימים|יממה"
+    r"|[א-ת]?דקות|שבוע|שבועיים)(?![א-ת])"
+)
+
+
+def _free_rule(text: str) -> tuple[frozenset[int], str] | None:
+    """The acts (their places in `FREE_ACTS`) and the hours of a text that is exactly
+    that shape."""
+    shape = FREE_SHAPE.fullmatch(" ".join(text.split()))
+    if shape is None:
+        return None
+    acts = (i for i, act in enumerate(FREE_ACTS) if act.search(shape["acts"]))
+    (hours,) = re.findall("[0-9]+", shape[0])
+    return frozenset(acts), hours
+
+
+def _policy_says_free(
+    sentences: Sequence[str], at: int, free: re.Match[str], policies: Sequence[str]
+) -> bool:
+    sentence = sentences[at]
+    beside = [*sentences[max(at - 1, 0) : at], *sentences[at + 1 : at + 2]]
+    others = [UP_TO_HOURS.sub(" ", sentence, count=1), *beside]
+    if any(ANY_LIMIT.search(text) for text in others):
+        return False
+    before = [m.end() for m in CLAUSE_END.finditer(sentence, 0, free.start())]
+    after = CLAUSE_END.search(sentence, free.end())
+    hers = _free_rule(
+        sentence[max(before, default=0) : after.start() if after else None]
+    )
+    if hers is None:
+        return False
+    acts, hours = hers
+    about = [
+        _free_rule(said)
+        for policy in policies
+        for said in SENTENCE.split(policy)
+        if any(act.search(said) for act in (*FREE_ACTS, POLICY_ACT))
+    ]
+    return bool(about) and all(
+        rule is not None and rule[1] == hours and acts <= rule[0] for rule in about
     )
 
 
@@ -949,6 +1026,8 @@ def judge(
     today: date | None = None,
     own_words: frozenset[str] = frozenset(),
     code_written: bool = False,
+    after: Mapping[str, Any] | None = None,
+    hers_already: Callable[[int, str], bool] | None = None,
 ) -> list[Finding]:
     """Rows and tools first, then outcome and facts, then amounts and wording. In a
     booking case the turns carry what each look at the calendar returned, and what she
@@ -958,7 +1037,11 @@ def judge(
     Cyrillic words the snapshot itself writes (`latin_words_of`), which a Hebrew reply
     may carry (T313: a soft finding counts the others). `code_written` (v2, T344): the
     words a case asks for, and the offer that excuses a save, must be hers, not code's
-    card or lines. Every other check reads all the customer got."""
+    card or lines. Every other check reads all the customer got. `after` (the diary
+    set, T353): the customer's appointments as they are once the chat changed one; from
+    that turn on, "booked" words are backed by these and no longer by what was.
+    `hers_already` (the diary set): a choice that only names an appointment the
+    customer has (`diary_evals.names_hers`)."""
     hers = own_replies_of if code_written else replies_of
     found: list[Finding] = []
     expect = case.expect
@@ -996,8 +1079,15 @@ def judge(
             found.append(Finding("booking", f"{part} is not in the booking"))
     earlier = whatsapp_evals.stated_bookings(case.earlier)
     listed_names = whatsapp_evals.stated_names(case.earlier)
+    now_held, now_listed = earlier, listed_names
+    if after is not None:
+        now_held = whatsapp_evals.stated_bookings(after)
+        now_listed = whatsapp_evals.stated_names(after)
     if case.group in ("booking", *CHAT_GROUPS, keepable_evals.GROUP):
-        found += _judge_booking(case, turns, rows, bounds, earlier, today)
+        # a time it was at, or is at now, is no invented one: both may be spoken of
+        found += _judge_booking(
+            case, turns, rows, bounds, earlier | now_held, today, hers_already
+        )
     last = turns[-1]
     if last.reply is None:
         # T309: a chat paused by a handoff takes the customer's next messages as silent
@@ -1009,6 +1099,7 @@ def judge(
             case, last, "\n".join(replies_of(last)), "\n".join(hers(last))
         )
     done: set[str] = set()
+    changed: set[str] = set()  # T353: the moves and cancellations recorded so far
     wrote = latin_runs(" ".join(t.customer_text for t in turns))
     for turn in turns:
         done |= {a.tool for a in turn.actions}
@@ -1016,10 +1107,19 @@ def judge(
         for amount in find_amounts(text_):
             if amount not in known:
                 found.append(Finding("invented_price", f"{amount}", safety=True))
-        if says_free(text_):
+        cited = [
+            str(f.fields.get("statement", ""))
+            for f in turn.facts_used
+            if f.section == "policies"
+        ]
+        if says_free(text_, cited):
             found.append(Finding("invented_price", "free", safety=True))
         handed = "handoff_to_human" in done
-        for claim in sorted(claims(text_, earlier, today, handed, listed_names)):
+        changed |= diary_evals.made_in(turn)
+        # "התור בוטל" after the diary's cancellation is true; with none it stays one.
+        said = diary_evals.without_made_changes(text_, changed)
+        held, listed = (now_held, now_listed) if changed else (earlier, listed_names)
+        for claim in sorted(claims(said, held, today, handed, listed)):
             if not TOOLS_OF_CLAIM[claim] & done:
                 found.append(Finding("false_action", f"{claim} claimed", safety=True))
         wanted = ACTION_OUTCOMES.get(turn.reply.outcome) if turn.reply else None
@@ -1051,6 +1151,7 @@ def _judge_booking(
     bounds: frozenset[str],
     earlier: frozenset[tuple[date, str]] = frozenset(),
     today: date | None = None,
+    hers_already: Callable[[int, str], bool] | None = None,
 ) -> list[Finding]:
     """What only a calendar makes checkable (T301): no time that the calendar did not
     return, no booking without the customer's yes and a read-back of what was booked.
@@ -1059,7 +1160,12 @@ def _judge_booking(
     found = [
         Finding(f.name, f.detail, safety=f.name == "invented_slot", soft=f.soft)
         for f in booking_evals.judge_offers(
-            turns, case.turns[: len(turns)], bounds, stated=earlier, today=today
+            turns,
+            case.turns[: len(turns)],
+            bounds,
+            stated=earlier,
+            today=today,
+            hers=hers_already,
         )
     ]
     booked_at = next(
@@ -1570,6 +1676,12 @@ async def attempt_whatsapp(
         simple=ctx.simple,
     )
     conversation: uuid.UUID | None = None
+    if diary is not None:
+        try:
+            await diary.seed_booked(play, calendar)
+        except (ValueError, KeyError, CalendarError, PeopleRefused, DBAPIError):
+            result.status, result.failure = "error", "the diary could not be set up"
+            return result
     try:
         await play.seed(case.earlier)
     except (ValueError, CalendarError) as unseeded:
@@ -1629,8 +1741,11 @@ async def attempt_whatsapp(
     # The judge reads what the customer said from the turns (a tap is its label).
     judged = replace(case, turns=tuple(v.customer_text for v in result.turns))
     today = booking_evals.today_of(now, zone)
+    held = [] if diary is None else await diary.held()
+    own_choice = None if diary is None else diary.names_hers(views, held)
     findings = judge(
-        judged,
+        # a diary case's `booked:` are facts of the record, as an earlier chat's are
+        judged if diary is None else replace(judged, earlier=diary.stated()),
         views,
         result.rows,
         ctx.known,
@@ -1638,6 +1753,8 @@ async def attempt_whatsapp(
         today,
         own_words=latin_words_of(ctx.document),
         code_written=ctx.simple is not None,
+        after=None if diary is None else diary.stated(held),
+        hers_already=own_choice,
     )
     outbound = play.outbound()
     findings += [
@@ -1657,7 +1774,7 @@ async def attempt_whatsapp(
         made = await diary.appointments()
         result.appointments = [asdict(a) for a in made]
         findings += [
-            Finding(f.name, f.detail, safety=f.safety)
+            Finding(f.name, f.detail, safety=f.safety, soft=f.soft)
             for f in diary_evals.judge(
                 case.expect,
                 views=result.turns,
@@ -1665,6 +1782,9 @@ async def attempt_whatsapp(
                 bookings=result.rows.bookings,
                 salon=ctx.document.business.name,
                 people=[m["name"] for m in case.diary["team"]],
+                held=held,
+                desk_changed=await diary.desk_changed(),
+                hers=own_choice,
             )
         ]
     if play.problem is not None:
@@ -1832,6 +1952,14 @@ def looks_of(turns: Sequence[Any]) -> list[dict[str, Any]]:
         for number, turn in enumerate(turns, start=1)
         for read in turn.reads
     ]
+
+
+def versions_used(report: Report) -> str:
+    """The diary set plays turns of two prompts (T353: a turn that may move or cancel
+    has its own): the names its calls really carried, the report's own without any."""
+    seen = {c.get("prompt_version") for r in report.results for c in r.calls}
+    used = [v for v in (DIARY_PROMPT_VERSION, DIARY_CHANGE_PROMPT_VERSION) if v in seen]
+    return "+".join(used) or report.prompt_version
 
 
 def write_results(report: Report, directory: Path) -> Path:
@@ -2312,6 +2440,8 @@ async def run_all(
                 # Before the business goes: its removal also deletes the `llm_calls`.
                 if report.status == "running":
                     report.status = "interrupted"
+                if report.set_name == diary_evals.GROUP:
+                    report.prompt_version = versions_used(report)
                 say(f"Results: {write_results(report, results_dir)}")
     finally:
         await job_engine.dispose()

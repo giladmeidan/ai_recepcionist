@@ -99,6 +99,20 @@ was refused by the provider is greeted by the next one.
 
 THE PHONE the core is given is the contact's VERIFIED phone, only (`contact_for_core`).
 
+A TRIED MESSAGE IS NEVER DROPPED (T381 part A; the rules are `faults.py`). One that
+was tried and now ends with no answer, in a turn this module closes itself or because
+the window closed while she worked, asks a person, with the team's line where one can
+be sent.
+
+A REFUSED TOKEN OR ACCOUNT (T381 part B). Meta refusing the token on any send, the
+owner's replies included, makes the job confirm it with the free read of the number and
+mark the card (`reconnect.ConnectionWatch`). A reply of hers that Meta refused for the
+token or the account asks a person for the chat (`receptionist_failed`). While the card
+is marked, a new message first repeats the read: still refused, no model call, a silent
+record and a person is asked; "ok" clears the mark and she answers. Meta not answering
+the read leaves the mark and she tries as usual. The simulator's connection has none of
+this.
+
 A LOST SEND IS RECOVERED, A SENT ONE NEVER REPEATED: delivery is a pure function of what
 the turn stored, and each part has its own row first, so running it again sends only the
 parts that never had a row. The recovery of a turn whose process died between the ending
@@ -116,6 +130,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
+from functools import partial
 from typing import Final, Literal
 
 from sqlalchemy import text
@@ -131,6 +146,17 @@ from aibos_api.modules.billing.entitlements import (
     would_limit_each,
 )
 from aibos_api.modules.channels.blocks import CONTACT_BLOCKED, is_blocked
+from aibos_api.modules.channels.faults import (
+    ACCOUNT_REFUSED_SUMMARY,
+    TOKEN_REFUSED_SUMMARY,
+    UNANSWERED_REFUSED_SUMMARY,
+    RetryPolicy,
+    ending_of_failure,
+    gap_seconds,
+    hand_to_a_person,
+    tell_of_refusal,
+    tries_of,
+)
 from aibos_api.modules.channels.inbox import (
     Pending,
     PreviousOptions,
@@ -151,6 +177,7 @@ from aibos_api.modules.channels.outbox import (
 )
 from aibos_api.modules.channels.port import (
     MessagingCapabilities,
+    MessagingCode,
     MessagingError,
     MessagingPort,
 )
@@ -167,11 +194,13 @@ from aibos_api.modules.channels.protect import (
     Wait,
     protect,
 )
+from aibos_api.modules.channels.reconnect import ConnectionWatch
 from aibos_api.modules.channels.render import (
     Outgoing,
     choice_style,
     render_reply,
 )
+from aibos_api.modules.channels.whatsapp_connect import NEEDS_RECONNECT_CODES
 from aibos_api.modules.integrations.calendar_port import CalendarPort
 from aibos_api.modules.receptionist import (
     BegunTurn,
@@ -194,10 +223,15 @@ from aibos_api.modules.receptionist import whatsapp_texts as texts
 from aibos_api.modules.receptionist.contacts import ContactRecord
 from aibos_api.modules.receptionist.conversations import (
     EventRow,
+    OnFailure,
+    TurnFailure,
     append_ending,
+    asks_a_change,
     ending_of,
     greeting_to_send,
+    lock_conversation,
     message_of,
+    without_retried,
 )
 from aibos_api.modules.receptionist.models import MAX_LOGGED_TURNS, MAX_TURNS, TextPart
 from aibos_api.modules.tools import handed_off_sql, record_code_handoff
@@ -274,6 +308,13 @@ class TurnDeps:
     shadow_timeout_seconds: float = 2.0
     # T344: the second receptionist's settings when its switch is on; none means v1.
     simple: SimpleSettings | None = None
+    # T381: how a failed turn is tried again and when a person is asked (`faults.py`).
+    # None, as every caller but the worker leaves it: a failure is the apology, as
+    # before, and nothing waits an hour.
+    faults: RetryPolicy | None = None
+    # T381: the read that marks a connection whose token Meta refuses
+    # (`reconnect.py`). None for the simulator's connection, a test or a script.
+    connection: ConnectionWatch | None = None
 
 
 @dataclass
@@ -297,6 +338,7 @@ class _Claim:
     begun: BegunTurn | None
     extra_text: str | None
     silent: bool = False  # a record only: nothing to send
+    again: bool = False  # T381: its messages were tried before
 
 
 @dataclass(frozen=True)
@@ -304,6 +346,11 @@ class _Wait:
     """Nothing to do yet: the customer is still writing, or the chat's turn runs."""
 
     seconds: float
+
+
+@dataclass(frozen=True)
+class _Recheck:
+    """Nothing written yet: the connection is marked, and is read again first."""
 
 
 # --- the job -----------------------------------------------------------------------
@@ -334,7 +381,12 @@ async def _rounds(
             report.deferred_seconds = waited.seconds
             await deps.defer(waited.seconds)
             return
-        claim = await _claim(deps, business_id, payload)
+        claim = await _claim(deps, business_id, payload, None)
+        if isinstance(claim, _Recheck):
+            assert deps.connection is not None
+            refused = await deps.connection.confirm(clear=True)
+            claim = await _claim(deps, business_id, payload, refused)
+        assert not isinstance(claim, _Recheck)
         if claim is None:
             return
         if isinstance(claim, _Wait):
@@ -348,7 +400,16 @@ async def _rounds(
             report.closed_turns += 1
         skipped_before = report.skipped
         if not claim.silent:
-            _add(report.sent, await deliver_turn(deps, claim.destination, report))
+            sent = await deliver_turn(deps, claim.destination, report)
+            _add(report.sent, sent)
+            await _after_refusal(deps, claim.destination, sent, hers=True)
+        if claim.again and report.skipped > skipped_before:
+            # T381: the window closed while she worked on a message that was tried.
+            async with deps.side() as session:
+                await lock_conversation(session, claim.destination.conversation_id)
+                await hand_to_a_person(
+                    session, business_id, claim.destination.conversation_id
+                )
         # A reply the window kept back was never sent: it is no turn the customer had.
         if claim.begun is not None and report.skipped == skipped_before:
             checked.append(claim.destination)
@@ -362,6 +423,34 @@ def _add(total: SendReport, more: SendReport) -> None:
     total.failed += more.failed
     total.unknown += more.unknown
     total.skipped += more.skipped
+    total.refused |= more.refused
+
+
+# Refusals after which a person must act before anything more can be sent (T381).
+_STUCK: Final = frozenset({MessagingCode.TOKEN_REFUSED, MessagingCode.ACCOUNT_REFUSED})
+
+
+async def _after_refusal(
+    deps: TurnDeps, destination: Destination, sent: SendReport, *, hers: bool
+) -> None:
+    """T381: what follows a send Meta refused for the token or the account. A reply of
+    hers (`hers`) that did not arrive for that reason asks a person for the chat, once;
+    the owner's own reply needs none. A refused token is confirmed, the card marked."""
+    if not sent.refused & _STUCK:
+        return
+    if hers:
+        async with deps.side() as session:
+            await lock_conversation(session, destination.conversation_id)
+            await tell_of_refusal(
+                session,
+                destination.business_id,
+                destination.conversation_id,
+                TOKEN_REFUSED_SUMMARY
+                if MessagingCode.TOKEN_REFUSED in sent.refused
+                else ACCOUNT_REFUSED_SUMMARY,
+            )
+    if deps.connection is not None and MessagingCode.TOKEN_REFUSED in sent.refused:
+        await deps.connection.confirm(clear=False)
 
 
 # --- the owner's replies (T309) ----------------------------------------------------
@@ -481,24 +570,23 @@ async def _staff_round(
         to=row.provider_user_id,
         phone=row.phone if row.phone_verified else None,
     )
-    _add(
-        report.sent,
-        await send_staff_replies(
-            deps.side,
-            deps.messaging,
-            destination,
-            unsent,
-            window_hours=deps.messaging.capabilities.window_hours,
-        ),
+    sent = await send_staff_replies(
+        deps.side,
+        deps.messaging,
+        destination,
+        unsent,
+        window_hours=deps.messaging.capabilities.window_hours,
     )
+    _add(report.sent, sent)
+    await _after_refusal(deps, destination, sent, hers=False)
     return None
 
 
 # --- the claim ---------------------------------------------------------------------
 
 _LOAD = text(
-    "select c.provider_account_id, c.status, i.provider_user_id, k.phone, "
-    "k.phone_verified from public.channel_connections c "
+    "select c.provider_account_id, c.status, c.last_check_code, "
+    "i.provider_user_id, k.phone, k.phone_verified from public.channel_connections c "
     "join public.contacts k on k.business_id = c.business_id and k.id = :contact "
     "join public.contact_identities i on i.business_id = c.business_id "
     "and i.contact_id = k.id and i.channel = 'whatsapp' "
@@ -511,6 +599,13 @@ _SPENT = text(
     "and v.id = l.conversation_id "
     "where l.business_id = :b and v.channel = 'whatsapp' "
     "and l.created_at > now() - make_interval(secs => :day)"
+)
+# T381: a failed try that is repeated counts toward no limit of the customer's.
+_TRIES: Final = (
+    "select 1 from public.conversation_events t "
+    "where t.business_id = {a}.business_id and t.conversation_id = {a}.conversation_id "
+    "and t.turn = {a}.turn and t.kind = 'turn_failed' "
+    "and t.payload ->> 'retry' = 'true'"
 )
 # The counts of `protect` for one contact, by the database's clock (T320). :day and
 # :window are the settings' roll and short window in seconds; every statement is
@@ -526,7 +621,8 @@ _SPENT = text(
 _OUTBOUND = (
     "m.business_id = :b and m.contact_id = :c and m.direction = 'outbound' "
     "and m.turn is not null and m.delivery_status <> 'failed' "
-    "and m.received_at > now() - make_interval(secs => :day)"
+    "and m.received_at > now() - make_interval(secs => :day) "
+    f"and not exists ({_TRIES.format(a='m')})"
 )
 _COUNTS = text(
     "select "
@@ -546,6 +642,7 @@ _COUNTS = text(
     "and v.id = e.conversation_id where e.business_id = :b and v.contact_id = :c "
     "and e.kind = 'customer_message' "
     "and e.created_at > now() - make_interval(secs => :window) "
+    f"and not exists ({_TRIES.format(a='e')}) "
     "and exists (select 1 from public.conversation_events x "
     "where x.business_id = e.business_id and x.conversation_id = e.conversation_id "
     "and x.turn = e.turn and (x.kind = 'reply' or (x.kind = 'turn_failed' "
@@ -556,6 +653,7 @@ _COUNTS = text(
     "and v.id = e.conversation_id where e.business_id = :b and v.contact_id = :c "
     "and e.kind = 'customer_message' "
     "and e.created_at > now() - make_interval(secs => :window) "
+    f"and not exists ({_TRIES.format(a='e')}) "
     "and exists (select 1 from public.conversation_events x "
     "where x.business_id = e.business_id and x.conversation_id = e.conversation_id "
     "and x.turn = e.turn and (x.kind = 'reply' or (x.kind = 'turn_failed' "
@@ -572,6 +670,7 @@ _COUNTS = text(
     "and x.created_at > now() - make_interval(secs => :recover) "
     "and (x.kind = 'reply' or (x.kind = 'turn_failed' "
     "and x.payload ->> 'code' <> all(:silent) "
+    "and x.payload ->> 'retry' is distinct from 'true' "
     "and (x.payload ->> 'code' <> all(:notified) "
     "or x.payload ->> 'notify' = 'true'))) "
     "and not exists (select 1 from public.channel_messages m "
@@ -592,6 +691,7 @@ _LAST_REPLIES = text(
     "where x.business_id = m.business_id and x.conversation_id = m.conversation_id "
     "and x.turn = m.turn and x.kind = 'turn_failed' "
     "and x.payload ->> 'code' = any(:stopped)) "
+    f"and not exists ({_TRIES.format(a='m')}) "
     "group by m.conversation_id, m.turn, e.payload ->> 'text' "
     "order by max(m.received_at) desc limit :n"
 )
@@ -674,7 +774,10 @@ _GREETED = text(
     "join public.conversation_events x on x.business_id = e.business_id "
     "and x.conversation_id = e.conversation_id and x.turn = e.turn "
     "and (x.kind = 'reply' or (x.kind = 'turn_failed' "
-    "and x.payload ->> 'code' <> 'interrupted')) "
+    "and x.payload ->> 'code' <> 'interrupted' "
+    # T381: a try that says nothing carries its greeting to nobody.
+    "and (x.payload ->> 'retry' is distinct from 'true' "
+    "or x.payload ->> 'notify' = 'true'))) "
     "where e.business_id = :b and e.conversation_id = :c "
     "and e.kind = 'customer_message' and e.payload ->> 'greeting' is not null "
     "and x.created_at > now() - make_interval(secs => :recover) "
@@ -727,7 +830,7 @@ def chat_reusable(
     return (
         chat is not None
         and not resumed
-        and (paused or chat.turns < MAX_TURNS)
+        and (paused or (chat.turns < MAX_TURNS and chat.logged < MAX_LOGGED_TURNS))
         and chat.idle_seconds <= IDLE_SECONDS
     )
 
@@ -915,8 +1018,12 @@ async def _audit_blocked(
 
 
 async def _claim(
-    deps: TurnDeps, business_id: uuid.UUID, payload: WhatsappTurnPayload
-) -> _Claim | _Wait | None:
+    deps: TurnDeps,
+    business_id: uuid.UUID,
+    payload: WhatsappTurnPayload,
+    refused: bool | None,
+) -> _Claim | _Wait | _Recheck | None:
+    """`refused`: what this job's read of a marked connection said (None: not read)."""
     caps = deps.messaging.capabilities
     async with deps.side() as session:
         await session.execute(
@@ -988,7 +1095,8 @@ async def _claim(
                 return None
             conversation = started.conversation_id
 
-        folded = fold(batch, _previous_options(rows, caps))
+        seen = without_retried(rows)  # T381: the chat as if no try had failed
+        folded = fold(batch, _previous_options(seen, caps))
         sources = (*late, *folded.sources)
         turn_number = (rows[-1].turn if rows else 0) + 1
         destination = Destination(
@@ -1004,7 +1112,8 @@ async def _claim(
         contact = contact_for_core(
             ContactRecord(payload.contact_id, row.phone, row.phone_verified)
         )
-        language_texts = [*_chat_texts(rows), folded.text]
+        language_texts = [*_chat_texts(seen), folded.text]
+        tries = tries_of(rows, frozenset(sources))
 
         async def closed(
             text_: str,
@@ -1013,7 +1122,20 @@ async def _claim(
             *,
             silent: bool = False,
             max_turns: int = MAX_TURNS,
+            own_line: bool = False,
         ) -> _Claim | None:
+            # T381: a message that was tried and now ends with no answer goes to a
+            # person, with the team's line where one can be sent. A paused chat has its
+            # person, and her own limit's line hands over itself (`own_line`).
+            gave_up = (
+                bool(tries)
+                and kind == "turn_failed"
+                and ending.get("code") != PAUSED
+                and not own_line
+            )
+            if gave_up and "skipped" not in ending:
+                ending = {**ending, "notify": True, "handoff": True}
+                silent = False
             inbound = Inbound(
                 conversation_id=conversation,
                 channel=CHANNEL,
@@ -1034,6 +1156,8 @@ async def _claim(
                 ending,
                 max_turns=max_turns,
             )
+            if gave_up:
+                await hand_to_a_person(session, business_id, conversation)
             if begun is None:
                 return None
             return _Claim(_with_turn(destination, begun.turn), None, None, silent)
@@ -1061,6 +1185,33 @@ async def _claim(
                 {"code": "interrupted", "skipped": "window_closed"},
                 silent=True,
             )
+        marked = (
+            deps.connection is not None and row.last_check_code in NEEDS_RECONNECT_CODES
+        )
+        if marked and refused is None:
+            return _Recheck()
+        if marked and refused:
+            # T381: nothing she wrote could be answered: no model call, a person.
+            stuck = await closed(
+                folded.text or texts.NON_TEXT_MARKER,
+                "turn_failed",
+                {"code": PAUSED},
+                silent=True,
+                max_turns=MAX_LOGGED_TURNS,
+            )
+            await tell_of_refusal(
+                session, business_id, conversation, UNANSWERED_REFUSED_SUMMARY
+            )
+            return stuck
+        if deps.faults is not None and tries:
+            # T381: a message being tried again waits its gap, however the job was
+            # woken (a new message's job runs after the quiet gap).
+            left = (
+                gap_seconds(deps.faults, conversation, tries[-1].turn, len(tries))
+                - tries[-1].age_seconds
+            )
+            if left > 0:
+                return _Wait(left)
         # The protection decision (T320). A repeat can only be of typed words.
         typed = (
             folded.text
@@ -1095,6 +1246,7 @@ async def _claim(
                 "turn_failed",
                 {"code": decision.code, "notify": decision.notify},
                 silent=not decision.notify,
+                own_line=decision.notify and decision.code in CONTACT_CODES,
             )
             if (
                 stopped is not None
@@ -1145,9 +1297,10 @@ async def _claim(
                 texts.NON_TEXT_MARKER, "reply", reply.model_dump(mode="json")
             )
 
-        # T344, what v2's booking card needs and only the channel knows (v1's rows
-        # stay as they were).
-        v2 = deps.simple is not None
+        # T344 and T353, what only the channel knows: was she sent the last reply, and
+        # was all of this read? Kept for v2 and for a chat whose last reply asks about
+        # a change; every other row of v1's stays as it was.
+        keeps = deps.simple is not None or asks_a_change(seen)
         inbound = Inbound(
             conversation_id=conversation,
             channel=CHANNEL,
@@ -1156,11 +1309,11 @@ async def _claim(
             contact=contact,
             sources=sources,
             tapped_turns=folded.tapped_turns,
-            reply_seen=v2
+            reply_seen=keeps
             and await _reply_seen(
                 deps, session, business_id, conversation, rows, batch
             ),
-            unread=v2 and (folded.non_text or folded.cut),
+            unread=keeps and (folded.non_text or folded.cut),
             greeting=await _greeting_due(session, business_id, conversation),
         )
         try:
@@ -1172,7 +1325,9 @@ async def _claim(
             # same chat from another door) holds the turn: wait like for a running one.
             return _Wait(deps.poll_seconds)
         extra = texts.fixed(texts.NON_TEXT, language_texts) if folded.non_text else None
-        return _Claim(_with_turn(destination, begun.turn), begun, extra)
+        return _Claim(
+            _with_turn(destination, begun.turn), begun, extra, again=bool(tries)
+        )
 
 
 _PARTS_SENT = text(
@@ -1309,16 +1464,40 @@ async def _show_typing(deps: TurnDeps, claim: _Claim) -> None:
         )
 
 
+def _on_failure(deps: TurnDeps, claim: _Claim) -> OnFailure | None:
+    begun = claim.begun
+    assert begun is not None
+    if deps.faults is None:
+        return None
+    return partial(
+        ending_of_failure,
+        policy=deps.faults,
+        business_id=begun.business_id,
+        conversation_id=begun.conversation_id,
+        contact_id=claim.destination.contact_id,
+        turn=begun.turn,
+    )
+
+
 async def _ask(deps: TurnDeps, claim: _Claim) -> None:
     begun = claim.begun
     assert begun is not None
+    on_failure = _on_failure(deps, claim)
     if deps.llm is None:
         # No key in this process: the turn ends honestly, the customer is told.
+        code = "model_unavailable"
         await append_ending(
-            deps.side, begun, "turn_failed", {"code": "model_unavailable"}
+            deps.side,
+            begun,
+            "turn_failed",
+            {"code": code},
+            more=None
+            if on_failure is None
+            else partial(on_failure, failure=TurnFailure(code, retriable=True)),
         )
         return
-    await _show_typing(deps, claim)
+    if not claim.again:  # T381: a try after the first is silent
+        await _show_typing(deps, claim)
     try:
         calendar = await deps.calendar()
     except Exception as error:  # noqa: BLE001 - a turn goes on without a calendar
@@ -1337,6 +1516,7 @@ async def _ask(deps: TurnDeps, claim: _Claim) -> None:
         as_job=True,
         extra_text=claim.extra_text,
         simple=deps.simple,
+        on_failure=on_failure,
     )
 
 
@@ -1517,6 +1697,13 @@ def _outgoing(
     code = ending.payload.get("code")
     if code == "interrupted":
         return [], None  # another turn answers, or nobody does: never a guess
+    if ending.payload.get("handoff"):  # T381: a person has it now
+        line = texts.TEAM_WILL_ANSWER[language]
+        return _line(line, turn, caps, language, greeting), None
+    if ending.payload.get("retry"):  # T381: one line an outage, then silence
+        if not ending.payload.get("notify"):
+            return [], None
+        return _line(texts.HOLDING[language], turn, caps, language, greeting), None
     if code == "budget_exhausted":
         if not ending.payload.get("notify", True):
             return [], None
@@ -1597,9 +1784,8 @@ async def recover(
         row.provider_user_id,
         row.phone if row.phone_verified else None,
     )
-    _add(
-        report.sent,
-        await deliver_turn(
-            deps, destination, report, min_age_seconds=RECOVER_AFTER_SECONDS
-        ),
+    sent = await deliver_turn(
+        deps, destination, report, min_age_seconds=RECOVER_AFTER_SECONDS
     )
+    _add(report.sent, sent)
+    await _after_refusal(deps, destination, sent, hers=True)

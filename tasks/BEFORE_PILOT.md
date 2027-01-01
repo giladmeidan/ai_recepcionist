@@ -13,10 +13,24 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
-- **T352** `ai` `privacy` · *T353 (a customer moves or cancels), T354 (switching the diary on and off), or the first salon that uses our diary*
+- **T381** `security` · *before a real mail account, T382*
 
-  (1) T353: the desk cancels an appointment and the same chat asks about it without booking again: the old time is still said. A time the desk cancelled
-  or moved cannot be booked again in that chat. `approvalHint` on "הגדרת התורים" promises a held time that does not exist yet. (2) T354: in mode `own`
+  `scripts/start.sh` must blank `ALERT_SMTP_PASSWORD` and `HEALTH_SERVICE_KEY` on the command line of the public webhook
+  listener, and `ALERT_SMTP_PASSWORD` on the API's: neither process sends mail, and only the API serves the health
+  address.
+
+- **T353** `ai` · *the first salon that uses our diary, or the next task that changes what she may say about a change*
+
+  Words that wrongly say "moved" or "cancelled" are held by lists, in the chat (`receptionist/change_words.py`, `change_families.py`) and in the judge
+  (`run_evals.py`). (1) With two appointments, after one real move, words that say the other one was moved too are caught by neither: backing is by kind of
+  change, not by appointment. (2) A rare wording passes ("I took it off the calendar": 29 of 30 new ones were held). Nothing in the diary changes by it. (3) The diary judge only: after a
+  first change in a chat, appointments are read as they stand at its end, so with two changes in one chat a button naming one can be excused a turn early.
+  (4) The `whatsapp` judge fails two right replies: "אינני יכולה לאשר שהכול חינם" (`NOT_FREE` lacks "אינני") and an apology that repeats "מצאתי"
+  (`wa-returning-gives-another-name`). The judge is guarded: a change of its own.
+
+- **T352** `ai` `privacy` · *T354 (switching the diary on and off), or the first salon that uses our diary*
+
+  (1) Done in T353. (2) T354: in mode `own`
   an expired Google connection still blocks "פרסום", and a Google event left without a booking before the switch is not removed. (3) First salon:
   "סימולציה" plays the salon-wide calendar, so it does not test choosing a person or the salon's questions. (4) Before real customers: an answer to a
   salon's question may hold a health remark, every member of the business can read it, and nobody can erase it, also after a cancellation; it belongs
@@ -29,9 +43,10 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   the screen did not show. (C6) A treatment length the owner later removes on purpose is offered again as unsaved. (E11) Above about 40 people the reading
   of the notes may run out of time or tokens (an estimate, never measured); the draft then opens empty and says so.
 
-- **T349** `ui` · *T353*
+- **T353** `ui` · *the first salon that uses our diary*
 
-  Moving an appointment in "יומן" does not offer a time that overlaps its own: `free-times` counts the appointment being moved as busy.
+  "שיחות" shows a booking at its original time after the desk or the customer moved or cancelled it: `channels` may not
+  import `diary`, and the `bookings` row is never changed (since T352 for the desk's changes).
 
 - **T344** `ai` · *T352 (she books in the diary), or before v2 (`RECEPTIONIST_V2`) is turned on for anybody*
 
@@ -41,12 +56,13 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   the customer's gender in 100 of 387 chats (v1: 19), takes a customer called like a stylist for a request for that stylist, and gives up after code's
   one correction. (5) The owner reads the Hebrew of the card and its lines (`receptionist/simple_texts.py`).
 
-- **T343** `ai` · *the first real salon's simulation, or T344*
+- **T343** `ai` · *the first real salon*
 
-  The FULL test's `booking_free` books the first service on the first open day and does not look at the team, so since
-  `receptionist-v11` she may rightly refuse and the scenario fails. It is not a safety check, but it counts toward the 90%
-  "פרסום" needs (the demo salon is safe). T385 gave the short test the hours of our own diary (`TeamPicks`); use them in the full test
-  too, with a new generator version and newly recorded cassettes. A salon on Google has its team only in words: still open.
+  On Google the FULL test's `booking_free` books the first service on the first open day and does not look at the team, which is only in
+  words that code cannot read for certain: since `receptionist-v11` she may rightly refuse, and the scenario fails (not a safety check, but
+  it counts toward the 90% "פרסום" needs). On our own diary (T385, T387) the diary chooses the time, while she answers by the team's notes:
+  where the two disagree she refuses and the scenario fails; the screen says so, nothing prevents it. Nor does a passed one show that the
+  diary books: the run plays the salon-wide calendar, not the diary's own booking path (T352, point 3, above).
 
 - **T343** `ai` · *T344's comparison, or the next task that changes the receptionist's checks*
 
@@ -101,10 +117,13 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 - **Uploaded documents** `security` `ai` · *before the pilot*
 
-  From T206: (1) parse in a separate process with a memory and time limit (today two threads in the API, `ParseGate`);
-  (2) review S6: a sweep of Storage objects that no `knowledge_sources` row names, and a per-business quota; when originals
-  are served (KA-9), serve them from the server as attachments with the detected type, never the client's claim; (3) deleting
-  a document and its pages (KA-9). (T207 built the asking again in halves, for files too; T207's crawl stores no original, so it did not take these in)
+  From T206 and T378 (ADR-049). Step 2, with its own yes: (1) deleting a document, its pages and its original (KA-9);
+  (2) cleaning unfinished uploads after 24 hours and stored files nothing needs (also kept after a failed reading, or
+  written again by a signed address), with a per-business quota; with it, refuse "finished" on an upload older than
+  24 hours (today any age is accepted, so old ones could all be queued at once); (3) web pages read in a limited
+  process too, and that process run as a user with no files and no network. Step 3, with hosting: the storage vendor,
+  its account, keys and cost, the checklist of ADR-049 (a size limit of its own on the server), and a malware scan.
+  When originals are served (KA-9): from the server, as attachments with the detected type, never the client's claim.
 
 - **Websites** `security` `ai` · *before the pilot*
 
@@ -286,6 +305,15 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   `sources/limits.py` (`DAILY_UPLOAD_CAP`, the file limits), the SDK's retries, the turn slots. Caps per business or set
   by the owner need a table. Criterion 1 seeds no `simulation_results` row for the simulation cap (QA Q4).
 
+- **T381** `ai` · *before the pilot*
+
+  A model call cut at the turn's deadline is recorded at its full reservation, on each try of a message that is tried
+  again: a slow hour at the provider can fill the 1 USD business cap in about 7 chats. With T323's entry above.
+
+- **T381** `ui` · *when the transcript is next touched*
+
+  The fixed lines the customer gets during a fault are not shown in the chat in "שיחות".
+
 - **WhatsApp protection plan** `ai` `security` · *a month of pilot traffic on how often T320's checks fire*
 
   Not in T320–T323 (plan section 6): automatic temporary blocks (30 minutes, then 24 hours) from repeated stops; a
@@ -373,6 +401,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   when the draft changed, but not when only her rules did: `matches_draft` compares the content alone), U6 (no skip link: 14 tab stops before the page).
 
 ## Before the pilot
+
+- **T381** `infra` · *before the pilot*
+
+  An empty `CONNECTION_CREDENTIALS_KEY` in the worker sends every chat to a person and raises no alert: the watch sees
+  no unanswered message (she has a person) and no failed job. Refuse to start, or alert.
 
 - **T379, before the first real customers** `ai` `owner`
 

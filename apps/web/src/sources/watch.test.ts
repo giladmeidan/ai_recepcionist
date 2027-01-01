@@ -49,6 +49,22 @@ describe("what ended since the last list", () => {
   });
 });
 
+describe("an upload among the sources", () => {
+  it("is told when it ends, from any step of the way", () => {
+    const before = [
+      source({ id: "a", status: "uploading" }),
+      source({ id: "b", status: "uploading" }),
+      source({ id: "c", status: "uploading" }),
+    ];
+    const now = [
+      source({ id: "a", status: "failed", failure_code: "upload_unfinished" }),
+      source({ id: "b", status: "done" }),
+      source({ id: "c", status: "queued" }),
+    ];
+    expect(ended(before, now).map(({ id }) => id)).toEqual(["a", "b"]);
+  });
+});
+
 // The poll the setup screen runs when the owner is on another step, and the panel runs on the step: a reading that ends
 // is told once, and the list it brings is the screen's new list (so the chat gains the bubble with no reload).
 describe("watching the list while a reading goes on", () => {

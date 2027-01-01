@@ -64,6 +64,7 @@ from tests.support.migration_window import (
     t206_applied,
     t207_applied,
     t315_applied,
+    t378_applied,
     t379_applied,
 )
 from tests.support.throwaway_db import (
@@ -1096,6 +1097,13 @@ T207_COLUMNS: dict[tuple[str, str], list[str]] = {
 }
 
 
+# T378 (owner, 2027-01-01): what the worker measured of a file, and its page numbers.
+T378_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("knowledge_sources", "UPDATE"): ["file_type", "sha256", "size_bytes"],
+    ("documents", "INSERT"): ["page_number"],
+}
+
+
 # T315 (owner, 2026-12-11, question 1 and two follow-ups; ADR-032 decision 3).
 T315_WRITTEN = (
     "bookings",
@@ -1363,7 +1371,8 @@ def t331_applied(database: str) -> bool:
 
 
 # T352 (the owner's "yes" of 2026-12-30; ADR-046): the worker reads our diary and adds
-# appointments through named columns; it changes and removes none.
+# appointments through named columns. T353: it updates the named columns of one the
+# receptionist booked; it removes none.
 T352_SELECT = (
     "diary_appointments",
     "diary_settings",
@@ -1388,6 +1397,43 @@ T352_COLUMNS: dict[tuple[str, str], list[str]] = {
 }
 
 
+T353_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("diary_appointments", "UPDATE"): [
+        "customer_change",
+        "ends_at",
+        "staff_id",
+        "starts_at",
+        "status",
+        "updated_at",
+    ],
+}
+
+
+# T381 (the owner's yes of 2027-01-01; ADR-051): what a refused send found out about its
+# own business's connection.
+T381_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("channel_connections", "UPDATE"): [
+        "last_check_code",
+        "last_checked_at",
+        "updated_at",
+    ],
+}
+
+
+def t381_applied(database: str) -> bool:
+    return psql(
+        database, "select to_regclass('private.watch_incidents') is not null"
+    ) == ["t"]
+
+
+def t353_applied(database: str) -> bool:
+    return psql(
+        database,
+        "select count(*) from pg_attribute where attrelid = "
+        "to_regclass('public.diary_appointments') and attname = 'by_receptionist'",
+    ) == ["1"]
+
+
 def t352_applied(database: str) -> bool:
     return psql(
         database,
@@ -1402,6 +1448,7 @@ def expected_job_acl(database: str) -> list[str]:
     if not t206_applied(database):
         return sorted(JOB_ACL)
     later = T207_COLUMNS if t207_applied(database) else {}
+    uploads = T378_COLUMNS if t378_applied(database) else {}
     chat = T315_COLUMNS if t315_applied(database) else {}
     calendar = T303_COLUMNS if t303_applied(database) else {}
     calendar_relations = (
@@ -1461,6 +1508,8 @@ def expected_job_acl(database: str) -> list[str]:
         else []
     )
     diary = T352_COLUMNS if t352_applied(database) else {}
+    changes = T353_COLUMNS if t353_applied(database) else {}
+    marks = T381_COLUMNS if t381_applied(database) else {}
     diary_relations = (
         [f"relation public.{table} SELECT" for table in T352_SELECT] if diary else []
     )
@@ -1493,6 +1542,7 @@ def expected_job_acl(database: str) -> list[str]:
             for (table, privilege), columns in [
                 *T206_COLUMNS.items(),
                 *later.items(),
+                *uploads.items(),
                 *chat.items(),
                 *calendar.items(),
                 *billing.items(),
@@ -1500,6 +1550,8 @@ def expected_job_acl(database: str) -> list[str]:
                 *close.items(),
                 *payments.items(),
                 *diary.items(),
+                *changes.items(),
+                *marks.items(),
             ]
             for column in columns
         ]
@@ -1614,6 +1666,25 @@ OWN_TABLE_RECORD = (
 # administrator on a WhatsApp chat. Both sides of the comparison leave that one record
 # out; its text is pinned by the self-check (`HANDOFF_INSERT_CHECK`).
 NARROWED_RECORD = r"policy handoffs handoffs_insert "
+# T353 narrowed a member's INSERT of `diary_appointments` from the table to the columns
+# it had before, so that neither of T353's two new ones can be named in it.
+T353_TABLE_INSERT = "acl public.diary_appointments INSERT"
+T353_INSERT_COLUMNS = [
+    "id",
+    "business_id",
+    "staff_id",
+    "service_id",
+    "service_name",
+    "starts_at",
+    "ends_at",
+    "customer_name",
+    "phone",
+    "status",
+    "request_key",
+    "created_at",
+    "updated_at",
+    "answers",
+]
 
 
 def authenticated_records(database: str) -> list[str]:
@@ -1646,6 +1717,7 @@ T206_SUFFIXES = (
     "_knowledge_sources.sql",
     "_documents_storage.sql",
     "_website_sources.sql",  # T207's: it needs T206's tables
+    "_direct_uploads.sql",  # T378's: it alters T206's tables
     "_configuration_job_policy.sql",  # T301's: it narrows T206's job policy
     "_whatsapp_channel.sql",  # T315's: the job role's chat writes, four tables
     "_integrations_job_policy.sql",  # T303's: the job role's calendar connection
@@ -1661,8 +1733,11 @@ T206_SUFFIXES = (
     "_contact_blocks.sql",  # T321's: it needs T315's contacts; the job role's read
     "_booking_claims_sweep.sql",  # T331's: DELETE on the claims, and the due lookup
     "_diary_receptionist.sql",  # T352's: the job role's diary reads and its insert
+    "_diary_customer_changes.sql",  # T353's: the job role's diary update
     "_enqueue_lanes_job_grants.sql",  # T379's: the job role's two EXECUTE
     "_inbox_indexes.sql",  # T380's: it needs T315's channel_messages
+    "_watch.sql",  # T381's: grants to T043's worker login, over T315's tables
+    "_watch_job_grants.sql",  # T381's: the job role's connection mark
 )
 
 
@@ -1692,14 +1767,20 @@ def test_authenticated_has_the_same_grants_and_policies_as_before_this_task(
     assert before  # the query sees the three tables' policies and grants
     # T206 added two tables of its own (`knowledge_sources`, `documents`), the one
     # change to `authenticated`'s surface since; they are left out of this comparison
-    # (their grants are the tenant-isolation suite's), and nothing else may differ.
+    # (their grants are the tenant-isolation suite's), and nothing else may differ but
+    # T353's one column, which a change at the desk clears, and its INSERT by column.
     now = [
         record
         for record in authenticated_records(database)
         if not re.match(OWN_TABLE_RECORD, record)
         and not re.match(NARROWED_RECORD, record)
+        and record != "column diary_appointments.customer_change UPDATE"
     ]
-    assert now == before
+    assert T353_TABLE_INSERT in before
+    expected = [r for r in before if r != T353_TABLE_INSERT] + [
+        f"column diary_appointments.{column} INSERT" for column in T353_INSERT_COLUMNS
+    ]
+    assert sorted(now) == sorted(expected)
 
 
 def test_the_window_gate_knows_applied_absent_and_partly_applied(

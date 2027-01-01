@@ -28,6 +28,7 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import procrastinate
@@ -45,6 +46,8 @@ from aibos_api.core.jobs.port import (
 )
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.core.settings import load_settings
+from aibos_api.core.storage import FakeStorage, StoragePort
+from aibos_api.core.storage_s3 import S3Storage
 from aibos_api.modules.billing.jobs import SAVE_CARD, SaveCardPayload
 from aibos_api.modules.channels.fake import FakeMessaging
 from aibos_api.modules.channels.jobs import (
@@ -72,7 +75,9 @@ from aibos_api.modules.llm import (
 from aibos_api.modules.llm.runner import CallRunner
 from aibos_api.modules.receptionist import whatsapp_texts as texts
 from aibos_api.modules.receptionist.loop import MAX_MODEL_CALLS
+from aibos_api.modules.sources import extract as sources_extract
 from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
+from aibos_api.modules.sources.parse_process import ReadingProcess
 from aibos_workers import extract, lanes, whatsapp
 from aibos_workers.billing import (
     ClosePayload,
@@ -82,6 +87,7 @@ from aibos_workers.calendar_reconcile import CALENDAR_RECONCILE
 from aibos_workers.sample import PING, PingPayload
 from aibos_workers.simulation import SIMULATION_SCENARIO
 from aibos_workers.worker import Options, _run
+from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -106,6 +112,7 @@ from tests.integration.test_receptionist_turn import Model, answer, asking
 from tests.integration.test_whatsapp_turn import LIMITS
 from tests.integration.test_worker_process import Child, db_password
 from tests.support.booking_world import HAIRCUT, MONDAY_MORNING, TUESDAY, at
+from tests.support.slow_server import IN_THE_BODY, slow_server
 from tests.support.throwaway_db import (
     JobPrincipal,
     login_connection,
@@ -924,6 +931,93 @@ async def test_a_customer_is_answered_while_another_salon_reads_a_file(
     assert town.jobs("status, attempts") == ["succeeded|1"] * 2
 
 
+NEVER_READS = """
+import os, sys, time
+from aibos_api.modules.sources.parse_process import confine
+confine(int(sys.argv[1]))
+os.symlink(str(os.getpid()), {pid!r})
+time.sleep(600)
+"""
+
+
+def running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def upload(town: Town, business: uuid.UUID) -> tuple[ExtractPayload, str]:
+    """A queued source with no page yet, as "finished" leaves it: its job's payload and
+    its path in storage."""
+    source = uuid.uuid4()
+    town.sql(
+        "insert into public.knowledge_sources (business_id, id, kind, name, "
+        f"file_type, size_bytes) values ('{business}', '{source}', 'file', "
+        "'list.txt', 'txt', 5)"
+    )
+    return (
+        ExtractPayload(source_id=source, time_zone="Asia/Jerusalem"),
+        f"{business}/{source}",
+    )
+
+
+@pytest.mark.parametrize("hangs", ["the storage fetch", "the reading process"])
+async def test_a_customer_is_answered_while_another_salon_s_upload_hangs(
+    hangs: str, town: Town, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """T378 criterion 6 with T379's lanes, through the worker's own handler of a
+    document: storage that stalls inside a file's body, or a reading that never ends.
+    Stopping the lane then leaves no reading process behind."""
+    ((customer,), (other,)) = town.salons(1, 1)
+    Receptionist(monkeypatch, hello)
+    payload, path = upload(town, other.business)
+    pid_file = tmp_path / "pid"
+    handlers = (TURN, Binding(EXTRACT, extract.handle_extract))
+    with slow_server(IN_THE_BODY, seconds=60) as endpoint:
+        if hangs == "the storage fetch":
+            stored: StoragePort = S3Storage(
+                endpoint_url=endpoint,
+                region="us-east-1",
+                bucket="documents",
+                key_id="id",
+                key_secret=SecretStr("secret"),
+            )
+        else:
+            stored = FakeStorage()
+            stored.objects[("documents", path)] = b"hello"
+            script = NEVER_READS.format(pid=str(pid_file))
+            monkeypatch.setattr(
+                sources_extract,
+                "ReadingProcess",
+                lambda: ReadingProcess(
+                    (sys.executable, "-I", "-c", script), timeout_seconds=600
+                ),
+            )
+        monkeypatch.setattr(extract, "_storage", [stored])
+        await town.add(EXTRACT, payload, other.business)
+        async with (
+            town.serve(Lane.CUSTOMERS, handlers),
+            town.serve(Lane.BACKGROUND, handlers, worker_background_jobs=1),
+        ):
+            reading = (
+                "select status from public.knowledge_sources "
+                f"where id = '{payload.source_id}'"
+            )
+            await until(lambda: town.sql(reading) == ["reading"])
+            if hangs == "the reading process":
+                await until(pid_file.is_symlink)
+            await town.write([customer], "שלום")
+            await until(lambda: bool(town.replies_to(customer)))
+            # The file is still in hand.
+            assert town.sql(reading) == ["reading"]
+            assert EXTRACT.name in town.jobs("task_name", "status = 'doing'")
+    if hangs == "the reading process":
+        pid = int(os.readlink(pid_file))
+        await until(lambda: not running(pid))
+
+
 async def test_eight_customers_are_answered_at_once_and_never_four_of_one_salon(
     town: Town, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -962,9 +1056,9 @@ async def test_eight_customers_are_answered_at_once_and_never_four_of_one_salon(
     assert turns.most_of[salons[0][0].business] == 3
     assert max(turns.most_of.values()) == 3
     assert town.jobs("status, attempts") == ["succeeded|1"] * 24
-    # The runbook's sum: 18 for the jobs, 7 and 1 for the queue; the test's engine
-    # seeds on one or two more.
-    assert max(opened) <= 18 + 7 + 1 + 2, max(opened)
+    # The runbook's sum: 18 for the jobs, 7 and 1 for the queue, and 2 for the watch
+    # (T381); the test's engine seeds on one or two more.
+    assert max(opened) <= 18 + 7 + 1 + 2 + 2, max(opened)
 
 
 async def test_fifty_customers_of_one_salon_keep_no_other_salon_waiting(

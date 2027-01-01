@@ -106,7 +106,7 @@ def built(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     async def tidy(queue: Any) -> None: ...
 
     async def tick(
-        run: Any, interval: float, stop: Any, *, what: str = "billing"
+        run: Any, interval: float, stop: Any, *, what: str = "billing", wake: Any = None
     ) -> None:
         seen["ticks"].add(what)
 
@@ -123,7 +123,9 @@ def built(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 async def test_a_process_runs_its_lane_s_jobs_and_ticks_and_knows_them_all(
     lane: Lane | None, built: dict[str, Any], caplog: pytest.LogCaptureFixture
 ) -> None:
-    settings = settings_with(worker_customer_jobs=5, worker_background_jobs=3)
+    settings = settings_with(
+        worker_customer_jobs=5, worker_background_jobs=3, alert_smtp_host=""
+    )
     with caplog.at_level(logging.INFO):
         await worker._run(
             settings,
@@ -143,13 +145,39 @@ async def test_a_process_runs_its_lane_s_jobs_and_ticks_and_knows_them_all(
         "at_once": jobs,
         "runs": names(lane),
         "for_jobs": {CUSTOMERS: 12, BACKGROUND: 14, BOTH: 24}[lane],
-        "for_ticks": 2,
-        "ticks": set() if lane is CUSTOMERS else {"billing", "calendar reconcile"},
+        "for_ticks": 2,  # the ticks' and the watch's
+        # T381: every serving process keeps the watch, whatever its lane.
+        "ticks": {"beat", "watch"}
+        | (set() if lane is CUSTOMERS else {"billing", "calendar reconcile"}),
     }
     (started,) = [r for r in caplog.records if r.getMessage() == "worker started"]
     fields = started.fields  # type: ignore[attr-defined]
     assert fields["lane"] == ("all" if lane is None else lane.value)
     assert (fields["concurrency"], fields["jobs"]) == (jobs, sorted(names(lane)))
+    assert fields["alert_mail"] == "off"
+
+
+@pytest.mark.parametrize("drain", [False, True])
+async def test_a_mail_server_gets_a_loop_of_its_own_in_a_serving_process_only(
+    drain: bool, built: dict[str, Any]
+) -> None:
+    settings = settings_with(
+        alert_smtp_host="127.0.0.1",
+        alert_smtp_tls="none",
+        alert_mail_from="a@b.invalid",
+        alert_mail_to="c@d.invalid",
+    )
+    await worker._run(
+        settings,
+        worker.Options(lane=CUSTOMERS, drain=drain),
+        schema="s",
+        queue_role="q",
+        job_role="j",
+        shutdown_timeout=1,
+        handlers=worker.HANDLERS,
+        sweep_interval=100,
+    )
+    assert built["ticks"] == (set() if drain else {"beat", "watch", "alert mail"})
 
 
 @pytest.fixture

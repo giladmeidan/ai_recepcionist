@@ -30,7 +30,7 @@ from tests.integration.test_businesses import (
     seed,
     throwaway,
 )
-from tests.integration.test_sources_routes import DownQueue, seed_sources
+from tests.integration.test_sources_uploads import DownQueue
 from tests.support.throwaway_db import MIGRATIONS, throwaway_database
 
 __all__ = ["throwaway"]
@@ -106,6 +106,19 @@ class Site:
             f"updated_at = now() - interval '{age}' "
             f"where business_id = '{business}'{clause}"
         )
+
+
+async def seed_sources(
+    target: Target, business: uuid.UUID, count: int, created_at: str, *, first: int = 0
+) -> None:
+    """`count` files read at `created_at`."""
+    target.sql(
+        "insert into public.knowledge_sources (business_id, kind, name, file_type, "
+        "size_bytes, sha256, pages, characters, created_at) "
+        f"select '{business}', 'file', 'n' || g, 'txt', 1, "
+        f"md5(g::text) || md5((g + 7)::text), 1, 1, '{created_at}' "
+        f"from generate_series({first + 1}, {first + count}) g"
+    )
 
 
 @asynccontextmanager

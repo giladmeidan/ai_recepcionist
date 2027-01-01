@@ -445,6 +445,26 @@ async def succeeded_count(
     )
 
 
+async def turn_wrote(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    turn: int,
+) -> bool:
+    """Did any tool of this turn succeed in writing something (T381: such a turn is
+    never tried again)?"""
+    return bool(
+        await session.scalar(
+            text(
+                "select exists (select 1 from public.tool_invocations where "
+                "business_id = :b and conversation_id = :c and turn = :turn "
+                "and status = 'succeeded')"
+            ),
+            {"b": business_id, "c": conversation_id, "turn": turn},
+        )
+    )
+
+
 async def invocation(
     session: AsyncSession,
     context: ToolContext,

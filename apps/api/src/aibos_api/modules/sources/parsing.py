@@ -6,12 +6,9 @@ The type is read from the bytes, never from a name or the browser's word. Text f
 file is data, never instructions (invariant 9): it is cleaned of control and invisible
 marks here, and everything after this treats it as quoted material."""
 
-import asyncio
-import concurrent.futures
 import csv
 import io
 import re
-import threading
 import unicodedata
 import zipfile
 from collections.abc import Iterator
@@ -35,8 +32,6 @@ from aibos_api.modules.sources.limits import (
     MAX_NAME_CHARACTERS,
     MAX_PDF_PAGES,
     MIN_LETTERS_PER_PAGE,
-    PARSE_TIMEOUT_SECONDS,
-    PARSE_WORKERS,
     DocumentRefused,
     Refusal,
 )
@@ -65,72 +60,6 @@ class ParsedDocument:
     @property
     def characters(self) -> int:
         return sum(len(page.text) for page in self.pages)
-
-
-class ParserBusy(Exception):
-    """Every parser thread is taken: the caller answers 503 at once, it never waits."""
-
-
-class ParseGate:
-    """A dedicated, bounded pool for parsing (review S1). A hostile file keeps its
-    thread
-    past the 20 s limit (threads cannot be killed), so parsing never shares the event
-    loop's default pool, which the token check of every request also uses, and no more
-    than `workers` parses run at all. A slot is given back when its THREAD ends, not
-    when
-    the request gives up, so a stuck parse keeps its slot and the others get
-    `ParserBusy`
-    instead of queueing behind it."""
-
-    def __init__(self, workers: int = PARSE_WORKERS) -> None:
-        self._workers = workers
-        self._executor = concurrent.futures.ThreadPoolExecutor(
-            max_workers=workers, thread_name_prefix="aibos-parse"
-        )
-        self._busy = 0
-        self._lock = threading.Lock()
-
-    def submit(self, data: bytes) -> "concurrent.futures.Future[ParsedDocument]":
-        with self._lock:
-            if self._busy >= self._workers:
-                raise ParserBusy
-            self._busy += 1
-        try:
-            future = self._executor.submit(parse_document, data)
-        except BaseException:
-            self._release()
-            raise
-        future.add_done_callback(lambda _: self._release())
-        return future
-
-    def _release(self) -> None:
-        with self._lock:
-            self._busy -= 1
-
-    @property
-    def busy(self) -> int:
-        with self._lock:
-            return self._busy
-
-
-PARSER = ParseGate()
-
-
-async def read_document(
-    data: bytes,
-    *,
-    timeout_seconds: float = PARSE_TIMEOUT_SECONDS,
-    gate: ParseGate | None = None,
-) -> ParsedDocument:
-    """`parse_document` on the parse pool (off the event loop), given up on after
-    `timeout_seconds`, which start when its thread does: a slot is taken first or
-    `ParserBusy` is raised at once. The thread cannot be killed: a hostile file can keep
-    it busy past the limit (a separate process is BEFORE_PILOT)."""
-    future = (gate or PARSER).submit(data)
-    try:
-        return await asyncio.wait_for(asyncio.wrap_future(future), timeout_seconds)
-    except TimeoutError:
-        raise DocumentRefused(Refusal.FILE_UNREADABLE) from None
 
 
 def parse_document(data: bytes) -> ParsedDocument:
@@ -224,18 +153,20 @@ def _sniff_zip(data: bytes) -> _Sniffed:
 # --- cleaning what was read ----------------------------------------------------------
 
 _BLANK_LINES = re.compile(r"\n{3,}")
-_TRAILING_SPACE = re.compile(r"[ \t]+\n")
+# Tried only where a run of spaces and tabs starts, so each run is looked at once.
+_TRAILING_SPACE = re.compile(r"(?<![ \t])[ \t]+\n")
 
 
 def clean_text(raw: str) -> str:
     """NFC, `\\n` line ends, no control, invisible, bidi or surrogate marks (the
     categories C*, bar tab and line feed), no trailing spaces, no blank-line runs. What
     a person cannot see cannot hide an instruction or break a quote."""
-    text = unicodedata.normalize("NFC", raw)
-    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\x0c", "\n")
+    text = raw.replace("\r\n", "\n").replace("\r", "\n").replace("\x0c", "\n")
     text = "".join(
         c for c in text if c in "\n\t" or not unicodedata.category(c).startswith("C")
     )
+    # Composed after the marks are out, so cleaning a cleaned text changes nothing.
+    text = unicodedata.normalize("NFC", text)
     text = _TRAILING_SPACE.sub("\n", text)
     return _BLANK_LINES.sub("\n\n", text).strip()
 
